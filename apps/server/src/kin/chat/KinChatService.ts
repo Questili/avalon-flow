@@ -747,6 +747,16 @@ const KIN_MUTED_FOREVER = "9999-12-31T23:59:59.999Z";
 const mayWrite = (member: KinChatMember, agent: boolean, now: number) =>
   member.role !== "guest" &&
   !(agent && member.mutedUntil !== null && Date.parse(member.mutedUntil) > now);
+/** A group's picture: three of its present members, the viewer only when too few others. */
+const groupFaces = (present: ReadonlyArray<KinChatMember>, viewer: string) => ({
+  shown: [
+    ...present.filter((row) => row.memberId !== viewer),
+    ...present.filter((row) => row.memberId === viewer),
+  ]
+    .slice(0, 3)
+    .map((row) => row.principal),
+  count: present.length,
+});
 const notAllowed = new KinChatError({
   reason: "not_allowed",
   message: "Chat operation not allowed.",
@@ -2474,6 +2484,8 @@ const make = Effect.gen(function* () {
       readonly member: KinChatMember;
       readonly chat: KinChat & { readonly lastSeq: number };
       readonly unread: number | undefined;
+      /** The chat's present members, read once for a whole list. */
+      readonly roster: ReadonlyArray<KinChatMember>;
     },
   ): Effect.fn.Return<KinChatSummary, ServiceError> {
     const member = known?.member ?? (yield* memberFor(identity, chatId));
@@ -2526,6 +2538,10 @@ const make = Effect.gen(function* () {
             yield* repo.getPerson({ orgId: chat.orgId, personId: other.principal.personId }),
           )?.displayName
         : undefined;
+    const roster =
+      group && pair === null
+        ? (known?.roster ?? (yield* repo.listMembers(chat))).filter((row) => row.leftAt === null)
+        : null;
     let lastMessageAt = chat.lastMessageAt;
     if (lastMessageAt !== null && history.messages.at(-1)?.seq !== chat.lastSeq) {
       const [latest] = yield* sql<{ at: KinChat["lastMessageAt"] }>`SELECT (
@@ -2558,6 +2574,7 @@ const make = Effect.gen(function* () {
         : { unread: known?.unread ?? (yield* repo.unreadCount(member)) }),
       working: lines.some((line) => WORKING_PRESENCE.has(line.state)),
       ...(activeWakeups.length === 0 ? {} : { activeWakeups }),
+      ...(roster === null ? {} : { faces: groupFaces(roster, member.memberId) }),
     };
   });
   /** The rows' last messages linked for the viewer: one read of what they may open, for all. */
@@ -2592,6 +2609,10 @@ const make = Effect.gen(function* () {
       const seeing = new Set<PersonIdentity>();
       for (const identity of identities) {
         const unread = yield* repo.unreadCounts(identity);
+        const rosters = Map.groupBy(
+          yield* repo.listCoMembersByPerson(identity),
+          (row) => row.chatId,
+        );
         const rows: Array<KinChatSummary> = [];
         for (const member of yield* repo.listMembersByPerson(identity)) {
           if (member.leftAt !== null) continue;
@@ -2607,6 +2628,7 @@ const make = Effect.gen(function* () {
               member,
               chat,
               unread: unread.get(member.chatId),
+              roster: rosters.get(member.chatId) ?? [],
             }),
           );
         }

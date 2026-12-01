@@ -3420,6 +3420,10 @@ describe("KinChatService", () => {
   it.effect("builds the chat list in a fixed number of statements, not a few per chat", () =>
     Effect.gen(function* () {
       const { repo, service, person } = yield* seed();
+      const sql = yield* SqlClient.SqlClient;
+      for (const name of ["meera", "gone"])
+        yield* sql`INSERT INTO kin_people (org_id, person_id, handle, display_name, created_at, access)
+          VALUES (${person.orgId}, ${name}, ${name}, ${name}, ${timestamp}, 'member')`;
       const statements: Array<string> = [];
       const tracer = Tracer.make({
         span(options) {
@@ -3467,6 +3471,26 @@ describe("KinChatService", () => {
             leftAt: null,
             mutedUntil: null,
           });
+          for (const principal of [
+            { _tag: "agent", agentId },
+            { _tag: "person", personId: KinPersonId.make("meera") },
+            { _tag: "person", personId: KinPersonId.make("gone") },
+          ] as const) {
+            const added = yield* repo.addMember({
+              orgId: person.orgId,
+              chatId,
+              memberId: KinMemberId.make(
+                `group-${index}-${principal._tag === "agent" ? principal.agentId : principal.personId}`,
+              ),
+              principal,
+              role: "member",
+              joinedAt: timestamp,
+              leftAt: null,
+              mutedUntil: null,
+            });
+            if (principal._tag === "person" && principal.personId === "gone")
+              yield* repo.leaveChat({ ...added, leftAt: timestamp });
+          }
           yield* service.send(person, {
             chatId,
             body: `Invented note ${index} about the venue`,
@@ -3479,6 +3503,15 @@ describe("KinChatService", () => {
       yield* addGroups(2, 8);
       const many = yield* listed();
       assert.strictEqual(many.list.chats.length, few.list.chats.length + 6);
+      // A group's picture: its present members, others before the viewer.
+      assert.deepStrictEqual(many.list.chats.find((row) => row.chatId === "group-7")?.faces, {
+        shown: [
+          { _tag: "agent", agentId },
+          { _tag: "person", personId: KinPersonId.make("meera") },
+          { _tag: "person", personId: person.personId },
+        ],
+        count: 3,
+      });
       // Per chat: the chat, the viewer's member row, the last messages and their cards.
       assert.isAtMost(many.count - few.count, 6 * 4);
       // What a row may link to (every client, project and deal the viewer sees) is read once a list.

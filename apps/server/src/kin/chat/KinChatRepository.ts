@@ -645,6 +645,10 @@ export class KinChatRepository extends Context.Service<
     readonly listMembersByAgent: (
       input: Scope & { readonly agentId: KinAgentId },
     ) => Effect.Effect<ReadonlyArray<KinChatMember>, RepositoryError>;
+    /** Every present member of every chat the person is in: a chat list's group pictures. */
+    readonly listCoMembersByPerson: (
+      input: Scope & { readonly personId: KinPersonId },
+    ) => Effect.Effect<ReadonlyArray<KinChatMember>, RepositoryError>;
     readonly activeMember: (
       input: ChatScope & { readonly principal: KinChatMember["principal"] },
     ) => Effect.Effect<Option.Option<KinChatMember>, RepositoryError>;
@@ -1731,6 +1735,17 @@ const make = Effect.gen(function* () {
         })(input).pipe(NodeSqliteClient.readOnly);
       },
       Effect.mapError(toRepositoryError("KinChatRepository.listMembersByAgent")),
+    ),
+    listCoMembersByPerson: Effect.fn("KinChatRepository.listCoMembersByPerson")(
+      function* (input) {
+        return yield* SqlSchema.findAll({
+          Request: Schema.Unknown,
+          Result: MemberRow,
+          execute: () =>
+            sql`SELECT ${sql.literal(memberColumns)} FROM kin_chat_members WHERE org_id = ${input.orgId} AND left_at IS NULL AND chat_id IN (SELECT chat_id FROM kin_chat_members WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND left_at IS NULL) ORDER BY chat_id, joined_at, member_id`,
+        })(input).pipe(NodeSqliteClient.readOnly);
+      },
+      Effect.mapError(toRepositoryError("KinChatRepository.listCoMembersByPerson")),
     ),
     activeMember: Effect.fn("KinChatRepository.activeMember")(
       function (input) {
