@@ -976,6 +976,16 @@ export const KinChatSummary = Schema.Struct({
   activeWakeups: Schema.optional(Schema.Array(KinActiveWakeup)),
   /** The Team room has something the viewer hasn't read: a quiet dot, never a count. */
   fresh: Schema.optional(Schema.Boolean),
+  /**
+   * A group's picture: up to three of its members, the others before the viewer, and how many it
+   * has in all. Absent from direct chats and from older hosts.
+   */
+  faces: Schema.optional(
+    Schema.Struct({
+      shown: Schema.Array(KinPrincipal).check(Schema.isMaxLength(3)),
+      count: NonNegativeInt,
+    }),
+  ),
 });
 export type KinChatSummary = typeof KinChatSummary.Type;
 
