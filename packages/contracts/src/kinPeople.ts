@@ -200,6 +200,7 @@ export const KinPeopleSetGithubLoginInput = Schema.Struct({
   orgId: KinOrgId,
   personId: KinPersonId,
   githubLogin: Schema.NullOr(KinGithubLogin),
+  confirm: Schema.optional(Schema.Literal(true)),
 });
 export type KinPeopleSetGithubLoginInput = typeof KinPeopleSetGithubLoginInput.Type;
 
@@ -312,6 +313,7 @@ export const KinPersonProfile = Schema.Struct({
   canEdit: Schema.optional(Schema.Boolean),
   /** Their GitHub username, null when none; only on a profile the reader may change. */
   githubLogin: Schema.optional(Schema.NullOr(KinTrimmedText)),
+  githubLoginPending: Schema.optional(Schema.Literal(true)),
 });
 export type KinPersonProfile = typeof KinPersonProfile.Type;
 export const KinPeopleProfilesResult = Schema.Struct({

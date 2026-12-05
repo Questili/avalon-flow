@@ -12,6 +12,7 @@ import {
   type KinDocVersion,
   type KinDocVersionKind,
   type KinOrgId,
+  type KinRecordKey,
   KinPersonId,
   type KinRecordRelation,
   type KinWorkPrincipal,
@@ -24,7 +25,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { mayActAsOwner, ownerLevelSql } from "../people/KinAccess.ts";
+import { mayActAsOwner, ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
 import {
   applyOperations,
   DOC_BODY_MAX,
@@ -40,7 +41,15 @@ import { KinDocMirror } from "../files/docMirror.ts";
 import { KinRecords, type Writer } from "./KinRecords.ts";
 import { fieldText, listOf, parseFields } from "./lists.ts";
 import { guardPlaybook } from "./playbooks.ts";
-import { actorOf, iso, principal, type RecordRow, toRecord, unavailable } from "./recordRows.ts";
+import {
+  actorOf,
+  inheritedSensitive,
+  iso,
+  principal,
+  type RecordRow,
+  toRecord,
+  unavailable,
+} from "./recordRows.ts";
 import { indexRecord } from "./searchIndex.ts";
 import {
   KIN_OWNER_LEVEL,
@@ -361,6 +370,76 @@ export const isCompanyDoc = (row: Pick<RecordRow, "fieldsJson" | "partyId" | "pr
   row.projectId === null &&
   fieldText(parseFields(row.fieldsJson), "home") === "company";
 const COMPANY_HOME = { home: "company" } as const;
+
+export const onlyOwnerFiles = new KinChatError({
+  reason: "not_allowed",
+  message: "Only the owner can file this document",
+});
+
+export const projectFilingOf = Effect.fn("KinDocs.projectFilingOf")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const projects = yield* sql<{
+    recordId: string;
+    key: KinRecordKey;
+    partyId: string | null;
+    state: RecordRow["state"];
+  }>`SELECT r.record_id AS "recordId", r.key, r.party_id AS "partyId", r.state
+      FROM kin_records r JOIN kin_people p ON p.org_id = r.org_id AND p.person_id = r.owner_id
+      WHERE r.org_id = ${orgId} AND r.register_id = 'projects' AND r.owner_kind = 'person'
+        AND r.owner_id = ${personId} AND p.removed_at IS NULL
+        AND r.sensitive = 0 AND NOT ${inheritedSensitive(sql)}
+      ORDER BY r.record_id`;
+  // An agent's unfiled doc is theirs when the server recorded them as its turn's asker.
+  const asked = yield* sql<{ recordId: string }>`SELECT record_id AS "recordId" FROM kin_records
+      WHERE org_id = ${orgId} AND register_id = 'docs' AND project_id IS NULL AND party_id IS NULL
+        AND created_by_kind = 'agent' AND asked_by_person_id = ${personId}
+      ORDER BY record_id`;
+  return { personId, projects, asked: new Set(asked.map((row) => row.recordId)) };
+});
+
+export type ProjectFiling = Effect.Success<ReturnType<typeof projectFilingOf>>;
+
+export const projectFilingAllowed = (
+  row: RecordRow,
+  filing: ProjectFiling | undefined,
+  destination?: string,
+) => {
+  if (filing === undefined) return false;
+  const kind = kindOf(row);
+  const { personId, projects, asked } = filing;
+  const draftFor = fieldText(parseFields(row.fieldsJson), "draftFor");
+  if (
+    row.state === "dropped" ||
+    row.sensitive !== 0 ||
+    row.inheritedSensitive !== 0 ||
+    special(row) ||
+    isCompanyDoc(row) ||
+    (draftFor !== null && draftFor !== personId) ||
+    kind === "policy" ||
+    kind === "playbook" ||
+    MONEY_DOC_KINDS.includes(kind)
+  )
+    return false;
+  const theirs =
+    row.createdByKind === "person"
+      ? row.createdById === personId
+      : row.createdByKind === "agent" && asked.has(row.recordId);
+  if (
+    row.projectId === null
+      ? row.partyId !== null || !theirs
+      : !projects.some((project) => project.recordId === row.projectId)
+  )
+    return false;
+  return projects.some(
+    (project) =>
+      project.state === "open" &&
+      (destination === undefined || project.recordId === destination) &&
+      (row.partyId === null || project.partyId === row.partyId),
+  );
+};
 
 export const toDocRow = (row: RecordRow, latest: VersionRow, now: number): KinDocRow => {
   const record = toRecord(row, now);
@@ -964,6 +1043,24 @@ export const move = Effect.fn("KinDocs.move")(function* (
     Effect.gen(function* () {
       const records = yield* KinRecords;
       const row = yield* docRow(orgId, ref, writerSees(writer));
+      const files =
+        patch.projectId !== undefined || patch.partyId !== undefined || patch.company !== undefined;
+      if (files && writer.view !== undefined) {
+        const owners = yield* ownerLevelPeople(orgId);
+        for (const personId of writer.view.people) {
+          if (owners.has(personId)) continue;
+          if (
+            patch.projectId == null ||
+            Object.keys(patch).some((field) => field !== "projectId") ||
+            !projectFilingAllowed(row, yield* projectFilingOf(orgId, personId), patch.projectId)
+          )
+            return yield* onlyOwnerFiles;
+        }
+      }
+      // The filing rule above decided for each person behind the turn; the view guard would refuse
+      // any member's project change, so a project-only filing skips it.
+      const { view: _view, ...unviewed } = writer;
+      const updater = files && writer.view !== undefined ? unviewed : writer;
       // A doc has one home: the company, or a client and project.
       const toClient =
         (patch.partyId !== undefined && patch.partyId !== null) ||
@@ -971,7 +1068,7 @@ export const move = Effect.fn("KinDocs.move")(function* (
       const company = patch.company === true ? true : toClient ? false : patch.company;
       yield* records.update(
         orgId,
-        writer,
+        updater,
         row.key,
         {
           ...(company === true
