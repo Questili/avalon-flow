@@ -1964,7 +1964,13 @@ features:
         read_numbers,
         record_number,
         list_waiting,
+        list_needs_you,
+        list_chats,
+        read_chat,
         ask_agent,
+        get_agent_reply,
+        send_message,
+        search,
         list_my_tasks,
         get_task,
         comment_on_task,
@@ -1993,12 +1999,14 @@ features:
       screens let them do, through the same service methods, and every write is marked as from their
       coding agent. It can tick and hand back tasks, nudge holders, hand over open tasks, add entry
       links, pin a project note, restore document versions, undo a shareable memory change, read
-      budgets, restart watches and save goals using the app's permissions. It sends the person's words to their agents in their own direct chats (marked as
-      from their coding agent, never counted as their own word, answering nothing), and no agent's
-      reply comes back through the key. Task tools follow the person's Work permissions, including
-      for private tasks. A task row names its project by key even if the person can't open the
-      project. The other tools still leave out private entries and entries under a private client
-      or project. A tool whose section is off or whose switch the person lacks is not listed. Answering cards, money or mail leaving the company,
+      budgets, restart watches and save goals using the app's permissions. It can read chats and
+      posted replies to agent requests, read the full cards waiting on the person, send a marked
+      message in an existing teammate or group chat, and search what the person can see in the app.
+      Its messages never count as the person's own words or answer a card. Task tools follow the
+      person's Work permissions, including for private tasks. A task row names its project by key
+      even if the person can't open the project. The older client, project, doc and money tools
+      still leave out private entries and entries under a private client or project. A tool whose
+      section is off or whose switch the person lacks is not listed. Answering cards, money or mail leaving the company,
       people and access, connections and keys, the host and settings, and deleting or archiving have
       no tool, and the repository refuses any key-marked write that drops anything or touches a
       money list but making an invoice draft: the server's MCP instructions say so. The key shows

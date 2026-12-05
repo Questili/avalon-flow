@@ -301,6 +301,8 @@ it.effect("a key reaches the tasks its person's screen shows, and changes them a
       ...task,
       checklist: [],
       brief: "Invented brief: two rooms",
+      more: false,
+      next: null,
       material: MATERIAL,
       comments: [],
     });
