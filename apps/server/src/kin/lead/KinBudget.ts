@@ -573,6 +573,7 @@ const make = Effect.gen(function* () {
         );
       }
     },
+    Effect.provideService(SqlClient.SqlClient, sql),
     Effect.catchCauseIf(
       (cause) => !Cause.hasInterruptsOnly(cause),
       () => Effect.logWarning("Kin could not record provider plan status"),
