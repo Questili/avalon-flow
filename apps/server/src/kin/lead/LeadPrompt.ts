@@ -799,7 +799,7 @@ export class KinLeadPrompt extends Context.Service<
                     native.chatId,
                     native.personal,
                     native.schedule.agentId,
-                  )))
+                  ).pipe(Effect.catch(readFailed("Kin personal routine chat unavailable")))))
               ) {
                 skip(`${eventData}\n\n${MISDIRECTED_RUN}`);
                 continue;
