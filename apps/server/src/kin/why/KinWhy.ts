@@ -242,6 +242,10 @@ const turnSources = (
         WHEN e.state = 'queued' THEN 'queued'
         WHEN e.state = 'claimed' AND r.status IN ('queued', 'waiting') THEN r.status
         WHEN e.state = 'claimed' THEN 'working'
+        WHEN e.state = 'expired' AND e.tag = 'chat.message'
+          AND m.why_no_turn IN ('reach_restricted', 'person_turn_limit')
+          AND json_type(CASE WHEN json_valid(e.json) THEN e.json END, '$._admissionRefusal') = 'text'
+          THEN m.why_no_turn
         WHEN e.state = 'expired' THEN 'expired'
         WHEN w.aborted_at IS NOT NULL THEN 'aborted'
         WHEN w.why_code IS NOT NULL THEN w.why_code
