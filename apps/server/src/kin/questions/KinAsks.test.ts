@@ -29,7 +29,7 @@ import { DAY_MS } from "../durations.ts";
 import { closeSubject } from "../open/closeSubject.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import type { CardDraw, PaymentPlan } from "../widgets/cardPlans.ts";
-import { askTurnText, inheritAskPrivacy, type KinAsks, openAskLines } from "./KinAsks.ts";
+import { askTurnText, inheritAskPrivacy, type KinAsks, newAskId, openAskLines } from "./KinAsks.ts";
 
 import {
   agentId,
@@ -109,6 +109,15 @@ const writer = {
   via: "owner",
   askedBy: rhea.personId,
 } as const;
+
+it("redraws a numeric-only ask ID and keeps a letter in any position", () => {
+  const samples = [Uint8Array.of(0, 1, 2, 3, 4), Uint8Array.of(0, 1, 2, 3, 10)];
+  assert.strictEqual(
+    newAskId(() => samples.shift()!),
+    "ASK-0123A",
+  );
+  assert.lengthOf(samples, 0);
+});
 
 it.effect(
   "the ask tool directs the card, closes only its own ask and retries without opening it again",
