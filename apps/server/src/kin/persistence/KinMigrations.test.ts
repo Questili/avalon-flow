@@ -1,4 +1,3 @@
-import ScheduledMigration from "./migrations/K256_Scheduled.ts";
 import { latestOwnTextAtSql } from "../chat/KinChatRepository.ts";
 import K001ChatCore from "./migrations/K001_ChatCore.ts";
 import K003Triggers from "./migrations/K003_Triggers.ts";
@@ -6,7 +5,6 @@ import K031LeadDeliveries from "./migrations/K031_LeadDeliveries.ts";
 import K021PushDevices from "./migrations/K021_PushDevices.ts";
 import PeopleInvitesMigration from "./migrations/K038_PeopleInvites.ts";
 import ChatGrantsLapse from "./migrations/K055_ChatGrantsLapse.ts";
-import K057Schedules from "./migrations/K057_Schedules.ts";
 import K058Work from "./migrations/K058_Work.ts";
 import K059WorkerWithdrawals from "./migrations/K059_WorkerWithdrawals.ts";
 import K060WorkClients from "./migrations/K060_WorkClients.ts";
@@ -421,6 +419,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_floor_latest" },
           { name: "idx_kin_floor_notices_rate" },
           { name: "idx_kin_floor_open" },
+          { name: "idx_kin_gate_hits_at" },
           { name: "idx_kin_lead_access_person" },
           { name: "idx_kin_lead_deliveries_pending" },
           { name: "idx_kin_leads_org_domain" },
@@ -2214,7 +2213,6 @@ describe("Kin migrations", () => {
         yield* K001ChatCore;
         yield* K003Triggers;
         yield* K031LeadDeliveries;
-        yield* K057Schedules;
         yield* BillReadsMigration;
         yield* sql`CREATE TABLE kin_wakeups (last_request_at INTEGER)`;
         yield* sql`CREATE TABLE kin_sql_migrations (migration_id INTEGER PRIMARY KEY,
@@ -3311,7 +3309,24 @@ describe("Kin migrations", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("K256 keeps scheduled outcomes outside the inbox and preserves them on rerun", () =>
+  it.effect("K256 adds the block ledger and preserves rows on rerun", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DROP TABLE kin_gate_hits`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 256`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(256));
+      yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES ('fixture', 'Fixture', 1)`;
+      yield* sql`INSERT INTO kin_gate_hits (at, rule, attempted, place, org_id)
+        VALUES (123, 'role', 'kin.example', 'member', 'fixture')`;
+      const rows = sql`SELECT * FROM kin_gate_hits ORDER BY rowid`;
+      const before = yield* rows;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 256`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(256));
+      assert.deepStrictEqual(yield* rows, before);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("K259 keeps scheduled outcomes outside the inbox and preserves them on rerun", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`ALTER TABLE kin_schedules DROP COLUMN scheduled_zone`;
@@ -3319,12 +3334,16 @@ describe("Kin migrations", () => {
       yield* sql`DROP TABLE kin_scheduled_control`;
       yield* sql`DROP TABLE kin_scheduled_admissions`;
       yield* sql`DROP TABLE kin_scheduled_memory`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 259`;
       yield* sql`INSERT INTO kin_orgs (org_id, name, created_at)
         VALUES ('schedule-fixture', 'Fixture', ${timestamp})`;
-      yield* ScheduledMigration;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(259));
+      const schema = yield* kinSchema;
       yield* sql`INSERT INTO kin_scheduled_results VALUES
         ('schedule-fixture', 'native:fixture', 'fixture-fire', 1, NULL, 0)`;
-      yield* ScheduledMigration;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 259`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(259));
+      assert.deepStrictEqual(yield* kinSchema, schema);
       assert.deepStrictEqual(
         yield* sql`SELECT fire_id, reason FROM kin_scheduled_results
         WHERE org_id = 'schedule-fixture' ORDER BY fire_id`,

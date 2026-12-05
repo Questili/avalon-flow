@@ -21,6 +21,7 @@ import * as Budget from "../lead/KinBudget.ts";
 import * as LeadDelivery from "../lead/LeadDelivery.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as Inbox from "../triggers/KinTriggerInbox.ts";
+import * as DeferralFlow from "../triggers/deferralFlow.ts";
 import * as TriggerService from "../triggers/KinTriggerService.ts";
 import * as Native from "../triggers/kinSchedules.ts";
 import { nativeScheduler } from "../triggers/kinSchedules.testkit.ts";
@@ -65,6 +66,7 @@ const repeatId = scheduledId("memory", repeat.id);
 const key = (id: typeof nativeId) => ({ orgId, id });
 const bindNative = nativeScheduler(orgId, "lead-a", { launches: [], sends: [] }, new Map());
 const layer = Layer.mergeAll(Scheduled.layer, Handler.layer, TriggerService.layer).pipe(
+  Layer.provideMerge(DeferralFlow.layer),
   Layer.provideMerge(LeadDelivery.layer),
   Layer.provideMerge(Budget.layer.pipe(Layer.provide(MemoryCache.layer))),
   Layer.provideMerge(Native.layer.pipe(Layer.provideMerge(bindNative))),

@@ -14,6 +14,7 @@ import * as Scheduler from "../../scheduling/Scheduler.ts";
 import { triggerBackoffMs } from "../durations.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as Inbox from "../triggers/KinTriggerInbox.ts";
+import { KinDeferralSweep, makeDeferral } from "./kinds/deferral.ts";
 import { makeNativeTask } from "./kinds/nativeTask.ts";
 import { makeReminder } from "./kinds/reminder.ts";
 import { makeTask } from "./kinds/task.ts";
@@ -80,6 +81,7 @@ const make = Effect.gen(function* () {
     repo: yield* Repository.KinChatRepository,
     hub: yield* Effect.serviceOption(KinChatHub),
   };
+  const sweeps = yield* KinDeferralSweep;
   const task = yield* makeTask;
   const nativeTask = yield* makeNativeTask();
   const native: Kind = {
@@ -90,6 +92,7 @@ const make = Effect.gen(function* () {
     Kind & { readonly matches: (payload: KinTriggerFired["payload"]) => boolean }
   > = [
     yield* makeReminder(),
+    yield* makeDeferral(),
     {
       ...task,
       prepare: (fire, now) => task.prepare(fire, now).pipe(Effect.map((act) => ({ act }))),
@@ -102,6 +105,7 @@ const make = Effect.gen(function* () {
     attempt: number,
   ) {
     const prepared = yield* Effect.result(kind.prepare(fire, now));
+    if (prepared._tag === "Success" && prepared.success === undefined) return undefined;
     const act: Act | undefined =
       prepared._tag === "Success" ? prepared.success?.act : Effect.fail(prepared.failure);
     if (act === undefined) return false;
@@ -249,17 +253,23 @@ const make = Effect.gen(function* () {
               Date.parse(a.fire.dueAt) - Date.parse(b.fire.dueAt),
           )) {
           const payload = fire.payload;
-          const kind = kinds.find(({ matches }) => matches(payload));
-          if (kind === undefined) continue;
-          const attempted = yield* processFire(kind, fire, now, row.attempts).pipe(
-            Effect.catch(() => fireWarning(row.fireId).pipe(Effect.as(false))),
-          );
-          if (attempted) remaining--;
+          for (const kind of kinds) {
+            if (!kind.matches(payload)) continue;
+            const attempted = yield* processFire(kind, fire, now, row.attempts).pipe(
+              Effect.catch(() => fireWarning(row.fireId).pipe(Effect.as(false))),
+            );
+            if (attempted === undefined) continue;
+            if (attempted) remaining--;
+            break;
+          }
         }
       }
     },
     (effect, orgId) =>
-      effect.pipe(Effect.mapError((cause) => new KinHandlerError({ orgId, cause }))),
+      effect.pipe(
+        Effect.ensuring(sweeps.sweep(orgId, true)),
+        Effect.mapError((cause) => new KinHandlerError({ orgId, cause })),
+      ),
   );
   yield* ticks.register(
     "kin-handler",

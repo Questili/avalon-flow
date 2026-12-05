@@ -1,4 +1,3 @@
-import * as Clock from "effect/Clock";
 import { clearWait } from "../scheduled/runs.ts";
 import {
   KinOrgId,
@@ -49,13 +48,9 @@ const FireKind = Schema.Literals(["time", "github", "github_recheck"]);
 type FireKind = typeof FireKind.Type;
 const PendingRequest = Schema.Struct({
   orgId: KinOrgId,
-  now: Schema.Number,
   limit: Schema.Int.check(Schema.isGreaterThan(0)),
   routines: Schema.optional(
-    Schema.Union([
-      Schema.Array(KinRoutine),
-      Schema.Literals(["deferral", "decision_deferral", "scheduled_task"]),
-    ]),
+    Schema.Union([Schema.Array(KinRoutine), Schema.Literals(["deferral", "scheduled_task"])]),
   ),
   kinds: Schema.optional(Schema.Array(FireKind)),
   after: Schema.optional(KinTriggerFireId),
@@ -141,7 +136,7 @@ export class KinTriggerInbox extends Context.Service<
     readonly listPending: (
       orgId: KinOrgId,
       limit?: number,
-      subjects?: ReadonlyArray<KinRoutine> | "deferral" | "decision_deferral" | "scheduled_task",
+      subjects?: ReadonlyArray<KinRoutine> | "deferral" | "scheduled_task",
       kinds?: ReadonlyArray<FireKind>,
       after?: KinTriggerFireId,
     ) => Effect.Effect<ReadonlyArray<KinTriggerFired>, InboxError>;
@@ -167,22 +162,16 @@ const make = Effect.gen(function* () {
   const pending = SqlSchema.findAll({
     Request: PendingRequest,
     Result: InboxRow,
-    execute: ({ orgId, now, limit, routines, kinds, after }) => sql`
+    execute: ({ orgId, limit, routines, kinds, after }) => sql`
       SELECT payload_json AS payload FROM kin_trigger_inbox
       WHERE org_id = ${orgId} AND consumed_at IS NULL
         AND NOT ${retirementHeld(sql, sql`kin_trigger_inbox`)}
         ${
           routines === undefined
             ? sql``
-            : routines === "decision_deferral"
-              ? sql`AND (retry_at IS NULL OR retry_at <= ${now})
-                AND json_extract(payload_json, '$.payload.subject.type') = 'deferral'
-                AND NOT EXISTS (SELECT 1 FROM kin_deferral_runs d
-                  WHERE d.org_id = kin_trigger_inbox.org_id AND d.on_due = 'remind'
-                    AND d.item_id = json_extract(payload_json, '$.payload.subject.itemId'))`
-              : routines === "deferral" || routines === "scheduled_task"
-                ? sql`AND json_extract(payload_json, '$.payload.subject.type') = ${routines}`
-                : sql`AND json_extract(payload_json, '$.payload.subject.routine') IN (${sql.join(",", false)(routines.map((routine) => sql`${routine}`))})`
+            : routines === "deferral" || routines === "scheduled_task"
+              ? sql`AND json_extract(payload_json, '$.payload.subject.type') = ${routines}`
+              : sql`AND json_extract(payload_json, '$.payload.subject.routine') IN (${sql.join(",", false)(routines.map((routine) => sql`${routine}`))})`
         }
         ${
           kinds === undefined
@@ -266,7 +255,6 @@ const make = Effect.gen(function* () {
       function* (orgId, limit = 100, routines, kinds, after) {
         return (yield* pending({
           orgId,
-          now: yield* Clock.currentTimeMillis,
           limit,
           ...(routines === undefined ? {} : { routines }),
           ...(kinds === undefined ? {} : { kinds }),
