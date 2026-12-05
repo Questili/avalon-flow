@@ -193,7 +193,6 @@ if [[ $feed == self ]]; then
   exit 0
 fi
 
-export KIN_UPDATES_PRIVATE_KEY=$key_path
 # The branded copy has no Git metadata; keep the local build environment instead of using Expo cloud variables.
 export EAS_NO_VCS=1 EAS_PROJECT_ROOT="$scratch/source" EAS_UPDATE_SKIP_ENVIRONMENT_CHECK=1
 command=(npx --yes eas-cli@25.3.0 update --branch "$KIN_UPDATES_CHANNEL" --message "$message")
@@ -205,5 +204,5 @@ if [[ $print_only == 1 ]]; then
   printf '%q ' "${command[@]}"
   printf '%s\n' '--private-key-path "$KIN_UPDATES_PRIVATE_KEY" --non-interactive'
 else
-  "${command[@]}" --private-key-path "$KIN_UPDATES_PRIVATE_KEY" --non-interactive
+  "${command[@]}" --private-key-path "$key_path" --non-interactive
 fi

@@ -60,6 +60,13 @@ Use `--first` only on an empty feed. For Android, substitute its fingerprint and
 
 Open the app online on a phone with the matching build, let it download the update, then fully close and reopen it. In **This phone → About → Running update**, compare the displayed first eight characters with that platform's update ID in the deployed `index.json`. **Built-in** means the app is running the bundle shipped in the install.
 
+After the first deploy, also ask the feed for a native version it does not have. It must answer an empty 204, not a 404 (the app logs a 404 as an error at every launch):
+
+```sh
+curl -i -H 'expo-protocol-version: 1' -H 'expo-platform: ios' -H 'expo-channel-name: production' \
+  -H 'expo-runtime-version: none' "$KIN_UPDATES_URL"
+```
+
 To roll back, check out the earlier good commit with the same native fingerprint and use the same build and deploy steps, passing the **current** feed to `--previous`. This signs a new update ID with a new timestamp and the old code. Re-deploying an older directory is not a rollback for a phone that already downloaded the bad update; the app prefers the newer timestamp. Confirm the new rollback ID on the phone.
 
 **Expo-hosted alternative.** Expo's [code signing documentation](https://docs.expo.dev/eas-update/code-signing/) requires a paid Production or Enterprise plan. With `KIN_UPDATES_URL` unset in the native build, set `KIN_EAS_PROJECT_ID` and the signing certificate instead. Set up the Expo channel to point to the same-named branch. Publish with `--feed expo`, an exported `EXPO_TOKEN`, and the same certificate and key checks. Run with `--print-only` first; removing that flag publishes through EAS rather than staging a Vercel directory.
