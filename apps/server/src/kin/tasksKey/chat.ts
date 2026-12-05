@@ -19,7 +19,7 @@ import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { keySentClientId } from "../chat/keySent.ts";
-import { CATCH_UP_WINDOW, wakeEvent } from "../lead/ChatWake.ts";
+import { CATCH_UP_WINDOW, keyMessageSourceKey, wakeEvent } from "../lead/ChatWake.ts";
 import { codingAgentSource, stampEvent } from "../lead/OutsideContent.ts";
 import { requestHashOf } from "../work/KinRecords.ts";
 import { workFailure } from "../work/recordRows.ts";
@@ -99,6 +99,10 @@ const notFound = new KinChatError({
   reason: "not_found",
   message: "Avalon Flow record not found.",
 });
+
+const isChatError = Schema.is(KinChatError);
+const cannotRead = (error: unknown) =>
+  isChatError(error) && (error.reason === "not_found" || error.reason === "not_allowed");
 
 const speaker = Effect.fn("KinTasksKeyChat.speaker")(function* (
   holder: TasksKeyHolder,
@@ -203,10 +207,7 @@ const projectMessage = Effect.fn("KinTasksKeyChat.projectMessage")(function* (
       ? undefined
       : yield* service.readAsk([personOf(holder)], message.askRef.askId).pipe(
           Effect.map((ask) => ask.widget),
-          Effect.catchIf(
-            (error) => error.reason === "not_found" || error.reason === "not_allowed",
-            () => Effect.succeed(undefined),
-          ),
+          Effect.catchIf(cannotRead, () => Effect.undefined),
         );
   const shown = privateCard ?? card;
   return {
@@ -273,7 +274,11 @@ const decodeReplyIds = Schema.decodeUnknownOption(
 
 export const agentReply = Effect.fn("KinTasksKeyChat.agentReply")(function* (
   holder: TasksKeyHolder,
-  input: { readonly turnId: KinMessageId; readonly cursor?: string | undefined },
+  input: {
+    readonly turnId: KinMessageId;
+    readonly cursor?: string | undefined;
+    readonly limit?: number | undefined;
+  },
 ) {
   const repo = yield* KinChatRepository;
   const sql = yield* SqlClient.SqlClient;
@@ -307,7 +312,7 @@ export const agentReply = Effect.fn("KinTasksKeyChat.agentReply")(function* (
       WHERE s.org_id = ${holder.orgId} AND s.event_id = ${event.eventId}`;
       if (turn === undefined || !turn.source.startsWith(codingAgentSource("")))
         return yield* notFound;
-      const limit = 10;
+      const limit = input.limit ?? 10;
       const ids = Option.getOrElse(decodeReplyIds(turn.ids), () => []);
       const page =
         ids.length === 0
@@ -363,23 +368,24 @@ export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
 ) {
   const service = yield* KinChatService;
   const label = yield* keyLabel(holder);
+  const request = { clientRequestId: input.requestId ?? "", kind: "chat", text: input.text };
   return yield* keyed(holder, () =>
     service
       .send(personOf(holder), {
         chatId: input.chat,
-        clientMessageId: keySentClientId(
-          holder.sessionId,
-          requestHashOf({
-            clientRequestId: input.requestId ?? "",
-            kind: "chat",
-            text: input.text,
-          }).slice(0, 40),
-        ),
+        clientMessageId: keySentClientId(holder.sessionId, requestHashOf(request).slice(0, 40)),
         body: `*Sent by my coding agent, ${label}.*\n\n${input.text}`,
         replies: false,
         keyTeamMessage: true,
       })
       .pipe(
+        Effect.tap((message) =>
+          stampEvent(
+            holder.orgId,
+            keyMessageSourceKey(message.messageId),
+            codingAgentSource(label),
+          ),
+        ),
         Effect.map((message) => ({
           sent: true as const,
           chat: message.chatId,
@@ -419,15 +425,8 @@ export const listCards = Effect.fn("KinTasksKeyChat.listCards")(function* (
         at,
         input.limit ?? 10,
       );
-      const missing = <A, E extends { readonly reason?: string }, R>(
-        read: Effect.Effect<A, E, R>,
-      ) =>
-        read.pipe(
-          Effect.catchIf(
-            (error) => error.reason === "not_found" || error.reason === "not_allowed",
-            () => Effect.succeed(null),
-          ),
-        );
+      const missing = <A, E, R>(read: Effect.Effect<A, E, R>) =>
+        read.pipe(Effect.catchIf(cannotRead, () => Effect.succeed(null)));
       const cards = yield* Effect.forEach(shown, (item) =>
         Effect.gen(function* () {
           const explicit =

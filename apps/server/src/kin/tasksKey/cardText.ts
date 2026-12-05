@@ -42,7 +42,7 @@ export function cardText(widget: KinWidget) {
     if (card === undefined) return base;
     const blocks = decodeKinAskBlocks(card.blocks);
     const extra = [...(blocks?.show ?? []), ...(blocks?.ask ?? [])].map((block) =>
-      "text" in block ? block.text : block.fallback,
+      "text" in block && typeof block.text === "string" ? block.text : block.fallback,
     );
     const send = card.send;
     return {

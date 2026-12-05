@@ -753,9 +753,44 @@ const chatLayer = Groups.layer.pipe(
   Layer.provideMerge(chatEnvironment),
 );
 
+const decodeChatPage = Schema.decodeUnknownSync(
+  Schema.Struct({
+    chats: Schema.Array(Schema.Struct({ chat: KinChatId, unread: Schema.Int })),
+    next: Schema.NullOr(Schema.String),
+    more: Schema.Boolean,
+  }),
+);
+
+const decodeAskReceipt = Schema.decodeUnknownSync(
+  Schema.Struct({ chat: KinChatId, turnId: KinMessageId }),
+);
+
+const decodeTaskComments = Schema.decodeUnknownSync(
+  Schema.Struct({
+    comments: Schema.Array(Schema.Struct({ text: Schema.String })),
+    more: Schema.Boolean,
+    next: Schema.NullOr(Schema.String),
+  }),
+);
+
 it.effect("chat tools follow the app for every role and never answer a card", () =>
   Effect.gen(function* () {
-    const { orgId, rhea, meera, dev, zoya, arjun, repo, sql } = yield* roundTwo;
+    const {
+      orgId,
+      rhea,
+      meera,
+      dev,
+      zoya,
+      arjun,
+      repo,
+      sql,
+      make,
+      person: principal,
+    } = yield* roundTwo;
+    yield* make("Invented project with a lead", {
+      list: "projects",
+      owner: principal(dev.app[0]!.personId),
+    });
     const groups = yield* Groups.KinGroups;
     const service = yield* ChatService.KinChatService;
     const group = yield* groups.create(rhea.app, {
@@ -793,18 +828,12 @@ it.effect("chat tools follow the app for every role and never answer a card", ()
       assert.strictEqual(snapshot._tag, "snapshot");
       if (snapshot._tag !== "snapshot") return yield* Effect.die("no chat snapshot");
       const result = yield* person.use("list_chats", { limit: 1 });
-      const chatPage = Schema.decodeUnknownSync(
-        Schema.Struct({
-          chats: Schema.Array(Schema.Struct({ chat: KinChatId, unread: Schema.Int })),
-          next: Schema.NullOr(Schema.String),
-          more: Schema.Boolean,
-        }),
-      );
-      const head = chatPage(result.structuredContent);
+
+      const head = decodeChatPage(result.structuredContent);
       const tail =
         head.next === null
           ? []
-          : chatPage(
+          : decodeChatPage(
               (yield* person.use("list_chats", { limit: 49, cursor: head.next })).structuredContent,
             ).chats;
       assert.deepStrictEqual(
@@ -813,6 +842,18 @@ it.effect("chat tools follow the app for every role and never answer a card", ()
           .map((one) => ({ chat: one.chatId, unread: one.unread }))
           .sort((a, b) => a.chat.localeCompare(b.chat)),
       );
+      const matchingChats = snapshot.chats.filter(
+        (one) => one.chatId === direct.chatId && person === meera,
+      );
+      hasResult(yield* person.use("search", { text: "Dev Malhotra", kind: "chats" }), {
+        hits: matchingChats.map(({ chatId }) => ({
+          key: chatId,
+          title: "Dev Malhotra",
+          snippet: "",
+          kind: "chats",
+        })),
+        more: false,
+      });
       const personal = yield* Effect.result(
         service.history(person.app, {
           chatId: direct.chatId,
@@ -944,11 +985,9 @@ it.effect(
       const { orgId, rhea, meera, dev, zoya, repo, sql } = yield* roundTwo;
       const agentId = yield* chatLead(rhea.app[0]!);
       const service = yield* ChatService.KinChatService;
-      const ids = Schema.decodeUnknownSync(
-        Schema.Struct({ chat: KinChatId, turnId: KinMessageId }),
-      );
+
       for (const person of [rhea, meera, dev, zoya]) {
-        const start = ids(
+        const start = decodeAskReceipt(
           (yield* person.use("ask_agent", { agent: "Guide", text: "Look up the launch." }))
             .structuredContent,
         );
@@ -972,6 +1011,13 @@ it.effect(
           body: "Invented answer from this turn.",
           audience: "chat",
         });
+        const continued = yield* service.notice({
+          orgId,
+          chatId: start.chat,
+          messageId: KinMessageId.make(`continued-${start.turnId}`),
+          body: "Second part of the invented answer.",
+          audience: "chat",
+        });
         const other = yield* service.notice({
           orgId,
           chatId: start.chat,
@@ -984,9 +1030,9 @@ it.effect(
         VALUES (${writeWake}, ${orgId}, ${agentId}, 'fixture', 0, 'completed', '[]')`;
         yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
         queued_at, state, wakeup_id, replied_at) VALUES (${event.eventId}, ${orgId}, ${agentId}, 'chat.message',
-        'P1', ${JSON.stringify({ _keyReply: [reply.message.messageId] })}, 0, 0, 'done', ${writeWake}, 1)`;
-        // Only one of the two messages in this wake-up was bound to this ask.
-        for (const one of [reply, other])
+        'P1', ${JSON.stringify({ _keyReply: [reply.message.messageId, continued.message.messageId] })}, 0, 0, 'done', ${writeWake}, 1)`;
+        // The chat's other post from this wake-up was not bound to this ask.
+        for (const one of [reply, continued, other])
           yield* sql`UPDATE kin_messages SET source_wakeup_id = ${writeWake}, author_kind = 'agent',
           author_member_id = ${agentMember!.memberId}, author_agent_id = ${agentId},
           author_owner_person_id = ${rhea.app[0]!.personId}, author_thread_id = 'reply-fixture'
@@ -996,22 +1042,36 @@ it.effect(
           limit: 100,
           beforeSeq: Number.MAX_SAFE_INTEGER,
         });
-        const matched = found.messages.find((one) => one.messageId === reply.message.messageId)!;
-        hasResult(yield* person.use("get_agent_reply", { turnId: start.turnId }), {
+        const textOf = (id: KinMessageId) => {
+          const message = found.messages.find((one) => one.messageId === id)!;
+          return {
+            message: message.messageId,
+            at: message.createdAt,
+            by: "Guide",
+            text: message.body,
+            card: null,
+          };
+        };
+        hasResult(yield* person.use("get_agent_reply", { turnId: start.turnId, limit: 1 }), {
           state: "replied",
           reason: null,
-          more: false,
-          next: null,
-          messages: [
-            {
-              message: matched.messageId,
-              at: matched.createdAt,
-              by: "Guide",
-              text: matched.body,
-              card: null,
-            },
-          ],
+          more: true,
+          next: String(continued.message.seq),
+          messages: [textOf(continued.message.messageId)],
         });
+        hasResult(
+          yield* person.use("get_agent_reply", {
+            turnId: start.turnId,
+            cursor: String(continued.message.seq),
+          }),
+          {
+            state: "replied",
+            reason: null,
+            more: false,
+            next: null,
+            messages: [textOf(reply.message.messageId)],
+          },
+        );
         yield* sql`UPDATE kin_events SET state = 'expired', replied_at = NULL, json = '{}'
         WHERE org_id = ${orgId} AND event_id = ${event.eventId}`;
         hasResult(yield* person.use("get_agent_reply", { turnId: start.turnId }), {
@@ -1208,14 +1268,10 @@ it.effect("get_task continues to older comments and open_client continues its co
       hasResult(yield* rhea.use("comment_on_task", { key: task.key, text: `Comment ${i}.` }), {
         posted: true,
       });
-    const read = Schema.decodeUnknownSync(
-      Schema.Struct({
-        comments: Schema.Array(Schema.Struct({ text: Schema.String })),
-        more: Schema.Boolean,
-        next: Schema.NullOr(Schema.String),
-      }),
+
+    const head = decodeTaskComments(
+      (yield* rhea.use("get_task", { key: task.key })).structuredContent,
     );
-    const head = read((yield* rhea.use("get_task", { key: task.key })).structuredContent);
     assert.strictEqual(head.comments.length, 10);
     assert.isTrue(head.more);
     hasResult(yield* rhea.use("get_task", { key: task.key, cursor: head.next }), {
@@ -1223,8 +1279,9 @@ it.effect("get_task continues to older comments and open_client continues its co
       more: false,
     });
     assert.deepStrictEqual(
-      read((yield* rhea.use("get_task", { key: task.key, cursor: head.next })).structuredContent)
-        .comments,
+      decodeTaskComments(
+        (yield* rhea.use("get_task", { key: task.key, cursor: head.next })).structuredContent,
+      ).comments,
       [{ text: "Comment 0." }],
     );
     const client = yield* make("Invented wide client", { list: "clients" });

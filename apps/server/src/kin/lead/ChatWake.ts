@@ -75,6 +75,7 @@ export const wakeEvent = (
     ? { ...base, _tag: "chat.message" }
     : { ...base, _tag: "widget.action", actionId };
 };
+export const keyMessageSourceKey = (messageId: KinMessageId) => `key-message:${messageId}`;
 // Matches the resume expiry: older unanswered messages are not worth a wake-up after downtime.
 export const CATCH_UP_WINDOW = { hours: 24 } as const;
 const CATCH_UP_LIMIT_PER_ORG = 200;
@@ -228,7 +229,15 @@ const make = Effect.gen(function* () {
   });
 
   const enqueue = (event: KinEvent) =>
-    queue.enqueue(event).pipe(
+    (event._tag === "chat.message"
+      ? sql.withTransaction(
+          sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+            SELECT org_id, ${event.eventId}, outside_from FROM kin_event_outside
+            WHERE org_id = ${event.orgId} AND event_id = ${keyMessageSourceKey(event.messageId)}
+            ON CONFLICT (org_id, event_id) DO NOTHING`.pipe(Effect.andThen(queue.enqueue(event))),
+        )
+      : queue.enqueue(event)
+    ).pipe(
       Effect.map((result) => (result.duplicate ? ("duplicate" as const) : ("queued" as const))),
       Effect.catchTags({
         KinEventQueueRetiredAgent: () => Effect.succeed("refused" as const),

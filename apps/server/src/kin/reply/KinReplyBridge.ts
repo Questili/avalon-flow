@@ -562,6 +562,7 @@ type AnswerItem = Extract<OrchestrationV2TurnItem, { type: "assistant_message" }
 /** The model's own words. Its reasoning never reaches a chat, even shown as an update. */
 const isAnswer = (item: OrchestrationV2TurnItem) =>
   item.type === "assistant_message" && !isClaudeThinkingItem(item);
+const encodeReplyIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(KinMessageId)));
 const withoutNul = (text: string) => text.replaceAll("\u0000", "");
 const textOf = (item: AnswerItem, projection?: Pick<OrchestrationV2ThreadProjection, "messages">) =>
   withoutNul(
@@ -627,7 +628,9 @@ const make = Effect.gen(function* () {
           .flatMap((one) => one.eventIds);
         if (eventIds.length === 0) return;
         const now = yield* Clock.currentTimeMillis;
-        const ids = JSON.stringify(messages.map((message) => message.messageId));
+        const ids = yield* encodeReplyIds(messages.map((message) => message.messageId)).pipe(
+          Effect.orDie,
+        );
         yield* sql`UPDATE kin_events SET replied_at = COALESCE(replied_at, ${now}),
           json = CASE WHEN ${messages.length} > 0 AND tag = 'chat.message' AND EXISTS (
             SELECT 1 FROM kin_event_outside stamp

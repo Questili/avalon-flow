@@ -893,7 +893,7 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("get_agent_reply", {
     ...shared,
     description: `Read the reply to one ask_agent turn, or learn that it is still working or did not reply. Check once; don't keep polling. ${TaskPaging}`,
-    parameters: Schema.Struct({ turnId: AskTurn, cursor: TaskCursor }),
+    parameters: Schema.Struct({ turnId: AskTurn, cursor: TaskCursor, limit: chatLimit(20) }),
     success: Schema.Struct({
       ...Page,
       state: Schema.Literals(["replied", "still_working", "did_not_reply"]),
@@ -1644,7 +1644,7 @@ const handlers = McpToolAccess.toLayer(TasksKeyToolkit, {
       asHolder((holder) =>
         requireSection(holder, "clients").pipe(
           Effect.andThen(updateProject(holder, input)),
-          Effect.andThen(openProject(holder, input.key, input)),
+          Effect.andThen(openProject(holder, input.key)),
         ),
       ),
     ),

@@ -11,6 +11,8 @@ import type { TasksKeyHolder } from "./TasksKeys.ts";
 
 type SearchKind = "work" | "clients" | "docs" | "projects" | "chats";
 
+type SearchHit = { kind: string; key: string; title: string; snippet: string };
+
 export const search = Effect.fn("KinTasksKey.search")(function* (
   holder: TasksKeyHolder,
   input: {
@@ -38,15 +40,16 @@ export const search = Effect.fn("KinTasksKey.search")(function* (
   ))
     .filter((row) => words.every((word) => row.title.toLowerCase().includes(word)))
     .sort((a, b) => a.title.localeCompare(b.title) || a.key.localeCompare(b.key));
-  const hits = named.slice(at, at + limit + 1);
-  if (hits.length <= limit && input.kind !== "chats") {
+  const hits: Array<SearchHit> = named.slice(at, at + limit + 1);
+  const kind = input.kind;
+  if (hits.length <= limit && kind !== "chats") {
     const found = yield* keyed(holder, (people) =>
       Docs.search(
         people,
         {
           orgId: holder.orgId,
           text: input.text,
-          kinds: input.kind === undefined ? ["work", "clients", "docs", "projects"] : [input.kind],
+          kinds: kind === undefined ? ["work", "clients", "docs", "projects"] : [kind],
           limit: limit + 1 - hits.length,
         },
         Math.max(0, at - named.length),
