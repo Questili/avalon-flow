@@ -37,6 +37,7 @@ import * as Scheduler from "../../scheduling/Scheduler.ts";
 import * as Vcs from "../../vcs/VcsProcess.ts";
 import * as Chat from "../chat/KinChatService.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
+import { iso } from "../dayText.ts";
 import { turnAudience } from "../lead/Audience.ts";
 import * as Budget from "../lead/KinBudget.ts";
 import * as Queue from "../lead/KinEventQueue.ts";
@@ -1873,7 +1874,7 @@ it.effect("remind, ask and chase act at due, noting lateness", () => {
       ),
     );
     assert.equal((yield* runOf("def-x"))?.state, "armed");
-    const settledAt = new Date(dueAt + 20 * 60_000).toISOString();
+    const settledAt = iso(dueAt + 20 * 60_000);
     assert.deepStrictEqual(yield* readRuns(sql, orgId, scheduledId("once", chase.id), 5), [
       { at: settledAt, outcome: "posted" },
     ]);
@@ -1921,7 +1922,7 @@ it.effect(
       assert.equal((yield* cardOf("def-m")).phase, "asked");
       for (const entry of items)
         assert.deepStrictEqual(yield* readRuns(sql, orgId, scheduledId("once", entry.id), 5), [
-          { at: new Date(dueAt).toISOString(), outcome: "posted" },
+          { at: iso(dueAt), outcome: "posted" },
         ]);
       assert.lengthOf(
         yield* sql`SELECT fire_id FROM kin_scheduled_admissions
