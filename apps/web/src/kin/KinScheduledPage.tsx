@@ -307,13 +307,20 @@ function ScheduledItemSheet(
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [said, setSaid] = useState<string | null>(null);
+  // A line stands while the item still shows what was done: a newer run, or a pause or resume
+  // from elsewhere, is newer news.
+  const [said, setSaid] = useState<{
+    readonly text: string;
+    readonly before: string | null;
+    readonly paused?: boolean;
+  } | null>(null);
 
   /** One change: fresh reads and a line saying so, or the host's refusal in its own words. */
   const settle = async (
     answer: Awaited<ReturnType<typeof run.pause>>,
     done: string,
     gone = false,
+    paused?: boolean,
   ) => {
     setBusy(false);
     props.onChanged();
@@ -328,7 +335,7 @@ function ScheduledItemSheet(
       toastManager.add({ type: "success", title: done });
       props.onClose();
     } else {
-      setSaid(done);
+      setSaid({ text: done, before: detail?.item.lastRun?.at ?? null, paused });
       appAtomRegistry.refresh(itemAtom);
     }
     return true;
@@ -337,11 +344,12 @@ function ScheduledItemSheet(
     command: (typeof run)["resume"],
     done: string,
     gone = false,
+    paused?: boolean,
   ): Promise<boolean> => {
     setBusy(true);
     setProblem(null);
     setSaid(null);
-    return settle(await command({ environmentId, input: { orgId, id } }), done, gone);
+    return settle(await command({ environmentId, input: { orgId, id } }), done, gone, paused);
   };
 
   let content: ReactNode;
@@ -368,12 +376,18 @@ function ScheduledItemSheet(
         now={props.now}
         busy={busy}
         problem={problem}
-        said={said}
+        said={
+          said !== null &&
+          (detail.item.lastRun?.at ?? null) === said.before &&
+          (said.paused === undefined || said.paused === (detail.item.pause !== null))
+            ? said.text
+            : null
+        }
         onPause={() => {
           setNote("");
           setAsking("pause");
         }}
-        onResume={() => void act(run.resume, m(KIN_SCHEDULED.resumed))}
+        onResume={() => void act(run.resume, m(KIN_SCHEDULED.resumed), false, false)}
         onRunNow={() => void act(run.runNow, m(KIN_SCHEDULED.running))}
         onEdit={() => setAsking("edit")}
         onDelete={() => setAsking("delete")}
@@ -423,7 +437,7 @@ function ScheduledItemSheet(
             setSaid(null);
             void run
               .pause({ environmentId, input: { orgId, id, ...kinScheduledPauseNote(note) } })
-              .then((answer) => settle(answer, m(KIN_SCHEDULED.paused)));
+              .then((answer) => settle(answer, m(KIN_SCHEDULED.paused), false, true));
           }
         }}
         onClose={() => setAsking(null)}

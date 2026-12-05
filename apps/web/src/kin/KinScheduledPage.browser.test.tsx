@@ -198,10 +198,27 @@ describe("Scheduled, an item", () => {
     await expect.element(sheet.getByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     await expect.element(sheet.getByRole("button", { name: "Resume" })).not.toBeInTheDocument();
 
+    const paused = {
+      ...item,
+      pause: {
+        by: { personId: KinPersonId.make("p-maya"), name: "Maya Rossi" },
+        note: "Away in Jan",
+      },
+      can: { ...item.can, pause: false },
+    };
+    state.answer = (name) => {
+      if (name === "pause") state.detail = { ...(state.detail as object), item: paused };
+      return undefined;
+    };
     await userEvent.click(sheet.getByRole("button", { name: "Pause" }));
     await userEvent.fill(page.getByRole("textbox", { name: "Note (optional)" }), " Away in Jan ");
     await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Pause" }));
     await expect.element(page.getByText("Paused", { exact: true })).toBeVisible();
+    // Resumed elsewhere: the host says Scheduled moved, and "Paused" is no longer true.
+    hostSays({ scheduled: 1, boot: "run-b" });
+    state.detail = { ...(state.detail as object), item };
+    hostSays({ scheduled: 2, boot: "run-b" });
+    await expect.element(page.getByText("Paused", { exact: true })).not.toBeInTheDocument();
 
     await userEvent.click(sheet.getByRole("button", { name: "Delete" }));
     await expect.element(page.getByText("Delete it?")).toBeVisible();
@@ -266,6 +283,7 @@ describe("Scheduled, an item", () => {
     await using _screen = await render(scheduledPage({ item: "s-1" }));
     await userEvent.click(page.getByRole("button", { name: "Run now" }));
     await expect.element(page.getByText("No runs yet.")).toBeVisible();
+    await expect.element(page.getByText("It runs in a moment")).toBeVisible();
     const ran = { at: "2026-12-06T09:00:00.000Z", outcome: "nothing_new" as const };
     state.detail = { item: { ...item, lastRun: ran }, words: "w", runs: [ran] };
     // Another topic moving reads nothing again.
@@ -275,6 +293,7 @@ describe("Scheduled, an item", () => {
     const sheet = page.getByRole("dialog");
     await expect.element(sheet.getByText("Nothing new to report")).toBeVisible();
     await expect.element(sheet.getByText("No runs yet.")).not.toBeInTheDocument();
+    await expect.element(sheet.getByText("It runs in a moment")).not.toBeInTheDocument();
   });
 });
 
