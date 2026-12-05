@@ -19,7 +19,7 @@ export function triggerSources({
       id: sql`i.fire_id`,
       at: sql`i.received_at`,
       attempts: sql`i.attempts`,
-      until: sql`i.retry_at`,
+      until: sql`CASE WHEN i.retry_at <= 8640000000000000 THEN i.retry_at END`,
       endedAt: sql`i.consumed_at`,
       chatId: recordedChat,
       agentId: sql`n.agent_id`,

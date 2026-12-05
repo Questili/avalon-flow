@@ -1,3 +1,4 @@
+import { KinScheduled } from "../scheduled/KinScheduled.ts";
 import { registerToolkit } from "../mcp/registerToolkit.ts";
 import * as SocialMcp from "../social/mcp.ts";
 import * as SalesMcp from "../sales/mcp.ts";
@@ -251,6 +252,8 @@ const runner = Layer.effectDiscard(
     const memory = yield* Memory.Memory;
     const stop = yield* KinStop.KinStop;
     const ownerTimeZone = yield* Effect.serviceOption(OwnerTimeZone.KinOwnerTimeZone);
+    const scheduled = yield* Effect.serviceOption(KinScheduled);
+    const native = yield* Effect.serviceOption(KinSchedules.KinSchedules);
     // The owner's Undo on a memory change card runs on this runtime's writer.
     const writer = yield* Effect.serviceOption(Writer.MemoryWriter);
     const memoryChanges = yield* Effect.serviceOption(KinMemoryChanges);
@@ -319,6 +322,8 @@ const runner = Layer.effectDiscard(
       yield* stop.attach({ ...(yield* KinStop.makeFanOut(routines)), abort: runner.abort });
       if (Option.isSome(routines) && Option.isSome(ownerTimeZone))
         yield* ownerTimeZone.value.attach(routines.value);
+      if (Option.isSome(native) && Option.isSome(scheduled))
+        yield* scheduled.value.attach(native.value);
       yield* runner.start.pipe(Effect.provideContext(context));
     }).pipe(forkParked);
   }),
@@ -376,7 +381,7 @@ const registration = Layer.mergeAll(
   registerToolkit(withAlwaysLoaded(KinPulseToolkit), pulseHandlers),
 );
 const toolkit = LeadMemory.layer.pipe(
-  Layer.provide(KinSchedules.layer),
+  Layer.provideMerge(KinSchedules.layer),
   Layer.provideMerge(Writer.layer),
   Layer.provide(memoryPullRequests),
   Layer.provide(LeadMemory.authority),

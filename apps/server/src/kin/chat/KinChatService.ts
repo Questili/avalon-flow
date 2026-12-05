@@ -390,7 +390,6 @@ export type KinChatServiceShape = {
       readonly chatId: KinChatId;
       readonly messageId: KinMessageId;
       readonly body: string;
-      readonly lead?: true;
       readonly money?: ReadonlyArray<string>;
       /** An earlier turn's message: joined only while nothing but Kin's lines came after it. */
       readonly onlyIfLast?: true;
@@ -1918,10 +1917,12 @@ const make = Effect.gen(function* () {
         );
         applied = state === null ? null : { state, closed: false };
       } else if (scheduled !== null)
-        applied = yield* ScheduledTasks.applyScheduledTaskTap(widget, scheduled, nowMs).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError(cardTapError),
-        );
+        applied = yield* ScheduledTasks.applyScheduledTaskTap(
+          widget,
+          scheduled,
+          nowMs,
+          identity.personId,
+        ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(cardTapError));
       if (applied !== null) {
         const at = yield* now;
         const updated = yield* repo.updateWidget({

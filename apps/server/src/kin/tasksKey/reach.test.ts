@@ -675,6 +675,13 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.files.setAudience": "stays in the app: 3 (access to documents)",
   "kin.files.label": "stays in the app: 3 (access to documents)",
   "kin.files.check": "stays in the app: 5 (host, company sections and settings)",
+  "kin.scheduled.list": "not a person action (screens only: Scheduled list)",
+  "kin.scheduled.get": "not a person action (screens only: Scheduled detail)",
+  "kin.scheduled.pause": "stays in the app: 5 (pausing a scheduled item)",
+  "kin.scheduled.resume": "stays in the app: 5 (resuming a scheduled item)",
+  "kin.scheduled.delete": "stays in the app: 6 (deleting or archiving)",
+  "kin.scheduled.runNow": "stays in the app: 5 (running a scheduled item now)",
+  "kin.scheduled.edit": "stays in the app: 5 (editing a scheduled item)",
   "kin.work.lists": ["list_lists"],
   "kin.work.updateList":
     "stays in the app: 5 (host, company sections and settings) (a list's definition)",

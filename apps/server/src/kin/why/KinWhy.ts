@@ -89,7 +89,7 @@ function windowFor(sql: SqlClient.SqlClient, input: WhyFilter, now: number) {
     dateRange?: Fragment,
   ) => {
     const absent = sql`NULL`;
-    const cursor =
+    const beforeRow =
       before === undefined
         ? sql``
         : sql`AND (${c.at}, ${kind}, ${c.id}) < (${before.at}, ${before.kind}, ${before.id})`;
@@ -109,7 +109,7 @@ function windowFor(sql: SqlClient.SqlClient, input: WhyFilter, now: number) {
         dateRange === undefined
           ? sql`${c.at} >= ${since} AND ${c.at} <= ${through}`
           : sql`${dateRange} >= ${iso(since)} AND ${dateRange} <= ${iso(through)}`
-      } ${where} ${cursor}
+      } ${where} ${beforeRow}
       ORDER BY at DESC, id DESC LIMIT ${KIN_WHY_PAGE_SIZE + 1}
     )`;
   };

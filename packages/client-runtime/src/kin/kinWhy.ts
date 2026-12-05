@@ -27,6 +27,11 @@ export const KIN_WHY_ENGLISH = {
     "Retrying",
     "Avalon Flow put the work back in the queue after an unsuccessful attempt.",
   ],
+  schedule_paused: ["Schedule paused", "This item is waiting for someone to resume its schedule."],
+  scheduled_limit: [
+    "Scheduled allowance used",
+    "This scheduled run is waiting for the person’s daily allowance to reset.",
+  ],
   budget: ["Waiting for allowance", "Avalon Flow deferred the work until an allowance resets."],
   slow: [
     "Slow turn",

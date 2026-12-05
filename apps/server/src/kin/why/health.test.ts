@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { KinOrgId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -18,9 +19,15 @@ it.effect(
     Effect.gen(function* () {
       yield* TestClock.setTime(now);
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Test company', '2026-11-07T00:00:00.000Z')`;
-      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
-      VALUES ('pat', ${orgId}, 'pat', 'Pat', '2026-11-07T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Test company', '2026-11-07T00:00:00.000Z'),
+      ('other', 'Other company', '2026-11-07T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, time_zone)
+      VALUES ('pat', ${orgId}, 'pat', 'Pat', '2026-11-07T00:00:00.000Z', 'member', 'Asia/Kolkata'),
+      ('cam', ${orgId}, 'cam', 'Cam', '2026-11-07T00:00:00.000Z', 'owner', 'UTC')`;
+      yield* sql`INSERT INTO kin_scheduled_admissions (org_id, fire_id, person_id, day)
+      VALUES (${orgId}, 'admitted', 'pat', '2026-11-20'),
+      (${orgId}, 'previous-day', 'pat', '2026-11-19'),
+      ('other', 'other-company', 'pat', '2026-11-20')`;
       yield* sql`INSERT INTO kin_memory_shared_writes (org_id, wakeup_id, item_id, person_id, bytes, written_at)
       VALUES (${orgId}, 'example', 'example', 'pat', 42, ${now - 1000})`;
       yield* sql`INSERT INTO kin_troubles (trouble_id, org_id, cause, opened_at, detail)
@@ -38,6 +45,15 @@ it.effect(
       assert.include(
         entries.find((one) => one.kind === "shared_memory_bytes"),
         { used: 42, limit: 20_000 },
+      );
+      const scheduled = entries.filter((one) => one.kind === "scheduled_runs");
+      assert.lengthOf(scheduled, 2);
+      const [owner, member] = scheduled;
+      assert.include(owner, { id: "cam", used: 0, limit: 60 });
+      assert.include(member, { id: "pat", used: 1, limit: 20 });
+      assert.strictEqual(
+        member?.resetsAt ? DateTime.formatIso(member.resetsAt) : null,
+        "2026-11-20T18:30:00.000Z",
       );
       assert.include(
         entries.find((one) => one.kind === "host_trouble"),

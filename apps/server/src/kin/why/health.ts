@@ -17,6 +17,8 @@ import { DAY_MS, MINUTE_MS, WEEK_MS } from "../durations.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
 import { KinPictures } from "../pictures/KinPictures.ts";
 import { KinPushSender } from "../push/KinPushSenderService.ts";
+import { allowance as scheduledAllowance } from "../scheduled/runs.ts";
+import { personAccess } from "../scheduled/rows.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
 import { whyHealthState } from "./healthState.ts";
 import { SHARED_BYTES_PER_DAY, SHARED_WRITES_PER_DAY } from "./sharedMemoryCaps.ts";
@@ -118,6 +120,23 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
       : kind === after.kind
         ? sql`AND ${column} > ${after.id}`
         : sql`AND 0`;
+  for (const row of yield* sql<{ id: string; name: string }>`
+    SELECT p.person_id AS id, p.display_name AS name FROM kin_people p
+    WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
+      ${from("scheduled_runs", sql.literal("p.person_id"))}
+    ORDER BY p.person_id LIMIT ${max}`) {
+    const person = yield* personAccess(sql, orgId, row.id);
+    if (person === undefined) continue;
+    const usage = yield* scheduledAllowance(sql, orgId, row.id, person, now);
+    yield* add("scheduled_runs", row.id, "allowance", {
+      personId: row.id,
+      personName: row.name,
+      used: usage.usedToday,
+      limit: usage.cap,
+      resetsAt: usage.reset,
+    });
+  }
+
   for (const row of yield* sql<{ id: string; fired: number; cap: number }>`
     SELECT r.rule_id AS id, CASE WHEN r.month = ${month} THEN r.fired ELSE 0 END AS fired,
       r.monthly_cap AS cap FROM kin_mail_rules r

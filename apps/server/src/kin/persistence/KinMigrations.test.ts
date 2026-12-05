@@ -3342,7 +3342,7 @@ describe("Kin migrations", () => {
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* migrateThrough(258);
+        yield* migrateThrough(259);
         yield* sql`INSERT INTO kin_orgs VALUES ('org', 'Fixture company', ${timestamp})`;
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
         VALUES ('pat', 'org', 'pat', 'Pat', ${timestamp})`;
@@ -3389,6 +3389,32 @@ describe("Kin migrations", () => {
       yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 256`;
       assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(256));
       assert.deepStrictEqual(yield* rows, before);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("K259 keeps scheduled outcomes outside the inbox and preserves them on rerun", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`ALTER TABLE kin_schedules DROP COLUMN scheduled_zone`;
+      yield* sql`DROP TABLE kin_scheduled_results`;
+      yield* sql`DROP TABLE kin_scheduled_control`;
+      yield* sql`DROP TABLE kin_scheduled_admissions`;
+      yield* sql`DROP TABLE kin_scheduled_memory`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 259`;
+      yield* sql`INSERT INTO kin_orgs (org_id, name, created_at)
+        VALUES ('schedule-fixture', 'Fixture', ${timestamp})`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(259));
+      const schema = yield* kinSchema;
+      yield* sql`INSERT INTO kin_scheduled_results VALUES
+        ('schedule-fixture', 'native:fixture', 'fixture-fire', 1, NULL, 0)`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 259`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(259));
+      assert.deepStrictEqual(yield* kinSchema, schema);
+      assert.deepStrictEqual(
+        yield* sql`SELECT fire_id, reason FROM kin_scheduled_results
+        WHERE org_id = 'schedule-fixture' ORDER BY fire_id`,
+        [{ fire_id: "fixture-fire", reason: null }],
+      );
     }).pipe(Effect.provide(layer)),
   );
 

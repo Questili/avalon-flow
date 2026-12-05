@@ -5,6 +5,17 @@ import {
   KinWhyCode,
   type KinTriggerFireId,
 } from "@t3tools/contracts";
+import { KinChatHub } from "../chat/KinChatHub.ts";
+import * as Repository from "../chat/KinChatRepository.ts";
+import {
+  HANDED_OFF,
+  clearWait,
+  heldUntil,
+  markAdmission,
+  recordRun,
+  scheduledGate,
+  targetOf,
+} from "../scheduled/runs.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -20,7 +31,9 @@ import * as Inbox from "../triggers/KinTriggerInbox.ts";
 import { KinDeferralSweep, makeDeferral } from "./kinds/deferral.ts";
 import { makeNativeTask } from "./kinds/nativeTask.ts";
 import { makeReminder } from "./kinds/reminder.ts";
-import { makeTask } from "./kinds/task.ts";
+import { updateScheduleCard } from "../scheduled/cardState.ts";
+import { iso } from "../dayText.ts";
+import { clearDroppedTaskTap, makeTask } from "./kinds/task.ts";
 import { GIVE_UP_MS } from "./stale.ts";
 import { whyHealthState } from "../why/healthState.ts";
 
@@ -56,12 +69,17 @@ const isPermanent = (error: unknown) => {
 };
 
 type FireError = { readonly _tag: string };
-type Committed = { readonly afterCommit?: Effect.Effect<void, FireError> };
-type Act = Effect.Effect<
-  (typeof Outcome.Type & Committed & { readonly hold?: true }) | undefined,
-  FireError
->;
-type Prepared = { readonly act: Act | undefined; readonly title?: string };
+type Committed = {
+  readonly afterCommit?: Effect.Effect<void, FireError>;
+  readonly settledOnHandoff?: true | "agent";
+  readonly hold?: true;
+};
+type Act = Effect.Effect<(typeof Outcome.Type & Committed) | undefined, FireError>;
+type Prepared = {
+  readonly act: Act | undefined;
+  readonly title?: string;
+  readonly obsolete?: true;
+};
 
 interface Kind {
   readonly prepare: (
@@ -90,6 +108,11 @@ const make = Effect.gen(function* () {
       counts.set(orgId, (counts.get(orgId) ?? 0) + 1);
     });
   const ticks = yield* Scheduler.Scheduler;
+  const results = {
+    sql,
+    repo: yield* Repository.KinChatRepository,
+    hub: yield* Effect.serviceOption(KinChatHub),
+  };
   const sweeps = yield* KinDeferralSweep;
   const task = yield* makeTask;
   const nativeTask = yield* makeNativeTask();
@@ -107,6 +130,15 @@ const make = Effect.gen(function* () {
       prepare: (fire, now) => task.prepare(fire, now).pipe(Effect.map((act) => ({ act }))),
     },
   ];
+  const noteOutcome = Effect.fn("KinHandler.noteOutcome")(function* (
+    orgId: KinOrgId,
+    fireId: KinTriggerFireId,
+    outcome: typeof Outcome.Type,
+  ) {
+    const encoded = yield* encodeOutcome(outcome);
+    yield* sql`UPDATE kin_trigger_inbox SET outcome_json = ${encoded}
+      WHERE org_id = ${orgId} AND fire_id = ${fireId} AND outcome_json IS NOT ${encoded}`;
+  });
   const processFire = Effect.fn("KinHandler.processFire")(function* (
     kind: Kind,
     fire: KinTriggerFired,
@@ -127,17 +159,69 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
         if (current?.attempts !== attempt || (current.retryAt !== null && current.retryAt > now))
           return undefined;
+        const gate =
+          prepared._tag === "Success" && prepared.success?.obsolete === true
+            ? { kind: "run" as const }
+            : yield* scheduledGate(sql, fire, now);
+        const target = targetOf(fire);
+        if (gate.kind !== "run") {
+          if (gate.kind === "wait") {
+            const until = yield* heldUntil(sql, fire);
+            yield* noteOutcome(orgId, fireId, {
+              outcome: "skipped",
+              code: until === null ? "schedule_paused" : "scheduled_limit",
+            });
+            return {};
+          }
+          if (gate.kind === "failed" && target?.headsUp === false)
+            yield* recordRun(results, orgId, target.id, fireId, now, gate.reason);
+          const tap = yield* clearDroppedTaskTap(sql, fire);
+          if (tap !== undefined)
+            yield* updateScheduleCard(results, orgId, tap.itemId, now, (card) =>
+              card.lastRun?.status === "running" && card.lastRun.at === iso(tap.at)
+                ? {
+                    ...card,
+                    lastRun: {
+                      at: iso(tap.at),
+                      status: "skipped",
+                      note: gate.kind === "failed" ? gate.reason : "the scheduled run was held.",
+                    },
+                  }
+                : undefined,
+            );
+          yield* noteOutcome(orgId, fireId, { outcome: "skipped", code: "trigger_skipped" });
+          yield* Inbox.consumeScheduled(sql, fire, now);
+          return {};
+        }
         // Roll back a failed act before recording its retry in the enclosing transaction.
         const acted = yield* sql.withTransaction(act).pipe(Effect.result);
         if (acted._tag === "Success") {
           if (acted.success === undefined) return undefined;
-          const { afterCommit, hold, ...outcome } = acted.success;
+          const { afterCommit, hold, settledOnHandoff, ...outcome } = acted.success;
           if (hold === true) {
-            const encoded = yield* encodeOutcome(outcome);
-            yield* sql`UPDATE kin_trigger_inbox SET outcome_json = ${encoded}
-              WHERE org_id = ${orgId} AND fire_id = ${fireId} AND outcome_json IS NOT ${encoded}`;
+            yield* noteOutcome(orgId, fireId, outcome);
             return undefined;
           }
+          if (target?.headsUp === false && gate.row !== undefined) {
+            const handedOff = outcome.outcome === "queued";
+            const posted = outcome.outcome === "posted" || settledOnHandoff === true;
+            if ((handedOff || posted) && gate.day !== undefined)
+              yield* markAdmission(sql, fire, gate.row.ownerId, gate.day);
+            if (!handedOff || posted || settledOnHandoff === "agent")
+              yield* recordRun(
+                results,
+                orgId,
+                target.id,
+                fireId,
+                now,
+                posted
+                  ? null
+                  : settledOnHandoff === "agent"
+                    ? HANDED_OFF
+                    : (outcome.reason ?? "The scheduled run did not finish."),
+              );
+          }
+          yield* clearWait(sql, fire);
           yield* sql`UPDATE kin_trigger_inbox SET consumed_at = ${now},
               outcome_json = ${yield* encodeOutcome(outcome)}, retry_at = NULL
               WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
@@ -145,7 +229,7 @@ const make = Effect.gen(function* () {
         }
         yield* countError(orgId);
         const attempts = attempt + 1;
-        const dueAt = Date.parse(fire.dueAt);
+        const dueAt = Math.max(Date.parse(fire.dueAt), gate.row?.waitingUntil ?? 0);
         const permanent = isPermanent(acted.failure);
         const terminal = permanent || now - dueAt > GIVE_UP_MS;
         if (terminal && kind.giveUp !== undefined)
@@ -155,6 +239,17 @@ const make = Effect.gen(function* () {
             permanent,
             prepared._tag === "Success" ? prepared.success?.title : undefined,
           );
+        if (terminal && target?.headsUp === false && gate.row !== undefined) {
+          yield* recordRun(
+            results,
+            orgId,
+            target.id,
+            fireId,
+            now,
+            permanent ? "This item's details could not be read." : "It could not run in time.",
+          );
+          yield* clearWait(sql, fire);
+        }
         const logger = terminal || attempts === 1 ? Effect.logWarning : Effect.logDebug;
         yield* logger(kind.failureMessage, {
           orgId,

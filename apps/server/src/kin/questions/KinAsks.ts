@@ -869,8 +869,11 @@ const make = Effect.gen(function* () {
       protectedAsk,
     });
 
+    // In the asking turn's own chat the card is that turn's, so it draws below the turn's words.
+    const turn =
+      input.source === "agent" && home.chatId === askerChatId ? { wakeupId: input.wakeupId } : {};
     const widget = yield* chat.postAsk(
-      { ...agent, _tag: "agent", orgId, agentId, hostPosted: true },
+      { ...agent, ...turn, _tag: "agent", orgId, agentId, hostPosted: true },
       {
         chatId: home.chatId,
         personId,
