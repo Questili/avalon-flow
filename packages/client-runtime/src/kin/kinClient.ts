@@ -13,6 +13,7 @@ import {
   type KinChatMembersInput,
   type KinChatPinsInput,
   type KinCompanyProfileInput,
+  type KinCompanySettingsGetInput,
   type KinReceiptsInput,
   type KinCashInput,
   type KinOutlookInput,
@@ -131,6 +132,7 @@ import { makeKinBankSenders } from "./kinBankSenders.ts";
 import { makeKinMailRules } from "./kinMailRules.ts";
 import { makeKinBillSenders } from "./kinBillSenders.ts";
 import { makeKinWatches } from "./kinWatches.ts";
+import { makeKinBlocks } from "./kinBlocks.ts";
 
 /** A dropped connection can leave a read pending; "Load earlier" fails after this and offers Retry. */
 const KIN_HISTORY_PAGE_TIMEOUT = Duration.seconds(20);
@@ -327,6 +329,11 @@ export function makeKinClient<R, ER>(
     tag: "kin.budget.get",
   });
   const readBudget = kinGuardedRead(budgetRead);
+  const companySettingsRead = createKinRpcCommand(runtime, {
+    label: "kin:companySettings:read",
+    tag: "kin.companySettings.get",
+  });
+  const readCompanySettings = kinGuardedRead(companySettingsRead);
   const readHostStatus = kinGuardedRead(
     createKinRpcCommand(runtime, { label: "kin:host:status:read", tag: "kin.host.status" }),
   );
@@ -666,6 +673,7 @@ export function makeKinClient<R, ER>(
     ...makeKinMailRules(runtime, kinGuardedRead),
     ...makeKinBillSenders(runtime, kinGuardedRead),
     ...makeKinWatches(runtime, kinGuardedRead),
+    ...makeKinBlocks(runtime, kinGuardedRead),
     orgs: createKinQueryAtomFamily(runtime, {
       label: "kin:orgs",
       execute: Effect.fn("KinClient.orgs")(function* (input: KinOrgsListInput) {
@@ -1544,6 +1552,22 @@ export function makeKinClient<R, ER>(
     budgetSet: createKinRpcCommand(runtime, {
       label: "kin:budget:set",
       tag: "kin.budget.set",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
+    }),
+    companySettingsRead,
+    companySettings: createKinQueryAtomFamily(runtime, {
+      label: "kin:companySettings",
+      execute: Effect.fn("KinClient.companySettings")(function* (
+        input: KinCompanySettingsGetInput,
+      ) {
+        return yield* readCompanySettings(input);
+      }),
+      staleTimeMs: 30_000,
+      refreshTrigger: kinRefreshOn("company"),
+    }),
+    companySettingsSet: createKinRpcCommand(runtime, {
+      label: "kin:companySettings:set",
+      tag: "kin.companySettings.set",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
     /** Settings › Kin's computer: space, backups, what is failing. Owners and co-owners. */

@@ -54,8 +54,10 @@ import { makeKinWorkHandlers } from "./work/rpcHandlers.ts";
 import { makeKinFilesHandlers } from "./files/rpcHandlers.ts";
 import { makeKinTasksKeyHandlers } from "./tasksKey/rpcHandlers.ts";
 import { makeKinNumbersHandlers } from "./numbers/rpcHandlers.ts";
+import { makeKinCompanySettingsHandlers } from "./companySettings/rpcHandlers.ts";
 import { makeKinShellHandlers } from "./shell/rpcHandlers.ts";
 import { makeKinWatchHandlers } from "./watches/rpcHandlers.ts";
+import { makeKinBlocksHandlers } from "./blocks/rpcHandlers.ts";
 import { countryFirstForPerson, isCountryFirst } from "./work/companyProfile.ts";
 import { REFUSAL_WORDS } from "./refusalWords.ts";
 
@@ -195,6 +197,7 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
   const handlers = group.of({
     ...(yield* makeKinPeopleHandlers(session)),
     ...(yield* makeKinShellHandlers(session)),
+    ...(yield* makeKinCompanySettingsHandlers(session)),
     ...(yield* makeKinNumbersHandlers(session)),
     ...(yield* makeKinTasksKeyHandlers(session)),
     ...(yield* makeKinChatHandlers(session)),
@@ -212,6 +215,7 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     ...(yield* makeKinBillSenderHandlers(session)),
     ...(yield* makeKinHostHandlers(session, usage)),
     ...(yield* makeKinWatchHandlers(session)),
+    ...(yield* makeKinBlocksHandlers(session)),
     ...(yield* makeKinAppHandlers(app)),
   });
   // Read once per connection: a host restart, which reconnects every socket, applies a new minimum.

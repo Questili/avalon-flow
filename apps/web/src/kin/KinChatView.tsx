@@ -207,6 +207,7 @@ import {
   KinPendingRow,
   KinSystemRow,
 } from "./KinMessageRows";
+import { KinDeveloperTurnHint } from "./KinDeveloper";
 import { useKinPresenceNow, useNowMinuteMs } from "./useKinClock";
 import { KinStandInLine } from "./KinStandInLine";
 import { KIN_COMPOSER_ATTRIBUTE } from "./KinPageLine";
@@ -1346,16 +1347,23 @@ function KinChatFeed(props: {
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
         ListFooterComponent={
-          <KinPresenceLines
-            environmentId={props.environmentId}
-            presence={props.presence}
-            held={props.held}
-            direct={props.direct}
-            messages={props.chat.value.messages}
-            showName={!props.direct}
-            stops={stops}
-            agentNames={props.viewer.agentNames}
-          />
+          <>
+            <KinDeveloperTurnHint
+              environmentId={props.environmentId}
+              orgId={props.orgId}
+              messages={props.chat.value.messages}
+            />
+            <KinPresenceLines
+              environmentId={props.environmentId}
+              presence={props.presence}
+              held={props.held}
+              direct={props.direct}
+              messages={props.chat.value.messages}
+              showName={!props.direct}
+              stops={stops}
+              agentNames={props.viewer.agentNames}
+            />
+          </>
         }
       />
       <div className="relative mx-auto w-full max-w-3xl px-4 pb-4">
