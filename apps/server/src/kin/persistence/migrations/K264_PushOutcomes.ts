@@ -19,21 +19,21 @@ export default Effect.gen(function* () {
     const since = (yield* Clock.currentTimeMillis) - WEEK_MS;
     yield* sql`UPDATE kin_wakeups AS w
       SET why_chat_id = COALESCE(
-        (SELECT c.chat_id FROM json_each(w.event_ids) j
+        (SELECT c.chat_id FROM json_each(CASE WHEN json_valid(w.event_ids) THEN w.event_ids END) j
           JOIN kin_events e ON e.org_id = w.org_id AND e.event_id = j.value
-          JOIN kin_chats c ON c.org_id = e.org_id AND c.chat_id = json_extract(e.json, '$.chatId')
+          JOIN kin_chats c ON c.org_id = e.org_id AND c.chat_id = json_extract(CASE WHEN json_valid(e.json) THEN e.json END, '$.chatId')
           ORDER BY j.key LIMIT 1),
         (SELECT l.owner_chat_id FROM kin_leads l WHERE l.org_id = w.org_id AND l.agent_id = w.agent_id)),
       why_person_id = (SELECT CASE WHEN COUNT(DISTINCT m.author_person_id) = 1 THEN MIN(m.author_person_id) END
-        FROM json_each(w.event_ids) j JOIN kin_events e ON e.org_id = w.org_id AND e.event_id = j.value
-        JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
-          AND m.chat_id = json_extract(e.json, '$.chatId') AND m.author_kind = 'human'
+        FROM json_each(CASE WHEN json_valid(w.event_ids) THEN w.event_ids END) j JOIN kin_events e ON e.org_id = w.org_id AND e.event_id = j.value
+        JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(CASE WHEN json_valid(e.json) THEN e.json END, '$.messageId')
+          AND m.chat_id = json_extract(CASE WHEN json_valid(e.json) THEN e.json END, '$.chatId') AND m.author_kind = 'human'
         WHERE e.tag IN ('chat.message', 'widget.action'))
       WHERE w.started_at >= ${since} AND w.why_chat_id IS NULL`;
     yield* sql`WITH attempts AS (
       SELECT w.org_id, w.wakeup_id, j.value AS event_id,
         ROW_NUMBER() OVER (PARTITION BY w.org_id, j.value ORDER BY w.started_at DESC, w.wakeup_id DESC) AS n
-      FROM kin_wakeups w, json_each(w.event_ids) j WHERE w.started_at >= ${since}
+      FROM kin_wakeups w, json_each(CASE WHEN json_valid(w.event_ids) THEN w.event_ids END) j WHERE w.started_at >= ${since}
     )
     UPDATE kin_events AS e SET why_wakeup_id = a.wakeup_id FROM attempts a
     WHERE a.n = 1 AND e.org_id = a.org_id AND e.event_id = a.event_id`;
@@ -46,9 +46,9 @@ export default Effect.gen(function* () {
   yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_why_events_received
     ON kin_events(org_id, received_at, event_id)`;
   yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_why_events_chat
-    ON kin_events(org_id, json_extract(json, '$.chatId'), received_at, event_id)`;
+    ON kin_events(org_id, json_extract(CASE WHEN json_valid(json) THEN json END, '$.chatId'), received_at, event_id)`;
   yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_why_events_message
-    ON kin_events(org_id, json_extract(json, '$.chatId'), json_extract(json, '$.messageId'))`;
+    ON kin_events(org_id, json_extract(CASE WHEN json_valid(json) THEN json END, '$.chatId'), json_extract(CASE WHEN json_valid(json) THEN json END, '$.messageId'))`;
   yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_why_messages_reply
     ON kin_messages(org_id, chat_id, reply_to) WHERE author_kind = 'agent' AND reply_to IS NOT NULL`;
   yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_why_messages_chat

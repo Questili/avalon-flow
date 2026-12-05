@@ -9,9 +9,9 @@ export function triggerSources({
   match,
   source,
 }: WhyWindow) {
-  const trigger = sql`json_extract(i.payload_json, '$.payload.subject.type')`;
-  const item = sql`json_extract(i.payload_json, '$.payload.subject.itemId')`;
-  const outcome = sql`json_extract(i.outcome_json, '$.outcome')`;
+  const trigger = sql`json_extract(CASE WHEN json_valid(i.payload_json) THEN i.payload_json END, '$.payload.subject.type')`;
+  const item = sql`json_extract(CASE WHEN json_valid(i.payload_json) THEN i.payload_json END, '$.payload.subject.itemId')`;
+  const outcome = sql`json_extract(CASE WHEN json_valid(i.outcome_json) THEN i.outcome_json END, '$.outcome')`;
   const recordedChat = sql`COALESCE(c.chat_id, n.chat_id, s.chat_id)`;
   const fires = source(
     "trigger",
@@ -24,24 +24,24 @@ export function triggerSources({
       chatId: recordedChat,
       agentId: sql`n.agent_id`,
       subject: sql`CASE WHEN n.check_in = 1 THEN 'check_in' ELSE ${trigger} END`,
-      code: sql`COALESCE(json_extract(i.outcome_json, '$.code'), CASE
+      code: sql`COALESCE(json_extract(CASE WHEN json_valid(i.outcome_json) THEN i.outcome_json END, '$.code'), CASE
       WHEN i.retry_at IS NOT NULL AND i.consumed_at IS NULL THEN 'retrying'
       WHEN ${outcome} IN ('posted', 'queued') THEN 'retried'
-      WHEN json_extract(i.outcome_json, '$.reason') = 'invalid data' THEN 'invalid_data'
-      WHEN json_extract(i.outcome_json, '$.reason') = 'time passed' THEN 'gave_up'
-      WHEN json_extract(i.outcome_json, '$.reason') = 'the reminder is no longer due.' THEN 'not_due'
-      WHEN json_extract(i.outcome_json, '$.reason') = 'its record is set aside' THEN 'record_set_aside'
-      WHEN json_extract(i.outcome_json, '$.reason') = 'there is no chat to remind in.' THEN 'no_chat'
-      WHEN json_extract(i.outcome_json, '$.reason') IN (
+      WHEN json_extract(CASE WHEN json_valid(i.outcome_json) THEN i.outcome_json END, '$.reason') = 'invalid data' THEN 'invalid_data'
+      WHEN json_extract(CASE WHEN json_valid(i.outcome_json) THEN i.outcome_json END, '$.reason') = 'time passed' THEN 'gave_up'
+      WHEN json_extract(CASE WHEN json_valid(i.outcome_json) THEN i.outcome_json END, '$.reason') = 'the reminder is no longer due.' THEN 'not_due'
+      WHEN json_extract(CASE WHEN json_valid(i.outcome_json) THEN i.outcome_json END, '$.reason') = 'its record is set aside' THEN 'record_set_aside'
+      WHEN json_extract(CASE WHEN json_valid(i.outcome_json) THEN i.outcome_json END, '$.reason') = 'there is no chat to remind in.' THEN 'no_chat'
+      WHEN json_extract(CASE WHEN json_valid(i.outcome_json) THEN i.outcome_json END, '$.reason') IN (
         'the task is no longer armed.', 'the task now has a native schedule.'
       ) THEN 'no_longer_armed'
-      WHEN json_extract(i.outcome_json, '$.reason') = 'Avalon Flow is paused.' THEN 'paused'
-      WHEN json_extract(i.outcome_json, '$.reason') = 'today''s budget is used up.' THEN 'budget'
+      WHEN json_extract(CASE WHEN json_valid(i.outcome_json) THEN i.outcome_json END, '$.reason') = 'Avalon Flow is paused.' THEN 'paused'
+      WHEN json_extract(CASE WHEN json_valid(i.outcome_json) THEN i.outcome_json END, '$.reason') = 'today''s budget is used up.' THEN 'budget'
       WHEN ${outcome} = 'failed' THEN 'failed'
       ELSE 'trigger_skipped' END)`,
     },
     sql`kin_trigger_inbox i
-    LEFT JOIN kin_chats c ON c.org_id = i.org_id AND c.chat_id = json_extract(i.outcome_json, '$.chatId')
+    LEFT JOIN kin_chats c ON c.org_id = i.org_id AND c.chat_id = json_extract(CASE WHEN json_valid(i.outcome_json) THEN i.outcome_json END, '$.chatId')
     LEFT JOIN kin_schedules n ON n.org_id = i.org_id AND n.schedule_id = ${item}
       AND ${trigger} = 'scheduled_task'
     LEFT JOIN kin_scheduled_tasks s ON s.org_id = i.org_id AND s.item_id = ${item}
@@ -71,7 +71,7 @@ export function triggerSources({
     LEFT JOIN kin_triggers t ON t.org_id = o.org_id AND o.kind = 'scheduled'
       AND t.trigger_id = substr(o.ref, 1, length(o.ref) - length(CAST(o.at AS TEXT)) - 1)
     LEFT JOIN kin_scheduled_tasks l ON l.org_id = t.org_id
-      AND l.item_id = json_extract(t.subject_json, '$.itemId')`,
+      AND l.item_id = json_extract(CASE WHEN json_valid(t.subject_json) THEN t.subject_json END, '$.itemId')`,
     sql`AND o.org_id = ${orgId} ${match(sql`COALESCE(m.chat_id, n.chat_id, l.chat_id)`, chatId)} ${match(sql`m.message_id`, messageId)}`,
   );
   const delivery = source(

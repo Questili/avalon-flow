@@ -13,12 +13,12 @@ export function heldSources({
   match,
   source,
 }: WhyWindow) {
-  const pendingPerson = sql`CASE WHEN json_array_length(w.awaiting_json) = 1 THEN
+  const pendingPerson = sql`CASE WHEN json_array_length(CASE WHEN json_valid(w.awaiting_json) THEN w.awaiting_json END) = 1 THEN
     (SELECT p.person_id FROM kin_people p WHERE p.org_id = w.org_id AND p.removed_at IS NULL
-      AND p.person_id = json_extract(w.awaiting_json, '$[0]')) END`;
-  const awaiting = sql`AND w.closed_at IS NULL AND json_array_length(w.awaiting_json) > 0`;
+      AND p.person_id = json_extract(CASE WHEN json_valid(w.awaiting_json) THEN w.awaiting_json END, '$[0]')) END`;
+  const awaiting = sql`AND w.closed_at IS NULL AND json_array_length(CASE WHEN json_valid(w.awaiting_json) THEN w.awaiting_json END) > 0`;
   const openChoice = sql`${awaiting} AND (w.type <> 'choice' OR w.updated_at > ${iso(now - KIN_CHOICE_CARD_TTL_MS)}
-    OR json_type(w.state_json, '$.untilAnswered') = 'true')`;
+    OR json_type(CASE WHEN json_valid(w.state_json) THEN w.state_json END, '$.untilAnswered') = 'true')`;
   const posts = source(
     "held_post",
     {

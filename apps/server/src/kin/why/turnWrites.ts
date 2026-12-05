@@ -15,8 +15,8 @@ export const rememberTurn = Effect.fn("KinWhy.rememberTurn")(function* (turn: {
     why_person_id = (SELECT CASE WHEN COUNT(DISTINCT m.author_person_id) = 1
       THEN MIN(m.author_person_id) END
       FROM kin_events e JOIN kin_messages m ON m.org_id = e.org_id
-        AND m.chat_id = json_extract(e.json, '$.chatId')
-        AND m.message_id = json_extract(e.json, '$.messageId') AND m.author_kind = 'human'
+        AND m.chat_id = json_extract(CASE WHEN json_valid(e.json) THEN e.json END, '$.chatId')
+        AND m.message_id = json_extract(CASE WHEN json_valid(e.json) THEN e.json END, '$.messageId') AND m.author_kind = 'human'
       WHERE e.org_id = ${turn.orgId} AND e.wakeup_id = ${turn.wakeupId}
         AND e.tag IN ('chat.message', 'widget.action'))
     WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId}`;

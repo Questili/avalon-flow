@@ -121,8 +121,8 @@ const turnSources = (
   { sql, orgId, chatId, messageId, wakeupId, now, match, source }: WhyWindow,
   heldOnly = false,
 ) => {
-  const eventChat = sql`json_extract(e.json, '$.chatId')`;
-  const eventMessage = sql`json_extract(e.json, '$.messageId')`;
+  const eventChat = sql`json_extract(CASE WHEN json_valid(e.json) THEN e.json END, '$.chatId')`;
+  const eventMessage = sql`json_extract(CASE WHEN json_valid(e.json) THEN e.json END, '$.messageId')`;
   const turn = source(
     "turn",
     {
@@ -134,7 +134,7 @@ const turnSources = (
       wakeupId: sql`w.wakeup_id`,
       startedAt: sql`COALESCE(w.launched_at, w.started_at)`,
       endedAt: sql`w.ended_at`,
-      until: sql`(SELECT MIN(e.not_before) FROM json_each(w.event_ids) j
+      until: sql`(SELECT MIN(e.not_before) FROM json_each(CASE WHEN json_valid(w.event_ids) THEN w.event_ids END) j
         JOIN kin_events e ON e.org_id = w.org_id AND e.event_id = j.value
         WHERE e.why_wakeup_id = w.wakeup_id AND e.state = 'queued' AND e.not_before > ${now})`,
       attempts: sql`(SELECT COUNT(*) FROM orchestration_v2_projection_run_attempts a
@@ -161,7 +161,7 @@ const turnSources = (
         messageId === undefined
           ? sql``
           : sql`AND EXISTS (
-        SELECT 1 FROM json_each(w.event_ids) j JOIN kin_events e
+        SELECT 1 FROM json_each(CASE WHEN json_valid(w.event_ids) THEN w.event_ids END) j JOIN kin_events e
           ON e.org_id = w.org_id AND e.event_id = j.value
         WHERE e.tag IN ('chat.message', 'widget.action') AND ${eventMessage} = ${messageId}
           ${match(eventChat, chatId)})`
@@ -179,7 +179,7 @@ const turnSources = (
       messageId: sql`m.message_id`,
       agentId: sql`e.agent_id`,
       personId: sql`COALESCE(m.author_person_id, CASE WHEN e.tag = 'chat.reaction'
-        THEN json_extract(e.json, '$.provenance.personId') END)`,
+        THEN json_extract(CASE WHEN json_valid(e.json) THEN e.json END, '$.provenance.personId') END)`,
       wakeupId: sql`w.wakeup_id`,
       attempts: sql`e.attempts`,
       until: sql`CASE WHEN e.state = 'queued' AND e.not_before > ${now} THEN e.not_before END`,
@@ -228,7 +228,7 @@ const turnSources = (
         wakeupId === undefined
           ? sql``
           : sql`AND EXISTS (
-        SELECT 1 FROM kin_wakeups h JOIN json_each(h.event_ids) j
+        SELECT 1 FROM kin_wakeups h JOIN json_each(CASE WHEN json_valid(h.event_ids) THEN h.event_ids END) j
         WHERE h.org_id = e.org_id AND h.wakeup_id = ${wakeupId} AND j.value = e.event_id)`
       }`,
   );
