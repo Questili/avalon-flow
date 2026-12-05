@@ -47,14 +47,20 @@ vi.mock(import("./useKinFiles"), async () => {
     }),
   );
   const commands = ["get", "search", "makeFolder", "upload", "move", "copy", "rename", "trash"];
+  const kinFiles = {
+    list: () => listed,
+    ...Object.fromEntries(
+      [...commands, "restore", "emptyTrash", "undo"].map((name) => [name, command(name)]),
+    ),
+  } as never;
+  const { makeKinFilesHooks } = await import("@t3tools/client-runtime/kin/react/kinFilesHooks");
+  const { useAtomCommand } = await import("../state/use-atom-command");
+  const hooks = makeKinFilesHooks({ useAtomCommand }, kinFiles);
   return {
-    kinFiles: {
-      list: () => listed,
-      ...Object.fromEntries(
-        [...commands, "restore", "emptyTrash", "undo"].map((name) => [name, command(name)]),
-      ),
-    } as never,
+    kinFiles,
     useKinFilesOn: () => "on" as const,
+    useKinFilesChanges: hooks.useKinFilesChanges,
+    useKinFilesSearch: hooks.useKinFilesSearch,
     uploadKinFile: (async () => {
       throw new Error("not in this test");
     }) as never,
@@ -171,5 +177,22 @@ describe("Files, search", () => {
       { orgId: "org-1", query: "Brief", limit: 50 },
       { orgId: "org-1", query: "Plan", limit: 50 },
     ]);
+  });
+
+  it("asks again after a change made from a hit", async () => {
+    const hitsFor = (name: string) => ({ hits: [{ item: file("F-9", name), path: [] }] });
+    setup((name) => {
+      if (name === "trash") return { _tag: "changed", batchId: "b-3", items: [] };
+      const asked = state.calls.filter((call) => call.name === "search").length;
+      return asked === 1 ? hitsFor("Plan.md") : { hits: [] };
+    });
+    await using _screen = await render(filesPage());
+    await userEvent.fill(page.getByRole("searchbox", { name: "Search files by name" }), "Plan");
+    await expect.element(page.getByText("Plan.md")).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "More actions for Plan.md" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Move to Trash" }));
+    await expect.element(page.getByText("Plan.md")).not.toBeInTheDocument();
+    expect(state.calls.map((call) => call.name)).toEqual(["search", "trash", "search"]);
   });
 });

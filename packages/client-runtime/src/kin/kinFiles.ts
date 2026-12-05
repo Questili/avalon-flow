@@ -9,14 +9,18 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type KinFileBy,
   type KinFileItem,
+  type KinFilePlanId,
   type KinFilesChanged,
+  type KinFilesChangeResult,
   type KinFilesListResult,
   type KinFileStep,
+  type KinFilesWider,
 } from "@t3tools/contracts";
 import { mFallback, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 import { AsyncResult } from "effect/reactivity";
 
+import { squashAtomCommandFailure } from "../state/runtime.ts";
 import { kinFailure } from "./kinAnswers.ts";
 import { kinDaysBetween } from "./kinDays.ts";
 import { kinHostLacksCall } from "./kinHost.ts";
@@ -62,6 +66,7 @@ export const KIN_FILES = {
   changeFailed: msg("That didn't change."),
   openFailed: msg("Couldn't open that file."),
   uploadFailed: msg("Couldn't upload that file."),
+  uploadDropped: msg("Nothing was uploaded."),
   dropHere: msg("Drop to upload here"),
   uploading: msg("Uploading…"),
   folder: msg("Folder"),
@@ -91,7 +96,96 @@ export const KIN_FILES = {
   },
   avalon: msg("Avalon Flow"),
   you: msg("You"),
+  entryLine: msg("The company's folders and files"),
+  loading: msg("Loading Files"),
+  searching: msg("Searching Files"),
+  offline: {
+    title: msg("You're offline"),
+    detail: msg("Files come back when the connection does."),
+  },
+  add: msg("Add"),
+  addFile: msg("Add a file"),
+  addPhoto: msg("Add photos or videos"),
+  share: msg("Share or save"),
+  opening: msg("Opening…"),
+  emptyFolderPhone: msg("Add a file or a photo, or make a folder."),
 } as const;
+
+/** What the person reads for one action on one item; `files` says how this app opens a file. */
+export function kinFileActionLabel(
+  action: KinFileAction,
+  item: Pick<KinFileItem, "kind" | "doc">,
+  files: "download" | "open",
+  resolve: M = mFallback,
+): string {
+  if (action !== "open")
+    return resolve(
+      {
+        rename: KIN_FILES.rename,
+        move: KIN_FILES.move,
+        copy: KIN_FILES.copy,
+        trash: KIN_FILES.toTrash,
+        restore: KIN_FILES.restore,
+      }[action],
+    );
+  if (item.doc !== undefined) return resolve(KIN_FILES.openInDocs);
+  if (item.kind === "folder" || files === "open") return resolve(KIN_FILES.open);
+  return resolve(KIN_FILES.download);
+}
+
+/** A search hit's folder, as a person reads it: "Files › Clients › Lumen Grove". */
+export const kinFilesWhere = (path: ReadonlyArray<KinFileStep>, resolve: M = mFallback) =>
+  kinFilesCrumbs({ path }, resolve)
+    .map((step) => step.name)
+    .join(" › ");
+
+/** How much of a name Rename selects at first: a file's name without its extension. */
+export function kinFilesStemEnd(name: string, kind: KinFileItem["kind"]): number {
+  const dot = kind === "file" ? name.lastIndexOf(".") : -1;
+  return dot > 0 ? dot : name.length;
+}
+
+/** One change as the host answered it: done with its Undo, a question first, or refused. */
+export type KinFilesOutcome =
+  | { readonly _tag: "done"; readonly text: string; readonly batchId: string | null }
+  | {
+      readonly _tag: "wider";
+      readonly text: string;
+      readonly gains: KinFilesWider["gains"];
+      readonly planId: KinFilePlanId;
+    }
+  | { readonly _tag: "refused"; readonly text: string };
+
+/** `to` is the folder moved or copied into; Undo is offered on every change but Undo itself. */
+export function kinFilesOutcome(
+  kind: KinFileChangeKind,
+  answer: AsyncResult.AsyncResult<KinFilesChangeResult, unknown>,
+  to: KinFileStep | null,
+  resolve: M = mFallback,
+): KinFilesOutcome {
+  if (!AsyncResult.isSuccess(answer))
+    return {
+      _tag: "refused",
+      text: kinFilesRefusal(
+        AsyncResult.isFailure(answer) ? squashAtomCommandFailure(answer) : null,
+        resolve(KIN_FILES.changeFailed),
+      ),
+    };
+  const value = answer.value;
+  if (value._tag === "wider")
+    return {
+      _tag: "wider",
+      text: kinFilesWiderText(value.gains, resolve),
+      gains: value.gains,
+      planId: value.planId,
+    };
+  const folder = to === null ? null : to.name === "" ? resolve(KIN_FILES.top) : to.name;
+  return {
+    _tag: "done",
+    text: kinFilesChangedText(kind, value, folder, resolve),
+    batchId: kind === "undo" ? null : value.batchId,
+  };
+}
 
 /** The ⋯ button on a row, named for its item. */
 export const kinFileMoreLabel = (name: string, resolve: M = mFallback) =>
