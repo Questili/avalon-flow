@@ -3397,6 +3397,8 @@ export function build(
               destinations.set(parentId, back);
               const name = step.fromName!;
               if (label !== undefined && row.audience !== label.afterAudience) return yield* stale;
+              if (label !== undefined && row.ownersOnly === 1 && label.beforeAudience !== "owners")
+                return yield* refused(OWNERS_ALWAYS);
               const audience = label === undefined ? row.audience : label.beforeAudience;
               const outcomes = outcomesOf(yield* movePlan(draft, chain), back, (one, top) =>
                 top ? { ...one, parentId, name, audience } : one,
