@@ -6,6 +6,7 @@ import K031LeadDeliveries from "./migrations/K031_LeadDeliveries.ts";
 import K021PushDevices from "./migrations/K021_PushDevices.ts";
 import PeopleInvitesMigration from "./migrations/K038_PeopleInvites.ts";
 import ChatGrantsLapse from "./migrations/K055_ChatGrantsLapse.ts";
+import K057Schedules from "./migrations/K057_Schedules.ts";
 import K058Work from "./migrations/K058_Work.ts";
 import K059WorkerWithdrawals from "./migrations/K059_WorkerWithdrawals.ts";
 import K060WorkClients from "./migrations/K060_WorkClients.ts";
@@ -2213,6 +2214,7 @@ describe("Kin migrations", () => {
         yield* K001ChatCore;
         yield* K003Triggers;
         yield* K031LeadDeliveries;
+        yield* K057Schedules;
         yield* BillReadsMigration;
         yield* sql`CREATE TABLE kin_wakeups (last_request_at INTEGER)`;
         yield* sql`CREATE TABLE kin_sql_migrations (migration_id INTEGER PRIMARY KEY,
@@ -3312,6 +3314,7 @@ describe("Kin migrations", () => {
   it.effect("K256 keeps scheduled outcomes outside the inbox and preserves them on rerun", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      yield* sql`ALTER TABLE kin_schedules DROP COLUMN scheduled_zone`;
       yield* sql`DROP TABLE kin_scheduled_results`;
       yield* sql`DROP TABLE kin_scheduled_control`;
       yield* sql`DROP TABLE kin_scheduled_admissions`;

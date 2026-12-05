@@ -30,6 +30,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { iso } from "../dayText.ts";
 import * as Native from "../triggers/kinSchedules.ts";
+import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
 import { nextRun } from "../widgets/scheduledTaskCard.ts";
 import { allowance, readRuns } from "./runs.ts";
 import { decodeSchedule, personAccess, scheduleRows, type SourceRow } from "./rows.ts";
@@ -331,11 +332,13 @@ const make = Effect.gen(function* () {
       if (row.kind === "once")
         yield* sql`UPDATE kin_deferral_runs SET state = 'undone', updated_at = ${now}
         WHERE org_id = ${orgId} AND item_id = ${row.itemId}`;
-      yield* sql`UPDATE kin_triggers SET enabled = 0, next_run_at = NULL, updated_at = ${now}
-      WHERE org_id = ${orgId} AND trigger_id IN (${row.id}, ${`deferral:${row.itemId}:heads_up`})`;
+      const triggers = row.kind === "once" ? [row.id, `deferral:${row.itemId}:heads_up`] : [row.id];
+      yield* pauseTriggers(orgId, triggers, now).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
       yield* sql`UPDATE kin_trigger_inbox SET consumed_at = ${now}, retry_at = NULL
       WHERE org_id = ${orgId} AND consumed_at IS NULL AND json_valid(payload_json)
-        AND json_extract(payload_json, '$.payload.triggerId') IN (${row.id}, ${`deferral:${row.itemId}:heads_up`})`;
+        AND json_extract(payload_json, '$.payload.triggerId') IN ${sql.in(triggers)}`;
     },
     sql.withTransaction,
     Effect.catch(asChatError),
