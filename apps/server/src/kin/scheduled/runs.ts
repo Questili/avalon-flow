@@ -22,6 +22,7 @@ import { notice } from "./notice.ts";
 import { clearWait, scheduledMoved, targetOf } from "./wait.ts";
 import { personAccess, scheduleRows, type SourceRow } from "./rows.ts";
 
+export const OVERLAPPING_RUN = "The last run was still going.";
 export const HANDED_OFF = "handed to agent";
 export const NOTHING_TO_REPORT = "nothing to report.";
 export const failurePause = "Paused after 3 failed runs";
@@ -191,6 +192,7 @@ export const recordRun = Effect.fn("KinScheduled.recordRun")(function* (
   reason: string | null,
   countsAsFailure = reason !== null && reason !== NOTHING_TO_REPORT && reason !== HANDED_OFF,
 ) {
+  if (reason === OVERLAPPING_RUN) return;
   const { sql } = deps;
   const [row] = yield* scheduleRows(sql, orgId, { id });
   if (row === undefined) return;
@@ -206,6 +208,7 @@ export const recordRun = Effect.fn("KinScheduled.recordRun")(function* (
   if (!row.repeats || !countsAsFailure || row.pausedAt !== null || !row.on) return;
   const last = yield* sql<{ failure: number }>`SELECT counts_as_failure AS failure
     FROM kin_scheduled_results WHERE org_id = ${orgId} AND id = ${id}
+    AND reason IS NOT ${OVERLAPPING_RUN}
     ORDER BY at DESC, fire_id DESC LIMIT 3`;
   if (last.length !== 3 || last.some((run) => !run.failure)) return;
   yield* sql`INSERT INTO kin_scheduled_control (org_id, id, paused_at, note)

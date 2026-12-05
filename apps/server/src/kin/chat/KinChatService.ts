@@ -170,6 +170,7 @@ import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
 import { ownerLevel, ownerLevelSql, ownsAgent } from "../people/KinAccess.ts";
+import { isNotificationTimeNote } from "../push/personPost.ts";
 import { HELD_ID } from "../triggers/heldDelivery.ts";
 import { holdFor, relayWakeup } from "../triggers/quietHold.ts";
 /** Matches the choice card's window and the wake-up catch-up: older messages are not worth a wake. */
@@ -191,6 +192,7 @@ type Caller = Identity | Viewers;
 type PersonCaller = PersonIdentity | Viewers;
 export type ServiceError = Repository.RepositoryError;
 type SendInput = KinMessagesSendInput & {
+  readonly keyTeamMessage?: true;
   readonly intent?: KinAgentIntent;
   readonly floorGrant?: string | undefined;
   /** The authenticated session sending, set by the transport; only its own uploads are claimed. */
@@ -412,6 +414,7 @@ export type KinChatServiceShape = {
   readonly history: (
     identity: Caller,
     input: KinChatHistoryInput,
+    messageIds?: ReadonlyArray<KinMessageId>,
   ) => Effect.Effect<KinChatHistoryResult, ServiceError>;
   readonly markRead: (
     identity: Caller,
@@ -2920,6 +2923,13 @@ const make = Effect.gen(function* () {
     )
       return yield* notFound;
     const chat = yield* requireRecord(repo.getChat(member));
+    if (
+      input.keyTeamMessage === true &&
+      (identity._tag !== "person" ||
+        chat.teamId === KIN_TEAM_ROOM_TEAM_ID ||
+        (chat.kind !== "team_group" && chat.kind !== "project_group"))
+    )
+      return yield* notFound;
     const groupKey = input.reply === true ? Repository.replyGroupKey(input.clientMessageId) : null;
     const continuation = groupKey !== null && groupKey !== input.clientMessageId;
     if (identity._tag === "agent" && Option.isNone(existing) && input.reply !== true) {
@@ -4366,19 +4376,24 @@ const make = Effect.gen(function* () {
         // Whatever page it asks for, a shared turn sees nothing below the chat's history floor.
         fromHistoryFloor: "sharedTurn" in viewer && viewer.sharedTurn,
       });
-      return (yield* docsForViewer(identity.orgId, viewer, { messages, widgets: [] }).pipe(
+      const visible =
+        identity._tag === "agent"
+          ? messages.filter((message) => !isNotificationTimeNote(message.messageId))
+          : messages;
+      return (yield* docsForViewer(identity.orgId, viewer, { messages: visible, widgets: [] }).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.mapError(toPersistenceSqlError("KinChatService.privateDocs")),
       )).messages;
     }, transaction),
     history: Effect.fn("KinChatService.history")(
-      function* (identity, input) {
+      function* (identity, input, messageIds) {
         identity = yield* identityFor(identity, input);
         const member = yield* memberFor(identity, input.chatId);
         const stored = yield* repo.history({
           ...input,
           orgId: identity.orgId,
           viewerMemberId: member.memberId,
+          ...(messageIds === undefined ? {} : { messageIds }),
         });
         const page = {
           ...stored,

@@ -2102,6 +2102,37 @@ it.effect.each([
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a key event keeps the ids of every bubble from separate real reply posts", () =>
+  Effect.gen(function* () {
+    const { fake, runId, complete, posted, wakeupId, owner, sql, chatId } = yield* setup({
+      ask: "What changed?",
+    });
+    yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+      VALUES (${owner.orgId}, ${`event:${wakeupId}`}, 'coding-agent:Invented terminal')`;
+    const first = "The main checks passed.";
+    const last = "And the second review passed.";
+    fake.items = [
+      text("a", 1, first, runId),
+      steered("s", 2, wakeupId, runId),
+      text("b", 3, last, runId),
+    ];
+    yield* complete;
+    assert.deepStrictEqual(
+      (yield* posted).map((row) => row.body),
+      [first, last],
+    );
+    const expected = yield* sql`SELECT message_id AS id FROM kin_messages
+      WHERE org_id = ${owner.orgId} AND chat_id = ${chatId} AND body IN (${first}, ${last}) ORDER BY seq`;
+    assert.lengthOf(expected, 2);
+    assert.deepStrictEqual(
+      yield* sql`SELECT ids.value AS id FROM kin_events e
+      JOIN json_each(e.json, '$._keyReply') ids WHERE e.org_id = ${owner.orgId}
+        AND e.event_id = ${`event:${wakeupId}`} ORDER BY ids.key`,
+      expected,
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "a posted reply answers what the lead had read: a restart asks again only for the rest",
   () =>
@@ -2110,6 +2141,9 @@ it.effect(
         yield* setup({
           ask: "Apples?",
         });
+      yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+        VALUES (${owner.orgId}, ${`event:${wakeupId}`}, 'coding-agent:Invented terminal'),
+          (${owner.orgId}, 'pears', 'coding-agent:Invented terminal')`;
       // A second message steered in, whose answer the restart cuts off.
       yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
         queued_at, state, wakeup_id)
@@ -2132,11 +2166,16 @@ it.effect(
         ),
         1,
       );
+      const [reply] = yield* sql<{ id: string }>`SELECT message_id AS id
+        FROM kin_messages WHERE org_id = ${owner.orgId} AND source_wakeup_id = ${wakeupId}
+          AND body = 'Apples, red and round.' ORDER BY seq`;
+      assert.isDefined(reply);
       assert.deepStrictEqual(
-        yield* sql`SELECT event_id AS "eventId", state FROM kin_events ORDER BY event_id`,
+        yield* sql`SELECT event_id AS "eventId", state,
+          json_extract(json, '$._keyReply[0]') AS reply FROM kin_events ORDER BY event_id`,
         [
-          { eventId: `event:${wakeupId}`, state: "done" },
-          { eventId: "pears", state: "queued" },
+          { eventId: `event:${wakeupId}`, state: "done", reply: reply?.id },
+          { eventId: "pears", state: "queued", reply: null },
         ],
       );
     }).pipe(Effect.provide(layer)),
@@ -4040,7 +4079,7 @@ it.effect("a progress update retried through the post gate returns the stored me
           silent: true,
         },
       ],
-      Effect.void,
+      () => Effect.void,
     );
     assert.strictEqual(retried?.messageId, shown.messageId);
     assert.deepStrictEqual(

@@ -317,8 +317,10 @@ as you in Avalon Flow. Tasks-only keys cannot give work to agents or message the
 **Everything you can do** has the reach of keys made before this choice was added. It also covers
 adding and changing clients, contacts, deals, promises and entries on the team's lists, logging
 contact with a client, adding links to entries, writing a new version of a doc, recording a watched
-number, restarting watches, reading what waits on you, and messaging your agents in your chats with
-them. Owners and co-owners can also make projects, pin project notes, restore document versions,
+number, and restarting watches. Your coding agent can read chats you can open, read an agent's posted
+reply, see the full cards in Needs You, and send a marked message in an existing teammate or group
+chat. It can also search the records and chat names you can see. Owners and co-owners can make
+projects, pin project notes, restore document versions,
 undo changes to team-readable memory they manage, save goals, read budgets and draft invoices with
 Money.
 
@@ -330,9 +332,9 @@ access, connections, sign-ins and keys, updates, backups and company settings, a
 archiving anything.
 
 Task tools follow what you can see and do in Work, including your tasks on private projects. A task
-shows its project's key even if you can't open that project. Other entries marked private, including
-projects, clients, docs and money entries, stay out of every key, as do other entries under a private
-client or project.
+shows its project's key even if you can't open that project. Search follows your app's access. The
+older tools for opening clients, projects and docs and reading Money still leave out entries marked
+private and entries under a private client or project.
 Money lists such as invoices and expenses keep every entry private from people without Money; that
 default alone doesn't hide an entry from your key, but marking one private yourself does. A key's
 Money figures leave those entries out and say when they did.

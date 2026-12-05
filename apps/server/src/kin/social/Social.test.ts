@@ -6,6 +6,8 @@ import {
   KIN_SOCIAL_WEEK_CARD,
   KinAgentId,
   KinChatError,
+  KinChatId,
+  KinMemberId,
   KinPersonId,
   KinSocialPackCard,
   KinSocialWeekCard,
@@ -32,6 +34,10 @@ import { ServerConfig } from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import * as Chat from "../chat/KinChatService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
+import { KinChatRepository } from "../chat/KinChatRepository.ts";
+import { recordAudience, turnAudience } from "../lead/Audience.ts";
+import { directKey } from "../lead/LeadAccess.ts";
+import { toolAdmitted } from "../lead/SharedTools.ts";
 import { KinConnectionSecrets } from "../connections/ConnectionSecrets.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import {
@@ -45,6 +51,7 @@ import { approvalDedupeKey, approvalEventId } from "../questions/approval.ts";
 import { fixture, orgId, seed } from "../triggers/routines.testkit.ts";
 import { type FakeZernio, makeFakeZernio, memoryStore } from "./FakeZernio.ts";
 import { KinSocial, layer as socialLayer } from "./SocialService.ts";
+import { socialSeatThread } from "./seat.ts";
 
 // An invented agency on a local fake Zernio: nothing leaves the process, time is the TestClock.
 const NOW = Date.parse("2026-11-16T09:00:00.000Z");
@@ -617,6 +624,124 @@ it.effect(
         [card] = yield* weekCard;
         assert.equal(card!.card.posts.find((post) => post.postId === ids[4])?.state, "cancelled");
         assert.isFalse(fake.load().posts.some((post) => post.content === "Hiring a designer"));
+      }),
+    );
+  },
+);
+
+it.effect(
+  "a teammate's personal turn saves a draft but only the owner's Confirm hands it over",
+  () => {
+    const { fake, run } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        yield* connectGroup(
+          fake,
+          { kind: "client", clientId: "rec_lumen" },
+          {
+            ...LUMEN,
+            accounts: [
+              { platform: "linkedin", username: "lumen-studio", displayName: "Lumen Studio" },
+            ],
+          },
+        );
+        const social = yield* KinSocial;
+        const chats = yield* Chat.KinChatService;
+        const repo = yield* KinChatRepository;
+        const sql = yield* SqlClient.SqlClient;
+        const mate = KinPersonId.make("mate");
+        const chatId = KinChatId.make("social-personal");
+        const threadId = scope.thread!.threadId;
+        const turn = { orgId, agentId: lead, wakeupId: "turn-1" };
+        yield* repo.createChat({
+          orgId,
+          chatId,
+          kind: "direct",
+          directKey: directKey(mate, lead),
+          title: null,
+          teamId: null,
+          lastMessageAt: null,
+          createdAt: iso(NOW),
+          archivedAt: null,
+        });
+        for (const principal of [
+          { _tag: "person", personId: mate },
+          { _tag: "agent", agentId: lead },
+        ] as const)
+          yield* repo.addMember({
+            orgId,
+            chatId,
+            principal,
+            memberId: KinMemberId.make(`draft-${principal._tag}`),
+            role: "member",
+            joinedAt: iso(NOW),
+            leftAt: null,
+            mutedUntil: null,
+          });
+        yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at, chat_id)
+        VALUES (${threadId}, ${orgId}, ${lead}, ${iso(NOW)}, ${chatId})`;
+        const message = yield* chats.send(
+          { _tag: "person", orgId, personId: mate },
+          {
+            chatId,
+            body: "Draft a post about the launch.",
+            clientMessageId: "draft-request",
+          },
+        );
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+        queued_at, state, wakeup_id) VALUES ('draft-request', ${orgId}, ${lead}, 'chat.message', 'P1',
+        ${JSON.stringify({ chatId, messageId: message.messageId })}, 0, 0, 'claimed', 'turn-1')`;
+        yield* recordAudience(turn, yield* turnAudience(turn));
+        yield* sql`UPDATE kin_leads SET domain = 'finance' WHERE agent_id = ${lead}`;
+        assert.isTrue(yield* socialSeatThread(threadId, true));
+        assert.isFalse(yield* socialSeatThread(threadId));
+        const post = {
+          group: "our own",
+          account: "linkedin",
+          caption: "The spring launch is next week.",
+          at: iso(NOW + DAY),
+        };
+        assert.isTrue(yield* toolAdmitted(turn, "social_draft", post));
+        assert.isFalse(yield* toolAdmitted(turn, "social_week", { group: post.group }));
+        const made = (yield* social.draft(scope, post)) as { postId: string; state: string };
+        assert.strictEqual(made.state, "draft");
+        assert.match(yield* failure(social.draft(scope, { ...post, media: PICTURE })), /isn't one/);
+        assert.match(
+          yield* failure(social.draft(scope, { postId: made.postId, remove: true })),
+          /Start a new/,
+        );
+        const clientPost = { ...post, group: "Lumen Studio" };
+        assert.match(
+          yield* failure(social.draft(scope, clientPost)),
+          /No connected social accounts/,
+        );
+        yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = ${mate}`;
+        yield* sql`UPDATE kin_wakeups SET audience = 'owner_only', shared_since = NULL WHERE wakeup_id = 'turn-1'`;
+        assert.include((yield* social.draft(scope, clientPost)) as object, { state: "draft" });
+        yield* sql`UPDATE kin_people SET access = 'member' WHERE org_id = ${orgId} AND person_id = ${mate}`;
+        yield* sql`UPDATE kin_chats SET kind = 'team_group', direct_key = NULL WHERE chat_id = ${chatId}`;
+        assert.isFalse(yield* socialSeatThread(threadId, true));
+        assert.match(yield* failure(social.draft(scope, post)), /own chat/);
+        yield* social.runDue;
+        assert.lengthOf(fake.load().posts, 0);
+
+        yield* sql`UPDATE kin_leads SET domain = 'social' WHERE agent_id = ${lead}`;
+        yield* sql`DELETE FROM kin_events WHERE event_id = 'draft-request'`;
+        yield* sql`UPDATE kin_agent_threads SET chat_id = NULL WHERE thread_id = ${threadId}`;
+        yield* social.week(scope, { group: post.group });
+        const [card] = yield* weekCard;
+        assert.deepEqual(
+          card!.card.posts.map(({ caption }) => caption),
+          [post.caption],
+        );
+        assert.match(yield* failure(tap(card!, "confirm", card!.card.digest, mate)), /./);
+        yield* social.runDue;
+        assert.lengthOf(fake.load().posts, 0);
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        assert.lengthOf(fake.load().posts, 1);
       }),
     );
   },

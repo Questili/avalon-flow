@@ -1,3 +1,5 @@
+import type { KinMessageId } from "@t3tools/contracts";
+
 /**
  * Words a person's coding agent sent through its key (`tasksKey/chat.ts`). The send's client id
  * starts `key:`, and the repository stores it as `send:key:…` (`storedClientId`). Whatever decides
@@ -43,3 +45,7 @@ export const keyEventSql = (e: string) =>
       AND EXISTS (SELECT 1 FROM kin_record_comments kk WHERE kk.org_id = ${e}.org_id
         AND kk.record_id = json_extract(${e}.json, '$.recordId')
         AND kk.seq = json_extract(${e}.json, '$.seq') AND kk.coding_agent_key IS NOT NULL)))`;
+
+export const KEY_MESSAGE_SOURCE_PREFIX = "key-message:";
+export const keyMessageSourceKey = (messageId: KinMessageId) =>
+  `${KEY_MESSAGE_SOURCE_PREFIX}${messageId}`;

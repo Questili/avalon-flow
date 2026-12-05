@@ -180,6 +180,7 @@ import GateHits from "./migrations/K256_GateHits.ts";
 import CompanySettings from "./migrations/K257_CompanySettings.ts";
 import OutsideReads from "./migrations/K258_OutsideReads.ts";
 import Scheduled from "./migrations/K259_Scheduled.ts";
+import GithubLoginConfirmed from "./migrations/K260_GithubLoginConfirmed.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -441,6 +442,7 @@ const migrations = {
   "257_CompanySettings": CompanySettings,
   "258_OutsideReads": OutsideReads,
   "259_Scheduled": Scheduled,
+  "260_GithubLoginConfirmed": GithubLoginConfirmed,
 };
 const loader = Migrator.fromRecord(migrations);
 

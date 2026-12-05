@@ -100,7 +100,7 @@ export const ASK_REFUSAL = {
   watchOff: (repo: string) =>
     `The owner turned off watching for ${repo}. They can turn it back on in Settings, Connections. ${NOTHING}`,
   noLogin: (name: string) =>
-    `Avalon Flow can review only named public repos for ${name} until the owner or a co-owner sets a GitHub username in Team. ${NOTHING}`,
+    `Avalon Flow can review only named public repos for ${name} until the owner or a co-owner sets or confirms a GitHub username in Team. ${NOTHING}`,
 } as const;
 export const PULL_REFUSAL = {
   missing: `Avalon Flow can't find this pull request. ${NOTHING}`,
@@ -342,6 +342,15 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
   // The connected login is the owner's: his own ask reads as him, anyone else's as themselves.
   const himself = isOwnerHimself(owner, asker.personId);
   const login = asker.login ?? (himself ? account.login : null);
+  // A self-entered name can filter public pulls in this person's own chat, not authorize a read.
+  const [selection] =
+    login === null && !asker.group
+      ? yield* sql<{
+          pending: string | null;
+        }>`SELECT github_login_pending AS pending FROM kin_people
+        WHERE org_id = ${orgId} AND person_id = ${asker.personId} AND removed_at IS NULL`
+      : [];
+  const pullAuthor = login ?? selection?.pending ?? null;
   const viewers = [
     { himself, login },
     ...asker.readers.map((reader) => ({
@@ -375,7 +384,7 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
     if (may === "no") return yield* refuse(notAllowed(repo));
     repos.push(entry.repo);
   } else {
-    if (login === null) return yield* refuse(ASK_REFUSAL.noLogin(asker.name));
+    if (pullAuthor === null) return yield* refuse(ASK_REFUSAL.noLogin(asker.name));
     for (const entry of known) {
       if (!entry.watched) continue;
       const may = yield* mayAsk(entry.repo);
@@ -397,7 +406,7 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
       if (open.value.length >= LIST_PAGE) cut.push(repo);
       for (const pull of open.value)
         if (
-          (login === null || pull.user?.login.toLowerCase() === login.toLowerCase()) &&
+          (pullAuthor === null || pull.user?.login.toLowerCase() === pullAuthor.toLowerCase()) &&
           (input.number === undefined || pull.number === input.number)
         )
           candidates.push({ repo, number: pull.number, head: pull.head.sha });
