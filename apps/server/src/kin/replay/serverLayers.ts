@@ -1,7 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import type { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import { allowsConnect } from "../../policy/managedLimits.ts";
@@ -24,10 +23,8 @@ export const bankAlertReader = BankAlertReader.layer;
 export const mcpLayer = (entry: Parameters<typeof Kin.mcpLayer>[0]) =>
   Kin.mcpLayer(entry).pipe(Layer.provide(bankAlertReader));
 
-export const registry = <E, R, E2, R2>(
-  settings: Layer.Layer<ServerSettingsService, E, R>,
-  environment: Layer.Layer<ServerEnvironment, E2, R2>,
-) => Kin.mcpRegistryLayer(McpSessionRegistry.layer, settings).pipe(Layer.provide(environment));
+export const registry = <E, R>(settings: Layer.Layer<ServerSettingsService, E, R>) =>
+  Kin.mcpRegistryLayer(McpSessionRegistry.layer, settings);
 
 export const workers = <E, R, E2 = never, R2 = never>(
   first: Layer.Layer<never, E, R>,
@@ -47,14 +44,13 @@ export const connectAllowed = Effect.gen(function* () {
   return !(yield* Seal.isSealed) && allowsConnect(yield* ManagedPolicy.ManagedPolicy);
 });
 
-export const withRunningKin =
-  <A, E, R>(registry: Layer.Layer<A, E, R>) =>
-  <B, E2, R2>(application: Layer.Layer<B, E2, R2>) =>
-    application.pipe(
-      Layer.provideMerge(
-        registry.pipe(Layer.provide(Layer.succeed(ReferenceRates.HostFetches, true))),
-      ),
-    );
+export const withRunningKin = <E, R, E2, R2>(
+  base: Layer.Layer<McpSessionRegistry.McpSessionRegistry, E, R>,
+  settings: Layer.Layer<ServerSettingsService, E2, R2>,
+) =>
+  Kin.mcpRegistryLayer(base, settings).pipe(
+    Layer.provide(Layer.succeed(ReferenceRates.HostFetches, true)),
+  );
 
 export const beforeServing = <A, E, R>(application: Layer.Layer<A, E, R>) =>
   application.pipe(

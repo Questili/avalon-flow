@@ -7,6 +7,8 @@ import { T, useLocale, Var } from "gt-react";
 import { ArchiveIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { unknownReplayStateCopy } from "./replayNoticeCopy";
+
 const decode = Schema.decodeUnknownOption(KinReplayState);
 
 export function KinReplayFrame({ children }: { children: ReactNode }) {
@@ -61,7 +63,7 @@ export function KinReplayFrame({ children }: { children: ReactNode }) {
         <ArchiveIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="text-balance">
           {replay === "unknown" ? (
-            <T>Sealed copy · state unknown</T>
+            unknownReplayStateCopy(locale)
           ) : replay.person ? (
             <T>
               Sealed copy · as <Var>{replay.person.displayName}</Var> · data from <Var>{time}</Var>

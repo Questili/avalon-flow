@@ -110,6 +110,7 @@ import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
+import * as McpSessionRegistry from "./mcp/McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
@@ -598,8 +599,6 @@ const layerProjectFaviconResolver = ProjectFaviconResolver.layer.pipe(
 
 const layerServerEnvironment = ServerEnvironment.layer.pipe(Layer.provide(ServerSecretStore.layer));
 
-export const layerKinRegistry = Kin.registry(layerServerSettings, layerServerEnvironment);
-
 export const layerAuth = EnvironmentAuth.layer.pipe(
   Layer.provide(Kin.proofKeySessions),
   Layer.provideMerge(layerPersistence),
@@ -748,7 +747,7 @@ const layerServerRestart = Layer.effect(
 
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer,
-  Kin.workers(ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver))),
+  ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   HeldHooksWaker.layer,
   Kin.workers(layerThreadSettlementWorker, layerIdleCompactionWorker),
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
@@ -790,7 +789,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
     }),
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
-  Kin.workers(ProviderUsageLimitsIngestion.layer, layerProviderInstallationRefresh),
+  ProviderUsageLimitsIngestion.layer,
+  layerProviderInstallationRefresh,
   ProviderInstallation.layer,
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
@@ -817,11 +817,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(Layer.mergeAll(Keybindings.layer, Kin.usageSources(UsageLimitSources.layer))),
   Layer.provideMerge(ProviderRegistry.layer),
   Layer.provideMerge(
-    Kin.providerInstances(
-      ProviderInstanceRegistryHydration.layer.pipe(
-        Layer.provide(SqlitePersistence.layerConfig),
-        Layer.provide(layerNativeTelemetry),
-      ),
+    ProviderInstanceRegistryHydration.layer.pipe(
+      Layer.provide(SqlitePersistence.layerConfig),
+      Layer.provide(layerNativeTelemetry),
+      Kin.providerInstances,
     ),
   ),
   // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
@@ -896,7 +895,7 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(TriageService.layer.pipe(Layer.provide(GitVcsDriver.layer))),
   // Layers memoize by reference, so this is the same policy the settings layer reads.
   Layer.provideMerge(
-    Kin.analytics(AnalyticsService.layer.pipe(Layer.provide(ManagedPolicy.layer))),
+    AnalyticsService.layer.pipe(Layer.provide(ManagedPolicy.layer), Kin.analytics),
   ),
   Layer.provideMerge(ExternalLauncher.layer),
   Layer.provideMerge(RemoteOpenTargets.layer),
@@ -1458,7 +1457,11 @@ const layerMakeServer = Layer.unwrap(
     return layerServerApplication.pipe(
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
       Layer.provideMerge(layerRuntimeServices),
-      Kin.withRunningKin(layerKinRegistry),
+      Layer.provideMerge(
+        Kin.withRunningKin(McpSessionRegistry.layer, layerServerSettings).pipe(
+          Layer.provide(ServerEnvironment.layer.pipe(Layer.provide(ServerSecretStore.layer))),
+        ),
+      ),
       Layer.provide(layerActivation),
       Layer.provideMerge(
         RelayTracing.layerServerRelayBroker.pipe(Layer.provide(ManagedPolicy.layer)),
