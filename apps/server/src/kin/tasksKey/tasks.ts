@@ -1,3 +1,4 @@
+import { offsetOf } from "./paging.ts";
 import {
   KinChatError,
   type KinRecordKey,
@@ -138,11 +139,13 @@ export const getMine = Effect.fn("KinTasksKey.get")(function* (
   holder: TasksKeyHolder,
   key: string,
   kind: "task" | "promise" = "task",
+  cursor?: string,
 ) {
+  const before = cursor === undefined ? undefined : yield* offsetOf(cursor);
   const sql = yield* SqlClient.SqlClient;
   const { connection, people } = asPerson(holder, kind);
   return yield* get(people, { orgId: holder.orgId, key }, connection).pipe(
-    Effect.flatMap((sheet) => taskSheet(connection, sheet)),
+    Effect.flatMap((sheet) => taskSheet(connection, sheet, before)),
     sql.withTransaction,
     workFailure,
   );

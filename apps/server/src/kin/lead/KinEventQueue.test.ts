@@ -1986,6 +1986,14 @@ it.effect("finds an unanswered message by chat after a failed turn gives the eve
         messageId: blockedId,
       })).entries,
     );
+    const refusal = "Invented internal refusal wording";
+    yield* queue.enqueue(yield* event(blockedId, "chat.message"), { refusal });
+    const refused = yield* diagnostics.turns({ orgId, messageId: blockedId });
+    assert.deepStrictEqual(
+      refused.entries.map(({ kind, chatId, code }) => [kind, chatId, code]),
+      [["event", chatId, "reach_restricted"]],
+    );
+    assert.notInclude(JSON.stringify(refused), refusal);
     const wrongOrg = yield* diagnostics.turns({ orgId: KinOrgId.make("other"), chatId });
     assert.isEmpty(wrongOrg.entries);
   }).pipe(Effect.provide(layer)),

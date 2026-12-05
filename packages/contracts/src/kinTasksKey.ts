@@ -14,6 +14,7 @@ import { KinChatError, KinOrgId, KinPersonId } from "./kinChat.ts";
 export const KIN_TASKS_KEY_PATH = "/kin/you/mcp";
 /** Live keys one person may hold at once. */
 export const KIN_TASKS_KEY_LIMIT = 3;
+export const KIN_TASKS_KEY_LABEL_MAX_LENGTH = 60;
 
 export const KinTasksKeyReach = Schema.Literals(["tasks", "everything"]);
 export type KinTasksKeyReach = typeof KinTasksKeyReach.Type;
@@ -35,7 +36,7 @@ export type KinTasksKey = typeof KinTasksKey.Type;
 /** A person makes a key for themself only; the caller's session decides who that is. */
 export const KinTasksKeysIssueInput = Schema.Struct({
   orgId: KinOrgId,
-  label: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(60))),
+  label: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(KIN_TASKS_KEY_LABEL_MAX_LENGTH))),
   reach: Schema.optional(KinTasksKeyReach),
 });
 export type KinTasksKeysIssueInput = typeof KinTasksKeysIssueInput.Type;
