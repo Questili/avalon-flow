@@ -89,6 +89,8 @@ describe("kinAskView", () => {
       mayTap: true,
     });
     expect(view.status).toBe("Owner or co-owner");
+    // An owner-level card already says so in its "For owner or co-owner" line.
+    expect(blocksOf(kinAskView(card(payment), rhea, toOwners)).status).toBeNull();
     expect(view.show[1]).toEqual({
       kind: "table",
       rows: [{ label: "Received", value: "25,000", was: "20,000" }],

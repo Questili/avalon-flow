@@ -304,11 +304,18 @@ export function kinAskView(
     show: blocks.show.map(showView),
     ask: blocks.ask.map(inputView),
     buttons: [...buttons.filter((button) => button.main), ...buttons.filter((b) => !b.main)],
-    status: blocks.status?.text ?? null,
+    status: ownersStatusRepeat(card.addressedTo, blocks.status?.text)
+      ? null
+      : (blocks.status?.text ?? null),
     question: oneLine(state.question),
     answerWords: state.answerWords?.trim() || null,
   };
 }
+
+// The host's owner-level status says what the card's "For owner or co-owner" line already does.
+const ownersStatusRepeat = (addressedTo: KinAskAddressee, status: string | undefined) =>
+  addressedTo.kind === "owner_level" &&
+  status?.trim().toLowerCase() === KIN_ASK_FOR_COPY.forOwners.slice("For ".length).toLowerCase();
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 

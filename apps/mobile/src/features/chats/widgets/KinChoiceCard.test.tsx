@@ -1,5 +1,5 @@
 import type { EnvironmentId, KinPersonId, KinWidget, KinWidgetsActInput } from "@t3tools/contracts";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -27,10 +27,11 @@ const harness = vi.hoisted(() => ({
 vi.mock("react-native", () => {
   const box =
     (tag: "div" | "span") =>
-    ({ children, accessibilityRole, accessibilityLabel, accessibilityHint }: Props) => {
+    ({ children, accessibilityRole, accessibilityLabel, accessibilityHint, ref }: Props) => {
       const Tag = tag;
       return (
         <Tag
+          ref={ref as Ref<HTMLDivElement>}
           role={accessibilityRole as string | undefined}
           aria-label={accessibilityLabel as string | undefined}
           aria-description={accessibilityHint as string | undefined}
@@ -57,6 +58,7 @@ vi.mock("react-native", () => {
       <input
         aria-label={props.accessibilityLabel as string}
         data-keyboard={props.keyboardType as string}
+        onFocus={props.onFocus as () => void}
         value={props.value as string}
         onChange={(event) => (props.onChangeText as (text: string) => void)(event.target.value)}
       />
@@ -253,6 +255,7 @@ vi.mock("../components/KinMessagePage", () => ({
 
 import { KIN_CARD_REREAD_COPY } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 
+import { KinFeedReveal } from "../components/kinFeedReveal";
 import { KinMessageBubble } from "../components/KinMessageBubble";
 import { KinWidgetView } from "./KinWidgetView";
 
@@ -444,8 +447,11 @@ it("a Something else ask shows only its buttons; the box opens under them and sh
   using screen = setup();
   const typed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   const box = () => screen.container.querySelector<HTMLInputElement>("input");
+  const reveal = vi.fn();
   screen.render(
-    card(oneAsk(somethingElse, { addressedTo: { kind: "person", personId: "rhea" } }), "rhea"),
+    <KinFeedReveal value={reveal}>
+      {card(oneAsk(somethingElse, { addressedTo: { kind: "person", personId: "rhea" } }), "rhea")}
+    </KinFeedReveal>,
   );
 
   expect(box()).toBeNull();
@@ -453,6 +459,9 @@ it("a Something else ask shows only its buttons; the box opens under them and sh
   act(() => other.click());
   expect(box()?.getAttribute("aria-label")).toBe("Something else");
   expect(before(other, box()!)).toBe(true);
+  // Focusing the box asks the feed to scroll the whole box, Send included, clear of the keyboard.
+  act(() => box()!.focus());
+  expect(reveal).toHaveBeenCalledWith(box()!.parentElement);
   expect(screen.button("Send").disabled).toBe(true);
   // The way back: Cancel shuts the box without sending, and so does a second tap on its button.
   act(() => screen.button("Cancel").click());

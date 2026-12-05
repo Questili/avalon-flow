@@ -8,11 +8,12 @@ import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../../native/native-glass";
 const ENTERING = FadeIn.duration(160).reduceMotion(ReduceMotion.System);
 const EXITING = FadeOut.duration(120).reduceMotion(ReduceMotion.System);
 
-/** The round way down, in the feed's bottom-right corner above the composer, off the page's middle. */
+/**
+ * The round way down, at the right of its own solid row on the composer: the feed ends above the
+ * row, so the button never sits over a message.
+ */
 export function KinScrollToEnd(props: {
   readonly colorScheme: "light" | "dark";
-  /** How far above the composer's top edge to sit, clear of the working pill's row. */
-  readonly lift: number;
   readonly onPress: () => void;
 }) {
   return (
@@ -20,8 +21,7 @@ export function KinScrollToEnd(props: {
       entering={ENTERING}
       exiting={EXITING}
       pointerEvents="box-none"
-      className="absolute right-3 pb-2"
-      style={{ bottom: "100%", marginBottom: props.lift }}
+      className="flex-row justify-end bg-screen px-3 pt-1"
     >
       {NATIVE_LIQUID_GLASS_SUPPORTED ? (
         <GlassView

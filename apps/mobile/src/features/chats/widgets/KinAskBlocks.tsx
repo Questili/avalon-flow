@@ -13,7 +13,7 @@ import type { EnvironmentId, KinOrgId, KinPersonId, KinWidgetId } from "@t3tools
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import type { ReactNode } from "react";
+import { use, useRef, type ComponentRef, type ReactNode } from "react";
 import { TextInput, View, type KeyboardTypeOptions } from "react-native";
 
 import { ComposerAttachmentStrip } from "../../../components/ComposerAttachmentStrip";
@@ -24,6 +24,7 @@ import { prepareTurnAttachments } from "../../../lib/attachmentUpload";
 import { uploadComposerAttachmentShared } from "../../../state/composer-attachment-uploads";
 import { useServerConfigs } from "../../../state/entities";
 import { useComposerAttachmentActions } from "../../../state/use-composer-attachment-actions";
+import { KinFeedReveal } from "../components/kinFeedReveal";
 import {
   clearComposerDraftContent,
   getComposerDraftSnapshot,
@@ -444,10 +445,15 @@ export function KinAskWordsBox(props: {
   readonly onCancel: () => void;
   readonly onSend: () => void;
 }) {
+  const reveal = use(KinFeedReveal);
+  const box = useRef<ComponentRef<typeof View>>(null);
   return (
-    <View className="gap-2 rounded-xl bg-subtle px-3 py-2">
+    <View ref={box} className="gap-2 rounded-xl bg-subtle px-3 py-2">
       <TextInput
         accessibilityLabel={props.label}
+        onFocus={() => {
+          if (box.current !== null) reveal(box.current);
+        }}
         placeholder={KIN_ASK_WORDS_COPY.placeholder}
         value={props.value}
         editable={!props.sending}
