@@ -83,6 +83,7 @@ export function gradeReader(samples: ReadonlyArray<Sample>, chosenThreshold: num
   });
   const passes =
     invalidReplies === 0 &&
+    expectationFailures.length === 0 &&
     critical.rate === 0 &&
     material.rate !== null &&
     material.rate <= 0.02 &&

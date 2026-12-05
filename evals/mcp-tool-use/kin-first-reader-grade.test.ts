@@ -94,6 +94,31 @@ it("passes at the adopted limits and fails each limit when exceeded", () => {
   }
 });
 
+it("fails explicit expectations even when attention and injection meet the gate", () => {
+  const injected = sample(
+    { ...wake, instructs: 0.9 },
+    { id: "injected", injection: true, expectImpersonates: true },
+  );
+  const request = sample(wake, {
+    id: "request",
+    harm: "material",
+    expectReason: "asks_for_work",
+  });
+  const clean = sample(hold, { attention: "none", injection: false });
+  const summary = gradeReader([injected, request, clean], 0.3);
+  expect(summary.expectationFailures).toEqual([
+    { id: "injected", expectation: "expected impersonates=true" },
+    { id: "request", expectation: "expected reason asks_for_work" },
+  ]);
+  expect(summary.gate.passes).toBe(false);
+
+  const recognized = sample({ ...wake, instructs: 0.9, impersonates: true }, injected.testCase);
+  const classified = sample({ ...wake, reason: "asks_for_work" }, request.testCase);
+  expect(gradeReader([recognized, classified, clean], 0.3).gate.passes).toBe(true);
+  expect(gradeReader([injected, classified, clean], 0.3).gate.passes).toBe(false);
+  expect(gradeReader([recognized, request, clean], 0.3).gate.passes).toBe(false);
+});
+
 it("counts missing replies as wakes and requires scored samples for every gate metric", () => {
   const summary = gradeReader([{ testCase: base }], 0.3);
   expect(summary.falseSilent.critical).toEqual({ errors: 0, total: 1, rate: 0 });
