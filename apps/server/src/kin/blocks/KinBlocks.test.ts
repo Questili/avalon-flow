@@ -4,7 +4,7 @@ import { KIN_BLOCK_RULE_IDS, KinOrgId } from "@t3tools/contracts";
 import {
   KIN_BLOCK_RULES,
   kinBlockRule,
-} from "../../../../../packages/client-runtime/src/kin/kinBlocks.ts";
+} from "../../../../../packages/client-runtime/src/kin/kinBlockRules.ts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";

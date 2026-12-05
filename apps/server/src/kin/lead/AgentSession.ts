@@ -437,10 +437,11 @@ export const sessionPolicyLayer = Layer.effect(
     const identity = yield* KinIdentity;
     const config = yield* ServerConfig;
     return KinAgentSessionPolicy.of({
-      recordRefusal: (thread, attempted, why) =>
-        recordRefusal(thread, attempted, why, identity.owner.orgId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        ),
+      recordRefusal: Effect.fn("KinAgentSessionPolicy.recordRefusal")(
+        (thread: ThreadId, attempted: string, why: string | undefined) =>
+          recordRefusal(thread, attempted, why, identity.owner.orgId),
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ),
       refusal: Effect.fn("KinAgentSessionPolicy.refusal")((threadId: ThreadId) =>
         fullSessionRefusal(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       ),
