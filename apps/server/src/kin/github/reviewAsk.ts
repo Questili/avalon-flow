@@ -16,6 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { peopleBehind, SHARED_REFUSAL, turnChat } from "../lead/Audience.ts";
 import { teammatesLimited } from "../lead/KinBudget.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
@@ -57,7 +58,7 @@ import { companyRepo, isMemoryRepo, repoList } from "./githubWatchStore.ts";
 import { gitHubApp } from "./KinGitHubApp.ts";
 
 /**
- * A person's request, in their own chat with an agent, for a review of pull requests on the
+ * A person's request, in a direct or group chat with an agent, for a review of pull requests on the
  * company's watched repos they can read. It enters the watch's own path (`claimTrigger`) as a
  * re-requested review would: same lane, key and caps, a turn with no shell bound to that pull
  * request and head, and the outcome told to them from the post's receipt (`askedFor.ts`).
@@ -85,7 +86,7 @@ const NOTHING = "Nothing was started.";
 const short = (sha: string) => sha.slice(0, 7);
 
 export const ASK_REFUSAL = {
-  chat: `A review is asked for only in a person's own direct chat with you. ${NOTHING}`,
+  chat: `A review needs one person asking in a direct or group chat with you. ${NOTHING}`,
   restricted: (name: string, agent: string) =>
     `${name} and ${agent} can't message each other. The owner can lift that. ${NOTHING}`,
   limit: (name: string) =>
@@ -95,7 +96,9 @@ export const ASK_REFUSAL = {
   memory: (repo: string) =>
     `${repo} is Avalon Flow's memory repo, which it never reviews. ${NOTHING}`,
   unwatched: (repo: string, ownerLevel: boolean) =>
-    `${repo} isn't a repo Avalon Flow watches, so nothing was started. ${ownerLevel ? "They add it in Settings, Connections." : "Only the owner can add it, in Settings, Connections: pass them that one step now with kin_relay, the step and the repo first, then who asked. Nothing brings it back to you: tell the asker it is with them and to ask again once it is added."}`,
+    `${repo} isn't a repo Avalon Flow watches, so nothing was started. ${ownerLevel ? "They add it in Settings, Connections." : "The owner can check in Settings, Connections."}`,
+  watchOff: (repo: string) =>
+    `The owner turned off watching for ${repo}. They can turn it back on in Settings, Connections. ${NOTHING}`,
   noLogin: (name: string) =>
     `Avalon Flow can review only named public repos for ${name} until the owner or a co-owner sets a GitHub username in Team. ${NOTHING}`,
 } as const;
@@ -137,24 +140,33 @@ const refuse = (message: string) =>
  * profile is a collaborator there; the owner's own ask reads as the connected login. GitHub's
  * answer when it gave none. The one check for both a review ask and `kin_github_read`.
  */
-export const maySee = Effect.fn("KinGitHubReviewAsk.mayAsk")(function* (
+type GitHubViewer = { readonly himself: boolean; readonly login: string | null };
+
+const maySeeTogether = Effect.fn("KinGitHubReviewAsk.maySeeTogether")(function* (
   get: (path: string) => Effect.Effect<ApiAnswer>,
   repo: string,
-  who: { readonly himself: boolean; readonly login: string | null },
+  people: ReadonlyArray<GitHubViewer>,
 ) {
-  if (who.himself) return "yes" as const;
+  const viewers = people.filter((person) => !person.himself);
+  if (viewers.length === 0) return "yes" as const;
   const answer = yield* get(`repos/${repo}`);
   const visibility = answer.status === 200 ? decodeVisibility(answer.body) : Option.none();
   if (Option.isNone(visibility)) return answer;
   if (!visibility.value.private) return "yes" as const;
-  if (who.login === null) return "no" as const;
-  const member = yield* get(`repos/${repo}/collaborators/${encodeURIComponent(who.login)}`);
-  return member.status === 204
-    ? ("yes" as const)
-    : member.status === 404
-      ? ("no" as const)
-      : member;
+  for (const { login } of viewers) {
+    if (login === null) return "no" as const;
+    const member = yield* get(`repos/${repo}/collaborators/${encodeURIComponent(login)}`);
+    if (member.status === 404) return "no" as const;
+    if (member.status !== 204) return member;
+  }
+  return "yes" as const;
 });
+
+export const maySee = (
+  get: (path: string) => Effect.Effect<ApiAnswer>,
+  repo: string,
+  who: GitHubViewer,
+) => maySeeTogether(get, repo, [who]);
 
 const mayReadAskedReview = Effect.fn("KinGitHubReviewAsk.mayRead")(function* (input: {
   readonly orgId: KinOrgId;
@@ -219,7 +231,68 @@ export const askerOf = Effect.fn("KinGitHubReviewAsk.asker")(function* (turn: {
     WHERE org_id = ${turn.orgId} AND person_id = ${personId} AND removed_at IS NULL`;
   return person === undefined
     ? undefined
-    : { personId, chatId: KinChatId.make(chat.chatId), ...person };
+    : { personId, chatId: KinChatId.make(chat.chatId), owner: behind.owner, ...person };
+});
+
+const reviewAsker = Effect.fn("KinGitHubReviewAsk.reviewAsker")(function* (
+  turn: Parameters<typeof askerOf>[0],
+) {
+  const direct = yield* askerOf(turn);
+  if (direct !== undefined) return { ...direct, group: false, readers: [] };
+  const chat = yield* turnChat(turn);
+  if (chat === undefined || !chat.asked) return undefined;
+  const behind = yield* peopleBehind(turn);
+  if (behind === undefined || behind.askers.size !== 1) return undefined;
+  const [personId] = behind.askers;
+  if (personId === undefined) return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  const [person] = yield* sql<{ name: string; login: string | null }>`SELECT
+      p.display_name AS name, p.github_login AS login
+    FROM kin_chats c JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+    JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id
+    WHERE c.org_id = ${turn.orgId} AND c.chat_id = ${chat.chatId}
+      AND c.kind IN ('team_group', 'project_group') AND c.archived_at IS NULL
+      AND m.principal_kind = 'person' AND m.role <> 'guest' AND m.left_at IS NULL
+      AND p.person_id = ${personId} AND p.removed_at IS NULL
+      AND EXISTS (SELECT 1 FROM kin_chat_members a WHERE a.org_id = c.org_id
+        AND a.chat_id = c.chat_id AND a.principal_kind = 'agent'
+        AND a.agent_id = ${turn.agentId} AND a.left_at IS NULL)
+    ORDER BY m.member_id LIMIT 1`;
+  if (person === undefined) return undefined;
+  const others = [...behind.readers].filter((reader) => reader !== personId);
+  const readers =
+    others.length === 0
+      ? []
+      : yield* sql<{ personId: string; login: string | null }>`SELECT person_id AS "personId",
+          CASE WHEN removed_at IS NULL THEN github_login END AS login
+        FROM kin_people WHERE org_id = ${turn.orgId} AND person_id IN ${sql.in(others)}
+        ORDER BY person_id`;
+  if (readers.length !== others.length) return undefined;
+  return {
+    ...person,
+    personId,
+    chatId: KinChatId.make(chat.chatId),
+    owner: behind.owner,
+    group: true,
+    readers,
+  };
+});
+
+export const maySeeInChat = Effect.fn("KinGitHubReviewAsk.maySeeInChat")(function* (
+  turn: Parameters<typeof askerOf>[0],
+  repo: string,
+) {
+  const asker = yield* reviewAsker(turn);
+  if (asker === undefined) return false;
+  if (!(yield* Reach.reaches(turn.orgId, Reach.person(asker.personId), Reach.agent(turn.agentId))))
+    return false;
+  const api = yield* KinGitHubApi;
+  if ((yield* api.connected()) === null) return false;
+  const viewers = [asker, ...asker.readers].map((reader) => ({
+    himself: reader.personId === asker.owner,
+    login: reader.login,
+  }));
+  return (yield* maySeeTogether((path) => api.call({ path }), repo, viewers)) === "yes";
 });
 
 /**
@@ -236,7 +309,7 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
   const sql = yield* SqlClient.SqlClient;
   const { orgId } = lead;
   const agentId = KinAgentId.make(lead.agentId);
-  const asker = yield* askerOf(lead);
+  const asker = yield* reviewAsker(lead);
   if (asker === undefined) return yield* refuse(ASK_REFUSAL.chat);
   const [agent] = yield* sql<{ name: string; ownerPersonId: string }>`SELECT l.name,
       a.owner_person_id AS "ownerPersonId" FROM kin_leads l
@@ -269,27 +342,42 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
   // The connected login is the owner's: his own ask reads as him, anyone else's as themselves.
   const himself = isOwnerHimself(owner, asker.personId);
   const login = asker.login ?? (himself ? account.login : null);
+  const viewers = [
+    { himself, login },
+    ...asker.readers.map((reader) => ({
+      himself: isOwnerHimself(owner, reader.personId),
+      login: reader.login,
+    })),
+  ];
   const mayAsk = (repo: string) =>
-    maySee(get, repo, { himself, login }).pipe(
+    maySeeTogether(get, repo, viewers).pipe(
       Effect.map((may) => (typeof may === "string" ? may : ("error" as const))),
     );
   // One answer for a repo they may not ask about and one Kin doesn't watch.
   const notAllowed = (repo: string) =>
     login === null ? ASK_REFUSAL.noLogin(asker.name) : ASK_REFUSAL.unwatched(repo, exempt);
-  const watched = (yield* repoList(orgId)).filter((repo) => repo.watched);
+  const known = yield* repoList(orgId);
   const repos: Array<string> = [];
   if (input.repo !== undefined) {
     const repo = input.repo.trim();
     if (yield* isMemoryRepo(repo)) return yield* refuse(ASK_REFUSAL.memory(repo));
-    const entry = watched.find((one) => one.repo.toLowerCase() === repo.toLowerCase());
+    const entry = known.find((one) => one.repo.toLowerCase() === repo.toLowerCase());
     if (entry === undefined) return yield* refuse(notAllowed(repo));
+    if (!entry.watched) {
+      return yield* refuse(
+        !exempt && (yield* mayAsk(entry.repo)) === "yes"
+          ? ASK_REFUSAL.watchOff(repo)
+          : notAllowed(repo),
+      );
+    }
     const may = yield* mayAsk(entry.repo);
     if (may === "error") return yield* refuse(ASK_REFUSAL.unreachable);
     if (may === "no") return yield* refuse(notAllowed(repo));
     repos.push(entry.repo);
   } else {
     if (login === null) return yield* refuse(ASK_REFUSAL.noLogin(asker.name));
-    for (const entry of watched) {
+    for (const entry of known) {
+      if (!entry.watched) continue;
       const may = yield* mayAsk(entry.repo);
       if (may === "error") return yield* refuse(ASK_REFUSAL.unreachable);
       if (may === "yes") repos.push(entry.repo);
@@ -349,6 +437,7 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
   });
   const pulls: Array<(typeof AskResult.Type)["pulls"][number]> = [];
   let queued = 0;
+  let replyChat = asker.group ? undefined : asker.chatId;
   // Once GitHub refuses Kin for now, the rest aren't asked of it: each reads as refused.
   let refused: { readonly until: number | undefined } | undefined;
   for (const candidate of candidates) {
@@ -429,6 +518,16 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
       facts(PULL_REFUSAL.diff);
       continue;
     }
+    if (!(yield* toolAdmitted(lead, "kin_github_review_ask", input)))
+      return yield* refuse(SHARED_REFUSAL);
+    if (replyChat === undefined) {
+      const chats = yield* KinChatService;
+      const direct = yield* chats.createDirect(
+        { _tag: "person", orgId, personId: asker.personId },
+        { orgId, agentId },
+      );
+      replyChat = direct.chatId;
+    }
     const outcome = yield* claimTrigger({
       orgId,
       thread,
@@ -440,7 +539,7 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
       happenedAt: now,
       diff,
       askedBy: asker.personId,
-      asked: { chatId: asker.chatId, wakeupId: KinWakeupId.make(lead.wakeupId) },
+      asked: { chatId: replyChat, wakeupId: KinWakeupId.make(lead.wakeupId) },
     });
     if (outcome === "woke") queued += 1;
     facts(
@@ -473,7 +572,7 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
       (pulls.length === 0
         ? `${asker.name} has no open pull requests there. ${NOTHING}`
         : queued > 0
-          ? "Tell them each line as it reads. You haven't read a queued one yet: Avalon Flow tells them in this chat when its review is posted, or that it didn't finish."
+          ? `Tell them each line as it reads. You haven't read a queued one yet: Avalon Flow tells them in ${asker.group ? "their direct chat with you" : "this chat"} when its review is posted, or that it didn't finish.`
           : "Tell them each line as it reads.") +
       refusedNote +
       cutNote,

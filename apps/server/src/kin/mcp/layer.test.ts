@@ -2582,7 +2582,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             { entry: "W-1", url: "https://github.com/invented-org/app/pull/7" },
             false,
           ],
-          ["kin_github_watch", {}, false],
+          ["kin_github_review_ask", { repo: "invented-org/app", number: 7 }, false],
+          ["kin_github_watch", { repo: "invented-org/app", watch: true }, false],
         ] as const)
           assert.strictEqual(
             yield* admits(name, args),
