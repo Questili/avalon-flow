@@ -9,6 +9,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  kinScheduledAllowance,
   kinScheduledDraft,
   kinScheduledDraftProblem,
   kinScheduledEditInput,
@@ -100,6 +101,10 @@ describe("Scheduled rows", () => {
     expect(when.full).toMatch(/^Mon 7 Dec, 15:00, \S/);
     expect(kinScheduledWhen(row("b", { completed: true }), now).text).toBe("Done");
     expect(kinScheduledWhen(row("c", { nextAt: null }), now).text).toBe("No due time");
+    expect(kinScheduledWhen(row("p", { pause: { by: null, note: null } }), now)).toEqual({
+      text: "Not while paused",
+      full: null,
+    });
     expect(kinScheduledRepeat(row("d").schedule, undefined, "en-GB")).toBe("Weekdays at 09:30");
     expect(kinScheduledRepeat({ type: "interval", everyMs: 7_200_000 })).toBe("Every 2 h");
     expect(kinScheduledRepeat({ type: "once", runAt: "2026-12-07T09:30:00Z" })).toBe("Once");
@@ -107,6 +112,10 @@ describe("Scheduled rows", () => {
 
   it("names the agent and chat, and whose it is on Everyone's", () => {
     expect(kinScheduledLine(row("a"), false)).toBe("Agent runs · Finance → Release group");
+    const ownChat = { chatId: KinChatId.make("c-2"), name: "Finance" };
+    expect(kinScheduledLine(row("o", { destination: ownChat }), false)).toBe(
+      "Agent runs · Finance",
+    );
     expect(
       kinScheduledLine(row("b", { agentRuns: false, agent: null, destination: null }), true),
     ).toBe("Maya Rossi · Just reminds");
@@ -144,6 +153,13 @@ describe("Scheduled edit", () => {
       words: "Sum it up",
       every: { at: "17:00", days: [1, 5] },
     });
+  });
+
+  it("says when the allowance resets without naming a clock", () => {
+    const allowance = { usedToday: 3, cap: 20, resetsAt: "2026-12-07T16:00:00.000Z" };
+    expect(kinScheduledAllowance(allowance, now)).toBe(
+      "3 of 20 agent runs used today, resets in 9 h",
+    );
   });
 
   it("leaves a blank pause note out", () => {

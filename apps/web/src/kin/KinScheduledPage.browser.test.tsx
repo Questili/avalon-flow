@@ -127,7 +127,7 @@ describe("Scheduled, list", () => {
     await expect.element(page.getByText("Paused by Ana")).toBeVisible();
     await expect.element(page.getByText("Couldn't run")).not.toBeInTheDocument();
     await expect.element(page.getByText("Just reminds · Release group")).toBeVisible();
-    await expect.element(page.getByText(/^3 of 20 agent runs used today, resets at/)).toBeVisible();
+    await expect.element(page.getByText(/^3 of 20 agent runs used today, resets in/)).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Everyone's" })).toBeVisible();
   });
 

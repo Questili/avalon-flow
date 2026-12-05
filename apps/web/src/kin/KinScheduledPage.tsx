@@ -203,7 +203,7 @@ export function KinScheduledPage(
               ) : (
                 <span />
               )}
-              {listed === null ? null : <Allowance allowance={listed.allowance} />}
+              {listed === null ? null : <Allowance allowance={listed.allowance} now={now} />}
             </div>
           ) : null}
           {body}
@@ -224,11 +224,14 @@ export function KinScheduledPage(
 }
 
 /** Today's agent runs, the caller's own even on Everyone's: quiet, beside the scope. */
-function Allowance(props: { readonly allowance: KinScheduledList["allowance"] }) {
+function Allowance(props: {
+  readonly allowance: KinScheduledList["allowance"];
+  readonly now: number;
+}) {
   const m = useMessages();
   return (
     <p className="text-xs text-muted-foreground tabular-nums">
-      {kinScheduledAllowance(props.allowance, m)}
+      {kinScheduledAllowance(props.allowance, props.now, m)}
     </p>
   );
 }
@@ -304,8 +307,9 @@ function ScheduledItemSheet(
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
 
-  /** One change: a toast and fresh reads, or the host's refusal in its own words. */
+  /** One change: fresh reads and a line saying so, or the host's refusal in its own words. */
   const settle = async (
     answer: Awaited<ReturnType<typeof run.pause>>,
     done: string,
@@ -320,9 +324,13 @@ function ScheduledItemSheet(
       return false;
     }
     setProblem(null);
-    toastManager.add({ type: "success", title: done });
-    if (gone) props.onClose();
-    else appAtomRegistry.refresh(itemAtom);
+    if (gone) {
+      toastManager.add({ type: "success", title: done });
+      props.onClose();
+    } else {
+      setSaid(done);
+      appAtomRegistry.refresh(itemAtom);
+    }
     return true;
   };
   const act = async (
@@ -332,6 +340,7 @@ function ScheduledItemSheet(
   ): Promise<boolean> => {
     setBusy(true);
     setProblem(null);
+    setSaid(null);
     return settle(await command({ environmentId, input: { orgId, id } }), done, gone);
   };
 
@@ -359,6 +368,7 @@ function ScheduledItemSheet(
         now={props.now}
         busy={busy}
         problem={problem}
+        said={said}
         onPause={() => {
           setNote("");
           setAsking("pause");
@@ -410,6 +420,7 @@ function ScheduledItemSheet(
           else {
             setBusy(true);
             setProblem(null);
+            setSaid(null);
             void run
               .pause({ environmentId, input: { orgId, id, ...kinScheduledPauseNote(note) } })
               .then((answer) => settle(answer, m(KIN_SCHEDULED.paused)));
@@ -462,6 +473,7 @@ function ItemDetail(props: {
   readonly now: number;
   readonly busy: boolean;
   readonly problem: string | null;
+  readonly said: string | null;
   readonly onPause: () => void;
   readonly onResume: () => void;
   readonly onRunNow: () => void;
@@ -539,6 +551,11 @@ function ItemDetail(props: {
           ) : null}
         </div>
       ) : null}
+      {props.said === null ? null : (
+        <p role="status" className="text-sm text-muted-foreground">
+          {props.said}
+        </p>
+      )}
       {props.problem === null ? null : (
         <Alert variant="error">
           <AlertDescription role="alert">{props.problem}</AlertDescription>

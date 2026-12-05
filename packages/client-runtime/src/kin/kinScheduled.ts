@@ -66,23 +66,24 @@ export const KIN_SCHEDULED = {
   editNoWords: msg("Say what it should say or do."),
   once: msg("Once"),
   noDueTime: msg("No due time"),
+  notWhilePaused: msg("Not while paused"),
   done: msg("Done"),
   older: msg("This host's Avalon Flow is older than Scheduled. Update it to see what's set."),
 } as const;
 
-/** "3 of 20 agent runs used today, resets at 00:00", on this device's clock. */
+/** "3 of 20 agent runs used today, resets in 9 h": relative, so no clock needs naming. */
 export const kinScheduledAllowance = (
   allowance: { readonly usedToday: number; readonly cap: number; readonly resetsAt: string },
+  now: number,
   resolve: M = mFallback,
-  locale?: string,
 ) =>
   resolve(
-    msg`${{ used: scheduledAllowance(allowance) }}, resets at ${{ time: formatKinWhen(Date.parse(allowance.resetsAt), "time", { locale }) }}`,
+    msg`${{ used: scheduledAllowance(allowance) }}, resets ${{ when: scheduledRelativeTime(allowance.resetsAt, now) }}`,
   );
 
 /** The edit form's note on whose clock its time is. */
 export const kinScheduledZoneNote = (zone: string, resolve: M = mFallback, locale?: string) =>
-  resolve(msg`The time is on ${{ zone: kinZoneLabel(zone, locale) }}.`);
+  resolve(msg`Times are in ${{ zone: kinZoneLabel(zone, locale) }}.`);
 
 /** A pause's own note, when someone wrote one; an automatic pause's reason is already its label. */
 export const kinScheduledPauseNoteShown = (pause: KinScheduledRow["pause"]) =>
@@ -158,6 +159,7 @@ export function kinScheduledWhen(
   locale?: string,
 ): { readonly text: string; readonly full: string | null } {
   if (row.completed) return { text: resolve(KIN_SCHEDULED.done), full: null };
+  if (row.pause !== null) return { text: resolve(KIN_SCHEDULED.notWhilePaused), full: null };
   if (row.nextAt === null) return { text: resolve(KIN_SCHEDULED.noDueTime), full: null };
   return {
     text: scheduledRelativeTime(row.nextAt, now),
@@ -169,11 +171,14 @@ export function kinScheduledWhen(
 const kinScheduledAt = (at: string, zone: string, locale?: string) =>
   `${formatKinWhen(Date.parse(at), "dayTime", { zone, locale })}, ${kinZoneLabel(zone, locale, Date.parse(at))}`;
 
-/** "Agent runs · Finance → Release group": the row's quiet second line. */
+/**
+ * "Agent runs · Finance → Release group": the row's quiet second line. A chat named as its agent
+ * is that agent's own chat, so it isn't named twice.
+ */
 export function kinScheduledLine(row: KinScheduledRow, withOwner: boolean): string {
-  const where = [row.agent?.name, row.destination?.name].filter(
-    (part): part is string => part !== undefined && part !== "",
-  );
+  const agent = row.agent?.name;
+  const chat = row.destination?.name === agent ? undefined : row.destination?.name;
+  const where = [agent, chat].filter((part): part is string => part !== undefined && part !== "");
   return [
     withOwner ? row.owner.name : null,
     scheduledBehavior(row.agentRuns),
