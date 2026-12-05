@@ -1,13 +1,14 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
 import type {
   KinAttachment,
   KinFileId,
   KinFileItem,
   KinFilePlanId,
   KinFileStep,
+  KinFilesChangeResult,
   KinFilesWhenWider,
 } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import type { M } from "gt-i18n";
 import { useRef, useState } from "react";
 
@@ -18,6 +19,7 @@ import {
   kinFilesOutcome,
   kinFilesRefusal,
   kinFilesSwitch,
+  type KinFileChangeKind,
   type KinFilesOutcome,
 } from "../kinFiles.ts";
 import type { KinFilesClient } from "../kinFilesClient.ts";
@@ -38,6 +40,8 @@ export function makeKinFilesHooks<R, ER>(
   files: KinFilesClient,
 ) {
   const { useAtomCommand } = app;
+  /** Changes made from this app, so a search on screen asks again after one. */
+  const changedAtom = Atom.make(0).pipe(Atom.keepAlive);
 
   /** Whether this host serves Files, from the top folder's read; the switch is the host's own. */
   function useKinFilesOn({ environmentId, orgId }: KinScreenTarget) {
@@ -61,6 +65,16 @@ export function makeKinFilesHooks<R, ER>(
       emptyTrash: useAtomCommand(files.emptyTrash, quiet),
       undo: useAtomCommand(files.undo, quiet),
     };
+    const bump = useAtomSet(changedAtom);
+    const settle = (
+      kind: KinFileChangeKind,
+      answer: AsyncResult.AsyncResult<KinFilesChangeResult, unknown>,
+      to: KinFileStep | null,
+    ) => {
+      const outcome = kinFilesOutcome(kind, answer, to, resolve);
+      if (outcome._tag === "done") bump((n) => n + 1);
+      return outcome;
+    };
     const refusal = (answer: AsyncResult.AsyncResult<unknown, unknown>) =>
       kinFilesRefusal(
         AsyncResult.isFailure(answer) ? squashAtomCommandFailure(answer) : null,
@@ -70,25 +84,18 @@ export function makeKinFilesHooks<R, ER>(
       canChange: useAtomValue(files.move.permissionAtom(environmentId)),
       canEmpty: useAtomValue(files.emptyTrash.permissionAtom(environmentId)),
       makeFolder: async (parentId: KinFileId, name: string) =>
-        kinFilesOutcome(
+        settle(
           "makeFolder",
           await run.makeFolder({ environmentId, input: { orgId, parentId, name } }),
           null,
-          resolve,
         ),
       rename: async (id: KinFileId, name: string) =>
-        kinFilesOutcome(
-          "rename",
-          await run.rename({ environmentId, input: { orgId, id, name } }),
-          null,
-          resolve,
-        ),
+        settle("rename", await run.rename({ environmentId, input: { orgId, id, name } }), null),
       upload: async (parentId: KinFileId, attachments: ReadonlyArray<KinAttachment>) =>
-        kinFilesOutcome(
+        settle(
           "upload",
           await run.upload({ environmentId, input: { orgId, parentId, attachments } }),
           null,
-          resolve,
         ),
       /** `whenWider` and `plan` answer the question an earlier try asked. */
       moveOrCopy: async (
@@ -98,7 +105,7 @@ export function makeKinFilesHooks<R, ER>(
         whenWider?: KinFilesWhenWider,
         plan?: KinFilePlanId,
       ) =>
-        kinFilesOutcome(
+        settle(
           kind,
           await (kind === "move" ? run.move : run.copy)({
             environmentId,
@@ -111,35 +118,23 @@ export function makeKinFilesHooks<R, ER>(
             },
           }),
           to,
-          resolve,
         ),
       trash: async (ids: ReadonlyArray<KinFileId>) =>
-        kinFilesOutcome(
-          "trash",
-          await run.trash({ environmentId, input: { orgId, ids } }),
-          null,
-          resolve,
-        ),
+        settle("trash", await run.trash({ environmentId, input: { orgId, ids } }), null),
       restore: async (ids: ReadonlyArray<KinFileId>) =>
-        kinFilesOutcome(
-          "restore",
-          await run.restore({ environmentId, input: { orgId, ids } }),
-          null,
-          resolve,
-        ),
+        settle("restore", await run.restore({ environmentId, input: { orgId, ids } }), null),
       undo: async (batchId: string) =>
-        kinFilesOutcome(
-          "undo",
-          await run.undo({ environmentId, input: { orgId, batchId } }),
-          null,
-          resolve,
-        ),
+        settle("undo", await run.undo({ environmentId, input: { orgId, batchId } }), null),
       /** `count` is what the confirm named; the host refuses if Trash changed since. */
       emptyTrash: async (count: number): Promise<KinFilesOutcome> => {
         const answer = await run.emptyTrash({ environmentId, input: { orgId, count } });
-        return AsyncResult.isSuccess(answer)
-          ? { _tag: "done", text: kinFilesEmptied(answer.value.removed, resolve), batchId: null }
-          : { _tag: "refused", text: refusal(answer) };
+        if (!AsyncResult.isSuccess(answer)) return { _tag: "refused", text: refusal(answer) };
+        bump((n) => n + 1);
+        return {
+          _tag: "done",
+          text: kinFilesEmptied(answer.value.removed, resolve),
+          batchId: null,
+        };
       },
     };
   }
@@ -154,12 +149,17 @@ export function makeKinFilesHooks<R, ER>(
       readonly problem: string | null;
     } | null>(null);
     const cancel = useRef<(() => void) | null>(null);
-    const stop = () => {
+    // Each ask takes a round; an answer from an earlier round is dropped.
+    const round = useRef({ n: 0, wanted: "" });
+    const stop = (wanted: string) => {
       cancel.current?.();
       cancel.current = null;
+      round.current = { n: round.current.n + 1, wanted };
+      return round.current.n;
     };
-    const ask = async (wanted: string) => {
+    const ask = async (wanted: string, mine: number) => {
       const answer = await run({ environmentId, input: { orgId, query: wanted, limit: 50 } });
+      if (mine !== round.current.n) return;
       setHits(
         AsyncResult.isSuccess(answer)
           ? { query: wanted, items: answer.value.hits, problem: null }
@@ -173,6 +173,11 @@ export function makeKinFilesHooks<R, ER>(
             },
       );
     };
+    // The hits were read before a change made here; ask again so a renamed or moved hit is current.
+    useAtomSubscribe(changedAtom, () => {
+      const wanted = round.current.wanted;
+      if (wanted !== "") void ask(wanted, stop(wanted));
+    });
     const wanted = query.trim();
     return {
       query,
@@ -181,13 +186,13 @@ export function makeKinFilesHooks<R, ER>(
       hits: hits !== null && hits.query === wanted ? hits : null,
       setQuery: (text: string) => {
         setQuery(text);
-        stop();
         const next = text.trim();
+        const mine = stop(next);
         if (next === "") return setHits(null);
-        cancel.current = kinSchedule(() => void ask(next), SEARCH_WAIT_MS);
+        cancel.current = kinSchedule(() => void ask(next, mine), SEARCH_WAIT_MS);
       },
       clear: () => {
-        stop();
+        stop("");
         setQuery("");
         setHits(null);
       },

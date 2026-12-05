@@ -1,5 +1,6 @@
 import type {
   EnvironmentId,
+  KinFilesEvent,
   KinFilesListInput,
   KinFilesListResult,
   KinFilesSubscribeInput,
@@ -8,17 +9,12 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Stream from "effect/Stream";
-import type { HttpClient } from "effect/http";
 
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { subscribe } from "../rpc/index.ts";
 import {
-  executeConnectedEnvironmentHttpRequest,
-  type EnvironmentHttpAuthHeaders,
-} from "../state/environmentHttpAuth.ts";
-import {
-  createEnvironmentCommand,
   createEnvironmentSubscriptionAtomFamily,
+  environmentSessionGenerationAtom,
 } from "../state/runtime.ts";
 import { createKinQueryAtomFamily, createKinRpcCommand } from "./kinAccess.ts";
 import { kinGuardedRead } from "./kinClient.ts";
@@ -26,14 +22,29 @@ import { kinFilesSwitch } from "./kinFiles.ts";
 import { resubscribeWhenKinReturns, retryWhileKinUnavailable } from "./kinStreams.ts";
 
 /**
+ * A Files list's refresh signal: null while Files is off or nothing has been heard yet. The host
+ * counts changes from zero on each subscription, so each later session reads again.
+ */
+export function kinFilesRefreshTrigger(
+  query: Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>,
+  live: Atom.Atom<AsyncResult.AsyncResult<KinFilesEvent, unknown>>,
+  sessions: Atom.Atom<number>,
+) {
+  return Atom.make((get) => {
+    if (kinFilesSwitch(get(query)) === "off") return null;
+    return Option.match(AsyncResult.value(get(live)), {
+      onNone: () => null,
+      onSome: (event) => `${Math.max(0, get(sessions) - 1)}:${event.rev}`,
+    });
+  });
+}
+
+/**
  * Files' reads and changes on one app's connection. A folder's list reads again whenever the host
  * says something this viewer may see changed (`kin.files.subscribe` carries no data).
  */
 export function makeKinFilesClient<R, ER>(
-  runtime: Atom.AtomRuntime<
-    EnvironmentRegistry.EnvironmentRegistry | HttpClient.HttpClient | R,
-    ER
-  >,
+  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
 ) {
   const live = createEnvironmentSubscriptionAtomFamily(runtime, {
     label: "kin:files:live",
@@ -50,13 +61,11 @@ export function makeKinFilesClient<R, ER>(
     input: KinFilesSubscribeInput,
     query: Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>,
   ) =>
-    Atom.make((get) => {
-      if (kinFilesSwitch(get(query)) === "off") return null;
-      return Option.match(AsyncResult.value(get(live({ environmentId, input }))), {
-        onNone: () => null,
-        onSome: (event) => event.rev,
-      });
-    });
+    kinFilesRefreshTrigger(
+      query,
+      live({ environmentId, input }),
+      environmentSessionGenerationAtom(runtime, environmentId),
+    );
   const listRead = createKinRpcCommand(runtime, {
     label: "kin:files:list:read",
     tag: "kin.files.list",
@@ -93,29 +102,6 @@ export function makeKinFilesClient<R, ER>(
       tag: "kin.files.emptyTrash",
     }),
     undo: createKinRpcCommand(runtime, { label: "kin:files:undo", tag: "kin.files.undo" }),
-    /**
-     * A file's `open.url` made fetchable by an app that can't send a cookie, such as the phone:
-     * the absolute URL and this session's own headers for one GET, signed now (a DPoP proof is
-     * short-lived), so the caller fetches it at once.
-     */
-    signOpen: createEnvironmentCommand(runtime, {
-      label: "kin:files:signOpen",
-      execute: (path: string) => {
-        let signed = "";
-        return executeConnectedEnvironmentHttpRequest({
-          group: "auth",
-          method: "GET",
-          // The Files route is outside the HTTP API, so it is resolved against its origin.
-          url: (urls) => (signed = new URL(path, urls.session()).href),
-          timeoutMs: 30_000,
-          request: ({ headers }) =>
-            Effect.succeed<{ readonly url: string; readonly headers: EnvironmentHttpAuthHeaders }>({
-              url: signed,
-              headers,
-            }),
-        });
-      },
-    }),
   };
 }
 

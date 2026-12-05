@@ -179,7 +179,6 @@ function KinFilesPage(
   const { canChange, canEmpty } = changes;
   const found = useKinFilesSearch(props, m);
   const getFile = useAtomCommand(kinFiles.get, quiet);
-  const signOpen = useAtomCommand(kinFiles.signOpen, quiet);
   const done = useAtomValue(kinFilesDoneAtom);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -215,24 +214,18 @@ function KinFilesPage(
     setBusy(m(KIN_FILES.opening));
     const answer = await getFile({ environmentId, input: { orgId, id: item.id } });
     const opened = AsyncResult.isSuccess(answer) ? answer.value.open : undefined;
-    const signed =
-      opened === undefined ? null : await signOpen({ environmentId, input: opened.url });
-    if (opened === undefined || signed === null || !AsyncResult.isSuccess(signed)) {
+    if (opened === undefined) {
       setBusy(null);
-      const failure = AsyncResult.isFailure(answer)
-        ? answer
-        : signed !== null && AsyncResult.isFailure(signed)
-          ? signed
-          : null;
       return setProblem(
         kinFilesRefusal(
-          failure === null ? null : squashAtomCommandFailure(failure),
+          AsyncResult.isFailure(answer) ? squashAtomCommandFailure(answer) : null,
           m(KIN_FILES.openFailed),
         ),
       );
     }
     const said = await kinFilesOpenBytes({
-      signed: { url: signed.value.url, headers: { ...signed.value.headers } },
+      environmentId,
+      path: opened.url,
       file: opened,
       share,
     });

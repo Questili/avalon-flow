@@ -3,6 +3,7 @@ import {
   KIN_FILES_MAX_BYTES,
   type KinFilesOutcome,
 } from "@t3tools/client-runtime/kin/kinFiles";
+import { createKinFileLinkReader } from "@t3tools/client-runtime/kin/kinFileLink";
 import { makeKinFilesClient } from "@t3tools/client-runtime/kin/kinFilesClient";
 import { makeKinFilesHooks } from "@t3tools/client-runtime/kin/react/kinFilesHooks";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -29,6 +30,7 @@ import {
 } from "../../../lib/composerImages";
 import { uuidv4 } from "../../../lib/uuid";
 import { appAtomRegistry } from "../../../state/atom-registry";
+import { environmentSession } from "../../../state/session";
 import { uploadComposerAttachmentShared } from "../../../state/composer-attachment-uploads";
 import { kinAttachmentFailure } from "./kinAttachmentFailure";
 import { kinHookApp } from "./kinHookApp";
@@ -40,6 +42,13 @@ export const { useKinFilesOn, useKinFilesChanges, useKinFilesSearch } = makeKinF
   kinHookApp,
   kinFiles,
 );
+
+/** A file's address on this phone's connection, with a media ticket where a token signs in. */
+const kinFileLink = createKinFileLinkReader({
+  runtime: connectionAtomRuntime,
+  registry: appAtomRegistry,
+  preparedConnectionAtom: environmentSession.preparedConnectionValueAtom,
+});
 
 /**
  * The last change made from a Files sheet, so the list under it shows its Undo once the sheet
@@ -137,22 +146,23 @@ export async function kinFilesReleaseUploads(
 }
 
 /**
- * A file's bytes fetched with this phone's own session, then shown in the system viewer or the
+ * A file's bytes fetched through its ticketed address, then shown in the system viewer or the
  * share sheet, as an attachment is. Null when done, else what to say.
  */
 export async function kinFilesOpenBytes(input: {
-  readonly signed: { readonly url: string; readonly headers: Readonly<Record<string, string>> };
+  readonly environmentId: EnvironmentId;
+  readonly path: string;
   readonly file: { readonly name: string; readonly mimeType: string };
   readonly share: boolean;
 }): Promise<string | null> {
+  const url = await kinFileLink(input.environmentId, input.path);
+  if (url === null) return m(KIN_FILES.openFailed);
   const { Directory, File, Paths } = await import("expo-file-system");
   const directory = new Directory(Paths.cache, "kin-files", uuidv4());
   const signal = new AbortController().signal;
   try {
     directory.create({ idempotent: true, intermediates: true });
-    const local = await File.downloadFileAsync(input.signed.url, new File(directory, "file"), {
-      headers: { ...input.signed.headers },
-    });
+    const local = await File.downloadFileAsync(url, new File(directory, "file"));
     const attachment = { name: input.file.name, mimeType: input.file.mimeType };
     if (input.share) await shareLocalAttachment({ uri: local.uri, attachment, signal });
     else await openAttachmentInViewer({ uri: local.uri, attachment, signal });
