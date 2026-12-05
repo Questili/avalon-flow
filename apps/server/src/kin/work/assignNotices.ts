@@ -259,6 +259,10 @@ export const movedNotices = (
       before.dueAt !== after.dueAt ||
       before.dueAllDay !== after.dueAllDay ||
       before.state !== after.state ||
+      before.waitingOnKind !== after.waitingOnKind ||
+      before.waitingOnId !== after.waitingOnId ||
+      before.notes !== after.notes ||
+      before.stepsJson !== after.stepsJson ||
       before.urgent !== after.urgent;
     if (!changed) return participants;
     const readers = new Set(alsoOnPeople(after));

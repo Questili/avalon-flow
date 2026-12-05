@@ -16,6 +16,7 @@ import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { shortHash } from "../shortHash.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
+import { queuePersonPush } from "../push/personPost.ts";
 import { noteAbout } from "../push/pushAbout.ts";
 import { HELD_ID } from "../triggers/heldDelivery.ts";
 import { holdFor, holdLine } from "../triggers/quietHold.ts";
@@ -218,8 +219,8 @@ export const tellPromised = Effect.fn("KinPulse.tellPromised")(function* (input:
 /**
  * Posts `body` as Kin's notice to a holder, in their direct chat with `agentId` (else the team
  * agent, as assignment notices pick), opened if needed; in their quiet hours or while away it is
- * held until they are back. `key` names it, so a retry posts nothing more. Returns its message
- * id, or undefined when no chat may hold it.
+ * held until they are back. A person's answer posts during quiet hours and waits to notify.
+ * `key` names it, so a retry posts nothing more.
  */
 export const noticeHolder = Effect.fn("KinPulse.noticeHolder")(function* (input: {
   readonly orgId: KinOrgId;
@@ -231,8 +232,9 @@ export const noticeHolder = Effect.fn("KinPulse.noticeHolder")(function* (input:
   readonly form?: "brief";
   /** In their quiet hours, while away or outside their hours: post nothing, hold nothing. */
   readonly onlyIfFree?: true;
+  readonly requestedBy?: { readonly senderId: KinPersonId; readonly sourceChatId: KinChatId };
 }) {
-  const { orgId, personId, body } = input;
+  const { orgId, personId, body, requestedBy } = input;
   const chats = yield* Effect.serviceOption(KinChatService);
   if (Option.isNone(chats)) return undefined;
   const sql = yield* SqlClient.SqlClient;
@@ -258,7 +260,7 @@ export const noticeHolder = Effect.fn("KinPulse.noticeHolder")(function* (input:
   const messageId = KinMessageId.make(`${HOLDER_ID}${input.key}`);
   const held = yield* holdFor({ orgId, personId, chatId });
   if (held !== undefined && input.onlyIfFree === true) return undefined;
-  if (held !== undefined) {
+  if (held !== undefined && (requestedBy === undefined || held.why === "away")) {
     yield* holdLine({
       orgId,
       chatId,
@@ -271,20 +273,30 @@ export const noticeHolder = Effect.fn("KinPulse.noticeHolder")(function* (input:
     });
     return messageId;
   }
-  const posted = yield* chats.value
-    .notice({
-      orgId,
-      chatId,
-      messageId,
-      audience: "chat",
-      body,
-      ...(input.form === undefined ? {} : { form: input.form }),
-    })
-    .pipe(
-      Effect.as(true),
-      Effect.catch((cause) =>
-        Effect.logWarning("Kin couldn't tell a holder", { orgId, cause }).pipe(Effect.as(false)),
-      ),
-    );
+  const chat = chats.value;
+  const post = chat.notice({
+    orgId,
+    chatId,
+    messageId,
+    audience: "chat",
+    body,
+    ...(input.form === undefined ? {} : { form: input.form }),
+  });
+  const posted = yield* (
+    requestedBy === undefined
+      ? post
+      : sql.withTransaction(
+          post.pipe(
+            Effect.tap(() =>
+              queuePersonPush({ orgId, chatId, personId, messageId, ...requestedBy }, chat),
+            ),
+          ),
+        )
+  ).pipe(
+    Effect.as(true),
+    Effect.catch((cause) =>
+      Effect.logWarning("Kin couldn't tell a holder", { orgId, cause }).pipe(Effect.as(false)),
+    ),
+  );
   return posted ? messageId : undefined;
 });

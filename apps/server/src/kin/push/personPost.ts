@@ -26,6 +26,7 @@ const notePrefix = "kin-notifies-";
 export const isNotificationTimeNote = (messageId: KinMessageId) => messageId.startsWith(notePrefix);
 
 const pushKind = () => `${DM_NEWS}person:`;
+const urgentKind = () => `${pushKind()}urgent`;
 export const isPersonPush = (kind: string) => kind.startsWith(pushKind());
 
 export const personPushMode = Effect.fn("KinPush.personMode")(function* (
@@ -36,7 +37,7 @@ export const personPushMode = Effect.fn("KinPush.personMode")(function* (
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ kind: string }>`SELECT kind FROM kin_held_posts
     WHERE hold_id = ${pushId(orgId, personId, messageId)}`;
-  return row === undefined ? undefined : row.kind === pushKind() ? "later" : "urgent";
+  return row === undefined ? undefined : row.kind === urgentKind() ? "urgent" : "later";
 });
 
 export const tellWhenNotified = Effect.fn("KinPush.tellWhenNotified")(function* (
@@ -111,6 +112,7 @@ export const queuePersonPush = Effect.fn("KinPush.queuePerson")(function* (
     readonly senderId: KinPersonId;
     readonly sourceChatId?: KinChatId;
     readonly urgent?: boolean;
+    readonly groupDirect?: true;
     readonly notBefore?: number;
   },
   chat?: Pick<KinChatService["Service"], "notice" | "createDirect">,
@@ -120,13 +122,16 @@ export const queuePersonPush = Effect.fn("KinPush.queuePerson")(function* (
     input.urgent === true
       ? undefined
       : yield* holdFor({ ...input, chatId: undefined, notBefore: input.notBefore });
-  if (held === undefined && input.urgent !== true) return;
+  if (held?.why === "away" || (held === undefined && input.urgent !== true)) return;
+  const direct = held !== undefined && input.groupDirect === true;
+  const kind =
+    held === undefined ? urgentKind() : direct ? `${DM_NEWS}${input.messageId}` : pushKind();
+  const body = direct ? input.messageId : JSON.stringify(input.messageId);
   const now = yield* Clock.currentTimeMillis;
   const inserted = yield* sql`INSERT INTO kin_held_posts (hold_id, org_id, chat_id, person_id,
       kind, body, audience, held_at, deliver_at, delivered_at)
     VALUES (${pushId(input.orgId, input.personId, input.messageId)}, ${input.orgId}, ${input.chatId},
-      ${input.personId}, ${held === undefined ? `${pushKind()}urgent` : pushKind()},
-      ${JSON.stringify(input.messageId)}, 'chat', ${now}, ${held?.at ?? now},
+      ${input.personId}, ${kind}, ${body}, 'chat', ${now}, ${held?.at ?? now},
       ${held === undefined ? now : null})
     ON CONFLICT (hold_id) DO NOTHING RETURNING hold_id`;
   if (held !== undefined && inserted.length > 0 && chat !== undefined)

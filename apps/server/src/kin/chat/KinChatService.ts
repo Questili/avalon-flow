@@ -2977,6 +2977,7 @@ const make = Effect.gen(function* () {
                 personId: recipient.principal.personId,
                 senderId: identity.personId,
                 messageId: message.messageId,
+                groupDirect: true,
               },
               self,
             ).pipe(
