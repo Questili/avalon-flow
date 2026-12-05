@@ -44,15 +44,18 @@ const when = (
             tailscaleServeEnabled: options.tail ?? false,
           })),
         ).pipe(Layer.provide(layerTest("/private/tmp", { prefix: "replay-seal-" }))),
-      ),
-    ),
-    Effect.provide(NodeServices.layer),
-    Effect.provide(
-      ConfigProvider.layer(
-        ConfigProvider.fromUnknown({
-          ...(requested ? { KIN_SEALED: "1" } : {}),
-          ...(options.checkout === undefined ? {} : { KIN_CHECKOUT: options.checkout }),
-        }),
+      ).pipe(
+        Layer.provide(
+          Layer.merge(
+            NodeServices.layer,
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({
+                ...(requested ? { KIN_SEALED: "1" } : {}),
+                ...(options.checkout === undefined ? {} : { KIN_CHECKOUT: options.checkout }),
+              }),
+            ),
+          ),
+        ),
       ),
     ),
   );
