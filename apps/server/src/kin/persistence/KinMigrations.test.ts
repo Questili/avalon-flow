@@ -3389,7 +3389,7 @@ describe("Kin migrations", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("K261 upgrades the existing block ledger and preserves details on replay", () =>
+  it.effect("K262 upgrades the existing block ledger and preserves details on replay", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`DROP INDEX idx_kin_gate_hits_org_at`;
@@ -3398,18 +3398,18 @@ describe("Kin migrations", () => {
       yield* sql`ALTER TABLE kin_gate_hits DROP COLUMN chat_id`;
       yield* sql`ALTER TABLE kin_gate_hits DROP COLUMN detail`;
       yield* sql`ALTER TABLE kin_gate_hits DROP COLUMN release_at`;
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 261`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 262`;
       yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES ('fixture', 'Fixture', 1)`;
       yield* sql`INSERT INTO kin_gate_hits (at, rule, attempted, place, org_id)
         VALUES (123, 'role', 'kin.example', 'member', 'fixture')`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(261));
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(262));
       const rows = sql`SELECT chat_id, detail, release_at FROM kin_gate_hits ORDER BY rowid`;
       assert.deepStrictEqual(yield* rows, [{ chat_id: null, detail: null, release_at: null }]);
       yield* sql`INSERT INTO kin_gate_hits (at, rule, attempted, place, org_id, chat_id, detail, release_at)
         VALUES (124, 'hold.quiet', 'notice', 'chat', 'fixture', 'test-chat', 'silent', 456)`;
       const schema = yield* kinSchema;
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 261`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(261));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 262`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(262));
       assert.deepStrictEqual(yield* kinSchema, schema);
       assert.deepStrictEqual(yield* rows, [
         { chat_id: null, detail: null, release_at: null },
