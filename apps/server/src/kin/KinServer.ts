@@ -13,6 +13,7 @@ import type { KinGroups } from "./chat/KinGroups.ts";
 import type { KinRefreshHub } from "./chat/KinRefreshHub.ts";
 import type { KinFloor } from "./floor/KinFloor.ts";
 import type { KinVisualHosts } from "./chat/KinVisualHosts.ts";
+import type { KinCompanySettings } from "./companySettings/KinCompanySettings.ts";
 import type { KinBudget } from "./lead/KinBudget.ts";
 import type { KinChatRepository } from "./chat/KinChatRepository.ts";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -64,6 +65,7 @@ export type Services =
   | KinChatPins
   | KinGroups
   | KinBudget
+  | KinCompanySettings
   | KinChatRepository
   | SqlClient.SqlClient
   | KinEventQueue

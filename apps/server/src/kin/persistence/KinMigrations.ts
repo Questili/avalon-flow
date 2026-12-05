@@ -177,6 +177,7 @@ import TriggerOutcomes from "./migrations/K253_TriggerOutcomes.ts";
 import ProviderPlanNotices from "./migrations/K254_ProviderPlanNotices.ts";
 import FileDevice from "./migrations/K255_FileDevice.ts";
 import GateHits from "./migrations/K256_GateHits.ts";
+import CompanySettings from "./migrations/K257_CompanySettings.ts";
 import Scheduled from "./migrations/K259_Scheduled.ts";
 
 import * as Effect from "effect/Effect";
@@ -436,6 +437,7 @@ const migrations = {
   "254_ProviderPlanNotices": ProviderPlanNotices,
   "255_FileDevice": FileDevice,
   "256_GateHits": GateHits,
+  "257_CompanySettings": CompanySettings,
   "259_Scheduled": Scheduled,
 };
 const loader = Migrator.fromRecord(migrations);

@@ -3,6 +3,8 @@ import { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as KinBlocks from "./KinBlocks.ts";
 
@@ -17,4 +19,119 @@ it.effect("swallows an insert failure without changing the caller's refusal", ()
       .pipe(Effect.andThen(Effect.fail(refusal)), Effect.flip);
     assert.strictEqual(result, refusal);
   }).pipe(Effect.provide(KinBlocks.layer.pipe(Layer.provide(Sqlite.layerMemory)))),
+);
+
+const layer = Layer.provideMerge(KinBlocks.layer, Sqlite.layerMemory);
+const DAY = 86_400_000;
+const NOW = 30 * DAY;
+const tables = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`CREATE TABLE kin_gate_hits (at INTEGER NOT NULL, rule TEXT NOT NULL,
+    attempted TEXT NOT NULL, place TEXT NOT NULL, org_id TEXT NOT NULL, agent_id TEXT,
+    person_id TEXT, wakeup_id TEXT)`;
+  yield* sql`CREATE TABLE kin_agents (agent_id TEXT PRIMARY KEY, org_id TEXT, display_name TEXT)`;
+  yield* sql`CREATE TABLE kin_people (person_id TEXT PRIMARY KEY, org_id TEXT, display_name TEXT)`;
+  yield* sql`CREATE TABLE kin_events (event_id TEXT PRIMARY KEY, org_id TEXT, wakeup_id TEXT, json TEXT)`;
+  yield* sql`CREATE TABLE kin_messages (message_id TEXT PRIMARY KEY, org_id TEXT, chat_id TEXT,
+    source_wakeup_id TEXT)`;
+  yield* sql`INSERT INTO kin_agents VALUES ('growth', 'fixture', 'Growth'), ('growth-2', 'other', 'Other')`;
+  yield* sql`INSERT INTO kin_people VALUES ('zoya', 'fixture', 'Zoya')`;
+  // w-1 was asked in chat-a; w-2 replied in chat-a; w-3 belongs to chat-b.
+  yield* sql`INSERT INTO kin_events VALUES ('e-1', 'fixture', 'w-1', '{"chatId":"chat-a"}'),
+    ('e-3', 'fixture', 'w-3', '{"chatId":"chat-b"}')`;
+  yield* sql`INSERT INTO kin_messages VALUES ('m-2', 'fixture', 'chat-a', 'w-2')`;
+  const hit = (at: number, rule: string, attempted: string, wakeup: string | null) =>
+    sql`INSERT INTO kin_gate_hits VALUES (${at}, ${rule}, ${attempted}, 'shared', 'fixture',
+      'growth', ${wakeup === null ? null : "zoya"}, ${wakeup})`;
+  yield* hit(NOW - 8 * DAY, "session.outside", "shell", "w-old");
+  yield* hit(NOW - 2 * DAY, "session.outside", "shell", "w-1");
+  yield* hit(NOW - 2 * DAY, "session.outside", "shell", "w-1");
+  yield* hit(NOW - 3 * 3_600_000, "tool.shared", "kin_memory_write", "w-2");
+  yield* hit(NOW - 3_600_000, "tool.shared", "kin_memory_write", "w-3");
+  yield* hit(NOW - 60_000, "role", "kin.work.cash", null);
+  yield* sql`INSERT INTO kin_gate_hits VALUES (${NOW}, 'role', 'kin.work.cash', 'member', 'other',
+    'growth-2', NULL, NULL)`;
+});
+
+const withTables = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(NOW);
+    yield* tables;
+    return yield* effect;
+  });
+
+it.effect(
+  "groups a company's blocks by rule, attempt and place, most first, within the days asked",
+  () =>
+    withTables(
+      Effect.gen(function* () {
+        const blocks = yield* KinBlocks.KinBlocks;
+        const orgId = KinOrgId.make("fixture");
+        assert.deepStrictEqual(yield* blocks.top(orgId, 7), [
+          { rule: "session.outside", attempted: "shell", place: "shared", count: 2 },
+          { rule: "tool.shared", attempted: "kin_memory_write", place: "shared", count: 2 },
+          { rule: "role", attempted: "kin.work.cash", place: "shared", count: 1 },
+        ]);
+        assert.deepStrictEqual(
+          (yield* blocks.top(orgId, 1)).map((one) => [one.rule, one.count]),
+          [
+            ["tool.shared", 2],
+            ["role", 1],
+          ],
+        );
+      }),
+    ).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "pages a company's recent blocks newest first, with names, filters and a chat's turns",
+  () =>
+    withTables(
+      Effect.gen(function* () {
+        const blocks = yield* KinBlocks.KinBlocks;
+        const orgId = KinOrgId.make("fixture");
+        const all = yield* blocks.recent(orgId, { days: 7, limit: 50 });
+        assert.deepStrictEqual(
+          all.rows.map((one) => one.wakeupId),
+          [null, "w-3", "w-2", "w-1", "w-1"],
+        );
+        assert.include(all.rows[1], {
+          agentName: "Growth",
+          personName: "Zoya",
+          at: NOW - 3_600_000,
+        });
+        assert.isNull(all.next);
+
+        const seen: Array<string | null> = [];
+        let before: { at: number; seq: number } | undefined;
+        for (;;) {
+          const page = yield* blocks.recent(orgId, { days: 7, limit: 2, before });
+          seen.push(...page.rows.map((one) => one.wakeupId));
+          if (page.next === null) break;
+          before = page.next;
+        }
+        assert.deepStrictEqual(seen, [null, "w-3", "w-2", "w-1", "w-1"]);
+
+        const chat = yield* blocks.recent(orgId, { days: 7, limit: 50, chatId: "chat-a" });
+        assert.deepStrictEqual(
+          chat.rows.map((one) => one.wakeupId),
+          ["w-2", "w-1", "w-1"],
+        );
+        const one = yield* blocks.recent(orgId, {
+          days: 7,
+          limit: 50,
+          rule: "tool.shared",
+          wakeupId: "w-3",
+        });
+        assert.deepStrictEqual(
+          one.rows.map((row) => row.wakeupId),
+          ["w-3"],
+        );
+        const other = yield* blocks.recent(KinOrgId.make("other"), { days: 7, limit: 50 });
+        assert.deepStrictEqual(
+          other.rows.map((row) => [row.agentName, row.place]),
+          [["Other", "member"]],
+        );
+      }),
+    ).pipe(Effect.provide(layer)),
 );
