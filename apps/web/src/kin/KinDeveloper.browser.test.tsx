@@ -1,6 +1,7 @@
 import {
   EnvironmentId,
   KinAgentId,
+  KinChatId,
   KinMemberId,
   KinOrgId,
   KinPersonId,
@@ -32,7 +33,10 @@ const orgId = KinOrgId.make("org-1");
 const host = vi.hoisted(() => ({
   permitted: true,
   groups: [] as ReadonlyArray<KinBlockGroup>,
-  recent: [] as ReadonlyArray<{ input: KinBlocksRecentInput; blocks: ReadonlyArray<KinBlock> }>,
+  recent: [] as ReadonlyArray<{
+    input: Partial<KinBlocksRecentInput>;
+    blocks: ReadonlyArray<KinBlock>;
+  }>,
   asked: [] as Array<KinBlocksRecentInput>,
 }));
 
@@ -51,7 +55,7 @@ vi.mock(
 );
 vi.mock(import("./kinClient"), () => {
   const answer = (value: unknown) => Atom.make(AsyncResult.success(value));
-  const matches = (want: KinBlocksRecentInput, input: KinBlocksRecentInput) =>
+  const matches = (want: Partial<KinBlocksRecentInput>, input: KinBlocksRecentInput) =>
     (Object.keys(want) as Array<keyof KinBlocksRecentInput>).every(
       (key) => JSON.stringify(want[key]) === JSON.stringify(input[key]),
     );
@@ -100,18 +104,18 @@ function seed(permitted = true) {
       ],
     },
     {
-      input: { chatId: "chat-1" as never, wakeupId: "w-2" as never },
+      input: { chatId: KinChatId.make("chat-1"), wakeupId: KinWakeupId.make("w-2") },
       blocks: [block(4, "tool.shared", "kin_memory_write", "w-2")],
     },
     {
-      input: { wakeupId: "w-2" as never },
+      input: { wakeupId: KinWakeupId.make("w-2") },
       blocks: [
         block(4, "tool.shared", "kin_memory_write", "w-2"),
         block(3, "tool.shared", "web_fetch", "w-2"),
       ],
     },
     {
-      input: { chatId: "chat-1" as never },
+      input: { chatId: KinChatId.make("chat-1") },
       blocks: [
         block(4, "tool.shared", "kin_memory_write", "w-2"),
         block(2, "session.outside", "shell", "w-1"),
