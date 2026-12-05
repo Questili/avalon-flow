@@ -44,6 +44,7 @@ export const makeKinWhyHandlers = Effect.fn("makeKinWhyHandlers")(function* (
   );
   return group.of({
     "kin.why.push": (input) => run(input, "push"),
+    "kin.why.held": (input) => run(input, "held"),
     "kin.why.chat": (input) => run(input, "chat"),
     "kin.why.turns": (input) => run(input, "turns"),
     "kin.why.triggers": (input) => run(input, "triggers"),

@@ -49,7 +49,7 @@ export const KIN_WHY_ENGLISH = {
   ],
   awaiting_confirmation: [
     "Waiting for confirmation",
-    "The revised schedule needs confirmation before it runs again.",
+    "A person needs to confirm this before it can continue.",
   ],
   no_agent: ["No agent available", "The scheduled work had no agent to run it."],
   not_due: ["No longer due", "The reminder changed before this slot could run."],
@@ -94,10 +94,13 @@ export const KIN_WHY_ENGLISH = {
     "Avalon Flow dropped the push because this person could no longer read its message.",
   ],
   muted: ["Chat muted", "This person's chat is muted, so the message did not ring."],
-  quiet_hours: ["Quiet hours", "Avalon Flow did not ring during this person's quiet hours."],
+  quiet_hours: [
+    "Quiet hours",
+    "This item was held or delivered quietly during the person's quiet hours.",
+  ],
   off_hours: [
     "Outside working hours",
-    "Avalon Flow did not ring outside this person's working hours.",
+    "This item was held or delivered quietly outside the person's working hours.",
   ],
   away: ["Away", "Avalon Flow did not ring while this person was away."],
   card_silent: ["Silent card", "This card was not meant to ring."],
@@ -146,4 +149,14 @@ export const KIN_WHY_ENGLISH = {
     "Badge updated",
     "Avalon Flow sent a new unread count without a ringing notification.",
   ],
+  post_held: ["Post held", "Avalon Flow has not delivered this post yet."],
+  route_approval: [
+    "Handoff waiting for approval",
+    "Avalon Flow asked someone to approve where the request should go.",
+  ],
+  awaiting_answer: [
+    "Waiting for an answer",
+    "The agent is still waiting for someone to answer its card.",
+  ],
+  next_check_in: ["Held for check-in", "Avalon Flow held the post for a later check-in."],
 } as const satisfies Record<KinWhyCode, readonly [label: string, explanation: string]>;

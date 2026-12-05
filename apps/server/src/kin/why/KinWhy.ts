@@ -1,5 +1,7 @@
 import {
   KIN_WHY_PAGE_SIZE,
+  KinChatId,
+  KinPersonId,
   KinWhyCode,
   KinWhyEntry,
   KinWhySubject,
@@ -15,12 +17,15 @@ import type { Fragment } from "effect/sql/Statement";
 
 import { MINUTE_MS, WEEK_MS } from "../durations.ts";
 import { iso } from "../dayText.ts";
+import { heldSources } from "./heldSources.ts";
 import { pushSources } from "./pushSources.ts";
 import { triggerSources } from "./triggerSources.ts";
 
 type Kind = KinWhyEntry["kind"];
 export type WhyFilter = KinWhyTurnsInput & Pick<KinWhyPushInput, "personId">;
 const slowMs = 5 * MINUTE_MS;
+const isChatId = Schema.is(KinChatId);
+const isPersonId = Schema.is(KinPersonId);
 const knownCode = Schema.is(KinWhyCode);
 const knownSubject = Schema.is(KinWhySubject);
 
@@ -38,6 +43,7 @@ interface Columns {
   readonly eventId?: Fragment;
   readonly wakeupId?: Fragment;
   readonly agentId?: Fragment;
+  readonly targetAgentId?: Fragment;
   readonly personId?: Fragment;
   readonly attempts?: Fragment;
   readonly startedAt?: Fragment;
@@ -60,6 +66,8 @@ interface Row {
   readonly wakeupId: string | null;
   readonly agentId: string | null;
   readonly agentName: string | null;
+  readonly targetAgentId: string | null;
+  readonly targetAgentName: string | null;
   readonly personId: string | null;
   readonly personName: string | null;
   readonly attempts: number | null;
@@ -93,6 +101,7 @@ function windowFor(sql: SqlClient.SqlClient, input: WhyFilter, now: number) {
         ${c.until ?? absent} AS until, ${c.chatId ?? absent} AS chatId,
         ${c.messageId ?? absent} AS messageId, ${c.eventId ?? absent} AS eventId,
         ${c.wakeupId ?? absent} AS wakeupId, ${c.agentId ?? absent} AS agentId,
+        ${c.targetAgentId ?? absent} AS targetAgentId,
         ${c.personId ?? absent} AS personId, ${c.attempts ?? absent} AS attempts,
         ${c.startedAt ?? absent} AS startedAt, ${c.endedAt ?? absent} AS endedAt
       FROM ${from}
@@ -108,16 +117,10 @@ function windowFor(sql: SqlClient.SqlClient, input: WhyFilter, now: number) {
 }
 export type WhyWindow = ReturnType<typeof windowFor>;
 
-const turnSources = ({
-  sql,
-  orgId,
-  chatId,
-  messageId,
-  wakeupId,
-  now,
-  match,
-  source,
-}: WhyWindow) => {
+const turnSources = (
+  { sql, orgId, chatId, messageId, wakeupId, now, match, source }: WhyWindow,
+  heldOnly = false,
+) => {
   const eventChat = sql`json_extract(e.json, '$.chatId')`;
   const eventMessage = sql`json_extract(e.json, '$.messageId')`;
   const turn = source(
@@ -211,6 +214,7 @@ const turnSources = ({
     sql`AND e.org_id = ${orgId} AND e.replied_at IS NULL
       AND (e.state IN ('queued', 'claimed', 'failed', 'expired') OR e.tag IN ('chat.message', 'widget.action', 'chat.reaction'))
       ${match(eventChat, chatId)} ${match(sql`m.message_id`, messageId)}
+      ${heldOnly ? sql`AND e.state = 'queued' AND e.not_before > ${now}` : sql``}
       ${
         wakeupId === undefined
           ? sql``
@@ -219,6 +223,7 @@ const turnSources = ({
         WHERE h.org_id = e.org_id AND h.wakeup_id = ${wakeupId} AND j.value = e.event_id)`
       }`,
   );
+  if (heldOnly) return [event];
   if (chatId === undefined || wakeupId !== undefined) return [turn, event];
   const message = source(
     "message",
@@ -248,13 +253,14 @@ const turnSources = ({
 
 const when = (at: number | null) => (at === null ? null : DateTime.makeUnsafe(at));
 const decodeEntry = Schema.decodeUnknownEffect(Schema.toType(KinWhyEntry));
-export type WhySection = "turns" | "triggers" | "chat" | "push";
+export type WhySection = "turns" | "triggers" | "chat" | "push" | "held";
 
 // The block record can add a source here once it has stable chat and turn links.
 const timelineSources = (window: WhyWindow) => [
   ...turnSources(window),
   ...triggerSources(window),
   ...pushSources(window),
+  ...heldSources(window),
 ];
 
 export const read = Effect.fn("KinWhy.read")(function* (
@@ -271,18 +277,24 @@ export const read = Effect.fn("KinWhy.read")(function* (
         ? turnSources(window)
         : section === "push"
           ? pushSources(window)
-          : triggerSources(window);
+          : section === "held"
+            ? [...turnSources(window, true), ...heldSources(window)]
+            : triggerSources(window);
   if (sources.length === 0) return { entries: [], next: null };
   const rows = yield* sql<Row>`WITH entries AS (${sql.join(" UNION ALL ", false)(sources)}),
       page AS (SELECT * FROM entries ORDER BY at DESC, kind DESC, id DESC LIMIT ${KIN_WHY_PAGE_SIZE + 1})
-    SELECT page.*, a.display_name AS agentName, p.display_name AS personName
+    SELECT page.*, a.display_name AS agentName, p.display_name AS personName,
+      t.display_name AS targetAgentName
     FROM page
     LEFT JOIN kin_agents a ON a.org_id = ${input.orgId} AND a.agent_id = page.agentId
+    LEFT JOIN kin_agents t ON t.org_id = ${input.orgId} AND t.agent_id = page.targetAgentId
     LEFT JOIN kin_people p ON p.org_id = ${input.orgId} AND p.person_id = page.personId
     ORDER BY at DESC, kind DESC, id DESC`;
   const entries = yield* Effect.forEach(rows.slice(0, KIN_WHY_PAGE_SIZE), (row) =>
     decodeEntry({
       ...row,
+      chatId: isChatId(row.chatId) ? row.chatId : null,
+      personId: isPersonId(row.personId) ? row.personId : null,
       code: knownCode(row.code) ? row.code : "unknown",
       subject: knownSubject(row.subject) ? row.subject : null,
       at: when(row.at),

@@ -37,6 +37,7 @@ const READS = [
   "kin.blocks.top",
   "kin.blocks.recent",
   "kin.why.turns",
+  "kin.why.held",
   "kin.why.push",
   "kin.why.chat",
   "kin.why.triggers",

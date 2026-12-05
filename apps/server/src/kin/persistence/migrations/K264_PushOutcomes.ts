@@ -48,4 +48,19 @@ export default Effect.gen(function* () {
   yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_push_outcomes_org ON kin_push_outcomes(org_id, at, seq)`;
   yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_push_outcomes_person ON kin_push_outcomes(org_id, person_id, at, seq)`;
   yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_push_outcomes_chat ON kin_push_outcomes(org_id, chat_id, at, seq)`;
+  const held = yield* sql<{ name: string }>`SELECT name FROM pragma_table_info('kin_held_posts')`;
+  if (!held.some((column) => column.name === "why_code")) {
+    yield* sql`ALTER TABLE kin_held_posts ADD COLUMN why_code TEXT`;
+    yield* sql`ALTER TABLE kin_held_posts ADD COLUMN why_wakeup_id TEXT`;
+  }
+  yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_why_held_at
+    ON kin_held_posts(org_id, held_at, hold_id) WHERE delivered_at IS NULL`;
+  yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_why_handoff_at
+    ON kin_handoffs(org_id, created_at, message_id) WHERE route_state IN ('pending', 'waited')`;
+  yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_why_connection_ask_at
+    ON kin_connection_asks(org_id, proposed_at, ask_id) WHERE state = 'open'`;
+  yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_why_ask_at
+    ON kin_asks(org_id, asked_at, ask_id) WHERE ending IS NULL`;
+  yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_why_profile_at
+    ON kin_profile_changes(org_id, proposed_at, change_id) WHERE applied_at IS NULL AND declined_at IS NULL`;
 });

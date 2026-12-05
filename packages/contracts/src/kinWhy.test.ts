@@ -26,6 +26,8 @@ it("limits diagnostic rows to identifiers, classified reasons, times, counts and
     "pushOutcome",
     "startedAt",
     "subject",
+    "targetAgentId",
+    "targetAgentName",
     "until",
     "wakeupId",
   ]);

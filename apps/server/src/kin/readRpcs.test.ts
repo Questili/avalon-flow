@@ -191,6 +191,7 @@ const cases = (
   "kin.blocks.top": { payload: { orgId, days: 7 }, member: false },
   "kin.blocks.recent": { payload: { orgId, days: 7 }, member: false },
   "kin.why.turns": { payload: { orgId }, member: false },
+  "kin.why.held": { payload: { orgId }, member: false },
   "kin.why.push": { payload: { orgId }, member: false },
   "kin.why.chat": { payload: { orgId, chatId: KinChatId.make("fixture-chat") }, member: false },
   "kin.why.triggers": { payload: { orgId }, member: false },

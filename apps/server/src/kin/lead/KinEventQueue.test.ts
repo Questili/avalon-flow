@@ -24,6 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { endOfDay } from "../work/recordRows.ts";
 import * as KinWhy from "../why/KinWhy.ts";
+import { holdLine } from "../triggers/quietHold.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 
 const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
@@ -1999,4 +2000,42 @@ it.effect("pages a chat's mixed reasons once per row even when their times tie",
     if (entry !== undefined) assert.strictEqual(DateTime.formatIso(entry.at), at);
     assert.isNull(second.next);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "shows an undelivered quiet post with its release time and removes it when delivered",
+  () =>
+    Effect.gen(function* () {
+      const { orgId, agentId } = input("unused");
+      const chatId = KinChatId.make("chat-lead-a");
+      const personId = KinPersonId.make("person-lead-a");
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed();
+      const at = 90_000;
+      yield* holdLine({
+        orgId,
+        chatId,
+        personId,
+        agentId,
+        key: "fixture:held",
+        body: "Invented private held text",
+        audience: "chat",
+        quiet: "quiet",
+        at,
+      });
+      const first = yield* KinWhy.read({ orgId, chatId }, "held");
+      assert.deepStrictEqual(
+        first.entries.map((row) => [
+          row.kind,
+          row.code,
+          row.personName,
+          row.until === null ? null : DateTime.toEpochMillis(row.until),
+        ]),
+        [["held_post", "quiet_hours", "Owner", at]],
+      );
+      assert.notInclude(JSON.stringify(first), "Invented private held text");
+      yield* sql`UPDATE kin_held_posts SET delivered_at = ${at} WHERE org_id = ${orgId}`;
+      const second = yield* KinWhy.read({ orgId, chatId }, "held");
+      assert.isEmpty(second.entries);
+    }).pipe(Effect.provide(layer)),
 );

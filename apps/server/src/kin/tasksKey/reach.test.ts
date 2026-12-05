@@ -771,6 +771,7 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.host.status": "not a person action (screens only: host screen)",
   "kin.blocks.top": "not a person action (screens only: developer panel)",
   "kin.why.turns": "not a person action (screens only: developer panel)",
+  "kin.why.held": "not a person action (screens only: developer panel)",
   "kin.why.push": "not a person action (screens only: developer panel)",
   "kin.why.chat": "not a person action (screens only: developer panel)",
   "kin.why.triggers": "not a person action (screens only: developer panel)",

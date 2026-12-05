@@ -28,6 +28,11 @@ export const KinWhyKind = Schema.Literals([
   "delivery",
   "mail_rule",
   "push",
+  "held_post",
+  "handoff",
+  "ask",
+  "connection_ask",
+  "profile_change",
 ]);
 export const KinWhyCode = Schema.Union([
   KinTroubleCause,
@@ -89,6 +94,10 @@ export const KinWhyCode = Schema.Union([
     "card_waits_for_turn",
     "covered_by_message",
     "badge_update",
+    "post_held",
+    "route_approval",
+    "awaiting_answer",
+    "next_check_in",
   ]),
 ]);
 export type KinWhyCode = typeof KinWhyCode.Type;
@@ -135,6 +144,8 @@ export const KinWhyEntry = Schema.Struct({
   wakeupId: Schema.NullOr(KinWakeupId),
   agentId: Schema.NullOr(KinAgentId),
   agentName: Schema.NullOr(KinTrimmedText),
+  targetAgentId: Schema.NullOr(KinAgentId),
+  targetAgentName: Schema.NullOr(KinTrimmedText),
   personId: Schema.NullOr(KinPersonId),
   personName: Schema.NullOr(KinTrimmedText),
   attempts: Schema.NullOr(NonNegativeInt),
@@ -171,8 +182,11 @@ export const KinWhyPushInput = Schema.Struct({
   personId: Schema.optionalKey(KinPersonId),
 });
 export type KinWhyPushInput = typeof KinWhyPushInput.Type;
+export const KinWhyHeldInput = Schema.Struct(Filter);
+export type KinWhyHeldInput = typeof KinWhyHeldInput.Type;
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 export const KinWhyRpcs = [
+  Rpc.make("kin.why.held", { payload: KinWhyHeldInput, success: KinWhyPage, error }),
   Rpc.make("kin.why.push", { payload: KinWhyPushInput, success: KinWhyPage, error }),
   Rpc.make("kin.why.chat", { payload: KinWhyChatInput, success: KinWhyPage, error }),
   Rpc.make("kin.why.triggers", { payload: KinWhyTriggersInput, success: KinWhyPage, error }),
@@ -180,6 +194,7 @@ export const KinWhyRpcs = [
 ] as const;
 export const KIN_WHY_RPC_SCOPES = {
   "kin.why.chat": AuthKinChatScope,
+  "kin.why.held": AuthKinChatScope,
   "kin.why.push": AuthKinChatScope,
   "kin.why.turns": AuthKinChatScope,
   "kin.why.triggers": AuthKinChatScope,
