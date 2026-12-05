@@ -7,7 +7,6 @@ import {
   KinChatId,
   KinChatKind,
   KinMessageId,
-  KIN_MESSAGE_BODY_MAX_LENGTH,
   KinDay,
   KinDocumentLine,
   KinFieldValue,
@@ -927,15 +926,14 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.OpenWorld, false),
   Tool.make("send_message", {
     ...shared,
-    description:
-      "Send a plain message as the person in an existing teammate or group chat they are in. It shows it came from their coding agent. No files, and it never answers a card. Use ask_agent for a direct chat with an agent.",
+    description: `Send a plain message (max ${Chat.KEY_TEAM_MESSAGE_MAX_LENGTH} characters) in the person's existing teammate or group chat. Marked as from their coding agent. No files or card answers. Use ask_agent for direct chats with agents.`,
     parameters: Schema.Struct({
       chat: ChatId,
       text: KinTrimmedText.check(
         Schema.isMinLength(1),
-        Schema.isMaxLength(KIN_MESSAGE_BODY_MAX_LENGTH),
+        Schema.isMaxLength(Chat.KEY_TEAM_MESSAGE_MAX_LENGTH),
       ).annotate({
-        description: "The words to send, without attachments.",
+        description: `Words to send (max ${Chat.KEY_TEAM_MESSAGE_MAX_LENGTH} characters).`,
       }),
       requestId: Schema.optional(
         Words.annotate({

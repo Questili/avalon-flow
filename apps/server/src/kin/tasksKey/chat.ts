@@ -1,5 +1,7 @@
 import {
   KinChatError,
+  KIN_MESSAGE_BODY_MAX_LENGTH,
+  KIN_TASKS_KEY_LABEL_MAX_LENGTH,
   KinChatId,
   type KinMessage,
   KinMessageId,
@@ -18,8 +20,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { keySentClientId } from "../chat/keySent.ts";
-import { CATCH_UP_WINDOW, keyMessageSourceKey, wakeEvent } from "../lead/ChatWake.ts";
+import { keyMessageSourceKey, keySentClientId } from "../chat/keySent.ts";
+import { CATCH_UP_WINDOW, wakeEvent } from "../lead/ChatWake.ts";
 import { codingAgentSource, stampEvent } from "../lead/OutsideContent.ts";
 import { requestHashOf } from "../work/KinRecords.ts";
 import { workFailure } from "../work/recordRows.ts";
@@ -44,11 +46,15 @@ const personOf = (holder: TasksKeyHolder): PersonIdentity => ({
   personId: holder.personId,
 });
 
+const keyMessagePrefix = (label: string) => `*Sent by my coding agent, ${label}.*\n\n`;
+export const KEY_TEAM_MESSAGE_MAX_LENGTH =
+  KIN_MESSAGE_BODY_MAX_LENGTH - keyMessagePrefix("x".repeat(KIN_TASKS_KEY_LABEL_MAX_LENGTH)).length;
+
 const keyLabel = Effect.fn("KinTasksKeyChat.keyLabel")(function* (holder: TasksKeyHolder) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ label: string }>`SELECT label FROM kin_tasks_keys
     WHERE org_id = ${holder.orgId} AND session_id = ${holder.sessionId}`.pipe(workFailure);
-  const label = row?.label.trim() ?? "";
+  const label = row?.label.trim().slice(0, KIN_TASKS_KEY_LABEL_MAX_LENGTH) ?? "";
   return label === "" ? "Coding agent" : label;
 });
 
@@ -75,7 +81,7 @@ export const askAgent = Effect.fn("KinTasksKeyChat.ask")(function* (
       const sent = yield* chats.send(me, {
         chatId: chat.chatId,
         clientMessageId: keySentClientId(holder.sessionId, requestHashOf(request).slice(0, 40)),
-        body: `*Sent by my coding agent, ${label}.*\n\n${input.text}`,
+        body: keyMessagePrefix(label) + input.text,
         replies: false,
       });
       yield* stampEvent(
@@ -306,7 +312,9 @@ export const agentReply = Effect.fn("KinTasksKeyChat.agentReply")(function* (
         status: string | null;
         source: string;
         ids: string | null;
-      }>`SELECT e.state, e.wakeup_id AS "wakeupId", e.replied_at AS "repliedAt", w.ending, w.status, s.outside_from AS source, json_extract(e.json, '$._keyReply') AS ids
+        refusal: string | null;
+      }>`SELECT e.state, e.wakeup_id AS "wakeupId", e.replied_at AS "repliedAt", w.ending, w.status, s.outside_from AS source, json_extract(e.json, '$._keyReply') AS ids,
+        json_extract(e.json, '$._admissionRefusal') AS refusal
       FROM kin_event_outside s LEFT JOIN kin_events e ON e.org_id = s.org_id AND e.event_id = s.event_id
       LEFT JOIN kin_wakeups w ON w.org_id = e.org_id AND w.wakeup_id = e.wakeup_id
       WHERE s.org_id = ${holder.orgId} AND s.event_id = ${event.eventId}`;
@@ -345,7 +353,7 @@ export const agentReply = Effect.fn("KinTasksKeyChat.agentReply")(function* (
             : expired
               ? "expired"
               : turn.state === "expired"
-                ? "expired"
+                ? (turn.refusal ?? "expired")
                 : turn.repliedAt !== null
                   ? "no_visible_reply"
                   : (turn.ending ?? turn.status ?? turn.state),
@@ -368,13 +376,19 @@ export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
 ) {
   const service = yield* KinChatService;
   const label = yield* keyLabel(holder);
-  const request = { clientRequestId: input.requestId ?? "", kind: "chat", text: input.text };
+  const request = {
+    clientRequestId: "",
+    kind: "chat",
+    chat: input.chat,
+    requestId: input.requestId ?? "",
+    text: input.text,
+  };
   return yield* keyed(holder, () =>
     service
       .send(personOf(holder), {
         chatId: input.chat,
         clientMessageId: keySentClientId(holder.sessionId, requestHashOf(request).slice(0, 40)),
-        body: `*Sent by my coding agent, ${label}.*\n\n${input.text}`,
+        body: keyMessagePrefix(label) + input.text,
         replies: false,
         keyTeamMessage: true,
       })

@@ -2102,6 +2102,37 @@ it.effect.each([
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a key event keeps the ids of every bubble from separate real reply posts", () =>
+  Effect.gen(function* () {
+    const { fake, runId, complete, posted, wakeupId, owner, sql, chatId } = yield* setup({
+      ask: "What changed?",
+    });
+    yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+      VALUES (${owner.orgId}, ${`event:${wakeupId}`}, 'coding-agent:Invented terminal')`;
+    const first = "The main checks passed.";
+    const last = "And the second review passed.";
+    fake.items = [
+      text("a", 1, first, runId),
+      steered("s", 2, wakeupId, runId),
+      text("b", 3, last, runId),
+    ];
+    yield* complete;
+    assert.deepStrictEqual(
+      (yield* posted).map((row) => row.body),
+      [first, last],
+    );
+    const expected = yield* sql`SELECT message_id AS id FROM kin_messages
+      WHERE org_id = ${owner.orgId} AND chat_id = ${chatId} AND body IN (${first}, ${last}) ORDER BY seq`;
+    assert.lengthOf(expected, 2);
+    assert.deepStrictEqual(
+      yield* sql`SELECT ids.value AS id FROM kin_events e
+      JOIN json_each(e.json, '$._keyReply') ids WHERE e.org_id = ${owner.orgId}
+        AND e.event_id = ${`event:${wakeupId}`} ORDER BY ids.key`,
+      expected,
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "a posted reply answers what the lead had read: a restart asks again only for the rest",
   () =>

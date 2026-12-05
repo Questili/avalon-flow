@@ -8,6 +8,7 @@ import {
   KIN_MEMORY_CHANGES_CARD,
   KinAgentId,
   KinChatId,
+  KinWakeupId,
   KinMemoryChangeCard,
   KinMessageId,
   KinRecordKey,
@@ -17,6 +18,7 @@ import {
   MemoryItemHead,
   KinPersonId,
 } from "@t3tools/contracts";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -37,7 +39,15 @@ import * as Groups from "../chat/KinGroups.ts";
 import * as ChatService from "../chat/KinChatService.ts";
 import { environment as chatEnvironment } from "../chat/TaskCard.testkit.ts";
 import * as Open from "../open/people.ts";
-import { wakeEvent } from "../lead/ChatWake.ts";
+import * as ChatWake from "../lead/ChatWake.ts";
+import { KinChatHub } from "../chat/KinChatHub.ts";
+import { keyMessageSourceKey, keySentClientId } from "../chat/keySent.ts";
+import {
+  followsCodingAgent,
+  inheritOutside,
+  stampEvent,
+  stampKey,
+} from "../lead/OutsideContent.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as MemoryChanges from "../memory/MemoryChanges.ts";
 import { authorise, fingerprint, retireLabels } from "../memory/sensitivity.ts";
@@ -978,6 +988,232 @@ const chatLead = Effect.fn("test.chatLead")(function* (owner: PersonIdentity) {
   return agentId;
 });
 
+const sendReceipt = Schema.decodeUnknownSync(Schema.Struct({ message: KinMessageId }));
+const startTestWake = Effect.fn("test.startKeyChatWake")(function* () {
+  const hub = yield* KinChatHub;
+  const observed = yield* Deferred.make<void>();
+  const barrier = KinMessageId.make("key-chat-wake-barrier");
+  yield* Layer.build(
+    ChatWake.layer.pipe(
+      Layer.provide(
+        Layer.succeed(KinChatHub, {
+          ...hub,
+          subscribeAll: hub.subscribeAll.pipe(
+            Effect.map(
+              Stream.tap((event) =>
+                event.type === "message.posted" && event.message.messageId === barrier
+                  ? Deferred.succeed(observed, undefined)
+                  : Effect.void,
+              ),
+            ),
+          ),
+        }),
+      ),
+      Layer.provide(
+        ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 0 })),
+      ),
+    ),
+  );
+  return Effect.fn("test.drainKeyChatWake")(function* (
+    message: Parameters<typeof ChatWake.wakeEvent>[0],
+  ) {
+    yield* hub.publish({
+      type: "message.posted",
+      orgId: message.orgId,
+      message: { ...message, messageId: barrier, author: { _tag: "system" } },
+    });
+    yield* Deferred.await(observed);
+  });
+});
+
+it.effect("a key's group message reaches the agent with its origin", () =>
+  Effect.gen(function* () {
+    const { orgId, rhea, zoya, repo, sql } = yield* roundTwo;
+    const guide = yield* chatLead(rhea.app[0]!);
+    const groups = yield* Groups.KinGroups;
+    const group = yield* groups.create(rhea.app, {
+      orgId,
+      title: "Invented planning room",
+      agentIds: [guide],
+      personIds: [zoya.app[0]!.personId],
+    });
+    const drain = yield* startTestWake();
+    const sent = sendReceipt(
+      (yield* rhea.use("send_message", { chat: group.chatId, text: "The cartons arrived." }))
+        .structuredContent,
+    );
+    const message = Option.getOrThrow(yield* repo.getMessage({ orgId, messageId: sent.message }));
+    yield* drain(message);
+    const event = ChatWake.wakeEvent(message, guide, undefined);
+    assert.deepStrictEqual(
+      yield* sql`SELECT e.state, s.outside_from AS source FROM kin_events e
+      JOIN kin_event_outside s ON s.org_id = e.org_id AND s.event_id = e.event_id
+      WHERE e.org_id = ${orgId} AND e.event_id = ${event.eventId}`,
+      [{ state: "queued", source: "coding-agent:Invented terminal" }],
+    );
+  }).pipe(Effect.provide(chatLayer)),
+);
+
+it.effect("a group turn enqueued before its key stamp still inherits coding-agent provenance", () =>
+  Effect.gen(function* () {
+    const { orgId, rhea, zoya, sql } = yield* roundTwo;
+    const guide = yield* chatLead(rhea.app[0]!);
+    const groups = yield* Groups.KinGroups;
+    const chats = yield* ChatService.KinChatService;
+    const group = yield* groups.create(rhea.app, {
+      orgId,
+      title: "Invented planning room",
+      agentIds: [guide],
+      personIds: [zoya.app[0]!.personId],
+    });
+    const drain = yield* startTestWake();
+    const message = yield* chats.send(rhea.app, {
+      chatId: group.chatId,
+      body: "The cartons arrived.",
+      replies: false,
+      clientMessageId: keySentClientId(rhea.sessionId, "late-stamp-test"),
+    });
+    yield* drain(message);
+    const event = ChatWake.wakeEvent(message, guide, undefined);
+    assert.deepStrictEqual(
+      yield* sql`SELECT state FROM kin_events WHERE org_id = ${orgId} AND event_id = ${event.eventId}`,
+      [{ state: "queued" }],
+    );
+    assert.deepStrictEqual(
+      yield* sql`SELECT 1 FROM kin_event_outside WHERE org_id = ${orgId} AND event_id = ${event.eventId}`,
+      [],
+    );
+    // Model an already queued event whose committed source was written later.
+    yield* stampEvent(
+      orgId,
+      keyMessageSourceKey(message.messageId),
+      "coding-agent:Invented terminal",
+    );
+    const wakeupId = KinWakeupId.make("late-origin-wake");
+    yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids)
+      VALUES (${wakeupId}, ${orgId}, ${guide}, 'fixture', 0, 'running', '[]')`;
+    const stamp = yield* inheritOutside({ orgId, wakeupId, eventIds: [event.eventId] });
+    assert.strictEqual(
+      stamp === undefined ? undefined : stampKey(stamp),
+      "coding-agent:Invented terminal",
+    );
+    assert.isTrue(yield* followsCodingAgent({ orgId, wakeupId }));
+  }).pipe(Effect.provide(chatLayer)),
+);
+
+it.effect(
+  "a send retry names its chat, and a new request id can intentionally repeat its words",
+  () =>
+    Effect.gen(function* () {
+      const { orgId, rhea, meera, zoya, sql } = yield* roundTwo;
+      const groups = yield* Groups.KinGroups;
+      const first = yield* groups.withPerson(rhea.app, { orgId, personId: meera.app[0]!.personId });
+      const second = yield* groups.withPerson(rhea.app, { orgId, personId: zoya.app[0]!.personId });
+      const send = (chat: KinChatId, requestId: string) =>
+        rhea.use("send_message", { chat, text: "Done.", requestId });
+      const left = sendReceipt((yield* send(first.chatId, "sent")).structuredContent);
+      const right = sendReceipt((yield* send(second.chatId, "sent")).structuredContent);
+      assert.notStrictEqual(left.message, right.message);
+      assert.deepStrictEqual(
+        sendReceipt((yield* send(first.chatId, "sent")).structuredContent),
+        left,
+      );
+      const rows = yield* sql<{ chat: string; request: string }>`SELECT chat_id AS chat,
+      client_message_id AS request FROM kin_messages WHERE org_id = ${orgId}
+        AND chat_id IN (${first.chatId}, ${second.chatId}) ORDER BY chat_id`;
+      assert.lengthOf(rows, 2);
+      assert.notStrictEqual(
+        rows[0]?.request,
+        rows[1]?.request,
+        "stored send ids must include their chat",
+      );
+      assert.notStrictEqual(
+        sendReceipt((yield* send(first.chatId, "sent-again")).structuredContent).message,
+        left.message,
+      );
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${first.chatId}`,
+        2,
+      );
+    }).pipe(Effect.provide(chatLayer)),
+);
+
+it.effect(
+  "send_message fits the longest key label at the advertised limit and refuses one more",
+  () =>
+    Effect.gen(function* () {
+      const { orgId, rhea, zoya, sql, repo } = yield* roundTwo;
+      const groups = yield* Groups.KinGroups;
+      const { chatId } = yield* groups.withPerson(rhea.app, {
+        orgId,
+        personId: zoya.app[0]!.personId,
+      });
+      const label = "L".repeat(60);
+      yield* sql`UPDATE kin_tasks_keys SET label = ${label} WHERE org_id = ${orgId} AND session_id = ${rhea.sessionId}`;
+      const text = "A".repeat(15_910);
+      const sent = sendReceipt(
+        (yield* rhea.use("send_message", { chat: chatId, text })).structuredContent,
+      );
+      const stored = Option.getOrThrow(yield* repo.getMessage({ orgId, messageId: sent.message }));
+      assert.strictEqual(stored.body.length, 16_000);
+      assert.isTrue(stored.body.endsWith(text));
+      const invalid = yield* Effect.exit(
+        rhea.use("send_message", { chat: chatId, text: text + "B" }),
+      );
+      assert.strictEqual(invalid._tag, "Failure");
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${chatId}`,
+        1,
+      );
+    }).pipe(Effect.provide(chatLayer)),
+);
+
+it.effect(
+  "a capped teammate gets the chat's refusal even when the chat does not repeat its notice",
+  () =>
+    Effect.gen(function* () {
+      const { orgId, rhea, zoya, repo, sql } = yield* roundTwo;
+      yield* chatLead(rhea.app[0]!);
+      yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json) VALUES (${orgId}, '{"leadUnits":100}')`;
+      const service = yield* ChatService.KinChatService;
+      // Each subscription starts before the send, and cancels when its barrier is seen.
+      const ask = Effect.fn("test.cappedKeyAsk")(function* (text: string) {
+        return yield* Effect.scoped(
+          Effect.gen(function* () {
+            const drain = yield* startTestWake();
+            const sent = decodeAskReceipt(
+              (yield* zoya.use("ask_agent", { agent: "Guide", text })).structuredContent,
+            );
+            yield* drain(
+              Option.getOrThrow(yield* repo.getMessage({ orgId, messageId: sent.turnId })),
+            );
+            return sent;
+          }),
+        );
+      });
+      const first = yield* ask("First invented question");
+      const second = yield* ask("Second invented question");
+      const page = yield* service.history(zoya.app, {
+        chatId: first.chat,
+        beforeSeq: Number.MAX_SAFE_INTEGER,
+        limit: 20,
+      });
+      const notices = page.messages.filter((message) => message.author._tag === "system");
+      assert.lengthOf(notices, 1);
+      assert.include(notices[0]?.body, "has answered as much as it can for you today");
+      for (const receipt of [first, second])
+        hasResult(yield* zoya.use("get_agent_reply", { turnId: receipt.turnId }), {
+          state: "did_not_reply",
+          reason: notices[0]!.body,
+          messages: [],
+        });
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId} AND state = 'queued'`,
+        0,
+      );
+    }).pipe(Effect.provide(chatLayer)),
+);
+
 it.effect(
   "ask_agent returns its own turn; reply reads only its bound messages and current app visibility",
   () =>
@@ -1000,7 +1236,7 @@ it.effect(
         const original = Option.getOrThrow(
           yield* repo.getMessage({ orgId, messageId: start.turnId }),
         );
-        const event = wakeEvent(original, agentId, undefined);
+        const event = ChatWake.wakeEvent(original, agentId, undefined);
         const [agentMember] = (yield* repo.listMembers({ orgId, chatId: start.chat })).filter(
           (one) => one.principal._tag === "agent",
         );

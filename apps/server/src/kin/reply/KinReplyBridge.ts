@@ -638,7 +638,17 @@ const make = Effect.gen(function* () {
             SELECT 1 FROM kin_event_outside stamp
             WHERE stamp.org_id = kin_events.org_id AND stamp.event_id = kin_events.event_id
               AND instr(stamp.outside_from, ${codingAgentSource("")}) = 1
-          ) AND json_extract(json, '$._keyReply') IS NULL THEN json_set(json, '$._keyReply', json(${ids})) ELSE json END
+          ) THEN json_set(json, '$._keyReply', json((
+            SELECT json_group_array(id ORDER BY batch, position) FROM (
+              SELECT value AS id, 0 AS batch, key AS position FROM json_each(kin_events.json, '$._keyReply')
+              UNION ALL
+              SELECT value, 1, key FROM json_each(${ids}) AS added
+              WHERE NOT EXISTS (
+                SELECT 1 FROM json_each(kin_events.json, '$._keyReply') AS prior
+                WHERE prior.value = added.value
+              )
+            )
+          ))) ELSE json END
         WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId}
           AND event_id IN ${sql.in(eventIds)}`;
       });

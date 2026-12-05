@@ -2,6 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { keyMessageSourceKey } from "../chat/keySent.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   KinAgentId,
@@ -926,7 +927,7 @@ describe("ChatWake", () => {
       assert.deepStrictEqual(keys(attempts), []);
       yield* sql`UPDATE kin_reach_limits SET lifted_at = 1, lifted_by_person_id = 'owner-a'`;
       yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
-        VALUES ('a', ${ChatWake.keyMessageSourceKey(KinMessageId.make("group-first"))}, 'coding-agent:Invented key')`;
+        VALUES ('a', ${keyMessageSourceKey(KinMessageId.make("group-first"))}, 'coding-agent:Invented key')`;
       yield* say("group-first", 2, "group");
       yield* say("group-tap", 3, "group", "approve");
       // The day's turns are used up in the group, so the direct chat and the group both stop.
