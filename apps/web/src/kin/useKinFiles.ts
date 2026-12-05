@@ -1,6 +1,5 @@
-import { useAtomValue } from "@effect/atom-react";
-import { kinFilesSwitch } from "@t3tools/client-runtime/kin/kinFiles";
 import { makeKinFilesClient } from "@t3tools/client-runtime/kin/kinFilesClient";
+import { makeKinFilesHooks } from "@t3tools/client-runtime/kin/react/kinFilesHooks";
 import type { EnvironmentId, KinAttachment } from "@t3tools/contracts";
 
 import type { ComposerFileAttachment } from "../composerDraftStore";
@@ -12,18 +11,15 @@ import {
   startAttachmentUpload,
 } from "../lib/attachmentUploadQueue";
 import { randomUUID } from "../lib/utils";
-import type { KinWorkTarget } from "./useKinWork";
+import { kinHookApp } from "./kinHookApp";
 
 /** Files' reads and changes on this browser's connection. */
 export const kinFiles = makeKinFilesClient(connectionAtomRuntime);
 
-/**
- * Whether this host serves Files, read from the top folder: the switch is the host's own, and a
- * host with Files off doesn't have the call at all.
- */
-export function useKinFilesOn({ environmentId, orgId }: KinWorkTarget) {
-  return kinFilesSwitch(useAtomValue(kinFiles.list({ environmentId, input: { orgId } })));
-}
+export const { useKinFilesOn, useKinFilesChanges, useKinFilesSearch } = makeKinFilesHooks(
+  kinHookApp,
+  kinFiles,
+);
 
 /**
  * One file's bytes through the composer's upload path; the host claims it into the folder.
