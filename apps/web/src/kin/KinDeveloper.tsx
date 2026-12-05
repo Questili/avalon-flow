@@ -344,6 +344,7 @@ function TopRow(props: {
         <div className="flex flex-col gap-3 px-3 pb-3 ps-9">
           <RuleFacts rule={group.rule} />
           <BlockList
+            key={props.days}
             environmentId={props.environmentId}
             input={{
               orgId: props.orgId,
