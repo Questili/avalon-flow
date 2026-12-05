@@ -251,7 +251,9 @@ const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
 export const promiserLead = Effect.fn("Deferrals.promiserLead")(function* (
   sql: SqlClient.SqlClient,
   orgId: KinOrgId,
-  item: (DeferralSource & Partial<Pick<MemoryItemHead, "said_by" | "trust">>) | undefined,
+  item:
+    | (DeferralSource & Partial<Pick<MemoryItemHead, "said_by" | "trust" | "on_due">>)
+    | undefined,
 ) {
   const [made] =
     item?.source_event === undefined
@@ -263,7 +265,10 @@ export const promiserLead = Effect.fn("Deferrals.promiserLead")(function* (
     orgId,
     made === undefined
       ? {
-          agentId: item?.trust === "agent" ? item.said_by : undefined,
+          agentId:
+            item?.trust === "agent" && (item.on_due ?? "remind") === "remind"
+              ? item.said_by
+              : undefined,
           chatId: item?.chat,
           prefer: CHIEF_OF_STAFF_DOMAIN,
         }
@@ -278,7 +283,9 @@ export const promiserLead = Effect.fn("Deferrals.promiserLead")(function* (
 export const deferralLead = Effect.fn("Deferrals.lead")(function* (
   sql: SqlClient.SqlClient,
   orgId: KinOrgId,
-  item: (DeferralSource & Partial<Pick<MemoryItemHead, "said_by" | "trust">>) | undefined,
+  item:
+    | (DeferralSource & Partial<Pick<MemoryItemHead, "said_by" | "trust" | "on_due">>)
+    | undefined,
 ) {
   const lead = yield* promiserLead(sql, orgId, item);
   if (lead === undefined) return undefined;
