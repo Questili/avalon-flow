@@ -1,0 +1,677 @@
+import { useAtomValue } from "@effect/atom-react";
+import { LegendList } from "@legendapp/list/react-native";
+import {
+  StackActions,
+  useIsFocused,
+  useNavigation,
+  type StaticScreenProps,
+} from "@react-navigation/native";
+import {
+  KIN_FILES,
+  kinFileActions,
+  kinFileMoreLabel,
+  kinFileRow,
+  kinFilesCrumbs,
+  kinFilesEmptyTrashDetail,
+  kinFilesEmptyTrashTitle,
+  kinFilesRefusal,
+  kinFilesSorted,
+  kinFilesUploadRefused,
+  kinFilesWhere,
+  type KinFileIcon,
+  type KinFilesOutcome,
+} from "@t3tools/client-runtime/kin/kinFiles";
+import { kinHostLacksCall } from "@t3tools/client-runtime/kin/kinHost";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  EnvironmentId,
+  KinFileId,
+  KinOrgId,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  type KinFileItem,
+  type KinRecordKey,
+} from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
+import * as Schema from "effect/Schema";
+import { useMessages } from "gt-react-native";
+import { useState } from "react";
+import { Pressable, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { AppBar } from "../../components/ui/AppBar";
+import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
+import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { Menu } from "../../components/ui/Menu";
+import { Notice } from "../../components/ui/Notice";
+import { ScreenContent } from "../../components/ui/ScreenContent";
+import { useNowMinuteMs } from "../../lib/clock";
+import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { KinListBanner } from "./components/KinListBanner";
+import { KinLoadFailed } from "./components/KinLoadFailed";
+import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
+import { KinWorkLoading } from "./components/KinWorkPieces";
+import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
+import { kinFileMenuActions } from "./state/kinFilesMenu";
+import {
+  kinFiles,
+  kinFilesDoneAtom,
+  kinFilesOpenBytes,
+  kinFilesPick,
+  kinFilesReleaseUploads,
+  kinFilesReportDone,
+  kinFilesUploadDrafts,
+  useKinFilesChanges,
+  useKinFilesOn,
+  useKinFilesSearch,
+} from "./state/useKinFiles";
+import { useKinHostAt } from "./state/useKinHost";
+import { useKinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
+
+export type KinFilesParams = {
+  readonly environmentId: string;
+  readonly orgId: string;
+  /** The folder open; the top of Files when unset. */
+  readonly folder?: string;
+  /** "1" opens Trash. */
+  readonly trash?: string;
+};
+
+const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
+const decodeOrgId = Schema.decodeUnknownOption(KinOrgId);
+const decodeFileId = Schema.decodeUnknownOption(KinFileId);
+
+const ICON: Record<KinFileIcon, AppSymbolName> = {
+  folder: "folder",
+  doc: "doc.text",
+  pdf: "doc.text",
+  image: "photo",
+  file: "doc",
+};
+
+const quiet = { reportFailure: false } as const;
+
+/** A way into Files where the phone lists Docs, while the host serves it. */
+export function KinFilesEntry(props: KinWorkTarget & { readonly divider?: boolean }) {
+  const navigation = useNavigation();
+  const m = useMessages();
+  if (useKinFilesOn(props) !== "on") return null;
+  const title = m(KIN_FILES.title);
+  const summary = m(KIN_FILES.entryLine);
+  return (
+    <>
+      <KinListBanner
+        title={title}
+        summary={summary}
+        symbol="folder"
+        accessibilityLabel={`${title}. ${summary}`}
+        accessibilityHint={summary}
+        onPress={() =>
+          navigation.dispatch(
+            StackActions.push("KinFiles", {
+              environmentId: String(props.environmentId),
+              orgId: String(props.orgId),
+            }),
+          )
+        }
+      />
+      {props.divider === false ? null : <View className="ml-5 h-px bg-border-subtle" />}
+    </>
+  );
+}
+
+/** Files on the phone: one folder per page, so Back walks up; Trash is a page of its own. */
+export function KinFilesScreen({ route }: StaticScreenProps<KinFilesParams>) {
+  const navigation = useNavigation();
+  const m = useMessages();
+  const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
+  const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
+  const folderId =
+    route.params.folder === undefined ? null : Option.getOrNull(decodeFileId(route.params.folder));
+  if (environmentId === null || orgId === null || (route.params.folder !== undefined && !folderId))
+    return (
+      <View collapsable={false} className="flex-1 bg-screen">
+        <AppBar title={m(KIN_FILES.title)} onBack={() => navigation.goBack()} />
+        <ScreenContent surface="screen">
+          <Text textRole="body" className="p-5 text-foreground-muted">
+            {m(KIN_FILES.loadFailed)}
+          </Text>
+        </ScreenContent>
+      </View>
+    );
+  return (
+    <KinFilesPage
+      environmentId={environmentId}
+      orgId={orgId}
+      folderId={folderId}
+      trash={route.params.trash === "1"}
+    />
+  );
+}
+
+function KinFilesPage(
+  props: KinWorkTarget & { readonly folderId: KinFileId | null; readonly trash: boolean },
+) {
+  const { environmentId, orgId, trash } = props;
+  const navigation = useNavigation();
+  const m = useMessages();
+  const focused = useIsFocused();
+  const insets = useSafeAreaInsets();
+  const input = trash
+    ? { orgId, view: "trash" as const }
+    : props.folderId === null
+      ? { orgId }
+      : { orgId, folderId: props.folderId };
+  const listAtom = kinFiles.list({ environmentId, input });
+  const result = useAtomValue(listAtom);
+  const listed = Option.getOrNull(AsyncResult.value(result));
+  const { names } = useKinWorkDirectory(props, true);
+  const now = new Date(useNowMinuteMs());
+  const host = useKinHostAt(environmentId);
+  const connected = host._tag === "host" && host.connected;
+  const changes = useKinFilesChanges(props, m);
+  const { canChange, canEmpty } = changes;
+  const found = useKinFilesSearch(props, m);
+  const getFile = useAtomCommand(kinFiles.get, quiet);
+  const signOpen = useAtomCommand(kinFiles.signOpen, quiet);
+  const done = useAtomValue(kinFilesDoneAtom);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const folder = listed?.folder ?? null;
+  const items = listed === null ? [] : kinFilesSorted(listed.items);
+  const searching = !trash && found.searching;
+  const canAdd = canChange && !trash && folder !== null;
+  const crumbs = listed === null || trash ? [] : kinFilesCrumbs(listed, m);
+  const title = trash ? m(KIN_FILES.trash) : (crumbs.at(-1)?.name ?? m(KIN_FILES.title));
+  const above = crumbs.slice(0, -1).map((step) => step.name);
+  const toast =
+    focused && done !== null && done.environmentId === environmentId && done.orgId === orgId
+      ? done
+      : null;
+
+  const refresh = () => appAtomRegistry.refresh(listAtom);
+  const report = (outcome: KinFilesOutcome) => setProblem(kinFilesReportDone(props, outcome));
+  const push = (params: Omit<KinFilesParams, "environmentId" | "orgId">) => {
+    found.clear();
+    setProblem(null);
+    navigation.dispatch(
+      StackActions.push("KinFiles", {
+        environmentId: String(environmentId),
+        orgId: String(orgId),
+        ...params,
+      }),
+    );
+  };
+
+  const openFile = async (item: KinFileItem, share: boolean) => {
+    setProblem(null);
+    setBusy(m(KIN_FILES.opening));
+    const answer = await getFile({ environmentId, input: { orgId, id: item.id } });
+    const opened = AsyncResult.isSuccess(answer) ? answer.value.open : undefined;
+    const signed =
+      opened === undefined ? null : await signOpen({ environmentId, input: opened.url });
+    if (opened === undefined || signed === null || !AsyncResult.isSuccess(signed)) {
+      setBusy(null);
+      const failure = AsyncResult.isFailure(answer)
+        ? answer
+        : signed !== null && AsyncResult.isFailure(signed)
+          ? signed
+          : null;
+      return setProblem(
+        kinFilesRefusal(
+          failure === null ? null : squashAtomCommandFailure(failure),
+          m(KIN_FILES.openFailed),
+        ),
+      );
+    }
+    const said = await kinFilesOpenBytes({
+      signed: { url: signed.value.url, headers: { ...signed.value.headers } },
+      file: opened,
+      share,
+    });
+    setBusy(null);
+    if (said !== null) setProblem(said);
+  };
+
+  const open = (item: KinFileItem) => {
+    if (item.kind === "folder") return push({ folder: item.id });
+    if (item.doc !== undefined)
+      return navigation.navigate("KinDoc", {
+        environmentId,
+        orgId,
+        doc: item.doc.key as KinRecordKey,
+      });
+    void openFile(item, false);
+  };
+
+  const add = async (from: "file" | "photo") => {
+    if (folder === null || busy !== null) return;
+    setProblem(null);
+    const picked = await kinFilesPick(from);
+    if (picked.error !== null) setProblem(picked.error);
+    if (picked.drafts.length === 0) return;
+    const local = kinFilesUploadRefused(
+      picked.drafts.map((draft) => ({ name: draft.name, size: draft.sizeBytes })),
+      m,
+    );
+    if (local !== null) return setProblem(local);
+    setBusy(m(KIN_FILES.uploading));
+    const drafts = picked.drafts.slice(0, PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
+    const sent = await kinFilesUploadDrafts(environmentId, drafts);
+    if (sent._tag === "failed") {
+      setBusy(null);
+      return setProblem(sent.text);
+    }
+    const outcome = await changes.upload(folder.id, sent.attachments);
+    setBusy(null);
+    if (outcome._tag !== "done") await kinFilesReleaseUploads(environmentId, sent.attachments);
+    report(outcome);
+  };
+
+  const act = async (action: string, item: KinFileItem) => {
+    setProblem(null);
+    const base = { environmentId: String(environmentId), orgId: String(orgId) };
+    switch (action) {
+      case "open":
+        return open(item);
+      case "share":
+        return openFile(item, true);
+      case "rename":
+        return navigation.navigate("KinFileName", {
+          ...base,
+          parent: item.parentId ?? "",
+          id: item.id,
+          name: item.name,
+          kind: item.kind,
+        });
+      case "move":
+      case "copy":
+        return navigation.navigate("KinFileMove", {
+          ...base,
+          mode: action,
+          id: item.id,
+          name: item.name,
+          parent: item.parentId ?? "",
+        });
+      case "trash":
+        return report(await changes.trash([item.id]));
+      case "restore":
+        return report(await changes.restore([item.id]));
+    }
+  };
+
+  const undo = async (change: { readonly batchId: string | null }) => {
+    appAtomRegistry.set(kinFilesDoneAtom, null);
+    if (change.batchId !== null) report(await changes.undo(change.batchId));
+  };
+
+  const emptyTrash = () =>
+    Dialog.confirm({
+      title: kinFilesEmptyTrashTitle(items.length, m),
+      message: kinFilesEmptyTrashDetail(
+        items.map((item) => item.name),
+        m,
+      ),
+      cancelText: m(KIN_FILES.cancel),
+      confirmText: m(KIN_FILES.emptyTrashConfirm),
+      destructive: true,
+      onConfirm: () => void changes.emptyTrash(items.length).then(report),
+    });
+
+  const rows: ReadonlyArray<{
+    readonly item: KinFileItem;
+    readonly where: string | null;
+  }> = searching
+    ? (found.hits?.items ?? []).map((hit) => ({
+        item: hit.item,
+        where: kinFilesWhere(hit.path, m),
+      }))
+    : items.map((item) => ({ item, where: null }));
+
+  const failed = AsyncResult.isFailure(result) && listed === null;
+  const off = failed && kinHostLacksCall(result.cause);
+  const empty = off ? (
+    <EmptyState variant="plain" title={m(KIN_FILES.off.title)} detail={m(KIN_FILES.off.detail)} />
+  ) : listed === null && !connected ? (
+    <EmptyState
+      variant="plain"
+      title={m(KIN_FILES.offline.title)}
+      detail={m(KIN_FILES.offline.detail)}
+    />
+  ) : failed ? (
+    <KinLoadFailed
+      title={m(trash ? KIN_FILES.trashLoadFailed : KIN_FILES.loadFailed)}
+      cause={result.cause}
+      onRetry={refresh}
+    />
+  ) : listed === null ? (
+    <KinWorkLoading label={m(KIN_FILES.loading)} />
+  ) : searching ? (
+    found.hits === null ? (
+      <KinWorkLoading label={m(KIN_FILES.searching)} />
+    ) : (
+      <Text textRole="body" className="px-1 py-6 text-foreground-muted">
+        {found.hits.problem ?? m(KIN_FILES.searchNothing)}
+      </Text>
+    )
+  ) : trash ? (
+    <EmptyState
+      variant="plain"
+      title={m(KIN_FILES.emptyTrashView)}
+      detail={m(KIN_FILES.emptyTrashViewDetail)}
+    />
+  ) : (
+    <EmptyState
+      variant="plain"
+      title={m(KIN_FILES.emptyFolder)}
+      detail={canAdd ? m(KIN_FILES.emptyFolderPhone) : m(KIN_FILES.emptyFolderReadOnly)}
+      action={
+        canAdd && folder !== null ? (
+          <View className="flex-row flex-wrap justify-center gap-2">
+            <Button tone="primary" label={m(KIN_FILES.addFile)} onPress={() => void add("file")} />
+            <Button
+              tone="secondary"
+              label={m(KIN_FILES.newFolder)}
+              onPress={() =>
+                navigation.navigate("KinFileName", {
+                  environmentId: String(environmentId),
+                  orgId: String(orgId),
+                  parent: folder.id,
+                })
+              }
+            />
+          </View>
+        ) : undefined
+      }
+    />
+  );
+
+  return (
+    <View collapsable={false} className="flex-1 bg-screen">
+      <AppBar
+        title={title}
+        subtitle={above.length === 0 ? null : above.join(" › ")}
+        onBack={() => navigation.goBack()}
+        refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
+        actions={
+          trash || off
+            ? []
+            : [
+                {
+                  accessibilityLabel: m(KIN_FILES.trash),
+                  icon: "trash",
+                  onPress: () => push({ trash: "1" }),
+                },
+              ]
+        }
+        menus={
+          canAdd
+            ? [
+                {
+                  title: m(KIN_FILES.add),
+                  icon: "plus",
+                  items: [
+                    {
+                      id: "file",
+                      title: m(KIN_FILES.addFile),
+                      icon: "doc",
+                      disabled: busy !== null,
+                      onPress: () => void add("file"),
+                    },
+                    {
+                      id: "photo",
+                      title: m(KIN_FILES.addPhoto),
+                      icon: "photo",
+                      disabled: busy !== null,
+                      onPress: () => void add("photo"),
+                    },
+                    {
+                      id: "folder",
+                      title: m(KIN_FILES.newFolder),
+                      icon: "folder.badge.plus",
+                      onPress: () =>
+                        navigation.navigate("KinFileName", {
+                          environmentId: String(environmentId),
+                          orgId: String(orgId),
+                          parent: folder.id,
+                        }),
+                    },
+                  ],
+                },
+              ]
+            : []
+        }
+        {...(trash || off
+          ? {}
+          : {
+              search: {
+                value: found.query,
+                onChangeText: found.setQuery,
+                placeholder: m(KIN_FILES.search),
+                closeAccessibilityLabel: "Close search",
+                clearAccessibilityLabel: "Clear search",
+              },
+            })}
+      />
+      <ScreenContent surface="screen">
+        <LegendList<(typeof rows)[number]>
+          renderScrollComponent={NativeScrollView}
+          className="flex-1"
+          contentInsetAdjustmentBehavior="automatic"
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingBottom: 96 }}
+          data={rows}
+          keyExtractor={(row) => row.item.id}
+          extraData={[names, canChange, busy, now.getTime()]}
+          estimatedItemSize={72}
+          recycleItems
+          ListHeaderComponent={
+            <View className="gap-2 pt-2">
+              {problem === null ? null : (
+                <View className="px-4">
+                  <Notice tone="danger" message={problem} onDismiss={() => setProblem(null)} />
+                </View>
+              )}
+              {busy === null ? null : (
+                <View
+                  className="flex-row items-center gap-2 px-5"
+                  accessible
+                  accessibilityRole="progressbar"
+                  accessibilityLabel={busy}
+                >
+                  <AppActivityIndicator />
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {busy}
+                  </Text>
+                </View>
+              )}
+              {trash && items.length > 0 ? (
+                <View className="gap-2 px-5">
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {m(KIN_FILES.trashKept)}
+                  </Text>
+                  {canEmpty ? (
+                    <View className="items-start">
+                      <Button
+                        tone="danger"
+                        size="compact"
+                        label={m(KIN_FILES.emptyTrash)}
+                        onPress={emptyTrash}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+          }
+          ListEmptyComponent={<View className="px-4 pt-4">{empty}</View>}
+          renderItem={({ item: row }) => (
+            <KinFileRow
+              item={row.item}
+              where={row.where}
+              names={names}
+              now={now}
+              canChange={canChange}
+              busy={busy !== null}
+              onAct={(action) => void act(action, row.item)}
+            />
+          )}
+        />
+      </ScreenContent>
+      {toast === null ? null : (
+        <KinTasksUndoToast
+          key={toast.at}
+          text={toast.text}
+          bottom={insets.bottom + 16}
+          onUndo={toast.batchId === null ? null : () => void undo(toast)}
+          onDismiss={() => appAtomRegistry.set(kinFilesDoneAtom, null)}
+        />
+      )}
+    </View>
+  );
+}
+
+/** One item: a tap opens it, ⋯ holds the rest; in Trash, Restore sits on the row. */
+function KinFileRow(props: {
+  readonly item: KinFileItem;
+  readonly where: string | null;
+  readonly names: Parameters<typeof kinFileRow>[1];
+  readonly now: Date;
+  readonly canChange: boolean;
+  readonly busy: boolean;
+  readonly onAct: (action: string) => void;
+}) {
+  const m = useMessages();
+  const grows = useKinTextGrows();
+  const { item } = props;
+  const row = kinFileRow(item, props.names, props.now, m);
+  const inTrash = item.trashed !== undefined;
+  const restore = props.canChange
+    ? kinFileActions(item, m).find((one) => one.action === "restore")
+    : undefined;
+  const meta = inTrash
+    ? (row.trashed ?? "")
+    : [row.kind, row.size, row.changed].filter((one) => one !== "").join(" · ");
+  const nameLines = kinLines(1, grows);
+  const body = (
+    <>
+      <SymbolView
+        name={ICON[row.icon]}
+        size={20}
+        tintColorClassName={row.icon === "folder" ? "accent-icon" : "text-foreground-muted"}
+        type="monochrome"
+      />
+      <View className="min-w-0 flex-1 gap-0.5">
+        <View className="flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
+          <Text
+            textRole="body"
+            numberOfLines={nameLines}
+            ellipsizeMode={nameLines === 1 ? "middle" : "tail"}
+            className="min-w-0 shrink text-foreground"
+          >
+            {row.name}
+          </Text>
+          {row.ownersOnly ? (
+            <View className="flex-row items-center gap-1">
+              <SymbolView
+                name="lock"
+                size={11}
+                tintColorClassName="text-foreground-muted"
+                type="monochrome"
+              />
+              <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
+                {m(KIN_FILES.ownersOnly)}
+              </Text>
+            </View>
+          ) : null}
+          {row.untrusted ? (
+            <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
+              {m(KIN_FILES.fromOutside)}
+            </Text>
+          ) : null}
+        </View>
+        {props.where === null ? null : (
+          <Text
+            textRole="footnote"
+            numberOfLines={kinLines(1, grows)}
+            className="text-foreground-muted"
+          >
+            {props.where}
+          </Text>
+        )}
+        <Text
+          textRole="footnote"
+          numberOfLines={kinLines(1, grows)}
+          className="text-foreground-muted"
+        >
+          {meta}
+        </Text>
+      </View>
+    </>
+  );
+  return (
+    <>
+      <View className="min-h-16 flex-row items-center gap-1 pr-2 pl-5">
+        {inTrash ? (
+          <View
+            accessible
+            accessibilityLabel={row.accessibilityLabel}
+            className="min-w-0 flex-1 flex-row items-center gap-3 py-3"
+          >
+            {body}
+          </View>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={row.accessibilityLabel}
+            disabled={props.busy && item.kind === "file"}
+            onPress={() => props.onAct("open")}
+            className="min-w-0 flex-1 flex-row items-center gap-3 py-3 active:opacity-60"
+          >
+            {body}
+          </Pressable>
+        )}
+        {restore === undefined ? null : (
+          <View className="pr-3">
+            <Button
+              tone="secondary"
+              size="compact"
+              label={m(KIN_FILES.restore)}
+              accessibilityLabel={`${m(KIN_FILES.restore)} ${item.name}`}
+              disabled={restore.off !== null}
+              onPress={() => props.onAct("restore")}
+            />
+          </View>
+        )}
+        {inTrash ? null : (
+          <Menu
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={kinFileMoreLabel(item.name, m)}
+            title={item.name}
+            actions={kinFileMenuActions(item, { change: props.canChange, busy: props.busy }, m)}
+            onPressAction={({ nativeEvent: { event } }) => props.onAct(event)}
+          >
+            <View className="size-11 items-center justify-center">
+              <SymbolView
+                name="ellipsis"
+                size={17}
+                tintColorClassName="text-foreground-muted"
+                type="monochrome"
+              />
+            </View>
+          </Menu>
+        )}
+      </View>
+      <View className="ml-5 h-px bg-border-subtle" />
+    </>
+  );
+}

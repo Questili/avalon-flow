@@ -8,10 +8,18 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Stream from "effect/Stream";
+import type { HttpClient } from "effect/http";
 
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { subscribe } from "../rpc/index.ts";
-import { createEnvironmentSubscriptionAtomFamily } from "../state/runtime.ts";
+import {
+  executeConnectedEnvironmentHttpRequest,
+  type EnvironmentHttpAuthHeaders,
+} from "../state/environmentHttpAuth.ts";
+import {
+  createEnvironmentCommand,
+  createEnvironmentSubscriptionAtomFamily,
+} from "../state/runtime.ts";
 import { createKinQueryAtomFamily, createKinRpcCommand } from "./kinAccess.ts";
 import { kinGuardedRead } from "./kinClient.ts";
 import { kinFilesSwitch } from "./kinFiles.ts";
@@ -22,7 +30,10 @@ import { resubscribeWhenKinReturns, retryWhileKinUnavailable } from "./kinStream
  * says something this viewer may see changed (`kin.files.subscribe` carries no data).
  */
 export function makeKinFilesClient<R, ER>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+  runtime: Atom.AtomRuntime<
+    EnvironmentRegistry.EnvironmentRegistry | HttpClient.HttpClient | R,
+    ER
+  >,
 ) {
   const live = createEnvironmentSubscriptionAtomFamily(runtime, {
     label: "kin:files:live",
@@ -82,6 +93,29 @@ export function makeKinFilesClient<R, ER>(
       tag: "kin.files.emptyTrash",
     }),
     undo: createKinRpcCommand(runtime, { label: "kin:files:undo", tag: "kin.files.undo" }),
+    /**
+     * A file's `open.url` made fetchable by an app that can't send a cookie, such as the phone:
+     * the absolute URL and this session's own headers for one GET, signed now (a DPoP proof is
+     * short-lived), so the caller fetches it at once.
+     */
+    signOpen: createEnvironmentCommand(runtime, {
+      label: "kin:files:signOpen",
+      execute: (path: string) => {
+        let signed = "";
+        return executeConnectedEnvironmentHttpRequest({
+          group: "auth",
+          method: "GET",
+          // The Files route is outside the HTTP API, so it is resolved against its origin.
+          url: (urls) => (signed = new URL(path, urls.session()).href),
+          timeoutMs: 30_000,
+          request: ({ headers }) =>
+            Effect.succeed<{ readonly url: string; readonly headers: EnvironmentHttpAuthHeaders }>({
+              url: signed,
+              headers,
+            }),
+        });
+      },
+    }),
   };
 }
 

@@ -1,0 +1,165 @@
+import {
+  KIN_FILES,
+  KIN_FILES_MAX_BYTES,
+  type KinFilesOutcome,
+} from "@t3tools/client-runtime/kin/kinFiles";
+import { makeKinFilesClient } from "@t3tools/client-runtime/kin/kinFilesClient";
+import { makeKinFilesHooks } from "@t3tools/client-runtime/kin/react/kinFilesHooks";
+import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, KinAttachment, KinOrgId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import { AsyncResult, Atom } from "effect/reactivity";
+
+import { connectionAtomRuntime } from "../../../connection/runtime";
+import { m } from "../../../i18n/messages";
+import {
+  openAttachmentInViewer,
+  nativeViewerErrorMessage,
+  shareLocalAttachment,
+} from "../../../lib/attachmentDownload";
+import {
+  prepareTurnAttachments,
+  releasePendingAttachmentUploads,
+} from "../../../lib/attachmentUpload";
+import {
+  pickComposerFiles,
+  pickComposerMedia,
+  removePersistedComposerAttachmentFile,
+  type DraftComposerAttachment,
+} from "../../../lib/composerImages";
+import { uuidv4 } from "../../../lib/uuid";
+import { appAtomRegistry } from "../../../state/atom-registry";
+import { uploadComposerAttachmentShared } from "../../../state/composer-attachment-uploads";
+import { kinAttachmentFailure } from "./kinAttachmentFailure";
+import { kinHookApp } from "./kinHookApp";
+
+/** Files' reads and changes on this phone's connection. */
+export const kinFiles = makeKinFilesClient(connectionAtomRuntime);
+
+export const { useKinFilesOn, useKinFilesChanges, useKinFilesSearch } = makeKinFilesHooks(
+  kinHookApp,
+  kinFiles,
+);
+
+/**
+ * The last change made from a Files sheet, so the list under it shows its Undo once the sheet
+ * closes. `at` tells two equal sentences apart.
+ */
+export const kinFilesDoneAtom = Atom.make<{
+  readonly environmentId: EnvironmentId;
+  readonly orgId: KinOrgId;
+  readonly text: string;
+  readonly batchId: string | null;
+  readonly at: number;
+} | null>(null).pipe(Atom.keepAlive);
+
+/** Holds a change's text and Undo for the list; null when it was a refusal, which it returns. */
+export function kinFilesReportDone(
+  target: { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId },
+  outcome: KinFilesOutcome,
+): string | null {
+  if (outcome._tag !== "done") return outcome.text;
+  appAtomRegistry.set(kinFilesDoneAtom, {
+    ...target,
+    text: outcome.text,
+    batchId: outcome.batchId,
+    at: Date.now(),
+  });
+  return null;
+}
+
+/** The document picker or the photo library, as chat attachments use them, up to Files' limit. */
+export async function kinFilesPick(from: "file" | "photo") {
+  if (from === "file") {
+    const picked = await pickComposerFiles({ existingCount: 0, maxBytes: KIN_FILES_MAX_BYTES });
+    return { drafts: picked.files, error: picked.error };
+  }
+  const picked = await pickComposerMedia({ existingCount: 0, maxVideoBytes: KIN_FILES_MAX_BYTES });
+  return { drafts: picked.attachments, error: picked.error };
+}
+
+/**
+ * Picked files through the composer's upload path, as the references the host claims into a
+ * folder; or why not. The phone's own copies go once they are sent or refused.
+ */
+export async function kinFilesUploadDrafts(
+  environmentId: EnvironmentId,
+  drafts: ReadonlyArray<DraftComposerAttachment>,
+): Promise<
+  | { readonly _tag: "ready"; readonly attachments: ReadonlyArray<KinAttachment> }
+  | { readonly _tag: "failed"; readonly text: string }
+> {
+  const prepared = await settlePromise(() =>
+    Effect.runPromise(
+      prepareTurnAttachments({
+        environmentId,
+        attachments: drafts,
+        supportsImageUploads: true,
+        uploadAttachment: (attachment) => uploadComposerAttachmentShared(environmentId, attachment),
+      }),
+    ),
+  );
+  await Promise.all(
+    drafts.flatMap((draft) =>
+      "fileUri" in draft && draft.fileUri !== undefined
+        ? [removePersistedComposerAttachmentFile(draft.fileUri)]
+        : [],
+    ),
+  );
+  if (AsyncResult.isFailure(prepared))
+    return {
+      _tag: "failed",
+      text: kinAttachmentFailure(
+        squashAtomCommandFailure(prepared),
+        drafts.map((draft) => draft.type),
+      ).message,
+    };
+  if (prepared.value.status !== "ready") return { _tag: "failed", text: m(KIN_FILES.uploadFailed) };
+  const attachments = prepared.value.attachments.flatMap((uploaded): Array<KinAttachment> => {
+    if ("dataUrl" in uploaded) return [];
+    const { id, name, mimeType, sizeBytes } = uploaded;
+    return [{ type: uploaded.type, id, name, mimeType, sizeBytes }];
+  });
+  return attachments.length === drafts.length
+    ? { _tag: "ready", attachments }
+    : { _tag: "failed", text: m(KIN_FILES.uploadFailed) };
+}
+
+/** Uploads the host refused to claim, let go so they don't wait on the host. */
+export async function kinFilesReleaseUploads(
+  environmentId: EnvironmentId,
+  attachments: ReadonlyArray<KinAttachment>,
+) {
+  await releasePendingAttachmentUploads(
+    environmentId,
+    attachments.map((one) => one.id),
+  ).catch((cause: unknown) => console.warn("[kin-files] could not let go of uploads", cause));
+}
+
+/**
+ * A file's bytes fetched with this phone's own session, then shown in the system viewer or the
+ * share sheet, as an attachment is. Null when done, else what to say.
+ */
+export async function kinFilesOpenBytes(input: {
+  readonly signed: { readonly url: string; readonly headers: Readonly<Record<string, string>> };
+  readonly file: { readonly name: string; readonly mimeType: string };
+  readonly share: boolean;
+}): Promise<string | null> {
+  const { Directory, File, Paths } = await import("expo-file-system");
+  const directory = new Directory(Paths.cache, "kin-files", uuidv4());
+  const signal = new AbortController().signal;
+  try {
+    directory.create({ idempotent: true, intermediates: true });
+    const local = await File.downloadFileAsync(input.signed.url, new File(directory, "file"), {
+      headers: { ...input.signed.headers },
+    });
+    const attachment = { name: input.file.name, mimeType: input.file.mimeType };
+    if (input.share) await shareLocalAttachment({ uri: local.uri, attachment, signal });
+    else await openAttachmentInViewer({ uri: local.uri, attachment, signal });
+    return null;
+  } catch (cause) {
+    return nativeViewerErrorMessage(cause);
+  } finally {
+    if (directory.exists) directory.delete();
+  }
+}

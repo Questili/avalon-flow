@@ -46,14 +46,20 @@ vi.mock(import("./useKinFiles"), async () => {
     }),
   );
   const commands = ["get", "search", "makeFolder", "upload", "move", "copy", "rename", "trash"];
+  const kinFiles = {
+    list: () => listed,
+    ...Object.fromEntries(
+      [...commands, "restore", "emptyTrash", "undo"].map((name) => [name, command(name)]),
+    ),
+  } as never;
+  const { makeKinFilesHooks } = await import("@t3tools/client-runtime/kin/react/kinFilesHooks");
+  const { useAtomCommand } = await import("../state/use-atom-command");
+  const hooks = makeKinFilesHooks({ useAtomCommand }, kinFiles);
   return {
-    kinFiles: {
-      list: () => listed,
-      ...Object.fromEntries(
-        [...commands, "restore", "emptyTrash", "undo"].map((name) => [name, command(name)]),
-      ),
-    } as never,
+    kinFiles,
     useKinFilesOn: () => "on" as const,
+    useKinFilesChanges: hooks.useKinFilesChanges,
+    useKinFilesSearch: hooks.useKinFilesSearch,
     uploadKinFile: (async () => {
       throw new Error("not in this test");
     }) as never,
