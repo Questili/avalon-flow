@@ -252,7 +252,10 @@ const initialPassLayer = (reportOffline: boolean) =>
       return {
         started: Deferred.await(started).pipe(Effect.asVoid),
         lastAlive: Deferred.await(started),
-        chatDone: (failedOrgs) => Deferred.succeed(chatDone, failedOrgs).pipe(Effect.asVoid),
+        chatDone: Effect.fn("KinOfflineCatchUp.chatDone")(
+          (failedOrgs: ReadonlyArray<KinOrgId> | null) =>
+            Deferred.succeed(chatDone, failedOrgs).pipe(Effect.asVoid),
+        ),
         chatReady: Deferred.await(chatDone).pipe(Effect.asVoid),
         sourcesRegistered: Effect.fn("KinOfflineCatchUp.sourcesRegistered")((built: boolean) =>
           Deferred.succeed(sourcesRegistered, built).pipe(Effect.asVoid),

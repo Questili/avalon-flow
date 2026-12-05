@@ -710,7 +710,7 @@ const make = Effect.gen(function* () {
     Effect.andThen(
       Stream.runForEach(events, (event) =>
         event.type === "message.posted"
-          ? wake(event.message)
+          ? wake(event.message, false)
           : event.type === "reaction.updated"
             ? react(event)
             : Effect.void,
@@ -808,7 +808,7 @@ export const unconfiguredLayer = Layer.effectDiscard(
       Effect.flatMap((failedOrgs) => initialPass?.chatDone(failedOrgs) ?? Effect.void),
       Effect.andThen(
         Stream.runForEach(events, (event) =>
-          event.type === "message.posted" ? explain(event.message) : Effect.void,
+          event.type === "message.posted" ? explain(event.message, false) : Effect.void,
         ),
       ),
       forkParked,
