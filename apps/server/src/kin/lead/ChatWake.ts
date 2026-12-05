@@ -76,6 +76,7 @@ export const wakeEvent = (
     : { ...base, _tag: "widget.action", actionId };
 };
 const UNANSWERED_NOTICE_PREFIX = "kin-unanswered:";
+const noLastAlive = Effect.succeed<ReadonlyMap<KinOrgId, number>>(new Map());
 /** Kin's line once a teammate's day of turns is used up, and how often it is said again. */
 const LIMIT_ID = "kin-dm-limit-";
 
@@ -662,7 +663,7 @@ const make = Effect.gen(function* () {
   // Subscribe before activation so nothing posted from here on is missed.
   const events = yield* hub.subscribeAll;
   const initialPass = yield* InitialPass;
-  yield* (initialPass?.lastAlive ?? Effect.succeed(new Map())).pipe(
+  yield* (initialPass?.lastAlive ?? noLastAlive).pipe(
     Effect.flatMap((lastAlive) =>
       catchUp(lastAlive, (message) => wake(message, true).pipe(noticeServices)).pipe(
         noticeServices,
@@ -758,7 +759,7 @@ export const unconfiguredLayer = Layer.effectDiscard(
     );
     const events = yield* hub.subscribeAll;
     const initialPass = yield* InitialPass;
-    yield* (initialPass?.lastAlive ?? Effect.succeed(new Map())).pipe(
+    yield* (initialPass?.lastAlive ?? noLastAlive).pipe(
       Effect.flatMap((lastAlive) => catchUp(lastAlive, (message) => explain(message, true), true)),
       Effect.ensuring(initialPass?.chatDone ?? Effect.void),
       Effect.andThen(
