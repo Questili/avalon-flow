@@ -1,3 +1,6 @@
+import { withoutReplayRecovery } from "./kin/replay/runtimeRecovery.ts";
+import { offlineWhenSealed } from "./kin/replay/providerInstallers.ts";
+import * as KinReplaySeal from "./kin/replay/sealed.ts";
 import * as ProofKeySessions from "./kin/auth/ProofKeySessions.ts";
 import * as Kin from "./kin/layer.ts";
 import * as ReferenceRates from "./kin/work/referenceRates.ts";
@@ -697,15 +700,21 @@ const layerOrchestrationApplication = Layer.merge(
 ).pipe(Layer.provideMerge(layerCheckpointStore), Layer.provideMerge(layerOrchestrationV2Runtime));
 
 const layerThreadSettlementWorker = Layer.effectDiscard(
-  ThreadSettlementService.make.pipe(Effect.flatMap((service) => service.start())),
+  KinReplaySeal.unlessSealed(
+    ThreadSettlementService.make.pipe(Effect.flatMap((service) => service.start())),
+  ),
 ).pipe(Layer.provide(layerPullRequestService), Layer.provide(ProjectionStoreV2.layer));
 
 const layerIdleCompactionWorker = Layer.effectDiscard(
-  IdleCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
+  KinReplaySeal.unlessSealed(
+    IdleCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
+  ),
 ).pipe(Layer.provide(ProjectionStoreV2.layer));
 
 const layerThreadPullRequestWorker = Layer.effectDiscard(
-  ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
+  KinReplaySeal.unlessSealed(
+    ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
+  ),
 ).pipe(Layer.provide(layerPullRequestService));
 
 const layerProviderInstallationRefresh = Layer.effectDiscard(
@@ -839,11 +848,13 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // terminal and preview layers share.
   Layer.provideMerge(layerPortScanner),
   Layer.provideMerge(
-    Layer.mergeAll(
-      AntigravityInstallation.AntigravityInstallation.layer.pipe(
-        Layer.provide(layerServerSettings),
+    offlineWhenSealed(
+      Layer.mergeAll(
+        AntigravityInstallation.AntigravityInstallation.layer.pipe(
+          Layer.provide(layerServerSettings),
+        ),
+        CodexInstallation.CodexInstallation.layer,
       ),
-      CodexInstallation.CodexInstallation.layer,
     ),
   ),
 );
@@ -1227,7 +1238,10 @@ const layerMakeServer = Layer.unwrap(
       Effect.gen(function* () {
         const cloudLink = yield* CloudLink.CloudLink;
         // CloudLink unlinks on startup when the policy turns Connect off; nothing to restore.
-        if (!ManagedLimits.allowsConnect(yield* ManagedPolicy.ManagedPolicy)) {
+        if (
+          (yield* KinReplaySeal.isSealed) ||
+          !ManagedLimits.allowsConnect(yield* ManagedPolicy.ManagedPolicy)
+        ) {
           yield* Deferred.succeed(cloudLinkParked, undefined).pipe(Effect.orDie);
           return;
         }
@@ -1443,7 +1457,11 @@ const layerMakeServer = Layer.unwrap(
         ],
         { concurrency: "unbounded" },
       ).pipe(Effect.asVoid),
-    }).pipe(Layer.provideMerge(layerRuntimeDependencies), Layer.provide(layerLauncher));
+    }).pipe(
+      withoutReplayRecovery,
+      Layer.provideMerge(layerRuntimeDependencies),
+      Layer.provide(layerLauncher),
+    );
 
     const layerRoutes = HttpRouter.serve(layerMakeRoutes.pipe(Layer.provide(layerLauncher)), {
       disableLogger: !config.logWebSocketEvents,
@@ -1483,6 +1501,7 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(layerPlatformServices),
       Layer.provideMerge(FeatureFlags.layer),
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),
+      Layer.provide(KinReplaySeal.layer.pipe(Layer.provide(ManagedPolicy.layer))),
     );
   }),
 ).pipe(Layer.provide(ProcessRunner.layer));

@@ -1,3 +1,4 @@
+import { unlessSealed } from "../replay/sealed.ts";
 import {
   KinAgentId,
   KinChatId,
@@ -401,7 +402,7 @@ const make = Effect.gen(function* () {
     }
   });
 
-  yield* KinSchedules.watchStrayTasks().pipe(Effect.forkScoped);
+  yield* unlessSealed(KinSchedules.watchStrayTasks().pipe(Effect.forkScoped));
   const seeded = new Set<string>();
   const lastMinutely = new Map<string, number>();
   yield* ticks.register(

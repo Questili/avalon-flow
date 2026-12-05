@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import {
   githubWakeHasShell,
   KinAgentId,
@@ -2040,7 +2041,7 @@ const runtimeLayer = Layer.effectDiscard(
     const ticks = yield* Scheduler.Scheduler;
     const hook = yield* Effect.serviceOption(KinGitHubHook);
     if (Option.isSome(hook)) {
-      yield* hook.value.serve(watch.look).pipe(Effect.forkScoped);
+      if (!(yield* isSealed)) yield* hook.value.serve(watch.look).pipe(Effect.forkScoped);
       yield* ticks.register("kin-github-hook", hook.value.tick());
     }
     yield* ticks.register(

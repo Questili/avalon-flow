@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
 import {
   calendarTimeMillis,
@@ -1346,20 +1347,22 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
 
   // One pass now, one after every change to a card, and one every few minutes.
   const hub = yield* KinChatHub;
-  const events = yield* hub.subscribeAll;
-  yield* Stream.runForEach(events, (event) => {
-    if (event.type !== "widget.updated" || event.widget.type !== KIN_SOCIAL_WEEK_CARD)
-      return Effect.void;
-    const card = Cards.readWeek(event.widget.state);
-    const making = Option.isSome(card) && card.value.clientReview?.making === true;
-    return making
-      ? makePreview(event.orgId, event.widget.widgetId).pipe(
-          Effect.provide(context),
-          Effect.catchCause((cause) => Effect.logWarning("Kin social preview failed", { cause })),
-        )
-      : runDue;
-  }).pipe(Effect.forkScoped);
-  yield* Effect.forever(runDue.pipe(Effect.andThen(Effect.sleep(TICK)))).pipe(Effect.forkScoped);
+  if (!(yield* isSealed)) {
+    const events = yield* hub.subscribeAll;
+    yield* Stream.runForEach(events, (event) => {
+      if (event.type !== "widget.updated" || event.widget.type !== KIN_SOCIAL_WEEK_CARD)
+        return Effect.void;
+      const card = Cards.readWeek(event.widget.state);
+      const making = Option.isSome(card) && card.value.clientReview?.making === true;
+      return making
+        ? makePreview(event.orgId, event.widget.widgetId).pipe(
+            Effect.provide(context),
+            Effect.catchCause((cause) => Effect.logWarning("Kin social preview failed", { cause })),
+          )
+        : runDue;
+    }).pipe(Effect.forkScoped);
+    yield* Effect.forever(runDue.pipe(Effect.andThen(Effect.sleep(TICK)))).pipe(Effect.forkScoped);
+  }
 
   return KinSocial.of({
     provider,

@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import type {
   EnvironmentId,
   KinChatId,
@@ -1465,7 +1466,7 @@ const make = Effect.gen(function* () {
 
   const settle = Effect.fn("KinPushSender.settle")(
     function* (orgId: KinOrgId, settled: KinPushSettled) {
-      yield* enqueue(orgId, yield* topics.live(orgId, settled));
+      if (!(yield* isSealed)) yield* enqueue(orgId, yield* topics.live(orgId, settled));
     },
     Effect.catchCause((cause) =>
       Effect.logWarning("Kin push couldn't read what settled.", { cause }),
@@ -1786,6 +1787,7 @@ const make = Effect.gen(function* () {
 
   const run = Effect.fn("KinPushSender.run")(
     function* (notification: KinPushNotification) {
+      if (yield* isSealed) return nothing;
       if (status === "unconfigured" && !(yield* desktop.listeningIn(notification.orgId)))
         return nothing;
       if (notification._tag === "restate")
@@ -1862,6 +1864,7 @@ export const layer = Layer.effect(KinPushSender, make);
 /** The recovery pass, at start and every `KIN_PUSH_RECOVER_EVERY`, for as long as Kin runs. */
 export const recoverLayer = Layer.effectDiscard(
   Effect.gen(function* () {
+    if (yield* isSealed) return;
     const sender = yield* KinPushSender;
     yield* sender.recover.pipe(
       Effect.repeat(Schedule.spaced(KIN_PUSH_RECOVER_EVERY)),

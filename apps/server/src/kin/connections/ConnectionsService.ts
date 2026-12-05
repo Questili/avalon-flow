@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
 import { McpSchema } from "effect/ai";
 import { pauseMailRulesFor } from "../arrivals/ruleLifecycle.ts";
@@ -6226,7 +6227,9 @@ const make = Effect.gen(function* () {
   }).pipe(
     Effect.catchCause((cause) => Effect.logWarning("Kin connection key sweep failed", { cause })),
   );
-  yield* Effect.forkScoped(sweepKeys.pipe(Effect.repeat(Schedule.spaced(Duration.days(1)))));
+  const sealed = yield* isSealed;
+  if (!sealed)
+    yield* Effect.forkScoped(sweepKeys.pipe(Effect.repeat(Schedule.spaced(Duration.days(1)))));
 
   // The call log is kept 90 days: pruned at start and daily, a bounded batch at a time.
   const prune = Effect.gen(function* () {
@@ -6246,30 +6249,32 @@ const make = Effect.gen(function* () {
       Effect.logWarning("Kin connection call log prune failed", { cause }),
     ),
   );
-  yield* Effect.forkScoped(prune.pipe(Effect.repeat(Schedule.spaced(Duration.days(1)))));
+  if (!sealed)
+    yield* Effect.forkScoped(prune.pipe(Effect.repeat(Schedule.spaced(Duration.days(1)))));
 
   // Once at start, for every org: a listing changed while the server was down shows now.
-  yield* Effect.forkScoped(
-    Effect.gen(function* () {
-      const rows = yield* sql<{ orgId: KinOrgId; connectionId: string }>`SELECT org_id AS "orgId",
+  if (!sealed)
+    yield* Effect.forkScoped(
+      Effect.gen(function* () {
+        const rows = yield* sql<{ orgId: KinOrgId; connectionId: string }>`SELECT org_id AS "orgId",
           connection_id AS "connectionId" FROM kin_connections WHERE removed_at IS NULL
         ORDER BY org_id, connection_id`;
-      yield* Effect.forEach(
-        rows,
-        ({ orgId, connectionId }) =>
-          connectionById(orgId, connectionId).pipe(
-            provideSql,
-            Effect.flatMap((row) => (row === undefined ? Effect.void : relist(orgId, row))),
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Kin couldn't relist a connection at start", { cause }),
+        yield* Effect.forEach(
+          rows,
+          ({ orgId, connectionId }) =>
+            connectionById(orgId, connectionId).pipe(
+              provideSql,
+              Effect.flatMap((row) => (row === undefined ? Effect.void : relist(orgId, row))),
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Kin couldn't relist a connection at start", { cause }),
+              ),
             ),
-          ),
-        { discard: true },
-      );
-    }).pipe(
-      Effect.catchCause((cause) => Effect.logWarning("Kin connection relist failed", { cause })),
-    ),
-  );
+          { discard: true },
+        );
+      }).pipe(
+        Effect.catchCause((cause) => Effect.logWarning("Kin connection relist failed", { cause })),
+      ),
+    );
 
   return KinConnections.of({
     list: ownerOp("list", (input: KinConnectionsInput) => view(input.orgId)),

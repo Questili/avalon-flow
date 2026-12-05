@@ -1,0 +1,90 @@
+// @effect-diagnostics nodeBuiltinImport:off -- the developer harness launches a private process tree.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
+import {
+  type Instance,
+  type ReplayProcess,
+  ROOT,
+  writeJson,
+  writeProviderStubs,
+} from "./instance.ts";
+import { VerifyError } from "./rpc.ts";
+
+const sandbox = "/usr/bin/sandbox-exec";
+export const sandboxAvailable = () => NodeFS.existsSync(sandbox);
+
+export function replayProcess(instance: Instance): ReplayProcess {
+  const home = NodePath.join(instance.meta, "process-home");
+  const stubs = NodePath.join(instance.meta, "no-models");
+  const env: NodeJS.ProcessEnv = {
+    PATH: [
+      stubs,
+      NodePath.dirname(process.execPath),
+      NodePath.join(ROOT, "node_modules", ".bin"),
+      "/usr/bin:/bin:/usr/sbin:/sbin",
+    ].join(":"),
+    HOME: home,
+    USERPROFILE: home,
+    XDG_CONFIG_HOME: home,
+    XDG_DATA_HOME: home,
+    XDG_CACHE_HOME: home,
+    TMPDIR: NodePath.join(home, "tmp"),
+    DO_NOT_TRACK: "1",
+    T3CODE_TELEMETRY_ENABLED: "false",
+    T3CODE_ENVIRONMENT_LABEL: "Sealed replay",
+    T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "false",
+    KIN_ENABLED: "true",
+    KIN_SEALED: "1",
+    T3CODE_DEV_INSTANCE: instance.name,
+    CI: "1",
+    NPM_CONFIG_OFFLINE: "true",
+    NPM_CONFIG_UPDATE_NOTIFIER: "false",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_TERMINAL_PROMPT: "0",
+  };
+
+  return {
+    env,
+    profile: `(version 1)
+      (allow default)
+      (deny network*)
+      (allow network-outbound (remote ip "localhost:*"))
+      (allow network-inbound (local ip "localhost:*"))
+      (allow network-bind (local ip "localhost:*"))
+      (deny file-read* (regex #${JSON.stringify(`^${ROOT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/(.*/)?\\.env($|\\.)`)}))`,
+  };
+}
+
+export function prepareReplayProcess(instance: Instance, replay: ReplayProcess) {
+  if (!sandboxAvailable())
+    throw new VerifyError(
+      "Replay up needs the macOS loopback-only sandbox; no unrestricted fallback is used.",
+    );
+  NodeFS.mkdirSync(replay.env.TMPDIR!, { recursive: true, mode: 0o700 });
+  const stubs = NodePath.join(instance.meta, "no-models");
+  writeProviderStubs(stubs);
+  NodeFS.writeFileSync(NodePath.join(stubs, "gh"), "#!/bin/sh\nexit 1\n", {
+    mode: 0o755,
+    flag: "wx",
+  });
+  const settings = NodeChildProcess.spawnSync(
+    sandbox,
+    ["-p", replay.profile, process.execPath, "apps/server/scripts/kin-replay-providers.ts"],
+    {
+      cwd: ROOT,
+      env: replay.env,
+      encoding: "utf8",
+    },
+  );
+  if (settings.status !== 0)
+    throw new VerifyError("Could not read provider defaults from this checkout.");
+  const providerInstances: unknown = JSON.parse(settings.stdout);
+  writeJson(NodePath.join(instance.userdata, "settings.json"), {
+    providerInstances,
+    kinBackgroundModelSelection: null,
+    automaticGitFetchInterval: 0,
+  });
+}
