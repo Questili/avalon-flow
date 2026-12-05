@@ -1,3 +1,4 @@
+import { hasStamp, unlessSealed } from "../replay/sealed.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -5,5 +6,11 @@ import { runKinMigrations } from "./KinMigrations.ts";
 import * as KinRetention from "./KinRetention.ts";
 
 export const layer = Layer.effectDiscard(
-  runKinMigrations().pipe(Effect.andThen(KinRetention.schedule)),
+  runKinMigrations().pipe(
+    Effect.andThen(
+      unlessSealed(
+        Effect.flatMap(hasStamp(), (stamped) => (stamped ? Effect.void : KinRetention.schedule)),
+      ),
+    ),
+  ),
 );

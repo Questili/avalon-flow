@@ -34,7 +34,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Kin from "./layer.ts";
-import { layerKinRegistry, layerServerSettings } from "../server.ts";
+import { layerServerSettings } from "../server.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { registry } from "./replay/serverLayers.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { KinIdentity } from "./chat/KinIdentity.ts";
 import { KinChatRepository } from "./chat/KinChatRepository.ts";
@@ -272,7 +275,8 @@ it.effect("carries the running server's saved progress setting in a chat backlog
     assert.propertyVal(opened.value, "clearUpdates", true);
   }).pipe(
     Effect.provide(
-      Layer.merge(layerKinRegistry, layerServerSettings).pipe(
+      Layer.merge(registry(layerServerSettings), layerServerSettings).pipe(
+        Layer.provide(ServerEnvironment.layer.pipe(Layer.provide(ServerSecretStore.layer))),
         Layer.provide(
           Layer.mock(HttpServer.HttpServer)({
             address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 43123),

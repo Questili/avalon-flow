@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import { RepoSlug, type KinOrgId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -1066,10 +1067,11 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
-    yield* (start ? run(true) : Effect.void).pipe(
-      Effect.andThen(Queue.take(queue).pipe(Effect.andThen(run(false)), Effect.forever)),
-      Effect.forkScoped,
-    );
+    if (!(yield* isSealed))
+      yield* (start ? run(true) : Effect.void).pipe(
+        Effect.andThen(Queue.take(queue).pipe(Effect.andThen(run(false)), Effect.forever)),
+        Effect.forkScoped,
+      );
   }
 
   const signal = Effect.fn("MemoryLander.signal")(function* (orgId: KinOrgId, shadow?: string) {
@@ -1082,6 +1084,7 @@ const make = Effect.gen(function* () {
     signal,
     // Every 5 minutes: the owner's approval on GitHub changes nothing Kin hears of otherwise.
     sweep: Effect.fn("MemoryLander.sweepLocked")(function* (orgId) {
+      if (yield* isSealed) return;
       yield* memory.withLandingLock(orgId, sweep(orgId));
       if (
         config.directMainPush === true ||

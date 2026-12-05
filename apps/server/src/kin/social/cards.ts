@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import {
   KIN_SOCIAL_PACK_CARD,
   KIN_SOCIAL_PACK_CARD_ACTIONS,
@@ -323,6 +324,11 @@ export const applyWeekTap = Effect.fn("KinSocialCards.applyWeek")(function* (
   personId: string,
 ) {
   yield* ownerTap(widget, personId);
+  if (
+    (tap.action === "confirm" || tap.action === "retry" || tap.action === "undo") &&
+    (yield* isSealed)
+  )
+    return yield* invalid("Publishing and cancelling posts is off in a sealed replay.");
   const sql = yield* SqlClient.SqlClient;
   const orgId = widget.orgId;
   const now = yield* Clock.currentTimeMillis;
