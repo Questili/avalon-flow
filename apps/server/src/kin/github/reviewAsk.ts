@@ -96,7 +96,9 @@ export const ASK_REFUSAL = {
   memory: (repo: string) =>
     `${repo} is Avalon Flow's memory repo, which it never reviews. ${NOTHING}`,
   unwatched: (repo: string, ownerLevel: boolean) =>
-    `${repo} isn't a repo Avalon Flow watches, so nothing was started. ${ownerLevel ? "They add it in Settings, Connections." : "If they also ask to watch it, use kin_github_watch. The owner adds repos from new GitHub accounts in Settings, Connections."}`,
+    `${repo} isn't a repo Avalon Flow watches, so nothing was started. ${ownerLevel ? "They add it in Settings, Connections." : "The owner can check in Settings, Connections."}`,
+  watchOff: (repo: string) =>
+    `The owner turned off watching for ${repo}. They can turn it back on in Settings, Connections. ${NOTHING}`,
   noLogin: (name: string) =>
     `Avalon Flow can review only named public repos for ${name} until the owner or a co-owner sets a GitHub username in Team. ${NOTHING}`,
 } as const;
@@ -354,20 +356,28 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
   // One answer for a repo they may not ask about and one Kin doesn't watch.
   const notAllowed = (repo: string) =>
     login === null ? ASK_REFUSAL.noLogin(asker.name) : ASK_REFUSAL.unwatched(repo, exempt);
-  const watched = (yield* repoList(orgId)).filter((repo) => repo.watched);
+  const known = yield* repoList(orgId);
   const repos: Array<string> = [];
   if (input.repo !== undefined) {
     const repo = input.repo.trim();
     if (yield* isMemoryRepo(repo)) return yield* refuse(ASK_REFUSAL.memory(repo));
-    const entry = watched.find((one) => one.repo.toLowerCase() === repo.toLowerCase());
+    const entry = known.find((one) => one.repo.toLowerCase() === repo.toLowerCase());
     if (entry === undefined) return yield* refuse(notAllowed(repo));
+    if (!entry.watched) {
+      return yield* refuse(
+        !exempt && (yield* mayAsk(entry.repo)) === "yes"
+          ? ASK_REFUSAL.watchOff(repo)
+          : notAllowed(repo),
+      );
+    }
     const may = yield* mayAsk(entry.repo);
     if (may === "error") return yield* refuse(ASK_REFUSAL.unreachable);
     if (may === "no") return yield* refuse(notAllowed(repo));
     repos.push(entry.repo);
   } else {
     if (login === null) return yield* refuse(ASK_REFUSAL.noLogin(asker.name));
-    for (const entry of watched) {
+    for (const entry of known) {
+      if (!entry.watched) continue;
       const may = yield* mayAsk(entry.repo);
       if (may === "error") return yield* refuse(ASK_REFUSAL.unreachable);
       if (may === "yes") repos.push(entry.repo);

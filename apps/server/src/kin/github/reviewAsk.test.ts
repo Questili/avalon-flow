@@ -82,8 +82,9 @@ import { emptyWorld, FakeGitHub, ghApiOutput, ghApiStderr, runGh } from "./fakeG
 import * as GitHubWatch from "./GitHubWatch.ts";
 import { KinGitHubApp, make as makeApp } from "./KinGitHubApp.ts";
 import { appHost, fakeHttp, installApp } from "./KinGitHubApp.testkit.ts";
-import { setRepo, setTriage } from "./githubWatchStore.ts";
+import { isWatchedRepo, setRepo, setTriage } from "./githubWatchStore.ts";
 import { ownerFlagKey, triagedKey } from "./boundIssue.ts";
+import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import { REVIEW_REFUSAL } from "../lead/outsideReview.ts";
 import { isOutsideTriage } from "../lead/outsideTriage.ts";
 import { headKey, POSTING } from "./boundReview.ts";
@@ -190,7 +191,7 @@ const harness = (config: Record<string, unknown> = {}, options: { readonly app?:
   const github = new FakeGitHub(emptyWorld(OWNER_LOGIN, 0));
   for (const repo of [APP, SITE, BATCH, MEMORY, BUSY])
     github.addRepo({ full_name: repo, private: false });
-  github.addRepo({ full_name: FORK, fork: true });
+  github.addRepo({ full_name: FORK, fork: true, private: false });
   github.addRepo({ full_name: LEDGER, collaborators: ["dev-gh"] });
   const kinServices = Layer.unwrap(
     Effect.gen(function* () {
@@ -497,7 +498,7 @@ it.effect(
           name: "no username: a repo Kin doesn't watch",
           who: "zoya",
           args: { repo: FORK },
-          refused: ASK_REFUSAL.noLogin("Zoya Sheikh"),
+          refused: ASK_REFUSAL.watchOff(FORK),
         },
         {
           name: "his own open PRs on every watched repo he can read, the private one too",
@@ -604,7 +605,7 @@ it.effect(
           name: "a repo Kin doesn't watch",
           who: "dev",
           args: { repo: FORK },
-          refused: ASK_REFUSAL.unwatched(FORK, false),
+          refused: ASK_REFUSAL.watchOff(FORK),
         },
         {
           name: "a repo Kin doesn't watch, asked by a co-owner, who adds it herself",
@@ -726,7 +727,12 @@ it.effect(
       ] as const) {
         const refused = yield* review({ repo, number: pull });
         assert.isFalse(refused.ok);
-        assert.strictEqual(refused.value.message, ASK_REFUSAL.unwatched(repo, false));
+        assert.strictEqual(
+          refused.value.message,
+          repo === FORK
+            ? `The owner turned off watching for ${FORK}. They can turn it back on in Settings, Connections. Nothing was started.`
+            : ASK_REFUSAL.unwatched(repo, false),
+        );
       }
       assert.lengthOf(yield* githubEvents, 0);
       const queued = yield* review({ repo: APP, number });
@@ -2789,45 +2795,29 @@ it.effect("triage outside requires the app and inside can post as the owner", ()
   }).pipe(Effect.provide(layer));
 });
 
-it.effect("teammates only turn on visible repos under an already watched GitHub owner", () => {
-  const { github, layer } = harness();
-  return Effect.gen(function* () {
-    const other = "tidewater/tools";
-    const same = "ambermill/guide";
-    github.addRepo({ full_name: same, private: false });
-    github.addRepo({ full_name: other, private: false });
-    const { orgId, sql, ask, directOf } = yield* ambermill(github);
-    yield* setRepo({ orgId, repo: same, watched: false }, 0);
-    yield* setRepo({ orgId, repo: other, watched: false }, 0);
-    yield* setRepo({ orgId, repo: LEDGER, watched: false }, 0);
-    yield* ask("meera", yield* directOf("meera"), "Watch the guide repo too");
-    const watch = (args: Record<string, unknown>) => callAs("tech", "kin_github_watch", args);
-    const enabled = yield* watch({ repo: same.toUpperCase(), watch: true });
-    assert.isTrue(enabled.ok, JSON.stringify(enabled.value));
-    assert.deepInclude((enabled.value.repos as ReadonlyArray<unknown>)[0], {
-      repo: same,
-      watched: true,
-    });
-    for (const input of [
-      { repo: other, watch: true },
-      { repo: "strangers/tools", watch: true },
-      { repo: LEDGER, watch: true },
-      {},
-      { repo: APP, watch: false },
-      { repo: APP, watch: true, triage: true },
-      { repo: APP, watch: true, mentions: true },
-    ]) {
-      const refused = yield* watch(input);
-      assert.isFalse(refused.ok, JSON.stringify(input));
-      if (input.repo === other || input.repo === "strangers/tools")
-        assert.include(refused.value.message, "Settings, Connections");
-    }
-    const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
-      FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running' ORDER BY wakeup_id`;
-    yield* markOutside({ orgId, wakeupId: turn!.wakeupId }, "web");
-    assert.strictEqual((yield* watch({ repo: same, watch: true })).value.message, OUTSIDE_REFUSAL);
-  }).pipe(Effect.provide(layer));
-});
+it.effect(
+  "discovered repos are watched by default and teammates cannot undo the owner's switch",
+  () => {
+    const { github, layer } = harness();
+    return Effect.gen(function* () {
+      const repo = "ambermill/guide";
+      github.addRepo({ full_name: repo, private: false });
+      const { orgId, sql, ask, directOf } = yield* ambermill(github);
+      assert.deepStrictEqual(
+        yield* sql`SELECT watched FROM kin_github_repo_prefs
+      WHERE org_id = ${orgId} AND repo = ${repo} ORDER BY repo`,
+        [],
+      );
+      assert.isTrue(yield* isWatchedRepo(orgId, repo));
+      yield* setRepo({ orgId, repo, watched: false }, 0);
+      yield* ask("meera", yield* directOf("meera"), "Watch the guide repo too");
+      const refused = yield* callAs("tech", "kin_github_watch", { repo, watch: true });
+      assert.isFalse(refused.ok);
+      assert.strictEqual(refused.value.message, SHARED_REFUSAL);
+      assert.isFalse(yield* isWatchedRepo(orgId, repo));
+    }).pipe(Effect.provide(layer));
+  },
+);
 
 it.effect(
   "teammates link watched PRs only to visible Work tasks, without outside instructions",

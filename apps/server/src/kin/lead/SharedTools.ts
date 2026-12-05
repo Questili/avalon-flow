@@ -189,8 +189,7 @@ export const SHARED_TOOLS = {
   kin_github_review_ask: "allowed",
   // A watched PR on a visible task, checked again in the write.
   kin_github_link: "view",
-  // Only a repo under an already watched owner, checked by the watch service.
-  kin_github_watch: "allowed",
+  kin_github_watch: "refused",
   // Work tasks every person behind the turn may see, shaped as their own screens show them.
   records_query: "view",
   record_get: "view",

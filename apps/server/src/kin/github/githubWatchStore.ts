@@ -256,26 +256,6 @@ export const isWatchedRepo = Effect.fn("KinGitHubWatchStore.isWatchedRepo")(func
   return found && watching((yield* repoPrefs(orgId)).get(named)?.watched);
 });
 
-export const knownWatchOwner = Effect.fn("KinGitHubWatchStore.knownWatchOwner")(function* (
-  orgId: KinOrgId,
-  repo: string,
-) {
-  const known = yield* knownRepos(orgId);
-  const target = known.find((entry) => entry.repo.toLowerCase() === repo);
-  if (target === undefined) return undefined;
-  const prefs = yield* repoPrefs(orgId);
-  const owner = (entry: KnownRepo) => entry.repo.split("/")[0]?.toLowerCase();
-  return known.some(
-    (entry) =>
-      watching(prefs.get(entry.repo.toLowerCase())?.watched) &&
-      (entry.ownerId !== undefined && target.ownerId !== undefined
-        ? entry.ownerId === target.ownerId
-        : owner(entry) === owner(target)),
-  )
-    ? target.repo
-    : undefined;
-});
-
 export const setRepo = Effect.fn("KinGitHubWatchStore.setRepo")(function* (
   input: KinGitHubRepoSetInput,
   now: number,

@@ -29,7 +29,6 @@ import { MailRuleProposal, MailRuleProposalResult } from "../../arrivals/propose
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
 import * as GitHubLink from "../../github/githubLink.ts";
-import { WatchInput } from "../../github/watchFromChat.ts";
 import * as ReviewAsk from "../../github/reviewAsk.ts";
 import { CommentInput, CommentResult } from "../../github/boundIssue.ts";
 import * as RepoRead from "../../github/repoRead.ts";
@@ -55,6 +54,13 @@ import { ToolResultTransform } from "../../../mcp/McpHttpServer.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 
 // tools/list runs this before handler services are provided; the Kin MCP endpoint provides `KinIdentity`.
+const WatchInput = Schema.Struct({
+  repo: Schema.optional(TrimmedNonEmptyString.annotate({ description: "owner/name" })),
+  watch: Schema.optional(Schema.Boolean),
+  mentions: Schema.optional(Schema.Boolean),
+  triage: Schema.optional(Schema.Boolean),
+});
+
 const enabled = McpToolAccess.threadBoundGate(() => {
   const fiber = Fiber.getCurrent();
   if (!fiber) return false;
@@ -393,7 +399,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("kin_github_watch", {
     ...prCare,
     description:
-      "In teammate chats, watch true adds a named repo everyone can see under an already watched GitHub account. The owner adds new accounts in Settings, Connections. Owners: omit repo to list; watch false stops watching; mentions true lets an @-mention of the owner call you; triage toggles replies on new issues from then on.",
+      "In owner-only chats, omit repo to list watched repos. Watch false stops watching; true turns it back on. Mentions true lets an @-mention of the owner call you; triage toggles replies on new issues from then on.",
     parameters: WatchInput,
     success: KinGitHubRepos,
   }).annotate(McpSchema.EnabledWhen, enabled),
