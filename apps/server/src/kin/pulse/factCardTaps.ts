@@ -111,6 +111,7 @@ const tellHolder = (tap: FactTap, plan: WaitedPlan, body: string) =>
     agentId: KinAgentId.make(plan.agentId),
     body,
     key: `fact-card-${tap.widget.widgetId.replace(/[^A-Za-z0-9-]/g, "-")}`,
+    requestedBy: { senderId: tap.personId, sourceChatId: tap.widget.chatId },
   }).pipe(Effect.map((noticeId) => noticeId !== undefined));
 
 const runWaited = Effect.fn("KinFactCards.runWaited")(function* (
