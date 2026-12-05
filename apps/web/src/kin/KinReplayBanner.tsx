@@ -42,11 +42,15 @@ export function KinReplayFrame({ children }: { children: ReactNode }) {
       if (state === null && knownSealed) retry = setTimeout(refresh, 3000);
     };
     void refresh();
-    window.addEventListener("online", refresh);
-    window.addEventListener("focus", refresh);
+    // An ordinary local build has no replay endpoint: ask once, not on every focus.
+    const again = () => {
+      if (knownSealed) void refresh();
+    };
+    window.addEventListener("online", again);
+    window.addEventListener("focus", again);
     return () => {
-      window.removeEventListener("online", refresh);
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", again);
+      window.removeEventListener("focus", again);
       request?.abort();
       clearTimeout(retry);
     };
