@@ -25,6 +25,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
 
@@ -1172,7 +1173,23 @@ it.effect("a lead files a visible doc only under a project they lead", () =>
       "reason",
       "not_allowed",
     );
+    const lead = as(ids.dev);
+    const list = yield* OwnerDocs.list(lead, { orgId, acceptSlimLatest: true });
+    const eligible = list.docs.find((row) => row.key === companyDoc.key);
+    const ineligible = list.docs.find((row) => row.key === siteDoc.key);
+    assert.isDefined(eligible);
+    assert.isDefined(ineligible);
+    const pull = yield* Stream.toPull(records.changes(orgId));
+    yield* pull;
+    const stream = yield* OwnerDocs.makeDocsStream(lead, { orgId, acceptRows: true });
     const filed = yield* file(app.key);
+    const events = yield* stream.burst(yield* pull);
+    const updated = events.find((event) => event.key === companyDoc.key)?.row;
+    assert.isDefined(updated);
+    assert.deepStrictEqual(
+      [eligible?.fileable, ineligible?.fileable, updated?.fileable],
+      [true, undefined, true],
+    );
     assert.strictEqual(filed.project?.key, app.key);
     assert.isTrue(filed.fileable);
   }).pipe(Effect.provide(layer)),

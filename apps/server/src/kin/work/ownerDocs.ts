@@ -160,10 +160,13 @@ const reader = (people: ReadonlyArray<PersonIdentity>, orgId: KinOrgId) =>
  * and a client the viewer doesn't see (`hidden`) not named.
  */
 const docRowOf = (
-  ...[row, latest, now, hidden, marks]: [
+  ...[row, latest, now, { hidden, filingProjects, marks } = {}]: [
     ...Parameters<typeof Docs.toDocRow>,
-    hidden?: ReadonlySet<string>,
-    marks?: Marks,
+    options?: {
+      readonly hidden?: ReadonlySet<string>;
+      readonly filingProjects?: ReadonlySet<string> | undefined;
+      readonly marks?: Marks | undefined;
+    },
   ]
 ) => {
   const { party, ...whole } = withOfferings(Docs.toDocRow(row, latest, now), row);
@@ -174,7 +177,12 @@ const docRowOf = (
     ...(party === undefined || unseen ? {} : { party }),
     ...(deleted === undefined ? {} : { deleted }),
     ...(marks?.deletable.has(row.recordId) === true ? { deletable: true as const } : {}),
-    ...(marks?.fileable.has(row.recordId) === true ? { fileable: true as const } : {}),
+    ...(filingProjects !== undefined &&
+    filingProjects.size > 0 &&
+    (row.projectId === null || filingProjects.has(row.projectId)) &&
+    projectFilingSource(row)
+      ? { fileable: true as const }
+      : {}),
   };
   return row.originKey.startsWith(Docs.CHARACTER_ORIGIN)
     ? { ...doc, character: true as const }
@@ -191,6 +199,17 @@ const projectFilingSource = (row: RecordRow) =>
   Docs.kindOf(row) !== "playbook" &&
   !MONEY_DOC_KINDS.includes(Docs.kindOf(row));
 
+const filingProjectsOf = Effect.fn("KinDocs.filingProjects")(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+) {
+  const personId =
+    viewer._tag === "people" && viewer.people.length === 1 ? viewer.people[0] : undefined;
+  if (personId === undefined) return undefined;
+  const projects = yield* ledProjects(orgId, personId);
+  return new Set<string>(projects.map((project) => project.recordId));
+});
+
 type Marks = Effect.Success<ReturnType<typeof marksOf>>;
 /** Who deleted each deleted doc and when, and which of them `viewer` may delete or bring back. */
 const marksOf = Effect.fn("KinDocs.marks")(function* (
@@ -198,21 +217,7 @@ const marksOf = Effect.fn("KinDocs.marks")(function* (
   viewer: KinViewer,
   rows: ReadonlyArray<Parameters<typeof Docs.toDocRow>[0]>,
 ) {
-  const personId =
-    viewer._tag === "people" && viewer.people.length === 1 ? viewer.people[0] : undefined;
-  const led = personId === undefined ? [] : yield* ledProjects(orgId, personId);
-  const projects = new Set<string>(led.map((project) => project.recordId));
   return {
-    fileable: new Set(
-      led.length === 0
-        ? []
-        : rows
-            .filter(
-              (row) =>
-                projectFilingSource(row) && (row.projectId === null || projects.has(row.projectId)),
-            )
-            .map((row) => row.recordId),
-    ),
     deleted: yield* Docs.deletedOf(
       orgId,
       rows.filter((row) => row.state === "dropped").map((row) => row.recordId),
@@ -367,13 +372,11 @@ const detailOf = Effect.fn("KinDocs.detail")(function* (
       ? undefined
       : yield* Docs.versionsSinceLooked(orgId, readerId, row, viewer, mark, shown.version);
   return {
-    ...docRowOf(
-      row,
-      latest,
-      now,
-      yield* unseenClients(orgId, viewer, [row]),
-      yield* marksOf(orgId, viewer, [row]),
-    ),
+    ...docRowOf(row, latest, now, {
+      hidden: yield* unseenClients(orgId, viewer, [row]),
+      filingProjects: yield* filingProjectsOf(orgId, viewer),
+      marks: yield* marksOf(orgId, viewer, [row]),
+    }),
     version: Docs.toVersion(shown),
     ...(mark === undefined ? {} : { lookedAt: mark === null ? null : iso(mark) }),
     ...(sinceLooked === undefined ? {} : { sinceLooked }),
@@ -502,13 +505,17 @@ export const list = Effect.fn("KinDocs.list")(
     const hidden = yield* unseenClients(input.orgId, viewer, rows);
     // Only Deleted's rows say who deleted them and offer Restore; the doc's page offers Delete.
     const marks = input.archived === true ? yield* marksOf(input.orgId, viewer, rows) : undefined;
+    const filingProjects =
+      input.archived === true || rows.length === 0
+        ? undefined
+        : yield* filingProjectsOf(input.orgId, viewer);
     const drafts =
       viewer._tag === "ownerLevel" ? yield* draftsOf(input.orgId, rows) : new Map<string, string>();
     return {
       docs: rows.flatMap((row) => {
         const version = latest.get(row.recordId);
         if (version === undefined) return [];
-        const doc = docRowOf(row, version, now, hidden, marks);
+        const doc = docRowOf(row, version, now, { hidden, filingProjects, marks });
         const draftOf = drafts.get(row.recordId);
         const shown = input.acceptSlimLatest === true ? kinSlimDocRow(doc) : doc;
         return [draftOf === undefined ? shown : { ...shown, draftOf: { name: draftOf } }];
@@ -845,7 +852,12 @@ const DOCS_ROWS_BURST = 16;
 
 /** One doc as the unfiltered Docs list shows this viewer, or `unlisted`, and that list's total. */
 const listedOf = Effect.fn("KinDocs.listedOf")(
-  function* (orgId: KinOrgId, viewer: KinViewer, key: string) {
+  function* (
+    orgId: KinOrgId,
+    viewer: KinViewer,
+    key: string,
+    filingProjects: ReadonlySet<string> | undefined,
+  ) {
     const sql = yield* SqlClient.SqlClient;
     const where = yield* listWhere(viewer, { orgId, ...DOCS_SHELF });
     const [count] = yield* sql<{
@@ -864,7 +876,10 @@ const listedOf = Effect.fn("KinDocs.listedOf")(
         ? { unlisted: true as const }
         : {
             row: kinSlimDocRow(
-              docRowOf(row, version, now, yield* unseenClients(orgId, viewer, [row])),
+              docRowOf(row, version, now, {
+                hidden: yield* unseenClients(orgId, viewer, [row]),
+                filingProjects,
+              }),
             ),
           }),
     };
@@ -971,9 +986,10 @@ export const makeDocsStream = Effect.fn("KinDocs.makeStream")(function* (
       yield* reseen();
       return [plain(latest)];
     }
+    const filingProjects = yield* filingProjectsOf(input.orgId, viewer).pipe(workFailure);
     const out: Array<KinDocsEvent> = [];
     for (const [key, { seq, moved }] of [...keyed].sort((a, b) => a[1].seq - b[1].seq)) {
-      const listed = yield* listedOf(input.orgId, viewer, key);
+      const listed = yield* listedOf(input.orgId, viewer, key, filingProjects);
       const was = seen.has(key);
       const shown = "row" in listed;
       if (shown) seen.add(key);
