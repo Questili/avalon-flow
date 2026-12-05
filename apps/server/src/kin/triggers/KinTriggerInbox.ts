@@ -1,4 +1,4 @@
-import { clearWait } from "../scheduled/runs.ts";
+import { clearWait } from "../scheduled/wait.ts";
 import {
   KinOrgId,
   KinRoutine,
