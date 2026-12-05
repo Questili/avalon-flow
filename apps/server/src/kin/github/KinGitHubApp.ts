@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import type { KinGitHubAgents, KinGitHubAppAccount, KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
@@ -860,9 +861,10 @@ export const layer = Layer.effect(
   KinGitHubApp,
   Effect.gen(function* () {
     const app = yield* make;
-    yield* app
-      .refresh()
-      .pipe(Effect.andThen(Effect.sleep(TICK)), Effect.forever, Effect.forkScoped);
+    if (!(yield* isSealed))
+      yield* app
+        .refresh()
+        .pipe(Effect.andThen(Effect.sleep(TICK)), Effect.forever, Effect.forkScoped);
     return app;
   }),
 ).pipe(Layer.provide(KinGitHubAppConfig.layer));

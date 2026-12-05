@@ -211,10 +211,10 @@ export function withoutRealModels(base: NodeJS.ProcessEnv, own: string): NodeJS.
   return { ...rest, PATH: [stubs, base.PATH].filter(Boolean).join(NodePath.delimiter) };
 }
 
-function writeProviderStubs(stubs: string) {
+export function writeProviderStubs(stubs: string, extra: ReadonlyArray<string> = []) {
   NodeFS.mkdirSync(stubs, { recursive: true });
   const calls = NodePath.join(stubs, "calls.log");
-  for (const cli of PROVIDER_CLIS)
+  for (const cli of new Set([...PROVIDER_CLIS, ...extra]))
     NodeFS.writeFileSync(
       NodePath.join(stubs, cli),
       `#!/bin/sh\necho "${cli} $*" >> ${JSON.stringify(calls)}\necho 'kin-verify: real models are off (KIN_VERIFY_REAL_MODELS=1 allows them)' >&2\nexit 1\n`,
@@ -238,10 +238,19 @@ export function tailLog(instance: Instance, lines = 15): string {
 }
 
 /** Starts the dev runner on the instance's home: Kin on, fake mail, no copy of live data. */
-export async function startServer(instance: Instance): Promise<InstanceState> {
+export interface ReplayProcess {
+  readonly profile: string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly serverPort?: number;
+}
+
+export async function startServer(
+  instance: Instance,
+  replay?: ReplayProcess,
+): Promise<InstanceState> {
   NodeFS.mkdirSync(instance.meta, { recursive: true });
   NodeFS.mkdirSync(instance.userdata, { recursive: true });
-  writeScriptProvider(instance);
+  if (replay === undefined) writeScriptProvider(instance);
   // GitHub's login is a stand-in under the instance, never this machine's own gh or git config.
   const fakeGitHub = NodePath.join(instance.meta, "github");
   for (const dir of ["state", "home", "config"])
@@ -256,7 +265,7 @@ export async function startServer(instance: Instance): Promise<InstanceState> {
     NodePath.join(fakeGitHub, "fakeGitHub.ts"),
   );
   const log = NodeFS.openSync(logPath(instance), "a");
-  const env: NodeJS.ProcessEnv = {
+  const env: NodeJS.ProcessEnv = replay?.env ?? {
     ...withoutRealModels(process.env, NodePath.join(instance.meta, "no-models")),
     KIN_ENABLED: "true",
     T3CODE_DEV_SEED: "0",
@@ -276,15 +285,36 @@ export async function startServer(instance: Instance): Promise<InstanceState> {
   delete env.VITE_WS_URL;
   delete env.T3CODE_HOME;
   const startedAt = Date.now();
+  const args = ["scripts/dev-runner.ts", "dev", "--home-dir", instance.home, "--no-seed"];
+  if (replay !== undefined) {
+    if (replay.serverPort === undefined) {
+      NodeFS.closeSync(log);
+      throw new VerifyError("Replay needs its own server port.");
+    }
+    args.push("--host", "127.0.0.1", "--port", String(replay.serverPort));
+  }
   const child = NodeChildProcess.spawn(
-    process.execPath,
-    ["scripts/dev-runner.ts", "dev", "--home-dir", instance.home, "--no-seed"],
+    replay === undefined ? process.execPath : "/usr/bin/sandbox-exec",
+    replay === undefined
+      ? args
+      : [
+          "-p",
+          replay.profile,
+          "/bin/sh",
+          "-c",
+          'export KIN_REPLAY_LAUNCHED=1; exec "$@"',
+          "kin-replay",
+          process.execPath,
+          ...args,
+        ],
     { cwd: ROOT, env, detached: true, stdio: ["ignore", log, log] },
   );
+  NodeFS.closeSync(log);
   child.unref();
+  if (child.pid === undefined) throw new VerifyError("Could not launch the development server.");
   const previous = readState(instance);
   const state: InstanceState = {
-    pid: child.pid!,
+    pid: child.pid,
     commit: gitHead(),
     startedAt,
     ...(previous?.chrome === undefined ? {} : { chrome: previous.chrome }),
@@ -333,14 +363,31 @@ export async function startServer(instance: Instance): Promise<InstanceState> {
 }
 
 /** Mints an owner pairing credential with T3's own `pair` command against this instance. */
-export function mintPairing(instance: Instance, label: string): { token: string; url: string } {
+export function mintPairing(
+  instance: Instance,
+  label: string,
+  replay?: ReplayProcess,
+): { token: string; url: string } {
+  const args = [
+    "src/bin.ts",
+    "pair",
+    "--base-dir",
+    instance.home,
+    "--label",
+    label,
+    "--ttl",
+    "10m",
+  ];
   const out = NodeChildProcess.spawnSync(
-    process.execPath,
-    ["src/bin.ts", "pair", "--base-dir", instance.home, "--label", label, "--ttl", "10m"],
+    replay === undefined ? process.execPath : "/usr/bin/sandbox-exec",
+    replay === undefined ? args : ["-p", replay.profile, process.execPath, ...args],
     {
       cwd: NodePath.join(ROOT, "apps", "server"),
       encoding: "utf8",
-      env: { ...process.env, KIN_ENABLED: "true" },
+      env:
+        replay === undefined
+          ? { ...process.env, KIN_ENABLED: "true" }
+          : { ...replay.env, KIN_ENABLED: "false" },
     },
   );
   const token = /^Token: (\S+)/m.exec(out.stdout)?.[1];

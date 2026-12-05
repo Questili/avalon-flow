@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import {
   KinAgentId,
   KinChatError,
@@ -104,6 +105,7 @@ export const save = Effect.fn("KinCheckIns.save")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinCheckInSaveInput,
 ) {
+  if (yield* isSealed) return yield* invalid("Scheduled is read-only in a sealed replay.");
   const person = yield* theOwner(people, input.orgId);
   const sql = yield* SqlClient.SqlClient;
   const schedules = yield* KinSchedules.KinSchedules;
@@ -149,6 +151,7 @@ export const act = Effect.fn("KinCheckIns.act")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinCheckInActInput,
 ) {
+  if (yield* isSealed) return yield* invalid("Scheduled is read-only in a sealed replay.");
   yield* theOwner(people, input.orgId);
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
