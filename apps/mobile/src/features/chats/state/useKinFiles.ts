@@ -3,21 +3,18 @@ import {
   KIN_FILES_MAX_BYTES,
   type KinFilesOutcome,
 } from "@t3tools/client-runtime/kin/kinFiles";
+import { KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import { createKinFileLinkReader } from "@t3tools/client-runtime/kin/kinFileLink";
 import { makeKinFilesClient } from "@t3tools/client-runtime/kin/kinFilesClient";
 import { makeKinFilesHooks } from "@t3tools/client-runtime/kin/react/kinFilesHooks";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, KinAttachment, KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { m } from "../../../i18n/messages";
-import {
-  openAttachmentInViewer,
-  nativeViewerErrorMessage,
-  shareLocalAttachment,
-} from "../../../lib/attachmentDownload";
+import { nativeViewerErrorMessage, shareLocalAttachment } from "../../../lib/attachmentDownload";
 import {
   prepareTurnAttachments,
   releasePendingAttachmentUploads,
@@ -32,7 +29,6 @@ import { uuidv4 } from "../../../lib/uuid";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentSession } from "../../../state/session";
 import { uploadComposerAttachmentShared } from "../../../state/composer-attachment-uploads";
-import { kinAttachmentFailure } from "./kinAttachmentFailure";
 import { kinHookApp } from "./kinHookApp";
 
 /** Files' reads and changes on this phone's connection. */
@@ -125,12 +121,7 @@ export async function kinFilesUploadDrafts(
     return { _tag: "failed", text } as const;
   };
   if (AsyncResult.isFailure(prepared))
-    return failed(
-      kinAttachmentFailure(
-        squashAtomCommandFailure(prepared),
-        drafts.map((draft) => draft.type),
-      ).message,
-    );
+    return failed(`${m(KIN_FILES.uploadDropped)} ${KIN_CHECK_CONNECTION}`);
   if (prepared.value.status !== "ready") return failed(m(KIN_FILES.uploadFailed));
   const attachments = prepared.value.attachments.flatMap((uploaded): Array<KinAttachment> => {
     if ("dataUrl" in uploaded) return [];
@@ -159,31 +150,46 @@ export const kinFilesReleaseUploads = (
     attachments.map((one) => one.id),
   );
 
-/**
- * A file's bytes fetched through its ticketed address, then shown in the system viewer or the
- * share sheet, as an attachment is. Null when done, else what to say.
- */
-export async function kinFilesOpenBytes(input: {
-  readonly environmentId: EnvironmentId;
-  readonly path: string;
-  readonly file: { readonly name: string; readonly mimeType: string };
-  readonly share: boolean;
-}): Promise<string | null> {
-  const url = await kinFileLink(input.environmentId, input.path);
-  if (url === null) return m(KIN_FILES.openFailed);
+/** A file's bytes in this phone's cache, fetched through its ticketed address; null when not. */
+export async function kinFilesFetchLocal(
+  environmentId: EnvironmentId,
+  path: string,
+): Promise<{ readonly uri: string; readonly dispose: () => void } | null> {
+  const url = await kinFileLink(environmentId, path);
+  if (url === null) return null;
   const { Directory, File, Paths } = await import("expo-file-system");
   const directory = new Directory(Paths.cache, "kin-files", uuidv4());
-  const signal = new AbortController().signal;
+  const dispose = () => {
+    if (directory.exists) directory.delete();
+  };
   try {
     directory.create({ idempotent: true, intermediates: true });
     const local = await File.downloadFileAsync(url, new File(directory, "file"));
-    const attachment = { name: input.file.name, mimeType: input.file.mimeType };
-    if (input.share) await shareLocalAttachment({ uri: local.uri, attachment, signal });
-    else await openAttachmentInViewer({ uri: local.uri, attachment, signal });
+    return { uri: local.uri, dispose };
+  } catch {
+    dispose();
+    return null;
+  }
+}
+
+/** A file's bytes handed to the share sheet; null when done, else what to say. */
+export async function kinFilesShare(input: {
+  readonly environmentId: EnvironmentId;
+  readonly path: string;
+  readonly file: { readonly name: string; readonly mimeType: string };
+}): Promise<string | null> {
+  const local = await kinFilesFetchLocal(input.environmentId, input.path);
+  if (local === null) return m(KIN_FILES.openFailed);
+  try {
+    await shareLocalAttachment({
+      uri: local.uri,
+      attachment: { name: input.file.name, mimeType: input.file.mimeType },
+      signal: new AbortController().signal,
+    });
     return null;
   } catch (cause) {
     return nativeViewerErrorMessage(cause);
   } finally {
-    if (directory.exists) directory.delete();
+    local.dispose();
   }
 }

@@ -4,6 +4,7 @@ import {
   kinFileActions,
 } from "@t3tools/client-runtime/kin/kinFiles";
 import type { KinFileItem } from "@t3tools/contracts";
+import { filePreviewKind } from "@t3tools/shared/filePreview";
 
 import { m, type MessageResolver } from "../../../i18n/messages";
 
@@ -36,3 +37,9 @@ export function kinFileMenuActions(
   };
   return [...offered.slice(0, 1), share, ...offered.slice(1)];
 }
+
+/** How the app's file viewer shows an opened file: its image or PDF viewer, else as a document. */
+export const kinFilePreviewKind = (file: { readonly name: string; readonly mimeType: string }) => {
+  const kind = filePreviewKind(file, { richDocuments: false });
+  return kind === "image" || kind === "pdf" ? kind : "document";
+};

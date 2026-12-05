@@ -66,6 +66,7 @@ export const KIN_FILES = {
   changeFailed: msg("That didn't change."),
   openFailed: msg("Couldn't open that file."),
   uploadFailed: msg("Couldn't upload that file."),
+  uploadDropped: msg("Nothing was uploaded."),
   dropHere: msg("Drop to upload here"),
   uploading: msg("Uploading…"),
   folder: msg("Folder"),

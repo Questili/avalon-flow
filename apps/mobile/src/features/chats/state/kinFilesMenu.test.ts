@@ -1,7 +1,7 @@
 import type { KinFileItem } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinFileMenuActions } from "./kinFilesMenu";
+import { kinFileMenuActions, kinFilePreviewKind } from "./kinFilesMenu";
 
 const file: Pick<KinFileItem, "kind" | "doc" | "trashed" | "parentId"> = {
   kind: "file",
@@ -58,5 +58,19 @@ describe("a Files row's menu on the phone", () => {
       "Open (off)",
       "Share or save (off)",
     ]);
+  });
+});
+
+describe("how an opened file is shown", () => {
+  it("uses the image and PDF viewers, and the document viewer for the rest", () => {
+    expect(
+      [
+        { name: "Moodboard.png", mimeType: "image/png" },
+        { name: "Proposal.pdf", mimeType: "application/pdf" },
+        { name: "Scan.pdf", mimeType: "application/octet-stream" },
+        { name: "Notes.txt", mimeType: "text/plain" },
+        { name: "Budget.xlsx", mimeType: "application/octet-stream" },
+      ].map(kinFilePreviewKind),
+    ).toEqual(["image", "pdf", "pdf", "document", "document"]);
   });
 });

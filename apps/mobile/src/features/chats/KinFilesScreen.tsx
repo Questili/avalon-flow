@@ -46,9 +46,11 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { Menu } from "../../components/ui/Menu";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { nativeViewerErrorMessage } from "../../lib/attachmentDownload";
 import { useNowMinuteMs } from "../../lib/clock";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -56,16 +58,17 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { KinListBanner } from "./components/KinListBanner";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
-import { KinWorkLoading } from "./components/KinWorkPieces";
+import { KinWorkLoading, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
-import { kinFileMenuActions } from "./state/kinFilesMenu";
+import { kinFileMenuActions, kinFilePreviewKind } from "./state/kinFilesMenu";
 import {
   kinFiles,
   kinFilesDoneAtom,
-  kinFilesOpenBytes,
+  kinFilesFetchLocal,
   kinFilesPick,
   kinFilesReleaseUploads,
   kinFilesReportDone,
+  kinFilesShare,
   kinFilesUploadDrafts,
   useKinFilesChanges,
   useKinFilesOn,
@@ -182,6 +185,10 @@ function KinFilesPage(
   const done = useAtomValue(kinFilesDoneAtom);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<{
+    readonly source: FilePreviewSource;
+    readonly dispose: () => void;
+  } | null>(null);
 
   const folder = listed?.folder ?? null;
   const items = listed === null ? [] : kinFilesSorted(listed.items);
@@ -223,14 +230,29 @@ function KinFilesPage(
         ),
       );
     }
-    const said = await kinFilesOpenBytes({
-      environmentId,
-      path: opened.url,
-      file: opened,
-      share,
-    });
+    const file = { name: opened.name, mimeType: opened.mimeType };
+    if (share) {
+      const said = await kinFilesShare({ environmentId, path: opened.url, file });
+      setBusy(null);
+      return setProblem(said);
+    }
+    const local = await kinFilesFetchLocal(environmentId, opened.url);
     setBusy(null);
-    if (said !== null) setProblem(said);
+    if (local === null) return setProblem(m(KIN_FILES.openFailed));
+    setViewing({
+      source: {
+        kind: kinFilePreviewKind(file),
+        ...file,
+        uri: local.uri,
+        actionsSource: { ...file, uri: local.uri },
+      },
+      dispose: local.dispose,
+    });
+  };
+
+  const closeViewer = () => {
+    viewing?.dispose();
+    setViewing(null);
   };
 
   const open = (item: KinFileItem) => {
@@ -468,6 +490,11 @@ function KinFilesPage(
           recycleItems
           ListHeaderComponent={
             <View className="gap-2 pt-2">
+              {listed === null || connected ? null : (
+                <View className="px-4">
+                  <KinWorkStaleNotice environmentId={environmentId} onRetry={refresh} />
+                </View>
+              )}
               {problem === null ? null : (
                 <View className="px-4">
                   <Notice tone="danger" message={problem} onDismiss={() => setProblem(null)} />
@@ -528,6 +555,11 @@ function KinFilesPage(
           onDismiss={() => appAtomRegistry.set(kinFilesDoneAtom, null)}
         />
       )}
+      <FilePreviewModal
+        source={viewing?.source ?? null}
+        onRequestClose={closeViewer}
+        onOpenError={(cause) => setProblem(nativeViewerErrorMessage(cause))}
+      />
     </View>
   );
 }
@@ -602,7 +634,7 @@ function KinFileRow(props: {
         )}
         <Text
           textRole="footnote"
-          numberOfLines={kinLines(1, grows)}
+          numberOfLines={kinLines(2, grows)}
           className="text-foreground-muted"
         >
           {meta}
