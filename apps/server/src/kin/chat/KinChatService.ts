@@ -192,6 +192,7 @@ type Caller = Identity | Viewers;
 type PersonCaller = PersonIdentity | Viewers;
 export type ServiceError = Repository.RepositoryError;
 type SendInput = KinMessagesSendInput & {
+  readonly keyTeamMessage?: true;
   readonly intent?: KinAgentIntent;
   readonly floorGrant?: string | undefined;
   /** The authenticated session sending, set by the transport; only its own uploads are claimed. */
@@ -413,6 +414,7 @@ export type KinChatServiceShape = {
   readonly history: (
     identity: Caller,
     input: KinChatHistoryInput,
+    messageIds?: ReadonlyArray<KinMessageId>,
   ) => Effect.Effect<KinChatHistoryResult, ServiceError>;
   readonly markRead: (
     identity: Caller,
@@ -2921,6 +2923,13 @@ const make = Effect.gen(function* () {
     )
       return yield* notFound;
     const chat = yield* requireRecord(repo.getChat(member));
+    if (
+      input.keyTeamMessage === true &&
+      (identity._tag !== "person" ||
+        chat.teamId === KIN_TEAM_ROOM_TEAM_ID ||
+        (chat.kind !== "team_group" && chat.kind !== "project_group"))
+    )
+      return yield* notFound;
     const groupKey = input.reply === true ? Repository.replyGroupKey(input.clientMessageId) : null;
     const continuation = groupKey !== null && groupKey !== input.clientMessageId;
     if (identity._tag === "agent" && Option.isNone(existing) && input.reply !== true) {
@@ -4377,13 +4386,14 @@ const make = Effect.gen(function* () {
       )).messages;
     }, transaction),
     history: Effect.fn("KinChatService.history")(
-      function* (identity, input) {
+      function* (identity, input, messageIds) {
         identity = yield* identityFor(identity, input);
         const member = yield* memberFor(identity, input.chatId);
         const stored = yield* repo.history({
           ...input,
           orgId: identity.orgId,
           viewerMemberId: member.memberId,
+          ...(messageIds === undefined ? {} : { messageIds }),
         });
         const page = {
           ...stored,

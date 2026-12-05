@@ -44,6 +44,7 @@ export const read = Effect.fn("KinOpenPeople.read")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinOpenReadInput,
   sensed?: ReadonlyArray<SensedFact>,
+  rowCap?: number,
 ) {
   const { person, viewer } = yield* viewerIn(people, input.orgId);
   const ownerLevel = viewer._tag === "owner";
@@ -51,6 +52,7 @@ export const read = Effect.fn("KinOpenPeople.read")(function* (
     orgId: input.orgId,
     viewer: { personId: person.personId, ownerLevel },
     at: yield* Clock.currentTimeMillis,
+    rowCap,
     acceptSenses: input.acceptSenses,
     // Only owner level reuses a tick's facts; a teammate's are sensed afresh, as before.
     sensed: ownerLevel ? sensed : undefined,

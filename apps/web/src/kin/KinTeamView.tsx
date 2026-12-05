@@ -61,6 +61,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
 import { KinTeammateDevices } from "./KinDevices";
+import { KinGithubLoginRow, KinTeammateStatus } from "./KinGithubLogin";
 import { KinInviteDialog, type KinInviteDialogState } from "./KinInviteDialog";
 import { KinAwayRow, KinHandOverButton } from "./KinAway";
 import { KinConfirm } from "./KinConfirm";
@@ -218,26 +219,37 @@ function KinTeamBody(props: KinTeamTarget) {
   const open = rows?.find((row) => row.key === openKey) ?? null;
   const alone = rows !== null && rows.every((row) => row.state === "you");
   const grouped = kinTeamGroups(rows ?? []);
-  const teammateRow = (row: KinTeammate) => (
-    <KinSettingsRow
-      key={row.key}
-      leading={<KinAvatar avatar={row.avatar} size="sm" />}
-      title={row.name}
-      detail={row.line === "" ? undefined : row.line}
-      status={
-        row.status === null ? undefined : (
-          <KinSettingsStatus tone="quiet">{row.status}</KinSettingsStatus>
-        )
-      }
-      openLabel={KIN_TEAM_PAGE.open(row.name)}
-      onOpen={() => {
-        // Your own row is your profile; there is no access of yours to manage here.
-        if (row.state === "you" && row.personId !== null)
-          openKinProfile({ environmentId, orgId, personId: row.personId });
-        else setOpenKey(row.key);
-      }}
-    />
-  );
+  const githubToConfirm = (personId: KinPersonId | null) =>
+    list?.profiles?.some(
+      (profile) =>
+        profile.personId === personId &&
+        profile.canEdit === true &&
+        profile.githubLoginPending === true &&
+        typeof profile.githubLogin === "string",
+    ) === true;
+  const teammateRow = (row: KinTeammate) => {
+    const toConfirm = githubToConfirm(row.personId);
+    return (
+      <KinSettingsRow
+        key={row.key}
+        leading={<KinAvatar avatar={row.avatar} size="sm" />}
+        title={row.name}
+        detail={row.line === "" ? undefined : row.line}
+        status={
+          row.status === null && !toConfirm ? undefined : (
+            <KinTeammateStatus status={row.status} githubToConfirm={toConfirm} />
+          )
+        }
+        openLabel={KIN_TEAM_PAGE.open(row.name)}
+        onOpen={() => {
+          // Your own row is your profile; there is no access of yours to manage here.
+          if (row.state === "you" && row.personId !== null)
+            openKinProfile({ environmentId, orgId, personId: row.personId });
+          else setOpenKey(row.key);
+        }}
+      />
+    );
+  };
   // A long team gets a search; the list is already all here, so it filters in place.
   const searchable = grouped.people.length > KIN_TEAM_SEARCH_FROM;
   const shown = searchable ? kinTeamSearch(grouped.people, query) : grouped.people;
@@ -431,6 +443,9 @@ function KinTeammatePage(props: {
             }}
           />
           <KinTeammateAway {...target} personId={personId} />
+          {props.viewer === "owner" || props.viewer === "co_owner" ? (
+            <KinTeammateGithubLogin {...target} personId={personId} />
+          ) : null}
         </KinSettingsSection>
       )}
       {personId === null ? null : <KinTeammateTasks {...target} personId={personId} />}
@@ -756,6 +771,12 @@ function useKinProfile(environmentId: EnvironmentId, orgId: KinOrgId, personId: 
   const result = useKinProfiles(environmentId, orgId);
   const held = result === null ? null : Option.getOrNull(AsyncResult.value(result));
   return held?.profiles.find((profile) => profile.personId === personId) ?? null;
+}
+
+function KinTeammateGithubLogin(props: KinTeamTarget & { readonly personId: KinPersonId }) {
+  const profile = useKinProfile(props.environmentId, props.orgId, props.personId);
+  if (profile?.canEdit !== true) return null;
+  return <KinGithubLoginRow {...props} profile={profile} mine={false} editable confirmPending />;
 }
 
 /** Their Away row, beside their profile on the teammate's own page. */

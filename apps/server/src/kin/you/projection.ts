@@ -1,5 +1,5 @@
+import { nextAt } from "../tasksKey/paging.ts";
 import {
-  KIN_RECORDS_PAGE_CAP,
   type KinDealRow,
   type KinDocDetail,
   type KinDocListRow,
@@ -119,9 +119,15 @@ export const taskRows = Effect.fn("KinYouProjection.taskRows")(function* (
 export const taskSheet = Effect.fn("KinYouProjection.taskSheet")(function* (
   connection: CodingAgentConnection,
   task: Task & Pick<KinRecordDetail, "notes" | "checklist">,
+  beforeSeq?: number,
 ) {
   const { orgId, personId } = connection;
-  const shown = (yield* latestComments(orgId, task.recordId, COMMENTS_SHOWN)).comments;
+  const { comments: shown, older } = yield* latestComments(
+    orgId,
+    task.recordId,
+    COMMENTS_SHOWN,
+    beforeSeq,
+  );
   const names = yield* toolNamesOf(orgId, yield* orgOwner(orgId));
   const reader = { _tag: "person", personId } as const;
   const project =
@@ -133,6 +139,7 @@ export const taskSheet = Effect.fn("KinYouProjection.taskSheet")(function* (
     brief: task.notes,
     checklist: task.checklist ?? [],
     material: MATERIAL,
+    ...paged(older === 0 ? null : String(shown[0]!.seq)),
     comments: shown.map((one) => ({
       by: toolName(one.by, names, reader),
       at: one.at,
@@ -156,7 +163,6 @@ const ref = (one: { readonly key: string; readonly title: string } | null | unde
 /** A list's page and how to ask for the next: `next` is passed back as `cursor`. */
 const paged = (next: string | null) => ({ more: next !== null, next });
 /** A sub-list a screen read holds at most a page of: true when it may hold more than shown. */
-const full = (rows: ReadonlyArray<unknown>) => rows.length >= KIN_RECORDS_PAGE_CAP;
 
 /** `find` projects: the rows the person's Projects list gave them. */
 export const projectRows = Effect.fn("KinYouProjection.projectRows")(function* (
@@ -182,8 +188,8 @@ export const projectRows = Effect.fn("KinYouProjection.projectRows")(function* (
 export const projectSheet = Effect.fn("KinYouProjection.projectSheet")(function* (
   connection: CodingAgentConnection,
   page: KinProjectPage & { readonly note?: { readonly body: string } },
-  tasks: { readonly tasks: ReadonlyArray<Task>; readonly more: boolean },
-  docs: { readonly rows: ReadonlyArray<KinDocListRow>; readonly more: boolean } | null,
+  tasks: { readonly tasks: ReadonlyArray<Task>; readonly next: string | null },
+  docs: { readonly rows: ReadonlyArray<KinDocListRow>; readonly next: string | null } | null,
 ) {
   const { name } = yield* namer(connection);
   const zone = yield* ownerZone(connection.orgId);
@@ -205,9 +211,11 @@ export const projectSheet = Effect.fn("KinYouProjection.projectSheet")(function*
         Effect.map((project) => row(connection, task, zone, names, project)),
       ),
     ),
-    moreTasks: tasks.more,
+    moreTasks: tasks.next !== null,
+    nextTasks: tasks.next,
     docs: docs === null ? null : docs.rows.map((doc) => ({ key: doc.key, title: doc.title })),
-    moreDocs: docs?.more ?? false,
+    moreDocs: docs?.next != null,
+    nextDocs: docs?.next ?? null,
   };
 });
 
@@ -228,10 +236,13 @@ export const clientRows = (rows: ReadonlyArray<KinPartyRow>, next: string | null
 export const clientSheet = Effect.fn("KinYouProjection.clientSheet")(function* (
   connection: CodingAgentConnection,
   page: KinPartyPage,
-  deals: { readonly rows: ReadonlyArray<KinDealRow>; readonly more: boolean } | null,
+  deals: { readonly rows: ReadonlyArray<KinDealRow>; readonly next: string | null } | null,
+  offsets: { readonly contacts: number; readonly projects: number },
 ) {
   const { name } = yield* namer(connection);
   const { party } = page;
+  const nextContacts = nextAt(offsets.contacts, page.contacts.length, page.contactsTotal);
+  const nextProjects = nextAt(offsets.projects, page.projects.length, page.projectsTotal);
   return {
     key: party.key,
     name: party.name,
@@ -249,9 +260,11 @@ export const clientSheet = Effect.fn("KinYouProjection.clientSheet")(function* (
       phone: one.phone,
       notes: one.notes,
     })),
-    moreContacts: full(page.contacts),
+    moreContacts: nextContacts !== null,
+    nextContacts,
     projects: page.projects.map((one) => ({ key: one.key, title: one.name, state: one.state })),
-    moreProjects: full(page.projects),
+    moreProjects: nextProjects !== null,
+    nextProjects,
     deals:
       deals === null
         ? null
@@ -262,7 +275,8 @@ export const clientSheet = Effect.fn("KinYouProjection.clientSheet")(function* (
             value: one.value ?? null,
             expected: one.expectedAt,
           })),
-    moreDeals: deals?.more ?? false,
+    moreDeals: deals?.next != null,
+    nextDeals: deals?.next ?? null,
   };
 });
 
@@ -378,7 +392,7 @@ const saidBy = (hit: KinMemoryHit, names: Effect.Success<ReturnType<typeof namer
 export const memoryLines = Effect.fn("KinYouProjection.memoryLines")(function* (
   connection: CodingAgentConnection,
   hits: ReadonlyArray<KinMemoryHit>,
-  more: boolean,
+  next: string | null,
 ) {
   const { names } = yield* namer(connection);
   const zone = yield* ownerZone(connection.orgId);
@@ -391,6 +405,6 @@ export const memoryLines = Effect.fn("KinYouProjection.memoryLines")(function* (
       from: saidBy(hit, names),
       day: dayIn(hit.recordedAt, zone),
     })),
-    more,
+    ...paged(next),
   };
 });

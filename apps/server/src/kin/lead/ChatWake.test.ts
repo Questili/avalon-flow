@@ -2,6 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { keyMessageSourceKey } from "../chat/keySent.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   KinAgentId,
@@ -925,6 +926,8 @@ describe("ChatWake", () => {
       yield* settle;
       assert.deepStrictEqual(keys(attempts), []);
       yield* sql`UPDATE kin_reach_limits SET lifted_at = 1, lifted_by_person_id = 'owner-a'`;
+      yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+        VALUES ('a', ${keyMessageSourceKey(KinMessageId.make("group-first"))}, 'coding-agent:Invented key')`;
       yield* say("group-first", 2, "group");
       yield* say("group-tap", 3, "group", "approve");
       // The day's turns are used up in the group, so the direct chat and the group both stop.
@@ -944,6 +947,12 @@ describe("ChatWake", () => {
         "widget-action:group-tap:lead-a",
         "chat-message:owner-in-group:lead-a",
       ]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT e.dedupe_key AS dedupe, s.outside_from AS source
+          FROM kin_events e JOIN kin_event_outside s ON s.org_id = e.org_id AND s.event_id = e.event_id
+          WHERE e.org_id = 'a' ORDER BY e.event_id`,
+        [{ dedupe: "chat-message:group-first:lead-a", source: "coding-agent:Invented key" }],
+      );
       assert.deepStrictEqual(yield* notices, [
         {
           chat: "group",

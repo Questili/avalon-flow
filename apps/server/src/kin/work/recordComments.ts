@@ -193,17 +193,20 @@ export const latestComments = Effect.fn("KinRecordComments.latest")(function* (
   orgId: KinOrgId,
   recordId: string,
   limit: number,
+  beforeSeq?: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<CommentRow>`SELECT ${sql.literal(COLUMNS)} FROM kin_record_comments
     WHERE org_id = ${orgId} AND record_id = ${recordId} AND removed_at IS NULL
+    AND ${beforeSeq === undefined ? sql`1 = 1` : sql`seq < ${beforeSeq}`}
     ORDER BY seq DESC LIMIT ${limit}`;
   const [standing] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
     FROM kin_record_comments
-    WHERE org_id = ${orgId} AND record_id = ${recordId} AND removed_at IS NULL`;
+    WHERE org_id = ${orgId} AND record_id = ${recordId} AND removed_at IS NULL
+    AND seq < ${rows.at(-1)?.seq ?? 0}`;
   return {
     comments: rows.toReversed().map(toComment),
-    older: Math.max(0, (standing?.count ?? 0) - rows.length),
+    older: Math.max(0, standing?.count ?? 0),
   };
 });
 

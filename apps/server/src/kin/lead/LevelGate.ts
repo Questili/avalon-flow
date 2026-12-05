@@ -108,7 +108,7 @@ export class KinLevelGate extends Context.Service<
       agent: AgentIdentity,
       chatId: KinChatId,
       parts: ReadonlyArray<Omit<PostInput, "chatId">>,
-      bind: Effect.Effect<void, SqlError.SqlError>,
+      bind: (messages: ReadonlyArray<KinMessage>) => Effect.Effect<void, SqlError.SqlError>,
     ) => Effect.Effect<ReadonlyArray<KinMessage>, KinChatError>;
     /**
      * A message written for one teammate, in their own direct chat with the lead. An owner-level
@@ -566,7 +566,7 @@ const make = Effect.gen(function* () {
         agent,
         chatId,
         Effect.forEach(parts, (part) => chat.send(agent, { ...part, chatId })).pipe(
-          Effect.tap(() => bind),
+          Effect.tap(bind),
         ),
       ),
     ),

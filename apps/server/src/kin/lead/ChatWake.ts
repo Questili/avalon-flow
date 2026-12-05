@@ -25,6 +25,8 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { shortHash } from "../shortHash.ts";
 import { forkParked } from "../../serverActivation.ts";
 import { KinChatHub, type KinChatHubEvent } from "../chat/KinChatHub.ts";
+import { keyMessageSourceKey } from "../chat/keySent.ts";
+import { codingAgentSource, storedStamp } from "./OutsideContent.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { speakerOrder } from "../floor/KinFloor.ts";
 import { InitialPass } from "../host/offlineCatchUp.ts";
@@ -76,7 +78,7 @@ export const wakeEvent = (
     : { ...base, _tag: "widget.action", actionId };
 };
 // Matches the resume expiry: older unanswered messages are not worth a wake-up after downtime.
-const CATCH_UP_WINDOW = { hours: 24 } as const;
+export const CATCH_UP_WINDOW = { hours: 24 } as const;
 const CATCH_UP_LIMIT_PER_ORG = 200;
 /** Kin's line once a teammate's day of turns is used up, and how often it is said again. */
 const LIMIT_ID = "kin-dm-limit-";
@@ -123,7 +125,7 @@ const make = Effect.gen(function* () {
     const pair = { orgId: message.orgId, agentId: target.agentId, personId };
     const known = yield* sql`SELECT 1 FROM kin_events
       WHERE org_id = ${message.orgId} AND dedupe_key = ${dedupeKey} LIMIT 1`;
-    if (known.length > 0) return true;
+    if (known.length > 0) return null;
     const access = Effect.provideService(SqlClient.SqlClient, sql);
     if (
       !(yield* Reach.reaches(
@@ -132,14 +134,14 @@ const make = Effect.gen(function* () {
         Reach.agent(target.agentId),
       ).pipe(access))
     )
-      return false;
+      return "not_allowed";
     const used = yield* LeadAccess.recentTurns({
       ...pair,
       now: yield* Clock.currentTimeMillis,
     }).pipe(access);
     if (used.turns < dailyTurns || !(yield* teammatesLimited(message.orgId).pipe(access)))
-      return true;
-    if (cardTap) return false;
+      return null;
+    if (cardTap) return "limit";
     // Everyone in a group reads the line, so there it names who it is about.
     const [person] = target.direct
       ? []
@@ -155,11 +157,11 @@ const make = Effect.gen(function* () {
       WHERE org_id = ${message.orgId} AND chat_id = ${message.chatId} AND author_kind = 'system'
         AND substr(message_id, 1, ${LIMIT_ID.length}) = ${LIMIT_ID} AND body = ${body}
       ORDER BY seq DESC LIMIT 1`;
-    if (said !== undefined && now - Date.parse(said.at) < HOUR_MS) return false;
+    if (said !== undefined && now - Date.parse(said.at) < HOUR_MS) return body;
     const messageId = KinMessageId.make(
       `${LIMIT_ID}${shortHash(`${personId}:${message.chatId}:${used.oldestAt}:${now}`, 32)}`,
     );
-    if (Option.isSome(yield* repo.getMessage({ orgId: message.orgId, messageId }))) return false;
+    if (Option.isSome(yield* repo.getMessage({ orgId: message.orgId, messageId }))) return body;
     const notice = yield* repo.insertMessage({
       orgId: message.orgId,
       chatId: message.chatId,
@@ -183,7 +185,7 @@ const make = Effect.gen(function* () {
     yield* sql.afterCommit(
       hub.publish({ type: "message.posted", orgId: message.orgId, message: notice }),
     );
-    return false;
+    return body;
   });
 
   /**
@@ -228,7 +230,15 @@ const make = Effect.gen(function* () {
   });
 
   const enqueue = (event: KinEvent) =>
-    queue.enqueue(event).pipe(
+    (event._tag === "chat.message"
+      ? sql.withTransaction(
+          sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+            SELECT org_id, ${event.eventId}, outside_from FROM kin_event_outside
+            WHERE org_id = ${event.orgId} AND event_id = ${keyMessageSourceKey(event.messageId)}
+            ON CONFLICT (org_id, event_id) DO NOTHING`.pipe(Effect.andThen(queue.enqueue(event))),
+        )
+      : queue.enqueue(event)
+    ).pipe(
       Effect.map((result) => (result.duplicate ? ("duplicate" as const) : ("queued" as const))),
       Effect.catchTags({
         KinEventQueueRetiredAgent: () => Effect.succeed("refused" as const),
@@ -310,7 +320,7 @@ const make = Effect.gen(function* () {
             { agentId, name, direct: true },
             event.dedupeKey,
             true,
-          ));
+          )) === null;
         const result = accepted ? yield* enqueue(event) : "refused";
         if (result === "refused") {
           yield* delivery.fallback(item);
@@ -409,9 +419,19 @@ const make = Effect.gen(function* () {
                   { agentId, name: target.name, direct: target.kind === "direct" },
                   dedupeKey,
                 ).pipe(
-                  Effect.flatMap((admit) =>
-                    admit ? enqueue(event) : Effect.succeed("refused" as const),
-                  ),
+                  Effect.flatMap((refusal) => {
+                    if (refusal === null) return enqueue(event);
+                    if (event._tag !== "chat.message" || target.kind !== "direct")
+                      return Effect.succeed("refused" as const);
+                    return storedStamp(event.orgId, event.eventId).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                      Effect.flatMap((source) =>
+                        source?.startsWith(codingAgentSource("")) === true
+                          ? queue.enqueue(event, { refusal }).pipe(Effect.as("refused" as const))
+                          : Effect.succeed("refused" as const),
+                      ),
+                    );
+                  }),
                 ),
               )
               .pipe(Effect.mapError(toPersistenceSqlError("KinChatWake.admitted")));
