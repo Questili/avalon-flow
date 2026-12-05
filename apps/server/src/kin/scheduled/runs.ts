@@ -18,7 +18,8 @@ import { validZone } from "../triggers/quietHold.ts";
 import { directChatWith } from "../triggers/deferralOrigin.ts";
 import { readOwnerZone } from "../work/recordRows.ts";
 import { notice } from "./notice.ts";
-import { personAccess, scheduledId, scheduleRows, type SourceRow } from "./rows.ts";
+import { clearWait, targetOf } from "./wait.ts";
+import { personAccess, scheduleRows, type SourceRow } from "./rows.ts";
 
 export const failurePause = "Paused after 3 failed runs";
 export const manualScheduledFire = (fireId: string) =>
@@ -67,22 +68,6 @@ export const readRuns = Effect.fn("KinScheduled.readRuns")(function* (
       : { at: iso(at), outcome: "could_not_run" as const, reason },
   );
 });
-
-export const targetOf = (fire: KinTriggerFired) => {
-  const p = fire.payload;
-  if (p.kind !== "time") return undefined;
-  const subject = p.subject;
-  if (subject.type === "deferral" || subject.type === "reminder")
-    return {
-      id: scheduledId("once", subject.itemId),
-      headsUp: subject.type === "deferral" && subject.phase === "heads_up",
-    };
-  if (subject.type !== "scheduled_task") return undefined;
-  return {
-    id: scheduledId(p.triggerId.startsWith("native:") ? "native" : "memory", subject.itemId),
-    headsUp: false,
-  };
-};
 
 export const heldUntil = Effect.fn("KinScheduled.heldUntil")(function* (
   sql: SqlClient.SqlClient,
@@ -185,16 +170,6 @@ export const markAdmission = Effect.fn("KinScheduled.markAdmission")(function* (
     ON CONFLICT (org_id, fire_id) DO NOTHING RETURNING fire_id`;
 });
 
-export const clearWait = Effect.fn("KinScheduled.clearWait")(function* (
-  sql: SqlClient.SqlClient,
-  fire: KinTriggerFired,
-) {
-  const target = targetOf(fire);
-  if (target === undefined) return;
-  yield* sql`UPDATE kin_scheduled_control SET waiting_until = NULL, waiting_fire = NULL
-    WHERE org_id = ${fire.orgId} AND id = ${target.id} AND waiting_fire = ${fire.fireId}`;
-});
-
 export const recordRun = Effect.fn("KinScheduled.recordRun")(function* (
   deps: {
     readonly sql: SqlClient.SqlClient;
@@ -242,3 +217,5 @@ export const recordRun = Effect.fn("KinScheduled.recordRun")(function* (
   if (Option.isSome(deps.hub))
     yield* sql.afterCommit(deps.hub.value.publish({ type: "message.posted", orgId, message }));
 });
+
+export { clearWait, targetOf };
