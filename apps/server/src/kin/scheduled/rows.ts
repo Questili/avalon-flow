@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import {
   type KinScheduledId,
   KinTriggerSchedule,
@@ -111,6 +112,7 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
   orgId: KinOrgId,
   filter: { readonly owner?: string; readonly id?: string; readonly upcoming?: boolean } = {},
 ) {
+  const nativeTable = (yield* isSealed) ? "kin_replay_native_schedules" : "scheduled_tasks";
   const where = (id: string, owner: string) =>
     sql`${filter.id === undefined ? sql`` : sql`AND ${sql.literal(id)} = ${filter.id}`}
       ${filter.owner === undefined ? sql`` : sql`AND ${sql.literal(owner)} = ${filter.owner}`}`;
@@ -125,7 +127,7 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
       n.schedule_json AS schedule, s.owner_time_json AS owner_time, s.loose_at AS loose_at,
       NULL AS snoozed_until, COALESCE(s.scheduled_zone, ${hostTimeZone()}) AS zone,
       NULL AS due_at, NULL AS due_state, unixepoch(n.next_run_at, 'subsec') * 1000 AS next_at, s.created_at
-    FROM kin_schedules s JOIN scheduled_tasks n ON n.task_id = s.task_id
+    FROM kin_schedules s JOIN ${sql.literal(nativeTable)} n ON n.task_id = s.task_id
     WHERE s.org_id = ${orgId} AND s.check_in = 0 AND s.deleted_at IS NULL
       AND (s.source_event NOT LIKE 'kin-settings:%' OR s.source_event = 'kin-settings:scheduled:' || s.org_id || ':' || s.schedule_id)
       ${where("'native:' || s.schedule_id", "s.said_by")}

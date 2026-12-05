@@ -28,6 +28,7 @@ const STYLES = {
   dayTime: { weekday: "short", day: "numeric", month: "short", withTime: true },
   /** "17 Nov, 03:05". */
   dateTime: { day: "numeric", month: "short", withTime: true },
+  dateTimeYear: { day: "numeric", month: "short", year: "numeric", withTime: true },
   /** "2026". */
   year: { year: "numeric" },
 } as const;

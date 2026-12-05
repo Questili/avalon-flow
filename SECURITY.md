@@ -104,6 +104,9 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   the stated trust assumption; device approval is the mitigation.
 - `T3CODE_DEV_AUTH_TOKEN` and dev startup URLs are administrative by design and
   ignored outside development servers.
+- Avalon Flow replay refuses boot unless the copy stamp, the development switch, and
+  loopback-only unmanaged server configuration agree. The developer launcher adds an
+  outbound network fence and uses normal session permissions. See [Sealed replay](docs/operations/kin-replay.md).
 - A webhook URL is a credential for one task. Unless the task requires a
   signature, whoever holds the URL can start that task's run, and the request's
   content, within the route's limits, is theirs to choose. It is a finding when

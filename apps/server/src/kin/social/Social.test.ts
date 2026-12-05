@@ -52,6 +52,7 @@ import { fixture, orgId, seed } from "../triggers/routines.testkit.ts";
 import { type FakeZernio, makeFakeZernio, memoryStore } from "./FakeZernio.ts";
 import { KinSocial, layer as socialLayer } from "./SocialService.ts";
 import { socialSeatThread } from "./seat.ts";
+import { KinSealed } from "../replay/sealed.ts";
 
 // An invented agency on a local fake Zernio: nothing leaves the process, time is the TestClock.
 const NOW = Date.parse("2026-11-16T09:00:00.000Z");
@@ -743,6 +744,14 @@ it.effect(
           [post.caption],
         );
         assert.match(yield* failure(tap(card!, "confirm", card!.card.digest, mate)), /./);
+        assert.match(
+          yield* failure(
+            tap(card!, "confirm", card!.card.digest).pipe(
+              Effect.provideService(KinSealed, { takenAt: NOW }),
+            ),
+          ),
+          /off in a sealed replay/,
+        );
         yield* social.runDue;
         assert.lengthOf(fake.load().posts, 0);
         yield* tap(card!, "confirm", card!.card.digest);
