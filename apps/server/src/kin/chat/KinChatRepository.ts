@@ -838,7 +838,6 @@ export class KinChatRepository extends Context.Service<
         readonly audience: WriteAudience;
         readonly body: string;
         /** The body ends with the page as stored: Kin's own section goes before it, unshaped. */
-        readonly lead?: true;
         /** The body is the page as stored with these lines in its Money section (`kinPageWithLines`). */
         readonly money?: ReadonlyArray<string>;
         /** Refused once anything but Kin's own lines follows it in its chat. */
@@ -1312,7 +1311,8 @@ const make = Effect.gen(function* () {
         JOIN kin_widgets w ON w.org_id = m.org_id AND w.widget_id = m.widget_id
         WHERE m.org_id = ${input.orgId} AND m.chat_id = ${input.chatId}
           AND m.author_agent_id = ${input.agentId} AND m.author_thread_id = ${input.threadId}
-          AND m.source_wakeup_id = ${input.wakeupId}
+          -- A card Kin posted for the turn (kin_ask) is its own message: no reply joins it.
+          AND m.source_wakeup_id = ${input.wakeupId} AND m.message_id NOT LIKE 'kin-server-post:%'
         LIMIT 2`;
       if (cards.length === 1 && cards[0]?.eligible === 1) return cards[0].id;
       if (cards.length > 0) yield* Effect.logDebug("Kin skipped joining a reply to its card");
@@ -2406,9 +2406,7 @@ const make = Effect.gen(function* () {
               (input.money !== undefined
                 ? message.form !== "brief" ||
                   input.body !== kinPageWithLines(message.body, KIN_MONEY_SECTION, input.money)
-                : input.lead === true
-                  ? message.form !== "brief" || !input.body.endsWith(message.body)
-                  : !input.body.startsWith(message.body)) ||
+                : !input.body.startsWith(message.body)) ||
               (message.widgetId !== null &&
                 message.body === "" &&
                 (yield* replyCard(input)) !== input.messageId) ||
@@ -2432,7 +2430,7 @@ const make = Effect.gen(function* () {
                 message: "Avalon Flow wake-up is not running.",
               });
             yield* ownerOnly(input.audience, input);
-            if (input.lead === true || input.money !== undefined) {
+            if (input.money !== undefined) {
               yield* sql`UPDATE kin_messages SET body = ${input.body}
                 WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND message_id = ${input.messageId}`;
               return yield* requireRecord(messageOne(input));
