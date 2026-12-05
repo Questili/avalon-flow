@@ -548,8 +548,7 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.OpenWorld, false),
   Tool.make("list_deals", {
     ...shared,
-    description:
-      "List the deals the person can see in Avalon Flow, open ones unless a state is asked: by client key, holder (a name from list_people) or state (open, won or lost). Each gives its key, client, stage, value, expected day and holder. Pass next back as cursor for the next page.",
+    description: `List the deals the person can see in Avalon Flow, open ones unless a state is asked: by client key, holder (a name from list_people) or state (open, won or lost). Each gives its key, client, stage, value, expected day and holder. ${TaskPaging}`,
     parameters: Schema.Struct({
       client: Schema.optional(ClientKey),
       cursor: TaskCursor,
@@ -839,8 +838,7 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.OpenWorld, false),
   Tool.make("list_waiting", {
     ...shared,
-    description:
-      "What waits on the person now, as their Needs you list shows it: cards to answer, their late or due tasks, and news, each saying what it is; anything about an entry the key can't reach is left out, and what clients owe is money_summary's. Cards are answered by the person in Avalon Flow, never here. Pass next back as cursor for the next page.",
+    description: `What waits on the person now, as their Needs you list shows it: cards to answer, their late or due tasks, and news, each saying what it is; anything about an entry the key can't reach is left out, and what clients owe is money_summary's. Cards are answered by the person in Avalon Flow, never here. ${TaskPaging}`,
     parameters: Schema.Struct({ cursor: TaskCursor }),
     success: Schema.Struct({
       waiting: Schema.Array(
@@ -985,8 +983,7 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.OpenWorld, false),
   Tool.make("get_task", {
     ...shared,
-    description:
-      "Read one task the person this key belongs to can see in Avalon Flow, by its key: title, brief, state, due date, project key, holder and the newest comments. One they can't see is not found. Pass next back as cursor for older comments.",
+    description: `Read one task the person this key belongs to can see in Avalon Flow, by its key: title, brief, state, due date, project key, holder and the newest comments. One they can't see is not found. Comments are paged. ${TaskPaging}`,
     parameters: Schema.Struct({ key: TaskKey, cursor: TaskCursor }),
     success: TaskDetail,
   })
@@ -1286,8 +1283,7 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.OpenWorld, false),
   Tool.make("search_memory", {
     ...shared,
-    description:
-      "For owners and co-owners: search what Avalon Flow remembers that the whole team may know, by words. Anything kept to one person stays in Avalon Flow and is not shown here. Each line says who it came from and the day it was recorded. Pass next back as cursor for the next page.",
+    description: `For owners and co-owners: search what Avalon Flow remembers that the whole team may know, by words. Anything kept to one person stays in Avalon Flow and is not shown here. Each line says who it came from and the day it was recorded. ${TaskPaging}`,
     parameters: Schema.Struct({
       cursor: TaskCursor,
       text: Words.check(Schema.isMinLength(1)).annotate({ description: "Words to look for." }),
