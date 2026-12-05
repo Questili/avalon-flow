@@ -1,6 +1,13 @@
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
-import { clearWait, markAdmission, recordRun, scheduledGate, targetOf } from "../scheduled/runs.ts";
+import {
+  HANDED_OFF,
+  clearWait,
+  markAdmission,
+  recordRun,
+  scheduledGate,
+  targetOf,
+} from "../scheduled/runs.ts";
 import { KinOrgId, KinTriggerFired, type KinTriggerFireId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -17,7 +24,9 @@ import * as Inbox from "../triggers/KinTriggerInbox.ts";
 import { KinDeferralSweep, makeDeferral } from "./kinds/deferral.ts";
 import { makeNativeTask } from "./kinds/nativeTask.ts";
 import { makeReminder } from "./kinds/reminder.ts";
-import { makeTask } from "./kinds/task.ts";
+import { updateScheduleCard } from "../scheduled/cardState.ts";
+import { iso } from "../dayText.ts";
+import { clearDroppedTaskTap, makeTask } from "./kinds/task.ts";
 import { GIVE_UP_MS } from "./stale.ts";
 
 export class KinHandlerError extends Schema.TaggedError<KinHandlerError>()("KinHandlerError", {
@@ -52,7 +61,7 @@ const isPermanent = (error: unknown) => {
 type FireError = { readonly _tag: string };
 type Committed = {
   readonly afterCommit?: Effect.Effect<void, FireError>;
-  readonly settledOnHandoff?: true;
+  readonly settledOnHandoff?: true | "agent";
 };
 type Act = Effect.Effect<(typeof Outcome.Type & Committed) | undefined, FireError>;
 type Prepared = {
@@ -134,6 +143,20 @@ const make = Effect.gen(function* () {
           if (gate.kind === "wait") return {};
           if (gate.kind === "failed" && target?.headsUp === false)
             yield* recordRun(results, orgId, target.id, fireId, now, gate.reason);
+          const tap = yield* clearDroppedTaskTap(sql, fire);
+          if (tap !== undefined)
+            yield* updateScheduleCard(results, orgId, tap.itemId, now, (card) =>
+              card.lastRun?.status === "running" && card.lastRun.at === iso(tap.at)
+                ? {
+                    ...card,
+                    lastRun: {
+                      at: iso(tap.at),
+                      status: "skipped",
+                      note: gate.kind === "failed" ? gate.reason : "the scheduled run was held.",
+                    },
+                  }
+                : undefined,
+            );
           yield* Inbox.consumeScheduled(sql, fire, now);
           return {};
         }
@@ -147,14 +170,18 @@ const make = Effect.gen(function* () {
             const posted = outcome.outcome === "posted" || settledOnHandoff === true;
             if ((handedOff || posted) && gate.day !== undefined)
               yield* markAdmission(sql, fire, gate.row.ownerId, gate.day);
-            if (!handedOff || posted)
+            if (!handedOff || posted || settledOnHandoff === "agent")
               yield* recordRun(
                 results,
                 orgId,
                 target.id,
                 fireId,
                 now,
-                posted ? null : (outcome.reason ?? "The scheduled run did not finish."),
+                posted
+                  ? null
+                  : settledOnHandoff === "agent"
+                    ? HANDED_OFF
+                    : (outcome.reason ?? "The scheduled run did not finish."),
               );
           }
           yield* clearWait(sql, fire);

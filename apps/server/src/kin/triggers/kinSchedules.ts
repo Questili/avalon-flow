@@ -182,12 +182,12 @@ export const listScheduleStates = Effect.fn("KinScheduleLive.list")(function* (
 });
 
 /** Still loose: changed on T3's screen since, it is exact again at the time shown there. */
-export const isAround = (task: NativeTask, looseAt: string | null) =>
+export const isAround = (task: Pick<NativeTask, "timeOfDay">, looseAt: string | null) =>
   looseAt !== null && windowStart(looseAt) === task.timeOfDay;
 
 /** The native schedule as the card shows it; undefined for a shape Kin never saves. */
 export const everyOf = (
-  task: NativeTask,
+  task: Pick<NativeTask, "scheduleType" | "timeOfDay" | "weekdays">,
   looseAt: string | null = null,
 ): MemoryItemEvery | undefined => {
   if (task.scheduleType !== "fixed_time" || task.timeOfDay === null) return undefined;

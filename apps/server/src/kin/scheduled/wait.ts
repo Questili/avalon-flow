@@ -1,8 +1,18 @@
-import type { KinTriggerFired } from "@t3tools/contracts";
+import { KinScheduledId, type KinTriggerFired } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
-import { scheduledId } from "./rows.ts";
+export const scheduledId = (kind: "native" | "memory" | "once", itemId: string) =>
+  KinScheduledId.make(
+    kind === "native"
+      ? `native:${itemId}`
+      : kind === "memory"
+        ? `schedule:${itemId}`
+        : `deferral:${itemId}:due`,
+  );
+
+export const scheduledTaskIdOf = (triggerId: string, itemId: string) =>
+  scheduledId(triggerId.startsWith("native:") ? "native" : "memory", itemId);
 
 // Apart from runs.ts: the trigger inbox needs these, and runs.ts's imports lead back to the inbox.
 export const targetOf = (fire: KinTriggerFired) => {
@@ -16,7 +26,7 @@ export const targetOf = (fire: KinTriggerFired) => {
     };
   if (subject.type !== "scheduled_task") return undefined;
   return {
-    id: scheduledId(p.triggerId.startsWith("native:") ? "native" : "memory", subject.itemId),
+    id: scheduledTaskIdOf(p.triggerId, subject.itemId),
     headsUp: false,
   };
 };

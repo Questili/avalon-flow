@@ -84,14 +84,8 @@ export const makeTask = Effect.gen(function* () {
   const budget = yield* KinBudget.KinBudget;
   const deliveries = yield* LeadDelivery.KinLeadDelivery;
   const cards = yield* LeadDelivery.makeCardWriter;
-  const clearTap = Effect.fn("KinHandler.clearTaskTap")(function* (
-    orgId: KinOrgId,
-    itemId: KinMemoryItemId,
-    at: number,
-  ) {
-    yield* sql`UPDATE kin_scheduled_tasks SET run_now_at = NULL
-      WHERE org_id = ${orgId} AND item_id = ${itemId} AND run_now_at = ${at}`;
-  });
+  const clearTap = (orgId: KinOrgId, itemId: KinMemoryItemId, at: number) =>
+    clearTaskTap(sql, orgId, itemId, at);
   const clearReplacedTap = Effect.fn("KinHandler.clearReplacedTaskTap")(function* (
     orgId: KinOrgId,
     itemId: KinMemoryItemId,
@@ -203,7 +197,11 @@ export const makeTask = Effect.gen(function* () {
           Option.isSome(widget)
             ? cards.update(
                 widget.value,
-                { ...base, nextRunAt: nextRunAt === null ? null : iso(nextRunAt), lastRun },
+                {
+                  ...base,
+                  nextRunAt: base.status === "paused" || nextRunAt === null ? null : iso(nextRunAt),
+                  lastRun,
+                },
                 now,
               )
             : Effect.void;
@@ -241,7 +239,7 @@ export const makeTask = Effect.gen(function* () {
           receivedAt: fire.firedAt,
           provenance: { _tag: "system" },
           dedupeKey,
-          subject: { type: "scheduled_task", itemId, runId },
+          subject: { type: "scheduled_task", itemId, runId, triggerId: payload.triggerId },
           lateByMs: Math.max(0, now - dueAt),
           ...(origin === undefined ? {} : { origin }),
         });
@@ -293,6 +291,29 @@ const isTaskTap = (fire: KinTriggerFired) =>
   fire.payload.kind === "time" &&
   fire.payload.subject.type === "scheduled_task" &&
   fire.fireId === taskTapId(fire.payload.subject.itemId, Date.parse(fire.dueAt));
+
+const clearTaskTap = Effect.fn("KinHandler.clearTaskTap")(function* (
+  sql: SqlClient.SqlClient,
+  orgId: KinOrgId,
+  itemId: KinMemoryItemId,
+  at: number,
+) {
+  const changed = yield* sql`UPDATE kin_scheduled_tasks SET run_now_at = NULL
+    WHERE org_id = ${orgId} AND item_id = ${itemId} AND run_now_at = ${at} RETURNING item_id`;
+  return changed.length > 0;
+});
+
+export const clearDroppedTaskTap = Effect.fn("KinHandler.clearDroppedTaskTap")(function* (
+  sql: SqlClient.SqlClient,
+  fire: KinTriggerFired,
+) {
+  const { payload } = fire;
+  if (!isTaskTap(fire) || payload.kind !== "time" || payload.subject.type !== "scheduled_task")
+    return;
+  const at = Date.parse(fire.dueAt);
+  if (yield* clearTaskTap(sql, fire.orgId, payload.subject.itemId, at))
+    return { itemId: payload.subject.itemId, at };
+});
 
 const stageTaskTaps = Effect.fn("KinHandler.stageTaskTaps")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;

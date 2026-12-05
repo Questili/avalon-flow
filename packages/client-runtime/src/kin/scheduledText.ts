@@ -6,6 +6,8 @@ export const scheduledText = {
   paused: "Paused",
   failed: "Couldn't run",
   posted: "Posted",
+  nothingNew: "Nothing new to report",
+  handedOff: "Handed to agent",
   pausedAfterFailures: "Paused after 3 failed runs",
   waits: "Waits until tomorrow: today's runs are used up",
 } as const;
@@ -20,8 +22,18 @@ export function scheduledPauseLabel(pause: NonNullable<KinScheduledRow["pause"]>
     : scheduledText.paused;
 }
 
-export const scheduledOutcome = (run: KinScheduledRun) =>
-  run.outcome === "posted" ? scheduledText.posted : `${scheduledText.failed}: ${run.reason}`;
+export function scheduledOutcome(run: KinScheduledRun) {
+  switch (run.outcome) {
+    case "could_not_run":
+      return `${scheduledText.failed}: ${run.reason}`;
+    case "posted":
+      return scheduledText.posted;
+    case "nothing_new":
+      return scheduledText.nothingNew;
+    case "handed_off":
+      return scheduledText.handedOff;
+  }
+}
 
 export const scheduledAllowance = (allowance: {
   readonly usedToday: number;

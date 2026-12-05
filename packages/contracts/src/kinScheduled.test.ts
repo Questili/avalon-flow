@@ -39,7 +39,12 @@ it("round-trips the list row and detail without exposing a separate reminder or 
       can: { pause: true, resume: false, delete: true, runNow: true, edit: false },
     },
     words: "Call the shop",
-    runs: [{ at, outcome: "could_not_run", reason: "No chat to remind in." }],
+    runs: [
+      { at, outcome: "could_not_run", reason: "No chat to remind in." },
+      { at, outcome: "nothing_new" },
+      { at, outcome: "handed_off" },
+      { at, outcome: "posted" },
+    ],
   };
   expect(encodeDetail(decodeDetail(detail))).toEqual(detail);
   expect(isDetail({ ...detail, runs: Array(6).fill(detail.runs[0]) })).toBe(false);

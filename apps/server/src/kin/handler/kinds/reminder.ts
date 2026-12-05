@@ -27,6 +27,7 @@ import { textLocale, type TextClock } from "../../work/companyProfile.ts";
 import * as KinBudget from "../../lead/KinBudget.ts";
 import type * as KinLevels from "../../lead/KinLevels.ts";
 import * as LeadDelivery from "../../lead/LeadDelivery.ts";
+import { KinEventQueue } from "../../lead/KinEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import * as Memory from "../../memory/Memory.ts";
 import * as MemoryCache from "../../memory/MemoryCache.ts";
@@ -56,6 +57,7 @@ import {
   hex,
 } from "../../triggers/deferrals.ts";
 import { iso } from "../../dayText.ts";
+import { reminderPerson, scheduleRows, scheduledId } from "../../scheduled/rows.ts";
 
 import { admit } from "../admit.ts";
 
@@ -201,6 +203,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
   const repo = yield* Repository.KinChatRepository;
   const deliveries = yield* LeadDelivery.KinLeadDelivery;
   const budget = yield* KinBudget.KinBudget;
+  const queue = yield* KinEventQueue;
   const { readRun, readCommitted, cardChat, recordSetAside, skipSetAside } =
     yield* makeDeferralReads;
 
@@ -506,15 +509,21 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
       zone: yield* cache.ownerTimeZone(orgId),
       locale: yield* textLocale(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
     };
-    const chatOwn = skippedRecord === undefined ? yield* sharedChatOf(sql, orgId, item) : undefined;
+    const forPerson = item !== undefined && (yield* reminderPerson(sql, item)) !== undefined;
+    const selfLead =
+      !forPerson && item !== undefined && skippedRecord === undefined
+        ? yield* deferralLead(sql, orgId, item)
+        : undefined;
+    const chatOwn =
+      forPerson && skippedRecord === undefined ? yield* sharedChatOf(sql, orgId, item) : undefined;
     const inChat =
       chatOwn === undefined ? undefined : yield* inChatReminder(orgId, item, chatOwn, clock);
     const ownChat =
-      skippedRecord === undefined && chatOwn === undefined
+      forPerson && skippedRecord === undefined && chatOwn === undefined
         ? yield* askersChat(sql, orgId, item)
         : undefined;
     const reminderLead =
-      skippedRecord === undefined && ownChat === undefined
+      forPerson && skippedRecord === undefined && ownChat === undefined
         ? chatOwn === undefined
           ? yield* deferralLead(sql, orgId, item)
           : inChat?.moved === undefined &&
@@ -524,16 +533,6 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
             ? { agentId: chatOwn.agentId, ...chatOwn.lead, origin: undefined }
             : undefined
         : undefined;
-    const [scheduled] = yield* sql`SELECT 1 FROM kin_scheduled_memory
-      WHERE org_id = ${orgId} AND id = ${deferralTriggerId(itemId, "due")} ORDER BY id LIMIT 1`;
-    const fixed = scheduled !== undefined;
-    const reason =
-      reminderLead === undefined || fixed
-        ? undefined
-        : yield* admit(orgId, reminderLead, "P1").pipe(
-            Effect.provideService(KinBudget.KinBudget, budget),
-            Effect.provideService(SqlClient.SqlClient, sql),
-          );
     return Effect.gen(function* () {
       if (!(yield* currentRun)) return;
       const title = item?.title ?? itemId;
@@ -547,22 +546,54 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
         yield* skipSetAside(orgId, itemId, run, snapshot, skippedRecord, now);
         return { outcome: "skipped", reason: "its record is set aside" } as const;
       }
+      const [scheduled] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
+      const stillForPerson = item !== undefined && (yield* reminderPerson(sql, item)) !== undefined;
+      if (
+        forPerson !== stillForPerson ||
+        (scheduled !== undefined && (scheduled.agentRuns === 0) !== forPerson)
+      )
+        return;
+      if (selfLead !== undefined) {
+        const queued = yield* decodeEvent({
+          _tag: "deferral.due",
+          eventId: KinEventId.make(`deferral_${hex(`${orgId.length}:${orgId}${fire.fireId}`)}`),
+          orgId,
+          agentId: selfLead.agentId,
+          receivedAt: fire.firedAt,
+          provenance: { _tag: "system" },
+          dedupeKey: fire.fireId,
+          subject: { type: "deferral", itemId, phase: "due" },
+          lateByMs: Math.max(0, now - fireAt),
+          ...(selfLead.origin === undefined ? {} : { origin: selfLead.origin }),
+        });
+        yield* queue.enqueue(queued);
+      }
+      const fixed = scheduled?.agentRuns === 0;
+      const reason =
+        reminderLead === undefined || fixed
+          ? undefined
+          : yield* admit(orgId, reminderLead, "P1").pipe(
+              Effect.provideService(KinBudget.KinBudget, budget),
+              Effect.provideService(SqlClient.SqlClient, sql),
+            );
       const lead = reason === undefined && !fixed ? reminderLead : undefined;
-      const delivered = yield* remind({
-        orgId,
-        itemId,
-        title,
-        fire,
-        fireAt,
-        now,
-        clock,
-        fixed,
-        lead,
-        leadName: reminderLead?.name,
-        fallbackChat: reminderLead?.ownerChatId ?? (yield* cardChat(orgId, item)),
-        askersChat: ownChat,
-        inChat,
-      });
+      const delivered =
+        forPerson &&
+        (yield* remind({
+          orgId,
+          itemId,
+          title,
+          fire,
+          fireAt,
+          now,
+          clock,
+          fixed,
+          lead,
+          leadName: reminderLead?.name,
+          fallbackChat: reminderLead?.ownerChatId ?? (yield* cardChat(orgId, item)),
+          askersChat: ownChat,
+          inChat,
+        }));
       const kept: DeferralSnapshot =
         committed === undefined
           ? snapshot
@@ -581,6 +612,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
         snapshot_json = ${yield* encodeSnapshot(kept)}, updated_at = ${now}
         WHERE org_id = ${orgId} AND item_id = ${itemId}`;
       yield* cards.close({ orgId, itemId, now, closed: undefined, fired: true });
+      if (selfLead !== undefined) return { outcome: "queued", settledOnHandoff: "agent" } as const;
       return delivered === false
         ? ({ outcome: "skipped", reason: "there is no chat to remind in." } as const)
         : ({ outcome: lead === undefined ? "posted" : "queued" } as const);
@@ -601,7 +633,9 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
     );
     return {
       act: prepared._tag === "Success" ? prepared.success : Effect.fail(prepared.failure),
-      title: committed?.head.title ?? itemId,
+      ...(committed !== undefined && (yield* reminderPerson(sql, committed.head)) !== undefined
+        ? { title: committed.head.title }
+        : {}),
     };
   });
   const giveUp = Effect.fn("KinHandler.giveUpReminder")(function* (
@@ -617,6 +651,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
       payload.subject.phase !== "due"
     )
       return;
+    if (title === undefined) return;
     const run = yield* readRun(orgId, payload.subject.itemId);
     if (run?.onDue !== "remind" || (run.state !== "armed" && run.state !== "snoozed")) return;
     const name =

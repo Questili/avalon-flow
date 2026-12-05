@@ -6,17 +6,21 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   KIN_FILES_MAX_BYTES,
+  kinFileActionLabel,
   kinFileActions,
   kinFileRow,
   kinFilesChangedText,
   kinFilesCrumbs,
   kinFilesEmptyTrashDetail,
   kinFilesNameTaken,
+  kinFilesOutcome,
   kinFilesPickerProblem,
   kinFilesRefusal,
   kinFilesSorted,
+  kinFilesStemEnd,
   kinFilesSwitch,
   kinFilesUploadRefused,
+  kinFilesWhere,
   kinFilesWiderText,
 } from "./kinFiles.ts";
 
@@ -115,6 +119,16 @@ describe("kinFileActions", () => {
     ]);
     expect(offered({ parentId: null })).toEqual(["open"]);
   });
+
+  it("opens a file as each app does: the web downloads it, the phone opens it", () => {
+    expect(kinFileActionLabel("open", item({}), "download")).toBe("Download");
+    expect(kinFileActionLabel("open", item({}), "open")).toBe("Open");
+    expect(kinFileActionLabel("open", item({ doc: { key: "D-1" as never } }), "open")).toBe(
+      "Open in Docs",
+    );
+    expect(kinFileActionLabel("open", item({ kind: "folder" }), "download")).toBe("Open");
+    expect(kinFileActionLabel("trash", item({}), "open")).toBe("Move to Trash");
+  });
 });
 
 describe("the folder view", () => {
@@ -143,9 +157,57 @@ describe("the folder view", () => {
       ["Harbourline", false],
     ]);
   });
+
+  it("says where a search hit is, and selects a file's name without its extension to rename", () => {
+    expect(
+      kinFilesWhere([
+        { id: "F-1", name: "" },
+        { id: "F-2", name: "Clients" },
+      ]),
+    ).toBe("Files › Clients");
+    expect(kinFilesStemEnd("Price list 2027.pdf", "file")).toBe(15);
+    expect(kinFilesStemEnd(".env", "file")).toBe(4);
+    expect(kinFilesStemEnd("Q4.reports", "folder")).toBe(10);
+  });
 });
 
 describe("changes and refusals", () => {
+  it("answers a change as done with its Undo, a question first, or the host's refusal", () => {
+    const changed = { _tag: "changed" as const, batchId: "b-1", items: [item({})] };
+    expect(kinFilesOutcome("trash", AsyncResult.success(changed), null)).toEqual({
+      _tag: "done",
+      text: "Moved Brief.txt to Trash",
+      batchId: "b-1",
+    });
+    expect(kinFilesOutcome("move", AsyncResult.success(changed), { id: "F-1", name: "" })).toEqual({
+      _tag: "done",
+      text: "Moved Brief.txt to Files",
+      batchId: "b-1",
+    });
+    expect(kinFilesOutcome("undo", AsyncResult.success(changed), null)).toMatchObject({
+      batchId: null,
+    });
+    const gains = [{ personId: maya, name: "Maya Rossi" }];
+    expect(
+      kinFilesOutcome(
+        "copy",
+        AsyncResult.success({ _tag: "wider", gains, planId: `fp-${"0".repeat(36)}` }),
+        null,
+      ),
+    ).toMatchObject({ _tag: "wider", text: "Maya Rossi would be able to open it there.", gains });
+    expect(
+      kinFilesOutcome(
+        "rename",
+        AsyncResult.failure(
+          Cause.fail(
+            new KinChatError({ reason: "invalid_state", message: "A name can't hold / or \\." }),
+          ),
+        ),
+        null,
+      ),
+    ).toEqual({ _tag: "refused", text: "A name can't hold / or \\." });
+  });
+
   it("says where a restore put an item whose folder is gone", () => {
     const restored = {
       items: [item({ name: "Brief.txt" })],
