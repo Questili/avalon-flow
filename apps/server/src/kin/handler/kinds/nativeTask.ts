@@ -31,6 +31,7 @@ import * as KinSchedules from "../../triggers/kinSchedules.ts";
 import { budgetAllows } from "../admit.ts";
 import { makeCheckIn } from "./checkIn.ts";
 import { projectSchedulePause } from "../../scheduled/cardState.ts";
+import { OVERLAPPING_RUN } from "../../scheduled/runs.ts";
 import { notice } from "../../scheduled/notice.ts";
 import { scheduledTaskWidgetId, taskFallback } from "./task.ts";
 
@@ -248,7 +249,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
             },
             now,
           );
-        return { ...skipped, code: "overlap", reason: "The last run was still going." } as const;
+        return { ...skipped, code: "overlap", reason: OVERLAPPING_RUN } as const;
       }
       if (!confirmed) {
         if (row.askedSha256 === hash) {
