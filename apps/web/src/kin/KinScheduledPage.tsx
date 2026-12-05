@@ -580,8 +580,8 @@ function ItemDetail(props: {
           <p className="text-sm text-muted-foreground">{m(KIN_SCHEDULED.noRuns)}</p>
         ) : (
           <ol className="flex flex-col gap-1.5">
-            {runs.map((one, index) => (
-              <li key={`${one.at}:${index}`} className="flex gap-3 text-sm">
+            {runs.map((one) => (
+              <li key={one.at} className="flex gap-3 text-sm">
                 <span className="w-32 shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">
                   {formatKinWhen(Date.parse(one.at), "dayTime", { zone: item.timeZone })}
                 </span>
