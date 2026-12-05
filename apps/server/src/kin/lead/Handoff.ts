@@ -59,6 +59,7 @@ import * as KinPulse from "../pulse/KinPulse.ts";
 import { leftKind, nextCheckIn } from "../pulse/leftForCheckIn.ts";
 import { relayPrefix } from "../reply/promises.ts";
 import { arrivalNoteId } from "../chat/arrivalNotes.ts";
+import { queuePersonPush } from "../push/personPost.ts";
 import { heldUntil, holdFor, holdLine, theirTime, urgentNow } from "../triggers/quietHold.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { TurnEvent } from "./eventIds.ts";
@@ -1236,7 +1237,7 @@ const make = Effect.gen(function* () {
                 chat,
               ).pipe(access);
         const held = input.urgent === undefined ? yield* holdFor(where).pipe(access) : undefined;
-        if (held !== undefined) {
+        if (held?.why === "away") {
           const at = yield* holdLine({
             ...where,
             key: messageId,
@@ -1270,6 +1271,16 @@ const make = Effect.gen(function* () {
           from: ctx.agentId,
           relay,
         });
+        yield* queuePersonPush(
+          {
+            ...where,
+            messageId,
+            senderId: asker,
+            ...(source.chatId === null ? {} : { sourceChatId: KinChatId.make(source.chatId) }),
+            urgent: input.urgent !== undefined,
+          },
+          chat,
+        ).pipe(access);
         return {
           to: to.name,
           sent: true as const,

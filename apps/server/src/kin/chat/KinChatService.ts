@@ -170,6 +170,7 @@ import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
 import { ownerLevel, ownerLevelSql, ownsAgent } from "../people/KinAccess.ts";
+import { isNotificationTimeNote, queuePersonPush } from "../push/personPost.ts";
 import { HELD_ID } from "../triggers/heldDelivery.ts";
 import { holdFor, relayWakeup } from "../triggers/quietHold.ts";
 /** Matches the choice card's window and the wake-up catch-up: older messages are not worth a wake. */
@@ -2961,7 +2962,32 @@ const make = Effect.gen(function* () {
       passedOn: input.passedOn,
       ...(input.replies === false ? { replies: false as const } : {}),
     });
-    if (identity._tag === "person") yield* markAnswered(member, message.seq);
+    if (identity._tag === "person") {
+      if (Option.isNone(existing) && kinIsPeopleChat(chat)) {
+        const people = yield* repo.listMembers(member);
+        for (const recipient of people) {
+          if (
+            recipient.leftAt === null &&
+            recipient.principal._tag === "person" &&
+            recipient.principal.personId !== identity.personId
+          )
+            yield* queuePersonPush(
+              {
+                orgId: identity.orgId,
+                chatId: chat.chatId,
+                personId: recipient.principal.personId,
+                senderId: identity.personId,
+                messageId: message.messageId,
+              },
+              self,
+            ).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(toPersistenceSqlError("KinChatService.send")),
+            );
+        }
+      }
+      yield* markAnswered(member, message.seq);
+    }
     // A reply someone waits on doesn't use up the hourly room for unprompted notices.
     if (
       Option.isNone(existing) &&
@@ -4365,7 +4391,11 @@ const make = Effect.gen(function* () {
         // Whatever page it asks for, a shared turn sees nothing below the chat's history floor.
         fromHistoryFloor: "sharedTurn" in viewer && viewer.sharedTurn,
       });
-      return (yield* docsForViewer(identity.orgId, viewer, { messages, widgets: [] }).pipe(
+      const visible =
+        identity._tag === "agent"
+          ? messages.filter((message) => !isNotificationTimeNote(message.messageId))
+          : messages;
+      return (yield* docsForViewer(identity.orgId, viewer, { messages: visible, widgets: [] }).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.mapError(toPersistenceSqlError("KinChatService.privateDocs")),
       )).messages;

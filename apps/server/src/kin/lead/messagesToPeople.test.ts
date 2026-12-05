@@ -23,6 +23,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -40,6 +41,11 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer, startAgentWakeup } from "../chat/WakeupAuthority.testkit.ts";
 import * as Kin from "../layer.ts";
+import * as MemoryCache from "../memory/MemoryCache.ts";
+import { KinApnsTransport, type KinApnsPush } from "../push/Apns.ts";
+import { KinFcmTransport } from "../push/Fcm.ts";
+import * as Push from "../push/KinPushSender.ts";
+import { KinPushDevices } from "../push/KinPushDevices.ts";
 import { MemoryWriter } from "../memory/MemoryWriter.ts";
 import * as ReplyBridge from "../reply/KinReplyBridge.ts";
 import { agentServices } from "../mcp/KinChatToolkit.ts";
@@ -319,7 +325,7 @@ const WAKE: Record<Phase, { at: number; clock: string }> = {
 // Ambermill, run 4 (16 Nov 2026): kin_relay to a teammate was refused by the floor, and later in
 // their quiet hours. Each route a message to a person takes, by the agent's tool call, through
 // the gate, the chat service and the floor into their chat; in quiet hours, held until 07:00.
-const routes = (phase: Phase) =>
+const routes = (phase: Phase, checkPush = false) =>
   // Set before Kin's schedules start. Each route waits 11 minutes, so none answers a fresh message.
   Effect.andThen(
     TestClock.setTime(START[phase]),
@@ -354,7 +360,7 @@ const routes = (phase: Phase) =>
       const zone = phase === "off" ? "Asia/Kolkata" : "UTC";
       for (const [id, name, access] of [
         ["zoya", "Zoya Sheikh", "member"],
-        ["dev", "Dev Kulkarni", "member"],
+        ["arjun", "Arjun Rao", "member"],
         ["meera", "Meera Iyer", "co_owner"],
       ] as const) {
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
@@ -407,12 +413,88 @@ const routes = (phase: Phase) =>
       const lastIn = (chatId: KinChatId) =>
         rowsIn(sql, orgId, chatId).pipe(Effect.map((rows) => rows.at(-1)));
 
-      // The owner's setup turn: a project Dev leads and two late tasks of Zoya's.
+      const arjunsChat = yield* direct("arjun");
+      if (checkPush) {
+        const token = "a".repeat(64);
+        yield* sql`INSERT INTO kin_push_devices (org_id, token, person_id, platform,
+            aps_environment, session_id, created_at, updated_at, quiet_channel)
+          VALUES (${orgId}, ${token}, 'arjun', 'ios', 'development', 'arjun-session', 0, 0, 1)`;
+        const pushes: Array<KinApnsPush> = [];
+        const push = Context.get(
+          yield* Layer.build(
+            Push.layer.pipe(
+              Layer.fresh,
+              Layer.provide(
+                Layer.succeed(KinApnsTransport, {
+                  status: "ready",
+                  send: (payload) =>
+                    Effect.sync(() => {
+                      pushes.push(payload);
+                      return { status: 200, reason: undefined };
+                    }),
+                }),
+              ),
+              Layer.provide(Layer.mock(KinFcmTransport)({ status: "unconfigured" })),
+              Layer.provide(MemoryCache.layer),
+              Layer.provide(environment),
+              Layer.provide(Layer.succeedContext(services)),
+            ),
+          ),
+          Push.KinPushSender,
+        );
+        assert.strictEqual(push.status, "ready");
+        const devices = Context.get(services, KinPushDevices);
+        assert.lengthOf(yield* devices.forPeople(orgId, [KinPersonId.make("arjun")]), 1);
+        const notify = (notification: Push.KinPushNotification) =>
+          push.notify(notification).pipe(Effect.tap(Fiber.join));
+        const texts = ["Please check the loading slot.", "Please confirm the delivery address."];
+        for (const body of texts) {
+          const sourceEventId = yield* says(owner, ownerChat, body);
+          const result = yield* relay({ to: "Arjun", text: body, sourceEventId });
+          assert.isTrue(result.ok, JSON.stringify(result.value));
+          const [posted] = yield* sql<{ messageId: KinMessageId }>`SELECT message_id AS "messageId"
+            FROM kin_messages WHERE chat_id = ${arjunsChat} AND body = ${body} AND status = 'posted'`;
+          assert.isDefined(posted, "Arjun can read the relay immediately");
+          yield* notify({ _tag: "message", orgId, messageId: posted!.messageId });
+        }
+        const notices = (yield* rowsIn(sql, orgId, ownerChat)).filter(
+          (row) => row.author === "system" && row.body.startsWith("Arjun Rao will be notified"),
+        );
+        if (phase === "urgent") {
+          assert.lengthOf(notices, 0);
+        } else {
+          assert.deepStrictEqual(notices, [
+            {
+              author: "system",
+              body: "Arjun Rao will be notified at 10:00 am their time (Tue 17 Nov).",
+            },
+          ]);
+          const release = deliverHeld(orgId, chats, { notify });
+          assert.lengthOf(pushes, 0, "No push outside Arjun's working hours");
+          yield* TestClock.setTime(WAKE[phase].at - 1);
+          yield* release;
+          assert.lengthOf(pushes, 0);
+          yield* TestClock.setTime(WAKE[phase].at);
+          yield* release;
+          yield* release;
+        }
+        assert.deepStrictEqual(
+          pushes
+            .map(
+              (item) => (item.payload as { aps: { alert: { body: string }; sound: string } }).aps,
+            )
+            .map(({ alert, sound }) => [alert.body, sound]),
+          texts.map((body) => [body, "default"]),
+        );
+        return [];
+      }
+
+      // The owner's setup turn: a project Arjun leads and two late tasks of Zoya's.
       const setup = yield* says(owner, ownerChat, "Set up the Lumen Grove work.");
       // Haiku 5.5 evals: 10 writes refused for a message id passed as the event. Kin fills it in.
       const created = yield* call("record_create", {
         records: [
-          { list: "projects", title: "Lumen Grove booking app", owner: "Dev Kulkarni" },
+          { list: "projects", title: "Lumen Grove booking app", owner: "Arjun Rao" },
           { title: "Booking flow copy", owner: "Zoya Sheikh", due: "2026-11-10" },
           { title: "Clinic photo shortlist", owner: "Zoya Sheikh", due: "2026-11-12" },
         ],
@@ -422,7 +504,6 @@ const routes = (phase: Phase) =>
       const [made] = yield* sql<{ origin: string }>`SELECT origin_key AS origin
         FROM kin_records WHERE org_id = ${orgId} AND key = ${task}`;
       assert.include(made?.origin, `:${setup}:`);
-      const devsChat = yield* direct("dev");
 
       const outcomes: Array<readonly [string, string]> = [];
       const held: Array<{ route: string; chatId: KinChatId; author: string; body: string }> = [];
@@ -458,17 +539,17 @@ const routes = (phase: Phase) =>
       });
 
       // Owner's chat → a teammate whose chat with the agent is empty.
-      yield* sql`DELETE FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${devsChat}`;
-      const ask = yield* says(owner, ownerChat, "Ask Dev whether the booking app is on track.");
+      yield* sql`DELETE FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${arjunsChat}`;
+      const ask = yield* says(owner, ownerChat, "Ask Arjun whether the booking app is on track.");
       yield* arrived(
         "owner's chat → teammate, empty chat",
         yield* relay({
-          to: "Dev",
+          to: "Arjun",
           text: "Is the Lumen Grove booking app on track for the 30 Nov review?",
           sourceEventId: (yield* sql<{ messageId: string }>`SELECT json_extract(json, '$.messageId')
             AS "messageId" FROM kin_events WHERE event_id = ${ask}`)[0]!.messageId,
         }),
-        devsChat,
+        arjunsChat,
         { author: "agent", body: "on track for the 30 Nov review" },
       );
 
@@ -486,7 +567,12 @@ const routes = (phase: Phase) =>
         { author: "agent", body: '"Can the booking flow copy move a week?"' },
       );
       const answer = yield* says(owner, ownerChat, "Yes, move it to 18 December.");
-      yield* call("record_update", { key: task, sourceEventId: answer, due: "2026-12-18" });
+      yield* arrived(
+        "due date change → holder",
+        yield* call("record_update", { key: task, sourceEventId: answer, due: "2026-12-18" }),
+        zoyasChat,
+        { author: "system", body: `updated ${task} Booking flow copy` },
+      );
       yield* arrived(
         "owner's answer → the teammate who asked, agent spoke last",
         yield* relay({
@@ -499,15 +585,15 @@ const routes = (phase: Phase) =>
       );
 
       // Teammate → the lead of a project they work on.
-      const toLead = yield* says(person("zoya"), zoyasChat, "Can Dev review my copy first?");
+      const toLead = yield* says(person("zoya"), zoyasChat, "Can Arjun review my copy first?");
       yield* arrived(
         "teammate → project lead",
         yield* relay({
-          to: "Dev Kulkarni",
+          to: "Arjun Rao",
           text: "Could you review the booking flow copy before it ships?",
           sourceEventId: toLead,
         }),
-        devsChat,
+        arjunsChat,
         { author: "agent", body: "review the booking flow copy" },
       );
 
@@ -542,15 +628,15 @@ const routes = (phase: Phase) =>
       });
 
       // A co-owner's chat → a teammate.
-      const coOwner = yield* says(person("meera"), meerasChat, "Tell Dev the client call moved.");
+      const coOwner = yield* says(person("meera"), meerasChat, "Tell Arjun the client call moved.");
       yield* arrived(
         "co-owner's chat → teammate",
         yield* relay({
-          to: "Dev",
+          to: "Arjun",
           text: "The Lumen Grove call moved to Thursday at 3 pm.",
           sourceEventId: coOwner,
         }),
-        devsChat,
+        arjunsChat,
         { author: "agent", body: "moved to Thursday" },
       );
 
@@ -591,30 +677,30 @@ const routes = (phase: Phase) =>
       yield* arrived(
         "check-in relay → teammate",
         yield* relay({
-          to: "Dev Kulkarni",
+          to: "Arjun Rao",
           text: "Morning: the booking app review is Thursday.",
           sourceEventId: `event:${checkIn}`,
         }),
-        devsChat,
+        arjunsChat,
         { author: "agent", body: "review is Thursday" },
       );
 
       // Assignment and hand-back notices: Kin's own rows, in the person's chat with the agent.
-      const give = yield* says(owner, ownerChat, "Give the copy task to Dev.");
+      const give = yield* says(owner, ownerChat, "Give the copy task to Arjun.");
       yield* later;
       yield* arrived(
         "assignment notice → new holder",
         yield* call("record_assign", {
           sourceEventId: give,
-          tasks: [{ key: task, to: "Dev Kulkarni", reason: "Zoya is on leave" }],
+          tasks: [{ key: task, to: "Arjun Rao", reason: "Zoya is on leave" }],
         }),
-        devsChat,
+        arjunsChat,
         { author: "system", body: `Chief of staff gave you ${task}` },
       );
       // As the owner's own Tasks screen gives it: handed back, it goes to him, not the agent.
       yield* sql`UPDATE kin_records SET assigned_by_person_id = ${owner.personId}, assigned_by_agent_id = NULL
         WHERE org_id = ${orgId} AND key = ${task}`;
-      const handBack = yield* says(person("dev"), devsChat, "I can't take the copy task.");
+      const handBack = yield* says(person("arjun"), arjunsChat, "I can't take the copy task.");
       yield* later;
       yield* arrived(
         "hand-back notice → who gave it",
@@ -624,7 +710,7 @@ const routes = (phase: Phase) =>
           note: "No time before the release",
         }),
         ownerChat,
-        { author: "system", body: `Dev Kulkarni handed ${task} Booking flow copy back` },
+        { author: "system", body: `Arjun Rao handed ${task} Booking flow copy back` },
       );
 
       // A message to a person never takes a chat's floor: the agent answered Zoya twice, once each.
@@ -651,7 +737,7 @@ const routes = (phase: Phase) =>
         { author: "agent", body: "still on" },
       );
 
-      // When they are free: each held message is in its chat once, Dev's in the order sent.
+      // When they are free: each held message is in its chat once, Arjun's in the order sent.
       yield* TestClock.setTime(WAKE[phase].at - 60_000);
       assert.strictEqual(yield* deliverHeld(orgId, chats), 0);
       yield* TestClock.setTime(WAKE[phase].at);
@@ -660,16 +746,12 @@ const routes = (phase: Phase) =>
       for (const one of held)
         outcomes.push([
           one.route,
-          (yield* copies(one.chatId, one)) === 1
-            ? "arrived when free, once"
-            : one.route === UNHEARD && (yield* copies(one.chatId, one)) === 0
-              ? "dropped, no longer theirs"
-              : "not delivered once",
+          (yield* copies(one.chatId, one)) === 1 ? "arrived when free, once" : "not delivered once",
         ]);
-      const devs = yield* rowsIn(sql, orgId, devsChat);
+      const messages = yield* rowsIn(sql, orgId, arjunsChat);
       const order = held
-        .filter((one) => one.chatId === devsChat && one.route !== UNHEARD)
-        .map((one) => devs.findIndex((row) => row.body.includes(one.body)));
+        .filter((one) => one.chatId === arjunsChat)
+        .map((one) => messages.findIndex((row) => row.body.includes(one.body)));
       assert.deepStrictEqual(
         order,
         order.toSorted((a, b) => a - b),
@@ -682,6 +764,7 @@ const routes = (phase: Phase) =>
 const ROUTES = [
   "owner's chat → teammate, empty chat",
   "teammate → owner",
+  "due date change → holder",
   "owner's answer → the teammate who asked, agent spoke last",
   "teammate → project lead",
   "owner's chat → teammate, her reply pending",
@@ -693,48 +776,44 @@ const ROUTES = [
   "hand-back notice → who gave it",
   "a relay answering her message from 5 minutes ago",
 ];
-// Dev hands the task back before his held notice of it posts: it is no longer his to hear of.
-const UNHEARD = ROUTES[9]!;
 /** Every route, `now` arriving at once and the rest held, then each of those delivered once. */
 const expected = (now: ReadonlyArray<string>): Array<readonly [string, string]> => [
   ...ROUTES.map((route) => [route, now.includes(route) ? "arrived" : "held"] as const),
   ...ROUTES.filter((route) => !now.includes(route)).map(
-    (route) =>
-      [route, route === UNHEARD ? "dropped, no longer theirs" : "arrived when free, once"] as const,
+    (route) => [route, "arrived when free, once"] as const,
   ),
 ];
-const ANSWERS = ["the teammate's own reply after a relay", ROUTES[11]!];
+const PERSON_ROUTES = ROUTES.filter((route) => !route.startsWith("check-in"));
 
 it.effect("every route a message to a person takes arrives in their chat", () =>
   Effect.map(routes("day"), (outcomes) => assert.deepStrictEqual(outcomes, expected(ROUTES))),
 );
 
-it.effect("in their quiet hours every route is held and arrives at 07:00, once", () =>
-  Effect.map(routes("night"), (outcomes) => assert.deepStrictEqual(outcomes, expected(ANSWERS))),
+it.effect("in quiet hours, a person’s posts land now and unprompted posts wait", () =>
+  Effect.map(routes("night"), (outcomes) =>
+    assert.deepStrictEqual(outcomes, expected(PERSON_ROUTES)),
+  ),
 );
 
-it.effect("an urgent relay arrives in their quiet hours; nudges and notices wait", () =>
+it.effect("urgent relays arrive in quiet hours and the unprompted nudge still waits", () =>
   Effect.map(routes("urgent"), (outcomes) =>
     assert.deepStrictEqual(
       outcomes,
-      expected(
-        ROUTES.filter(
-          (route) =>
-            !["check-in nudge → teammate", "assignment notice → new holder", ROUTES[10]].includes(
-              route,
-            ),
-        ),
-      ),
+      expected(ROUTES.filter((route) => route !== "check-in nudge → teammate")),
     ),
   ),
 );
 
+it.effect("personal relays post immediately, ring at opening, and tell their sender once", () =>
+  routes("off", true).pipe(Effect.asVoid),
+);
+it.effect("an urgent personal relay rings immediately", () =>
+  routes("urgent", true).pipe(Effect.asVoid),
+);
+
 it.effect("outside their working hours, on their own clock, it waits until they start", () =>
   Effect.map(routes("off"), (outcomes) =>
-    assert.deepStrictEqual(
-      outcomes,
-      expected([...ANSWERS, "teammate → owner", "hand-back notice → who gave it"]),
-    ),
+    assert.deepStrictEqual(outcomes, expected(PERSON_ROUTES)),
   ),
 );
 
@@ -1077,11 +1156,10 @@ it.effect("a held message follows its reader's changed clock", () =>
   ),
 );
 
-// Ambermill, 22 Nov: a long message held for a teammate's next morning was sent again as urgent,
-// and the held copy stayed queued to arrive a second time.
+// An urgent resend still replaces legacy held chat lines for the same asking chat.
 it.effect("an urgent message replaces what the agent held for them from the same chat", () =>
   Effect.andThen(
-    // Monday 18:30 in India: Zoya, there, works 10:00 to 18:00, so a relay waits for Tuesday.
+    // Monday 18:30 in India: Zoya is marked away through Monday, so her relay waits for Tuesday.
     TestClock.setTime(Date.UTC(2026, 10, 16, 13)),
     Effect.gen(function* () {
       const services = Option.getOrThrow((yield* Kin.KinServer).services);
@@ -1098,9 +1176,9 @@ it.effect("an urgent message replaces what the agent held for them from the same
       const owner = resolved!;
       const { orgId } = owner;
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
-          access, time_zone, work_hours_json)
+          access, time_zone, work_hours_json, away_until)
         VALUES ('zoya', ${orgId}, 'zoya', 'Zoya Sheikh', ${at}, 'member', 'Asia/Kolkata',
-          '{"days":[1,2,3,4,5],"start":"10:00","end":"18:00"}')`;
+          '{"days":[1,2,3,4,5],"start":"10:00","end":"18:00"}', '2026-11-17')`;
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
           access, time_zone)
         VALUES ('meera', ${orgId}, 'meera', 'Meera Iyer', ${at}, 'co_owner', 'Asia/Kolkata')`;
