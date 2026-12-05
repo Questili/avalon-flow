@@ -172,7 +172,8 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
           CASE m.kind WHEN 'text' THEN 'chat-message:' ELSE 'widget-action:' END
             || m.message_id || ':' || l.agent_id
         AND ((NOT ${unconfigured} AND a.retired_at IS NULL)
-            OR e.replied_at IS NOT NULL OR e.state = 'done'))
+            OR e.replied_at IS NOT NULL OR e.state = 'done'
+            OR (e.state = 'expired' AND json_extract(e.json, '$._admissionRefusal') IS NOT NULL)))
       -- Only an inherited group route is suppressed by another lead's event, even if it failed.
       AND (c.kind = 'direct'
         OR EXISTS (SELECT 1 FROM json_each(m.mentions_json) j WHERE j.value = am.member_id)

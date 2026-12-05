@@ -155,9 +155,9 @@ const start = Effect.fn("test.start")(function* (discussed: ReadonlyArray<string
         Layer.mergeAll(
           Layer.succeed(KinEventQueue.KinEventQueue, {
             ...queue,
-            enqueue: (event) =>
+            enqueue: (event, options) =>
               Effect.sync(() => attempts.push(event)).pipe(
-                Effect.andThen(queue.enqueue(event)),
+                Effect.andThen(queue.enqueue(event, options)),
                 Effect.tap((result) => Effect.sync(() => results.push(result))),
               ),
           }),
@@ -1066,6 +1066,77 @@ describe("ChatWake", () => {
         })),
       );
     }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("does not wake or re-notify for an admission-refused key ask after restart", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      const sql = yield* SqlClient.SqlClient;
+      const hub = yield* Hub.KinChatHub;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('zoya', 'a', 'zoya', 'Zoya', ${createdAt})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('zoya-member', 'a', 'chat-a', 'person', 'zoya', 'member', ${createdAt})`;
+      yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json) VALUES ('a', ${limited})`;
+      yield* lastAliveAt(0);
+
+      const ask = {
+        ...message("a", "key-ask"),
+        author: {
+          _tag: "human" as const,
+          personId: KinPersonId.make("zoya"),
+          memberId: KinMemberId.make("zoya-member"),
+        },
+        authorRole: "member" as const,
+      };
+      const event = ChatWake.wakeEvent(ask, KinAgentId.make("lead-a"), undefined);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { settle } = yield* start();
+          yield* settle;
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* storeMessage(ask);
+              yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE chat_id = 'chat-a'`;
+              yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+                VALUES ('a', ${event.eventId}, 'coding-agent:Invented key')`;
+            }),
+          );
+          yield* hub.publish({ type: "message.posted", orgId: ask.orgId, message: ask });
+          yield* settle;
+        }),
+      );
+
+      const rows = sql`SELECT state, json_extract(json, '$._admissionRefusal') AS refusal
+        FROM kin_events WHERE org_id = 'a'`;
+      const notices = sql`SELECT body FROM kin_messages WHERE author_kind = 'system' ORDER BY seq`;
+      const body =
+        "Lead has answered as much as it can for you today and didn't see your last message. Send it again later.";
+      const expected = [{ state: "expired", refusal: body }];
+      assert.deepStrictEqual(yield* rows, expected);
+      assert.deepStrictEqual(yield* notices, [{ body }]);
+
+      const restart = Effect.scoped(
+        Effect.gen(function* () {
+          const { attempts, settle } = yield* start();
+          yield* settle;
+          assert.deepStrictEqual(keys(attempts), []);
+          assert.deepStrictEqual(yield* rows, expected);
+          assert.deepStrictEqual(yield* notices, [{ body }]);
+        }),
+      );
+      yield* TestClock.setTime(MINUTE_MS / 2);
+      yield* restart;
+      yield* sql`UPDATE kin_agents SET retired_at = ${createdAt} WHERE agent_id = 'lead-a'`;
+      yield* restart;
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          services,
+          ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 0 })),
+        ),
+      ),
+    ),
   );
 
   it("keeps the every-organization chat stream away from tools and transports", () => {
