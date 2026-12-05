@@ -16,8 +16,27 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { KinConfirm } from "./KinConfirm";
 import { kinClient } from "./kinClient";
 import { useKinFormOpen } from "./kinOverlayParts";
+import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsControls";
-import { KinSettingsRow } from "./settings/KinSettingsLayout";
+import { KinSettingsRow, KinSettingsStatus } from "./settings/KinSettingsLayout";
+
+/** A Team row's status, and under it the prompt to confirm their username when one waits. */
+export function KinTeammateStatus(props: {
+  readonly status: string | null;
+  readonly githubToConfirm: boolean;
+}) {
+  const status =
+    props.status === null ? null : (
+      <KinSettingsStatus tone="quiet">{props.status}</KinSettingsStatus>
+    );
+  if (!props.githubToConfirm) return status;
+  return (
+    <span className="flex flex-col items-end gap-1">
+      {status}
+      <KinSettingsStatus tone="attention">{KIN_GITHUB_LOGIN.toConfirm}</KinSettingsStatus>
+    </span>
+  );
+}
 
 /** Their GitHub username, where the host sends it: a profile row that opens its own form. */
 export function KinGithubLoginRow(props: {
@@ -59,7 +78,10 @@ export function KinGithubLoginRow(props: {
         detail={
           pending ? (
             <>
-              {login} · {KIN_GITHUB_LOGIN.unconfirmed(props.mine ? "you" : profile.displayName)}
+              {login} ·{" "}
+              {props.mine
+                ? KIN_GITHUB_LOGIN.waiting
+                : KIN_GITHUB_LOGIN.unconfirmed(profile.displayName)}
               {problem === null ? null : (
                 <span role="alert" className="block">
                   {problem}
@@ -103,6 +125,7 @@ function KinGithubLoginDialog(props: {
   readonly onClose: () => void;
 }) {
   const setLogin = useAtomCommand(kinClient.personSetGithubLogin, { reportFailure: false });
+  const ownerLevel = useKinOwnerLevel(props.environmentId);
   const [typed, setTyped] = useState(props.login ?? "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -122,7 +145,13 @@ function KinGithubLoginDialog(props: {
     <>
       <KinSettingsFormDialog
         title={KIN_GITHUB_LOGIN.label}
-        description={props.mine ? KIN_GITHUB_LOGIN.mineHint : KIN_GITHUB_LOGIN.theirHint}
+        description={
+          !props.mine
+            ? KIN_GITHUB_LOGIN.theirHint
+            : ownerLevel
+              ? KIN_GITHUB_LOGIN.mineHint
+              : `${KIN_GITHUB_LOGIN.mineHint} ${KIN_GITHUB_LOGIN.confirmedBy}`
+        }
         submitLabel={KIN_GITHUB_LOGIN.saveUsername}
         busy={busy}
         problem={problem}

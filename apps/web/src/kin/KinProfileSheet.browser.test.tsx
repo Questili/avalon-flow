@@ -12,7 +12,8 @@ import "~/index.css";
 import { act, render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinProfileSheetHost, openKinProfile } from "./KinProfileSheet";
-import { KinGithubLoginRow } from "./KinGithubLogin";
+import { KinGithubLoginRow, KinTeammateStatus } from "./KinGithubLogin";
+import { KinSettingsRow } from "./settings/KinSettingsLayout";
 
 const state = vi.hoisted(() => ({
   /** What the host sends for each person's GitHub username; absent, the reader may not change it. */
@@ -98,7 +99,10 @@ vi.mock("./KinAvatar", () => ({ KinAvatar: () => null, KinInitials: () => null }
 vi.mock("./KinAway", () => ({ KinAwayRow: () => null }));
 vi.mock("./KinTasksKeys", () => ({ KinTasksKeysSection: () => null }));
 vi.mock("./KinDevices", () => ({ KinMyDevices: () => null }));
-vi.mock("./useKinOwnerLevel", () => ({ useKinOwnerLevelKnown: () => state.ownerLevel }));
+vi.mock("./useKinOwnerLevel", () => ({
+  useKinOwnerLevel: () => state.ownerLevel,
+  useKinOwnerLevelKnown: () => state.ownerLevel,
+}));
 vi.mock("./KinPeopleChat", () => ({ useOpenKinPeopleChat: () => async () => null }));
 vi.mock("./kinClient", async (importOriginal) => {
   const original = await importOriginal<typeof import("./kinClient")>();
@@ -347,6 +351,71 @@ describe("a GitHub username on a profile", () => {
     }
     await confirm.click();
     expect(state.saved).toEqual([{ personId: zoya, githubLogin: "invented-zoya", confirm: true }]);
+  });
+
+  it("tells a member their own unconfirmed username waits for the owner or a co-owner", async () => {
+    setup({}, "saved", false, false);
+    const profile = {
+      personId: rhea,
+      displayName: "Rhea",
+      handle: "rhea",
+      pictureId: null,
+      roleTags: [],
+      skills: "",
+      timeZone: null,
+      workHours: null,
+      githubLogin: "invented-rhea",
+      githubLoginPending: true,
+    } satisfies KinPersonProfile;
+    await using _mine = await render(
+      <AppAtomRegistryProvider>
+        <KinGithubLoginRow
+          environmentId={environmentId}
+          orgId={orgId}
+          profile={profile}
+          mine
+          editable
+        />
+      </AppAtomRegistryProvider>,
+      { router: "/kin" },
+    );
+    await expect
+      .element(page.getByText("invented-rhea · Waiting for the owner or a co-owner to confirm it"))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Confirm", exact: true }))
+      .not.toBeInTheDocument();
+    await page.getByRole("button", { name: "GitHub username: invented-rhea" }).click();
+    await expect
+      .element(page.getByText(/confirms it in Team before Avalon Flow uses it/))
+      .toBeVisible();
+  });
+
+  it("prompts to confirm a waiting username on a Team row that already has a status", async () => {
+    await using _row = await render(
+      <div className="w-full">
+        <KinSettingsRow
+          title="Zoya Sheikh"
+          detail="Design"
+          status={<KinTeammateStatus status="Away" githubToConfirm />}
+          openLabel="Open Zoya Sheikh"
+          onOpen={() => {}}
+        />
+      </div>,
+      { router: "/kin" },
+    );
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _restoreViewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    const name = page.getByText("Zoya Sheikh");
+    for (const width of [390, 1440]) {
+      await page.viewport(width, 900);
+      await expect.element(page.getByText("Away")).toBeVisible();
+      await expect.element(page.getByText("Confirm GitHub")).toBeVisible();
+      const shown = name.element();
+      expect(shown.scrollWidth).toBeLessThanOrEqual(shown.clientWidth);
+    }
   });
 
   it("isn't on someone else's page when the host doesn't let the reader change it", async () => {

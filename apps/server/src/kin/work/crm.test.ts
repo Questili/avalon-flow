@@ -1281,6 +1281,34 @@ it.effect("a due window lists soonest due first, whatever is under way or waitin
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a task added from a project with no client named takes the project's client", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seed;
+    const client = yield* Clients.createParty([owner], {
+      orgId,
+      name: "Invented Fernway",
+      clientRequestId: "fernway",
+    });
+    const project = yield* Clients.createProject([owner], {
+      orgId,
+      name: "Invented Fernway site",
+      party: client.key,
+      clientRequestId: "fernway-site",
+    });
+    const task = yield* OwnerWork.create([owner], {
+      orgId,
+      title: "Invented launch checklist",
+      project: project.key,
+      clientRequestId: "fernway-task",
+    });
+    const [stored] = yield* sql<{ client: string | null }>`SELECT c.key AS client
+      FROM kin_records t LEFT JOIN kin_records c ON c.record_id = t.party_id
+      WHERE t.key = ${task.key}`;
+    assert.strictEqual(stored?.client, client.key);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("project health moves on read as entries go late or wait, with no turn", () =>
   Effect.gen(function* () {
     yield* seed;
