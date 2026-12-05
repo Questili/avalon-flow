@@ -1,4 +1,10 @@
-import { KinOrgId, KinTriggerFired, type KinTriggerFireId } from "@t3tools/contracts";
+import {
+  KinChatId,
+  KinOrgId,
+  KinTriggerFired,
+  KinWhyCode,
+  type KinTriggerFireId,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -34,6 +40,8 @@ const decodeFire = Schema.decodeUnknownEffect(Schema.fromJsonString(KinTriggerFi
 const Outcome = Schema.Struct({
   outcome: Schema.Literals(["queued", "posted", "skipped", "failed"]),
   reason: Schema.optional(Schema.String),
+  code: Schema.optional(KinWhyCode),
+  chatId: Schema.optional(KinChatId),
 });
 const encodeOutcome = Schema.encodeEffect(Schema.fromJsonString(Outcome));
 const isDecodeError = Schema.is(PersistenceDecodeError);
@@ -48,7 +56,10 @@ const isPermanent = (error: unknown) => {
 
 type FireError = { readonly _tag: string };
 type Committed = { readonly afterCommit?: Effect.Effect<void, FireError> };
-type Act = Effect.Effect<(typeof Outcome.Type & Committed) | undefined, FireError>;
+type Act = Effect.Effect<
+  (typeof Outcome.Type & Committed & { readonly hold?: true }) | undefined,
+  FireError
+>;
 type Prepared = { readonly act: Act | undefined; readonly title?: string };
 
 interface Kind {
@@ -114,7 +125,13 @@ const make = Effect.gen(function* () {
         const acted = yield* sql.withTransaction(act).pipe(Effect.result);
         if (acted._tag === "Success") {
           if (acted.success === undefined) return undefined;
-          const { afterCommit, ...outcome } = acted.success;
+          const { afterCommit, hold, ...outcome } = acted.success;
+          if (hold === true) {
+            const encoded = yield* encodeOutcome(outcome);
+            yield* sql`UPDATE kin_trigger_inbox SET outcome_json = ${encoded}
+              WHERE org_id = ${orgId} AND fire_id = ${fireId} AND outcome_json IS NOT ${encoded}`;
+            return undefined;
+          }
           yield* sql`UPDATE kin_trigger_inbox SET consumed_at = ${now},
               outcome_json = ${yield* encodeOutcome(outcome)}, retry_at = NULL
               WHERE org_id = ${orgId} AND fire_id = ${fireId}`;

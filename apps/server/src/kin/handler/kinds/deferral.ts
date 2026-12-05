@@ -141,12 +141,11 @@ export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
         yield* deferredSectionOff(orgId, title, item?.links).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         )
-      ) {
-        return;
-      }
+      )
+        return { outcome: "skipped", code: "section_off", chatId: item?.chat, hold: true } as const;
       if (skippedRecord !== undefined) {
         yield* skipSetAside(orgId, itemId, run, snapshot, skippedRecord, now);
-        return { outcome: "skipped" } as const;
+        return { outcome: "skipped", code: "record_set_aside", chatId: item?.chat } as const;
       }
       const lead = yield* deferralLead(sql, orgId, item);
       // A tap's start needs the item's chat and source event, which the run keeps from here on.

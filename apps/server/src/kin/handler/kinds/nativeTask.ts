@@ -170,7 +170,10 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
       const settleCard = (lastRun: KinScheduledTaskCard["lastRun"]) =>
         Option.isSome(widget) ? cards.update(widget.value, { ...base, lastRun }, now) : Effect.void;
       const title = task.title;
-      const skip = Effect.fn("KinScheduledTasks.skipNative")(function* (why: string) {
+      const skip = Effect.fn("KinScheduledTasks.skipNative")(function* (
+        why: string,
+        code: "paused" | "no_agent" | "budget",
+      ) {
         yield* settleCard({ at, status: "skipped", note: why });
         const chatId =
           row.checkIn === 1
@@ -178,15 +181,15 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
             : yield* cardChatFor(sql, orgId, row.chatId, lead?.ownerChatId ?? null);
         if (chatId === null) yield* Effect.logInfo("Kin check-in skipped", { title, why });
         else yield* postNotice(orgId, chatId, fire.fireId, `Skipped "${title}": ${why}`, now);
-        return skipped;
+        return { ...skipped, code };
       });
       if (
         paused ||
         (yield* isOrgPaused(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
       )
-        return yield* skip("Avalon Flow is paused.");
-      if (lead === undefined) return yield* skip("there is no agent to run it.");
-      if (!admitted) return yield* skip("today's budget is used up.");
+        return yield* skip("Avalon Flow is paused.", "paused");
+      if (lead === undefined) return yield* skip("there is no agent to run it.", "no_agent");
+      if (!admitted) return yield* skip("today's budget is used up.", "budget");
       if (checkIn !== undefined)
         return yield* checkIn(
           {
@@ -242,7 +245,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
             },
             now,
           );
-        return skipped;
+        return { ...skipped, code: "overlap" } as const;
       }
       if (!confirmed) {
         if (row.askedSha256 === hash) {
@@ -251,7 +254,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
             status: "skipped",
             note: "waiting for you to confirm its new wording.",
           });
-          return skipped;
+          return { ...skipped, code: "awaiting_confirmation" } as const;
         }
         yield* sql`UPDATE kin_schedules SET asked_sha256 = ${hash}, updated_at = ${now}
             WHERE org_id = ${orgId} AND task_id = ${row.taskId}`;
