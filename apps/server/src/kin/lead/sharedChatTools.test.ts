@@ -22,6 +22,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
@@ -136,23 +137,31 @@ const layer = Layer.mergeAll(
   Layer.provideMerge(kinSecretsTest),
 );
 
+const toolRefusal = Schema.decodeUnknownOption(
+  Schema.TaggedStruct("ToolCallRefused", { message: Schema.String }),
+);
+
 /** A tool call exactly as the lead's provider sends it: its JSON answer, or its refusal text. */
 const call = Effect.fn("test.call")(function* (name: string, args: Record<string, unknown>) {
   const server = yield* McpServer.McpServer;
   const identity = Context.get(Option.getOrThrow((yield* Kin.KinServer).services), KinIdentity);
-  const result = yield* server.callTool({ name, arguments: args }).pipe(
-    Effect.provideService(McpInvocationContext, scope),
-    Effect.provideService(KinIdentity, identity),
-    Effect.provideService(McpSchema.McpServerClient, client),
-    Effect.map((result) => ({
-      ok: result.isError !== true,
-      text: result.content.find((item) => item.type === "text")?.text ?? "",
-    })),
-    Effect.catchTags({
-      ToolCallRefused: (error) => Effect.succeed({ ok: false, text: error.message }),
-    }),
-  );
-  return result;
+  const result = yield* server
+    .callTool({ name, arguments: args })
+    .pipe(
+      Effect.provideService(McpInvocationContext, scope),
+      Effect.provideService(KinIdentity, identity),
+      Effect.provideService(McpSchema.McpServerClient, client),
+      Effect.result,
+    );
+  if (result._tag === "Failure") {
+    const refusal = toolRefusal(result.failure);
+    if (Option.isSome(refusal)) return { ok: false, text: refusal.value.message };
+    return yield* Effect.fail(result.failure);
+  }
+  return {
+    ok: result.success.isError !== true,
+    text: result.success.content.find((item) => item.type === "text")?.text ?? "",
+  };
 });
 
 it.effect(

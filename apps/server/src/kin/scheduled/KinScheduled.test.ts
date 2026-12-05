@@ -734,6 +734,9 @@ it.effect(
       thread: undefined,
     };
     const identity = Layer.mock(KinIdentity)({
+      owner,
+      isAgentThread: () => true,
+      isLeadThread: () => true,
       resolveAgent: () =>
         Effect.succeed({
           _tag: "agent",
