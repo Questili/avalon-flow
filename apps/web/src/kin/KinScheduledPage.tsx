@@ -200,9 +200,7 @@ export function KinScheduledPage(
                   <Toggle value="mine">{m(KIN_SCHEDULED.mine)}</Toggle>
                   <Toggle value="everyone">{m(KIN_SCHEDULED.everyone)}</Toggle>
                 </ToggleGroup>
-              ) : (
-                <span />
-              )}
+              ) : null}
               {listed === null ? null : <Allowance allowance={listed.allowance} now={now} />}
             </div>
           ) : null}
@@ -249,8 +247,10 @@ function ScheduledRow(props: {
   const inner = (
     <>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-sm font-medium text-foreground">{row.title}</span>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="max-w-full truncate text-sm font-medium text-foreground">
+            {row.title}
+          </span>
           <StatusBadge status={status} />
         </span>
         <span className="truncate text-xs text-muted-foreground">
