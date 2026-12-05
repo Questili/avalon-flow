@@ -75,8 +75,9 @@ const LOW_PERCENT = 20;
 const OUT_BYTES = 64 * 1024 * 1024;
 
 const hostAction = "Ask whoever looks after Avalon Flow's computer to check it.";
+const spaceAction = "Free up space in Settings › Avalon Flow's computer or on the computer itself.";
 const troubleActions: Partial<Record<KinTroubleCause, string>> = {
-  space: "Free up space in Settings › Avalon Flow's computer or on the computer itself.",
+  space: spaceAction,
   signin: "Sign in again in Settings › This computer › AI accounts.",
   access: "Change the account or model in Settings › Agents.",
   model: "Choose an available model in Settings › Agents.",
@@ -956,7 +957,7 @@ const make = Effect.gen(function* () {
     const configured = troubleActions[cause];
     if (configured !== undefined) return configured;
     const [manual] = yield* sql`SELECT 1 FROM kin_events e WHERE e.org_id = ${orgId}
-      AND e.held_by = ${troubleId} AND ${stranded} LIMIT 1`;
+      AND e.held_by = ${troubleId} AND e.state = 'failed' LIMIT 1`;
     return manual === undefined ? null : retryAction;
   });
 
@@ -1320,7 +1321,7 @@ const make = Effect.gen(function* () {
           area: "disk_space",
           state: "failing",
           sentence: "Avalon Flow's computer ran out of space to save its work.",
-          action: null,
+          action: spaceAction,
           sinceAt: storageSince,
         });
       if (!host)

@@ -851,6 +851,37 @@ it.effect("makes one notice per cause whose count goes up, and closes it when a 
   }).pipe(Effect.provide(daytimeServices)),
 );
 
+it.effect("tells the owner once when a quiet retry becomes work they must restart", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const care = yield* KinHostCare.KinHostCare;
+    const sql = yield* SqlClient.SqlClient;
+    const eventId = yield* queued("out-of-retries", "chief");
+    const failure = {
+      orgId,
+      agentId: KinAgentId.make("chief"),
+      cause: "unknown" as const,
+      eventIds: [eventId],
+    };
+    assert.propertyVal(yield* statusFor("agents"), "state", "ok");
+    yield* care.failed(failure);
+    assert.isEmpty(yield* notices);
+    assert.deepInclude(yield* statusFor("agents"), { state: "failing", action: null });
+
+    yield* sql`UPDATE kin_events SET state = 'failed' WHERE org_id = ${orgId} AND event_id = ${eventId}`;
+    yield* care.failed(failure);
+    yield* care.failed(failure);
+    assert.lengthOf(yield* notices, 1);
+    assert.deepInclude((yield* cards)[0], { open: true, stopped: 1 });
+    assert.isNotNull((yield* statusFor("agents")).action);
+
+    assert.deepStrictEqual(yield* care.retry(orgId), { requeued: 1 });
+    yield* care.succeeded(orgId, failure.agentId);
+    assert.lengthOf(yield* notices, 1);
+    assert.propertyVal(yield* statusFor("agents"), "state", "ok");
+  }).pipe(Effect.provide(daytimeServices)),
+);
+
 it.effect("commits a trouble notice with its card, and repairs a legacy bare notice", () =>
   Effect.gen(function* () {
     yield* seed;
