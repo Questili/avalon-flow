@@ -1617,11 +1617,11 @@ const make = Effect.gen(function* () {
             | "memory.private"
             | "memory.limit",
         ) {
+          const from = yield* speaker(ctx, input.sourceEventId);
           yield* KinBlocks.record({
             ...ctx,
-            personId:
-              (yield* speaker(ctx, input.sourceEventId))?.person ??
-              (yield* KinBlocks.turnAsker(ctx)),
+            chatId: from?.chat,
+            personId: from?.person ?? (yield* KinBlocks.turnAsker(ctx)),
             rule,
             attempted: "memory_write",
             place: audience === "owner_only" ? "owner" : "shared",

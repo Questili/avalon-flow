@@ -126,8 +126,18 @@ const make = Effect.gen(function* () {
       WHERE org_id = ${message.orgId} AND dedupe_key = ${dedupeKey} LIMIT 1`;
     if (known.length > 0) return true;
     const access = Effect.provideService(SqlClient.SqlClient, sql);
-    const blocked = (rule: "wake.reach" | "cap.teammate_turns") =>
-      KinBlocks.record({ ...pair, attempted: "turn", place: "teammate", rule }).pipe(access);
+    const blocked = (
+      rule: "wake.reach" | "cap.teammate_turns",
+      detail?: "silent" | "notice_direct" | "notice_group",
+    ) =>
+      KinBlocks.record({
+        ...pair,
+        chatId: message.chatId,
+        attempted: "turn",
+        place: "teammate",
+        rule,
+        detail,
+      }).pipe(access);
     if (
       !(yield* Reach.reaches(
         message.orgId,
@@ -145,7 +155,7 @@ const make = Effect.gen(function* () {
     if (used.turns < dailyTurns || !(yield* teammatesLimited(message.orgId).pipe(access)))
       return true;
     if (cardTap) {
-      yield* blocked("cap.teammate_turns");
+      yield* blocked("cap.teammate_turns", "silent");
       return false;
     }
     // Everyone in a group reads the line, so there it names who it is about.
@@ -163,12 +173,17 @@ const make = Effect.gen(function* () {
       WHERE org_id = ${message.orgId} AND chat_id = ${message.chatId} AND author_kind = 'system'
         AND substr(message_id, 1, ${LIMIT_ID.length}) = ${LIMIT_ID} AND body = ${body}
       ORDER BY seq DESC LIMIT 1`;
-    yield* blocked("cap.teammate_turns");
-    if (said !== undefined && now - Date.parse(said.at) < HOUR_MS) return false;
+    if (said !== undefined && now - Date.parse(said.at) < HOUR_MS) {
+      yield* blocked("cap.teammate_turns", "silent");
+      return false;
+    }
     const messageId = KinMessageId.make(
       `${LIMIT_ID}${shortHash(`${personId}:${message.chatId}:${used.oldestAt}:${now}`, 32)}`,
     );
-    if (Option.isSome(yield* repo.getMessage({ orgId: message.orgId, messageId }))) return false;
+    if (Option.isSome(yield* repo.getMessage({ orgId: message.orgId, messageId }))) {
+      yield* blocked("cap.teammate_turns", "silent");
+      return false;
+    }
     const notice = yield* repo.insertMessage({
       orgId: message.orgId,
       chatId: message.chatId,
@@ -189,6 +204,7 @@ const make = Effect.gen(function* () {
       createdAt: DateTime.formatIso(yield* DateTime.now),
       editedAt: null,
     });
+    yield* blocked("cap.teammate_turns", person === undefined ? "notice_direct" : "notice_group");
     yield* sql.afterCommit(
       hub.publish({ type: "message.posted", orgId: message.orgId, message: notice }),
     );

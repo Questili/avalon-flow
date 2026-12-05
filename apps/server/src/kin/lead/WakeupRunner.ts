@@ -2239,6 +2239,7 @@ const make = Effect.gen(function* () {
                 wakeupId,
                 personId: KinBlocks.onlyAsker(events.map(KinBlocks.eventAsker)),
                 rule: "hold.turn_hours",
+                releaseAt: heldUntil,
                 attempted: "turn",
                 place: "chat",
               }).pipe(provideSql);

@@ -41,10 +41,12 @@ export const blocksCommand = Command.make("blocks", {
           blocks.top(orgId, flags.days).pipe(Effect.map((groups) => ({ orgId, groups }))),
         );
       }).pipe(Effect.provide(Layer.provideMerge(KinBlocks.layer, sqlite)));
-      yield* Console.log("Company\tRule\tAttempted\tWhere\tCount");
+      yield* Console.log("Company\tRule\tDetail\tAttempted\tWhere\tCount");
       for (const { orgId, groups } of rows)
-        for (const { rule, attempted, place, count } of groups)
-          yield* Console.log(`${orgId}\t${rule}\t${attempted}\t${place}\t${count}`);
+        for (const { rule, detail, attempted, place, count } of groups)
+          yield* Console.log(
+            `${orgId}\t${rule}\t${detail ?? ""}\t${attempted}\t${place}\t${count}`,
+          );
     }),
   ),
 );

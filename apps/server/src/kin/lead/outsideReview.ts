@@ -15,6 +15,7 @@ export const isOutsideReview = (trigger: Pick<KinGithubTrigger, "kind" | "inside
 /** Under `SHARED_THREAD_PREFIX`, so every shared-thread rule holds; it lists only `REVIEW_TOOLS`. */
 export const REVIEW_THREAD_PREFIX = "kin-shared:review:";
 
+export const REVIEW_SEARCH_REFUSAL = "This review has no web search.";
 /** What every tool but the review answers in that turn. */
 export const REVIEW_REFUSAL =
   "This turn can only read this pull request's diff with kin_github_diff and post its one review on it with kin_github_review. Nothing else ran.";

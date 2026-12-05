@@ -105,7 +105,7 @@ export const KIN_DEVELOPER_COPY = {
   days: (days: number) => (days === 1 ? "1 day" : `${days} days`),
   daysLabel: "How far back",
   noBlocks: "Nothing was blocked in this time.",
-  noChatBlocks: "Nothing was blocked in this chat's turns in the last 7 days.",
+  noChatBlocks: "Nothing was blocked in this chat in the last 7 days.",
   noTurnBlocks: "Nothing was blocked in this reply.",
   noChatOpen: "Open a chat to see the blocks of its turns.",
   thisTurn: "This reply",
@@ -114,11 +114,12 @@ export const KIN_DEVELOPER_COPY = {
   retry: KIN_RETRY,
   more: "Show more",
   shown: "What they were told",
+  releaseAt: (when: string) => `Scheduled to release at ${when}`,
   silent: "No refusal or delay notice to quote.",
   turn: "Turn",
   keeps:
     "Records are kept seven days and hold no message text: only the rule, what was tried, where, and who.",
-  chatMatch: "A block counts here when its turn was asked in this chat or replied in it.",
+  chatMatch: "Blocks recorded for this chat, including actions with no turn.",
 } as const;
 
 /** The developer panel's reads, for the owner and co-owners alone (the host checks too). */

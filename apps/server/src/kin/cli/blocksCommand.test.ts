@@ -58,9 +58,9 @@ it.effect("prints grouped counts, scoped to a company and the requested days", (
       "2",
     ]);
     assert.deepStrictEqual(yield* TestConsole.logLines, [
-      "Company\tRule\tAttempted\tWhere\tCount",
-      "fixture\trole\tkin.blocks.top\tmember\t2",
-      "fixture\ttool.other_machine\tdelegate_task\towner\t1",
+      "Company\tRule\tDetail\tAttempted\tWhere\tCount",
+      "fixture\trole\t\tkin.blocks.top\tmember\t2",
+      "fixture\ttool.other_machine\t\tdelegate_task\towner\t1",
     ]);
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, TestConsole.layer, NetService.layer))),
 );

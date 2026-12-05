@@ -62,6 +62,7 @@ type PostToInput = PostInput & {
   readonly urgent?: string | undefined;
   /** It waits at least until then, as a nudge does for their working hours. */
   readonly notBefore?: number | undefined;
+  readonly heldWords?: "relay_delivery" | "recipient_not_signed_in" | undefined;
   /** Another person's words the agent passes on (`kin_relay`), drawn as sent by them. */
   readonly relay?: KinMessageRelay | undefined;
 };
@@ -318,7 +319,12 @@ const make = Effect.gen(function* () {
     ["Agent notice limit reached.", "floor.notice_limit"],
   ]);
   const recordGate = Effect.fn("KinLevelGate.recordRefusal")(
-    function* (agent: AgentIdentity, error: unknown, attempted: "chat_read" | "chat_write") {
+    function* (
+      agent: AgentIdentity,
+      error: unknown,
+      attempted: "chat_read" | "chat_write",
+      chatId: KinChatId,
+    ) {
       let rule: KinBlockRuleId | undefined;
       if (isPrivateDestination(error)) rule = "level.private_destination";
       else if (error === notAllowed || isLevelRefused(error)) rule = "level.post";
@@ -337,9 +343,11 @@ const make = Effect.gen(function* () {
       yield* KinBlocks.record({
         orgId: agent.orgId,
         agentId: agent.agentId,
+        chatId,
         wakeupId: turn?.wakeupId,
         personId: turn === undefined ? undefined : yield* KinBlocks.turnAsker(turn),
         rule,
+        detail: rule === "tool.shared" ? "shared" : undefined,
         attempted,
         place: "chat",
       });
@@ -471,7 +479,7 @@ const make = Effect.gen(function* () {
             }),
           )
           .pipe(
-            Effect.tapError((error) => recordGate(agent, error, "chat_write")),
+            Effect.tapError((error) => recordGate(agent, error, "chat_write", chatId)),
             Effect.catch((error) =>
               isPrivateDestination(error)
                 ? tellOwner(error, chatId).pipe(
@@ -563,8 +571,8 @@ const make = Effect.gen(function* () {
         return yield* new KinChatError({ reason: "not_allowed", message: OTHERS_CHAT });
       return yield* chat.read(agent, input);
     },
-    (effect, agent) =>
-      effect.pipe(Effect.tapError((error) => recordGate(agent, error, "chat_read"))),
+    (effect, agent, input) =>
+      effect.pipe(Effect.tapError((error) => recordGate(agent, error, "chat_read", input.chatId))),
     Effect.catchIf(
       (error) => !isChatError(error),
       (error) =>
@@ -640,6 +648,7 @@ const make = Effect.gen(function* () {
                 at: held.at,
                 quiet: scheduled ? undefined : held.why,
                 deferred: scheduled ? "scheduled" : undefined,
+                told: input.heldWords,
                 wakeupId: agent.wakeupId,
                 agentId: agent.agentId,
                 relay: input.relay,

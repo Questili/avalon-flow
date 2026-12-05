@@ -840,15 +840,22 @@ describe("ChatWake", () => {
           body: "Lead has answered as much as it can for you today and didn't see your last message. Send it again later.",
         };
         assert.deepStrictEqual(yield* notices, [capped]);
-        const hits = yield* sql`SELECT rule, attempted, agent_id, person_id FROM kin_gate_hits
+        const hits =
+          yield* sql`SELECT rule, attempted, agent_id, person_id, chat_id, detail FROM kin_gate_hits
           WHERE org_id = 'a' ORDER BY rowid`;
         assert.deepStrictEqual(
           hits,
-          ["wake.reach", "cap.teammate_turns", "cap.teammate_turns"].map((rule) => ({
+          [
+            ["wake.reach", null],
+            ["cap.teammate_turns", "notice_direct"],
+            ["cap.teammate_turns", "silent"],
+          ].map(([rule, detail]) => ({
             rule,
             attempted: "turn",
             agent_id: "lead-a",
             person_id: "mate",
+            chat_id: "mate-chat",
+            detail,
           })),
         );
         // An hour on and still capped, the next one hears it again rather than silence.

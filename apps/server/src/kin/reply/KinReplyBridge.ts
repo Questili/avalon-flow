@@ -1153,6 +1153,7 @@ const make = Effect.gen(function* () {
           orgId: wake.orgId,
           agentId: wake.agentId,
           wakeupId: wake.wakeupId,
+          chatId: wake.lane.chatId,
           personId: yield* KinBlocks.turnAsker(wake),
           place: "chat",
           attempted: "reply",

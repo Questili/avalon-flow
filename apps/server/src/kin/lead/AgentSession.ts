@@ -39,9 +39,9 @@ import { aborted, effectiveAudience, SESSION_REFUSAL, SHARED_THREAD_PREFIX } fro
 import { markFileRead, markOutside, outsideRead, OUTSIDE_TOOLS } from "./OutsideContent.ts";
 import { KinAgentSessionPolicy } from "./sessionPolicy.ts";
 import { listedOnSharedThread, SHARED_TOOLS } from "./SharedTools.ts";
-import { BILLS_THREAD_PREFIX, BILLS_TOOLS } from "./billsOnly.ts";
-import { TRIAGE_THREAD_PREFIX, TRIAGE_TOOLS } from "./outsideTriage.ts";
-import { REVIEW_THREAD_PREFIX, REVIEW_TOOLS } from "./outsideReview.ts";
+import { BILLS_REFUSAL, BILLS_THREAD_PREFIX, BILLS_TOOLS } from "./billsOnly.ts";
+import { TRIAGE_REFUSAL, TRIAGE_THREAD_PREFIX, TRIAGE_TOOLS } from "./outsideTriage.ts";
+import { REVIEW_SEARCH_REFUSAL, REVIEW_THREAD_PREFIX, REVIEW_TOOLS } from "./outsideReview.ts";
 import { CODING_T3_TOOLS, isEngineeringDomain, LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { wakeupOfRuns } from "../chat/wakeupRuns.ts";
 import { isSocialTool } from "../social/mcp.ts";
@@ -386,6 +386,7 @@ const recordHiddenTool = Effect.fn("KinAgentSession.recordHiddenTool")(
         ...turn,
         orgId: turn?.orgId ?? identity.owner.orgId,
         personId: turn === undefined ? undefined : yield* KinBlocks.turnAsker(turn),
+        threadId: thread,
         rule: "tool.hidden",
         attempted: toolAttempt(name),
         place:
@@ -421,7 +422,22 @@ export const recordRefusal = Effect.fn("KinAgentSession.recordRefusal")(
       ...turn,
       orgId,
       personId: turn === undefined ? undefined : yield* KinBlocks.turnAsker(turn),
+      threadId: thread,
       rule: `session.${rule}`,
+      detail:
+        rule === "other"
+          ? "unclassified"
+          : why === undefined
+            ? "no_reason"
+            : why === REVIEW_SEARCH_REFUSAL
+              ? "review_search"
+              : why === BILLS_REFUSAL
+                ? "bills_only"
+                : why === TRIAGE_REFUSAL
+                  ? "issue_only"
+                  : why === SESSION_REFUSAL.shared
+                    ? "shared_session"
+                    : undefined,
       attempted: KinBlocks.providerAttempt(attempted),
       place,
     });

@@ -247,8 +247,11 @@ export const holdIfQuiet = Effect.fn("KinQuiet.hold")(function* (input: {
           attempted: "notice",
           place: input.audience,
           orgId: input.orgId,
+          chatId: input.chatId,
           personId: input.personId,
           wakeupId: input.wakeupId,
+          releaseAt: quiet.endsAt,
+          detail: "silent",
         });
     }).pipe(
       Effect.catchCause(() =>
@@ -322,6 +325,7 @@ export const holdLine = Effect.fn("KinQuiet.holdLine")(function* (input: {
   readonly at: number;
   readonly quiet?: "quiet" | "off" | "away" | undefined;
   readonly deferred?: "scheduled" | "check_in" | undefined;
+  readonly told?: "relay_delivery" | "relay_waiting" | "recipient_not_signed_in" | undefined;
   readonly wakeupId?: string | undefined;
   readonly agentId?: KinAgentId | undefined;
   readonly waits?: boolean;
@@ -346,9 +350,12 @@ export const holdLine = Effect.fn("KinQuiet.holdLine")(function* (input: {
       attempted: input.relay === undefined ? "notice" : "relay",
       place: input.audience,
       orgId: input.orgId,
+      chatId: input.chatId,
       personId: input.personId,
       agentId: input.agentId,
       wakeupId: input.wakeupId,
+      releaseAt: input.at,
+      detail: reason === "check_in" ? "check_in_notice" : (input.told ?? "silent"),
     });
   return input.at;
 });

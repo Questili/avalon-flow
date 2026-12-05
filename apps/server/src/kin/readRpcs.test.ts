@@ -224,7 +224,7 @@ it.live("serves every routed method on a reader, for the owner and a teammate", 
     assert.deepStrictEqual(onWriterBy, {});
 
     const sql = yield* SqlClient.SqlClient;
-    const hits = sql`SELECT rule, attempted, place, person_id FROM kin_gate_hits ORDER BY rowid`;
+    const hits = sql`SELECT rule, attempted, place, person_id, detail FROM kin_gate_hits ORDER BY rowid`;
     assert.isEmpty(yield* hits);
     for (const tag of ["kin.work.cash", "kin.money.subscribe"] as const) {
       const denied = firstAnswer(tag, call(member, tag, cases(orgId)[tag].payload));
@@ -241,6 +241,7 @@ it.live("serves every routed method on a reader, for the owner and a teammate", 
         attempted,
         place: "member",
         person_id: memberId,
+        detail: "owner_level",
       })),
     );
 

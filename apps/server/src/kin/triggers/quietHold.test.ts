@@ -21,6 +21,8 @@ it.effect(
       yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Fixture', '1970-01-01')`;
       yield* sql`INSERT INTO kin_people (org_id, person_id, handle, display_name, time_zone, created_at)
       VALUES (${orgId}, ${personId}, 'member', 'Fixture member', 'UTC', '1970-01-01')`;
+      yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, last_seq, created_at)
+        VALUES (${orgId}, ${chatId}, 'group', 0, '1970-01-01')`;
       const input = { orgId, personId, chatId, body, audience: "chat" } as const;
       const hits = sql`SELECT rule, attempted, place, person_id FROM kin_gate_hits ORDER BY rowid`;
       yield* TestClock.setTime(Date.parse("2026-11-16T12:00:00Z"));
@@ -57,6 +59,16 @@ it.effect(
           ),
           { ...first, rule: "hold.check_in", agent_id: null, wakeup_id: "turn-1", org_id: orgId },
         ],
+      );
+      const times =
+        yield* sql`SELECT chat_id, detail, release_at FROM kin_gate_hits ORDER BY rowid`;
+      assert.deepStrictEqual(
+        times,
+        ["silent", "silent", "silent", "check_in_notice"].map((detail) => ({
+          chat_id: chatId,
+          detail,
+          release_at: held.at,
+        })),
       );
     }).pipe(Effect.provide(Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory))),
 );

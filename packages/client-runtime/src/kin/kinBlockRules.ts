@@ -1,4 +1,8 @@
-import type { KinBlockRuleId } from "@t3tools/contracts";
+import {
+  KIN_BLOCK_SECTION_IDS,
+  type KIN_BLOCK_DETAIL_CODES,
+  type KinBlockRuleId,
+} from "@t3tools/contracts";
 
 export interface KinBlockRule {
   /** A few words for the rule. */
@@ -327,8 +331,231 @@ export const KIN_BLOCK_RULES: Readonly<Record<KinBlockRuleId, KinBlockRule>> &
   },
 };
 
-/** A rule's words; one the table doesn't know shows its raw id. */
-export function kinBlockRule(rule: string): KinBlockRule {
+type DetailCopy = { readonly shown: string | null; readonly name?: string };
+const says = (shown: string | null): DetailCopy => ({ shown });
+const title = (name: string, shown: string | null): DetailCopy => ({ name, shown });
+
+const sharedWords =
+  "Nothing was done or saved: other people read this chat, and this needs a chat only the owner and co-owners read.";
+const outsideWords =
+  "This turn read text from a connected service, so it can't do this now. Finish what you can here and say what you'd do; a later turn can, if the person's own message asks for it. Next time, start the work before you read it.";
+const approvedOnly = "This turn only makes the draft the owner approved. Nothing else ran.";
+const sectionFailed = "Avalon Flow couldn't check this company's sections. Nothing was done.";
+const blockBuildDraft = (target: string) =>
+  `Nothing was made: put the approved draft's whole text in ${target} word for word, and nothing else, as the owner approved it.`;
+const moneyCheck =
+  "Only the owner or a co-owner can check money received against the bank, in their own chat with you.";
+const noSchedule =
+  "This turn read text from a connected service, so it can't set up a schedule now. Say what you would set up and ask the owner to type a go-ahead. Don't offer a kin_ask card: a tap can't set up a schedule. The owner's next message can.";
+const keepMessage =
+  "You read text from outside in this turn, so your earlier message stays as it is. Say what changed in a new message, with where you read it.";
+const ownerLevel = "Only the owner or a co-owner can do that.";
+const noWords = says(null);
+const notSignedIn = says(
+  "[Person] hasn't signed in to Avalon Flow yet: it waits in their chat with you and reaches them when they do. Nobody was alerted.",
+);
+const relayHeld = (why: string) => ({
+  silent: noWords,
+  recipient_not_signed_in: notSignedIn,
+  relay_delivery: says(
+    `[Person] is ${why} until [time] their time ([date]); Avalon Flow delivers it in their chat with you then. Tell the asker they'll have it then; their answer arrives there.`,
+  ),
+  relay_waiting: says(
+    `[Person] is ${why} until [time] their time ([date]); Avalon Flow delivers it then, waiting on them in their chat with you. Tell [asker] it reaches [person] then; the answer comes back through you.`,
+  ),
+});
+
+type DetailTable = {
+  readonly [Rule in keyof typeof KIN_BLOCK_DETAIL_CODES]: {
+    readonly [Code in (typeof KIN_BLOCK_DETAIL_CODES)[Rule][number]]: DetailCopy;
+  };
+};
+
+const sectionLabel = {
+  clients: "Clients",
+  deals: "Deals",
+  money: "Money",
+  invoices: "Invoices",
+  docs: "Docs",
+};
+const sectionCopy = (section: (typeof KIN_BLOCK_SECTION_IDS)[number]) => {
+  const label = sectionLabel[section];
+  const words = "[Section name] is turned off for this company.";
+  return {
+    off: title(`${label} is off`, words),
+    row: title(`${label} is off`, `Row [number] ([title, if given]): ${words} Nothing was saved.`),
+  };
+};
+const clients = sectionCopy("clients");
+const deals = sectionCopy("deals");
+const money = sectionCopy("money");
+const invoices = sectionCopy("invoices");
+const docs = sectionCopy("docs");
+
+export const KIN_BLOCK_DETAILS = {
+  role: {
+    owner_level: title("Owner or co-owner needed", ownerLevel),
+    org_owner: title("Owner only", ownerLevel),
+    org_owner_co_owner: title("Owner only", "Only the owner can do that."),
+  },
+  "tool.approved": {
+    approved_only: says(approvedOnly),
+    already_written: title(
+      "Already made at approval",
+      "Avalon Flow wrote this one itself when it was approved: it is in Docs.",
+    ),
+    post_first: title("Approved post not saved yet", "Save the approved post first."),
+    one_entry: title(
+      "Approved draft makes one entry",
+      "Nothing was made: the approved draft is one entry, so make it with one row.",
+    ),
+    approved_words: says(blockBuildDraft("it")),
+    approved_entry_words: says(blockBuildDraft("the entry's notes")),
+    approved_caption_words: says(blockBuildDraft("the caption")),
+    approved_mail_words: says(
+      "Nothing was made: send the approved draft word for word and nothing else, its own To, Cc and Subject lines at the top, if any, as the mail's addresses and subject, and the rest as its body.",
+    ),
+  },
+  "tool.triage": {
+    issue_only: says(ISSUE_ONLY),
+    unbound_comment: title(
+      "No issue bound to this turn",
+      "kin_github_comment posts only the one comment a new issue's turn is for. Comment anywhere else with gh issue comment.",
+    ),
+    delegate_refused: title(
+      "Triage does not delegate work",
+      "This turn only comments on the issue; the work starts when someone labels it kin or writes /kin.",
+    ),
+  },
+  "tool.section": {
+    lookup_failed: title("Could not check company sections", sectionFailed),
+    "clients.off": clients.off,
+    "clients.row": clients.row,
+    "deals.off": deals.off,
+    "deals.row": deals.row,
+    "money.off": money.off,
+    "money.row": money.row,
+    "invoices.off": invoices.off,
+    "invoices.row": invoices.row,
+    "docs.off": docs.off,
+    "docs.row": docs.row,
+  },
+  "tool.no_turn": {
+    "tool.review": title("No turn for review check", KIN_BLOCK_RULES["tool.review"]!.shown),
+    "tool.bills": title("No turn for bills check", BILLS_ONLY),
+    "tool.approved": title("No turn for draft check", approvedOnly),
+    "tool.shared": title("No turn for shared-chat check", sharedWords),
+    "tool.outside": title("No turn for outside-text check", outsideWords),
+    "tool.shared.money_in_check": title("No turn for checking money", moneyCheck),
+    "tool.outside.schedule": title("No turn for setting a schedule", noSchedule),
+    "tool.outside.own_message": title("No turn for changing a message", keepMessage),
+    "cap.daily_task": title(
+      "No turn for task-limit check",
+      KIN_BLOCK_RULES["cap.daily_task"]!.shown,
+    ),
+    "tool.section": title("No turn for section check", sectionFailed),
+    "tool.triage": title("No turn for triage check", ISSUE_ONLY),
+    worker: title("No turn for the delegated task", sharedWords),
+  },
+  "tool.shared": {
+    shared: says(sharedWords),
+    money_in_check: says(moneyCheck),
+  },
+  "tool.outside": {
+    connected_text: says(outsideWords),
+    schedule: says(noSchedule),
+    own_message: says(keepMessage),
+  },
+  "tool.private": {
+    put_to_owner: says(
+      "This came from [person]'s own mailbox: put it to them in this chat; they can tell you to add it.",
+    ),
+    mailbox_memory: says(
+      "This turn read [person]'s own mailbox, so nothing is saved to memory in it: put it to them in this chat.",
+    ),
+    privacy_check_failed: says(
+      "Avalon Flow couldn't check this turn's mailbox privacy, so nothing was done.",
+    ),
+    delegated_mailbox: says(
+      "This came from this person's own mailbox: put it to them in this chat; they can tell you to add it.",
+    ),
+  },
+  "tool.private_repo": {
+    this_chat: says(
+      "This turn read a repo for this chat, so it can only answer here: do that. Anything else waits for the next message.",
+    ),
+    named_person: says(
+      "This turn read a repo for [person], so it can only answer [person] here: do that. Anything else waits for [person]'s next message.",
+    ),
+  },
+  "tool.helper_model": {
+    model_not_allowed: says(
+      "Avalon Flow didn't start this task on [target]: [reason]. Nothing started, and no one was told.",
+    ),
+    model_check_failed: says(
+      "Avalon Flow can't check this task's model right now, so it didn't start it. Leave target.model and target.providerInstanceId out to run it on your own model.",
+    ),
+  },
+  "session.other": {
+    unclassified: says("The record does not identify which refusal the agent received."),
+  },
+  "session.review": {
+    review_search: says("This review has no web search."),
+    shared_session: says(SHARED_SESSION),
+    no_reason: noWords,
+  },
+  "session.bills": { bills_only: says(BILLS_ONLY), no_reason: noWords },
+  "session.triage": { issue_only: says(ISSUE_ONLY), no_reason: noWords },
+  "session.shared": { shared_session: says(SHARED_SESSION), no_reason: noWords },
+  "hold.quiet": relayHeld("in quiet hours"),
+  "hold.off": relayHeld("off"),
+  "hold.away": relayHeld("away"),
+  "hold.scheduled": {
+    silent: noWords,
+    relay_delivery: relayHeld("[availability]").relay_delivery,
+    recipient_not_signed_in: notSignedIn,
+  },
+  "hold.check_in": { check_in_notice: says(KIN_BLOCK_RULES["hold.check_in"]!.shown) },
+  "cap.daily": {
+    reset: says(KIN_BLOCK_RULES["cap.daily"]!.shown),
+    expired_tap: title("Daily limit, card tap released", null),
+    silent: noWords,
+  },
+  "cap.daily_teammates": {
+    reset: says(KIN_BLOCK_RULES["cap.daily_teammates"]!.shown),
+    expired_tap: title("Teammates' limit, card tap released", null),
+    silent: noWords,
+  },
+  "cap.teammate_turns": {
+    notice_direct: says(
+      "[Agent] has answered as much as it can for you today and didn't see your last message. Send it again later.",
+    ),
+    notice_group: says(
+      "[Agent] has answered as much as it can for [person] today and didn't see their last message. [Person] can send it again later.",
+    ),
+    silent: noWords,
+  },
+  "cap.mail_rule": {
+    first_notice: says(
+      "[Match]: this mail rule on [mailbox] reached its limit of [runs] and is held until [date]. Matched mail stays in the rule’s history in Settings → Connections.",
+    ),
+    silent: noWords,
+  },
+} satisfies DetailTable;
+
+const copy: Readonly<Partial<Record<string, Readonly<Partial<Record<string, DetailCopy>>>>>> =
+  KIN_BLOCK_DETAILS;
+
+/** Unknown codes fall back to the rule, never to guessed refusal words. */
+export function kinBlockRule(rule: string, detail?: string | null): KinBlockRule {
   const known = Object.hasOwn(KIN_BLOCK_RULES, rule) ? KIN_BLOCK_RULES[rule] : undefined;
-  return known ?? { name: rule, stops: "A rule this app doesn't know yet.", shown: null };
+  const base = known ?? { name: rule, stops: "A rule this app doesn't know yet.", shown: null };
+  const variants = Object.hasOwn(copy, rule) ? copy[rule] : undefined;
+  const specific =
+    detail != null && variants !== undefined && Object.hasOwn(variants, detail)
+      ? variants[detail]
+      : undefined;
+  return specific === undefined
+    ? base
+    : { ...base, name: specific.name ?? base.name, shown: specific.shown };
 }
