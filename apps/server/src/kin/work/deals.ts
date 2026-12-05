@@ -1397,7 +1397,7 @@ export const deals = Effect.fn("KinDeals.list")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinDealsInput,
   /** A coding agent's key reads it: nothing a key never carries (`keyedViewer`). */
-  options: { readonly keyed?: boolean } = {},
+  options: { readonly keyed?: boolean; readonly offset?: number } = {},
 ) {
   const reading = yield* dealReader(people, input.orgId);
   const { actor } = reading;
@@ -1451,9 +1451,10 @@ export const deals = Effect.fn("KinDeals.list")(function* (
     stored === "open"
       ? sql`r.due_at IS NULL, r.due_at, r.created_at, r.key`
       : sql`r.state = 'open' DESC, r.due_at IS NULL, r.due_at, r.closed_at DESC, r.key`;
+  const offset = options.offset ?? 0;
   const result = yield* Effect.gen(function* () {
     const rows = yield* sql<RecordRow>`${selectRecords(sql)} WHERE ${sql.and(filtered)}
-      ORDER BY ${order} LIMIT ${KIN_DEALS_CAP + 1}`;
+      ORDER BY ${order} LIMIT ${KIN_DEALS_CAP} OFFSET ${offset}`;
     const [{ total } = { total: 0 }] = yield* sql<{
       total: number;
     }>`SELECT COUNT(*) AS total FROM kin_records r WHERE ${sql.and(filtered)}`;
@@ -1463,12 +1464,12 @@ export const deals = Effect.fn("KinDeals.list")(function* (
       FROM kin_records r WHERE ${sql.and([...where, sql`r.state = 'open'`])}
       GROUP BY json_extract(r.fields_json, '$.value.currency') ORDER BY currency`;
     const { stages } = yield* stagesOf(input.orgId);
-    const shown = rows.slice(0, KIN_DEALS_CAP);
+    const shown = rows;
     const numbers = party === undefined ? yield* summary(input.orgId, viewer) : undefined;
     return {
       stages,
       deals: yield* dealsOut(input.orgId, viewer, shown),
-      more: Math.max(0, total - shown.length),
+      more: Math.max(0, total - offset - shown.length),
       open: {
         count: sums.reduce((sum, row) => sum + row.count, 0),
         values: sums.flatMap((row) =>

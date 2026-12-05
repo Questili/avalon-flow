@@ -147,6 +147,7 @@ export class KinMemoryChanges extends Context.Service<
         readonly orgId: KinOrgId;
         readonly text: string;
         readonly limit: number;
+        readonly offset?: number;
         readonly teamOnly?: boolean;
         /** From the items as last loaded (`KinMemoryPort.snapshot`): no lock, sync or repair. */
         readonly snapshot?: boolean;
@@ -714,7 +715,7 @@ const make = Effect.gen(function* () {
           ];
         })
         .toSorted((a, b) => b.recordedAt - a.recordedAt || a.itemId.localeCompare(b.itemId))
-        .slice(0, input.limit);
+        .slice(input.offset ?? 0, (input.offset ?? 0) + input.limit);
     }),
     readRules: Effect.fn("KinMemoryChanges.readRules")(function* (session, input) {
       yield* rulesOwner(session, input.orgId);

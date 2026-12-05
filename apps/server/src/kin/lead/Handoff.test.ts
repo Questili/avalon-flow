@@ -1984,7 +1984,8 @@ it.effect(
         assert.deepStrictEqual(
           yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId}
               AND chat_id IN (${ctx.chiefChat}, ${ctx.techChat}) AND relay_json IS NOT NULL
-            UNION ALL SELECT body FROM kin_held_posts WHERE org_id = ${orgId}`,
+            UNION ALL SELECT body FROM kin_held_posts WHERE org_id = ${orgId}
+              AND kind NOT LIKE 'kin-dm-news:%'`,
           [
             {
               body: 'Meera asked:\n"Why did the staging deploy fail last night?"\nTech lead suggests: Can I get access to the staging logs?',
@@ -2776,16 +2777,15 @@ const passedOnRequest = (mode: "words" | "held" | "tap" | "reply") =>
         postTo,
       );
       yield* sendAnswer;
-      if (mode === "held") {
-        assert.deepStrictEqual(yield* requestWaiting, [{ resolution: null }, { resolution: null }]);
-        yield* TestClock.adjust("1 minute");
-        yield* deliverHeld(orgId, chats);
-      }
       const resolved =
         mode === "reply"
           ? [{ resolution: null }, { resolution: "answered" }]
           : [{ resolution: "answered" }, { resolution: null }];
       assert.deepStrictEqual(yield* requestWaiting, resolved);
+      if (mode === "held") {
+        yield* TestClock.adjust("1 minute");
+        assert.strictEqual(yield* deliverHeld(orgId, chats), 0);
+      }
       yield* sendAnswer;
       assert.deepStrictEqual(yield* requestWaiting, resolved);
     }),
@@ -2796,7 +2796,7 @@ it.effect(
   () => passedOnRequest("words"),
 );
 
-it.effect("a held answer closes a passed-on request only when the answer posts", () =>
+it.effect("an answer closes a passed-on request in quiet hours before the notification", () =>
   passedOnRequest("held"),
 );
 
@@ -2828,7 +2828,8 @@ it.effect(
           );
         const relayed = sql`SELECT body FROM kin_messages WHERE org_id = ${orgId}
             AND relay_json IS NOT NULL
-          UNION ALL SELECT body FROM kin_held_posts WHERE org_id = ${orgId}`;
+          UNION ALL SELECT body FROM kin_held_posts WHERE org_id = ${orgId}
+            AND kind NOT LIKE 'kin-dm-news:%'`;
         // The agent's words are clean; hers name a sum Dev may not see, so nothing goes.
         const refused = yield* Effect.flip(up("Dev"));
         assert.strictEqual(refused.reason, "not_allowed");
@@ -2971,9 +2972,7 @@ it.effect("a teammate's words passed on still show", () =>
   ),
 );
 
-// Asked in Rhea's quiet hours, each card is in her chat at once and only its ring waits: no
-// "it arrives at" note is written, so a withdrawal has none to take back.
-it.effect("a question asked in someone's quiet hours posts at once, with no arrival note", () =>
+it.effect("quiet hours hold a personal question's push and the sender hears once", () =>
   runTeammate(({ ctx, mate }) =>
     Effect.gen(function* () {
       const { sql, orgId, owner, chats, services } = ctx;
@@ -3012,9 +3011,11 @@ it.effect("a question asked in someone's quiet hours posts at once, with no arri
       assert.equal(withdrew.state, "posted");
       assert.equal(delivered.state, "posted");
       const notes = Effect.map(history(), (page) =>
-        page.messages.filter((message) => message.body.includes("it arrives at")),
+        page.messages.filter((message) => message.body.includes("Rhea will be notified")),
       );
-      assert.deepStrictEqual(yield* notes, []);
+      const [notice] = yield* notes;
+      assert.strictEqual(notice?.author._tag, "system");
+      assert.lengthOf(yield* notes, 1);
       for (const { questionId } of [withdrew, delivered]) {
         const [row] = yield* sql<{ widgetId: string | null }>`SELECT widget_id AS "widgetId"
           FROM kin_questions WHERE org_id = ${orgId} AND question_id = ${questionId}`;
@@ -3032,7 +3033,7 @@ it.effect("a question asked in someone's quiet hours posts at once, with no arri
           queue,
         ),
       );
-      assert.deepStrictEqual(yield* notes, []);
+      assert.lengthOf(yield* notes, 1);
     }),
   ),
 );
