@@ -40,12 +40,14 @@ import {
   askedIn,
   destination,
   effectiveAudience,
+  turnAsker,
   turnChat,
   turnPeople,
 } from "./Audience.ts";
 import * as KinLevels from "./KinLevels.ts";
 import { directKey } from "./LeadAccess.ts";
 import { OUTSIDE_ASK, outsideStamp } from "./OutsideContent.ts";
+import { queuePersonPush } from "../push/personPost.ts";
 import { holdFor, holdLine, urgentNow } from "../triggers/quietHold.ts";
 import { unreadableBy } from "../work/teamView.ts";
 
@@ -78,6 +80,8 @@ export const isHeld = (posted: KinMessage | HeldPost): posted is HeldPost =>
 type WidgetInput = Parameters<KinChatService["Service"]["upsertWidget"]>[1];
 type AskInput = Parameters<KinChatService["Service"]["ask"]>[1];
 type AskToInput = AskInput & {
+  readonly urgent?: true;
+  readonly requestedBy?: { readonly personId: KinPersonId; readonly chatId: KinChatId };
   readonly revise?: Pick<
     Parameters<KinChatService["Service"]["reviseChoice"]>[0],
     "widgetId" | "expectedRevision"
@@ -474,10 +478,22 @@ const make = Effect.gen(function* () {
       input: AskToInput,
       bind: (widget: KinWidget | null) => Effect.Effect<void, SqlError.SqlError>,
     ) {
-      if (input.revise === undefined)
-        return yield* chat
-          .ask({ ...agent, hostPosted: true }, { ...input, forChat: true })
-          .pipe(Effect.tap(bind));
+      if (input.revise === undefined) {
+        const widget = yield* chat.ask({ ...agent, hostPosted: true }, { ...input, forChat: true });
+        yield* bind(widget);
+        if (input.requestedBy !== undefined && input.requestedBy.personId !== personId)
+          yield* queuePersonPush(
+            {
+              ...widget,
+              personId,
+              senderId: input.requestedBy.personId,
+              sourceChatId: input.requestedBy.chatId,
+              urgent: input.urgent === true,
+            },
+            chat,
+          );
+        return widget;
+      }
       yield* input.recheck ?? Effect.void;
       return yield* chat.reviseChoice({
         orgId: agent.orgId,
@@ -574,11 +590,17 @@ const make = Effect.gen(function* () {
                   },
                   chat,
                 );
+          const turn = yield* turnOf(agent);
+          const senderId =
+            input.relay?.personId ?? (turn === undefined ? null : yield* turnAsker(turn));
           const held =
             input.urgent === undefined
               ? yield* holdFor({ ...where, notBefore: input.notBefore })
               : undefined;
-          if (held !== undefined)
+          if (
+            held !== undefined &&
+            (senderId === null || senderId === personId || held.why === "away")
+          )
             return {
               _tag: "held" as const,
               zone: held.zone,
@@ -603,6 +625,20 @@ const make = Effect.gen(function* () {
             forChat: true,
             ...(input.relay === undefined ? {} : { relay: input.relay }),
           });
+          if (senderId !== null && senderId !== personId) {
+            const source = turn === undefined ? undefined : yield* turnChat(turn);
+            yield* queuePersonPush(
+              {
+                ...where,
+                senderId,
+                messageId: sent.messageId,
+                urgent: input.urgent !== undefined,
+                ...(source === undefined ? {} : { sourceChatId: KinChatId.make(source.chatId) }),
+                ...(input.notBefore === undefined ? {} : { notBefore: input.notBefore }),
+              },
+              chat,
+            );
+          }
           return replaced === 0 ? sent : { ...sent, replaced };
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
         { personId, text: input.body },
