@@ -403,6 +403,7 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
       return yield* askReview(yield* McpInvocationContext, input).pipe(
         Effect.provide(ghApiLayer),
         Effect.provideService(KinEventQueue, Context.get(services, KinEventQueue)),
+        Effect.provideService(KinChatService, Context.get(services, KinChatService)),
       );
     }, Effect.mapError(failure)),
   ),
@@ -459,7 +460,7 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
     Effect.fn("KinLeadToolkit.githubLink")(function* (input) {
       const lead = yield* resolveLead(yield* McpInvocationContext);
       yield* admitted(lead, "kin_github_link", input);
-      return yield* linkGithubItem(lead, input);
+      return yield* linkGithubItem(lead, input).pipe(Effect.provide(ghApiLayer));
     }, Effect.mapError(failure)),
   ),
 });
