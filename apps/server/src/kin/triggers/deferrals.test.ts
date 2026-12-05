@@ -38,14 +38,12 @@ import * as Vcs from "../../vcs/VcsProcess.ts";
 import * as Chat from "../chat/KinChatService.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { iso } from "../dayText.ts";
-import { turnAudience } from "../lead/Audience.ts";
 import * as Budget from "../lead/KinBudget.ts";
 import * as Queue from "../lead/KinEventQueue.ts";
 import * as LeadDelivery from "../lead/LeadDelivery.ts";
 import { leadWakeup } from "../lead/LeadDelivery.testkit.ts";
 import { memoryLayer } from "../lead/layer.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
-import { laneFor } from "../reply/replyLane.ts";
 import { fixtureItem } from "../memory/__fixtures__/items.ts";
 import { fakeRepository } from "../memory/__fixtures__/repository.ts";
 import * as Memory from "../memory/Memory.ts";
@@ -53,7 +51,7 @@ import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as MemoryConfig from "../memory/MemoryConfig.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
 import * as Scan from "../memory/secretScan.ts";
-import { scheduledId } from "../scheduled/rows.ts";
+import { scheduleRows, scheduledId } from "../scheduled/rows.ts";
 import { readRuns } from "../scheduled/runs.ts";
 import * as DeferralFlow from "./deferralFlow.ts";
 import { KinDeferralGithubReader, type GithubLinkState } from "./deferralGithub.ts";
@@ -1277,13 +1275,16 @@ it.effect("a co-owner demoted to member can't Undo the card they set", () =>
 
 it.effect("late due fires ask immediately with the right reason on each side of 30 minutes", () => {
   const late = makeDeferral("def-1");
-  const lessLate = makeDeferral("def-2", { due: "2026-11-13T10:00+05:30" });
+  const lessLate = makeDeferral("def-2", { due: "2026-11-13T10:00+05:30", said_by: "owner-a" });
   const lessLateDue = Date.parse("2026-11-13T04:30:00.000Z");
   return Effect.gen(function* () {
     yield* setup();
     const service = yield* TriggerService.KinTriggerService;
     yield* service.syncItem(late);
     yield* service.syncItem(lessLate);
+    const sql = yield* SqlClient.SqlClient;
+    const [listed] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", lessLate.id) });
+    assert.strictEqual(listed?.agentRuns, 1);
 
     const wake = lessLateDue + 15 * 60_000;
     yield* tick(wake);
@@ -1875,6 +1876,8 @@ it.effect("remind, ask and chase act at due, noting lateness", () => {
     );
     assert.equal((yield* runOf("def-x"))?.state, "armed");
     const settledAt = iso(dueAt + 20 * 60_000);
+    const [chasing] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", chase.id) });
+    assert.strictEqual(chasing?.agentRuns, 1);
     assert.deepStrictEqual(yield* readRuns(sql, orgId, scheduledId("once", chase.id), 5), [
       { at: settledAt, outcome: "posted" },
     ]);
@@ -2079,23 +2082,7 @@ it.effect("a reminder set privately in a group later shared fires into the owner
     yield* join("group-teammate", { _tag: "person", personId: KinPersonId.make("teammate") });
     yield* tick(dueAt);
 
-    const eventId = yield* reminderEvent();
-    const [due] = yield* sql<{
-      json: string;
-    }>`SELECT json FROM kin_events WHERE event_id = ${eventId}`;
-    assert.notProperty(JSON.parse(due!.json), "origin");
-    yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status,
-        event_ids) VALUES ('fire-wake', ${orgId}, ${lead}, 'test', 0, 'running', json_array(${eventId}))`;
-    yield* sql`UPDATE kin_events SET state = 'claimed', wakeup_id = 'fire-wake' WHERE event_id = ${eventId}`;
-    const turn = { orgId, agentId: lead, wakeupId: KinWakeupId.make("fire-wake") };
-    assert.equal(yield* turnAudience(turn), "owner_only");
-    assert.deepInclude(Option.getOrThrow(yield* laneFor(turn)), {
-      chatId: KinChatId.make(`chat-${orgId}`),
-    });
-    yield* sql`UPDATE kin_events SET state = 'queued', wakeup_id = NULL WHERE event_id = ${eventId}`;
-    yield* sql`DELETE FROM kin_wakeups WHERE wakeup_id = 'fire-wake'`;
-    yield* leadWakeup({ orgId, eventId, chatId: `chat-${orgId}`, body: "Your reminder." });
-    yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
+    assert.isEmpty(yield* handedReminders());
     assert.equal((yield* reminderCard("def-g", dueAt)).chatId, `chat-${orgId}`);
     const inGroup =
       yield* sql`SELECT 1 FROM kin_messages m JOIN kin_chats c ON c.chat_id = m.chat_id
@@ -2104,10 +2091,12 @@ it.effect("a reminder set privately in a group later shared fires into the owner
   }).pipe(Effect.provide(layerFor([remind])));
 });
 
-it.effect("a due reminder wakes the agent that promised it, else the chief of staff", () => {
+it.effect("an old agent reminder wakes its promiser, else the chief of staff", () => {
   const made = (id: string, by: string) =>
     makeDeferral(id, {
       on_due: "remind",
+      said_by: by,
+      trust: "agent",
       chat: KinChatId.make("group-a"),
       source_event: KinEventId.make(`set-${by}`),
     });
@@ -2682,10 +2671,10 @@ it.effect.each([
         assert.deepStrictEqual({ triggers: yield* rows, runs: yield* runs }, before);
         yield* tick(dueAt);
         yield* tick(dueAt);
-        assert.deepStrictEqual(
-          (yield* handedReminders()).map((row) => row.itemId),
-          ["def-written"],
-        );
+        assert.isEmpty(yield* handedReminders());
+        const posts = yield* sql`SELECT message_id FROM kin_messages WHERE org_id = ${orgId}
+          AND widget_id = ${kinReminderWidgetId(orgId, "def-written", dueAt)} ORDER BY seq`;
+        assert.lengthOf(posts, 1);
         return;
       }
 

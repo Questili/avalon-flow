@@ -30,6 +30,7 @@ import { hex } from "../../triggers/deferrals.ts";
 import * as KinSchedules from "../../triggers/kinSchedules.ts";
 import { budgetAllows } from "../admit.ts";
 import { makeCheckIn } from "./checkIn.ts";
+import { projectSchedulePause } from "../../scheduled/cardState.ts";
 import { notice } from "../../scheduled/notice.ts";
 import { scheduledTaskWidgetId, taskFallback } from "./task.ts";
 
@@ -157,7 +158,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
         : undefined;
       const every = KinSchedules.everyOf(task, row.looseAt) ?? card?.every;
       if (every === undefined) return skipped;
-      const base: KinScheduledTaskCard = {
+      const base = yield* projectSchedulePause(sql, orgId, "native", {
         itemId,
         title: withheld ? "" : task.title,
         every,
@@ -167,7 +168,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
         around: KinSchedules.isAround(task, row.looseAt),
         lastRun: card?.lastRun ?? null,
         ...(card?.askedBy === undefined ? {} : { askedBy: card.askedBy }),
-      };
+      });
       const at = fire.dueAt;
       const settleCard = (lastRun: KinScheduledTaskCard["lastRun"]) =>
         Option.isSome(widget) ? cards.update(widget.value, { ...base, lastRun }, now) : Effect.void;
@@ -285,7 +286,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
         receivedAt: fire.firedAt,
         provenance: { _tag: "system" },
         dedupeKey,
-        subject: { type: "scheduled_task", itemId, runId },
+        subject: { type: "scheduled_task", itemId, runId, triggerId: payload.triggerId },
         lateByMs: fire.lateByMs,
         ...(lane === undefined
           ? origin === undefined

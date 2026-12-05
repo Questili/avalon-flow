@@ -17,7 +17,9 @@ import * as Inbox from "../triggers/KinTriggerInbox.ts";
 import { KinDeferralSweep, makeDeferral } from "./kinds/deferral.ts";
 import { makeNativeTask } from "./kinds/nativeTask.ts";
 import { makeReminder } from "./kinds/reminder.ts";
-import { makeTask } from "./kinds/task.ts";
+import { updateScheduleCard } from "../scheduled/cardState.ts";
+import { iso } from "../dayText.ts";
+import { clearDroppedTaskTap, makeTask } from "./kinds/task.ts";
 import { GIVE_UP_MS } from "./stale.ts";
 
 export class KinHandlerError extends Schema.TaggedError<KinHandlerError>()("KinHandlerError", {
@@ -134,6 +136,20 @@ const make = Effect.gen(function* () {
           if (gate.kind === "wait") return {};
           if (gate.kind === "failed" && target?.headsUp === false)
             yield* recordRun(results, orgId, target.id, fireId, now, gate.reason);
+          const tap = yield* clearDroppedTaskTap(sql, fire);
+          if (tap !== undefined)
+            yield* updateScheduleCard(results, orgId, tap.itemId, now, (card) =>
+              card.lastRun?.status === "running" && card.lastRun.at === iso(tap.at)
+                ? {
+                    ...card,
+                    lastRun: {
+                      at: iso(tap.at),
+                      status: "skipped",
+                      note: gate.kind === "failed" ? gate.reason : "the scheduled run was held.",
+                    },
+                  }
+                : undefined,
+            );
           yield* Inbox.consumeScheduled(sql, fire, now);
           return {};
         }

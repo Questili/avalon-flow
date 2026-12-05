@@ -15,7 +15,7 @@ const Text = KinTrimmedText;
 const Person = Schema.Struct({ personId: KinPersonId, name: Schema.String });
 
 export const KinScheduledRun = Schema.Union([
-  Schema.Struct({ at: Instant, outcome: Schema.Literal("posted") }),
+  Schema.Struct({ at: Instant, outcome: Schema.Literals(["posted", "nothing_new"]) }),
   Schema.Struct({ at: Instant, outcome: Schema.Literal("could_not_run"), reason: Schema.String }),
 ]);
 export type KinScheduledRun = typeof KinScheduledRun.Type;

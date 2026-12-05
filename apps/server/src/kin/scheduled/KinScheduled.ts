@@ -16,11 +16,13 @@ import {
   type KinScheduledListInput,
   type KinScheduledPause,
   type KinScheduledRow,
+  type KinTriggerSchedule,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -31,7 +33,12 @@ import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { iso } from "../dayText.ts";
 import * as Native from "../triggers/kinSchedules.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
-import { nextRun } from "../widgets/scheduledTaskCard.ts";
+import { onHostClock } from "../pulse/checkInSeeds.ts";
+import { ownerZone } from "../work/recordRows.ts";
+import { KinChatHub } from "../chat/KinChatHub.ts";
+import { KinChatRepository } from "../chat/KinChatRepository.ts";
+import { canResume, paused, resumeSchedule, resumedCard } from "./controls.ts";
+import { pausedCard, updateScheduleCard } from "./cardState.ts";
 import { allowance, readRuns } from "./runs.ts";
 import { decodeSchedule, personAccess, scheduleRows, type SourceRow } from "./rows.ts";
 
@@ -59,8 +66,6 @@ const asChatError = (error: unknown) =>
       );
 
 type Viewer = { readonly personId: string; readonly access: KinPersonAccess };
-const paused = (row: SourceRow) =>
-  row.pausedAt !== null || Boolean(row.ownerLeft) || (!row.on && !row.completed);
 
 function permissions(viewer: Viewer, row: SourceRow) {
   const own = viewer.personId === row.ownerId;
@@ -69,19 +74,32 @@ function permissions(viewer: Viewer, row: SourceRow) {
   const locked = row.pausedByOwner === 1;
   return {
     pause: manager && !paused(row) && !row.completed && !row.ownerLeft,
-    resume:
-      manager &&
-      paused(row) &&
-      !row.completed &&
-      !row.ownerLeft &&
-      (!locked || (owner && (!own || viewer.access === "owner"))) &&
-      (row.ownerAccess !== "owner" || own),
+    resume: canResume(viewer, row),
     delete: manager,
     runNow:
       own && !row.completed && !row.ownerLeft && !locked && (row.kind !== "native" || row.on === 1),
     edit: own && row.kind === "native" && row.repeats === 1 && !row.completed && !row.ownerLeft,
   };
 }
+const ownTiming = (row: SourceRow, schedule: KinTriggerSchedule) => {
+  if (row.kind !== "native" || schedule.type !== "fixed_time") return undefined;
+  const host = Native.everyOf(
+    {
+      scheduleType: schedule.type,
+      timeOfDay: schedule.timeOfDay,
+      weekdays: JSON.stringify(schedule.weekdays),
+    },
+    row.looseAt,
+  );
+  const own = Option.getOrUndefined(Native.decodeOwnerTime(row.ownerTime));
+  return host !== undefined &&
+    own !== undefined &&
+    host.at === own.host.at &&
+    host.days.join() === own.host.days.join()
+    ? own
+    : undefined;
+};
+
 const encodeFire = Schema.encodeEffect(Schema.fromJsonString(KinTriggerFired));
 
 export class KinScheduled extends Context.Service<
@@ -123,6 +141,13 @@ export class KinScheduled extends Context.Service<
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const cards = {
+    sql,
+    repo: yield* KinChatRepository,
+    hub: yield* Effect.serviceOption(KinChatHub),
+  };
+  const clockZone = (orgId: PersonIdentity["orgId"]) =>
+    ownerZone(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   let native: Native.KinSchedules["Service"] | undefined;
 
   const viewerOf = Effect.fn("KinScheduled.viewer")(function* (
@@ -150,11 +175,13 @@ const make = Effect.gen(function* () {
   });
 
   const present = Effect.fn("KinScheduled.present")(function* (
+    zone: string | undefined,
     row: SourceRow,
     viewer: Viewer,
     lastRun: KinScheduledRow["lastRun"],
   ): Effect.fn.Return<KinScheduledRow, Schema.SchemaError> {
     const schedule = yield* decodeSchedule(row.schedule);
+    const own = ownTiming(row, schedule);
     const isPaused = paused(row);
     return {
       id: row.id,
@@ -171,8 +198,15 @@ const make = Effect.gen(function* () {
           ? null
           : { chatId: KinChatId.make(row.chatId), name: row.chatName ?? "" },
       createdAt: iso(row.createdAt),
-      schedule,
-      timeZone: row.zone,
+      schedule:
+        own === undefined
+          ? schedule
+          : {
+              type: "fixed_time",
+              timeOfDay: own.at,
+              weekdays: own.days,
+            },
+      timeZone: own === undefined ? row.zone : (zone ?? row.zone),
       nextAt:
         isPaused || row.completed
           ? null
@@ -224,9 +258,10 @@ const make = Effect.gen(function* () {
       viewer,
       yield* Clock.currentTimeMillis,
     );
+    const zone = rows.some((row) => row.ownerTime !== null) ? yield* clockZone(orgId) : undefined;
     const items = yield* Effect.forEach(rows, (row) =>
       readRuns(sql, orgId, row.id, 1).pipe(
-        Effect.flatMap((runs) => present(row, viewer, runs[0] ?? null)),
+        Effect.flatMap((runs) => present(zone, row, viewer, runs[0] ?? null)),
       ),
     );
     return {
@@ -242,7 +277,8 @@ const make = Effect.gen(function* () {
   ) {
     const { row, viewer } = yield* lookup(actor, input);
     const runs = yield* readRuns(sql, input.orgId, row.id, 5);
-    return { item: yield* present(row, viewer, runs[0] ?? null), words: row.words, runs };
+    const zone = row.ownerTime === null ? row.zone : yield* clockZone(input.orgId);
+    return { item: yield* present(zone, row, viewer, runs[0] ?? null), words: row.words, runs };
   }, Effect.catch(asChatError));
 
   const pause = Effect.fn("KinScheduled.pause")(
@@ -260,6 +296,8 @@ const make = Effect.gen(function* () {
         ${kinOwnerLevel(viewer.access) && row.ownerId !== viewer.personId ? 1 : 0}, ${input.note ?? null})
       ON CONFLICT (org_id, id) DO UPDATE SET paused_at = excluded.paused_at,
         paused_by = excluded.paused_by, paused_by_owner = excluded.paused_by_owner, note = excluded.note`;
+      if (row.kind !== "once")
+        yield* updateScheduleCard(cards, input.orgId, row.itemId, now, pausedCard);
     },
     sql.withTransaction,
     Effect.catch(asChatError),
@@ -280,33 +318,12 @@ const make = Effect.gen(function* () {
             : "Only the owner or a co-owner can lift this pause.",
         );
       }
-      const { orgId } = input;
       const now = yield* Clock.currentTimeMillis;
-      yield* sql`UPDATE kin_scheduled_control SET paused_at = NULL, paused_by = NULL,
-      paused_by_owner = 0, note = NULL WHERE org_id = ${orgId} AND id = ${row.id}`;
-      yield* sql`UPDATE kin_scheduled_results SET counts_as_failure = 0 WHERE org_id = ${orgId} AND id = ${row.id}`;
-      if (row.kind === "native" && !row.on)
-        yield* sql`UPDATE kin_schedules SET pending_enabled = 1, updated_at = ${now}
-        WHERE org_id = ${orgId} AND schedule_id = ${row.itemId}`;
-      if (row.kind === "memory" && !row.on) {
-        const schedule = yield* decodeSchedule(row.schedule);
-        const next =
-          schedule.type === "fixed_time"
-            ? nextRun(
-                { at: schedule.timeOfDay, days: schedule.weekdays ?? [0, 1, 2, 3, 4, 5, 6] },
-                now,
-                row.zone,
-              )
-            : null;
-        yield* sql`UPDATE kin_scheduled_tasks SET paused = 0, updated_at = ${now}
-        WHERE org_id = ${orgId} AND item_id = ${row.itemId}`;
-        yield* sql`UPDATE kin_triggers SET enabled = 1, next_run_at = ${next}, updated_at = ${now}
-        WHERE org_id = ${orgId} AND trigger_id = ${row.id}`;
-      }
-      if (row.kind === "once")
-        yield* sql`UPDATE kin_trigger_inbox SET retry_at = NULL WHERE org_id = ${orgId}
-        AND consumed_at IS NULL AND retry_at = 9007199254740991
-        AND json_extract(payload_json, '$.payload.triggerId') = ${row.id}`;
+      const next = yield* resumeSchedule(sql, input.orgId, row, now);
+      if (row.kind !== "once")
+        yield* updateScheduleCard(cards, input.orgId, row.itemId, now, (card) =>
+          resumedCard(card, next),
+        );
     },
     sql.withTransaction,
     Effect.catch(asChatError),
@@ -369,8 +386,9 @@ const make = Effect.gen(function* () {
       } else {
         const schedule = yield* decodeSchedule(row.schedule);
         if (schedule.type !== "once") return yield* invalid("This item doesn't have a due time.");
-        const dueAt = row.dueState === "snoozed" ? Date.parse(schedule.runAt) : row.dueAt;
-        if (dueAt === null) return yield* invalid("This item doesn't have a due time.");
+        const dueAt = row.dueState === "snoozed" ? row.snoozedUntil : row.dueAt;
+        if (dueAt === null || !Number.isSafeInteger(dueAt))
+          return yield* invalid("This item doesn't have a due time.");
         const [pending] = yield* sql`SELECT 1 FROM kin_trigger_inbox WHERE org_id = ${orgId}
         AND consumed_at IS NULL AND fire_id LIKE 'scheduled-now:%'
         AND json_extract(payload_json, '$.payload.triggerId') = ${row.id} ORDER BY fire_id LIMIT 1`;
@@ -414,6 +432,13 @@ const make = Effect.gen(function* () {
     if (source === undefined || source.deletedAt !== null || source.saidBy !== actor.personId)
       return yield* absent;
     if (native === undefined) return yield* invalid("Edit this item in the chat where it was set.");
+    const now = yield* Clock.currentTimeMillis;
+    const own = ownTiming(row, timing);
+    const zone = own === undefined ? undefined : yield* clockZone(input.orgId);
+    const every = {
+      ...input.every,
+      days: [...new Set(input.every.days)].toSorted((a, b) => a - b),
+    };
     yield* native.save({
       orgId: source.orgId,
       scheduleId: source.scheduleId,
@@ -424,10 +449,14 @@ const make = Effect.gen(function* () {
       existing: true,
       title: input.title,
       prompt: input.words,
-      every: input.every,
+      every:
+        zone === undefined
+          ? every
+          : onHostClock(every.at, every.days, zone, Native.hostTimeZone(), now),
+      ownerTime: zone === undefined ? undefined : every,
       around: input.around ?? source.looseAt !== null,
       ...(source.audience === "shared" ? { audience: "shared" as const } : { audience: undefined }),
-      now: yield* Clock.currentTimeMillis,
+      now,
     });
   }, Effect.catch(asChatError));
 

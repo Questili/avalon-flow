@@ -1,5 +1,5 @@
 import {
-  KinScheduledId,
+  type KinScheduledId,
   KinTriggerSchedule,
   type KinOrgId,
   type KinPersonAccess,
@@ -14,19 +14,47 @@ import { hostTimeZone } from "../triggers/kinSchedules.ts";
 
 export const decodeSchedule = Schema.decodeUnknownEffect(Schema.fromJsonString(KinTriggerSchedule));
 
+const scheduleSetter = Effect.fn("KinScheduled.setter")(function* (
+  sql: SqlClient.SqlClient,
+  item: MemoryItemHead,
+) {
+  if (item.said_by === undefined) return undefined;
+  const chatSource =
+    item.chat !== undefined &&
+    item.source_event !== undefined &&
+    (item.trust === "owner" || item.trust === "member");
+  const [person] = yield* sql<{ personId: string }>`SELECT p.person_id AS "personId"
+    FROM kin_people p
+    LEFT JOIN kin_events e ON e.org_id = p.org_id AND e.event_id = ${chatSource ? item.source_event : null}
+    WHERE p.org_id = ${item.orgId} AND p.person_id = COALESCE(
+      CASE WHEN json_valid(e.json) AND json_extract(e.json, '$.provenance._tag') = 'human'
+        THEN json_extract(e.json, '$.provenance.personId') END,
+      (SELECT a.person_id FROM kin_people a WHERE a.org_id = p.org_id
+        AND (a.person_id = ${item.said_by} OR (${chatSource ? 1 : 0} = 1
+          AND (a.handle = ${item.said_by} OR
+            (${item.said_by} = 'owner' AND ${sql.literal(accessSql("a"))} = 'owner'))))
+        ORDER BY
+          CASE WHEN ${item.said_by} = 'owner' AND ${sql.literal(accessSql("a"))} = 'owner' THEN 0
+            WHEN a.person_id = ${item.said_by} THEN 1 ELSE 2 END,
+          a.removed_at IS NOT NULL, a.person_id LIMIT 1))
+    ORDER BY p.person_id LIMIT 1`;
+  return person?.personId;
+});
+
 export const rememberSchedule = Effect.fn("KinScheduled.rememberMemory")(function* (
   item: MemoryItemHead,
   id: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  if (item.said_by === undefined) {
+  const setter = yield* scheduleSetter(sql, item);
+  if (setter === undefined) {
     yield* sql`DELETE FROM kin_scheduled_memory WHERE org_id = ${item.orgId} AND id = ${id}`;
     return;
   }
   yield* sql`INSERT INTO kin_scheduled_memory (org_id, id, item_id, owner_person_id, chat_id, title, words)
     SELECT p.org_id, ${id}, ${item.id}, p.person_id, c.chat_id, ${item.title}, ${item.what ?? item.title}
     FROM kin_people p LEFT JOIN kin_chats c ON c.org_id = p.org_id AND c.chat_id = ${item.chat ?? null}
-    WHERE p.org_id = ${item.orgId} AND p.person_id = ${item.said_by}
+    WHERE p.org_id = ${item.orgId} AND p.person_id = ${setter}
       AND NOT EXISTS (SELECT 1 FROM kin_scheduled_control x WHERE x.org_id = p.org_id
         AND x.id = ${id} AND x.deleted_at IS NOT NULL)
     ON CONFLICT (org_id, id) DO UPDATE SET owner_person_id = excluded.owner_person_id,
@@ -54,6 +82,9 @@ export interface SourceRow {
   readonly repeats: number;
   readonly agentRuns: number;
   readonly schedule: string;
+  readonly ownerTime: string | null;
+  readonly looseAt: string | null;
+  readonly snoozedUntil: number | null;
   readonly zone: string;
   readonly dueAt: number | null;
   readonly dueState: string | null;
@@ -84,7 +115,8 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
       json_extract(n.schedule_json, '$.type') = 'once' AND n.next_run_at IS NULL
         AND n.last_run_at IS NOT NULL AS completed,
       json_extract(n.schedule_json, '$.type') <> 'once' AS repeats, 1 AS agent_runs,
-      n.schedule_json AS schedule, COALESCE(s.scheduled_zone, ${hostTimeZone()}) AS zone,
+      n.schedule_json AS schedule, s.owner_time_json AS owner_time, s.loose_at AS loose_at,
+      NULL AS snoozed_until, COALESCE(s.scheduled_zone, ${hostTimeZone()}) AS zone,
       NULL AS due_at, NULL AS due_state, unixepoch(n.next_run_at, 'subsec') * 1000 AS next_at, s.created_at
     FROM kin_schedules s JOIN scheduled_tasks n ON n.task_id = s.task_id
     WHERE s.org_id = ${orgId} AND s.check_in = 0 AND s.deleted_at IS NULL
@@ -96,7 +128,10 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
         THEN substr(c.direct_key, instr(c.direct_key, ':') + 1) END), m.chat_id, m.title, m.words,
       CASE WHEN d.item_id IS NOT NULL THEN 1 ELSE t.enabled AND NOT k.paused END,
       d.item_id IS NOT NULL AND d.state NOT IN ('armed','snoozed'), d.item_id IS NULL,
-      d.on_due IS NULL OR d.on_due <> 'remind', t.schedule_json, t.time_zone, d.due_at,
+      d.on_due IS NULL OR d.on_due <> 'remind', t.schedule_json, NULL, NULL,
+      CASE WHEN d.state = 'snoozed' AND json_valid(d.snapshot_json)
+        THEN json_extract(d.snapshot_json, '$.snoozedUntil') END,
+      t.time_zone, d.due_at,
       d.state, t.next_run_at, t.created_at
     FROM kin_scheduled_memory m JOIN kin_triggers t ON t.org_id = m.org_id AND t.trigger_id = m.id
     LEFT JOIN kin_scheduled_tasks k ON k.org_id = m.org_id AND k.item_id = m.item_id AND m.id LIKE 'schedule:%'
@@ -111,7 +146,8 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
     ${sql.literal(accessSql("p"))} AS "ownerAccess", p.removed_at IS NOT NULL AS "ownerLeft",
     s.title, s.words, s.agent_id AS "agentId", a.name AS "agentName", s.chat_id AS "chatId",
     COALESCE(c.title, a.name) AS "chatName", s.on_switch AS "on", s.completed, s.repeats,
-    s.agent_runs AS "agentRuns", s.schedule, s.zone, s.due_at AS "dueAt", s.due_state AS "dueState",
+    s.agent_runs AS "agentRuns", s.schedule, s.owner_time AS "ownerTime", s.loose_at AS "looseAt",
+    s.snoozed_until AS "snoozedUntil", s.zone, s.due_at AS "dueAt", s.due_state AS "dueState",
     s.next_at AS "nextAt", s.created_at AS "createdAt", x.paused_at AS "pausedAt",
     x.paused_by AS "pausedBy", who.display_name AS "pausedName",
     x.paused_by_owner AS "pausedByOwner", x.note, x.waiting_until AS "waitingUntil",
@@ -138,11 +174,4 @@ export const personAccess = Effect.fn("KinScheduled.personAccess")(function* (
   return row;
 });
 
-export const scheduledId = (kind: "native" | "memory" | "once", itemId: string) =>
-  KinScheduledId.make(
-    kind === "native"
-      ? `native:${itemId}`
-      : kind === "memory"
-        ? `schedule:${itemId}`
-        : `deferral:${itemId}:due`,
-  );
+export { scheduledId } from "./wait.ts";

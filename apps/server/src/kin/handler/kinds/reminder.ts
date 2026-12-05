@@ -56,6 +56,7 @@ import {
   hex,
 } from "../../triggers/deferrals.ts";
 import { iso } from "../../dayText.ts";
+import { scheduleRows, scheduledId } from "../../scheduled/rows.ts";
 
 import { admit } from "../admit.ts";
 
@@ -524,16 +525,6 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
             ? { agentId: chatOwn.agentId, ...chatOwn.lead, origin: undefined }
             : undefined
         : undefined;
-    const [scheduled] = yield* sql`SELECT 1 FROM kin_scheduled_memory
-      WHERE org_id = ${orgId} AND id = ${deferralTriggerId(itemId, "due")} ORDER BY id LIMIT 1`;
-    const fixed = scheduled !== undefined;
-    const reason =
-      reminderLead === undefined || fixed
-        ? undefined
-        : yield* admit(orgId, reminderLead, "P1").pipe(
-            Effect.provideService(KinBudget.KinBudget, budget),
-            Effect.provideService(SqlClient.SqlClient, sql),
-          );
     return Effect.gen(function* () {
       if (!(yield* currentRun)) return;
       const title = item?.title ?? itemId;
@@ -547,6 +538,15 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
         yield* skipSetAside(orgId, itemId, run, snapshot, skippedRecord, now);
         return { outcome: "skipped", reason: "its record is set aside" } as const;
       }
+      const [scheduled] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
+      const fixed = scheduled?.agentRuns === 0;
+      const reason =
+        reminderLead === undefined || fixed
+          ? undefined
+          : yield* admit(orgId, reminderLead, "P1").pipe(
+              Effect.provideService(KinBudget.KinBudget, budget),
+              Effect.provideService(SqlClient.SqlClient, sql),
+            );
       const lead = reason === undefined && !fixed ? reminderLead : undefined;
       const delivered = yield* remind({
         orgId,

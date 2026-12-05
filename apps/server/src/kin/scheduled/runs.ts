@@ -17,10 +17,12 @@ import * as Reach from "../lead/Reach.ts";
 import { validZone } from "../triggers/quietHold.ts";
 import { directChatWith } from "../triggers/deferralOrigin.ts";
 import { readOwnerZone } from "../work/recordRows.ts";
+import { pausedCard, updateScheduleCard } from "./cardState.ts";
 import { notice } from "./notice.ts";
 import { clearWait, targetOf } from "./wait.ts";
 import { personAccess, scheduleRows, type SourceRow } from "./rows.ts";
 
+export const NOTHING_TO_REPORT = "nothing to report.";
 export const failurePause = "Paused after 3 failed runs";
 export const manualScheduledFire = (fireId: string) =>
   fireId.endsWith(":manual") ||
@@ -65,7 +67,9 @@ export const readRuns = Effect.fn("KinScheduled.readRuns")(function* (
   return rows.map(({ at, reason }) =>
     reason === null
       ? { at: iso(at), outcome: "posted" as const }
-      : { at: iso(at), outcome: "could_not_run" as const, reason },
+      : reason === NOTHING_TO_REPORT
+        ? { at: iso(at), outcome: "nothing_new" as const }
+        : { at: iso(at), outcome: "could_not_run" as const, reason },
   );
 });
 
@@ -130,7 +134,7 @@ export const scheduledGate = Effect.fn("KinScheduled.gate")(function* (
       row,
       reason: "The person who set it can no longer use its chat.",
     };
-  if (row.agentRuns === 1 && row.agentId !== null) {
+  if (row.kind !== "once" && row.agentRuns === 1 && row.agentId !== null) {
     const allowed = yield* Reach.reaches(
       orgId,
       Reach.person(KinPersonId.make(row.ownerId)),
@@ -181,7 +185,7 @@ export const recordRun = Effect.fn("KinScheduled.recordRun")(function* (
   fireId: string,
   at: number,
   reason: string | null,
-  countsAsFailure = reason !== null,
+  countsAsFailure = reason !== null && reason !== NOTHING_TO_REPORT,
 ) {
   const { sql } = deps;
   const [row] = yield* scheduleRows(sql, orgId, { id });
@@ -203,6 +207,7 @@ export const recordRun = Effect.fn("KinScheduled.recordRun")(function* (
     VALUES (${orgId}, ${id}, ${at}, ${failurePause})
     ON CONFLICT (org_id, id) DO UPDATE SET paused_at = excluded.paused_at,
       note = excluded.note, paused_by = NULL, paused_by_owner = 0`;
+  yield* updateScheduleCard(deps, orgId, row.itemId, at, (card) => pausedCard(card, failurePause));
   if (row.ownerLeft || row.agentId === null) return;
   const chatId = yield* directChatWith(sql, orgId, row.ownerId, row.agentId);
   if (chatId === undefined) return;

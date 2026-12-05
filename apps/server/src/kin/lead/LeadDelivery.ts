@@ -1,5 +1,5 @@
-import { recordRun } from "../scheduled/runs.ts";
-import { scheduledId } from "../scheduled/rows.ts";
+import { scheduledTaskIdOf } from "../scheduled/wait.ts";
+import { NOTHING_TO_REPORT, recordRun } from "../scheduled/runs.ts";
 import {
   type KinAgentId,
   KinChatId,
@@ -102,7 +102,6 @@ export const DELIVERY_DEADLINE_MS: Record<DeliveryKind, number> = {
   card_tap: CARD_TAP_DEADLINE_MS,
 };
 const EXCERPT_MAX = 200;
-const NOTHING_TO_REPORT = "nothing to report.";
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeScheduledCard = Schema.decodeUnknownEffect(KinScheduledTaskCard);
@@ -533,17 +532,23 @@ const make = Effect.gen(function* () {
         const [event] = yield* sql<{
           state: string;
           runId: string | null;
+          triggerId: string | null;
           itemId: string | null;
           budgetDeferred: number;
           wakeupId: string | null;
           startedAt: number | null;
           endedAt: number | null;
         }>`SELECT e.state, json_extract(e.json, '$.subject.runId') AS "runId",
+            COALESCE(json_extract(e.json, '$.subject.triggerId'),
+              CASE WHEN json_valid(i.payload_json) THEN json_extract(i.payload_json, '$.payload.triggerId') END
+            ) AS "triggerId",
             json_extract(e.json, '$.subject.itemId') AS "itemId", e.budget_deferred AS "budgetDeferred", w.wakeup_id AS "wakeupId",
             w.started_at AS "startedAt",
             w.ended_at AS "endedAt"
           FROM kin_events e
           LEFT JOIN kin_wakeups w ON w.org_id = e.org_id AND w.wakeup_id = e.wakeup_id
+          LEFT JOIN kin_trigger_inbox i ON ${row.kind === "scheduled_task" ? 1 : 0}
+            AND i.org_id = e.org_id AND i.fire_id = json_extract(e.json, '$.subject.runId')
           WHERE e.org_id = ${orgId} AND e.event_id = ${row.eventId} ORDER BY e.event_id`;
         const finish = Effect.fnUntraced(function* (
           status: "delivered" | "fallback",
@@ -551,13 +556,17 @@ const make = Effect.gen(function* () {
         ) {
           yield* sql`UPDATE kin_lead_deliveries SET status = ${status}, message_id = ${messageId},
             updated_at = ${now} WHERE org_id = ${orgId} AND event_id = ${row.eventId}`;
-          if (row.kind === "scheduled_task" && event?.runId != null && event.itemId != null) {
+          if (
+            row.kind === "scheduled_task" &&
+            event?.runId != null &&
+            event.itemId != null &&
+            event.triggerId != null
+          ) {
             const runId = event.runId;
-            const native = runId.startsWith("ns:");
             yield* recordRun(
               { sql, repo, hub },
               orgId,
-              scheduledId(native ? "native" : "memory", event.itemId),
+              scheduledTaskIdOf(event.triggerId, event.itemId),
               runId,
               now,
               status === "fallback"
