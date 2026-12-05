@@ -1,3 +1,4 @@
+import * as KinBlocks from "../blocks/KinBlocks.ts";
 import {
   CommandId,
   DEFAULT_KIN_BACKGROUND_MODEL_SELECTION,
@@ -2224,6 +2225,15 @@ const make = Effect.gen(function* () {
                 countAttempt: false,
                 notBefore: heldUntil,
               });
+              yield* KinBlocks.record({
+                orgId,
+                agentId,
+                wakeupId,
+                personId: KinBlocks.onlyAsker(events.map(KinBlocks.eventAsker)),
+                rule: "hold.turn_hours",
+                attempted: "turn",
+                place: "chat",
+              }).pipe(provideSql);
               return;
             }
             const admitted = yield* admitEvents(orgId, agentId, events);

@@ -47,6 +47,7 @@ export const KIN_BLOCK_RULE_IDS = [
   "tool.hidden",
   "hold.scheduled",
   "hold.check_in",
+  "hold.turn_hours",
   "wake.reach",
   "cap.teammate_turns",
   "reply.quiet",

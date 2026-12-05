@@ -212,6 +212,11 @@ export const KIN_BLOCK_RULES: Readonly<Record<KinBlockRuleId, KinBlockRule>> &
     stops: "Delivering a line before the next check-in.",
     shown: null,
   },
+  "hold.turn_hours": {
+    name: "Turn waits for available hours",
+    stops: "Starting an unasked turn while the person it is for is quiet, off or away.",
+    shown: null,
+  },
   "wake.reach": {
     name: "Restricted contact",
     stops: "Waking an agent this person cannot contact.",

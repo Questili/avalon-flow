@@ -1994,6 +1994,18 @@ describe("WakeupRunner", () => {
             { event_id: "waiting", queued: 0 },
           ],
         );
+        assert.deepStrictEqual(
+          yield* sql`SELECT rule, attempted, agent_id, wakeup_id
+            FROM kin_gate_hits WHERE org_id = ${orgId} ORDER BY rowid`,
+          (yield* sql<{ wakeupId: string }>`SELECT w.wakeup_id AS "wakeupId" FROM kin_wakeups w
+            WHERE w.org_id = ${orgId} AND EXISTS (SELECT 1 FROM json_each(w.event_ids) WHERE value = 'quote')
+            ORDER BY w.wakeup_id`).map(({ wakeupId }) => ({
+            rule: "hold.turn_hours",
+            attempted: "turn",
+            agent_id: agentId,
+            wakeup_id: wakeupId,
+          })),
+        );
       }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
   it.effect(

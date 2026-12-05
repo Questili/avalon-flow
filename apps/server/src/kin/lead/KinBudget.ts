@@ -770,7 +770,7 @@ const make = Effect.gen(function* () {
             if (event._tag === "bills.read" || cardTaps.includes(event.eventId)) continue;
             const chatId =
               "chatId" in event && event.chatId !== undefined ? event.chatId : lead.ownerChatId;
-            const asker = KinBlocks.eventAsker(event);
+            const asker = event.provenance._tag === "human" ? event.provenance.personId : undefined;
             if (!chats.has(chatId) || chats.get(chatId) === undefined) chats.set(chatId, asker);
           }
           for (const [chatId, asker] of chats) {
