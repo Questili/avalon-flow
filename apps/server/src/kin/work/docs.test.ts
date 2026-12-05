@@ -25,6 +25,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
 
@@ -781,9 +782,11 @@ it.effect("a turn others read reaches only docs they all see, and restores none"
     assert.strictEqual((yield* Docs.versionOf(orgId, created.row.recordId))!.version, 1);
     // A member reaches the doc reads, where the service shows them only their docs.
     const reads = ["kin.docs.list", "kin.docs.get", "kin.docs.history", "kin.docs.diff"];
-    // The service decides hand edits, deletes, reader changes and Send to on a draft card.
+    // The service decides which doc writes a person may make.
     const decided = [
       "kin.docs.editSection",
+      "kin.docs.file",
+      "kin.docs.restore",
       "kin.docs.delete",
       "kin.docs.readers",
       "kin.docs.sendUp",
@@ -1123,10 +1126,73 @@ it.effect(
       const read = yield* LeadDocs.read(scopeOf(lead), { key });
       assert.strictEqual(read.version, 2);
       assert.include(read.body, "Starter costs 12 invented credits.");
-      const restored = yield* OwnerDocs.restore([owner], { orgId, key, version: 1, latest: 2 });
+      const request = { orgId, key, version: 1, latest: 2 };
+      assert.propertyVal(
+        yield* OwnerDocs.restore(as(ids.arjun), request).pipe(Effect.flip),
+        "reason",
+        "not_allowed",
+      );
+      const restored = yield* OwnerDocs.restore(as(ids.dev), request);
       assert.strictEqual(restored.body, plan);
       assert.include(restored.version, { version: 3, kind: "restored", restoredFrom: 1 });
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a lead files a visible doc only under a project they lead", () =>
+  Effect.gen(function* () {
+    const { ids, as, appDoc, siteDoc, companyDoc } = yield* handSeed();
+    const file = (project: KinRecordKey) =>
+      OwnerDocs.file(as(ids.dev), {
+        orgId,
+        key: companyDoc.key,
+        rev: companyDoc.rev,
+        project,
+      });
+    const records = yield* KinRecords.KinRecords;
+    const app = (yield* records.getById(orgId, appDoc.projectId!))!;
+    const site = (yield* records.getById(orgId, siteDoc.projectId!))!;
+    assert.propertyVal(yield* file(site.key).pipe(Effect.flip), "reason", "not_allowed");
+    assert.propertyVal(
+      yield* OwnerDocs.file(as(ids.dev), {
+        orgId,
+        key: siteDoc.key,
+        rev: siteDoc.rev,
+        project: app.key,
+      }).pipe(Effect.flip),
+      "reason",
+      "not_allowed",
+    );
+    assert.propertyVal(
+      yield* OwnerDocs.file(as(ids.dev), {
+        orgId,
+        key: companyDoc.key,
+        rev: companyDoc.rev,
+        project: app.key,
+        kind: "playbook",
+      }).pipe(Effect.flip),
+      "reason",
+      "not_allowed",
+    );
+    const lead = as(ids.dev);
+    const list = yield* OwnerDocs.list(lead, { orgId, acceptSlimLatest: true });
+    const eligible = list.docs.find((row) => row.key === companyDoc.key);
+    const ineligible = list.docs.find((row) => row.key === siteDoc.key);
+    assert.isDefined(eligible);
+    assert.isDefined(ineligible);
+    const pull = yield* Stream.toPull(records.changes(orgId));
+    yield* pull;
+    const stream = yield* OwnerDocs.makeDocsStream(lead, { orgId, acceptRows: true });
+    const filed = yield* file(app.key);
+    const events = yield* stream.burst(yield* pull);
+    const updated = events.find((event) => event.key === companyDoc.key)?.row;
+    assert.isDefined(updated);
+    assert.deepStrictEqual(
+      [eligible?.fileable, ineligible?.fileable, updated?.fileable],
+      [true, undefined, true],
+    );
+    assert.strictEqual(filed.project?.key, app.key);
+    assert.isTrue(filed.fileable);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
