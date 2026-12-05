@@ -54,8 +54,9 @@ export function recordedMoments(db: NodeSqlite.DatabaseSync, orgId: string): Rea
             AND m.seq > e.seq AND m.author_kind = 'agent'
           )
         UNION ALL
-        SELECT held_at, 'held', hold_id, 'undelivered', chat_id, person_id
-        FROM kin_held_posts WHERE org_id = ?1 AND delivered_at IS NULL
+        SELECT held_at, 'held', hold_id,
+          CASE WHEN delivered_at IS NULL THEN 'undelivered' ELSE 'delivered' END, chat_id, person_id
+        FROM kin_held_posts WHERE org_id = ?1
         UNION ALL
         SELECT coalesce(i.consumed_at, i.received_at), 'reminder', i.fire_id,
           json_extract(i.outcome_json, '$.outcome'), s.chat_id,
@@ -75,10 +76,9 @@ export function recordedMoments(db: NodeSqlite.DatabaseSync, orgId: string): Rea
           ON m.org_id = h.org_id AND m.message_id = h.message_id
         WHERE h.org_id = ?1
         UNION ALL
-        SELECT h.created_at, 'handoff', h.message_id, 'to-agent', h.to_chat_id, coalesce(m.author_person_id, m.author_owner_person_id)
-        FROM kin_handoffs h LEFT JOIN kin_messages m
-          ON m.org_id = h.org_id AND m.message_id = h.message_id
-        WHERE h.org_id = ?1 AND h.to_chat_id IS NOT NULL AND h.to_chat_id IS NOT m.chat_id
+        SELECT h.created_at, 'handoff', h.message_id, 'to-agent', h.to_chat_id, a.owner_person_id
+        FROM kin_handoffs h LEFT JOIN kin_agents a ON a.org_id = h.org_id AND a.agent_id = h.to_agent_id
+        WHERE h.org_id = ?1 AND h.to_chat_id IS NOT NULL
       )
     SELECT * FROM moments WHERE at IS NOT NULL
     ORDER BY at ASC, kind ASC, ref ASC, code ASC, chatId ASC, personId ASC
