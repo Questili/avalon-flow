@@ -1,5 +1,5 @@
-import { personalSetter, privateDirectChat } from "../scheduled/personal.ts";
-import { projectSchedulePause } from "../scheduled/cardState.ts";
+import { nativeLane, LOST_SETUP } from "../scheduled/personal.ts";
+import { pausedCard, projectSchedulePause } from "../scheduled/cardState.ts";
 import { rememberSchedule } from "../scheduled/rows.ts";
 import {
   KinAgentId,
@@ -256,6 +256,7 @@ const make = Effect.gen(function* () {
   const ticks = yield* Scheduler.Scheduler;
   const schedules = yield* KinSchedules.KinSchedules;
   const handler = yield* KinHandler.KinHandler;
+  const cards = yield* LeadDelivery.makeCardWriter;
   const stageManualFires = yield* makeNativeTap();
   const projects = yield* ProjectService.ProjectService;
   /**
@@ -295,25 +296,20 @@ const make = Effect.gen(function* () {
         );
         continue;
       }
-      const personal = yield* personalSetter(
-        sql,
-        orgId,
-        row.scheduleId,
-        "schedule",
-        row.sourceEvent,
-      );
-      if (
-        personal !== undefined &&
-        !(yield* privateDirectChat(sql, orgId, row.chatId, personal, row.agentId))
-      )
+      const lane = yield* nativeLane(sql, row);
+      if (lane === "closed") continue;
+      if (lane === "missing") {
+        if (Option.isSome(widget) && card !== undefined && card.pauseNote !== LOST_SETUP)
+          yield* cards.update(widget.value, pausedCard(card, LOST_SETUP), now);
         continue;
+      }
       const every = KinSchedules.everyOf(task, row.looseAt) ?? card?.every;
       if (every === undefined) continue;
       // A check-in has no card to post (`writeCard`).
       if (Option.isNone(widget) && row.checkIn === 1) continue;
       const chatOwn = yield* sharedChatOf(sql, orgId, sourceOf(row));
       const askedBy =
-        chatOwn === undefined && personal === undefined
+        chatOwn === undefined && lane === "owner"
           ? undefined
           : yield* askerOf(sql, orgId, row.saidBy);
       // A room's own shows its title only while everyone there could read where it was set.
@@ -347,16 +343,19 @@ const make = Effect.gen(function* () {
           : yield* cardChatFor(sql, orgId, row.chatId, lead?.ownerChatId ?? null);
       yield* sql.withTransaction(
         Effect.gen(function* () {
+          const current = yield* KinSchedules.readSchedule(sql, orgId, row.scheduleId);
           if (
-            personal !== undefined &&
-            !(yield* privateDirectChat(sql, orgId, row.chatId, personal, row.agentId))
+            current === undefined ||
+            current.deletedAt !== null ||
+            current.sourceEvent !== row.sourceEvent ||
+            (yield* nativeLane(sql, current)) !== lane
           )
             return;
           yield* write({
             orgId,
             kind: "native",
             itemId: row.scheduleId,
-            chatId: personal === undefined ? chatId : row.chatId,
+            chatId: lane === "owner" ? chatId : row.chatId,
             state,
             closed: false,
             now,

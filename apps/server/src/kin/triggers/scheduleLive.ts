@@ -2,8 +2,7 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { Fragment } from "effect/sql/Statement";
 
-import { personalSetter, privateDirectChat } from "../scheduled/personal.ts";
-import { isOwnerLevelSql } from "../people/KinAccess.ts";
+import { nativeLane, nativeSetupMissing } from "../scheduled/personal.ts";
 
 export interface NativeTask {
   readonly title: string;
@@ -40,10 +39,6 @@ export const readNativeTask = Effect.fn("KinScheduleLive.readNativeTask")(functi
 const switchOn = (sql: SqlClient.SqlClient, pending: Fragment, native: Fragment) =>
   sql`COALESCE(${pending}, ${native}) = 1`;
 
-const setterAllowed = (sql: SqlClient.SqlClient, org: Fragment, setter: Fragment) =>
-  sql`EXISTS (SELECT 1 FROM kin_people p WHERE p.org_id = ${org} AND p.person_id = ${setter}
-    AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))})`;
-
 /**
  * Composable relation for bulk and single reads. `configured_on` is the switch retirement and
  * removal need to preserve; `live` also accounts for the lead, company and shared setter.
@@ -52,9 +47,9 @@ export const scheduleState = (sql: SqlClient.SqlClient) => sql`
   SELECT live_state.*, CASE WHEN live AND native_enabled = 1 THEN native_next_run_at END AS next_run_at
   FROM (
     SELECT configured.*, configured_on AND lead_active AND NOT company_paused
-      AND (audience <> 'shared' OR ${setterAllowed(sql, sql`configured.org_id`, sql`configured.said_by`)}) AS live
+      AND NOT setup_missing AS live
     FROM (
-      SELECT s.*, t.title, t.prompt, t.project_id, t.thread_id, t.thread_mode,
+      SELECT s.*, ${nativeSetupMissing(sql)} AS setup_missing, t.title, t.prompt, t.project_id, t.thread_id, t.thread_mode,
         t.schedule_json, t.schedule_type, t.time_of_day, t.weekdays,
         t.last_run_at, t.enabled AS native_enabled, t.next_run_at AS native_next_run_at,
         t.task_id IS NOT NULL AS has_native_task,
@@ -86,23 +81,8 @@ export const runnable = Effect.fn("KinScheduleLive.runnable")(function* (
   },
   task: Pick<NativeTask, "enabled">,
 ) {
-  const person = yield* personalSetter(
-    sql,
-    schedule.orgId,
-    schedule.scheduleId,
-    "schedule",
-    schedule.sourceEvent,
+  const lane = yield* nativeLane(sql, schedule);
+  return (
+    (lane === "owner" || lane === "personal") && (schedule.pendingEnabled ?? task.enabled) === 1
   );
-  if (
-    person !== undefined &&
-    (person !== schedule.saidBy ||
-      schedule.audience !== "owner_only" ||
-      !(yield* privateDirectChat(sql, schedule.orgId, schedule.chatId, person, schedule.agentId)))
-  )
-    return false;
-  const [row] = yield* sql<{ allowed: number }>`SELECT
-    ${switchOn(sql, sql`${schedule.pendingEnabled}`, sql`${task.enabled}`)}
-    AND (${schedule.audience} <> 'shared' OR
-      ${setterAllowed(sql, sql`${schedule.orgId}`, sql`${schedule.saidBy}`)}) AS allowed`;
-  return row?.allowed === 1;
 });

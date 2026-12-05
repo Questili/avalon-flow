@@ -1,3 +1,6 @@
+import { handlers as workHandlers } from "../work/mcp/handlers.ts";
+import { KinWorkToolkit } from "../work/mcp/tools.ts";
+import { PERSONAL_RUN_REFUSAL } from "../scheduled/personal.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinSecretsTest } from "./layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
@@ -117,6 +120,7 @@ const kinServices = Layer.unwrap(
 );
 const layer = Layer.mergeAll(
   McpHttpServer.toolkitRegistration(KinLeadToolkit, leadHandlers),
+  McpHttpServer.toolkitRegistration(KinWorkToolkit, workHandlers),
   KinToolGate.layer,
 ).pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -291,6 +295,61 @@ it.effect(
             "You already have 20 scheduled items. Delete one in Scheduled",
           );
         }
+
+        const [scheduled] = yield* sql<{ id: string }>`SELECT schedule_id AS id FROM kin_schedules
+          WHERE org_id = ${orgId} AND source_event = ${sourceEventId} ORDER BY schedule_id`;
+        yield* startAgentWakeup({
+          orgId,
+          agentId: chief,
+          threadId,
+          event: (base) => ({
+            ...base,
+            _tag: "deferral.due",
+            provenance: { _tag: "system" },
+            chatId: direct,
+            origin: { agentId: chief, chatId: direct, personId: teammate.personId },
+            lateByMs: 0,
+            subject: {
+              type: "scheduled_task",
+              itemId: KinMemoryItemId.make(scheduled!.id),
+              triggerId: `native:${scheduled!.id}`,
+              runId: "fixture-personal-run",
+            },
+          }),
+        });
+        const roomPosts = () => sql`SELECT message_id FROM kin_messages WHERE org_id = ${orgId}
+          AND chat_id <> ${direct} ORDER BY message_id`;
+        const before = yield* roomPosts();
+        for (const [name, args] of [
+          ["record_create", { records: [{ title: "Other person's task", owner: "dev" }] }],
+          [
+            "record_create",
+            { records: [{ title: "Put another person on it", owner: "me", alsoOn: ["dev"] }] },
+          ],
+          [
+            "record_create",
+            { records: [{ title: "Promise someone else", owner: "me", promisedTo: "dev" }] },
+          ],
+          ["record_comment", { key: "W-1", body: "@dev Check this" }],
+          ["record_hand_back", { key: "W-1", note: "Please take this back" }],
+        ] as const) {
+          const denied = yield* call(name, args);
+          assert.isFalse(denied.ok, name);
+          assert.include(denied.text, PERSONAL_RUN_REFUSAL, name);
+        }
+        assert.deepEqual(
+          yield* sql`SELECT key FROM kin_records WHERE org_id = ${orgId} ORDER BY key`,
+          [],
+        );
+        const ownTask = yield* call("record_create", {
+          records: [{ title: "My own reminder task", owner: "me" }],
+        });
+        assert.isTrue(ownTask.ok, ownTask.text);
+        assert.deepEqual(
+          yield* sql`SELECT owner_id, title FROM kin_records WHERE org_id = ${orgId} ORDER BY key`,
+          [{ owner_id: teammate.personId, title: "My own reminder task" }],
+        );
+        assert.deepEqual(yield* roomPosts(), before);
 
         const refusesBoth = Effect.fn("test.refusesBoth")(function* (
           eventId: string,

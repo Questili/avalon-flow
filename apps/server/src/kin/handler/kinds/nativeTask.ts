@@ -33,7 +33,7 @@ import { makeCheckIn } from "./checkIn.ts";
 import { projectSchedulePause } from "../../scheduled/cardState.ts";
 import { OVERLAPPING_RUN } from "../../scheduled/runs.ts";
 import { notice } from "../../scheduled/notice.ts";
-import { personalSetter } from "../../scheduled/personal.ts";
+import { nativeLane, ownerRoutineSetter } from "../../scheduled/personal.ts";
 import { scheduledTaskWidgetId, taskFallback } from "./task.ts";
 
 const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
@@ -136,14 +136,14 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
         lead === undefined || !confirmed || chatOwn !== undefined
           ? undefined
           : yield* theirDirectChat(sql, orgId, row.chatId, lead.agentId);
-      const personal = yield* personalSetter(
-        sql,
-        orgId,
-        row.scheduleId,
-        "schedule",
-        row.sourceEvent,
-      );
-      if (personal !== undefined && (!confirmed || theirs !== row.chatId))
+      const setup = yield* nativeLane(sql, row);
+      if (
+        setup !== "personal" &&
+        (setup !== "owner" || !(yield* ownerRoutineSetter(sql, orgId, row.saidBy)))
+      )
+        return skipped;
+      const personal = setup === "personal";
+      if (personal && (!confirmed || theirs !== row.chatId))
         return {
           ...skipped,
           reason: "The schedule needs its original chat and confirmed wording.",
@@ -173,8 +173,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
       const every = KinSchedules.everyOf(task, row.looseAt) ?? card?.every;
       if (every === undefined) return skipped;
       const askedBy =
-        card?.askedBy ??
-        (personal === undefined ? undefined : yield* askerOf(sql, orgId, personal));
+        card?.askedBy ?? (personal ? yield* askerOf(sql, orgId, row.saidBy) : undefined);
       const base = yield* projectSchedulePause(sql, orgId, "native", {
         itemId,
         title: withheld ? "" : task.title,
@@ -192,15 +191,22 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
       const title = task.title;
       const skip = Effect.fn("KinScheduledTasks.skipNative")(function* (why: string) {
         yield* settleCard({ at, status: "skipped", note: why });
-        const chatId =
-          personal !== undefined
-            ? row.chatId
-            : row.checkIn === 1
-              ? null
-              : yield* cardChatFor(sql, orgId, row.chatId, lead?.ownerChatId ?? null);
+        const chatId = personal
+          ? row.chatId
+          : row.checkIn === 1
+            ? null
+            : yield* cardChatFor(sql, orgId, row.chatId, lead?.ownerChatId ?? null);
         if (chatId === null) yield* Effect.logInfo("Kin check-in skipped", { title, why });
-        else yield* postNotice(orgId, chatId, fire.fireId, `Skipped "${title}": ${why}`, now);
-        return { ...skipped, reason: why };
+        else
+          yield* postNotice(
+            orgId,
+            chatId,
+            fire.fireId,
+            `Skipped "${title}": ${why}`,
+            now,
+            personal ? "chat" : "owner",
+          );
+        return { ...skipped, reason: why, ...(personal ? { countsAsFailure: false } : {}) };
       });
       if (
         paused ||
@@ -349,24 +355,26 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
     if (row === undefined || row.deletedAt !== null) return;
     const lead = yield* scheduleLead(sql, orgId, row.agentId);
     if (lead === undefined) return;
-    const personal = yield* personalSetter(sql, orgId, row.scheduleId, "schedule", row.sourceEvent);
-    if (personal !== undefined && !(yield* KinSchedules.runnable(sql, row, { enabled: 1 }))) return;
-    const chatId =
-      personal !== undefined
-        ? row.chatId
-        : row.checkIn === 1
-          ? lead.ownerChatId
-          : yield* cardChatFor(sql, orgId, row.chatId, lead.ownerChatId);
+    const lane = yield* nativeLane(sql, row);
+    if (lane === "missing" || lane === "closed") return;
+    const personal = lane === "personal";
+    if (personal && !(yield* KinSchedules.runnable(sql, row, { enabled: 1 }))) return;
+    const chatId = personal
+      ? row.chatId
+      : row.checkIn === 1
+        ? lead.ownerChatId
+        : yield* cardChatFor(sql, orgId, row.chatId, lead.ownerChatId);
     if (chatId === null) return;
-    return { chatId, lead, taskId: row.taskId, itemId: payload.subject.itemId };
+    return { chatId, lead, personal, taskId: row.taskId, itemId: payload.subject.itemId };
   });
   const giveUp = Effect.fn("KinHandler.giveUpNative")(function* (
     fire: KinTriggerFired,
     now: number,
+    permanent: boolean,
   ) {
     const recipient = yield* failureRecipient(fire);
     if (recipient === undefined) return;
-    const { chatId, lead, taskId, itemId } = recipient;
+    const { chatId, lead, personal, taskId, itemId } = recipient;
     const task = yield* KinSchedules.readNativeTask(sql, taskId);
     yield* postNotice(
       fire.orgId,
@@ -374,7 +382,34 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
       fire.fireId,
       taskFallback(lead.name, task?.title ?? itemId),
       now,
+      personal ? "chat" : "owner",
     );
+    if (personal) {
+      const widget = yield* repo.getWidget({
+        orgId: fire.orgId,
+        widgetId: scheduledTaskWidgetId(fire.orgId, itemId),
+      });
+      if (Option.isSome(widget) && widget.value.closedAt === null) {
+        const card = Option.getOrUndefined(
+          yield* decodeCard(widget.value.state).pipe(Effect.option),
+        );
+        if (card !== undefined)
+          yield* cards.update(
+            widget.value,
+            {
+              ...card,
+              lastRun: {
+                at: fire.dueAt,
+                status: "failed",
+                note: permanent
+                  ? "This item's details could not be read."
+                  : "It could not run in time.",
+              },
+            },
+            now,
+          );
+      }
+    }
   });
 
   return {

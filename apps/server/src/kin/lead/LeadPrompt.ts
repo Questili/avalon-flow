@@ -1,4 +1,4 @@
-import { personalSetter, privateDirectChat } from "../scheduled/personal.ts";
+import { nativeLane, privateDirectChat } from "../scheduled/personal.ts";
 import { sha256Hex } from "../shortHash.ts";
 import { cutText } from "../text.ts";
 import {
@@ -469,13 +469,15 @@ export class KinLeadPrompt extends Context.Service<
           const schedule = yield* KinSchedules.readSchedule(sql, orgId, itemId);
           if (schedule === undefined) return undefined;
           const task = yield* KinSchedules.readNativeTask(sql, schedule.taskId);
+          const lane = yield* nativeLane(sql, schedule);
           return {
             task,
+            blocked: lane === "missing" || lane === "closed",
             chatId: schedule.chatId,
             forChat: schedule.audience === "shared",
             sourceEvent: schedule.sourceEvent,
             schedule,
-            personal: yield* personalSetter(sql, orgId, itemId, "schedule", schedule.sourceEvent),
+            personal: lane === "personal" ? schedule.saidBy : undefined,
             every: task === undefined ? undefined : KinSchedules.everyOf(task, schedule.looseAt),
             confirmed:
               task !== undefined &&
@@ -781,10 +783,22 @@ export class KinLeadPrompt extends Context.Service<
           if (event._tag === "deferral.due" && event.subject.type === "scheduled_task") {
             fromOwner = false;
             const native = yield* nativeRun(orgId, event.subject.itemId);
+            if (
+              native === undefined &&
+              event.subject.triggerId === `native:${event.subject.itemId}`
+            ) {
+              skip(
+                `${quote(QUOTE_LABELS.eventData, { event: event.eventId })}\n\n${MISDIRECTED_RUN}`,
+              );
+              continue;
+            }
             if (native !== undefined) {
               const eventData = quote(QUOTE_LABELS.eventData, { event: event.eventId });
               // A run goes only where its routine was set to report: else it is dropped.
-              if (event.chatId !== undefined ? event.chatId !== native.chatId : native.forChat) {
+              if (
+                native.blocked ||
+                (event.chatId !== undefined ? event.chatId !== native.chatId : native.forChat)
+              ) {
                 skip(`${eventData}\n\n${MISDIRECTED_RUN}`);
                 continue;
               }

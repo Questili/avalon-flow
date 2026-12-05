@@ -29,7 +29,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { KinChatService } from "../chat/KinChatService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as Lead from "../lead/LeadMemory.ts";
-import { toolAdmitted } from "../lead/SharedTools.ts";
+import { toolAdmitted, toolRefusal } from "../lead/SharedTools.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
 import { parseFrontMatter } from "../memory/frontMatter.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
@@ -50,9 +50,12 @@ import { nativeScheduler } from "../triggers/kinSchedules.testkit.ts";
 import { fixture, item, orgId, otherOrg, seed } from "../triggers/routines.testkit.ts";
 import { applyScheduledTaskTap, describeScheduledTaskTap } from "../widgets/scheduledTaskCard.ts";
 import * as Scheduled from "./KinScheduled.ts";
-import { failurePause, markAdmission, recordRun, scheduledGate } from "./runs.ts";
+import { ALLOWANCE_WAIT, failurePause, markAdmission, recordRun, scheduledGate } from "./runs.ts";
 import { scheduledId } from "./rows.ts";
+import { PERSONAL_RUN_REFUSAL, recordPersonalSetup } from "./personal.ts";
+import { GIVE_UP_MS } from "../handler/stale.ts";
 
+const decodeScheduleCard = Schema.decodeUnknownSync(KinScheduledTaskCard);
 const at = Date.parse("2026-12-05T17:50:00.000Z");
 const reset = Date.parse("2026-12-05T18:30:00.000Z");
 const timestamp = iso(at);
@@ -329,62 +332,87 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("holds a capped agent run until local midnight while fixed reminders still post", () =>
-  Effect.gen(function* () {
-    const service = yield* setup();
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`UPDATE kin_schedules SET said_by = ${member.personId}, chat_id = ${office},
+it.effect(
+  "notices a personal allowance wait in their chat without a failure; runs at midnight and still posts fixed reminders",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_schedules SET said_by = ${member.personId}, chat_id = ${office},
       source_event = 'kin-settings:scheduled:a:sch-native'
       WHERE org_id = ${orgId} AND schedule_id = 'sch-native'`;
-    const occurrence = (id: string): KinTriggerFired => ({
-      orgId,
-      fireId: KinTriggerFireId.make(id),
-      dueAt: timestamp,
-      firedAt: timestamp,
-      lateByMs: 0,
-      payload: {
-        kind: "time",
-        triggerId: KinTriggerId.make(nativeId),
-        subject: { type: "scheduled_task", itemId: KinMemoryItemId.make("sch-native") },
-      },
-    });
-    for (let i = 0; i < 20; i++)
-      yield* markAdmission(sql, occurrence(`used-${i}`), member.personId, "2026-12-05");
-    assert.isTrue(
-      (yield* service.list(member, list)).items.find(({ id }) => id === nativeId)?.agentRuns,
-    );
-    const fire = occurrence("native-slot:waiting");
-    yield* sql`INSERT INTO kin_trigger_inbox (org_id, fire_id, payload_json, received_at)
+      const wakeupId = "allowance-setup";
+      yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, thread_id, event_ids, model, status, started_at)
+      VALUES (${orgId}, ${wakeupId}, 'lead-a', 'allowance-thread', '[]', 'fixture', 'completed', ${at})`;
+      yield* recordPersonalSetup(
+        sql,
+        { orgId, wakeupId },
+        "sch-native",
+        "schedule",
+        "kin-settings:scheduled:a:sch-native",
+        member.personId,
+      );
+      const occurrence = (id: string): KinTriggerFired => ({
+        orgId,
+        fireId: KinTriggerFireId.make(id),
+        dueAt: timestamp,
+        firedAt: timestamp,
+        lateByMs: 0,
+        payload: {
+          kind: "time",
+          triggerId: KinTriggerId.make(nativeId),
+          subject: { type: "scheduled_task", itemId: KinMemoryItemId.make("sch-native") },
+        },
+      });
+      for (let i = 0; i < 20; i++)
+        yield* markAdmission(sql, occurrence(`used-${i}`), member.personId, "2026-12-05");
+      assert.isTrue(
+        (yield* service.list(member, list)).items.find(({ id }) => id === nativeId)?.agentRuns,
+      );
+      const fire = occurrence("native-slot:waiting");
+      yield* sql`INSERT INTO kin_trigger_inbox (org_id, fire_id, payload_json, received_at)
       VALUES (${orgId}, ${fire.fireId}, ${JSON.stringify(fire)}, ${at})`;
-    const handler = yield* Handler.KinHandler;
-    yield* handler.drainNative(orgId);
-    const waited = yield* service.get(member, key(nativeId));
-    assert.strictEqual(waited.item.waitsUntil, iso(reset));
-    assert.lengthOf(waited.runs, 0);
-    assert.strictEqual((yield* service.list(member, list)).allowance.usedToday, 20);
-    yield* service.runNow(member, key(reminderId));
-    yield* handler.drain(orgId);
-    assert.strictEqual((yield* service.get(member, key(reminderId))).runs[0]?.outcome, "posted");
-    yield* TestClock.setTime(reset);
-    assert.strictEqual((yield* service.list(member, list)).allowance.usedToday, 0);
-    assert.strictEqual((yield* scheduledGate(sql, fire, reset)).kind, "run");
-    yield* handler.drainNative(orgId);
-    assert.isNull((yield* service.get(member, key(nativeId))).item.waitsUntil);
-    assert.strictEqual((yield* service.list(member, list)).allowance.usedToday, 1);
-    assert.strictEqual(
-      (yield* sql<{ person: string }>`SELECT json_extract(json, '$.origin.personId') AS person
+      const handler = yield* Handler.KinHandler;
+      yield* handler.drainNative(orgId);
+      const waited = yield* service.get(member, key(nativeId));
+      assert.strictEqual(waited.item.waitsUntil, iso(reset));
+      assert.deepEqual(waited.runs, [
+        { at: timestamp, outcome: "could_not_run", reason: ALLOWANCE_WAIT },
+      ]);
+      assert.deepEqual(
+        yield* sql`SELECT chat_id FROM kin_messages WHERE org_id = ${orgId} AND body = ${ALLOWANCE_WAIT} ORDER BY seq`,
+        [{ chat_id: office }],
+      );
+      assert.deepEqual(
+        yield* sql`SELECT counts_as_failure FROM kin_scheduled_results
+      WHERE org_id = ${orgId} AND id = ${nativeId} ORDER BY fire_id`,
+        [{ counts_as_failure: 0 }],
+      );
+      assert.strictEqual((yield* service.list(member, list)).allowance.usedToday, 20);
+      yield* service.runNow(member, key(reminderId));
+      yield* handler.drain(orgId);
+      assert.strictEqual((yield* service.get(member, key(reminderId))).runs[0]?.outcome, "posted");
+      yield* TestClock.setTime(reset);
+      assert.strictEqual((yield* service.list(member, list)).allowance.usedToday, 0);
+      assert.strictEqual((yield* scheduledGate(sql, fire, reset)).kind, "run");
+      yield* handler.drainNative(orgId);
+      assert.isNull((yield* service.get(member, key(nativeId))).item.waitsUntil);
+      assert.strictEqual((yield* service.list(member, list)).allowance.usedToday, 1);
+      assert.strictEqual(
+        (yield* sql<{ person: string }>`SELECT json_extract(json, '$.origin.personId') AS person
       FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due' ORDER BY event_id`)[0]
-        ?.person,
-      member.personId,
-    );
-    yield* sql`DELETE FROM kin_trigger_inbox WHERE org_id = ${orgId} AND fire_id = ${fire.fireId}
+          ?.person,
+        member.personId,
+      );
+      yield* sql`DELETE FROM kin_trigger_inbox WHERE org_id = ${orgId} AND fire_id = ${fire.fireId}
       AND consumed_at IS NOT NULL`;
-    yield* sql`UPDATE kin_events SET state = 'failed' WHERE org_id = ${orgId} AND tag = 'deferral.due'`;
-    yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
-    assert.deepEqual((yield* service.get(member, key(nativeId))).runs, [
-      { at: iso(reset), outcome: "could_not_run", reason: "The agent couldn't finish this run." },
-    ]);
-  }).pipe(Effect.provide(layer)),
+      yield* sql`UPDATE kin_events SET state = 'failed' WHERE org_id = ${orgId} AND tag = 'deferral.due'`;
+      yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
+      assert.deepEqual((yield* service.get(member, key(nativeId))).runs, [
+        { at: iso(reset), outcome: "could_not_run", reason: "The agent couldn't finish this run." },
+        { at: timestamp, outcome: "could_not_run", reason: ALLOWANCE_WAIT },
+      ]);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("a decision deferral waits through pause and the cap, then settles once", () =>
@@ -719,9 +747,15 @@ it.effect("agent follow-ups are agent runs and never post a reminder card to a p
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "creates a teammate’s recurring run and fixed reminder from their own chat and runs both there",
-  () => {
+it.effect.each([
+  "runs both there",
+  "stops both when their setup records are missing",
+  "gives up and notices only the setter",
+  "settles without a notice when the chat is no longer private",
+  "replaces a reminder at the item cap",
+] as const)(
+  "creates a teammate’s recurring run and fixed reminder from their own chat and %s",
+  (scenario) => {
     const items = [...seedItems];
     const agentId = KinAgentId.make("lead-a");
     const threadId = ThreadId.make("member-schedules-thread");
@@ -753,7 +787,14 @@ it.effect(
       Layer.provide(NodeCrypto.layer),
       Layer.provide(
         Layer.mock(Writer.MemoryWriter)({
-          stage: (_org, _wake, change) => Effect.sync(() => void staged.push(change.content)),
+          stage: (_org, _wake, change) =>
+            change.createOnly && change.content.includes("Cannot stage this test reminder")
+              ? Effect.fail(
+                  new Writer.MemoryConflict({
+                    existingId: KinMemoryItemId.make("fixture-conflict"),
+                  }),
+                )
+              : Effect.sync(() => void staged.push(change.content)),
         }),
       ),
       Layer.provideMerge(NativeTasks.layer.pipe(Layer.provideMerge(layersFor(items)))),
@@ -805,12 +846,170 @@ it.effect(
         what: "File the brief",
       });
       const fixedId = scheduledId("once", fixed.itemId);
+      if (scenario === "replaces a reminder at the item cap")
+        yield* (yield* TriggerService.KinTriggerService).syncItem(decision);
       assert.lengthOf(staged, 1);
       const path = `deferrals/${fixed.itemId}.md`;
       const parsed = yield* parseFrontMatter(orgId, path, staged[0]!, true);
       const committed = { ...parsed.frontMatter, orgId, path };
       items.push(committed);
       yield* (yield* TriggerService.KinTriggerService).syncItem(committed);
+
+      if (scenario === "replaces a reminder at the item cap") {
+        const request = {
+          chatId: office,
+          sourceEventId: source,
+          onDue: "remind",
+          due: "2026-12-05T23:29:00+05:30",
+        } as const;
+        yield* service.delete(member, key(reminderId));
+        yield* sql`DELETE FROM kin_lead_tool_calls WHERE org_id = ${orgId}
+          AND wakeup_id = ${wakeup} AND call_key = ${`setup:${fixed.itemId}`}`;
+        for (let i = 0; i < 18; i++)
+          yield* lead.defer(invocation, { ...request, what: `Extra reminder ${i}` });
+        const reserved = () => sql`SELECT call_key FROM kin_lead_tool_calls
+          WHERE org_id = ${orgId} AND request_hash = ${member.personId}
+            AND call_key LIKE 'personal-deferral:%' AND wakeup_id = ${wakeup}
+          ORDER BY call_key`;
+        assert.lengthOf(yield* reserved(), 19);
+        const refused = yield* Effect.flip(
+          lead.defer(invocation, { ...request, what: "Over the cap" }),
+        );
+        assert.include(refused.message, "You already have 20 scheduled items");
+        const other = yield* Effect.flip(
+          lead.defer(invocation, {
+            ...request,
+            what: "Someone else's reminder",
+            replaces: decision.id,
+          }),
+        );
+        assert.strictEqual(other.reason, "not_allowed");
+        const state = () => sql`SELECT state FROM kin_deferral_runs WHERE org_id = ${orgId}
+          AND item_id = ${fixed.itemId} ORDER BY item_id`;
+        const failed = yield* Effect.flip(
+          lead.defer(invocation, {
+            ...request,
+            what: "Cannot stage this test reminder",
+            replaces: fixed.itemId,
+          }),
+        );
+        assert.include(failed.message, "fixture-conflict");
+        assert.deepEqual(yield* state(), [{ state: "armed" }]);
+        assert.lengthOf(yield* reserved(), 19);
+        const changed = yield* lead.defer(invocation, {
+          ...request,
+          what: "File the brief at the new time",
+          replaces: fixed.itemId,
+        });
+        assert.notStrictEqual(changed.itemId, fixed.itemId);
+        assert.deepEqual(yield* state(), [{ state: "undone" }]);
+        assert.lengthOf(yield* reserved(), 20);
+        const extra = yield* Effect.flip(
+          lead.defer(invocation, { ...request, what: "Still at the cap" }),
+        );
+        assert.include(extra.message, "You already have 20 scheduled items");
+        return;
+      }
+
+      if (scenario === "gives up and notices only the setter") {
+        const reconciliation = yield* NativeTasks.KinScheduledTasks;
+        yield* reconciliation.reconcile(orgId);
+        yield* sql`CREATE TEMP TRIGGER fixture_refuse_delivery BEFORE INSERT ON kin_lead_deliveries
+          BEGIN SELECT RAISE(ABORT, 'fixture hand-off unavailable'); END`;
+        yield* service.runNow(member, key(scheduleId));
+        yield* reconciliation.reconcile(orgId);
+        assert.deepEqual(
+          yield* sql`SELECT attempts, consumed_at FROM kin_trigger_inbox WHERE org_id = ${orgId}
+          AND fire_id LIKE 'ns:%' ORDER BY fire_id`,
+          [{ attempts: 1, consumed_at: null }],
+        );
+        yield* TestClock.adjust(GIVE_UP_MS + 1);
+        yield* reconciliation.reconcile(orgId);
+        assert.deepEqual((yield* service.get(member, key(scheduleId))).runs, [
+          {
+            at: iso(at + GIVE_UP_MS + 1),
+            outcome: "could_not_run",
+            reason: "It could not run in time.",
+          },
+        ]);
+        assert.deepEqual(
+          yield* sql`SELECT chat_id FROM kin_messages WHERE org_id = ${orgId}
+          AND body LIKE '%didn''t run%' ORDER BY seq`,
+          [{ chat_id: office }],
+        );
+        const widget = yield* (yield* Repository.KinChatRepository).getWidget({
+          orgId,
+          widgetId: KinWidgetId.make(kinScheduledTaskWidgetId(orgId, schedule.itemId)),
+        });
+        assert.deepInclude(decodeScheduleCard(Option.getOrThrow(widget).state).lastRun, {
+          status: "failed",
+          note: "It could not run in time.",
+        });
+        return;
+      }
+
+      if (scenario === "stops both when their setup records are missing") {
+        yield* service.runNow(member, key(scheduleId));
+        yield* service.runNow(member, key(fixedId));
+        yield* sql`DELETE FROM kin_lead_tool_calls WHERE org_id = ${orgId}
+          AND call_key IN (${`personal-schedule:${schedule.itemId}:${source}`}, ${`personal-deferral:${fixed.itemId}:${source}`})`;
+        yield* (yield* NativeTasks.KinScheduledTasks).reconcile(orgId);
+        yield* handler.drain(orgId);
+        assert.deepEqual(
+          yield* sql`SELECT event_id FROM kin_events WHERE org_id = ${orgId}
+          AND tag = 'deferral.due' ORDER BY event_id`,
+          [],
+        );
+        assert.deepEqual(
+          yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId}
+          AND (body LIKE '%List my open tasks%' OR body LIKE '%File the brief%')
+          AND chat_id <> ${office} ORDER BY seq`,
+          [],
+        );
+        assert.deepEqual(
+          yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId}
+          AND body LIKE 'Reminder: File the brief%' ORDER BY seq`,
+          [],
+        );
+        for (const id of [scheduleId, fixedId]) {
+          const { item } = yield* service.get(member, key(id));
+          assert.strictEqual(
+            item.pause?.note,
+            "This item lost its setup record, so it will not run. Delete it and set it again.",
+          );
+          assert.isFalse(item.can.runNow);
+          assert.isFalse(item.can.resume);
+          assert.isTrue(item.can.delete);
+          assert.isTrue((yield* service.get(owner, key(id))).item.can.delete);
+          assert.strictEqual(
+            (yield* Effect.flip(service.runNow(member, key(id)))).reason,
+            "not_allowed",
+          );
+        }
+        yield* service.delete(member, key(scheduleId));
+        yield* service.delete(owner, key(fixedId));
+        assert.strictEqual(
+          (yield* Effect.flip(service.get(owner, key(scheduleId)))).reason,
+          "not_found",
+        );
+        assert.strictEqual(
+          (yield* Effect.flip(service.get(owner, key(fixedId)))).reason,
+          "not_found",
+        );
+        assert.deepEqual(
+          yield* sql`SELECT call_key FROM kin_lead_tool_calls WHERE org_id = ${orgId}
+          AND call_key LIKE 'personal-schedule:sch-native:%' ORDER BY call_key`,
+          [],
+        );
+        yield* service.runNow(owner, key(nativeId));
+        yield* (yield* NativeTasks.KinScheduledTasks).reconcile(orgId);
+        assert.deepEqual(
+          yield* sql`SELECT chat_id FROM kin_lead_deliveries WHERE org_id = ${orgId}
+          AND kind = 'scheduled_task' ORDER BY event_id`,
+          [{ chat_id: "chat-a" }],
+        );
+        return;
+      }
 
       const mine = yield* service.list(member, list);
       assert.deepInclude(
@@ -877,6 +1076,46 @@ it.effect(
       VALUES (${orgId}, ${wakeupId}, ${agentId}, ${threadId}, ${JSON.stringify([run!.id])}, 'fixture', 'running', ${at}, 'shared')`;
       yield* sql`UPDATE kin_events SET wakeup_id = ${wakeupId}, state = 'claimed' WHERE org_id = ${orgId} AND event_id = ${run!.id}`;
       const turn = { orgId, agentId, wakeupId };
+      if (scenario === "settles without a notice when the chat is no longer private") {
+        yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, member_id, principal_kind, person_id, role, joined_at)
+          VALUES (${orgId}, ${office}, 'joined-after-fire', 'person', ${coOwner.personId}, 'member', ${timestamp})`;
+        yield* sql`UPDATE kin_events SET state = 'failed' WHERE org_id = ${orgId} AND event_id = ${run!.id}`;
+        yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
+        const widget = yield* (yield* Repository.KinChatRepository).getWidget({
+          orgId,
+          widgetId: KinWidgetId.make(kinScheduledTaskWidgetId(orgId, schedule.itemId)),
+        });
+        assert.deepInclude(decodeScheduleCard(Option.getOrThrow(widget).state).lastRun, {
+          status: "failed",
+          note: "The schedule can't reach its original chat.",
+        });
+        assert.deepEqual(
+          yield* sql`SELECT message_id FROM kin_messages WHERE org_id = ${orgId}
+          AND message_id = ${`kin-run-failed:${run!.id}`} ORDER BY seq`,
+          [],
+        );
+        return;
+      }
+      for (const [name, args] of [
+        ["record_create", { records: [{ title: "Other task", owner: "co-owner" }] }],
+        [
+          "record_create",
+          { records: [{ title: "Shared task", owner: "me", alsoOn: ["co-owner"] }] },
+        ],
+        ["record_create", { records: [{ title: "Promise", owner: "me", promisedTo: "co-owner" }] }],
+        ["record_update", { key: "W-1", owner: "co-owner" }],
+        ["record_comment", { key: "W-1", body: "@co-owner check this" }],
+        ["record_hand_back", { key: "W-1", note: "Take it back" }],
+        ["kin_send", { text: "For the owner", level: "check_in" }],
+        ["new_unclassified_tool", {}],
+      ] as const)
+        assert.strictEqual(yield* toolRefusal(turn, name, args), PERSONAL_RUN_REFUSAL, name);
+      assert.isTrue(
+        yield* toolAdmitted(turn, "record_create", {
+          records: [{ title: "My task", owner: "me" }],
+        }),
+      );
+      assert.isTrue(yield* toolAdmitted(turn, "kin_send", { text: "My results", level: "quiet" }));
       assert.isFalse(yield* toolAdmitted(turn, "company_sections", {}));
       assert.isFalse(yield* toolAdmitted(turn, "kin_relay", {}));
       assert.isFalse(yield* toolAdmitted(turn, "kin_chat_post", { chatId: "chat-a" }));

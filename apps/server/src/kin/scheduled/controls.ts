@@ -13,7 +13,10 @@ import { iso } from "../dayText.ts";
 import { decodeSchedule, type SourceRow } from "./rows.ts";
 
 export const paused = (row: SourceRow) =>
-  row.pausedAt !== null || Boolean(row.ownerLeft) || (!row.on && !row.completed);
+  Boolean(row.setupMissing) ||
+  row.pausedAt !== null ||
+  Boolean(row.ownerLeft) ||
+  (!row.on && !row.completed);
 
 export function canResume(viewer: { personId: string; access: KinPersonAccess }, row: SourceRow) {
   const own = viewer.personId === row.ownerId;
@@ -22,6 +25,7 @@ export function canResume(viewer: { personId: string; access: KinPersonAccess },
     (own || owner) &&
     paused(row) &&
     !row.completed &&
+    !row.setupMissing &&
     !row.ownerLeft &&
     (!row.pausedByOwner || (owner && (!own || viewer.access === "owner"))) &&
     (row.ownerAccess !== "owner" || own)

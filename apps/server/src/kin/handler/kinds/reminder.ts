@@ -1,5 +1,10 @@
 import { notice } from "../../scheduled/notice.ts";
-import { personalSetter, privateDirectChat } from "../../scheduled/personal.ts";
+import {
+  LOST_SETUP,
+  ownerRoutineSetter,
+  personalSetter,
+  privateDirectChat,
+} from "../../scheduled/personal.ts";
 import {
   KinAgentId,
   KinChatId,
@@ -551,6 +556,15 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
       const [scheduled] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
       const personal = yield* personalSetter(sql, orgId, itemId, "deferral", item?.source_event);
       if (
+        scheduled?.setupMissing ||
+        (personal === undefined &&
+          item?.trust === "member" &&
+          item.for_chat !== true &&
+          item.source_event !== undefined &&
+          (scheduled === undefined || !(yield* ownerRoutineSetter(sql, orgId, scheduled.ownerId))))
+      )
+        return { outcome: "skipped", reason: LOST_SETUP, countsAsFailure: false } as const;
+      if (
         personal !== undefined &&
         (scheduled?.ownerId !== personal ||
           scheduled.agentId === null ||
@@ -698,6 +712,8 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
         ).pipe(Effect.provideService(Repository.KinChatRepository, repo));
       return;
     }
+    const [row] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
+    if (row?.setupMissing) return;
     yield* episodeNotice(
       orgId,
       "kin-reminder-failed:",

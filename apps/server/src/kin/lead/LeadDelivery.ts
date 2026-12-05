@@ -1,4 +1,5 @@
-import { personalSetter, privateDirectChat } from "../scheduled/personal.ts";
+import { readSchedule } from "../triggers/kinSchedules.ts";
+import { nativeLane, LOST_SETUP } from "../scheduled/personal.ts";
 import { scheduledTaskIdOf } from "../scheduled/wait.ts";
 import { NOTHING_TO_REPORT, recordRun } from "../scheduled/runs.ts";
 import {
@@ -335,24 +336,46 @@ const make = Effect.gen(function* () {
       return;
     }
     if (delivery.kind === "scheduled_task") {
-      const card = yield* decodeScheduledCard(delivery.widget.state).pipe(Effect.option);
-      if (Option.isSome(card)) {
-        const [source] = yield* sql<{
-          source: string;
-        }>`SELECT source_event AS source FROM kin_schedules
-          WHERE org_id = ${orgId} AND schedule_id = ${card.value.itemId} ORDER BY schedule_id`;
-        const person = yield* personalSetter(
-          sql,
+      const card = Option.getOrUndefined(
+        yield* decodeScheduledCard(delivery.widget.state).pipe(Effect.option),
+      );
+      if (card === undefined) return;
+      const settleFailure = (note: string) =>
+        settleRun(
           orgId,
-          card.value.itemId,
-          "schedule",
-          source?.source,
+          delivery.widget.widgetId,
+          {
+            at: card.lastRun?.at ?? iso(now),
+            status: "failed",
+            note,
+          },
+          now,
         );
-        if (
-          person !== undefined &&
-          !(yield* privateDirectChat(sql, orgId, delivery.chatId, person, delivery.agentId))
-        )
-          return;
+      const source = yield* readSchedule(sql, orgId, card.itemId);
+      const [nativeEvent] =
+        source === undefined
+          ? yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId}
+            AND event_id = ${delivery.eventId}
+            AND json_extract(json, '$.subject.triggerId') = ${`native:${card.itemId}`}
+            ORDER BY event_id`
+          : [];
+      const lane =
+        source === undefined
+          ? nativeEvent === undefined
+            ? "owner"
+            : "missing"
+          : yield* nativeLane(sql, source);
+      if (lane === "missing" || (source !== undefined && source.deletedAt !== null)) {
+        yield* settleFailure(LOST_SETUP);
+        return;
+      }
+      if (
+        lane === "closed" ||
+        (lane === "personal" &&
+          (delivery.chatId !== source?.chatId || delivery.agentId !== source.agentId))
+      ) {
+        yield* settleFailure("The schedule can't reach its original chat.");
+        return;
       }
       // Why the run didn't happen, when an open trouble knows it; once the owner was told of
       // that trouble, this line rings no one.
@@ -403,20 +426,7 @@ const make = Effect.gen(function* () {
               : Effect.void,
           ),
         );
-      const state = yield* decodeScheduledCard(delivery.widget.state).pipe(Effect.option);
-      yield* settleRun(
-        orgId,
-        delivery.widget.widgetId,
-        {
-          at: Option.match(state, {
-            onNone: () => iso(now),
-            onSome: (card) => card.lastRun?.at ?? iso(now),
-          }),
-          status: "failed",
-          note: excerpt(body),
-        },
-        now,
-      );
+      yield* settleFailure(excerpt(body));
       return;
     }
     const { widget } = delivery;

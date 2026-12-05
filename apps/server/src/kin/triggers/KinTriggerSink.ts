@@ -1,3 +1,4 @@
+import { nativeLane } from "../scheduled/personal.ts";
 import * as DevClock from "../DevClock.ts";
 import * as KinEnabled from "../KinEnabled.ts";
 import type { CommandId } from "@t3tools/contracts";
@@ -183,6 +184,11 @@ const make = Effect.gen(function* () {
           (yield* lastNativeTapAt(sql, schedule, slot, startedAt)) !== null
         )
           return;
+        const current = yield* KinSchedules.readSchedule(sql, schedule.orgId, schedule.scheduleId);
+        if (current === undefined || current.deletedAt !== null)
+          return yield* refuse(taskId, "no_source");
+        const lane = yield* nativeLane(sql, current);
+        if (lane === "missing" || lane === "closed") return yield* refuse(taskId, "no_source");
         yield* inbox.put(yield* nativeFire(schedule, `${run[1]}:${run[2]}`, startedAt, now), now);
       }),
     );

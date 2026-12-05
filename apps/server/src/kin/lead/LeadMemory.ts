@@ -111,6 +111,7 @@ import {
   MEMBER_SCHEDULE_LIMIT,
   dropPersonalReminderSetup,
   memberScheduleRoom,
+  personalSetter,
   recordPersonalSetup,
 } from "../scheduled/personal.ts";
 import { personAccess } from "../scheduled/rows.ts";
@@ -833,10 +834,11 @@ const make = Effect.gen(function* () {
     kind: "schedule" | "deferral",
     personId: KinPersonId | undefined,
     sourceEventId: string,
+    replacing?: string,
   ) {
     if (
       personId !== undefined &&
-      !(yield* memberScheduleRoom(sql, ctx, personId, id, kind, sourceEventId))
+      !(yield* memberScheduleRoom(sql, ctx, personId, id, kind, sourceEventId, replacing))
     )
       return yield* invalid(
         `You already have ${MEMBER_SCHEDULE_LIMIT} scheduled items. Delete one in Scheduled before adding another.`,
@@ -1786,10 +1788,42 @@ const make = Effect.gen(function* () {
             input.replaces === undefined || retried
               ? undefined
               : yield* KinSchedules.readSchedule(sql, ctx.orgId, input.replaces);
-          // A native schedule is cancelled only once its replacement is staged.
-          yield* checkItemLimit(ctx, id, "deferral", member, input.sourceEventId);
+          const oldReminder =
+            input.replaces !== undefined && !retried && member !== undefined
+              ? input.replaces
+              : undefined;
+          if (oldReminder !== undefined) {
+            if (replaced !== undefined) return yield* invalid(SHARED_REFUSAL);
+            const [armed] = yield* sql`SELECT 1 FROM kin_scheduled_memory m
+              JOIN kin_deferral_runs d ON d.org_id = m.org_id AND d.item_id = m.item_id
+              WHERE m.org_id = ${ctx.orgId} AND m.id = ${`deferral:${oldReminder}`}
+                AND m.owner_person_id = ${member ?? null} AND m.chat_id = ${chatId}
+                AND d.on_due = 'remind' AND d.state IN ('armed', 'snoozed')
+              ORDER BY m.id LIMIT 1`;
+            if (armed === undefined) {
+              const staged = (yield* setUpHere(ctx, oldReminder, "deferral").pipe(provideSql))
+                ? yield* writer.stagedDeferral(ctx.orgId, ctx.wakeupId, oldReminder)
+                : undefined;
+              if (
+                staged === undefined ||
+                staged.head.chat !== chatId ||
+                (yield* personalSetter(
+                  sql,
+                  ctx.orgId,
+                  oldReminder,
+                  "deferral",
+                  staged.head.source_event,
+                )) !== member
+              )
+                return yield* invalid(SHARED_REFUSAL);
+            }
+          }
+          yield* checkItemLimit(ctx, id, "deferral", member, input.sourceEventId, oldReminder);
           const cut =
-            replaced === undefined && input.replaces !== undefined && !retried
+            member === undefined &&
+            replaced === undefined &&
+            input.replaces !== undefined &&
+            !retried
               ? yield* cancelOwn(ctx, input.replaces, input.sourceEventId, true)
               : undefined;
           if (replaced !== undefined && replaced.deletedAt === null)
@@ -1832,7 +1866,21 @@ const make = Effect.gen(function* () {
               ? stage
               : Effect.acquireUseRelease(
                   recordPersonalSetup(sql, ctx, id, "deferral", input.sourceEventId, member),
-                  () => stage,
+                  () =>
+                    oldReminder === undefined
+                      ? stage
+                      : stage.pipe(
+                          Effect.andThen(
+                            cancelOwn(ctx, oldReminder, input.sourceEventId, true).pipe(
+                              Effect.onError(() =>
+                                writer
+                                  .dropStagedDeferral(ctx.orgId, ctx.wakeupId, id)
+                                  .pipe(Effect.orDie),
+                              ),
+                              Effect.asVoid,
+                            ),
+                          ),
+                        ),
                   (recorded, exit) =>
                     recorded.length > 0 && Exit.isFailure(exit)
                       ? dropPersonalReminderSetup(sql, ctx, id).pipe(Effect.orDie)
@@ -1865,9 +1913,9 @@ const make = Effect.gen(function* () {
             target === undefined
               ? []
               : yield* sql<{ name: string; zone: string | null; back: string | null }>`
-                SELECT display_name AS name, time_zone AS zone, away_until AS back FROM kin_people
-                WHERE org_id = ${ctx.orgId} AND handle = ${target} AND removed_at IS NULL
-                ORDER BY person_id LIMIT 1`;
+                  SELECT display_name AS name, time_zone AS zone, away_until AS back FROM kin_people
+                  WHERE org_id = ${ctx.orgId} AND handle = ${target} AND removed_at IS NULL
+                  ORDER BY person_id LIMIT 1`;
           const zone =
             person === undefined
               ? undefined

@@ -26,7 +26,7 @@ import {
   outsideToolAllowed,
   repoReadRefusal,
 } from "../lead/OutsideContent.ts";
-import { MONEY_IN_CHECK_REFUSAL, SHARED_TOOLS, toolAdmitted } from "../lead/SharedTools.ts";
+import { SHARED_TOOLS, toolAdmitted, toolRefusal } from "../lead/SharedTools.ts";
 import { readCallArguments } from "../connections/callArguments.ts";
 import { PRIVATE_WRITE, privateRefusal } from "../connections/privateTurn.ts";
 import { COMMENT_REFUSAL, boundIssue } from "../github/boundIssue.ts";
@@ -471,7 +471,6 @@ const sectionAdmitted = McpToolPolicy.toolCallRefusal(
   }),
   recordTool("tool.section"),
 );
-const admitted = besideReview(toolAdmitted);
 
 /** A turn that read someone's own mailbox writes only where `privateRefusal` lets it. */
 const privateGate = Effect.fn("KinToolGate.private")(
@@ -662,8 +661,20 @@ export const layer = ReadTools.layer.pipe(
         Effect.succeed(inRunningTurn("KinToolGate.approved", approvedRefusal, APPROVED_REFUSAL)),
         recordTool("tool.approved"),
       ),
-      gate("tool.shared", admitted, (_args, tool) =>
-        tool === "money_in_check" ? MONEY_IN_CHECK_REFUSAL : SHARED_REFUSAL,
+      McpToolPolicy.toolCallRefusal(
+        Effect.succeed(
+          inRunningTurn(
+            "KinToolGate.shared",
+            (turn, tool, args) =>
+              confinedDecides(turn, tool, args).pipe(
+                Effect.flatMap((confined) =>
+                  confined ? Effect.undefined : toolRefusal(turn, tool, args),
+                ),
+              ),
+            SHARED_REFUSAL,
+          ),
+        ),
+        recordTool("tool.shared"),
       ),
       // Before the outside gate, whose refusal would offer the owner what was read.
       McpToolPolicy.toolCallRefusal(

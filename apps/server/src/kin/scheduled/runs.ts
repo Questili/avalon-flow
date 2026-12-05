@@ -1,3 +1,5 @@
+import { nativeLane } from "./personal.ts";
+import { readSchedule } from "../triggers/kinSchedules.ts";
 import {
   KinAgentId,
   KinPersonId,
@@ -24,6 +26,8 @@ import { personAccess, scheduleRows, type SourceRow } from "./rows.ts";
 
 export const OVERLAPPING_RUN = "The last run was still going.";
 export const HANDED_OFF = "handed to agent";
+export const ALLOWANCE_WAIT =
+  "Today's scheduled-run allowance is used up. This run will wait until it resets.";
 export const NOTHING_TO_REPORT = "nothing to report.";
 export const failurePause = "Paused after 3 failed runs";
 export const manualScheduledFire = (fireId: string) =>
@@ -118,7 +122,7 @@ export const scheduledGate = Effect.fn("KinScheduled.gate")(function* (
     FROM kin_scheduled_control WHERE org_id = ${orgId} AND id = ${target.id} ORDER BY id`;
   if (control?.deleted === 1) return { kind: "drop" as const };
   if (row === undefined) return { kind: "run" as const };
-  if (row.completed) return { kind: "drop" as const };
+  if (row.completed || row.setupMissing) return { kind: "drop" as const };
   const manual = manualScheduledFire(fireId);
   if (row.pausedAt !== null && (!manual || row.pausedByOwner === 1)) {
     if (row.repeats || target.headsUp || manual) return { kind: "drop" as const };
@@ -160,6 +164,11 @@ export const scheduledGate = Effect.fn("KinScheduled.gate")(function* (
         waiting_until = excluded.waiting_until`;
     yield* sql`UPDATE kin_trigger_inbox SET retry_at = ${period.reset}
       WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
+    if (row.kind === "native" && row.waitingFire !== fireId) {
+      const source = yield* readSchedule(sql, orgId, row.itemId);
+      if (source !== undefined && (yield* nativeLane(sql, source)) === "personal")
+        return { kind: "wait" as const, notice: { row, chatId: source.chatId } };
+    }
     return { kind: "wait" as const };
   }
   return { kind: "run" as const, row, day: period.day };
