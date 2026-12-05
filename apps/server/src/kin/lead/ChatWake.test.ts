@@ -18,6 +18,7 @@ import {
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -955,6 +956,43 @@ describe("ChatWake", () => {
         );
         assert.deepStrictEqual(yield* storedEvents(), []);
       }
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("keeps the downtime window if chat recovery is interrupted before enqueue", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      yield* lastAliveAt(0);
+      yield* storeMessage(message("a", "waiting"));
+      yield* TestClock.setTime(HOUR_MS);
+      const pass = yield* Layer.build(OfflineCatchUp.layer);
+      const queue = yield* KinEventQueue.KinEventQueue;
+      const reachedEnqueue = yield* Deferred.make<void>();
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* Layer.build(
+            ChatWake.layer.pipe(
+              Layer.provide(Layer.succeedContext(pass)),
+              Layer.provide(
+                Layer.succeed(KinEventQueue.KinEventQueue, {
+                  ...queue,
+                  enqueue: () =>
+                    Deferred.succeed(reachedEnqueue, undefined).pipe(Effect.andThen(Effect.never)),
+                }),
+              ),
+            ),
+          );
+          yield* Deferred.await(reachedEnqueue);
+        }),
+      );
+      yield* TestClock.adjust(0);
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepStrictEqual(yield* sql`SELECT last_alive_at FROM kin_org_state`, [
+        { last_alive_at: 0 },
+      ]);
+      const { attempts, settle } = yield* start();
+      yield* settle;
+      assert.deepStrictEqual(keys(attempts), ["chat-message:waiting:lead-a"]);
     }).pipe(Effect.provide(services)),
   );
 
