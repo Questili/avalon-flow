@@ -260,7 +260,7 @@ export function kinAskWordsOnTap(
   readonly input: Extract<KinAskInputView, { kind: "words" }>;
   readonly button: KinAskButtonView;
 } | null {
-  const inputs = view.ask.filter((input) => input.kind !== "fallback");
+  const inputs = view.ask;
   const submits = view.buttons.filter((button) => button.does === "submit");
   const [input] = inputs;
   const [button] = submits;
