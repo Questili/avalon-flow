@@ -1,10 +1,11 @@
+import { heldUntil } from "../../scheduled/runs.ts";
+import { notice } from "../../scheduled/notice.ts";
 import {
   KinAgentId,
   KinChatId,
   KinEvent,
   KinEventId,
   KinMemoryItemId,
-  KinMessageId,
   KinOrgId,
   KinScheduledTaskCard,
   KinTriggerFired,
@@ -75,36 +76,6 @@ const triggerNext = (sql: SqlClient.SqlClient, orgId: KinOrgId, itemId: string) 
     Effect.map((rows) => rows[0]?.nextRunAt ?? null),
   );
 
-export const notice = Effect.fn("KinHandler.noticeSkippedTask")(function* (
-  orgId: KinOrgId,
-  chatId: KinChatId,
-  runId: string,
-  body: string,
-  now: number,
-  audience: Repository.WriteAudience = "owner",
-) {
-  const repo = yield* Repository.KinChatRepository;
-  return yield* repo.insertMessage({
-    orgId,
-    chatId,
-    audience,
-    messageId: KinMessageId.make(`kin-run-skipped:${hex(runId)}`),
-    author: { _tag: "system" },
-    kind: "system",
-    body,
-    intent: null,
-    mentions: [],
-    replyTo: null,
-    widgetId: null,
-    floorRunId: null,
-    status: "posted",
-    sentBy: null,
-    clientMessageId: null,
-    createdAt: iso(now),
-    editedAt: null,
-  });
-});
-
 export const makeTask = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const memory = yield* Memory.Memory;
@@ -172,7 +143,8 @@ export const makeTask = Effect.gen(function* () {
               return yield* clearReplacedTap(orgId, itemId, dueAt);
           })
         : undefined;
-    const stale = !manual && now - dueAt > staleness.task.skipAfterMs;
+    const stale =
+      !manual && now - dueAt > staleness.task.skipAfterMs && (yield* heldUntil(sql, fire)) === null;
     const item = yield* memory.readItemQuietly(orgId, itemId, "triggers").pipe(
       Effect.map((found) => found.head),
       Effect.catchTags({

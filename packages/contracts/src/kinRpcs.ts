@@ -36,6 +36,7 @@ import { KinLevelRpcs, KIN_LEVEL_RPC_SCOPES } from "./kinLevels.ts";
 import { KinMemoryRpcs, KIN_MEMORY_RPC_SCOPES } from "./kinMemory.ts";
 import { KinWorkRpcs, KIN_WORK_RPC_SCOPES } from "./kinWork.ts";
 import { KinDocsRpcs, KIN_DOCS_RPC_SCOPES } from "./kinDocs.ts";
+import { KinScheduledRpcs } from "./kinScheduled.ts";
 import { KinFilesRpcs, KIN_FILES_RPC_SCOPES } from "./kinFiles.ts";
 import { KinDealRpcs, KIN_DEAL_RPC_SCOPES } from "./kinDeals.ts";
 import { KinImportRpcs, KIN_IMPORT_RPC_SCOPES } from "./kinImport.ts";
@@ -228,6 +229,7 @@ export const KinRpcs = [
   ...KinImportRpcs,
   ...KinDocsRpcs,
   ...KinFilesRpcs,
+  ...KinScheduledRpcs,
   ...KinFinanceRpcs,
   ...KinNumbersRpcs,
   ...KinMoneyAnswerRpcs,
@@ -290,6 +292,13 @@ export const KIN_RPC_SCOPES = {
   ...KIN_HOST_RPC_SCOPES,
   ...KIN_WATCH_RPC_SCOPES,
   ...KIN_BILL_RPC_SCOPES,
+  "kin.scheduled.list": AuthKinChatScope,
+  "kin.scheduled.get": AuthKinChatScope,
+  "kin.scheduled.pause": AuthKinChatScope,
+  "kin.scheduled.resume": AuthKinChatScope,
+  "kin.scheduled.delete": AuthKinChatScope,
+  "kin.scheduled.runNow": AuthKinChatScope,
+  "kin.scheduled.edit": AuthKinChatScope,
   "kin.budget.get": AuthKinChatScope,
   "kin.budget.set": AuthKinChatScope,
   "kin.org.get": AuthKinChatScope,
@@ -359,6 +368,13 @@ const KIN_RPC_ACCESS = {
   "kin.groups.setLead": "owner_level",
   "kin.groups.rename": "owner_level",
   "kin.groups.delete": "owner_level",
+  "kin.scheduled.list": "person",
+  "kin.scheduled.get": "person",
+  "kin.scheduled.pause": "person",
+  "kin.scheduled.resume": "person",
+  "kin.scheduled.delete": "person",
+  "kin.scheduled.runNow": "person",
+  "kin.scheduled.edit": "person",
   "kin.budget.get": "owner_level",
   "kin.budget.set": "owner_level",
   "kin.org.get": "person",
@@ -769,6 +785,13 @@ export const KIN_RPC_AGGREGATES = {
   "kin.checkIns.act": "kin-pulse",
   "kin.briefs.list": "kin-pulse",
   "kin.briefs.save": "kin-pulse",
+  "kin.scheduled.list": "kin-scheduled",
+  "kin.scheduled.get": "kin-scheduled",
+  "kin.scheduled.pause": "kin-scheduled",
+  "kin.scheduled.resume": "kin-scheduled",
+  "kin.scheduled.delete": "kin-scheduled",
+  "kin.scheduled.runNow": "kin-scheduled",
+  "kin.scheduled.edit": "kin-scheduled",
   "kin.budget.get": "kin-budget",
   "kin.budget.set": "kin-budget",
   "kin.org.get": "kin-org",

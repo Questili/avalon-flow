@@ -1,3 +1,5 @@
+import * as Clock from "effect/Clock";
+import { clearWait } from "../scheduled/runs.ts";
 import {
   KinOrgId,
   KinRoutine,
@@ -47,6 +49,7 @@ const FireKind = Schema.Literals(["time", "github", "github_recheck"]);
 type FireKind = typeof FireKind.Type;
 const PendingRequest = Schema.Struct({
   orgId: KinOrgId,
+  now: Schema.Number,
   limit: Schema.Int.check(Schema.isGreaterThan(0)),
   routines: Schema.optional(
     Schema.Union([
@@ -77,6 +80,16 @@ export const fireOpen = (sql: SqlClient.SqlClient, orgId: KinOrgId, fireId: KinT
     AND i.consumed_at IS NULL AND NOT ${retirementHeld(sql, sql`i`)}`.pipe(
     Effect.map((rows) => rows.length > 0),
   );
+
+export const consumeScheduled = Effect.fn("KinTriggerInbox.consumeScheduled")(function* (
+  sql: SqlClient.SqlClient,
+  fire: KinTriggerFired,
+  now: number,
+) {
+  yield* sql`UPDATE kin_trigger_inbox SET consumed_at = ${now}, retry_at = NULL
+    WHERE org_id = ${fire.orgId} AND fire_id = ${fire.fireId} AND consumed_at IS NULL`;
+  yield* clearWait(sql, fire);
+});
 
 export const listPendingHandlerRows = Effect.fn("KinTriggerInbox.listPendingHandlerRows")(
   (
@@ -154,7 +167,7 @@ const make = Effect.gen(function* () {
   const pending = SqlSchema.findAll({
     Request: PendingRequest,
     Result: InboxRow,
-    execute: ({ orgId, limit, routines, kinds, after }) => sql`
+    execute: ({ orgId, now, limit, routines, kinds, after }) => sql`
       SELECT payload_json AS payload FROM kin_trigger_inbox
       WHERE org_id = ${orgId} AND consumed_at IS NULL
         AND NOT ${retirementHeld(sql, sql`kin_trigger_inbox`)}
@@ -162,7 +175,8 @@ const make = Effect.gen(function* () {
           routines === undefined
             ? sql``
             : routines === "decision_deferral"
-              ? sql`AND json_extract(payload_json, '$.payload.subject.type') = 'deferral'
+              ? sql`AND (retry_at IS NULL OR retry_at <= ${now})
+                AND json_extract(payload_json, '$.payload.subject.type') = 'deferral'
                 AND NOT EXISTS (SELECT 1 FROM kin_deferral_runs d
                   WHERE d.org_id = kin_trigger_inbox.org_id AND d.on_due = 'remind'
                     AND d.item_id = json_extract(payload_json, '$.payload.subject.itemId'))`
@@ -252,6 +266,7 @@ const make = Effect.gen(function* () {
       function* (orgId, limit = 100, routines, kinds, after) {
         return (yield* pending({
           orgId,
+          now: yield* Clock.currentTimeMillis,
           limit,
           ...(routines === undefined ? {} : { routines }),
           ...(kinds === undefined ? {} : { kinds }),

@@ -473,6 +473,7 @@ export class KinLeadPrompt extends Context.Service<
             chatId: schedule.chatId,
             forChat: schedule.audience === "shared",
             sourceEvent: schedule.sourceEvent,
+            schedule,
             every: task === undefined ? undefined : KinSchedules.everyOf(task, schedule.looseAt),
             confirmed:
               task !== undefined &&
@@ -788,7 +789,15 @@ export class KinLeadPrompt extends Context.Service<
               // A routine fired into the chat it was set up in (`chatId`) is that chat's own.
               const inChat = !ownerOnly && event.chatId !== undefined && native.confirmed;
               if (inChat) {
-                const readable = yield* wordsReadable(sql, orgId, native.sourceEvent).pipe(
+                const readable = yield* KinSchedules.directScheduledWords(
+                  sql,
+                  native.schedule,
+                ).pipe(
+                  Effect.flatMap((direct) =>
+                    direct && event.origin?.personId === native.schedule.saidBy
+                      ? Effect.succeed(true)
+                      : wordsReadable(sql, orgId, native.sourceEvent),
+                  ),
                   Effect.catch(readFailed("Kin room routine access unavailable")),
                 );
                 if (!readable) {

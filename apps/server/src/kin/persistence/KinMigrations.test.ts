@@ -1,3 +1,4 @@
+import ScheduledMigration from "./migrations/K256_Scheduled.ts";
 import { latestOwnTextAtSql } from "../chat/KinChatRepository.ts";
 import K001ChatCore from "./migrations/K001_ChatCore.ts";
 import K003Triggers from "./migrations/K003_Triggers.ts";
@@ -3305,6 +3306,27 @@ describe("Kin migrations", () => {
       yield* dropAdditions;
       assert.deepStrictEqual(yield* kinSchema, schema);
       assert.deepStrictEqual(yield* docs, before);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("K256 keeps scheduled outcomes outside the inbox and preserves them on rerun", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DROP TABLE kin_scheduled_results`;
+      yield* sql`DROP TABLE kin_scheduled_control`;
+      yield* sql`DROP TABLE kin_scheduled_admissions`;
+      yield* sql`DROP TABLE kin_scheduled_memory`;
+      yield* sql`INSERT INTO kin_orgs (org_id, name, created_at)
+        VALUES ('schedule-fixture', 'Fixture', ${timestamp})`;
+      yield* ScheduledMigration;
+      yield* sql`INSERT INTO kin_scheduled_results VALUES
+        ('schedule-fixture', 'native:fixture', 'fixture-fire', 1, NULL, 0)`;
+      yield* ScheduledMigration;
+      assert.deepStrictEqual(
+        yield* sql`SELECT fire_id, reason FROM kin_scheduled_results
+        WHERE org_id = 'schedule-fixture' ORDER BY fire_id`,
+        [{ fire_id: "fixture-fire", reason: null }],
+      );
     }).pipe(Effect.provide(layer)),
   );
 

@@ -1,3 +1,4 @@
+import { rememberSchedule, scheduledId } from "../scheduled/rows.ts";
 import {
   KinChatId,
   type KinDeferralCard,
@@ -301,6 +302,10 @@ const make = Effect.gen(function* () {
         const [org] = yield* sql`SELECT 1 FROM kin_orgs WHERE org_id = ${orgId} ORDER BY org_id`;
         if (org === undefined) return yield* Effect.fail("unknown_org" as const);
         const stored = (yield* readStored(orgId, itemId)).get(itemId);
+        if (plan.armed && item !== undefined)
+          yield* rememberSchedule(item, scheduledId("once", itemId)).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          );
         if (isCurrent(plan, stored)) return "unchanged" as const;
         for (const phase of phases) {
           const runAt = plan.phases.find((entry) => entry.phase === phase)?.runAt;
@@ -369,6 +374,11 @@ const make = Effect.gen(function* () {
         present.add(item.id);
         const plan = planDeferral(item);
         if (!isCurrent(plan, stored.get(item.id))) pending.push([item.id, item, plan]);
+        else if (plan.armed)
+          yield* rememberSchedule(item, scheduledId("once", item.id)).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            wrap(orgId),
+          );
       }
       for (const [itemId, entry] of stored)
         // A cancelled run stays cancelled while its item is away, and when it comes back unchanged.

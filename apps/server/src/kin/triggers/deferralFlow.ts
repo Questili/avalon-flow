@@ -1,3 +1,13 @@
+import * as Repository from "../chat/KinChatRepository.ts";
+import { KinChatHub } from "../chat/KinChatHub.ts";
+import {
+  clearWait,
+  markAdmission,
+  heldUntil,
+  recordRun,
+  scheduledGate,
+} from "../scheduled/runs.ts";
+import { scheduledId } from "../scheduled/rows.ts";
 import { makeDeferralReads } from "../handler/kinds/reminder.ts";
 import {
   KinDeferralCard,
@@ -107,6 +117,11 @@ const SWEEP_EVERY_MS = 60_000;
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const inbox = yield* KinTriggerInbox.KinTriggerInbox;
+  const results = {
+    sql,
+    repo: yield* Repository.KinChatRepository,
+    hub: yield* Effect.serviceOption(KinChatHub),
+  };
   const memory = yield* Memory.Memory;
   const cache = yield* MemoryCache.MemoryCache;
   const chat = yield* Chat.KinChatService;
@@ -195,8 +210,10 @@ const make = Effect.gen(function* () {
     if (run?.onDue === "remind") return "reminder" as const;
     const snapshot = run === undefined ? undefined : yield* decodeSnapshot(run.snapshot);
     const dueAt = dueForFire(run, phase, fireAt, now);
-    if (dueAt === undefined || run === undefined || snapshot === undefined)
-      return yield* inbox.markConsumed(orgId, [fire.fireId]).pipe(Effect.as(false));
+    if (dueAt === undefined || run === undefined || snapshot === undefined) {
+      yield* sql.withTransaction(KinTriggerInbox.consumeScheduled(sql, fire, now));
+      return false;
+    }
 
     // Read-only or idempotent I/O; a replay repeats it.
     const committed = yield* readCommitted(orgId, itemId);
@@ -240,6 +257,29 @@ const make = Effect.gen(function* () {
           yield* inbox.markConsumed(orgId, [fire.fireId]);
           return false;
         }
+        const gate = yield* scheduledGate(sql, fire, now);
+        if (gate.kind === "wait") return false;
+        if (gate.kind !== "run") {
+          if (gate.kind === "failed" && phase === "due")
+            yield* recordRun(
+              results,
+              orgId,
+              scheduledId("once", itemId),
+              fire.fireId,
+              now,
+              gate.reason,
+            );
+          yield* KinTriggerInbox.consumeScheduled(sql, fire, now);
+          return false;
+        }
+        const finishDue = Effect.fnUntraced(function* () {
+          if (gate.row !== undefined) {
+            if (gate.day !== undefined) yield* markAdmission(sql, fire, gate.row.ownerId, gate.day);
+            yield* recordRun(results, orgId, gate.row.id, fire.fireId, now, null);
+          }
+          yield* clearWait(sql, fire);
+          yield* inbox.markConsumed(orgId, [fire.fireId]);
+        });
         const lead = yield* deferralLead(sql, orgId, item);
         // A tap's start needs the item's chat and source event, which the run keeps from here on.
         const startable = item !== undefined && lead !== undefined;
@@ -317,11 +357,11 @@ const make = Effect.gen(function* () {
           if (failure !== null) yield* ask([failure]);
           else {
             yield* setState("chased");
-            yield* inbox.markConsumed(orgId, [fire.fireId]);
+            yield* finishDue();
             return true;
           }
         }
-        yield* inbox.markConsumed(orgId, [fire.fireId]);
+        yield* finishDue();
         return false;
       }),
     );
@@ -464,7 +504,9 @@ const make = Effect.gen(function* () {
             if (fire.payload.kind !== "time" || fire.payload.subject.type !== "deferral") continue;
             const { itemId, phase } = fire.payload.subject;
             const retry = orgRetries.get(fire.fireId);
-            const giveUp = now - Date.parse(fire.dueAt) > GIVE_UP_MS;
+            const giveUp =
+              now - Math.max(Date.parse(fire.dueAt), (yield* heldUntil(sql, fire)) ?? 0) >
+              GIVE_UP_MS;
             if (retry !== undefined && now < retry.notBefore && !giveUp) continue;
             const result = yield* process(orgId, fire, itemId, phase, now, clock).pipe(
               Effect.tap((put) =>
@@ -505,7 +547,26 @@ const make = Effect.gen(function* () {
                       }),
                     ),
                   );
-                  yield* inbox.markConsumed(orgId, [fire.fireId]);
+                  yield* sql
+                    .withTransaction(
+                      Effect.gen(function* () {
+                        if (phase === "due")
+                          yield* recordRun(
+                            results,
+                            orgId,
+                            scheduledId("once", itemId),
+                            fire.fireId,
+                            now,
+                            "It could not run in time.",
+                          );
+                        yield* KinTriggerInbox.consumeScheduled(sql, fire, now);
+                      }),
+                    )
+                    .pipe(
+                      Effect.catch((cause) =>
+                        Effect.logWarning("Kin deferral result could not be recorded.", { cause }),
+                      ),
+                    );
                 }),
               ),
             );
