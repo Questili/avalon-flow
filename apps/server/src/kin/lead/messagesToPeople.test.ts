@@ -37,6 +37,7 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
+import { KinGroups } from "../chat/KinGroups.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer, startAgentWakeup } from "../chat/WakeupAuthority.testkit.ts";
@@ -305,6 +306,47 @@ const rowsIn = (sql: SqlClient.SqlClient, orgId: KinOrgId, chatId: KinChatId) =>
   sql<{ author: string; body: string }>`SELECT author_kind AS author, body FROM kin_messages
     WHERE org_id = ${orgId} AND chat_id = ${chatId} ORDER BY seq`;
 
+const registerPushReader = Effect.fn("test.registerPushReader")(function* (
+  orgId: KinOrgId,
+  readerId: KinPersonId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const services = Option.getOrThrow((yield* Kin.KinServer).services);
+  const token = "a".repeat(64);
+  yield* sql`INSERT INTO kin_push_devices (org_id, token, person_id, platform,
+        aps_environment, session_id, created_at, updated_at, quiet_channel)
+      VALUES (${orgId}, ${token}, ${readerId}, 'ios', 'development', ${`${readerId}-session`}, 0, 0, 1)`;
+  const pushes: Array<KinApnsPush> = [];
+  const push = Context.get(
+    yield* Layer.build(
+      Push.layer.pipe(
+        Layer.fresh,
+        Layer.provide(
+          Layer.succeed(KinApnsTransport, {
+            status: "ready",
+            send: (payload) =>
+              Effect.sync(() => {
+                pushes.push(payload);
+                return { status: 200, reason: undefined };
+              }),
+          }),
+        ),
+        Layer.provide(Layer.mock(KinFcmTransport)({ status: "unconfigured" })),
+        Layer.provide(MemoryCache.layer),
+        Layer.provide(environment),
+        Layer.provide(Layer.succeedContext(services)),
+      ),
+    ),
+    Push.KinPushSender,
+  );
+  assert.strictEqual(push.status, "ready");
+  const devices = Context.get(services, KinPushDevices);
+  assert.lengthOf(yield* devices.forPeople(orgId, [readerId]), 1);
+  const notify = (notification: Push.KinPushNotification) =>
+    push.notify(notification).pipe(Effect.tap(Fiber.join));
+  return { token, pushes, notify };
+});
+
 type Phase = "day" | "night" | "urgent" | "off";
 // Everyone here is on UTC, and quiet hours are 22:00 to 07:00. In "off" the teammates are in
 // India and work Monday to Friday, 10:00 to 18:00 their time; it is Monday 18:30 there.
@@ -415,38 +457,7 @@ const routes = (phase: Phase, checkPush = false) =>
 
       const arjunsChat = yield* direct("arjun");
       if (checkPush) {
-        const token = "a".repeat(64);
-        yield* sql`INSERT INTO kin_push_devices (org_id, token, person_id, platform,
-            aps_environment, session_id, created_at, updated_at, quiet_channel)
-          VALUES (${orgId}, ${token}, 'arjun', 'ios', 'development', 'arjun-session', 0, 0, 1)`;
-        const pushes: Array<KinApnsPush> = [];
-        const push = Context.get(
-          yield* Layer.build(
-            Push.layer.pipe(
-              Layer.fresh,
-              Layer.provide(
-                Layer.succeed(KinApnsTransport, {
-                  status: "ready",
-                  send: (payload) =>
-                    Effect.sync(() => {
-                      pushes.push(payload);
-                      return { status: 200, reason: undefined };
-                    }),
-                }),
-              ),
-              Layer.provide(Layer.mock(KinFcmTransport)({ status: "unconfigured" })),
-              Layer.provide(MemoryCache.layer),
-              Layer.provide(environment),
-              Layer.provide(Layer.succeedContext(services)),
-            ),
-          ),
-          Push.KinPushSender,
-        );
-        assert.strictEqual(push.status, "ready");
-        const devices = Context.get(services, KinPushDevices);
-        assert.lengthOf(yield* devices.forPeople(orgId, [KinPersonId.make("arjun")]), 1);
-        const notify = (notification: Push.KinPushNotification) =>
-          push.notify(notification).pipe(Effect.tap(Fiber.join));
+        const { pushes, notify } = yield* registerPushReader(orgId, KinPersonId.make("arjun"));
         const texts = ["Please check the loading slot.", "Please confirm the delivery address."];
         for (const body of texts) {
           const sourceEventId = yield* says(owner, ownerChat, body);
@@ -801,6 +812,48 @@ it.effect("urgent relays arrive in quiet hours and the unprompted nudge still wa
       outcomes,
       expected(ROUTES.filter((route) => route !== "check-in nudge → teammate")),
     ),
+  ),
+);
+
+it.effect("a teammate's direct message rings on Friday after the reader's working hours", () =>
+  Effect.andThen(
+    TestClock.setTime(Date.UTC(2026, 10, 13, 19)),
+    Effect.gen(function* () {
+      const services = Option.getOrThrow((yield* Kin.KinServer).services);
+      const { owner } = Context.get(services, KinIdentity);
+      const { orgId } = owner;
+      const groups = Context.get(services, KinGroups);
+      const chats = Context.get(services, KinChatService);
+      const sql = yield* SqlClient.SqlClient;
+      const readerId = KinPersonId.make("arjun");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
+        access, time_zone, work_hours_json, quiet_hours_json)
+      VALUES (${readerId}, ${orgId}, 'arjun', 'Arjun Rao', ${at}, 'member', 'UTC',
+        '{"days":[1,2,3,4,5],"start":"09:00","end":"17:00"}', '{"from":"22:00","to":"07:00"}')`;
+      yield* signIn(orgId, readerId);
+      const { token, pushes, notify } = yield* registerPushReader(orgId, readerId);
+      const { chatId } = yield* groups.withPerson([owner], { orgId, personId: readerId });
+      const body = "Can you confirm the delivery address?";
+      const { messageId } = yield* chats.send(owner, {
+        chatId,
+        body,
+        clientMessageId: "friday-dm",
+      });
+      yield* notify({ _tag: "message", orgId, messageId });
+
+      const held = yield* sql<{ kind: string }>`SELECT kind FROM kin_held_posts
+      WHERE org_id = ${orgId} AND person_id = ${readerId}`;
+      assert.deepStrictEqual(
+        {
+          alerts: pushes.map((push) => {
+            const { aps } = push.payload as { aps: { alert: { body: string }; sound?: string } };
+            return { token: push.token, body: aps.alert?.body, sound: aps.sound };
+          }),
+          held: held.map((row) => row.kind),
+        },
+        { alerts: [{ token, body, sound: "default" }], held: [] },
+      );
+    }).pipe(Effect.provide(layer)),
   ),
 );
 
