@@ -1,0 +1,139 @@
+import {
+  KIN_FILES,
+  KIN_FILES_MAX_BYTES,
+  kinFilesUploadRefused,
+} from "@t3tools/client-runtime/kin/kinFiles";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
+
+import { m } from "../../../i18n/messages";
+import {
+  createComposerFileAttachment,
+  removePersistedComposerAttachmentFile,
+  type DraftComposerFileAttachment,
+} from "../../../lib/composerImages";
+import { beginForegroundHandoff } from "../../../lib/foreground-handoff";
+import { uuidv4 } from "../../../lib/uuid";
+
+type Picked = { readonly uri: string; readonly name: string; readonly mimeType: string };
+
+/**
+ * Files from the document picker or the photo library, kept byte for byte with their own name
+ * and type: a company file is stored as chosen, never fitted the way chat photos are.
+ */
+export async function kinFilesPick(from: "file" | "photo"): Promise<{
+  readonly drafts: ReadonlyArray<DraftComposerFileAttachment>;
+  readonly error: string | null;
+}> {
+  let picked: ReadonlyArray<Picked>;
+  const endHandoff = beginForegroundHandoff();
+  try {
+    picked = from === "file" ? await pickDocuments() : await pickLibrary();
+  } catch (cause) {
+    return { drafts: [], error: errorDisplayMessage(cause, m) ?? m(KIN_FILES.uploadFailed) };
+  } finally {
+    endHandoff();
+  }
+  if (picked.length === 0) return { drafts: [], error: null };
+
+  const { File } = await import("expo-file-system");
+  const refused = kinFilesUploadRefused(
+    picked.map((one) => ({ name: one.name, size: new File(one.uri).size ?? 1 })),
+    m,
+  );
+  if (refused !== null) return { drafts: [], error: refused };
+
+  const drafts: Array<DraftComposerFileAttachment> = [];
+  for (const one of picked.slice(0, PROVIDER_SEND_TURN_MAX_ATTACHMENTS)) {
+    try {
+      drafts.push(
+        await createComposerFileAttachment({
+          ...one,
+          sizeBytes: null,
+          maxBytes: KIN_FILES_MAX_BYTES,
+        }),
+      );
+    } catch (cause) {
+      await Promise.all(
+        drafts.map((draft) => removePersistedComposerAttachmentFile(draft.fileUri)),
+      );
+      return { drafts: [], error: errorDisplayMessage(cause, m) ?? m(KIN_FILES.uploadFailed) };
+    }
+  }
+  return { drafts, error: null };
+}
+
+async function pickDocuments(): Promise<ReadonlyArray<Picked>> {
+  const { getDocumentAsync } = await import("expo-document-picker");
+  const result = await getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
+  if (result.canceled) return [];
+  return result.assets.map((asset) => ({
+    uri: asset.uri,
+    name: asset.name.trim() || "file",
+    mimeType: asset.mimeType || "application/octet-stream",
+  }));
+}
+
+async function pickLibrary(): Promise<ReadonlyArray<Picked>> {
+  const picker = await import("expo-image-picker");
+  const { File } = await import("expo-file-system");
+  const result = await picker.launchImageLibraryAsync({
+    mediaTypes: ["images", "videos"],
+    allowsMultipleSelection: true,
+    selectionLimit: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+    base64: false,
+    quality: 1,
+    shouldDownloadFromNetwork: true,
+    // iOS otherwise hands back a JPEG transcode of HEIC photos.
+    preferredAssetRepresentationMode: picker.UIImagePickerPreferredAssetRepresentationMode.Current,
+  });
+  if (result.canceled) return [];
+  return result.assets.map((asset) => {
+    const file = new File(asset.uri);
+    return {
+      uri: asset.uri,
+      name: asset.fileName?.trim() || file.name || "file",
+      mimeType: asset.mimeType || file.type || "application/octet-stream",
+    };
+  });
+}
+
+const CACHE_FOLDER = "kin-files";
+let cacheSwept = false;
+
+/**
+ * A file's bytes in this phone's cache, or null when the download failed or `signal` ended it.
+ * The first download of a run clears copies an earlier run left behind.
+ */
+export async function kinFilesDownload(
+  url: string,
+  signal: AbortSignal,
+): Promise<{ readonly uri: string; readonly dispose: () => void } | null> {
+  const { Directory, File, Paths } = await import("expo-file-system");
+  const root = new Directory(Paths.cache, CACHE_FOLDER);
+  if (!cacheSwept) {
+    cacheSwept = true;
+    try {
+      if (root.exists) root.delete();
+    } catch (cause) {
+      console.warn("[kin-files] could not clear earlier copies", cause);
+    }
+  }
+  if (signal.aborted) return null;
+  const directory = new Directory(root, uuidv4());
+  const dispose = () => {
+    if (directory.exists) directory.delete();
+  };
+  try {
+    directory.create({ idempotent: true, intermediates: true });
+    const local = await File.downloadFileAsync(url, new File(directory, "file"), { signal });
+    if (signal.aborted) {
+      dispose();
+      return null;
+    }
+    return { uri: local.uri, dispose };
+  } catch {
+    dispose();
+    return null;
+  }
+}

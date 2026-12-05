@@ -629,6 +629,7 @@ export const KinScheduledTaskCard = Schema.Struct({
   every: MemoryItemEvery,
   timeZone: TimeZone,
   status: Schema.Literals(["active", "paused", "deleted"]),
+  pauseNote: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(240))),
   nextRunAt: Schema.NullOr(Schema.toEncoded(CanonicalUtcTimestamp)),
   /** Fires somewhere around `every.at`: clients say "around" and never show an exact next run. */
   around: Schema.optional(Schema.Boolean),
@@ -940,6 +941,7 @@ export const KinEvent = Schema.Union([
         type: Schema.Literal("scheduled_task"),
         itemId: KinMemoryItemId,
         runId: TrimmedNonEmptyString,
+        triggerId: Schema.optionalKey(TrimmedNonEmptyString),
       }),
       // A new company's country was chosen after a write of this agent's was refused for want of
       // it (`companyProfile.ts`): the turn answers in the chat that write was asked in.
