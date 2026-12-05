@@ -2325,7 +2325,8 @@ it.effect(
   "Rhea and Meera add links, pin notes, restore docs, and save goals through their app services",
   () =>
     Effect.gen(function* () {
-      const { orgId, sql, records, writer, make, authored, rhea, meera, arjun } = yield* roundTwo;
+      const { orgId, sql, records, writer, make, authored, person, rhea, meera, dev, arjun } =
+        yield* roundTwo;
       const task = yield* make("Invented phone stand", { team: true });
       const privateTask = yield* make("Invented quiet task", { sensitive: true });
       const url = "https://example.test/stand";
@@ -2362,7 +2363,10 @@ it.effect(
       );
       assert.deepStrictEqual(yield* links(invoice.recordId), [{ target: url }]);
 
-      const project = yield* make("Invented shared project", { list: "projects" });
+      const project = yield* make("Invented shared project", {
+        list: "projects",
+        owner: person(dev.app[0]!.personId),
+      });
       const hidden = yield* make("Invented private project", { list: "projects", sensitive: true });
       const note = { key: project.key, body: "A" };
       const noteRequest = {
@@ -2455,6 +2459,35 @@ it.effect(
           reason: "not_found",
         },
       );
+
+      yield* make("Invented project task", {
+        projectId: project.recordId,
+        owner: person(arjun.app[0]!.personId),
+      });
+      const projectDoc = yield* document("Invented project draft", project.recordId);
+      const appProjectDoc = yield* document("Invented app project draft", project.recordId);
+      const projectRestore = { ...restore, key: projectDoc.key };
+      hasResult(yield* arjun.use("read_doc", { key: projectDoc.key }), { version: 2 });
+      const memberDenied = yield* OwnerDocs.restore(arjun.app, {
+        orgId,
+        ...projectRestore,
+      }).pipe(Effect.flip);
+      assert.strictEqual(memberDenied.reason, "not_allowed");
+      refusedLike(yield* arjun.use("restore_doc_version", projectRestore), memberDenied.message);
+      const leadRestored = yield* OwnerDocs.restore(dev.app, {
+        orgId,
+        ...projectRestore,
+        key: appProjectDoc.key,
+      });
+      for (let i = 0; i < 2; i++)
+        hasResult(yield* dev.use("restore_doc_version", projectRestore), {
+          version: leadRestored.version.version,
+        });
+      assert.strictEqual(
+        (yield* OwnerDocs.get(dev.app, { orgId, key: projectDoc.key })).body,
+        leadRestored.body,
+      );
+      yield* authored(projectDoc, dev.sessionId);
 
       const goal = {
         title: "Ship prototypes",

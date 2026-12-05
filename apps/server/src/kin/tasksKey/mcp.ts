@@ -1092,7 +1092,7 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("restore_doc_version", {
     ...shared,
     description:
-      "Bring back an earlier text document version as a new version, as an owner or co-owner. Pass the current version as latest; the person says which earlier version.",
+      "Bring back an earlier text document version as a new version. Owners and co-owners can restore; project leads can restore versions they can read of ordinary text docs on their project. Pass the current version as latest; the person says which earlier version.",
     parameters: KinDocRestoreInput.mapFields(Struct.omit(["orgId"])),
     success: Schema.Struct({ key: KinRecordKey, version: Schema.Int }),
   })

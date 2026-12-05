@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import { useState } from "react";
 import { View } from "react-native";
 
+import { EmptyState } from "../../components/ui/EmptyState";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import { KinLoadFailed } from "./components/KinLoadFailed";
@@ -23,6 +24,7 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinMissingLink, KinWorkProblemNotice } from "./components/KinWorkPieces";
 import { KinPeoplePicker } from "./components/KinPeoplePicker";
+import { useKinIsOwnerLevel } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
 import { kinHostConnected } from "./state/useKinHost";
 import { useKinProjectPage, useKinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
@@ -72,6 +74,7 @@ function KinProjectLeadChoices(props: KinWorkTarget & { readonly projectKey: Kin
   const navigation = useNavigation();
   const { environmentId, orgId } = props;
   const target = { environmentId, orgId };
+  const ownerLevel = useKinIsOwnerLevel(environmentId);
   const { state, refresh } = useKinProjectPage(target, props.projectKey);
   const directory = useKinWorkDirectory(target, true);
   const update = useAtomCommand(kinClient.workProjectUpdate, { reportFailure: false });
@@ -79,6 +82,14 @@ function KinProjectLeadChoices(props: KinWorkTarget & { readonly projectKey: Kin
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<KinWorkFormProblem | null>(null);
   const [picked, setPicked] = useState<KinPersonId | null>(null);
+  if (!ownerLevel)
+    return (
+      <EmptyState
+        variant="plain"
+        title="You can't change the project lead"
+        detail="Only the owner or a co-owner can do that."
+      />
+    );
   if (state._tag !== "ready") {
     return state._tag === "loading" ? (
       <View className="items-center py-12">
