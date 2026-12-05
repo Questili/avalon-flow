@@ -626,7 +626,7 @@ export const diff = Effect.fn("KinDocs.diff")(
   Effect.catchTags({ SqlError: () => unavailable }),
 );
 
-/** The owner's undo: the version comes back as a new latest one, so it can be undone too. */
+/** The version comes back as a new latest one, so it can be undone too. */
 export const restore = Effect.fn("KinDocs.restore")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinDocRestoreInput,
@@ -639,7 +639,6 @@ export const restore = Effect.fn("KinDocs.restore")(function* (
     viewer,
     Effect.gen(function* () {
       if (viewer.teammate) {
-        if ((yield* CodingAgentCall) !== undefined) return yield* ownerOnly;
         const row = yield* Docs.docRow(input.orgId, { key: input.key }, view);
         if (MONEY_DOC_KINDS.includes(Docs.kindOf(row))) return yield* ownerOnly;
         const latest = yield* Docs.versionOf(input.orgId, row.recordId);
