@@ -21,6 +21,9 @@ export const canManageGroup = Effect.fn("KinChatSharing.canManageGroup")(functio
       AND ${sql.literal(isOwnerLevelSql("p"))}
       AND EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = p.org_id
         AND m.chat_id = ${chat.chatId} AND m.principal_kind = 'person' AND m.role = 'owner')
+      AND EXISTS (SELECT 1 FROM kin_chat_members mine WHERE mine.org_id = p.org_id
+        AND mine.chat_id = ${chat.chatId} AND mine.principal_kind = 'person'
+        AND mine.person_id = p.person_id AND mine.left_at IS NULL)
     LIMIT 1`;
   return row !== undefined;
 });
