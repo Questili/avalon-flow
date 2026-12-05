@@ -111,10 +111,9 @@ import {
   MEMBER_SCHEDULE_LIMIT,
   dropPersonalReminderSetup,
   memberScheduleRoom,
-  personalSetter,
   recordPersonalSetup,
 } from "../scheduled/personal.ts";
-import { personAccess, scheduledId } from "../scheduled/rows.ts";
+import { personAccess } from "../scheduled/rows.ts";
 import { knownArguments } from "../mcp/knownArguments.ts";
 
 const text = Schema.String.check(Schema.isMaxLength(100_000));
@@ -1093,6 +1092,7 @@ const make = Effect.gen(function* () {
     sourceEventId: string,
     /** `replaces` takes only an open item: one already cancelled is refused, as before. */
     replacing = false,
+    checkOnly = false,
   ) {
     yield* checkSource(ctx, sourceEventId);
     // A turn someone else reads learns nothing of an item that isn't its asker's own reminder.
@@ -1156,7 +1156,7 @@ const make = Effect.gen(function* () {
           );
           if (asked !== undefined && asked.chatId !== head.chat) return false;
         }
-        if (staged !== undefined) return { outcome: "stopped" as const };
+        if (checkOnly || staged !== undefined) return { outcome: "stopped" as const };
         const now = yield* Clock.currentTimeMillis;
         if (head.every !== undefined) {
           yield* pauseTriggers(ctx.orgId, [scheduledTaskTriggerId(itemId)], now).pipe(
@@ -1193,6 +1193,7 @@ const make = Effect.gen(function* () {
       ...(head.due === null ? {} : { due: head.due }),
       note: cancelNote(allowed),
     };
+    if (checkOnly) return { ...cancelled, told: Effect.void };
     if (staged !== undefined) {
       const digest = yield* hash({ cancel: itemId, sourceEventId });
       yield* writer.dropStagedDeferral(ctx.orgId, ctx.wakeupId, itemId);
@@ -1794,29 +1795,7 @@ const make = Effect.gen(function* () {
               : undefined;
           if (oldReminder !== undefined) {
             if (replaced !== undefined) return yield* invalid(SHARED_REFUSAL);
-            const [armed] = yield* sql`SELECT 1 FROM kin_scheduled_memory m
-              JOIN kin_deferral_runs d ON d.org_id = m.org_id AND d.item_id = m.item_id
-              WHERE m.org_id = ${ctx.orgId} AND m.id = ${scheduledId("once", oldReminder)}
-                AND m.owner_person_id = ${member ?? null} AND m.chat_id = ${chatId}
-                AND d.on_due = 'remind' AND d.state IN ('armed', 'snoozed')
-              ORDER BY m.id LIMIT 1`;
-            if (armed === undefined) {
-              const staged = (yield* setUpHere(ctx, oldReminder, "deferral").pipe(provideSql))
-                ? yield* writer.stagedDeferral(ctx.orgId, ctx.wakeupId, oldReminder)
-                : undefined;
-              if (
-                staged === undefined ||
-                staged.head.chat !== chatId ||
-                (yield* personalSetter(
-                  sql,
-                  ctx.orgId,
-                  oldReminder,
-                  "deferral",
-                  staged.head.source_event,
-                )) !== member
-              )
-                return yield* invalid(SHARED_REFUSAL);
-            }
+            yield* cancelOwn(ctx, oldReminder, input.sourceEventId, true, true);
           }
           yield* checkItemLimit(ctx, id, "deferral", member, input.sourceEventId, oldReminder);
           const cut =

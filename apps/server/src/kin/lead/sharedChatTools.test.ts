@@ -238,6 +238,8 @@ it.effect(
         });
 
         const teammate = person("zoya");
+        yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+          VALUES ('teammate-fixture-session', ${orgId}, ${teammate.personId}, 0)`;
         const direct = (yield* chats.createDirect(teammate, { orgId, agentId: chief })).chatId;
         const sayDirect = Effect.fn("test.sayDirect")(function* (
           body: string,
@@ -338,17 +340,25 @@ it.effect(
           assert.include(denied.text, PERSONAL_RUN_REFUSAL, name);
         }
         assert.deepEqual(
-          yield* sql`SELECT key FROM kin_records WHERE org_id = ${orgId} ORDER BY key`,
+          yield* sql`SELECT key FROM kin_records WHERE org_id = ${orgId}
+            AND register_id = 'work' ORDER BY key`,
           [],
         );
         const ownTask = yield* call("record_create", {
           records: [{ title: "My own reminder task", owner: "me" }],
         });
         assert.isTrue(ownTask.ok, ownTask.text);
-        assert.deepEqual(
-          yield* sql`SELECT owner_id, title FROM kin_records WHERE org_id = ${orgId} ORDER BY key`,
-          [{ owner_id: teammate.personId, title: "My own reminder task" }],
-        );
+        const workRows = () => sql<{ key: string; owner_id: string; title: string; notes: string }>`
+          SELECT key, owner_id, title, notes FROM kin_records WHERE org_id = ${orgId}
+            AND register_id = 'work' ORDER BY key`;
+        const [work] = yield* workRows();
+        assert.deepInclude(work, { owner_id: teammate.personId, title: "My own reminder task" });
+        const unsafeEdit = yield* call("record_update", { key: work!.key, alsoOn: ["dev"] });
+        assert.isFalse(unsafeEdit.ok, unsafeEdit.text);
+        assert.include(unsafeEdit.text, PERSONAL_RUN_REFUSAL);
+        const ownEdit = yield* call("record_update", { key: work!.key, notes: "My note" });
+        assert.isTrue(ownEdit.ok, ownEdit.text);
+        assert.deepEqual(yield* workRows(), [{ ...work!, notes: "My note" }]);
         assert.deepEqual(yield* roomPosts(), before);
 
         const refusesBoth = Effect.fn("test.refusesBoth")(function* (

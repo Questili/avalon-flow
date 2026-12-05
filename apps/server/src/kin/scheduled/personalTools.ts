@@ -83,7 +83,7 @@ const ownUpdate = Effect.fn("KinScheduled.ownRecordUpdate")(function* (
   if (keys.length === 0 || !keys.every((key): key is string => typeof key === "string"))
     return false;
   const rows = yield* sql`SELECT key FROM kin_records WHERE org_id = ${orgId}
-    AND key IN ${sql.in(keys)} AND register_id = 'work' AND category = 'task'
+    AND key IN ${sql.in(keys)} AND register_id = 'work' AND (category IS NULL OR category = 'task')
     AND owner_kind = 'person' AND owner_id = ${setter}
     AND (assigned_by_person_id IS NULL OR assigned_by_person_id = ${setter})
     AND assigned_by_agent_id IS NULL AND project_id IS NULL AND party_id IS NULL

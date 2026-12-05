@@ -108,7 +108,6 @@ import {
   amountOf,
   byId,
   byKey,
-  CODING_AGENT_NAME,
   countedEntry,
   endOfDay,
   effectivelySensitive,
@@ -171,7 +170,7 @@ import {
   directionOf,
   findBankList,
 } from "./statements/bankList.ts";
-import { markedKey } from "./keyCall.ts";
+import { CODING_AGENT_NAME, markedKey } from "./keyCall.ts";
 import { keyRefusal, moneyOf } from "./keyGuard.ts";
 import { cleanTags } from "./tags.ts";
 import { notAVendor } from "./vendorName.ts";

@@ -937,7 +937,7 @@ it.effect.each([
         } as const;
         yield* service.delete(member, key(reminderId));
         yield* sql`DELETE FROM kin_lead_tool_calls WHERE org_id = ${orgId}
-          AND wakeup_id = ${wakeup} AND call_key = ${`setup:${fixed.itemId}`}`;
+          AND wakeup_id = ${wakeup} AND call_key IN (${`setup:${fixed.itemId}`}, ${`item:${fixed.itemId}`})`;
         for (let i = 0; i < 18; i++)
           yield* lead.defer(invocation, { ...request, what: `Extra reminder ${i}` });
         const reserved = () => sql`SELECT call_key FROM kin_lead_tool_calls

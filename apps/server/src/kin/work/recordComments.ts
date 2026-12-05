@@ -28,11 +28,10 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { cutLine } from "../text.ts";
-import { markedKey } from "./keyCall.ts";
+import { CODING_AGENT_NAME, markedKey } from "./keyCall.ts";
 import { proposalWaits } from "../connections/ConnectionRows.ts";
 import { PreparedJson, shownMail } from "../connections/Sending.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
-import { CODING_AGENT_NAME } from "./recordRows.ts";
 import { teamVisible } from "./teamView.ts";
 import { iso } from "../dayText.ts";
 
