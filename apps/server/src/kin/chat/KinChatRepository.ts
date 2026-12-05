@@ -1310,7 +1310,8 @@ const make = Effect.gen(function* () {
         JOIN kin_widgets w ON w.org_id = m.org_id AND w.widget_id = m.widget_id
         WHERE m.org_id = ${input.orgId} AND m.chat_id = ${input.chatId}
           AND m.author_agent_id = ${input.agentId} AND m.author_thread_id = ${input.threadId}
-          AND m.source_wakeup_id = ${input.wakeupId}
+          -- A card Kin posted for the turn (kin_ask) is its own message: no reply joins it.
+          AND m.source_wakeup_id = ${input.wakeupId} AND m.message_id NOT LIKE 'kin-server-post:%'
         LIMIT 2`;
       if (cards.length === 1 && cards[0]?.eligible === 1) return cards[0].id;
       if (cards.length > 0) yield* Effect.logDebug("Kin skipped joining a reply to its card");

@@ -35,7 +35,6 @@ import {
   type KinChatClosedReason,
   type KinChatState,
 } from "./kinInboxModel.ts";
-import { kinTapAnswersChoice, kinTapLine } from "./kinTap.ts";
 import { kinLinkLabel, kinSafeWebUrl } from "./kinLinks.ts";
 import { kinAskTurnKey, kinPostedReplyWakeup, kinReplyKey, type KinHeldDraft } from "./kinLive.ts";
 import { kinReplyButtons, type KinReplyButton } from "./kinReplyButtons.ts";
@@ -471,7 +470,6 @@ const messageRowKey = (message: KinMessage) =>
     ? message.clientMessageId
     : message.messageId;
 
-// A card tap shows as the button's label and the card's title, never its JSON or the card itself.
 const shownMessage = (message: KinMessage): KinMessage => {
   // Bills added from Money ride on their card's message; they show in its review list.
   if (isSystem(message) && message.widgetId?.startsWith("bills:") === true)
@@ -479,8 +477,7 @@ const shownMessage = (message: KinMessage): KinMessage => {
   // A host card's body is its inbox summary; the card says the same, so it isn't repeated.
   if (isSystem(message) && message.widgetId !== null)
     return message.body === "" ? message : { ...message, body: "" };
-  if (message.kind !== "widget_action") return message;
-  return { ...message, body: kinTapLine(message.body), widgetId: null };
+  return message;
 };
 
 // Rows for unchanged messages keep their identity, so one new message doesn't redraw every bubble.
@@ -576,7 +573,10 @@ function sameCardTurn(card: KinMessage, entry: FeedEntry) {
     entry.author.threadId === card.author.threadId &&
     entry.orgId === card.orgId &&
     entry.chatId === card.chatId &&
-    ((entry.floorRunId === card.floorRunId && entry.discussionId === card.discussionId) ||
+    // A card Kin posts for the turn spends no floor run, as while its reply is still a draft.
+    ((entry.discussionId === card.discussionId &&
+      (entry.floorRunId === card.floorRunId ||
+        (card.floorRunId === null && card.discussionId === undefined))) ||
       teamCardScope(card, entry)) &&
     entry.relay === undefined
   );
@@ -853,7 +853,8 @@ export function buildKinFeedRows(
         ) &&
         !isAgentHandoff(message) &&
         !healedRetry(message) &&
-        !(message.kind === "widget_action" && kinTapAnswersChoice(message.body)),
+        // A card tap is a button pressed, not words said: its card shows what was chosen.
+        message.kind !== "widget_action",
     )
     .map((message) => kinMessageOnMyClock(message));
   const { ordered, teamCardRuns } = replyBeforeCards(visible, drafts);
