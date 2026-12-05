@@ -59,6 +59,9 @@ export default Effect.gen(function* () {
     ON kin_offline_skips(org_id, at, kind, ref)`;
   yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_why_delivery_updated
     ON kin_lead_deliveries(org_id, updated_at, event_id) WHERE status = 'fallback'`;
+  yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_why_mail_admission
+    ON kin_arrivals(org_id, rule_held_at, arrival_id) WHERE event_id IS NULL
+      AND rule_state IN ('held_cap', 'held_unverified', 'held_paused')`;
   yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_why_mail_settled
     ON kin_mail_rule_runs(org_id, settled_at, event_id, arrival_id) WHERE outcome IN ('held', 'nothing')`;
   yield* sql`CREATE TABLE IF NOT EXISTS kin_push_outcomes (

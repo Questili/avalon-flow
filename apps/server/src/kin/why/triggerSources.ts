@@ -55,7 +55,8 @@ export function triggerSources({
     {
       id: sql`o.kind || ':' || o.ref`,
       at: sql`o.at`,
-      chatId: sql`m.chat_id`,
+      chatId: sql`COALESCE(m.chat_id, n.chat_id, l.chat_id)`,
+      agentId: sql`n.agent_id`,
       messageId: sql`m.message_id`,
       personId: sql`m.author_person_id`,
       subject: sql`o.kind`,
@@ -64,8 +65,14 @@ export function triggerSources({
       WHEN 'outside_hours' THEN 'offline_hours' ELSE 'unknown' END`,
     },
     sql`kin_offline_skips o LEFT JOIN kin_messages m ON m.org_id = o.org_id
-    AND m.message_id = o.ref AND o.kind = 'message' AND m.author_kind = 'human'`,
-    sql`AND o.org_id = ${orgId} ${match(sql`m.chat_id`, chatId)} ${match(sql`m.message_id`, messageId)}`,
+    AND m.message_id = o.ref AND o.kind = 'message' AND m.author_kind = 'human'
+    LEFT JOIN kin_schedules n ON n.org_id = o.org_id AND o.kind IN ('scheduled', 'check_in')
+      AND o.ref LIKE 'ns:%' AND n.task_id = substr(o.ref, 4, length(o.ref) - length(CAST(o.at AS TEXT)) - 4)
+    LEFT JOIN kin_triggers t ON t.org_id = o.org_id AND o.kind = 'scheduled'
+      AND t.trigger_id = substr(o.ref, 1, length(o.ref) - length(CAST(o.at AS TEXT)) - 1)
+    LEFT JOIN kin_scheduled_tasks l ON l.org_id = t.org_id
+      AND l.item_id = json_extract(t.subject_json, '$.itemId')`,
+    sql`AND o.org_id = ${orgId} ${match(sql`COALESCE(m.chat_id, n.chat_id, l.chat_id)`, chatId)} ${match(sql`m.message_id`, messageId)}`,
   );
   const delivery = source(
     "delivery",
@@ -101,7 +108,23 @@ export function triggerSources({
     sql`AND r.org_id = ${orgId} AND r.outcome IN ('held', 'nothing') AND c.person_id IS NULL
     ${match(sql`m.chat_id`, chatId)} ${match(sql`r.wakeup_id`, wakeupId)}`,
   );
+  const unstartedMail = source(
+    "mail_rule",
+    {
+      id: sql`a.arrival_id`,
+      at: sql`a.rule_held_at`,
+      chatId: sql`m.chat_id`,
+      agentId: sql`m.agent_id`,
+      subject: sql`'mail_rule'`,
+      code: sql`CASE a.rule_state WHEN 'held_cap' THEN 'mail_rule_limit'
+      WHEN 'held_unverified' THEN 'mail_sender_unverified' ELSE 'mail_rule_held' END`,
+    },
+    sql`kin_arrivals a JOIN kin_mail_rules m ON m.org_id = a.org_id AND m.rule_id = a.rule_id
+      JOIN kin_connections c ON c.org_id = a.org_id AND c.connection_id = a.connection_id`,
+    sql`AND a.org_id = ${orgId} AND a.event_id IS NULL AND c.person_id IS NULL
+    AND a.rule_state IN ('held_cap', 'held_unverified', 'held_paused') ${match(sql`m.chat_id`, chatId)}`,
+  );
   if (messageId !== undefined) return wakeupId === undefined ? [offline] : [];
   if (wakeupId !== undefined) return [delivery, mail];
-  return [fires, offline, delivery, mail];
+  return [fires, offline, delivery, mail, unstartedMail];
 }

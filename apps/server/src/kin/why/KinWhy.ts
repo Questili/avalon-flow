@@ -186,7 +186,12 @@ const turnSources = (
       startedAt: sql`COALESCE(w.launched_at, w.started_at)`,
       endedAt: sql`w.ended_at`,
       code: sql`CASE
+        WHEN ${wakeupId ?? null} IS NOT NULL AND w.wakeup_id IS NOT COALESCE(e.why_wakeup_id, e.wakeup_id)
+          THEN COALESCE(w.why_code, CASE w.status
+            WHEN 'timed_out' THEN 'timed_out' WHEN 'failed' THEN 'failed'
+            WHEN 'interrupted' THEN 'stopped' WHEN 'released' THEN 'waiting' ELSE 'no_reply' END)
         WHEN e.state = 'queued' AND o.paused = 1 THEN 'paused'
+        WHEN e.state = 'queued' AND a.paused_at IS NOT NULL THEN 'agent_paused'
         WHEN e.state = 'queued' AND e.budget_deferred = 1 THEN 'budget'
         WHEN e.state = 'queued' AND t.cause IS NOT NULL THEN t.cause
         WHEN e.state = 'queued' AND w.why_code IS NOT NULL THEN w.why_code
@@ -206,8 +211,9 @@ const turnSources = (
     },
     sql`kin_events e
       LEFT JOIN kin_org_state o ON o.org_id = e.org_id
+      LEFT JOIN kin_agents a ON a.org_id = e.org_id AND a.agent_id = e.agent_id
       LEFT JOIN kin_troubles t ON t.org_id = e.org_id AND t.trouble_id = e.held_by AND t.closed_at IS NULL
-      LEFT JOIN kin_wakeups w ON w.org_id = e.org_id AND w.wakeup_id = COALESCE(e.why_wakeup_id, e.wakeup_id)
+      LEFT JOIN kin_wakeups w ON w.org_id = e.org_id AND w.wakeup_id = COALESCE(${wakeupId ?? null}, e.why_wakeup_id, e.wakeup_id)
       LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = w.run_id AND r.thread_id = w.thread_id
       LEFT JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = ${eventMessage}
         AND m.chat_id = ${eventChat} AND m.author_kind = 'human'`,

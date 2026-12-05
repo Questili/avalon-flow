@@ -18,6 +18,7 @@ export const KIN_WHY_ENGLISH = {
   timed_out: ["Timed out", "The agent did not finish before the turn timed out."],
   aborted: ["Chat changed", "The turn ended because who can read this chat changed."],
   stopped: ["Interrupted", "The turn stopped before it finished."],
+  agent_paused: ["Agent paused", "This agent is paused, so its queued work cannot start yet."],
   paused: ["Company paused", "The company was paused before this turn could finish."],
   queued: ["Queued", "Avalon Flow accepted the work but the agent has not started it."],
   working: ["Working", "The turn has not finished yet."],
@@ -81,6 +82,11 @@ export const KIN_WHY_ENGLISH = {
   delivery_fallback: [
     "Fallback used",
     "The agent did not deliver the expected result, so Avalon Flow used its fallback.",
+  ],
+  mail_rule_limit: ["Mail-rule limit", "The company mail rule had used its monthly allowance."],
+  mail_sender_unverified: [
+    "Mail sender unverified",
+    "The rule did not start because the sender could not be verified.",
   ],
   mail_rule_held: [
     "Mail rule held",
