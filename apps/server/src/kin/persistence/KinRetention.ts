@@ -32,13 +32,18 @@ export const prune = Effect.fn("KinRetention.prune")(function* () {
       RETURNING 1`;
     if (gone.length < BATCH) break;
   }
+  // Daily upkeep for every org, oldest blocks first.
+  for (let batch = 0; batch < BATCHES; batch++) {
+    const gone = yield* sql`DELETE FROM kin_gate_hits WHERE rowid IN (
+      SELECT rowid FROM kin_gate_hits WHERE at < ${now - WEEK_MS}
+      ORDER BY at, rowid LIMIT ${BATCH}) RETURNING 1`;
+    if (gone.length < BATCH) break;
+  }
   // What Kin checked keeps 30 days (`watches/KinWatches.ts`).
   yield* pruneLooks(yield* Clock.currentTimeMillis);
   yield* pruneHeldAlerts(now);
   // What pushes told each person of keeps 7 days (`push/KinPushTopics.ts`).
   yield* prunePushSent(yield* Clock.currentTimeMillis);
-  // Daily upkeep prunes block records for every org.
-  yield* sql`DELETE FROM kin_gate_hits WHERE at < ${now - WEEK_MS}`;
 });
 
 /** Pruned at start and daily. */
