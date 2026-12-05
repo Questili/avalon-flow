@@ -214,6 +214,9 @@ const turnSources = (
     sql`AND e.org_id = ${orgId} AND e.replied_at IS NULL
       AND (e.state IN ('queued', 'claimed', 'failed', 'expired') OR e.tag IN ('chat.message', 'widget.action', 'chat.reaction'))
       ${match(eventChat, chatId)} ${match(sql`m.message_id`, messageId)}
+      AND NOT EXISTS (SELECT 1 FROM kin_messages a WHERE a.org_id = m.org_id AND a.chat_id = m.chat_id
+        AND a.reply_to = m.message_id AND a.author_kind = 'agent' AND a.author_agent_id = e.agent_id
+        AND a.status = 'posted')
       ${heldOnly ? sql`AND e.state = 'queued' AND e.not_before > ${now}` : sql``}
       ${
         wakeupId === undefined
@@ -233,11 +236,11 @@ const turnSources = (
       chatId: sql`m.chat_id`,
       messageId: sql`m.message_id`,
       personId: sql`m.author_person_id`,
-      code: sql`'no_turn'`,
+      code: sql`COALESCE(m.why_no_turn, 'no_turn')`,
     },
     sql`kin_messages m`,
     sql`AND m.org_id = ${orgId} AND m.chat_id = ${chatId}
-    AND m.author_kind = 'human' AND m.kind = 'text' AND m.status = 'posted'
+    AND m.author_kind = 'human' AND m.status = 'posted' AND (m.kind = 'text' OR m.why_no_turn IS NOT NULL)
     ${match(sql`m.message_id`, messageId)}
     AND EXISTS (SELECT 1 FROM kin_chat_members c
       JOIN kin_leads l ON l.org_id = c.org_id AND l.agent_id = c.agent_id
@@ -245,7 +248,7 @@ const turnSources = (
     AND NOT EXISTS (SELECT 1 FROM kin_events e WHERE e.org_id = m.org_id
       AND ${eventChat} = m.chat_id AND ${eventMessage} = m.message_id)
     AND NOT EXISTS (SELECT 1 FROM kin_messages a WHERE a.org_id = m.org_id
-      AND a.chat_id = m.chat_id AND a.reply_to = m.message_id AND a.author_kind = 'agent')`,
+      AND a.chat_id = m.chat_id AND a.reply_to = m.message_id AND a.author_kind = 'agent' AND a.status = 'posted')`,
     sql`m.created_at`,
   );
   return [turn, event, message];

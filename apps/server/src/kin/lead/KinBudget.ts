@@ -210,6 +210,16 @@ export class KinBudget extends Context.Service<
       orgId: KinOrgId,
     ) => Effect.Effect<Budget, BudgetError>;
     readonly get: (orgId: KinOrgId) => Effect.Effect<Budget, BudgetError>;
+    readonly allowance: (orgId: KinOrgId) => Effect.Effect<
+      {
+        readonly leadUnits: number;
+        readonly workerUnits: number;
+        readonly teammates: number;
+        readonly limits: KinBudgetLimits;
+        readonly nextReset: number;
+      },
+      BudgetError
+    >;
     readonly set: (
       people: ReadonlyArray<PersonIdentity>,
       input: { readonly orgId: KinOrgId; readonly limits: KinBudgetLimits },
@@ -327,24 +337,30 @@ const make = Effect.gen(function* () {
     const limits = yield* decodeStoredLimits(stored);
     return { ...limits, teammateUnits: limits.teammateUnits ?? null };
   });
-  // `full` adds what only the owner's view needs: who spent it, and what waits.
-  const snapshot = Effect.fn("KinBudget.snapshot")(function* (
-    orgId: KinOrgId,
-    day: string,
-    full = false,
-  ) {
+  const totals = Effect.fn("KinBudget.totals")(function* (orgId: KinOrgId, day: string) {
     const [row] = yield* sql<{
       leadUnits: number;
       workerUnits: number;
       limits: string | null;
       teammates: number;
     }>`
-      SELECT b.lead_units AS "leadUnits", b.worker_units AS "workerUnits", l.limits_json AS limits,
+      SELECT COALESCE(b.lead_units, 0) AS "leadUnits", COALESCE(b.worker_units, 0) AS "workerUnits",
+        l.limits_json AS limits,
         (SELECT COALESCE(SUM(c.units), 0) FROM kin_budget_charges c
-          WHERE c.org_id = b.org_id AND c.day = b.day AND c.teammate = 1) AS teammates
-      FROM kin_budget b LEFT JOIN kin_budget_limits l ON l.org_id = b.org_id
-      WHERE b.org_id = ${orgId} AND b.day = ${day}`;
+          WHERE c.org_id = o.org_id AND c.day = ${day} AND c.teammate = 1) AS teammates
+      FROM kin_orgs o LEFT JOIN kin_budget b ON b.org_id = o.org_id AND b.day = ${day}
+      LEFT JOIN kin_budget_limits l ON l.org_id = o.org_id
+      WHERE o.org_id = ${orgId}`;
     if (row === undefined) return yield* notFound;
+    return { ...row, limits: yield* limitsOf(row.limits) };
+  });
+  // `full` adds what only the owner's view needs: who spent it, and what waits.
+  const snapshot = Effect.fn("KinBudget.snapshot")(function* (
+    orgId: KinOrgId,
+    day: string,
+    full = false,
+  ) {
+    const row = yield* totals(orgId, day);
     const teammates = row.teammates;
     // Whether turns found their fixed prefix cached: the day's input against its cached part.
     const [input] = full
@@ -363,7 +379,7 @@ const make = Effect.gen(function* () {
       day,
       leadUnits: row.leadUnits,
       workerUnits: row.workerUnits,
-      limits: yield* limitsOf(row.limits),
+      limits: row.limits,
       leads: yield* byLead(orgId, day),
       ...(full
         ? {
@@ -643,6 +659,10 @@ const make = Effect.gen(function* () {
   });
   return KinBudget.of({
     get,
+    allowance: Effect.fn("KinBudget.allowance")(function* (orgId) {
+      const { day, nextReset } = yield* period(orgId);
+      return { ...(yield* totals(orgId, day)), nextReset };
+    }, Effect.mapError(mapError)),
     view: Effect.fn("KinBudget.view")(function* (people, orgId) {
       return yield* sql.withTransaction(
         Effect.gen(function* () {

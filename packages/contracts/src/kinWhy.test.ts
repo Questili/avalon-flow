@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { expect, it } from "vitest";
 
-import { KinWhyCode, KinWhyEntry, KinWhyPage, KinWhySubject } from "./kinWhy.ts";
+import { KinWhyCode, KinWhyEntry, KinWhyHealthEntry, KinWhyPage, KinWhySubject } from "./kinWhy.ts";
 
 const isCode = Schema.is(KinWhyCode);
 const isSubject = Schema.is(KinWhySubject);
@@ -30,6 +30,18 @@ it("limits diagnostic rows to identifiers, classified reasons, times, counts and
     "targetAgentName",
     "until",
     "wakeupId",
+  ]);
+  expect(Object.keys(KinWhyHealthEntry.fields).toSorted()).toEqual([
+    "at",
+    "code",
+    "id",
+    "kind",
+    "limit",
+    "personId",
+    "personName",
+    "providerId",
+    "resetsAt",
+    "used",
   ]);
   expect(Object.keys(KinWhyPage.fields).toSorted()).toEqual(["entries", "next"]);
   const inventedPrivateText = "Private draft with raw provider and mailbox details.";

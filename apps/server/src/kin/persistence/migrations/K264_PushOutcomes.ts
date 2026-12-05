@@ -1,5 +1,8 @@
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+
+import { WEEK_MS } from "../../durations.ts";
 
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -10,8 +13,34 @@ export default Effect.gen(function* () {
     yield* sql`ALTER TABLE kin_wakeups ADD COLUMN why_code TEXT`;
   }
   const events = yield* sql<{ name: string }>`SELECT name FROM pragma_table_info('kin_events')`;
-  if (!events.some((column) => column.name === "why_wakeup_id"))
+  if (!events.some((column) => column.name === "why_wakeup_id")) {
     yield* sql`ALTER TABLE kin_events ADD COLUMN why_wakeup_id TEXT`;
+    // Old wake-ups kept their event id list even when the queue let those events go.
+    const since = (yield* Clock.currentTimeMillis) - WEEK_MS;
+    yield* sql`UPDATE kin_wakeups AS w
+      SET why_chat_id = COALESCE(
+        (SELECT c.chat_id FROM json_each(w.event_ids) j
+          JOIN kin_events e ON e.org_id = w.org_id AND e.event_id = j.value
+          JOIN kin_chats c ON c.org_id = e.org_id AND c.chat_id = json_extract(e.json, '$.chatId')
+          ORDER BY j.key LIMIT 1),
+        (SELECT l.owner_chat_id FROM kin_leads l WHERE l.org_id = w.org_id AND l.agent_id = w.agent_id)),
+      why_person_id = (SELECT CASE WHEN COUNT(DISTINCT m.author_person_id) = 1 THEN MIN(m.author_person_id) END
+        FROM json_each(w.event_ids) j JOIN kin_events e ON e.org_id = w.org_id AND e.event_id = j.value
+        JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
+          AND m.chat_id = json_extract(e.json, '$.chatId') AND m.author_kind = 'human'
+        WHERE e.tag IN ('chat.message', 'widget.action'))
+      WHERE w.started_at >= ${since} AND w.why_chat_id IS NULL`;
+    yield* sql`WITH attempts AS (
+      SELECT w.org_id, w.wakeup_id, j.value AS event_id,
+        ROW_NUMBER() OVER (PARTITION BY w.org_id, j.value ORDER BY w.started_at DESC, w.wakeup_id DESC) AS n
+      FROM kin_wakeups w, json_each(w.event_ids) j WHERE w.started_at >= ${since}
+    )
+    UPDATE kin_events AS e SET why_wakeup_id = a.wakeup_id FROM attempts a
+    WHERE a.n = 1 AND e.org_id = a.org_id AND e.event_id = a.event_id`;
+  }
+  const messages = yield* sql<{ name: string }>`SELECT name FROM pragma_table_info('kin_messages')`;
+  if (!messages.some((column) => column.name === "why_no_turn"))
+    yield* sql`ALTER TABLE kin_messages ADD COLUMN why_no_turn TEXT`;
   yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_why_wakeups_chat
     ON kin_wakeups(org_id, why_chat_id, started_at, wakeup_id)`;
   yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_why_events_received

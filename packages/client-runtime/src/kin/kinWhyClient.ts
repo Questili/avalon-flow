@@ -1,6 +1,7 @@
 import type {
   KinWhyChatInput,
   KinWhyHeldInput,
+  KinWhyHealthInput,
   KinWhyPushInput,
   KinWhyTurnsInput,
   KinWhyTriggersInput,
@@ -29,12 +30,22 @@ export function makeKinWhy<R, ER>(
   const readPush = guardedRead(push);
   const held = createKinRpcCommand(runtime, { label: "kin:why:held", tag: "kin.why.held" });
   const readHeld = guardedRead(held);
+  const health = createKinRpcCommand(runtime, { label: "kin:why:health", tag: "kin.why.health" });
+  const readHealth = guardedRead(health);
   return {
     whyTurnsRead: turns,
     whyTurns: createKinQueryAtomFamily(runtime, {
       label: "kin:why:turns",
       execute: Effect.fn("KinClient.whyTurns")(function* (input: KinWhyTurnsInput) {
         return yield* readTurns(input);
+      }),
+      staleTimeMs: 15_000,
+    }),
+    whyHealthRead: health,
+    whyHealth: createKinQueryAtomFamily(runtime, {
+      label: "kin:why:health",
+      execute: Effect.fn("KinClient.whyHealth")(function* (input: KinWhyHealthInput) {
+        return yield* readHealth(input);
       }),
       staleTimeMs: 15_000,
     }),

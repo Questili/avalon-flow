@@ -33,6 +33,12 @@ export const KIN_WHY_ENGLISH = {
   ],
   skipped_reply: ["Reply skipped", "The agent ended the turn without sending a reply."],
   no_reply: ["No reply recorded", "The event ended without a reply recorded for it."],
+  reach_restricted: ["Agent not reachable", "This person is not allowed to wake that agent."],
+  person_turn_limit: [
+    "Teammate turn limit",
+    "This person used their allowance for agent turns in the last 24 hours.",
+  ],
+  agent_retired: ["Agent retired", "The agent was retired and did not start a turn."],
   no_turn: ["No turn recorded", "No turn was recorded for this message."],
   expired: ["Expired", "Avalon Flow took this event out of the queue without a reply."],
   section_off: ["Section turned off", "This slot was skipped while its company section was off."],
@@ -159,4 +165,36 @@ export const KIN_WHY_ENGLISH = {
     "The agent is still waiting for someone to answer its card.",
   ],
   next_check_in: ["Held for check-in", "Avalon Flow held the post for a later check-in."],
+  allowance: ["Allowance", "The current period counts work against this limit."],
+  no_allowance_limit: ["No separate limit", "This allowance has no separate limit configured."],
+  hidden_model: ["Model hidden", "This host does not offer this model in its pickers."],
+  plan_weekly: [
+    "Weekly plan warning",
+    "The provider's weekly plan usage reached the company's warning level.",
+  ],
+  plan_monthly: [
+    "Monthly plan warning",
+    "The provider's monthly plan usage reached the company's warning level.",
+  ],
+  migration_applied: [
+    "Database version",
+    "This is the latest Avalon Flow database migration this host has applied.",
+  ],
+  memory_configured: [
+    "Memory repository configured",
+    "The host selected a memory repository for this company.",
+  ],
+  health_unconfigured: ["Not configured", "This feature has not been configured on the host."],
+  guard_ready: [
+    "GitHub guard ready",
+    "The host installed the GitHub command guard for agent sessions.",
+  ],
+  guard_unavailable: [
+    "GitHub guard unavailable",
+    "The host could not prepare a working GitHub command guard.",
+  ],
+  background_error_count: [
+    "Background errors",
+    "This process counted these background failures without stopping the main operation.",
+  ],
 } as const satisfies Record<KinWhyCode, readonly [label: string, explanation: string]>;

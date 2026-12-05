@@ -22,6 +22,7 @@ import { makeNativeTask } from "./kinds/nativeTask.ts";
 import { makeReminder } from "./kinds/reminder.ts";
 import { makeTask } from "./kinds/task.ts";
 import { GIVE_UP_MS } from "./stale.ts";
+import { whyHealthState } from "../why/healthState.ts";
 
 export class KinHandlerError extends Schema.TaggedError<KinHandlerError>()("KinHandlerError", {
   orgId: KinOrgId,
@@ -83,6 +84,11 @@ const fireWarning = (fireId: KinTriggerFireId) =>
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const countError = (orgId: KinOrgId) =>
+    Effect.sync(() => {
+      const counts = whyHealthState(sql).handlerErrors;
+      counts.set(orgId, (counts.get(orgId) ?? 0) + 1);
+    });
   const ticks = yield* Scheduler.Scheduler;
   const sweeps = yield* KinDeferralSweep;
   const task = yield* makeTask;
@@ -137,6 +143,7 @@ const make = Effect.gen(function* () {
               WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
           return afterCommit === undefined ? {} : { afterCommit };
         }
+        yield* countError(orgId);
         const attempts = attempt + 1;
         const dueAt = Date.parse(fire.dueAt);
         const permanent = isPermanent(acted.failure);
@@ -195,7 +202,11 @@ const make = Effect.gen(function* () {
         yield* decodePending(orgId, row).pipe(
           Effect.flatMap((fire) => processFire(native, fire, now, row.attempts)),
           Effect.catch((cause) =>
-            Effect.logWarning(native.failureMessage, { orgId, fireId: row.fireId, cause }),
+            countError(orgId).pipe(
+              Effect.andThen(
+                Effect.logWarning(native.failureMessage, { orgId, fireId: row.fireId, cause }),
+              ),
+            ),
           ),
         );
     },
@@ -215,7 +226,9 @@ const make = Effect.gen(function* () {
         const decoded = yield* Effect.forEach(fires, (row) =>
           decodePending(orgId, row).pipe(
             Effect.map((fire) => [{ row, fire }]),
-            Effect.catch(() => fireWarning(row.fireId).pipe(Effect.as([]))),
+            Effect.catch(() =>
+              countError(orgId).pipe(Effect.andThen(fireWarning(row.fireId)), Effect.as([])),
+            ),
           ),
         );
         for (const { row, fire } of decoded
@@ -229,7 +242,9 @@ const make = Effect.gen(function* () {
           for (const kind of kinds) {
             if (!kind.matches(payload)) continue;
             const attempted = yield* processFire(kind, fire, now, row.attempts).pipe(
-              Effect.catch(() => fireWarning(row.fireId).pipe(Effect.as(false))),
+              Effect.catch(() =>
+                countError(orgId).pipe(Effect.andThen(fireWarning(row.fireId)), Effect.as(false)),
+              ),
             );
             if (attempted === undefined) continue;
             if (attempted) remaining--;

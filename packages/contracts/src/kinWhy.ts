@@ -51,6 +51,9 @@ export const KinWhyCode = Schema.Union([
     "skipped_reply",
     "no_reply",
     "no_turn",
+    "reach_restricted",
+    "person_turn_limit",
+    "agent_retired",
     "expired",
     "section_off",
     "record_set_aside",
@@ -98,6 +101,17 @@ export const KinWhyCode = Schema.Union([
     "route_approval",
     "awaiting_answer",
     "next_check_in",
+    "allowance",
+    "no_allowance_limit",
+    "hidden_model",
+    "plan_weekly",
+    "plan_monthly",
+    "migration_applied",
+    "memory_configured",
+    "health_unconfigured",
+    "guard_ready",
+    "guard_unavailable",
+    "background_error_count",
   ]),
 ]);
 export type KinWhyCode = typeof KinWhyCode.Type;
@@ -185,8 +199,48 @@ export type KinWhyPushInput = typeof KinWhyPushInput.Type;
 export const KinWhyHeldInput = Schema.Struct(Filter);
 export type KinWhyHeldInput = typeof KinWhyHeldInput.Type;
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
+const KinWhyHealthKind = Schema.Literals([
+  "agent_units",
+  "teammate_units",
+  "delegated_units",
+  "shared_memory_writes",
+  "shared_memory_bytes",
+  "pictures",
+  "mail_rule_allowance",
+  "host_trouble",
+  "hidden_model",
+  "provider_plan",
+  "migration",
+  "memory_repository",
+  "github_guard",
+  "background_errors",
+]);
+const KinWhyHealthCursor = Schema.Struct({ kind: KinWhyHealthKind, id: KinWhyId });
+export const KinWhyHealthInput = Schema.Struct({
+  orgId: KinOrgId,
+  after: Schema.optionalKey(KinWhyHealthCursor),
+});
+export type KinWhyHealthInput = typeof KinWhyHealthInput.Type;
+const Quantity = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+export const KinWhyHealthEntry = Schema.Struct({
+  ...KinWhyHealthCursor.fields,
+  code: KinWhyCode,
+  used: Schema.NullOr(Quantity),
+  limit: Schema.NullOr(Quantity),
+  resetsAt: Schema.NullOr(CanonicalUtcTimestamp),
+  at: Schema.NullOr(CanonicalUtcTimestamp),
+  personId: Schema.NullOr(KinPersonId),
+  personName: Schema.NullOr(KinTrimmedText),
+  providerId: Schema.NullOr(KinWhyId),
+});
+export type KinWhyHealthEntry = typeof KinWhyHealthEntry.Type;
+const KinWhyHealthPage = Schema.Struct({
+  entries: Schema.Array(KinWhyHealthEntry).check(Schema.isMaxLength(KIN_WHY_PAGE_SIZE)),
+  next: Schema.NullOr(KinWhyHealthCursor),
+});
 export const KinWhyRpcs = [
   Rpc.make("kin.why.held", { payload: KinWhyHeldInput, success: KinWhyPage, error }),
+  Rpc.make("kin.why.health", { payload: KinWhyHealthInput, success: KinWhyHealthPage, error }),
   Rpc.make("kin.why.push", { payload: KinWhyPushInput, success: KinWhyPage, error }),
   Rpc.make("kin.why.chat", { payload: KinWhyChatInput, success: KinWhyPage, error }),
   Rpc.make("kin.why.triggers", { payload: KinWhyTriggersInput, success: KinWhyPage, error }),
@@ -195,6 +249,7 @@ export const KinWhyRpcs = [
 export const KIN_WHY_RPC_SCOPES = {
   "kin.why.chat": AuthKinChatScope,
   "kin.why.held": AuthKinChatScope,
+  "kin.why.health": AuthKinChatScope,
   "kin.why.push": AuthKinChatScope,
   "kin.why.turns": AuthKinChatScope,
   "kin.why.triggers": AuthKinChatScope,

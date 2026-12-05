@@ -513,6 +513,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           "kin.blocks.top",
           "kin.blocks.recent",
           "kin.why.turns",
+          "kin.why.health",
           "kin.why.held",
           "kin.why.push",
           "kin.why.chat",
