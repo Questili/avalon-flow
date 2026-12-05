@@ -1046,7 +1046,17 @@ it.effect("task keys follow Work visibility and writes, not the project's direct
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["obligation", "issue", "dropped task"] as const)(
+it.effect("task-key tools open an issue the list shows", () =>
+  Effect.gen(function* () {
+    const { make, zoya, memberApp, connectKey } = yield* agentWork;
+    const call = yield* connectKey("tasks", memberApp);
+    const { key } = yield* make("Invented issue to open", { category: "issue", owner: zoya });
+    const result = yield* call("get_task", { key });
+    assert.isNotTrue(result.isError, JSON.stringify(result.structuredContent));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["obligation", "dropped task"] as const)(
   "task-key tools leave a visible %s alone",
   (kind) =>
     Effect.gen(function* () {

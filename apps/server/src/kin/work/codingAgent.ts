@@ -73,7 +73,8 @@ const kindSql = (kind: NonNullable<CodingAgentConnection["kind"]>) =>
     ? companyListSql("r")
     : kind === "promise"
       ? "(r.register_id = 'work' AND r.category = 'obligation')"
-      : "(r.register_id = 'work' AND COALESCE(r.category, 'task') = 'task')";
+      : // An issue is work to do like a task; a promise has its own tools.
+        "(r.register_id = 'work' AND COALESCE(r.category, 'task') <> 'obligation')";
 
 export const connectionReaches = Effect.fn("KinCodingAgent.reaches")(function* (
   connection: CodingAgentConnection,
