@@ -46,7 +46,8 @@ export function triggerSources({
       AND ${trigger} = 'scheduled_task'
     LEFT JOIN kin_scheduled_tasks s ON s.org_id = i.org_id AND s.item_id = ${item}
       AND ${trigger} = 'scheduled_task'`,
-    sql`AND i.org_id = ${orgId} AND (${outcome} IN ('skipped', 'failed') OR i.attempts > 0)
+    sql`AND i.org_id = ${orgId} AND (i.attempts > 0 OR i.outcome_json IS NOT NULL)
+    AND (${outcome} IN ('skipped', 'failed') OR i.attempts > 0)
     AND ${trigger} IN ('reminder', 'deferral', 'routine', 'scheduled_task')
     ${match(recordedChat, chatId)}`,
   );

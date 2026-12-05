@@ -256,7 +256,7 @@ const turnSources = (
     AND EXISTS (SELECT 1 FROM kin_chat_members c
       JOIN kin_leads l ON l.org_id = c.org_id AND l.agent_id = c.agent_id
       WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id AND c.left_at IS NULL)
-    AND NOT EXISTS (SELECT 1 FROM kin_events e WHERE e.org_id = m.org_id
+    AND NOT EXISTS (SELECT 1 FROM kin_events e WHERE e.org_id = m.org_id AND json_valid(e.json)
       AND ${eventChat} = m.chat_id AND ${eventMessage} = m.message_id)
     AND NOT EXISTS (SELECT 1 FROM kin_messages a WHERE a.org_id = m.org_id
       AND a.chat_id = m.chat_id AND a.reply_to = m.message_id AND a.author_kind = 'agent' AND a.status = 'posted')`,
