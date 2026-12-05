@@ -1,3 +1,5 @@
+import type { KinBlockRuleId } from "@t3tools/contracts";
+import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { choiceCardState } from "../widgets/choiceCard.ts";
 import {
   KinChatError,
@@ -305,6 +307,49 @@ const make = Effect.gen(function* () {
     message: "You can't post in this chat. Nothing was sent.",
   });
 
+  const chatRules = new Map<string, KinBlockRuleId>([
+    [AUDIENCE_MOVED, "level.audience_moved"],
+    [SHARED_ELSEWHERE, "level.shared_destination"],
+    [SHARED_OTHER_CHAT, "level.shared_read"],
+    [OTHERS_CHAT, "level.private_read"],
+    [SHARED_REFUSAL, "tool.shared"],
+    [OUTSIDE_ASK, "level.outside_ask"],
+    ["The floor is not granted.", "floor.not_granted"],
+    ["Agent notice limit reached.", "floor.notice_limit"],
+  ]);
+  const recordGate = Effect.fn("KinLevelGate.recordRefusal")(
+    function* (agent: AgentIdentity, error: unknown, attempted: "chat_read" | "chat_write") {
+      let rule: KinBlockRuleId | undefined;
+      if (isPrivateDestination(error)) rule = "level.private_destination";
+      else if (error === notAllowed || isLevelRefused(error)) rule = "level.post";
+      else if (isChatError(error)) {
+        const message = error.message;
+        rule = chatRules.get(message);
+        if (
+          rule === undefined &&
+          message.startsWith("Nothing was sent: ") &&
+          message.endsWith("Send it again without that, or ask the owner to share it with them.")
+        )
+          rule = "level.unreadable";
+      }
+      if (rule === undefined) return;
+      const turn = yield* turnOf(agent);
+      yield* KinBlocks.record({
+        orgId: agent.orgId,
+        agentId: agent.agentId,
+        wakeupId: turn?.wakeupId,
+        personId: turn === undefined ? undefined : yield* KinBlocks.turnAsker(turn),
+        rule,
+        attempted,
+        place: "chat",
+      });
+    },
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.catchCause(() =>
+      Effect.logWarning("Avalon Flow couldn't identify a blocked chat action", { dropped: 1 }),
+    ),
+  );
+
   // Said once per wake-up in the lead's owner chat, so a routine's lost post isn't silent.
   const tellOwner = Effect.fn("KinLevelGate.tellOwner")(
     function* (turn: Turn, chatId: KinChatId) {
@@ -426,6 +471,7 @@ const make = Effect.gen(function* () {
             }),
           )
           .pipe(
+            Effect.tapError((error) => recordGate(agent, error, "chat_write")),
             Effect.catch((error) =>
               isPrivateDestination(error)
                 ? tellOwner(error, chatId).pipe(
@@ -517,6 +563,8 @@ const make = Effect.gen(function* () {
         return yield* new KinChatError({ reason: "not_allowed", message: OTHERS_CHAT });
       return yield* chat.read(agent, input);
     },
+    (effect, agent) =>
+      effect.pipe(Effect.tapError((error) => recordGate(agent, error, "chat_read"))),
     Effect.catchIf(
       (error) => !isChatError(error),
       (error) =>
@@ -578,7 +626,8 @@ const make = Effect.gen(function* () {
             input.urgent === undefined
               ? yield* holdFor({ ...where, notBefore: input.notBefore })
               : undefined;
-          if (held !== undefined)
+          if (held !== undefined) {
+            const scheduled = input.notBefore !== undefined && held.at === input.notBefore;
             return {
               _tag: "held" as const,
               zone: held.zone,
@@ -589,12 +638,14 @@ const make = Effect.gen(function* () {
                 body: input.body,
                 audience: "chat",
                 at: held.at,
-                quiet: input.notBefore === undefined ? held.why : undefined,
+                quiet: scheduled ? undefined : held.why,
+                deferred: scheduled ? "scheduled" : undefined,
                 wakeupId: agent.wakeupId,
                 agentId: agent.agentId,
                 relay: input.relay,
               }),
             };
+          }
           const sent = yield* chat.send(agent, {
             chatId: input.chatId,
             clientMessageId: input.clientMessageId,

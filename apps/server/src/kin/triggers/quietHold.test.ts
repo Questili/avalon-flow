@@ -29,6 +29,7 @@ it.effect(
       yield* TestClock.setTime(Date.parse("2026-11-16T23:00:00Z"));
       assert.isTrue(yield* holdIfQuiet({ ...input, kind: "notice" }));
       const first = { rule: "hold.quiet", attempted: "notice", place: "chat", person_id: personId };
+      assert.isTrue(yield* holdIfQuiet({ ...input, body: "a second held notice", kind: "notice" }));
       assert.deepStrictEqual(yield* hits, [first]);
       const held = {
         ...input,
@@ -39,6 +40,23 @@ it.effect(
       yield* holdLine(held);
       yield* holdLine(held);
       assert.deepStrictEqual(yield* hits, [first, { ...first, rule: "hold.away" }]);
-      assert.notInclude(JSON.stringify(yield* sql`SELECT * FROM kin_gate_hits`), body);
+      yield* holdLine({ ...input, key: "later", at: held.at, deferred: "scheduled" });
+      yield* holdLine({
+        ...input,
+        key: "check-in",
+        at: held.at,
+        deferred: "check_in",
+        wakeupId: "turn-1",
+      });
+      assert.deepStrictEqual(
+        yield* sql`SELECT rule, attempted, place, person_id, agent_id, wakeup_id,
+        org_id FROM kin_gate_hits ORDER BY rowid`,
+        [
+          ...[first, { ...first, rule: "hold.away" }, { ...first, rule: "hold.scheduled" }].map(
+            (row) => ({ ...row, agent_id: null, wakeup_id: null, org_id: orgId }),
+          ),
+          { ...first, rule: "hold.check_in", agent_id: null, wakeup_id: "turn-1", org_id: orgId },
+        ],
+      );
     }).pipe(Effect.provide(Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory))),
 );

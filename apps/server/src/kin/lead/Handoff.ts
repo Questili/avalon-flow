@@ -1092,6 +1092,8 @@ const make = Effect.gen(function* () {
           body: input.text,
           audience: "chat",
           at: next.fallbackAt,
+          deferred: "check_in",
+          wakeupId: ctx.wakeupId,
           agentId: ctx.agentId,
           ...sentBy,
         }).pipe(access);
@@ -1212,6 +1214,8 @@ const make = Effect.gen(function* () {
             body,
             audience: "chat",
             at: next.fallbackAt,
+            deferred: "check_in",
+            wakeupId: ctx.wakeupId,
             waits: true,
             agentId: ctx.agentId,
             relay,
