@@ -832,6 +832,7 @@ const ask = Effect.fn("KinQuestions.ask")(function* (
           untilAnswered: true,
           chatId: direct.chatId,
           clientMessageId: `kin-ask-for:${questionId}`,
+          ...(asker === null ? {} : { requestedBy: { personId: asker, chatId: here.chatId } }),
         },
         (widget) => store(widget === null ? null : widget.widgetId),
       );
