@@ -25,6 +25,7 @@ import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { EnvironmentId, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { Fragment } from "react";
 import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -34,6 +35,7 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { KinDocsList } from "./KinDocsList";
+import { KinFilesEntry } from "./KinFilesScreen";
 import { KinTasksList } from "./KinTasksList";
 import { KinClientsList } from "./KinWorkLists";
 import { KinMoneyArea } from "./KinWorkMoney";
@@ -90,6 +92,7 @@ function KinPlaceEntries(props: KinWorkTarget & { readonly live: KinWorkLive | n
       {moneyOn ? <KinMoneyEntry {...props} /> : null}
       {kinWorkHostClients(summary) && clientsOn ? <KinClientsEntry {...props} /> : null}
       <KinDocsEntry {...props} />
+      <KinFilesEntry {...props} />
     </>
   );
 }
@@ -109,7 +112,10 @@ export function KinOutOfDockEntries(
         ) : place === "clients" ? (
           <KinClientsEntry key={place} {...props} />
         ) : (
-          <KinDocsEntry key={place} {...props} />
+          <Fragment key={place}>
+            <KinDocsEntry {...props} />
+            <KinFilesEntry {...props} />
+          </Fragment>
         ),
       )}
     </>

@@ -2100,9 +2100,12 @@ unlisted:
   "rpc:kin.open.read": Served; clients follow kin.open.subscribe instead, and an agent's list_waiting reads the same list on the host.
   "rpc:kin.mailRules.create": Served; a rule is made only from its card in chat, by the tap, so no Settings form calls it.
   "web:files": Behind the host switch KIN_FILES_ENABLED, and the place tool can't see host switches, so agents would send people to Files where it is off; list it as a feature once Files is on by default.
-  "rpc:kin.files.setAudience": Served when the host turns Files on (KIN_FILES_ENABLED); the web Files screen doesn't use it yet, and the phone screens and agent tools are not built.
-  "rpc:kin.files.label": Served when the host turns Files on (KIN_FILES_ENABLED); the web Files screen doesn't use it yet, and the phone screens and agent tools are not built.
-  "rpc:kin.files.activity": Served when the host turns Files on (KIN_FILES_ENABLED); the web Files screen doesn't use it yet, and the phone screens and agent tools are not built.
-  "rpc:kin.files.chips": Served when the host turns Files on (KIN_FILES_ENABLED); the web Files screen doesn't use it yet, and the phone screens and agent tools are not built.
-  "rpc:kin.files.reach": Served when the host turns Files on (KIN_FILES_ENABLED); the web Files screen doesn't use it yet, and the phone screens and agent tools are not built.
-  "rpc:kin.files.check": Served when the host turns Files on (KIN_FILES_ENABLED); the web Files screen doesn't use it yet, and the phone screens and agent tools are not built.
+  "phone:KinFiles": The phone's Files, behind the same host switch as "web:files", for the same reason.
+  "phone:KinFileName": Files' New folder and Rename sheet on the phone, behind the same host switch as "web:files".
+  "phone:KinFileMove": Files' Move and Make a copy sheet on the phone, behind the same host switch as "web:files".
+  "rpc:kin.files.setAudience": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet, and the agent tools are not built.
+  "rpc:kin.files.label": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet, and the agent tools are not built.
+  "rpc:kin.files.activity": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet, and the agent tools are not built.
+  "rpc:kin.files.chips": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet, and the agent tools are not built.
+  "rpc:kin.files.reach": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet, and the agent tools are not built.
+  "rpc:kin.files.check": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet, and the agent tools are not built.

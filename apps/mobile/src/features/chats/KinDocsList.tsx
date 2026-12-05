@@ -107,6 +107,7 @@ import {
   type KinWorkTarget,
 } from "./state/useKinWork";
 import { KinListPinned, KinMineSwitch } from "./KinDealsList";
+import { KinFilesEntry } from "./KinFilesScreen";
 import { useKinWorkLink } from "./state/kinWorkLink";
 import { useKinHostAt } from "./state/useKinHost";
 import { KinLoadFailed } from "./components/KinLoadFailed";
@@ -817,6 +818,10 @@ export function KinDocsList(
           ListHeaderComponent={
             refused ? null : (
               <View className="gap-2 pt-2">
+                {/* In the dock Docs is a tab, so Files, which has none, is reached from here. */}
+                {tab === null || searching ? null : (
+                  <KinFilesEntry environmentId={environmentId} orgId={orgId} />
+                )}
                 {shown === "rows" && (props.stale || state.stale) ? (
                   <View className="px-4">
                     <KinWorkStaleNotice
