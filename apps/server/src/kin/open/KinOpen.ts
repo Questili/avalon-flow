@@ -174,6 +174,24 @@ const overdueFor = Effect.fn("KinOpen.overdue")(function* (
   return owed.filter((invoice) => invoice.overdue).length;
 });
 
+const waitingWithSettled = Effect.fn("KinOpen.waitingWithSettled")(function* (
+  orgId: KinOrgId,
+  personId: OpenViewer["personId"],
+  at: number,
+) {
+  const waiting = yield* waitingFor({ _tag: "person", orgId, personId }, { others: true });
+  return { waiting, settled: yield* settledWaiting(orgId, at, waiting) };
+});
+
+export const openWaiting = Effect.fn("KinOpen.openWaiting")(function* (
+  orgId: KinOrgId,
+  personId: OpenViewer["personId"],
+  at: number,
+) {
+  const { waiting, settled } = yield* waitingWithSettled(orgId, personId, at);
+  return waiting.filter((item) => !settled.has(item.waitingId));
+});
+
 /**
  * Each source as read for this viewer, before it becomes rows: what the list is built from, and
  * what the shadow compares against today's client composition.
@@ -199,16 +217,12 @@ export const sources = Effect.fn("KinOpen.sources")(function* (input: {
   const facts = screenFacts(pulse.facts, input.acceptSenses);
   // A fact on a record stands for its task, handled or not, as Needs you shows it today.
   const covered = new Set(facts.flatMap((fact) => kinPulseFactRecord(fact) ?? []));
-  const waiting = yield* waitingFor(
-    { _tag: "person", orgId, personId: viewer.personId },
-    { others: true },
-  );
+  const waiting = yield* waitingWithSettled(orgId, viewer.personId, at);
   return {
     facts: facts.filter((fact) => fact.handled === null),
     covered,
     invoiceFact: facts.some((fact) => fact.key.startsWith("invoice_overdue:")),
-    waiting,
-    settled: yield* settledWaiting(orgId, at, waiting),
+    ...waiting,
     tasks: yield* needsTasks(orgId, viewer, at),
     overdue: yield* overdueFor(orgId, viewer, at),
   };
@@ -287,10 +301,11 @@ export const compute = Effect.fn("KinOpen.compute")(function* (input: {
   readonly orgId: KinOrgId;
   readonly viewer: OpenViewer;
   readonly at: number;
+  readonly rowCap?: number | undefined;
   readonly acceptSenses?: ReadonlyArray<string> | undefined;
   readonly sensed?: ReadonlyArray<SensedFact> | undefined;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const from = yield* sql.withTransaction(sources(input)).pipe(NodeSqliteClient.readOnly);
-  return rowsOf(from, input.at);
+  return rowsOf(from, input.at, input.rowCap);
 });

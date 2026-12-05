@@ -459,8 +459,16 @@ it.effect("an agent's task and comment in a person's turn carry that person as w
     );
 
     yield* TestClock.setTime(Date.parse("2026-11-11T22:00:00.000Z"));
-    const quiet = yield* addForZoya("Invented: approve the posters");
-    yield* tellHolding(turn, movedNotices(undefined, quiet.row));
+    const asked = yield* addForZoya("Invented: approve the posters");
+    yield* tellHolding(turn, movedNotices(undefined, asked.row));
+    assert.deepStrictEqual(
+      yield* sql<{ body: string }>`SELECT body FROM kin_messages
+        WHERE org_id = ${orgId} AND chat_id = 'zoya-chat' AND body LIKE ${`%put you on ${asked.row.key} %`}`,
+      [{ body: `Chief put you on ${asked.row.key} Invented: approve the posters.` }],
+    );
+
+    const quiet = yield* addForZoya("Invented: check the artwork");
+    yield* tellHolding({ ...turn, wakeupId: "routine" }, movedNotices(undefined, quiet.row));
     const held = yield* sql<{ kind: string }>`SELECT kind FROM kin_held_posts
       WHERE org_id = ${orgId} AND person_id = ${zoyaId} AND kind LIKE 'kin-assign-participant:%'
       ORDER BY held_at, rowid`;
@@ -470,7 +478,7 @@ it.effect("an agent's task and comment in a person's turn carry that person as w
         zoyaId,
         held.map((one) => one.kind),
       ),
-      `Chief put you on ${quiet.row.key} Invented: approve the posters.`,
+      `Chief put you on ${quiet.row.key} Invented: check the artwork.`,
     );
     yield* OwnerWork.update([rhea], {
       orgId,

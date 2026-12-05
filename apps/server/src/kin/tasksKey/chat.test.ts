@@ -180,11 +180,18 @@ it.effect(
       // Through the key alone: a turn starts, marked as from her coding agent, and nothing in it
       // is her own word. Her text question stays open: the key answered nothing.
       const sent = yield* viaKey("Invented: set the software budget to 100");
-      assert.deepStrictEqual(sent, { sent: true, agent: "Finance", chat: chatId });
       const keyOnly = yield* turn();
       assert.lengthOf(keyOnly.claimed, 1);
-      const [stored] = yield* sql<{ id: string }>`SELECT client_message_id AS id FROM kin_messages
+      const [stored] = yield* sql<{ id: string; messageId: KinMessageId }>`SELECT
+          client_message_id AS id, message_id AS "messageId" FROM kin_messages
         WHERE org_id = ${orgId} AND chat_id = ${chatId} ORDER BY seq DESC LIMIT 1`;
+      assert.isDefined(stored);
+      assert.deepStrictEqual(sent, {
+        sent: true,
+        agent: "Finance",
+        chat: chatId,
+        turnId: stored!.messageId,
+      });
       assert.isTrue(isKeySent(stored?.id));
       const [stamp] = yield* sql<{ source: string }>`SELECT outside_from AS source
         FROM kin_event_outside WHERE event_id = ${keyOnly.claimed[0]?.eventId ?? ""}`;

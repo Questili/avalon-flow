@@ -190,7 +190,7 @@ it.effect("each read gives a key what its person's own screen read gives them, n
       );
       const page = yield* Clients.party(screen, { orgId, key: lanterns.key });
       const deals = yield* Deals.deals(screen, { orgId, party: lanterns.key }).pipe(
-        Effect.map((found) => ({ rows: unlabelled(found.deals), more: found.more > 0 })),
+        Effect.map((found) => ({ rows: unlabelled(found.deals), next: null })),
         Effect.orElseSucceed(() => null),
       );
       const unlabelledPage = {
@@ -200,7 +200,9 @@ it.effect("each read gives a key what its person's own screen read gives them, n
       };
       assert.deepStrictEqual(
         yield* openClient(one.key, lanterns.key),
-        yield* clientSheet(connection, unlabelledPage, deals).pipe(sql.withTransaction),
+        yield* clientSheet(connection, unlabelledPage, deals, { contacts: 0, projects: 0 }).pipe(
+          sql.withTransaction,
+        ),
       );
       // Projects: the Projects list.
       const projects = yield* Clients.projects(screen, { orgId, limit: 50 });
