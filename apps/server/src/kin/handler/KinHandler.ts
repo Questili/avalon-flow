@@ -5,6 +5,7 @@ import {
   KinWhyCode,
   type KinTriggerFireId,
 } from "@t3tools/contracts";
+import { unlessSealed } from "../replay/sealed.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import {
@@ -337,7 +338,7 @@ const make = Effect.gen(function* () {
         );
     },
     (effect, orgId) =>
-      effect.pipe(Effect.mapError((cause) => new KinHandlerError({ orgId, cause }))),
+      unlessSealed(effect).pipe(Effect.mapError((cause) => new KinHandlerError({ orgId, cause }))),
   );
   const drain = Effect.fn("KinHandler.drain")(
     function* (orgId: KinOrgId) {
@@ -380,8 +381,7 @@ const make = Effect.gen(function* () {
       }
     },
     (effect, orgId) =>
-      effect.pipe(
-        Effect.ensuring(sweeps.sweep(orgId, true)),
+      unlessSealed(effect.pipe(Effect.ensuring(sweeps.sweep(orgId, true)))).pipe(
         Effect.mapError((cause) => new KinHandlerError({ orgId, cause })),
       ),
   );

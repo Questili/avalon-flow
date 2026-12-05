@@ -23,6 +23,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { KinChatService } from "../chat/KinChatService.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
+import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as Handler from "../handler/KinHandler.ts";
 import { iso } from "../dayText.ts";
 import * as Budget from "../lead/KinBudget.ts";
@@ -33,6 +34,8 @@ import * as DeferralFlow from "../triggers/deferralFlow.ts";
 import * as TriggerScheduler from "../triggers/KinTriggerScheduler.ts";
 import * as TriggerService from "../triggers/KinTriggerService.ts";
 import { onHostClock } from "../pulse/checkInSeeds.ts";
+import { KinSealed } from "../replay/sealed.ts";
+import * as CheckIns from "../pulse/checkIns.ts";
 import * as Native from "../triggers/kinSchedules.ts";
 import { nativeScheduler } from "../triggers/kinSchedules.testkit.ts";
 import { fixture, item, orgId, otherOrg, seed } from "../triggers/routines.testkit.ts";
@@ -159,6 +162,73 @@ const setup = Effect.fn("test.scheduled.setup")(function* () {
   );
   return yield* Scheduled.KinScheduled;
 });
+
+it.effect("lists a sealed native slot but refuses Run now and leaves due fires untouched", () =>
+  Effect.gen(function* () {
+    const service = yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TABLE kin_replay_native_schedules AS
+      SELECT task_id,title,enabled,schedule_json,next_run_at,last_run_at,'' AS prompt FROM scheduled_tasks`;
+    yield* sql`UPDATE kin_replay_native_schedules SET schedule_json = '{"type":"fixed_time","timeOfDay":"12:00"}'`;
+    yield* sql`DELETE FROM scheduled_tasks`;
+    const fire: KinTriggerFired = {
+      orgId,
+      fireId: KinTriggerFireId.make("existing-native-fire"),
+      dueAt: timestamp,
+      firedAt: timestamp,
+      lateByMs: 0,
+      payload: {
+        kind: "time",
+        triggerId: KinTriggerId.make(nativeId),
+        subject: { type: "scheduled_task", itemId: KinMemoryItemId.make("sch-native") },
+      },
+    };
+    yield* sql`INSERT INTO kin_trigger_inbox (org_id,fire_id,payload_json,received_at)
+      VALUES (${orgId},${fire.fireId},${JSON.stringify(fire)},${at})`;
+    yield* TestClock.setTime(at + 360_000);
+    const { item } = yield* service.get(owner, key(nativeId));
+    assert.strictEqual(item.id, nativeId);
+    assert.isFalse(item.can.runNow);
+    for (const [actor, id] of [
+      [owner, nativeId],
+      [owner, repeatId],
+      [member, reminderId],
+    ] as const)
+      assert.strictEqual(
+        (yield* Effect.flip(service.runNow(actor, key(id)))).message,
+        "Scheduled is read-only in a sealed replay.",
+      );
+    const inbox = sql`SELECT fire_id, consumed_at FROM kin_trigger_inbox WHERE org_id = ${orgId} ORDER BY fire_id`;
+    const before = yield* inbox;
+    const handler = yield* Handler.KinHandler;
+    yield* (yield* TriggerScheduler.KinTriggerScheduler).runDue();
+    yield* handler.drainNative(orgId);
+    yield* handler.drain(orgId);
+    assert.deepEqual(yield* inbox, before);
+    assert.strictEqual(
+      (yield* Effect.flip(
+        CheckIns.act([owner], {
+          orgId,
+          scheduleId: KinMemoryItemId.make("sch-native"),
+          action: "run_now",
+        }).pipe(
+          Effect.provide(
+            Layer.mock(KinIdentity)({
+              owner,
+              isAgentThread: () => false,
+              isLeadThread: () => false,
+            }),
+          ),
+        ),
+      )).message,
+      "Scheduled is read-only in a sealed replay.",
+    );
+    assert.isEmpty(yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId}`);
+    assert.isEmpty(
+      yield* sql`SELECT 1 FROM kin_schedules WHERE org_id = ${orgId} AND run_now_at IS NOT NULL`,
+    );
+  }).pipe(Effect.provide(layer), Effect.provideService(KinSealed, { takenAt: at })),
+);
 
 it.effect(
   "lists mine for a member and everyone's for either owner; hides foreign and private IDs",

@@ -56,3 +56,5 @@ export * from "./kinTasksKey.ts";
 
 export * from "./kinEmbed.ts";
 export { scanKinDocFences } from "./kinDocFences.ts";
+
+export * from "./kinReplay.ts";
