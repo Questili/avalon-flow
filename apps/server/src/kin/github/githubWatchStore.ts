@@ -141,24 +141,30 @@ export const setTriage = Effect.fn("KinGitHubWatchStore.setTriage")(function* (
     ON CONFLICT (org_id, trigger_key) DO UPDATE SET outcome = excluded.outcome, at = excluded.at`;
 });
 
+const repoPrefs = Effect.fn("KinGitHubWatchStore.repoPrefs")(function* (orgId: KinOrgId) {
+  const sql = yield* SqlClient.SqlClient;
+  const prefs = yield* sql<{ repo: string; watched: number | null; mentions: number }>`
+    SELECT repo, watched, mentions FROM kin_github_repo_prefs WHERE org_id = ${orgId}
+    ORDER BY repo`;
+  return new Map(prefs.map((pref) => [pref.repo, pref]));
+});
+
+const watching = (value: number | null | undefined) => value == null || value === 1;
+
 /** Every repo the poll found, with the owner's switches applied; sorted by name. Never memory. */
 export const repoList = Effect.fn("KinGitHubWatchStore.repos")(function* (
   orgId: KinOrgId,
   now?: number,
 ) {
-  const sql = yield* SqlClient.SqlClient;
   const known = yield* knownRepos(orgId);
-  const prefs = yield* sql<{ repo: string; watched: number | null; mentions: number }>`
-    SELECT repo, watched, mentions FROM kin_github_repo_prefs WHERE org_id = ${orgId}
-    ORDER BY repo`;
-  const byRepo = new Map(prefs.map((pref) => [pref.repo, pref]));
+  const byRepo = yield* repoPrefs(orgId);
   const repos = known
     .map((entry): KinGitHubRepo => {
       const pref = byRepo.get(entry.repo.toLowerCase());
       return {
         repo: entry.repo,
         fork: entry.fork,
-        watched: pref?.watched === null || pref?.watched === undefined || pref.watched === 1,
+        watched: watching(pref?.watched),
         mentions: pref?.mentions === 1,
       };
     })
@@ -239,6 +245,15 @@ export const companyRepo = Effect.fn("KinGitHubWatchStore.companyRepo")(function
   return (yield* repoList(orgId)).find(
     (entry) => entry.repo.toLowerCase() === repo.trim().toLowerCase(),
   );
+});
+
+export const isWatchedRepo = Effect.fn("KinGitHubWatchStore.isWatchedRepo")(function* (
+  orgId: KinOrgId,
+  repo: string,
+) {
+  const named = repo.trim().toLowerCase();
+  const found = (yield* knownRepos(orgId)).some((entry) => entry.repo.toLowerCase() === named);
+  return found && watching((yield* repoPrefs(orgId)).get(named)?.watched);
 });
 
 export const setRepo = Effect.fn("KinGitHubWatchStore.setRepo")(function* (

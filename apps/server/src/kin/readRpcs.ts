@@ -33,6 +33,9 @@ const READS = [
   "kin.org.get",
   "kin.leads.list",
   "kin.asks.get",
+  // The owner's developer panel.
+  "kin.blocks.top",
+  "kin.blocks.recent",
 ] as const satisfies ReadonlyArray<(typeof KinRpcs)[number]["_tag"]>;
 export type KinReadRpc = (typeof READS)[number];
 export const KIN_READ_RPCS: ReadonlySet<string> = new Set(READS);

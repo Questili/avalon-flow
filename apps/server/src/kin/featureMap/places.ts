@@ -365,7 +365,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Through the agent, which reads repos, PRs and runs with gh and posts as Avalon Flow's GitHub App where it is installed, else as the owner's login (Settings, Connections).",
+    "note": "Through the agent, which reads repos, PRs and runs with gh and posts as Avalon Flow's GitHub App where it is installed, else as the owner's login (Settings, Connections). Teammates can request reviews of watched repos in direct and group chats when everyone there can see the repo; the review posts on the asked PR and its receipt goes to the asker's direct chat. Teammates can also link watched PRs to visible Work tasks. Listing repos and changing watch settings stay owner-level.",
     "form": false
   },
   {
