@@ -11,6 +11,41 @@ An Avalon Flow release is a commit on `main` that runs on the host. The release 
 3. Deploy the commit you checked: `ssh` to the host, then `sudo -iu kin ~/t3code/ops/kin/host/update.sh <commit>`; `summary.md` ends with the line when the check passed. It builds that commit even if `main` has moved on, so a merge after the check doesn't ship unchecked. It backs up the database, switches, checks health, and rolls back by itself. A non-zero exit means the host is on the previous build again. Its last lines say why. The first deploy that brings the Avalon Flow name and its check needs the host's clone fast-forwarded first: see [Update](../../ops/kin/host/README.md#update).
 4. Mark it: `node scripts/kin-release-check.ts --mark-released <commit>`, then commit `ops/kin/releases.json` to `main`.
 
+## Publishing phone updates
+
+Build iOS and Android locally. Expo hosts only the signed JavaScript update feed. Your first update-capable build, and any change to its native fingerprint, still needs a new install.
+
+**Set up once.** The release lead checks that the Avalon Flow Expo project supports signed updates and that its channel points to the same-named branch (both default to `production`). On the build Mac, the lead generates a signing key and certificate outside any checkout. Run this from `apps/mobile` with dependencies installed, using fresh private directories:
+
+```sh
+umask 077
+./node_modules/.bin/expo-updates codesigning:generate \
+  --key-output-directory "$HOME/.config/kin-build/phone-update/keys" \
+  --certificate-output-directory "$HOME/.config/kin-build/phone-update/cert" \
+  --certificate-validity-duration-years 10 --certificate-common-name "Avalon Flow"
+```
+
+Keep `KIN_EAS_PROJECT_ID` and the absolute `KIN_UPDATES_CODE_SIGNING_CERT` path in the Mac's local build environment. The build embeds the certificate, not the key. In the publishing shell, also set `KIN_UPDATES_PRIVATE_KEY` to the private key's path outside Git and load `EXPO_TOKEN` from the Mac's private credential store. Do not commit these settings or copy the private key into build folders. Leave `T3CODE_MOBILE_UPDATES_ENABLED` unset or set it to `1`. If using a non-default `KIN_UPDATES_CHANNEL`, export it in both shells before building or publishing. Changing the channel or certificate requires another phone build.
+
+After branding and before the local native build, run these commands from the branded copy’s `apps/mobile`. Expo’s native config plugin needs a path relative to that directory. The publisher prepares the same path automatically.
+
+```sh
+cp "$KIN_UPDATES_CODE_SIGNING_CERT" phone-update-certificate.cer
+export KIN_UPDATES_CODE_SIGNING_CERT=phone-update-certificate.cer
+```
+
+Copy only the public certificate. If the local build archives its inputs (as with `eas build --local`), make sure this file is included in the archive. Use the same channel in the build profile if the local wrapper sets one. Use a fresh publishing shell with the original absolute certificate path.
+
+**Publish.** Use a clean checkout at the full commit you intend to publish and the same native app settings as the installed local build (including the Apple team, Expo owner, and any version or platform overrides used to build it). Record each installed build’s runtime fingerprint from its native build output. Compare and publish one platform at a time:
+
+```sh
+KIN_LAST_BUILD_FINGERPRINT="$IOS_BUILD_FINGERPRINT" ops/kin/phone-update/publish.sh "$(git rev-parse HEAD)" --platform ios --print-only
+```
+
+Use the Android fingerprint and `--platform android` for Android. After checking the channel, project and fingerprint, drop `--print-only` to publish. Without `--platform`, the script targets both platforms; without a build fingerprint, it cannot confirm that either installed build can take the update.
+
+**Confirm or roll back.** On a phone with the matching build, open the app online and give it time to download. Close it fully and reopen it. Under **This phone → About**, compare **Running update** with the first eight characters of that platform's update ID in Expo (not the update group ID). **Built-in** means it is running the bundle shipped with the install. To roll back, run the same publisher from a clean checkout of the previous good compatible commit. If that commit predates the publisher, republish the previous signed update group from the branded mobile project with `npx --yes eas-cli@25.3.0 update:republish` (read only, not run). Verify the new update ID on a phone again.
+
 ## The release check
 
 | Stage        | Runs                                                                                                | Mode  |

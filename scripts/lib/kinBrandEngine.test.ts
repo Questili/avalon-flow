@@ -1,3 +1,5 @@
+import * as NodeVM from "node:vm";
+
 import { assert, describe, it } from "@effect/vitest";
 
 import {
@@ -324,7 +326,7 @@ describe("brandMobileConfig", () => {
     'const VARIANT_CONFIG = { production: { relyingParty: "clerk.t3.codes" }, a: { relyingParty: "x" }, b: { relyingParty: "y" } };',
     "const config = {",
     '  slug: "t3-code",',
-    '  updates: { enabled: on !== "0", url: "https://u.expo.dev/d763fcb8" },',
+    '  updates: { enabled: process.env.T3CODE_MOBILE_UPDATES_ENABLED !== "0", url: "https://u.expo.dev/d763fcb8" },',
     '  ios: { appleTeamId: "ARK85ZXQ4Z", associatedDomains: [`applinks:${HOSTED_APP_HOST}`] },',
     "  android: { intentFilters: [{ autoVerify: true }] },",
     '  extra: { eas: { projectId: "d763fcb8", observe: {} } },',
@@ -348,12 +350,44 @@ describe("brandMobileConfig", () => {
     assert.include(output, "owner: process.env.KIN_EXPO_OWNER");
     assert.include(output, "appleTeamId: process.env.KIN_APPLE_TEAM_ID");
     assert.include(output, "projectId: process.env.KIN_EAS_PROJECT_ID");
-    assert.include(
-      output,
-      'enabled: Boolean(process.env.KIN_EAS_PROJECT_ID) && Boolean(process.env.KIN_UPDATES_CODE_SIGNING_CERT) && on !== "0"',
+  });
+
+  const projectId = "00000000-0000-4000-8000-000000000001";
+  const certificate = "/tmp/update-certificate.pem";
+
+  it.each([
+    ["default channel", projectId, certificate, undefined, undefined, "production"],
+    ["custom channel", projectId, certificate, undefined, "preview", "preview"],
+    ["empty channel", projectId, certificate, undefined, "", "production"],
+    ["no project", undefined, certificate, undefined, undefined, undefined],
+    ["no certificate", projectId, undefined, undefined, undefined, undefined],
+    ["explicitly off", projectId, certificate, "0", undefined, undefined],
+  ])("evaluates update settings with %s", (_, id, cert, enabled, override, channel) => {
+    const { output, problems } = brandMobileConfig(config);
+    assert.deepStrictEqual(problems, []);
+    const updates = NodeVM.runInNewContext(output + "\nconfig.updates", {
+      APP_VARIANT: "production",
+      HOSTED_APP_HOST: "example.test",
+      isIosPersonalTeamBuild: false,
+      process: {
+        env: {
+          KIN_EAS_PROJECT_ID: id,
+          KIN_UPDATES_CODE_SIGNING_CERT: cert,
+          KIN_UPDATES_CHANNEL: override,
+          T3CODE_MOBILE_UPDATES_ENABLED: enabled,
+        },
+      },
+    });
+    assert.deepEqual(
+      updates.requestHeaders,
+      channel ? { "expo-channel-name": channel } : undefined,
     );
-    assert.include(output, "codeSigningCertificate: process.env.KIN_UPDATES_CODE_SIGNING_CERT,");
-    assert.include(output, '{ keyid: "main", alg: "rsa-v1_5-sha256" }');
+    assert.strictEqual(updates.enabled, channel !== undefined);
+    if (channel) {
+      assert.strictEqual(updates.url, `https://u.expo.dev/${projectId}`);
+      assert.strictEqual(updates.codeSigningCertificate, certificate);
+      assert.deepEqual(updates.codeSigningMetadata, { keyid: "main", alg: "rsa-v1_5-sha256" });
+    }
   });
 
   it("reports a key upstream moved instead of guessing", () => {
