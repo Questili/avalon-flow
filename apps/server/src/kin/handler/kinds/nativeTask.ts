@@ -33,6 +33,7 @@ import { makeCheckIn } from "./checkIn.ts";
 import { projectSchedulePause } from "../../scheduled/cardState.ts";
 import { OVERLAPPING_RUN } from "../../scheduled/runs.ts";
 import { notice } from "../../scheduled/notice.ts";
+import { personalSetter } from "../../scheduled/personal.ts";
 import { scheduledTaskWidgetId, taskFallback } from "./task.ts";
 
 const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
@@ -135,6 +136,18 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
         lead === undefined || !confirmed || chatOwn !== undefined
           ? undefined
           : yield* theirDirectChat(sql, orgId, row.chatId, lead.agentId);
+      const personal = yield* personalSetter(
+        sql,
+        orgId,
+        row.scheduleId,
+        "schedule",
+        row.sourceEvent,
+      );
+      if (personal !== undefined && (!confirmed || theirs !== row.chatId))
+        return {
+          ...skipped,
+          reason: "The schedule needs its original chat and confirmed wording.",
+        };
       const lane = chatOwn?.open === true ? chatOwn.chatId : theirs;
       // Words set before someone now reading the room joined: the room's turn gets none of them.
       const withheld =
@@ -159,6 +172,9 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
         : undefined;
       const every = KinSchedules.everyOf(task, row.looseAt) ?? card?.every;
       if (every === undefined) return skipped;
+      const askedBy =
+        card?.askedBy ??
+        (personal === undefined ? undefined : yield* askerOf(sql, orgId, personal));
       const base = yield* projectSchedulePause(sql, orgId, "native", {
         itemId,
         title: withheld ? "" : task.title,
@@ -168,7 +184,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
         nextRunAt: task.nextRunAt,
         around: KinSchedules.isAround(task, row.looseAt),
         lastRun: card?.lastRun ?? null,
-        ...(card?.askedBy === undefined ? {} : { askedBy: card.askedBy }),
+        ...(askedBy === undefined ? {} : { askedBy }),
       });
       const at = fire.dueAt;
       const settleCard = (lastRun: KinScheduledTaskCard["lastRun"]) =>
@@ -177,9 +193,11 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
       const skip = Effect.fn("KinScheduledTasks.skipNative")(function* (why: string) {
         yield* settleCard({ at, status: "skipped", note: why });
         const chatId =
-          row.checkIn === 1
-            ? null
-            : yield* cardChatFor(sql, orgId, row.chatId, lead?.ownerChatId ?? null);
+          personal !== undefined
+            ? row.chatId
+            : row.checkIn === 1
+              ? null
+              : yield* cardChatFor(sql, orgId, row.chatId, lead?.ownerChatId ?? null);
         if (chatId === null) yield* Effect.logInfo("Kin check-in skipped", { title, why });
         else yield* postNotice(orgId, chatId, fire.fireId, `Skipped "${title}": ${why}`, now);
         return { ...skipped, reason: why };
@@ -331,10 +349,14 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
     if (row === undefined || row.deletedAt !== null) return;
     const lead = yield* scheduleLead(sql, orgId, row.agentId);
     if (lead === undefined) return;
+    const personal = yield* personalSetter(sql, orgId, row.scheduleId, "schedule", row.sourceEvent);
+    if (personal !== undefined && !(yield* KinSchedules.runnable(sql, row, { enabled: 1 }))) return;
     const chatId =
-      row.checkIn === 1
-        ? lead.ownerChatId
-        : yield* cardChatFor(sql, orgId, row.chatId, lead.ownerChatId);
+      personal !== undefined
+        ? row.chatId
+        : row.checkIn === 1
+          ? lead.ownerChatId
+          : yield* cardChatFor(sql, orgId, row.chatId, lead.ownerChatId);
     if (chatId === null) return;
     return { chatId, lead, taskId: row.taskId, itemId: payload.subject.itemId };
   });

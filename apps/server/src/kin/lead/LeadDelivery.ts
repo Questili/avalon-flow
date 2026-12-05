@@ -1,3 +1,4 @@
+import { personalSetter, privateDirectChat } from "../scheduled/personal.ts";
 import { scheduledTaskIdOf } from "../scheduled/wait.ts";
 import { NOTHING_TO_REPORT, recordRun } from "../scheduled/runs.ts";
 import {
@@ -334,6 +335,25 @@ const make = Effect.gen(function* () {
       return;
     }
     if (delivery.kind === "scheduled_task") {
+      const card = yield* decodeScheduledCard(delivery.widget.state).pipe(Effect.option);
+      if (Option.isSome(card)) {
+        const [source] = yield* sql<{
+          source: string;
+        }>`SELECT source_event AS source FROM kin_schedules
+          WHERE org_id = ${orgId} AND schedule_id = ${card.value.itemId} ORDER BY schedule_id`;
+        const person = yield* personalSetter(
+          sql,
+          orgId,
+          card.value.itemId,
+          "schedule",
+          source?.source,
+        );
+        if (
+          person !== undefined &&
+          !(yield* privateDirectChat(sql, orgId, delivery.chatId, person, delivery.agentId))
+        )
+          return;
+      }
       // Why the run didn't happen, when an open trouble knows it; once the owner was told of
       // that trouble, this line rings no one.
       const why = Option.isSome(care)

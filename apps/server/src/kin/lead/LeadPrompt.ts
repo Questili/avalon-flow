@@ -1,3 +1,4 @@
+import { personalSetter, privateDirectChat } from "../scheduled/personal.ts";
 import { sha256Hex } from "../shortHash.ts";
 import { cutText } from "../text.ts";
 import {
@@ -474,6 +475,7 @@ export class KinLeadPrompt extends Context.Service<
             forChat: schedule.audience === "shared",
             sourceEvent: schedule.sourceEvent,
             schedule,
+            personal: yield* personalSetter(sql, orgId, itemId, "schedule", schedule.sourceEvent),
             every: task === undefined ? undefined : KinSchedules.everyOf(task, schedule.looseAt),
             confirmed:
               task !== undefined &&
@@ -786,8 +788,26 @@ export class KinLeadPrompt extends Context.Service<
                 skip(`${eventData}\n\n${MISDIRECTED_RUN}`);
                 continue;
               }
-              // A routine fired into the chat it was set up in (`chatId`) is that chat's own.
-              const inChat = !ownerOnly && event.chatId !== undefined && native.confirmed;
+              if (
+                native.personal !== undefined &&
+                (!native.confirmed ||
+                  event.chatId !== native.chatId ||
+                  event.origin?.personId !== native.personal ||
+                  !(yield* privateDirectChat(
+                    sql,
+                    orgId,
+                    native.chatId,
+                    native.personal,
+                    native.schedule.agentId,
+                  )))
+              ) {
+                skip(`${eventData}\n\n${MISDIRECTED_RUN}`);
+                continue;
+              }
+              const inChat =
+                event.chatId !== undefined &&
+                native.confirmed &&
+                (!ownerOnly || native.personal !== undefined);
               if (inChat) {
                 const readable = yield* KinSchedules.directScheduledWords(
                   sql,
@@ -876,7 +896,11 @@ export class KinLeadPrompt extends Context.Service<
                       true,
                     )}`
                   : inChat
-                    ? `${eventQuote}\n\nA scheduled run of a routine set up in this chat. Do the work now with your normal tools, then send the results with kin_send.\n\n${quote(
+                    ? `${eventQuote}\n\n${
+                        native.personal === undefined
+                          ? "A scheduled run of a routine set up in this chat. Do the work now with your normal tools, then send the results with kin_send."
+                          : "The person in this chat scheduled this for themselves. Use only their usual permissions and report here with kin_send. Don't contact anyone else."
+                      }\n\n${quote(
                         QUOTE_LABELS.chatScheduled,
                         { instruction: native.task.prompt, every: native.every },
                         true,

@@ -12,6 +12,7 @@ import { triageToolAllowed } from "./outsideTriage.ts";
 import { reviewToolAllowed } from "./outsideReview.ts";
 import { boundIssue } from "../github/boundIssue.ts";
 import { boundReview } from "../github/boundReview.ts";
+import { personalRunMayUse } from "../scheduled/personal.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
 
 type Turn = {
@@ -92,7 +93,12 @@ const chatReminder: Condition = Effect.fnUntraced(function* (turn, args) {
 
 /** A routine for the chat it was asked in, or the asker alone; who may set one is `LeadMemory`'s. */
 const chatRoutine: Condition = Effect.fnUntraced(function* (turn, args) {
-  return field(args, "alone") === true || (yield* sharedAsked(turn, field(args, "chatId")));
+  const chatId = field(args, "chatId");
+  return (
+    field(args, "alone") === true ||
+    (typeof chatId === "string" && (yield* askersDirectChat(turn, chatId))) ||
+    (yield* sharedAsked(turn, chatId))
+  );
 });
 
 /**
@@ -314,6 +320,7 @@ export const sharedToolAllowed = Effect.fn("KinSharedTools.allowed")(
 export const toolAdmitted = Effect.fn("KinSharedTools.admitted")(
   function* (turn: Turn, name: string, args: unknown) {
     if (yield* aborted(turn)) return false;
+    if (!(yield* personalRunMayUse(turn, name, args))) return false;
     const triage = yield* triageToolAllowed(turn, name);
     if (triage !== undefined) return triage;
     const review = yield* reviewToolAllowed(turn, name, args);

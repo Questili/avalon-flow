@@ -16,7 +16,7 @@ const BATCHES = 20;
 
 /**
  * A wake-up's tool-call receipts are only read while it runs (`resolveLead` and recovery gate on
- * `status = 'running'`), and no wake-up returns to running, so an ended one's receipts can go.
+ * `status = 'running'`); only live personal schedules and reminders still need their binding.
  */
 export const prune = Effect.fn("KinRetention.prune")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -28,6 +28,15 @@ export const prune = Effect.fn("KinRetention.prune")(function* () {
         SELECT c.rowid FROM kin_lead_tool_calls c JOIN kin_wakeups w
           ON w.org_id = c.org_id AND w.wakeup_id = c.wakeup_id
         WHERE w.status <> 'running' AND w.ended_at < ${before}
+          AND NOT (c.call_key LIKE 'personal-schedule:%' AND EXISTS (
+            SELECT 1 FROM kin_schedules s
+            WHERE s.org_id = c.org_id AND s.said_by = c.request_hash AND s.deleted_at IS NULL
+              AND c.call_key = 'personal-schedule:' || s.schedule_id || ':' || s.source_event))
+          AND NOT (c.call_key LIKE 'personal-deferral:%' AND EXISTS (
+            SELECT 1 FROM kin_deferral_runs d
+            WHERE d.org_id = c.org_id AND d.state IN ('armed', 'snoozed')
+              AND substr(c.call_key, 1, length('personal-deferral:') + length(d.item_id) + 1)
+                = 'personal-deferral:' || d.item_id || ':'))
         ORDER BY c.rowid LIMIT ${BATCH})
       RETURNING 1`;
     if (gone.length < BATCH) break;

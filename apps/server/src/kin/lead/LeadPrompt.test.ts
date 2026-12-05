@@ -5687,7 +5687,7 @@ it.each([
   ["a reaction to a statement", lineWith(instructions, "on a statement it acknowledges")],
   ["another agent's answer", lineWith(instructions, "An answer you asked for comes back to you")],
   ["a trigger", lineWith(instructions, "routine activity need nothing")],
-  ["a scheduled run", lineWith(instructions, "A scheduled run carries the owner's instruction")],
+  ["a scheduled run", lineWith(instructions, "A scheduled run carries the setter's instruction")],
   ["a check-in", lineWith(instructions, "A check-in or brief is a page")],
   ["a pulse fact", lineWith(instructions, "A turn a pulse fact woke")],
   ["a review of what it said", REVIEW_WAKE_TEXT({ who: ["Zoya"], count: 1 })],

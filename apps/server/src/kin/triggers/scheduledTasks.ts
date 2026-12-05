@@ -1,3 +1,4 @@
+import { personalSetter, privateDirectChat } from "../scheduled/personal.ts";
 import { projectSchedulePause } from "../scheduled/cardState.ts";
 import { rememberSchedule } from "../scheduled/rows.ts";
 import {
@@ -294,12 +295,27 @@ const make = Effect.gen(function* () {
         );
         continue;
       }
+      const personal = yield* personalSetter(
+        sql,
+        orgId,
+        row.scheduleId,
+        "schedule",
+        row.sourceEvent,
+      );
+      if (
+        personal !== undefined &&
+        !(yield* privateDirectChat(sql, orgId, row.chatId, personal, row.agentId))
+      )
+        continue;
       const every = KinSchedules.everyOf(task, row.looseAt) ?? card?.every;
       if (every === undefined) continue;
       // A check-in has no card to post (`writeCard`).
       if (Option.isNone(widget) && row.checkIn === 1) continue;
       const chatOwn = yield* sharedChatOf(sql, orgId, sourceOf(row));
-      const askedBy = chatOwn === undefined ? undefined : yield* askerOf(sql, orgId, row.saidBy);
+      const askedBy =
+        chatOwn === undefined && personal === undefined
+          ? undefined
+          : yield* askerOf(sql, orgId, row.saidBy);
       // A room's own shows its title only while everyone there could read where it was set.
       const titled = chatOwn === undefined || (yield* wordsReadable(sql, orgId, row.sourceEvent));
       const state = {
@@ -330,7 +346,22 @@ const make = Effect.gen(function* () {
           ? chatOwn.chatId
           : yield* cardChatFor(sql, orgId, row.chatId, lead?.ownerChatId ?? null);
       yield* sql.withTransaction(
-        write({ orgId, kind: "native", itemId: row.scheduleId, chatId, state, closed: false, now }),
+        Effect.gen(function* () {
+          if (
+            personal !== undefined &&
+            !(yield* privateDirectChat(sql, orgId, row.chatId, personal, row.agentId))
+          )
+            return;
+          yield* write({
+            orgId,
+            kind: "native",
+            itemId: row.scheduleId,
+            chatId: personal === undefined ? chatId : row.chatId,
+            state,
+            closed: false,
+            now,
+          });
+        }),
       );
     }
   });

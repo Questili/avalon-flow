@@ -11,6 +11,7 @@ import {
   KinEventId,
   KinMemberId,
   KinMemoryItemId,
+  KinMessageId,
   KinPersonId,
   type MemoryItemHead,
   ProviderInstanceId,
@@ -139,15 +140,19 @@ const layer = Layer.mergeAll(
 const call = Effect.fn("test.call")(function* (name: string, args: Record<string, unknown>) {
   const server = yield* McpServer.McpServer;
   const identity = Context.get(Option.getOrThrow((yield* Kin.KinServer).services), KinIdentity);
-  const result = yield* server
-    .callTool({ name, arguments: args })
-    .pipe(
-      Effect.provideService(McpInvocationContext, scope),
-      Effect.provideService(KinIdentity, identity),
-      Effect.provideService(McpSchema.McpServerClient, client),
-    );
-  const text = result.content.find((item) => item.type === "text")?.text ?? "";
-  return { ok: result.isError !== true, text };
+  const result = yield* server.callTool({ name, arguments: args }).pipe(
+    Effect.provideService(McpInvocationContext, scope),
+    Effect.provideService(KinIdentity, identity),
+    Effect.provideService(McpSchema.McpServerClient, client),
+    Effect.map((result) => ({
+      ok: result.isError !== true,
+      text: result.content.find((item) => item.type === "text")?.text ?? "",
+    })),
+    Effect.catchTags({
+      ToolCallRefused: (error) => Effect.succeed({ ok: false, text: error.message }),
+    }),
+  );
+  return result;
 });
 
 it.effect(
@@ -219,8 +224,106 @@ it.effect(
           return `event:${yield* startAgentWakeup({ orgId, agentId: chief, threadId, message })}`;
         });
 
-        // A teammate asks the group for a reminder: it is set for the group.
-        const asked = yield* says(person("zoya"), "remind us Friday at 10 to send the report");
+        const teammate = person("zoya");
+        const direct = (yield* chats.createDirect(teammate, { orgId, agentId: chief })).chatId;
+        const sayDirect = Effect.fn("test.sayDirect")(function* (
+          body: string,
+          clientMessageId = body,
+          relayed = false,
+        ) {
+          const message = yield* chats.send(teammate, { chatId: direct, body, clientMessageId });
+          if (relayed)
+            yield* sql`UPDATE kin_messages SET relay_json = '{}'
+            WHERE org_id = ${orgId} AND message_id = ${message.messageId}`;
+          return `event:${yield* startAgentWakeup({ orgId, agentId: chief, threadId, message })}`;
+        });
+        const personal = (
+          sourceEventId: string,
+          chatId = direct,
+          extra: Record<string, unknown> = {},
+        ) =>
+          call("kin_schedule", {
+            what: "List my open tasks",
+            at: "09:00",
+            days: [1],
+            chatId,
+            sourceEventId,
+            ...extra,
+          });
+        const sourceEventId = yield* sayDirect("Every Monday at 9 list my open tasks.");
+        const setPersonal = yield* personal(sourceEventId);
+        assert.isTrue(setPersonal.ok, setPersonal.text);
+        assert.deepEqual(
+          yield* sql`SELECT said_by, chat_id FROM kin_schedules
+          WHERE org_id = ${orgId} AND source_event = ${sourceEventId}`,
+          [{ said_by: teammate.personId, chat_id: direct }],
+        );
+        assert.isFalse((yield* personal(sourceEventId, group, { alone: true })).ok);
+        assert.isFalse((yield* personal(sourceEventId, ownerChat)).ok);
+        assert.isFalse((yield* personal(sourceEventId, direct, { checkIn: true })).ok);
+        const remind = (sourceEventId: string, what: string, chatId = direct) =>
+          call("kin_defer", {
+            sourceEventId,
+            chatId,
+            what,
+            onDue: "remind",
+            due: "2026-11-20T10:00:00+00:00",
+          });
+        assert.isFalse((yield* remind(sourceEventId, "Not in their chat", ownerChat)).ok);
+        for (let index = 0; index < 19; index++)
+          assert.isTrue((yield* remind(sourceEventId, `Remind me about note ${index}`)).ok);
+        assert.isTrue((yield* remind(sourceEventId, "Remind me about note 18")).ok);
+        const reminderOverCap = yield* remind(sourceEventId, "One too many");
+        const routineOverCap = yield* personal(sourceEventId, direct, { what: "Another routine" });
+        for (const stopped of [reminderOverCap, routineOverCap]) {
+          assert.isFalse(stopped.ok);
+          assert.include(
+            stopped.text,
+            "You already have 20 scheduled items. Delete one in Scheduled",
+          );
+        }
+
+        const refusesBoth = Effect.fn("test.refusesBoth")(function* (
+          eventId: string,
+          destination = direct,
+        ) {
+          assert.isFalse((yield* personal(eventId, destination, { alone: true })).ok);
+          assert.isFalse((yield* remind(eventId, "Refused reminder", destination)).ok);
+        });
+        yield* refusesBoth(yield* sayDirect("schedule this", "key:test:request"));
+        yield* refusesBoth(yield* sayDirect("schedule that", "relayed-test", true));
+        yield* refusesBoth(
+          `event:${yield* startAgentWakeup({
+            orgId,
+            agentId: chief,
+            threadId,
+            event: (base) => ({
+              ...base,
+              _tag: "chat.message",
+              provenance: {
+                _tag: "agent",
+                agentId: chief,
+                ownerPersonId: owner.personId,
+                memberId: KinMemberId.make("fixture-agent"),
+                threadId,
+              },
+              chatId: direct,
+              messageId: KinMessageId.make("no-typed-message"),
+            }),
+          })}`,
+        );
+        const fromGroup = yield* says(teammate, "remind me and schedule it from this group");
+        assert.isFalse((yield* personal(fromGroup, group, { alone: true })).ok);
+        assert.isFalse((yield* remind(fromGroup, "Refused group reminder", group)).ok);
+        assert.deepEqual(
+          yield* sql`SELECT count(*) AS count FROM kin_schedules WHERE org_id = ${orgId}`,
+          [{ count: 1 }],
+        );
+        assert.lengthOf(state.staged, 20);
+        yield* sql`DELETE FROM kin_schedules WHERE org_id = ${orgId} AND source_event = ${sourceEventId}`;
+
+        // The group can still get a reminder on the owner's own word.
+        const asked = yield* says(owner, "remind us Friday at 10 to send the report");
         const set = yield* call("kin_defer", {
           what: "Send the report",
           due: "2026-11-20T10:00:00+00:00",
@@ -324,7 +427,16 @@ it.effect(
           yield* says(person("dev"), "every Monday at 9 post what's open here"),
         );
         assert.isFalse(members.ok);
-        assert.include(members.text, "Only the owner's own message can set up a scheduled task.");
+        assert.include(members.text, "Teammates can only set schedules and reminders");
+        yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = ${teammate.personId}`;
+        const coOwnerSource = yield* says(teammate, "every Monday at 9 post what's open here");
+        const coOwner = yield* routine(coOwnerSource);
+        assert.isTrue(coOwner.ok, coOwner.text);
+        assert.deepEqual(
+          yield* sql`SELECT said_by, chat_id FROM kin_schedules
+          WHERE org_id = ${orgId} AND source_event = ${coOwnerSource}`,
+          [{ said_by: teammate.personId, chat_id: group }],
+        );
       }).pipe(Effect.provide(layer)),
     ),
 );

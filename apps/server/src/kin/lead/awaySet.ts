@@ -3,7 +3,6 @@ import {
   KIN_TEXT_LOCALE,
   KinChatError,
   KinDay,
-  KinPersonId,
   NonNegativeInt,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -18,7 +17,7 @@ import { reholdAfter, validZone } from "../triggers/quietHold.ts";
 import { ownerZone, startOfDay } from "../work/recordRows.ts";
 import { personSees } from "../work/teamView.ts";
 import { turnAsker } from "./Audience.ts";
-import { directKey } from "./LeadAccess.ts";
+import { privateDirectChat } from "../scheduled/personal.ts";
 import type { resolveLead } from "./LeadMemory.ts";
 import { keySentSql } from "../chat/keySent.ts";
 
@@ -71,14 +70,14 @@ export const ownTypedSql = (m: string) =>
  * that woke the turn; else null. A copy (a hand-off, a relay, a message taken private), a
  * reaction, a tap, a routine, or a second person's word anywhere in the turn makes it null.
  */
-const ownSpeaker = Effect.fn("KinAwaySet.speaker")(function* (
+export const ownTypedTurn = Effect.fn("KinOwnTypedTurn.resolve")(function* (
   lead: Effect.Success<ReturnType<typeof resolveLead>>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const asker = yield* turnAsker(lead);
   if (asker === null) return null;
-  const events = yield* sql<{ chatId: string | null; speaker: string | null }>`
-    SELECT CASE WHEN e.tag = 'chat.message' AND json_extract(e.json, '$.origin') IS NULL
+  const events = yield* sql<{ eventId: string; chatId: string | null; speaker: string | null }>`
+    SELECT e.event_id AS "eventId", CASE WHEN e.tag = 'chat.message' AND json_extract(e.json, '$.origin') IS NULL
         THEN json_extract(e.json, '$.chatId') END AS "chatId",
       (SELECT m.author_person_id FROM kin_messages m WHERE m.org_id = e.org_id
         AND e.tag = 'chat.message' AND m.message_id = json_extract(e.json, '$.messageId')
@@ -97,13 +96,8 @@ const ownSpeaker = Effect.fn("KinAwaySet.speaker")(function* (
     !events.every((event) => event.speaker === asker)
   )
     return null;
-  const people = yield* sql<{ personId: string }>`SELECT m.person_id AS "personId"
-    FROM kin_chats c JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
-      AND m.principal_kind = 'person' AND m.left_at IS NULL
-    WHERE c.org_id = ${lead.orgId} AND c.chat_id = ${chatId} AND c.kind = 'direct'
-      AND c.archived_at IS NULL AND c.direct_key = ${directKey(asker, lead.agentId)}
-    ORDER BY m.person_id`;
-  return people.length === 1 && people[0]?.personId === asker ? asker : null;
+  if (!(yield* privateDirectChat(sql, lead.orgId, chatId, asker, lead.agentId))) return null;
+  return { personId: asker, chatId, eventIds: events.map((event) => event.eventId) };
 });
 
 /**
@@ -119,9 +113,9 @@ export const setAway = Effect.fn("KinAwaySet.set")(function* (
   const refresh = yield* KinRefreshObserver;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      const speaker = yield* ownSpeaker(lead);
+      const speaker = yield* ownTypedTurn(lead);
       if (speaker === null) return yield* refused(NOT_THEIRS);
-      const personId = KinPersonId.make(speaker);
+      const { personId } = speaker;
       const [person] = yield* sql<{ name: string; zone: string | null; away: string | null }>`
         SELECT display_name AS name, time_zone AS zone, away_until AS away FROM kin_people
         WHERE org_id = ${lead.orgId} AND person_id = ${personId} AND removed_at IS NULL`;

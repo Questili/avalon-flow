@@ -1,6 +1,12 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
+  EnvironmentId,
   KinAgentId,
+  KinMessageId,
+  KinMemberId,
+  ThreadId,
+  type MemoryItemHead,
   KinChatId,
   KinEventId,
   KinMemoryItemId,
@@ -8,6 +14,7 @@ import {
   KinTriggerFireId,
   KinTriggerId,
   KinWidgetId,
+  KinWakeupId,
   kinReminderWidgetId,
   kinScheduledTaskWidgetId,
   KinScheduledTaskCard,
@@ -20,6 +27,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { KinChatService } from "../chat/KinChatService.ts";
+import { KinIdentity } from "../chat/KinIdentity.ts";
+import * as Lead from "../lead/LeadMemory.ts";
+import { toolAdmitted } from "../lead/SharedTools.ts";
+import * as Writer from "../memory/MemoryWriter.ts";
+import { parseFrontMatter } from "../memory/frontMatter.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as Handler from "../handler/KinHandler.ts";
@@ -29,6 +41,7 @@ import * as LeadDelivery from "../lead/LeadDelivery.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as Inbox from "../triggers/KinTriggerInbox.ts";
 import * as DeferralFlow from "../triggers/deferralFlow.ts";
+import * as NativeTasks from "../triggers/scheduledTasks.ts";
 import * as TriggerScheduler from "../triggers/KinTriggerScheduler.ts";
 import * as TriggerService from "../triggers/KinTriggerService.ts";
 import { onHostClock } from "../pulse/checkInSeeds.ts";
@@ -106,13 +119,16 @@ const reminderId = scheduledId("once", reminder.id);
 const repeatId = scheduledId("memory", repeat.id);
 const key = (id: typeof nativeId) => ({ orgId, id });
 const bindNative = nativeScheduler(orgId, "lead-a", { launches: [], sends: [] }, new Map());
-const layer = Layer.mergeAll(Scheduled.layer, Handler.layer, TriggerService.layer).pipe(
-  Layer.provideMerge(DeferralFlow.layer),
-  Layer.provideMerge(LeadDelivery.layer),
-  Layer.provideMerge(Budget.layer.pipe(Layer.provide(MemoryCache.layer))),
-  Layer.provideMerge(Native.layer.pipe(Layer.provideMerge(bindNative))),
-  Layer.provideMerge(fixture([reminder, repeat, decision, ...selfFollowUps])),
-);
+const layersFor = (items: ReadonlyArray<MemoryItemHead>) =>
+  Layer.mergeAll(Scheduled.layer, Handler.layer, TriggerService.layer).pipe(
+    Layer.provideMerge(DeferralFlow.layer),
+    Layer.provideMerge(LeadDelivery.layer),
+    Layer.provideMerge(Budget.layer.pipe(Layer.provide(MemoryCache.layer))),
+    Layer.provideMerge(Native.layer.pipe(Layer.provideMerge(bindNative))),
+    Layer.provideMerge(fixture(items)),
+  );
+const seedItems = [reminder, repeat, decision, ...selfFollowUps];
+const layer = layersFor(seedItems);
 const setup = Effect.fn("test.scheduled.setup")(function* () {
   yield* seed();
   yield* TestClock.setTime(at);
@@ -701,4 +717,222 @@ it.effect("agent follow-ups are agent runs and never post a reminder card to a p
       selfFollowUps.length,
     );
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "creates a teammate’s recurring run and fixed reminder from their own chat and runs both there",
+  () => {
+    const items = [...seedItems];
+    const agentId = KinAgentId.make("lead-a");
+    const threadId = ThreadId.make("member-schedules-thread");
+    const invocation = {
+      environmentId: EnvironmentId.make("fixture"),
+      requestNamespace: "fixture",
+      issuedAt: 0,
+      capabilities: new Set<never>(),
+      client: undefined,
+      thread: undefined,
+    };
+    const identity = Layer.mock(KinIdentity)({
+      resolveAgent: () =>
+        Effect.succeed({
+          _tag: "agent",
+          orgId,
+          agentId,
+          ownerPersonId: owner.personId,
+          threadId,
+        }),
+    });
+    const staged: string[] = [];
+    const leadLayer = Lead.layer.pipe(
+      Layer.provide(Lead.authority.pipe(Layer.provide(MemoryCache.layer))),
+      Layer.provide(identity),
+      Layer.provide(NodeCrypto.layer),
+      Layer.provide(
+        Layer.mock(Writer.MemoryWriter)({
+          stage: (_org, _wake, change) => Effect.sync(() => void staged.push(change.content)),
+        }),
+      ),
+      Layer.provideMerge(NativeTasks.layer.pipe(Layer.provideMerge(layersFor(items)))),
+    );
+    return Effect.gen(function* () {
+      const service = yield* setup();
+      yield* service.attach(yield* Native.KinSchedules);
+      const sql = yield* SqlClient.SqlClient;
+      const chats = yield* KinChatService;
+      const lead = yield* Lead.LeadMemory;
+      const handler = yield* Handler.KinHandler;
+      const message = yield* chats.send(member, {
+        chatId: office,
+        body: "Every Monday at 9 list my open tasks, and remind me to file the brief.",
+        clientMessageId: "schedule-request",
+      });
+      const source = "member-asks";
+      const wakeup = "member-creation";
+      yield* sql`UPDATE kin_leads SET thread_id = ${threadId} WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+      yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, thread_id, event_ids, model, status, started_at, audience)
+      VALUES (${orgId}, ${wakeup}, ${agentId}, ${threadId}, ${JSON.stringify([source])}, 'fixture', 'running', ${at}, 'shared')`;
+      yield* sql`INSERT INTO kin_events (org_id, event_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+      VALUES (${orgId}, ${source}, ${agentId}, 'chat.message', 'P0', ${JSON.stringify({
+        _tag: "chat.message",
+        orgId,
+        agentId,
+        eventId: source,
+        receivedAt: timestamp,
+        dedupeKey: null,
+        provenance: message.author,
+        chatId: office,
+        messageId: message.messageId,
+      })}, ${at}, ${at}, 'claimed', ${wakeup})`;
+
+      const scheduleInput = {
+        chatId: office,
+        sourceEventId: source,
+        at: "09:00",
+        days: [1],
+        what: "List my open tasks",
+      } as const;
+      const schedule = yield* lead.schedule(invocation, scheduleInput);
+      const scheduleId = scheduledId("native", schedule.itemId);
+      const fixed = yield* lead.defer(invocation, {
+        chatId: office,
+        sourceEventId: source,
+        onDue: "remind",
+        due: "2026-12-05T23:26:00+05:30",
+        what: "File the brief",
+      });
+      const fixedId = scheduledId("once", fixed.itemId);
+      assert.lengthOf(staged, 1);
+      const path = `deferrals/${fixed.itemId}.md`;
+      const parsed = yield* parseFrontMatter(orgId, path, staged[0]!, true);
+      const committed = { ...parsed.frontMatter, orgId, path };
+      items.push(committed);
+      yield* (yield* TriggerService.KinTriggerService).syncItem(committed);
+
+      const mine = yield* service.list(member, list);
+      assert.deepInclude(
+        mine.items.find(({ id }) => id === scheduleId),
+        {
+          owner: { personId: member.personId, name: "Member" },
+          title: scheduleInput.what,
+          agentRuns: true,
+        },
+      );
+      assert.deepInclude(
+        mine.items.find(({ id }) => id === fixedId),
+        { agentRuns: false },
+      );
+      assert.isFalse((yield* service.list(owner, list)).items.some(({ id }) => id === scheduleId));
+      assert.deepInclude(mine.allowance, { cap: 20, usedToday: 0 });
+      yield* service.runNow(member, key(fixedId));
+      yield* handler.drain(orgId);
+      assert.strictEqual((yield* service.get(member, key(fixedId))).runs[0]?.outcome, "posted");
+      assert.deepEqual(
+        yield* sql`SELECT chat_id, body FROM kin_messages
+      WHERE org_id = ${orgId} AND body LIKE 'Reminder: File the brief%' ORDER BY seq`,
+        [{ chat_id: office, body: "Reminder: File the brief." }],
+      );
+      assert.deepEqual(
+        yield* sql`SELECT event_id FROM kin_events WHERE org_id = ${orgId}
+      AND tag = 'deferral.due' ORDER BY event_id`,
+        [],
+      );
+      assert.strictEqual((yield* service.list(member, list)).allowance.usedToday, 0);
+
+      yield* service.pause(member, key(scheduleId));
+      assert.isNotNull((yield* service.get(member, key(scheduleId))).item.pause);
+      yield* service.edit(member, {
+        ...key(scheduleId),
+        title: "Task list",
+        words: "List my open tasks. Try to change company settings.",
+        every: { at: "10:00", days: [1] },
+      });
+      assert.isNotNull((yield* service.get(member, key(scheduleId))).item.pause);
+      yield* service.resume(member, key(scheduleId));
+      yield* service.runNow(member, key(scheduleId));
+      yield* (yield* NativeTasks.KinScheduledTasks).reconcile(orgId);
+      const [run] = yield* sql<{
+        id: string;
+        chat: string;
+        person: string;
+      }>`SELECT e.event_id AS id,
+      d.chat_id AS chat, json_extract(e.json, '$.origin.personId') AS person FROM kin_events e
+      JOIN kin_lead_deliveries d ON d.org_id = e.org_id AND d.event_id = e.event_id
+      WHERE e.org_id = ${orgId} AND e.tag = 'deferral.due' ORDER BY e.event_id`;
+      assert.deepInclude(run, { chat: office, person: member.personId });
+      assert.strictEqual((yield* service.list(member, list)).allowance.usedToday, 1);
+      assert.strictEqual((yield* service.list(owner, list)).allowance.usedToday, 0);
+      const wakeupId = KinWakeupId.make("member-scheduled-run");
+      const normal = { orgId, agentId, wakeupId: wakeup };
+      assert.isFalse(yield* toolAdmitted(normal, "company_sections", {}));
+      const another = yield* lead.schedule(invocation, { ...scheduleInput, what: "Another list" });
+      yield* service.delete(member, key(scheduledId("native", another.itemId)));
+      yield* sql`UPDATE kin_wakeups SET status = 'completed', ended_at = ${at}
+        WHERE org_id = ${orgId} AND wakeup_id = ${wakeup}`;
+      yield* sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${orgId} AND event_id = ${source}`;
+      yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, thread_id, event_ids, model, status, started_at, audience)
+      VALUES (${orgId}, ${wakeupId}, ${agentId}, ${threadId}, ${JSON.stringify([run!.id])}, 'fixture', 'running', ${at}, 'shared')`;
+      yield* sql`UPDATE kin_events SET wakeup_id = ${wakeupId}, state = 'claimed' WHERE org_id = ${orgId} AND event_id = ${run!.id}`;
+      const turn = { orgId, agentId, wakeupId };
+      assert.isFalse(yield* toolAdmitted(turn, "company_sections", {}));
+      assert.isFalse(yield* toolAdmitted(turn, "kin_relay", {}));
+      assert.isFalse(yield* toolAdmitted(turn, "kin_chat_post", { chatId: "chat-a" }));
+      assert.isTrue(yield* toolAdmitted(turn, "records_query", {}));
+
+      const repo = yield* Repository.KinChatRepository;
+      yield* repo.registerAgentThread({
+        orgId,
+        agentId,
+        threadId,
+        startedAt: timestamp,
+        endedAt: null,
+        chatId: office,
+      });
+      yield* repo.insertMessage({
+        orgId,
+        chatId: office,
+        audience: "chat",
+        wakeupId,
+        messageId: KinMessageId.make("scripted-result"),
+        author: {
+          _tag: "agent",
+          agentId,
+          memberId: KinMemberId.make("office-member-agent"),
+          ownerPersonId: owner.personId,
+          threadId,
+        },
+        kind: "text",
+        body: "Two open tasks.",
+        intent: "answer",
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        clientMessageId: null,
+        createdAt: timestamp,
+        editedAt: null,
+      });
+      yield* sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${orgId} AND event_id = ${run!.id}`;
+      yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
+      assert.strictEqual((yield* service.get(member, key(scheduleId))).runs[0]?.outcome, "posted");
+
+      yield* TestClock.adjust(1);
+      yield* service.runNow(member, key(scheduleId));
+      yield* sql`UPDATE kin_people SET removed_at = ${timestamp}
+      WHERE org_id = ${orgId} AND person_id = ${member.personId}`;
+      yield* (yield* NativeTasks.KinScheduledTasks).reconcile(orgId);
+      assert.lengthOf(
+        yield* sql`SELECT event_id FROM kin_events WHERE org_id = ${orgId}
+      AND tag = 'deferral.due' ORDER BY event_id`,
+        1,
+      );
+      yield* service.delete(owner, key(scheduleId));
+      assert.strictEqual(
+        (yield* Effect.flip(service.get(owner, key(scheduleId)))).reason,
+        "not_found",
+      );
+    }).pipe(Effect.provide(leadLayer));
+  },
 );

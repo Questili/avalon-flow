@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { Fragment } from "effect/sql/Statement";
 
+import { personalSetter, privateDirectChat } from "../scheduled/personal.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 
 export interface NativeTask {
@@ -76,11 +77,29 @@ export const runnable = Effect.fn("KinScheduleLive.runnable")(function* (
   schedule: {
     readonly orgId: string;
     readonly saidBy: string;
+    readonly scheduleId: string;
+    readonly sourceEvent: string;
+    readonly chatId: string;
+    readonly agentId: string;
     readonly audience: string;
     readonly pendingEnabled: number | null;
   },
   task: Pick<NativeTask, "enabled">,
 ) {
+  const person = yield* personalSetter(
+    sql,
+    schedule.orgId,
+    schedule.scheduleId,
+    "schedule",
+    schedule.sourceEvent,
+  );
+  if (
+    person !== undefined &&
+    (person !== schedule.saidBy ||
+      schedule.audience !== "owner_only" ||
+      !(yield* privateDirectChat(sql, schedule.orgId, schedule.chatId, person, schedule.agentId)))
+  )
+    return false;
   const [row] = yield* sql<{ allowed: number }>`SELECT
     ${switchOn(sql, sql`${schedule.pendingEnabled}`, sql`${task.enabled}`)}
     AND (${schedule.audience} <> 'shared' OR

@@ -13,6 +13,7 @@ import * as Repository from "../chat/KinChatRepository.ts";
 import { iso } from "../dayText.ts";
 import { MINUTE_MS } from "../durations.ts";
 import { notice } from "../scheduled/notice.ts";
+import { personalSetter, privateDirectChat } from "../scheduled/personal.ts";
 import { scheduledTaskWidgetId } from "../handler/kinds/task.ts";
 import { makeCardWriter } from "../lead/LeadDelivery.ts";
 import * as KinTriggerInbox from "./KinTriggerInbox.ts";
@@ -71,15 +72,30 @@ export const makeNativeTap = Effect.fn("KinSchedules.makeNativeTap")(function* (
           now,
         );
     }
-    const [chat] = yield* sql<{ chatId: string }>`SELECT c.chat_id AS "chatId"
+    const personal = yield* personalSetter(sql, orgId, scheduleId, "schedule", row.sourceEvent);
+    const [chat] =
+      personal === undefined
+        ? yield* sql<{ chatId: string }>`SELECT c.chat_id AS "chatId"
       FROM kin_leads l JOIN kin_chats c ON c.org_id = l.org_id AND c.chat_id = l.owner_chat_id
       WHERE l.org_id = ${orgId} AND l.agent_id = ${row.agentId}
         AND c.kind = 'direct' AND c.archived_at IS NULL
-      ORDER BY c.chat_id LIMIT 1`;
-    if (chat !== undefined) {
-      const message = yield* notice(orgId, KinChatId.make(chat.chatId), receipt, refused, now).pipe(
-        Effect.provideService(Repository.KinChatRepository, repo),
-      );
+      ORDER BY c.chat_id LIMIT 1`
+        : [];
+    const destination =
+      personal === undefined
+        ? chat?.chatId
+        : (yield* privateDirectChat(sql, orgId, row.chatId, personal, row.agentId))
+          ? row.chatId
+          : undefined;
+    if (destination !== undefined) {
+      const message = yield* notice(
+        orgId,
+        KinChatId.make(destination),
+        receipt,
+        refused,
+        now,
+        personal === undefined ? "owner" : "chat",
+      ).pipe(Effect.provideService(Repository.KinChatRepository, repo));
       if (Option.isSome(hub))
         yield* sql.afterCommit(hub.value.publish({ type: "message.posted", orgId, message }));
     }
