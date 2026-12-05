@@ -27,7 +27,12 @@ import {
 import { BASELINE, DATABASE, importSnapshot, pathOutside } from "./replayImport.ts";
 import { recordedMoments } from "./replayMoments.ts";
 import { keepsRows } from "./replayPolicy.ts";
-import { prepareReplayProcess, replayProcess, sandboxAvailable } from "./replayProcess.ts";
+import {
+  chooseReplayPort,
+  prepareReplayProcess,
+  replayProcess,
+  sandboxAvailable,
+} from "./replayProcess.ts";
 import { exchangePairing, RpcConnection, VerifyError } from "./rpc.ts";
 import * as Web from "./web.ts";
 
@@ -129,7 +134,7 @@ async function up(root: string, one: Instance) {
       NodePath.join(one.userdata, DATABASE),
       NodeFS.constants.COPYFILE_EXCL,
     );
-    const isolated = replayProcess(one);
+    const isolated = replayProcess(one, await chooseReplayPort());
     prepareReplayProcess(one, isolated);
     const state = await startServer(one, isolated);
     await requireSealedView(state.origin!);
@@ -197,7 +202,9 @@ async function replayActor(one: Instance, selector: string) {
   } finally {
     db.close();
   }
-  const mint = () => mintPairing(one, "Avalon Flow replay", replayProcess(one)).token;
+  const mint = () =>
+    mintPairing(one, "Avalon Flow replay", replayProcess(one, Number(new URL(state.origin).port)))
+      .token;
   const owner = selected.person_id === OWNER_PERSON;
   const pairingUrl = () => `${state.web}/pair#token=${mint()}`;
   const inviteSecret = async () => {

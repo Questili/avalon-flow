@@ -1,4 +1,11 @@
 import { ChildProcessSpawner } from "effect/process";
+import { KinOrgId, KinPersonId } from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Redacted from "effect/Redacted";
+import { KinConnections } from "../connections/ConnectionsService.ts";
+import { KinGitHubLogin } from "../connections/GitHubLogin.ts";
+import { KinGitHubApi, sendReview } from "../github/GitHubWatch.ts";
+import { KinSocial } from "../social/SocialService.ts";
 import { KinIssuedTokens, make as issuedTokens } from "../mcp/KinIssuedTokens.ts";
 import { UsageService } from "../../usage/UsageService.ts";
 import { KinGitHubHook } from "../github/appHook.ts";
@@ -95,7 +102,7 @@ const seed = Effect.gen(function* () {
   yield* sql`INSERT INTO kin_files (org_id,file_id,serial,kind,parent_id,name,name_key,disk_name,disk_key,created_at,changed_at,changed_by_kind,trashed_at,trashed_by_kind)
     VALUES (${org}, 'trash-file',1,'file','root','old.txt','old.txt','old.txt','old.txt',${old},${old},'system',${old},'system')`;
   yield* sql`INSERT INTO kin_social_posts (org_id,post_id,kind,caption,at_ms,state,agent_id,created_at,updated_at)
-    VALUES (${org}, 'due-post', 'post', 'Invented post', ${old}, 'queued', 'lead', ${old}, ${old})`;
+    VALUES (${org}, 'due-post', 'post', 'Invented post', ${old}, 'scheduling', 'lead', ${old}, ${old})`;
 });
 
 const seeded = Layer.effectDiscard(seed).pipe(Layer.provideMerge(authorityLayer));
@@ -200,6 +207,40 @@ it.effect("keeps overdue work, queued turns and expired history after eight days
       const before = yield* evidence;
       assert.strictEqual(before[0]?.length, 2);
       assert.strictEqual(before[2]?.length, 1, "retention was already scheduled during start");
+      const services = kin.services.value;
+      const orgId = KinOrgId.make(org);
+      const people = [{ _tag: "person" as const, orgId, personId: KinPersonId.make(owner) }];
+      assert.deepEqual(
+        yield* Context.get(services, KinConnections).sendAsk(orgId, "send-interrupted"),
+        { state: "failed", reason: "Sending is off in a sealed replay." },
+      );
+      const social = Context.get(services, KinSocial);
+      assert.include(
+        (yield* Effect.flip(
+          social.check(people, { orgId, kind: "own", key: Redacted.make("fixture") }),
+        )).message,
+        "off in a sealed replay",
+      );
+      yield* social.runDue;
+      assert.include(
+        (yield* Effect.flip(Context.get(services, KinGitHubLogin).start(people, { orgId })))
+          .message,
+        "off in a sealed replay",
+      );
+      assert.isUndefined(
+        yield* sendReview(
+          { orgId, agentId: "lead" },
+          { repo: "fixture/review", number: 1, body: "Invented review" },
+        ).pipe(
+          Effect.provide(
+            Layer.mock(KinGitHubApi)({
+              connected: () => Effect.die("Replay opened the review connection"),
+            }),
+          ),
+          Effect.provideService(KinConnections, Context.get(services, KinConnections)),
+          Effect.provideService(KinGitHubLogin, Context.get(services, KinGitHubLogin)),
+        ),
+      );
       yield* Layer.build(
         Lead.layer.pipe(
           Layer.provide(Layer.mock(ThreadManagementService)({ streamDomainEvents: Stream.empty })),

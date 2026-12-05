@@ -1,4 +1,6 @@
 import { unlessSealed } from "../replay/sealed.ts";
+import { projectSchedulePause } from "../scheduled/cardState.ts";
+import { rememberSchedule } from "../scheduled/rows.ts";
 import {
   KinAgentId,
   KinChatId,
@@ -55,6 +57,7 @@ const cardJson = Schema.encodeEffect(Schema.fromJsonString(KinScheduledTaskCard)
 /** Writes the standing card: in place when it exists, else posted to `chatId`. */
 const writeCard = Effect.fn("KinScheduledTasks.writeCard")(function* (input: {
   readonly orgId: KinOrgId;
+  readonly kind?: "native";
   readonly itemId: string;
   readonly chatId: KinChatId | null;
   readonly state: KinScheduledTaskCard;
@@ -65,19 +68,25 @@ const writeCard = Effect.fn("KinScheduledTasks.writeCard")(function* (input: {
   const cards = yield* LeadDelivery.makeCardWriter;
   const widgetId = scheduledTaskWidgetId(input.orgId, input.itemId);
   const existing = yield* repo.getWidget({ orgId: input.orgId, widgetId });
-  const state = yield* encodeCard(input.state);
+  const sql = yield* SqlClient.SqlClient;
+  const projected = yield* projectSchedulePause(
+    sql,
+    input.orgId,
+    input.kind ?? "memory",
+    input.state,
+  );
+  const state = yield* encodeCard(projected);
   if (Option.isSome(existing)) {
     const before = yield* decodeCard(existing.value.state).pipe(Effect.option);
     const same =
       Option.isSome(before) &&
-      (yield* cardJson(before.value)) === (yield* cardJson(input.state)) &&
+      (yield* cardJson(before.value)) === (yield* cardJson(projected)) &&
       (existing.value.closedAt !== null) === input.closed;
     if (same) return existing.value;
     return yield* cards.update(existing.value, state, input.now, input.closed);
   }
   if (input.chatId === null || input.closed) return undefined;
   // A check-in is listed in Settings › Check-ins; a card for it in the chat is only noise.
-  const sql = yield* SqlClient.SqlClient;
   const [checkIn] = yield* sql`SELECT 1 FROM kin_schedules WHERE org_id = ${input.orgId}
     AND schedule_id = ${input.itemId} AND check_in = 1 LIMIT 1`;
   if (checkIn !== undefined) return undefined;
@@ -164,6 +173,7 @@ export const syncScheduledTasks = Effect.fn("KinScheduledTasks.sync")(function* 
           WHERE kin_scheduled_tasks.state <> 'active' OR kin_scheduled_tasks.recorded_at <> excluded.recorded_at
             OR kin_scheduled_tasks.chat_id IS NOT excluded.chat_id`;
         const triggerId = scheduledTaskTriggerId(item.id);
+        yield* rememberSchedule({ ...item, orgId }, triggerId);
         const schedule = yield* encodeSchedule(scheduleOf(every));
         const [trigger] = yield* sql<{
           schedule: string;
@@ -310,7 +320,8 @@ const make = Effect.gen(function* () {
         card !== undefined &&
         Option.isSome(widget) &&
         widget.value.closedAt === null &&
-        (yield* cardJson(card)) === (yield* cardJson(state))
+        (yield* cardJson(card)) ===
+          (yield* cardJson(yield* projectSchedulePause(sql, orgId, "native", state)))
       )
         continue;
       const lead = Option.isSome(widget) ? undefined : yield* scheduleLead(sql, orgId, row.agentId);
@@ -320,7 +331,7 @@ const make = Effect.gen(function* () {
           ? chatOwn.chatId
           : yield* cardChatFor(sql, orgId, row.chatId, lead?.ownerChatId ?? null);
       yield* sql.withTransaction(
-        write({ orgId, itemId: row.scheduleId, chatId, state, closed: false, now }),
+        write({ orgId, kind: "native", itemId: row.scheduleId, chatId, state, closed: false, now }),
       );
     }
   });

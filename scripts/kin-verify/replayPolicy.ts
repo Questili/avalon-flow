@@ -16,6 +16,7 @@ export const emptyKinTables = new Set([
   "kin_people_invites",
   "kin_push_devices",
   "kin_push_devices_next",
+  "kin_scheduled_admissions",
   "kin_secret_allow",
   "kin_session_bindings",
   "kin_statement_password_budget",

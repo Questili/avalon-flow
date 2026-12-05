@@ -2532,6 +2532,8 @@ const make = Effect.gen(function* () {
     personId: string | null,
     own: ConnectionRow | undefined,
   ) {
+    if (yield* isSealed)
+      return yield* fail("not_allowed", "Connection sign-in is off in a sealed replay.");
     const now = yield* Clock.currentTimeMillis;
     for (const [state, entry] of pending) if (entry.expiresAt <= now) pending.delete(state);
     const again =
@@ -4952,6 +4954,7 @@ const make = Effect.gen(function* () {
     input: KinConnectionSendEditedInput,
     cards: EditCards,
   ) {
+    if (yield* isSealed) return yield* fail("not_allowed", "Sending is off in a sealed replay.");
     const person = people.find((one) => one.orgId === input.orgId);
     if (person === undefined)
       return yield* fail("not_found", "Avalon Flow couldn't find that card.");
@@ -5499,6 +5502,8 @@ const make = Effect.gen(function* () {
    * what is stored. The outcome is kept on the ask and returned for its card.
    */
   const sendAsk = Effect.fn("KinConnections.sendAsk")(function* (orgId: KinOrgId, askId: string) {
+    if (yield* isSealed)
+      return { state: "failed", reason: "Sending is off in a sealed replay." } satisfies AskOutcome;
     const finish = Effect.fnUntraced(function* (
       claimed: boolean,
       state: "sent" | "failed",

@@ -8,7 +8,7 @@ import * as DateTime from "effect/DateTime";
 
 import { sqlite } from "./actors.ts";
 import { gitHead, isInside, LIVE_T3, ROOT } from "./instance.ts";
-import { replayColumns } from "./replayColumns.ts";
+import { replayColumns, replayOtherColumns } from "./replayColumns.ts";
 import { keepsRows, threadTables } from "./replayPolicy.ts";
 import { VerifyError } from "./rpc.ts";
 
@@ -70,23 +70,23 @@ const columns = (db: NodeSqlite.DatabaseSync, table: string) =>
     .map(({ name }) => String(name));
 
 export function verifyReplaySchema(db: NodeSqlite.DatabaseSync) {
-  for (const { name } of tables(db)) {
-    if (!keepsRows(name) || name === "kin_replay_seal" || name === "kin_replay_interruptions")
-      continue;
-    const known = replayColumns.get(name)?.split(" ") ?? [];
+  const objects = db
+    .prepare(
+      "SELECT name FROM pragma_table_list WHERE schema = 'main' AND name NOT GLOB 'sqlite_*' ORDER BY name",
+    )
+    .all();
+  for (const entry of objects) {
+    const name = String(entry.name);
+    const reviewed = replayColumns.get(name) ?? replayOtherColumns.get(name);
+    if (reviewed === undefined)
+      throw new VerifyError(`Replay import has not reviewed table ${name}.`);
+    const known = reviewed.split(" ");
     const unknown = columns(db, name).filter((column) => !known.includes(column));
     if (unknown.length > 0)
       throw new VerifyError(
         `Replay import has not reviewed columns in ${name}: ${unknown.join(", ")}.`,
       );
   }
-  const virtual = db
-    .prepare(
-      "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'virtual' AND name NOT IN ('kin_search', 'orchestration_v2_message_search') ORDER BY name",
-    )
-    .all();
-  if (virtual.length > 0)
-    throw new VerifyError("Replay import has not reviewed this snapshot's virtual tables.");
 }
 
 function cloneInMemory(source: NodeSqlite.DatabaseSync, target: NodeSqlite.DatabaseSync) {
@@ -123,7 +123,10 @@ export function stripAndStamp(
     "kin_sql_migrations",
     "effect_sql_migrations",
   ];
-  if (required.some((name) => !names.has(name)) || names.has("kin_replay_seal"))
+  if (
+    required.some((name) => !names.has(name)) ||
+    [...names.keys()].some((name) => name.startsWith("kin_replay_"))
+  )
     throw new VerifyError(
       "Import an original Avalon Flow snapshot, not an empty or already sealed database.",
     );
@@ -146,6 +149,19 @@ export function stripAndStamp(
   const copyTime = DateTime.formatIso(DateTime.makeUnsafe(takenAt));
   db.exec("PRAGMA foreign_keys = OFF; PRAGMA temp_store = MEMORY; BEGIN IMMEDIATE;");
   try {
+    db.exec(`CREATE TABLE kin_replay_native_schedules (
+      task_id TEXT PRIMARY KEY, title TEXT NOT NULL, enabled INTEGER NOT NULL,
+      schedule_json TEXT NOT NULL, next_run_at TEXT, last_run_at TEXT, prompt TEXT NOT NULL
+    ) STRICT`);
+    if (names.has("kin_schedules") && names.has("scheduled_tasks"))
+      run(
+        "native schedule display rows",
+        `INSERT INTO kin_replay_native_schedules
+        SELECT task_id, title, enabled, schedule_json, next_run_at, last_run_at, ''
+        FROM scheduled_tasks
+        WHERE task_id IN (SELECT task_id FROM kin_schedules)
+          AND json_valid(schedule_json) AND json_extract(schedule_json, '$.type') IN ('fixed_time', 'once')`,
+      );
     for (const [name] of names) if (!keepsRows(name)) run(name, `DELETE FROM ${identifier(name)}`);
     for (const name of ["sqlite_stat1", "sqlite_stat4"])
       if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name = ? AND type = 'table'").get(name))
@@ -272,6 +288,25 @@ export function stripAndStamp(
       `UPDATE kin_memory_labels SET shared_content = NULL, suggested_content = NULL
       WHERE shared_content IS NOT NULL OR suggested_content IS NOT NULL`,
     );
+    guarded(
+      "kin_scheduled_memory",
+      `UPDATE kin_scheduled_memory SET title = 'Scheduled item from memory', words = ''`,
+    );
+    guarded(
+      "kin_scheduled_control",
+      `UPDATE kin_scheduled_control SET waiting_fire = NULL, waiting_until = NULL
+      WHERE waiting_fire IS NOT NULL OR waiting_until IS NOT NULL`,
+    );
+    for (const table of ["kin_schedules", "kin_scheduled_tasks"])
+      guarded(
+        table,
+        `UPDATE ${identifier(table)} SET run_now_at = NULL WHERE run_now_at IS NOT NULL`,
+      );
+    if (columns(db, "kin_people").includes("github_login_pending"))
+      run(
+        "pending account claims",
+        "UPDATE kin_people SET github_login_pending = NULL WHERE github_login_pending IS NOT NULL",
+      );
     guarded(
       "kin_picture_settings",
       "UPDATE kin_picture_settings SET key_saved_at = NULL WHERE key_saved_at IS NOT NULL",

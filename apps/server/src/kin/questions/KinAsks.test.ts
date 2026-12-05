@@ -29,7 +29,7 @@ import { DAY_MS } from "../durations.ts";
 import { closeSubject } from "../open/closeSubject.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import type { CardDraw, PaymentPlan } from "../widgets/cardPlans.ts";
-import { askTurnText, inheritAskPrivacy, type KinAsks, openAskLines } from "./KinAsks.ts";
+import { askTurnText, inheritAskPrivacy, type KinAsks, newAskId, openAskLines } from "./KinAsks.ts";
 
 import {
   agentId,
@@ -109,6 +109,15 @@ const writer = {
   via: "owner",
   askedBy: rhea.personId,
 } as const;
+
+it("redraws a numeric-only ask ID and keeps a letter in any position", () => {
+  const samples = [Uint8Array.of(0, 1, 2, 3, 4), Uint8Array.of(0, 1, 2, 3, 10)];
+  assert.strictEqual(
+    newAskId(() => samples.shift()!),
+    "ASK-0123A",
+  );
+  assert.lengthOf(samples, 0);
+});
 
 it.effect(
   "the ask tool directs the card, closes only its own ask and retries without opening it again",
@@ -220,7 +229,7 @@ it.effect(
 
 it.effect("in a task's turn, asking Rhea leaves Meera's separate ask open", () =>
   Effect.gen(function* () {
-    const { chat, sql, direct, records } = yield* seed();
+    const { chat, sql, repo, direct, records } = yield* seed();
     const lead = yield* askTurn("Plan the Juniper move", direct.chatId, rhea);
     const { row: task } = yield* records.create(
       orgId,
@@ -249,6 +258,8 @@ it.effect("in a task's turn, asking Rhea leaves Meera's separate ask open", () =
       question: "Is the cold room free on Monday?",
       answers: [{ label: "Yes" }, { label: "No" }],
     });
+    // The turn's reply still posts as its own message rather than joining the card.
+    assert.isNull(yield* repo.replyCard({ ...lead, chatId: direct.chatId }));
     const toZoya = yield* call({
       to: "Zoya",
       question: "When does the loading bay open?",
@@ -262,6 +273,18 @@ it.effect("in a task's turn, asking Rhea leaves Meera's separate ask open", () =
     );
     const meeraCard = decode((yield* chat.readAsk([meera], toMeera.askId)).widget.state);
     assert.isUndefined(meeraCard.outcome, JSON.stringify(meeraCard.outcome));
+    // The card in the turn's own chat is that turn's, so clients draw it below the turn's words.
+    assert.deepStrictEqual(
+      yield* sql`SELECT a.ask_id AS "askId", m.source_wakeup_id AS "wakeupId"
+        FROM kin_asks a JOIN kin_widgets w ON w.org_id = a.org_id AND w.widget_id = a.widget_id
+        JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
+        WHERE a.org_id = ${orgId} AND a.ask_id IN (${toRhea.askId}, ${toMeera.askId})
+        ORDER BY a.serial`,
+      [
+        { askId: toMeera.askId, wakeupId: null },
+        { askId: toRhea.askId, wakeupId: lead.wakeupId },
+      ],
+    );
   }).pipe(Effect.provide(layer)),
 );
 

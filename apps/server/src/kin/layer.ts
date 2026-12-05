@@ -1,5 +1,6 @@
 import * as ReplayHttp from "./replay/http.ts";
 import { isSealed } from "./replay/sealed.ts";
+import * as KinScheduled from "./scheduled/KinScheduled.ts";
 import * as ServerHttp from "../http.ts";
 import * as KinPeopleHttp from "./people/http.ts";
 import * as KinExportHttp from "./work/exportHttp.ts";
@@ -83,7 +84,7 @@ import * as OwnerNotices from "./lead/OwnerNotices.ts";
 import * as Workspace from "./gendocs/workspace.ts";
 import * as Vcs from "../vcs/VcsProcess.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { FetchHttpClient } from "effect/http";
+import { fetchLayer } from "./replay/httpTransport.ts";
 import * as Connections from "./connections/ConnectionsService.ts";
 import * as ConnectionSecrets from "./connections/ConnectionSecrets.ts";
 import * as DevFakeMail from "./connections/DevFakeMail.ts";
@@ -215,10 +216,7 @@ const enabled = Layer.effect(
       Render.layer.pipe(
         Layer.provideMerge(Workspace.layer),
         Layer.provideMerge(
-          Toolchain.layer.pipe(
-            Layer.provide(ProcessRunner.layer),
-            Layer.provide(FetchHttpClient.layer),
-          ),
+          Toolchain.layer.pipe(Layer.provide(ProcessRunner.layer), Layer.provide(fetchLayer)),
         ),
         Layer.provide(Vcs.layer),
       ),
@@ -239,9 +237,7 @@ const enabled = Layer.effect(
                 Config.String("KIN_DEV_FAKE_GITHUB").pipe(
                   Config.withDefault(""),
                   Effect.map((fake) =>
-                    fake === ""
-                      ? Layer.merge(Keychain.layer, FetchHttpClient.layer)
-                      : devAppStandIn(fake),
+                    fake === "" ? Layer.merge(Keychain.layer, fetchLayer) : devAppStandIn(fake),
                   ),
                 ),
               ),
@@ -253,10 +249,7 @@ const enabled = Layer.effect(
             Layer.provideMerge(
               GitHubLogin.layer.pipe(
                 Layer.provide(
-                  GhTool.layer.pipe(
-                    Layer.provide(ProcessRunner.layer),
-                    Layer.provide(FetchHttpClient.layer),
-                  ),
+                  GhTool.layer.pipe(Layer.provide(ProcessRunner.layer), Layer.provide(fetchLayer)),
                 ),
               ),
             ),
@@ -266,6 +259,7 @@ const enabled = Layer.effect(
     ).pipe(
       Layer.merge(KinShell.layer),
       Layer.merge(KinFiles.layer),
+      Layer.merge(KinScheduled.layer),
       Layer.merge(FollowUps.itemsLayer),
       Layer.merge(KinNumbers.layer),
       Layer.merge(OwnerNotices.layer),

@@ -241,6 +241,7 @@ export function tailLog(instance: Instance, lines = 15): string {
 export interface ReplayProcess {
   readonly profile: string;
   readonly env: NodeJS.ProcessEnv;
+  readonly serverPort?: number;
 }
 
 export async function startServer(
@@ -285,6 +286,13 @@ export async function startServer(
   delete env.T3CODE_HOME;
   const startedAt = Date.now();
   const args = ["scripts/dev-runner.ts", "dev", "--home-dir", instance.home, "--no-seed"];
+  if (replay !== undefined) {
+    if (replay.serverPort === undefined) {
+      NodeFS.closeSync(log);
+      throw new VerifyError("Replay needs its own server port.");
+    }
+    args.push("--host", "127.0.0.1", "--port", String(replay.serverPort));
+  }
   const child = NodeChildProcess.spawn(
     replay === undefined ? process.execPath : "/usr/bin/sandbox-exec",
     replay === undefined ? args : ["-p", replay.profile, process.execPath, ...args],

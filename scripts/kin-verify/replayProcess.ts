@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- the developer harness launches a private process tree.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 
 import {
@@ -15,7 +16,22 @@ import { VerifyError } from "./rpc.ts";
 const sandbox = "/usr/bin/sandbox-exec";
 export const sandboxAvailable = () => NodeFS.existsSync(sandbox);
 
-export function replayProcess(instance: Instance): ReplayProcess {
+export async function chooseReplayPort() {
+  const socket = NodeNet.createServer();
+  await new Promise<void>((resolve, reject) => {
+    socket.once("error", reject);
+    socket.listen(0, "127.0.0.1", resolve);
+  });
+  const address = socket.address();
+  await new Promise<void>((resolve, reject) =>
+    socket.close((error) => (error === undefined ? resolve() : reject(error))),
+  );
+  if (address === null || typeof address === "string")
+    throw new VerifyError("Could not reserve a loopback port for replay.");
+  return address.port;
+}
+
+export function replayProcess(instance: Instance, serverPort?: number): ReplayProcess {
   const home = NodePath.join(instance.meta, "process-home");
   const stubs = NodePath.join(instance.meta, "no-models");
   const env: NodeJS.ProcessEnv = {
@@ -48,10 +64,11 @@ export function replayProcess(instance: Instance): ReplayProcess {
 
   return {
     env,
+    ...(serverPort === undefined ? {} : { serverPort }),
     profile: `(version 1)
       (allow default)
       (deny network*)
-      (allow network-outbound (remote ip "localhost:*"))
+      ${serverPort === undefined ? "" : `(allow network-outbound (remote tcp "localhost:${serverPort}"))`}
       (allow network-inbound (local ip "localhost:*"))
       (allow network-bind (local ip "localhost:*"))
       (deny file-read* (regex #${JSON.stringify(`^${ROOT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/(.*/)?\\.env($|\\.)`)}))`,

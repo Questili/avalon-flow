@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import {
   KIN_SCHEDULED_TASK_CARD_ACTIONS,
   KinChatError,
@@ -6,6 +7,7 @@ import {
   KinTriggerId,
   type KinTriggerSchedule,
   type KinOrgId,
+  type KinPersonId,
   type KinWidget,
   type MemoryItemEvery,
   kinScheduledTaskWidgetId,
@@ -18,6 +20,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { nextScheduledRunAt } from "../../scheduledTasks/Schedule.ts";
 import { type KinSchedule, listScheduleStates, readSchedule } from "../triggers/kinSchedules.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
+import { canResume, paused, resumeSchedule, resumedCard } from "../scheduled/controls.ts";
+import { personAccess, scheduleRows, scheduledId } from "../scheduled/rows.ts";
 import { iso } from "../dayText.ts";
 
 export const scheduledTaskTriggerId = (itemId: string) => KinTriggerId.make(`schedule:${itemId}`);
@@ -88,12 +92,33 @@ export const applyScheduledTaskTap = Effect.fn("KinScheduledTasks.applyTap")(fun
   widget: KinWidget,
   tap: Effect.Success<ReturnType<typeof describeScheduledTaskTap>>,
   now: number,
+  personId: KinPersonId,
 ) {
+  if (yield* isSealed) return yield* invalid("Scheduled is read-only in a sealed replay.");
   const sql = yield* SqlClient.SqlClient;
   const orgId = widget.orgId;
   const { card, action } = tap;
   if (action === "edit") return null;
   const schedule = yield* readSchedule(sql, orgId, card.itemId);
+  const [listed] = yield* scheduleRows(sql, orgId, {
+    id: scheduledId(schedule === undefined ? "memory" : "native", card.itemId),
+  });
+  if (listed !== undefined) {
+    if (action === "resume") {
+      if (!paused(listed)) return yield* invalid("It's already running on schedule.");
+      const viewer = yield* personAccess(sql, orgId, personId);
+      if (viewer === undefined || !canResume({ personId, access: viewer.access }, listed))
+        return yield* new KinChatError({
+          reason: "not_allowed",
+          message: "You can't lift this scheduled pause.",
+        });
+      const next = yield* resumeSchedule(sql, orgId, listed, now);
+      return { state: resumedCard(card, next), closed: false };
+    }
+    if (action === "pause" && paused(listed)) return yield* invalid("It's already paused.");
+    if (action === "run_now" && (listed.pausedByOwner === 1 || listed.ownerLeft === 1))
+      return yield* invalid("Resume this item before running it now.");
+  }
   if (schedule !== undefined) return yield* applyNativeTap(sql, schedule, card, action, now);
   const row = yield* readScheduledTask(sql, orgId, card.itemId);
   if (row === undefined || row.state !== "active")

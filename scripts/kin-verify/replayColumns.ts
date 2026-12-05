@@ -1,4 +1,4 @@
-// Retained SQLite columns are reviewed explicitly; other T3 tables default to empty.
+// Columns are reviewed even when import empties the whole table.
 export const replayColumns = new Map([
   ["effect_sql_migrations", "created_at migration_id name"],
   ["kin_agent_defaults", "models_json org_id scout_model_json"],
@@ -222,7 +222,7 @@ export const replayColumns = new Map([
   ],
   [
     "kin_people",
-    "access answers_ring avatar_attachment_id away_until chats_settle_after_hours created_at display_name github_login handle hold_outside_hours morning_json org_id person_id profile_updated_at quiet_hours_json removed_access_json removed_at role_tags_json sees_clients sees_docs sees_money skills talk_style time_zone work_hours_json",
+    "access answers_ring avatar_attachment_id away_until chats_settle_after_hours created_at display_name github_login github_login_pending handle hold_outside_hours morning_json org_id person_id profile_updated_at quiet_hours_json removed_access_json removed_at role_tags_json sees_clients sees_docs sees_money skills talk_style time_zone work_hours_json",
   ],
   ["kin_picture_counts", "agent_id at count count_id made_json month org_id person_id state"],
   ["kin_picture_images", "attachment_id org_id page prompt record_id version"],
@@ -317,7 +317,7 @@ export const replayColumns = new Map([
   ["kin_scheduled_tasks", "chat_id item_id org_id paused recorded_at run_now_at state updated_at"],
   [
     "kin_schedules",
-    "agent_id asked_sha256 audience chat_id check_in content_sha256 created_at deleted_at inbox_thread_id loose_at org_id owner_time_json pending_enabled run_now_at said_by schedule_id source_event task_id updated_at",
+    "agent_id asked_sha256 audience chat_id check_in content_sha256 created_at deleted_at inbox_thread_id loose_at org_id owner_time_json pending_enabled run_now_at said_by schedule_id scheduled_zone source_event task_id updated_at",
   ],
   ["kin_search_rows", "id org_id part record_id"],
   [
@@ -462,5 +462,224 @@ export const replayColumns = new Map([
   [
     "projection_threads",
     "active_order_key archived_at auto_settle_disabled_at branch branch_pull_request_json created_at deleted_at has_actionable_proposed_plan interaction_mode latest_turn_id latest_user_message_at linked_pull_request_json model_selection_json pending_approval_count pending_user_input_count pin_order_key pinned_at project_id runtime_mode settled_at settled_override snoozed_at snoozed_until thread_id title title_regeneration_request_id title_regeneration_started_at title_state_json unsettled_at updated_at worktree_path",
+  ],
+]);
+
+export const replayOtherColumns = new Map([
+  [
+    "agent_feedback",
+    "actual created_at error_code expected id kind run_id sent source subject thread_id trace user_requested workaround",
+  ],
+  ["auth_connect_devices", "approved_at client_json proof_key_thumbprint"],
+  [
+    "auth_pairing_links",
+    "connect_denied consumed_at created_at credential expires_at id label method proof_key_thumbprint requested_client_json requires_connect_approval revoked_at scopes subject",
+  ],
+  [
+    "auth_sessions",
+    "client_app_version client_browser client_device_type client_ip_address client_label client_os client_surface client_user_agent expires_at issued_at last_connected_at method proof_key_thumbprint revoked_at scopes session_id subject",
+  ],
+  ["issue_tracker_accounts", "account_id created_at tracker"],
+  ["issue_tracker_bindings", "account_id additional_scopes project_id scope tracker updated_at"],
+  [
+    "kin_approver_key_confirmations",
+    "attempts challenge_sha256 created_at expires_at org_id session_id thumbprint verifier",
+  ],
+  [
+    "kin_approver_keys",
+    "attested confirmed_at created_at device_label hardware human_id org_id pending_seal platform proof_key_thumbprint public_jwk_json revoked_at seal session_id state thumbprint",
+  ],
+  ["kin_auth_key_repairs", "consumed_at created_at pairing_link_id thumbprint"],
+  ["kin_auth_paired_sessions", "created_at pairing_link_id session_id via"],
+  [
+    "kin_auth_session_keys",
+    "created_at individually_revoked proof_key_thumbprint repaired_at session_id",
+  ],
+  [
+    "kin_bank_alerts",
+    "account alert_id balance_minor bank connection_id currency org_id outcome record_id reference seen_at sender_address sent_at thread_id",
+  ],
+  [
+    "kin_connection_asks",
+    "account agent_id ask_id chat_id connection_id decided_at decided_by dispatched_at done_at entry_record_id left_at org_id outside_from owes_card payload_json pin_digest proposed_at reason result_json sign_in_gen state tool_name wakeup_id widget_id",
+  ],
+  [
+    "kin_connection_calls",
+    "action_id agent_id args_json call_id connection_id created_at duration_ms mode org_id private_to reason refused_reason result_bytes result_chars status tool_name wakeup_id",
+  ],
+  [
+    "kin_connection_cursors",
+    "calendar_cursor checked_until connection_id mail_cursor org_id updated_at",
+  ],
+  [
+    "kin_connection_tools",
+    "accepted_at accepted_digest accepted_json changed_at connection_id definition_json first_seen_at mode open_world org_id pin_digest removed_at suggested_mode tool_name",
+  ],
+  ["kin_connection_turn_spend", "calls chars last_reserved org_id updated_at wakeup_id"],
+  [
+    "kin_connections",
+    "account_key account_label auth auth_header connection_id created_at instructions_accepted_digest instructions_accepted_text instructions_digest instructions_text issuer kind label last_error last_ok_at listed_at note org_id paused_at person_id preset protocol_version reach removed_at resource send_as_json sign_in_gen state updated_at url url_host",
+  ],
+  [
+    "kin_floor_grants",
+    "agent_id chat_id consumed_at consumed_wakeup_id expires_at org_id run_id token",
+  ],
+  ["kin_key_pushes", "body change message_id org_id owed_at sent_at thumbprint"],
+  [
+    "kin_people_invites",
+    "consumed_at created_at display_name expires_at handle invite_id made_by_person_id made_by_session_id org_id person_id revoked_at secret_hash sees_by_person_id sees_json",
+  ],
+  [
+    "kin_push_devices",
+    "aps_environment created_at device_label org_id person_id platform proof_key_thumbprint quiet_channel session_id token updated_at withdraws",
+  ],
+  [
+    "kin_push_devices_next",
+    "aps_environment created_at device_label org_id person_id platform proof_key_thumbprint session_id token updated_at",
+  ],
+  ["kin_replay_interruptions", "kind id thread_id original_status original_recovery"],
+  [
+    "kin_replay_native_schedules",
+    "task_id title enabled schedule_json next_run_at last_run_at prompt",
+  ],
+  [
+    "kin_replay_seal",
+    "singleton taken_at source_sha256 import_commit migration_history high_water",
+  ],
+  ["kin_scheduled_admissions", "day fire_id org_id person_id"],
+  [
+    "kin_scheduled_control",
+    "deleted_at id note org_id paused_at paused_by paused_by_owner waiting_fire waiting_until",
+  ],
+  ["kin_scheduled_memory", "chat_id id item_id org_id owner_person_id title words"],
+  ["kin_scheduled_results", "at counts_as_failure fire_id id org_id reason"],
+  ["kin_search", "body kin_search kind rank title"],
+  ["kin_search_config", "k v"],
+  ["kin_search_content", "c0 c1 c2 id"],
+  ["kin_search_data", "block id"],
+  ["kin_search_docsize", "id sz"],
+  ["kin_search_idx", "pgno segid term"],
+  ["kin_secret_allow", "created_at fingerprint org_id path rule_id signed_action_id"],
+  [
+    "kin_session_bindings",
+    "bound_at link_id org_id parent_session_id person_id revoked_at session_id",
+  ],
+  ["kin_statement_password_budget", "budget_key org_id refill_at remaining"],
+  ["kin_statement_passwords", "account_key label org_id remembered_at secret_name"],
+  [
+    "kin_tasks_keys",
+    "created_at expires_at label last_used_at made_by_session_id org_id person_id revoked_at session_id",
+  ],
+  ["layout_command_approvals", "approved_at command_hash kind project_id"],
+  ["mcp_app_model_context", "item_id server text thread_id tool updated_at"],
+  [
+    "orchestration_command_receipts",
+    "accepted_at aggregate_id aggregate_kind command_id command_type error result_sequence status",
+  ],
+  [
+    "orchestration_v2_command_receipts",
+    "accepted_at command_id command_type error result_sequence status thread_id",
+  ],
+  [
+    "orchestration_v2_effect_outbox",
+    "attempt_count available_at command_id completed_at created_at effect_id effect_type last_error lease_expires_at lease_owner payload_json status thread_id updated_at",
+  ],
+  [
+    "orchestration_v2_legacy_imports",
+    "imported_message_count last_error shell_imported_at source_updated_at thread_id transcript_imported_at",
+  ],
+  ["orchestration_v2_message_search", "orchestration_v2_message_search rank text"],
+  ["orchestration_v2_message_search_config", "k v"],
+  ["orchestration_v2_message_search_data", "block id"],
+  ["orchestration_v2_message_search_docsize", "id origin sz"],
+  ["orchestration_v2_message_search_idx", "pgno segid term"],
+  [
+    "orchestration_v2_projection_checkpoint_scopes",
+    "advances_app_run_count created_at kind node_id ordinal_within_parent parent_scope_id payload_json provider_thread_id run_id scope_id thread_id",
+  ],
+  [
+    "orchestration_v2_projection_checkpoints",
+    "app_run_ordinal captured_at checkpoint_id node_id ordinal_within_scope parent_checkpoint_id payload_json run_id scope_id status thread_id",
+  ],
+  ["orchestration_v2_projection_provider_session_bindings", "provider_session_id thread_id"],
+  [
+    "orchestration_v2_projection_provider_sessions",
+    "driver model payload_json provider provider_instance_id provider_session_id status thread_id updated_at",
+  ],
+  [
+    "orchestration_v2_projection_provider_threads",
+    "driver first_run_ordinal last_run_ordinal owner_node_id payload_json provider provider_instance_id provider_session_id provider_thread_id status thread_id updated_at",
+  ],
+  [
+    "orchestration_v2_projection_provider_turns",
+    "completed_at node_id ordinal payload_json provider_thread_id provider_turn_id run_attempt_id started_at status thread_id",
+  ],
+  [
+    "orchestration_v2_thread_launch_workflows",
+    "branch command_id created_at last_error message_committed project_id setup_committed status thread_committed thread_id title updated_at worktree_path",
+  ],
+  [
+    "peer_environment_links",
+    "access environment_id expires_at fenced label last_error last_reached_at linked_at secret_name urls_json",
+  ],
+  [
+    "projection_thread_messages",
+    "attachments_json context_json created_at is_streaming message_id role text thread_id turn_id updated_at",
+  ],
+  [
+    "projection_thread_pull_requests",
+    "host linked_at number repository snapshot_json source stack_json thread_id url",
+  ],
+  [
+    "projection_thread_sessions",
+    "active_turn_id last_error provider_instance_id provider_name provider_session_id provider_thread_id runtime_mode status thread_id updated_at",
+  ],
+  [
+    "provider_session_runtime",
+    "adapter_key last_seen_at provider_instance_id provider_name resume_cursor_json runtime_mode runtime_payload_json status thread_id",
+  ],
+  ["pull_request_files_viewed", "host number path provider repository revision viewed_at viewer"],
+  ["pull_request_review_guides", "guide_json host number repository"],
+  [
+    "scheduled_task_webhook_deliveries",
+    "body body_bytes body_truncated delivery_id error headers_json method missing_fields_json outcome query received_at rendered_prompt signature_verified task_id",
+  ],
+  [
+    "scheduled_task_webhook_pending",
+    "coalesce_key delivery_id delivery_ids_json due_at request_json state task_id task_json",
+  ],
+  ["scheduled_task_webhook_relay_deliveries", "relay_delivery_id seen_at task_id"],
+  ["scheduled_task_webhook_replay_keys", "delivery_id expires_at replay_key task_id"],
+  [
+    "scheduled_tasks",
+    "created_at created_by creation_source enabled interaction_mode last_run_at last_run_error last_run_status last_run_webhook_delivery_id model_selection_json next_run_at pending_outcome_message_id pending_outcome_thread_id project_id prompt run_count runtime_mode schedule_json task_id thread_id thread_mode title updated_at webhook_secret webhook_token workspace_strategy_json",
+  ],
+  [
+    "task_folders",
+    "anchor created_at project_id project_is_worktree project_path project_root real_root repositories_json root",
+  ],
+  ["workflow_hooks", "hook_id token"],
+  ["workflow_mail", "address expires_at sender_json signal_id value_json"],
+  ["workflow_marks", "count name run_id"],
+  ["workflow_opened_run_receipts", "idempotency_key workflow"],
+  ["workflow_pool_places", "name pool run_id seq size state"],
+  [
+    "workflow_run_references",
+    "address_json key kind noted_at origin run_id state steps_json title url",
+  ],
+  [
+    "workflow_runs",
+    "detail ended_at engine_pruned_at engine_tag held idempotency_key input_json parent_run_id parent_wait pauses result_json run_id started_at status subject_json subject_key subject_kind subject_url tags_json title updated_at version workflow",
+  ],
+  ["workflow_signals", "kept_until signal_id"],
+  [
+    "workflow_steps",
+    "attempts detail ended_at environment_id kind name result_json run_id said started_at status thread_id turn_id",
+  ],
+  ["workflow_store", "key updated_at value_json"],
+  ["workflow_triggers", "next_at trigger_id"],
+  [
+    "workflow_waits",
+    "deadline key name opened_at request_json run_id schema_json signalled_at token watch_json woke_json workflow",
   ],
 ]);

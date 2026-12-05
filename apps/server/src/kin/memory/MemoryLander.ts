@@ -1084,6 +1084,7 @@ const make = Effect.gen(function* () {
     signal,
     // Every 5 minutes: the owner's approval on GitHub changes nothing Kin hears of otherwise.
     sweep: Effect.fn("MemoryLander.sweepLocked")(function* (orgId) {
+      if (yield* isSealed) return;
       yield* memory.withLandingLock(orgId, sweep(orgId));
       if (
         config.directMainPush === true ||

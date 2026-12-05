@@ -181,18 +181,93 @@ describe("sealed replay import", () => {
       }),
   );
 
-  it.effect("refuses an unreviewed retained column before publishing any replay data", () =>
+  it.effect.each([
+    [
+      "ALTER TABLE kin_people ADD COLUMN new_integration_credential TEXT",
+      "new_integration_credential",
+    ],
+    ["ALTER TABLE auth_sessions ADD COLUMN future_session_data TEXT", "future_session_data"],
+    ["CREATE TABLE future_work (id TEXT PRIMARY KEY)", "table future_work"],
+  ] as const)("refuses unreviewed snapshot schema (%s) before publishing", ([statement, refused]) =>
     Effect.gen(function* () {
       const { dir, source } = yield* original();
       const db = new NodeSqlite.DatabaseSync(source);
       try {
-        db.exec("ALTER TABLE kin_people ADD COLUMN new_integration_credential TEXT");
+        db.exec(statement);
       } finally {
         db.close();
       }
       const home = NodePath.join(dir, "sealed");
-      expect(() => importSnapshot(source, home)).toThrow("new_integration_credential");
+      expect(() => importSnapshot(source, home)).toThrow(refused);
       expect(NodeFS.existsSync(home)).toBe(false);
     }),
+  );
+
+  it.effect.each([false, true])(
+    "keeps only inert schedule history and strips optional login claims (%s)",
+    (hasPending) =>
+      Effect.gen(function* () {
+        const { dir, source } = yield* original();
+        using db = new NodeSqlite.DatabaseSync(source);
+        seed(db);
+        const pendingExists =
+          db
+            .prepare(
+              "SELECT 1 FROM pragma_table_info('kin_people') WHERE name='github_login_pending'",
+            )
+            .get() !== undefined;
+        if (hasPending && !pendingExists)
+          db.exec("ALTER TABLE kin_people ADD COLUMN github_login_pending TEXT");
+        if (!hasPending && pendingExists)
+          db.exec("ALTER TABLE kin_people DROP COLUMN github_login_pending");
+        if (hasPending) db.exec("UPDATE kin_people SET github_login_pending = 'fixture-claim'");
+        db.exec(`
+        INSERT INTO kin_scheduled_memory VALUES ('kin-default','schedule:note','note','kin-default-owner','chat','fixture memory title','fixture memory text');
+        INSERT INTO kin_scheduled_control (org_id,id,paused_at,waiting_fire,waiting_until)
+          VALUES ('kin-default','schedule:note',1,'fixture-fire',100);
+        INSERT INTO kin_scheduled_results VALUES ('kin-default','schedule:note','past-fire',1,NULL,0);
+        INSERT INTO kin_scheduled_admissions VALUES ('kin-default','past-fire','kin-default-owner','2026-12-05');
+        INSERT INTO kin_schedules (task_id,org_id,schedule_id,agent_id,chat_id,source_event,
+          said_by,audience,content_sha256,inbox_thread_id,run_now_at,created_at,updated_at,scheduled_zone)
+          VALUES ('fixture-task','kin-default','native-item','lead','chat','original-event',
+            'kin-default-owner','owner_only','fixture-digest','fixture-inbox',1,1,1,'UTC');
+        INSERT INTO scheduled_tasks (task_id,title,prompt,enabled,schedule_json,project_id,
+          workspace_strategy_json,model_selection_json,runtime_mode,interaction_mode,created_by,
+          creation_source,created_at,updated_at,next_run_at,last_run_status,run_count,webhook_secret,webhook_token)
+        VALUES ('fixture-task','Native agenda','fixture prompt',1,'{"type":"fixed_time","timeOfDay":"12:00"}',
+          'fixture-project','{}','{}','read-only','default','fixture','web','${at}','${at}',
+          '${at}','never',0,'fixture-signing-secret','fixture-route-token');
+      `);
+        const home = NodePath.join(dir, "sealed");
+        importSnapshot(source, home);
+        using imported = new NodeSqlite.DatabaseSync(NodePath.join(home, BASELINE), {
+          readOnly: true,
+        });
+        expect(
+          imported.prepare("SELECT title, enabled, prompt FROM kin_replay_native_schedules").all(),
+        ).toEqual([{ title: "Native agenda", enabled: 1, prompt: "" }]);
+        expect(imported.prepare("SELECT * FROM scheduled_tasks").all()).toEqual([]);
+        expect(
+          imported.prepare("SELECT scheduled_zone,run_now_at FROM kin_schedules").get(),
+        ).toEqual({ scheduled_zone: "UTC", run_now_at: null });
+        expect(imported.prepare("SELECT title,words FROM kin_scheduled_memory").get()).toEqual({
+          title: "Scheduled item from memory",
+          words: "",
+        });
+        expect(
+          imported
+            .prepare("SELECT paused_at,waiting_until,waiting_fire FROM kin_scheduled_control")
+            .get(),
+        ).toEqual({ paused_at: 1, waiting_until: null, waiting_fire: null });
+        expect(imported.prepare("SELECT fire_id FROM kin_scheduled_results").get()?.fire_id).toBe(
+          "past-fire",
+        );
+        expect(imported.prepare("SELECT * FROM kin_scheduled_admissions").all()).toEqual([]);
+        if (hasPending)
+          expect(
+            imported.prepare("SELECT github_login_pending AS pending FROM kin_people").get()
+              ?.pending,
+          ).toBeNull();
+      }),
   );
 });

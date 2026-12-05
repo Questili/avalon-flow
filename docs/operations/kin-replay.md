@@ -26,15 +26,20 @@ The default is `~/.local/share/kin-rehearsal/replay/default`. The original is op
 strip happens in memory before publishing the sealed baseline, so import needs RAM for multiple
 copies of the database. “Data from” is the snapshot file's modification time. Preserve that time
 when copying a backup to the Mac. If you import a newer schema, use a checkout that knows its
-columns rather than bypassing the review.
+schema rather than bypassing the review. Reimport an old sealed baseline to get the current replay
+schema.
 
 Open the one-time link in a separate browser profile for each person. A moment prints a sign-in
 link and, separately, the chat address; some records no longer identify a visible chat or person.
 Permissions use the person's current access in that snapshot. `down` removes only this run; `up`
 starts again from the sealed baseline.
 
+Scheduled shows recorded items and their history without running them. Native schedules are copied
+for display only, not as executable tasks. Run now and schedule edits are disabled.
+
 Use the launcher, not a hand-started development server. It requires the macOS network sandbox;
-there is no unrestricted fallback. Both server and browser bind to loopback, and the local web
+there is no unrestricted fallback. The sandbox allows outbound TCP only to the chosen backend
+port on this Mac; the backend binds to loopback. The local web
 client receives a policy that blocks third-party subresources. No setup files, attachments, or
 memory repository are transferred. SQLite credentials and pending external work are stripped or
 neutralized; normal sign-in creates local-only sessions. A background turn is never required to
