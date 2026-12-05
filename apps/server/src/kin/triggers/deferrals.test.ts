@@ -168,6 +168,7 @@ const handedReminders = Effect.fn("test.deferralReminders")(function* () {
     FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due'
       AND json_extract(json, '$.subject.type') = 'reminder' ORDER BY received_at, event_id`;
 });
+// An agent's own follow-up wakes its agent at due rather than becoming a person's reminder.
 const agentWakes = Effect.fn("test.deferralAgentWakes")(function* () {
   const sql = yield* SqlClient.SqlClient;
   return yield* sql<{ itemId: string; lateByMs: number }>`SELECT
@@ -2899,7 +2900,7 @@ it.effect("chases through the real memory lock without reading memory inside the
         WHERE org_id = ${orgId} AND item_id = 'def-c' ORDER BY person`;
       assert.deepStrictEqual(pings, [{ person: "owner-a" }]);
 
-      // An L0 lead's deferral lives only on its shadow branch, and still arms and wakes it.
+      // An L0 lead's deferral lives only on its shadow branch, and still arms and reminds.
       yield* sql`UPDATE kin_leads SET level = 'L0' WHERE org_id = ${orgId}`;
       const remindAt = Date.parse("2026-11-14T03:30:00.000Z");
       repository.files.set(
@@ -2911,6 +2912,7 @@ it.effect("chases through the real memory lock without reading memory inside the
           on_due: "remind",
           chat: "chat-a",
           links: [],
+          said_by: "owner",
         }),
       );
       yield* memory.anchor(orgId, "kin/shadow/lead-a", repository.commit());
@@ -2923,9 +2925,8 @@ it.effect("chases through the real memory lock without reading memory inside the
       assert.equal(due?.nextRunAt, remindAt);
       yield* tick(remindAt);
       assert.equal((yield* runOf("def-s"))?.state, "reminded");
-      assert.isEmpty(yield* handedReminders());
       assert.deepStrictEqual(
-        (yield* agentWakes()).map((row) => row.itemId),
+        (yield* handedReminders()).map((row) => row.itemId),
         ["def-s"],
       );
       assert.deepStrictEqual(writing, []);
