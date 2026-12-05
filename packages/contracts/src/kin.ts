@@ -28,6 +28,7 @@ export * from "./kinOpen.ts";
 export * from "./kinRecommendations.ts";
 export * from "./kinBankSenders.ts";
 export * from "./kinWatches.ts";
+export * from "./kinBlocks.ts";
 export * from "./kinMoneyLive.ts";
 export * from "./kinWire.ts";
 export * from "./kinWorkRows.ts";
