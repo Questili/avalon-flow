@@ -1,0 +1,229 @@
+import {
+  KinAgentId,
+  KinPersonId,
+  kinOwnerLevel,
+  type KinPersonAccess,
+  type KinOrgId,
+  type KinTriggerFired,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Repository from "../chat/KinChatRepository.ts";
+import { KinChatHub } from "../chat/KinChatHub.ts";
+import { iso } from "../dayText.ts";
+import * as Reach from "../lead/Reach.ts";
+import { validZone } from "../triggers/quietHold.ts";
+import { directChatWith } from "../triggers/deferralOrigin.ts";
+import { readOwnerZone } from "../work/recordRows.ts";
+import { pausedCard, updateScheduleCard } from "./cardState.ts";
+import { notice } from "./notice.ts";
+import { clearWait, targetOf } from "./wait.ts";
+import { personAccess, scheduleRows, type SourceRow } from "./rows.ts";
+
+export const HANDED_OFF = "handed to agent";
+export const NOTHING_TO_REPORT = "nothing to report.";
+export const failurePause = "Paused after 3 failed runs";
+export const manualScheduledFire = (fireId: string) =>
+  fireId.endsWith(":manual") ||
+  fireId.startsWith("scheduled-now:") ||
+  /^schedule:.*:now:\d+$/.test(fireId);
+
+// Company settings will supply these defaults here.
+const scheduledRunCap = (person: { readonly access: KinPersonAccess }) =>
+  kinOwnerLevel(person.access) ? 60 : 20;
+
+export const allowance = Effect.fn("KinScheduled.allowance")(function* (
+  sql: SqlClient.SqlClient,
+  orgId: KinOrgId,
+  personId: string,
+  person: { readonly access: KinPersonAccess; readonly zone: string | null },
+  now: number,
+) {
+  const zone =
+    validZone(person.zone) ??
+    (yield* readOwnerZone(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql))).zone;
+  const local = DateTime.makeZonedUnsafe(now, { timeZone: zone });
+  const day = DateTime.formatIsoDate(local);
+  const reset = DateTime.toEpochMillis(DateTime.add(DateTime.startOf(local, "day"), { days: 1 }));
+  const [used] = yield* sql<{
+    count: number;
+  }>`SELECT COUNT(*) AS count FROM kin_scheduled_admissions
+    WHERE org_id = ${orgId} AND person_id = ${personId} AND day = ${day}`;
+  return { usedToday: used?.count ?? 0, cap: scheduledRunCap(person), reset, day };
+});
+
+export const readRuns = Effect.fn("KinScheduled.readRuns")(function* (
+  sql: SqlClient.SqlClient,
+  orgId: KinOrgId,
+  id: string,
+  limit: 1 | 5,
+) {
+  const rows = yield* sql<{
+    at: number;
+    reason: string | null;
+  }>`SELECT at, reason FROM kin_scheduled_results
+    WHERE org_id = ${orgId} AND id = ${id} ORDER BY at DESC, fire_id DESC LIMIT ${limit}`;
+  return rows.map(({ at, reason }) =>
+    reason === null
+      ? { at: iso(at), outcome: "posted" as const }
+      : reason === NOTHING_TO_REPORT
+        ? { at: iso(at), outcome: "nothing_new" as const }
+        : reason === HANDED_OFF
+          ? { at: iso(at), outcome: "handed_off" as const }
+          : { at: iso(at), outcome: "could_not_run" as const, reason },
+  );
+});
+
+export const heldUntil = Effect.fn("KinScheduled.heldUntil")(function* (
+  sql: SqlClient.SqlClient,
+  fire: KinTriggerFired,
+) {
+  const target = targetOf(fire);
+  if (target === undefined) return null;
+  const [row] = yield* sql<{
+    until: number;
+  }>`SELECT waiting_until AS until FROM kin_scheduled_control WHERE org_id = ${fire.orgId}
+    AND id = ${target.id} AND waiting_fire = ${fire.fireId} AND waiting_until IS NOT NULL
+    ORDER BY id LIMIT 1`;
+  return row?.until ?? null;
+});
+
+const destinationAllowed = Effect.fn("KinScheduled.destinationAllowed")(function* (
+  sql: SqlClient.SqlClient,
+  orgId: KinOrgId,
+  row: SourceRow,
+) {
+  if (row.chatId === null) return true;
+  const [chat] = yield* sql`SELECT 1 FROM kin_chats c
+    JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+      AND m.principal_kind = 'person' AND m.person_id = ${row.ownerId} AND m.left_at IS NULL
+    WHERE c.org_id = ${orgId} AND c.chat_id = ${row.chatId} AND c.archived_at IS NULL
+    ORDER BY c.chat_id LIMIT 1`;
+  return chat !== undefined;
+});
+
+export const scheduledGate = Effect.fn("KinScheduled.gate")(function* (
+  sql: SqlClient.SqlClient,
+  fire: KinTriggerFired,
+  now: number,
+) {
+  const target = targetOf(fire);
+  if (target === undefined) return { kind: "run" as const };
+  const { orgId, fireId } = fire;
+  const [row] = yield* scheduleRows(sql, orgId, { id: target.id });
+  const [control] = yield* sql<{ deleted: number }>`SELECT deleted_at IS NOT NULL AS deleted
+    FROM kin_scheduled_control WHERE org_id = ${orgId} AND id = ${target.id} ORDER BY id`;
+  if (control?.deleted === 1) return { kind: "drop" as const };
+  if (row === undefined) return { kind: "run" as const };
+  if (row.completed) return { kind: "drop" as const };
+  const manual = manualScheduledFire(fireId);
+  if (row.pausedAt !== null && (!manual || row.pausedByOwner === 1)) {
+    if (row.repeats || target.headsUp || manual) return { kind: "drop" as const };
+    // Resume releases a due one-off, rather than running it while paused or losing it forever.
+    yield* sql`UPDATE kin_trigger_inbox SET retry_at = 9007199254740991
+      WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
+    return { kind: "wait" as const };
+  }
+  if (row.waitingFire !== null && row.waitingFire !== fireId && row.repeats)
+    return { kind: "drop" as const };
+  const person = yield* personAccess(sql, orgId, row.ownerId);
+  if (person === undefined)
+    return { kind: "failed" as const, row, reason: "The person who set it has left." };
+  if (row.kind === "memory" && !(yield* destinationAllowed(sql, orgId, row)))
+    return {
+      kind: "failed" as const,
+      row,
+      reason: "The person who set it can no longer use its chat.",
+    };
+  if (row.kind !== "once" && row.agentRuns === 1 && row.agentId !== null) {
+    const allowed = yield* Reach.reaches(
+      orgId,
+      Reach.person(KinPersonId.make(row.ownerId)),
+      Reach.agent(KinAgentId.make(row.agentId)),
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    if (!allowed)
+      return {
+        kind: "failed" as const,
+        row,
+        reason: "The person who set it can no longer use its agent.",
+      };
+  }
+  if (target.headsUp || !row.agentRuns) return { kind: "run" as const, row };
+  const period = yield* allowance(sql, orgId, row.ownerId, person, now);
+  if (period.usedToday >= period.cap) {
+    yield* sql`INSERT INTO kin_scheduled_control (org_id, id, waiting_fire, waiting_until)
+      VALUES (${orgId}, ${row.id}, ${fireId}, ${period.reset})
+      ON CONFLICT (org_id, id) DO UPDATE SET waiting_fire = excluded.waiting_fire,
+        waiting_until = excluded.waiting_until`;
+    yield* sql`UPDATE kin_trigger_inbox SET retry_at = ${period.reset}
+      WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
+    return { kind: "wait" as const };
+  }
+  return { kind: "run" as const, row, day: period.day };
+});
+
+export const markAdmission = Effect.fn("KinScheduled.markAdmission")(function* (
+  sql: SqlClient.SqlClient,
+  fire: KinTriggerFired,
+  owner: string,
+  day: string,
+) {
+  yield* sql`DELETE FROM kin_scheduled_admissions WHERE org_id = ${fire.orgId}
+    AND person_id = ${owner} AND day < date(${day}, '-2 day')`;
+  yield* sql`INSERT INTO kin_scheduled_admissions (org_id, fire_id, person_id, day)
+    VALUES (${fire.orgId}, ${fire.fireId}, ${owner}, ${day})
+    ON CONFLICT (org_id, fire_id) DO NOTHING RETURNING fire_id`;
+});
+
+export const recordRun = Effect.fn("KinScheduled.recordRun")(function* (
+  deps: {
+    readonly sql: SqlClient.SqlClient;
+    readonly repo: Repository.KinChatRepository["Service"];
+    readonly hub: Option.Option<KinChatHub["Service"]>;
+  },
+  orgId: KinOrgId,
+  id: string,
+  fireId: string,
+  at: number,
+  reason: string | null,
+  countsAsFailure = reason !== null && reason !== NOTHING_TO_REPORT && reason !== HANDED_OFF,
+) {
+  const { sql } = deps;
+  const [row] = yield* scheduleRows(sql, orgId, { id });
+  if (row === undefined) return;
+  const inserted = yield* sql`INSERT INTO kin_scheduled_results
+    (org_id, id, fire_id, at, reason, counts_as_failure)
+    VALUES (${orgId}, ${id}, ${fireId}, ${at}, ${reason?.slice(0, 180) ?? null}, ${countsAsFailure ? 1 : 0})
+    ON CONFLICT (org_id, id, fire_id) DO NOTHING RETURNING fire_id`;
+  if (inserted.length === 0) return;
+  yield* sql`DELETE FROM kin_scheduled_results WHERE org_id = ${orgId} AND id = ${id}
+    AND fire_id IN (SELECT fire_id FROM kin_scheduled_results WHERE org_id = ${orgId} AND id = ${id}
+      ORDER BY at DESC, fire_id DESC LIMIT -1 OFFSET 5)`;
+  if (!row.repeats || !countsAsFailure || row.pausedAt !== null || !row.on) return;
+  const last = yield* sql<{ failure: number }>`SELECT counts_as_failure AS failure
+    FROM kin_scheduled_results WHERE org_id = ${orgId} AND id = ${id}
+    ORDER BY at DESC, fire_id DESC LIMIT 3`;
+  if (last.length !== 3 || last.some((run) => !run.failure)) return;
+  yield* sql`INSERT INTO kin_scheduled_control (org_id, id, paused_at, note)
+    VALUES (${orgId}, ${id}, ${at}, ${failurePause})
+    ON CONFLICT (org_id, id) DO UPDATE SET paused_at = excluded.paused_at,
+      note = excluded.note, paused_by = NULL, paused_by_owner = 0`;
+  yield* updateScheduleCard(deps, orgId, row.itemId, at, (card) => pausedCard(card, failurePause));
+  if (row.ownerLeft || row.agentId === null) return;
+  const chatId = yield* directChatWith(sql, orgId, row.ownerId, row.agentId);
+  if (chatId === undefined) return;
+  const message = yield* notice(
+    orgId,
+    chatId,
+    `scheduled-pause:${id}:${fireId}`,
+    `"${row.title}": ${failurePause}.`,
+    at,
+    "chat",
+  ).pipe(Effect.provideService(Repository.KinChatRepository, deps.repo));
+  if (Option.isSome(deps.hub))
+    yield* sql.afterCommit(deps.hub.value.publish({ type: "message.posted", orgId, message }));
+});
+
+export { clearWait, targetOf };
