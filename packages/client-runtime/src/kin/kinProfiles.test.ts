@@ -143,6 +143,11 @@ describe("a GitHub username", () => {
       `${KIN_GITHUB_LOGIN.failed} Check your connection to the server and try again.`,
     );
   });
+
+  it("tells someone whose own username waits who confirms it, the same on web and phone", () => {
+    expect(KIN_GITHUB_LOGIN.waiting).toBe("Waiting for the owner or a co-owner to confirm it");
+    expect(KIN_GITHUB_LOGIN.confirmedBy).toContain("The owner or a co-owner confirms it in Team");
+  });
 });
 
 describe("kinTimeZoneChoices", () => {
