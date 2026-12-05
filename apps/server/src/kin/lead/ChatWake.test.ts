@@ -611,6 +611,67 @@ describe("ChatWake", () => {
       }).pipe(Effect.provide(services)),
   );
 
+  it.effect("on restart, a new group lead only wakes for the post sent while down", () =>
+    Effect.gen(function* () {
+      yield* seed("g", "team_group");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES ('growth', 'g', 'Growth', 'lead', 'owner-g', ${createdAt})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES ('growth-member', 'g', 'chat-g', 'agent', 'growth', 'member', ${createdAt})`;
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES ('growth', 'g', 'Growth', 0, '{}', '[]', 'chat-g')`;
+      yield* sql`UPDATE kin_chats SET lead_agent_id = 'lead-g' WHERE chat_id = 'chat-g'`;
+      yield* storeMessage(
+        decodeMessage({
+          ...message("g", "growth-post", { agent: true }),
+          author: {
+            _tag: "agent",
+            agentId: "growth",
+            memberId: "growth-member",
+            ownerPersonId: "owner-g",
+            threadId: "growth-thread",
+          },
+        }),
+      );
+      const answered = ["asked-1", "asked-2", "asked-3"];
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { settle } = yield* start();
+          for (const [index, id] of answered.entries()) {
+            const seq = 2 + index * 2;
+            yield* storeMessage(message("g", id, { seq }));
+            yield* post("g", id, { seq });
+            yield* settle;
+            yield* storeMessage(message("g", `reply-${id}`, { seq: seq + 1, agent: true }));
+            yield* sql`UPDATE kin_events SET state = 'done', replied_at = 0
+              WHERE org_id = 'g' AND dedupe_key = ${`chat-message:${id}:lead-g`}`;
+          }
+        }),
+      );
+      assert.deepStrictEqual(
+        keys((yield* storedEvents()).map(({ event }) => event)).toSorted(),
+        answered.map((id) => `chat-message:${id}:lead-g`),
+      );
+
+      yield* sql`UPDATE kin_chat_members SET left_at = ${createdAt} WHERE member_id = 'lead-member-g'`;
+      yield* sql`UPDATE kin_chats SET lead_agent_id = 'growth' WHERE chat_id = 'chat-g'`;
+      yield* TestClock.setTime(10 * DAY_MS);
+      yield* storeMessage({
+        ...message("g", "sent-while-down", { seq: 8 }),
+        createdAt: DateTime.formatIso(yield* DateTime.now),
+      });
+      const { attempts, settle } = yield* start();
+      yield* settle;
+      const wakes = keys(attempts);
+      assert.deepStrictEqual(
+        wakes.filter((key) => key !== "chat-message:sent-while-down:growth"),
+        [],
+      );
+      assert.deepStrictEqual(wakes, ["chat-message:sent-while-down:growth"]);
+    }).pipe(Effect.provide(services)),
+  );
+
   it.effect("with no memory repository, each chat with an agent hears why once, in one line", () =>
     Effect.gen(function* () {
       yield* seed("a");

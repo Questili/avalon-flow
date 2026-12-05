@@ -157,6 +157,12 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
             || m.message_id || ':' || l.agent_id
         AND ((NOT ${unconfigured} AND a.retired_at IS NULL)
             OR e.replied_at IS NOT NULL OR e.state = 'done'))
+      AND NOT EXISTS (SELECT 1 FROM kin_events e
+        WHERE e.org_id = m.org_id AND e.agent_id <> l.agent_id
+          AND e.dedupe_key >= CASE m.kind WHEN 'text' THEN 'chat-message:' ELSE 'widget-action:' END
+            || m.message_id || ':'
+          AND e.dedupe_key < CASE m.kind WHEN 'text' THEN 'chat-message:' ELSE 'widget-action:' END
+            || m.message_id || ';')
       AND NOT EXISTS (SELECT 1 FROM kin_messages x
         WHERE x.org_id = m.org_id AND x.chat_id = m.chat_id AND x.seq > m.seq
           AND x.author_kind = 'agent' AND x.author_agent_id = l.agent_id
