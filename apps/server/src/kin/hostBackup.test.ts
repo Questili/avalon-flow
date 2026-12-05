@@ -1490,12 +1490,12 @@ it.effect(
       yield* OfflineCatchUp.markStarted();
       yield* TestClock.setTime(DAY_START);
       const sql = yield* SqlClient.SqlClient;
-      const buildPass = Layer.build(OfflineCatchUp.layer).pipe(
-        Effect.map(Context.get(OfflineCatchUp.InitialPass)),
-        Effect.flatMap((pass) =>
-          pass === undefined ? Effect.die("Initial pass unavailable") : Effect.succeed(pass),
-        ),
-      );
+      const buildPass = Effect.gen(function* () {
+        const context = yield* Layer.build(OfflineCatchUp.layer);
+        const pass = Context.get(context, OfflineCatchUp.InitialPass);
+        if (pass === undefined) return yield* Effect.die("Initial pass unavailable");
+        return pass;
+      });
       yield* Effect.scoped(
         Effect.gen(function* () {
           const pass = yield* buildPass;
