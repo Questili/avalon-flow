@@ -37,7 +37,7 @@ import { teammatesLimited } from "./KinBudget.ts";
 import * as LeadAccess from "./LeadAccess.ts";
 import * as Reach from "./Reach.ts";
 import { mayActAsOwner } from "../people/KinAccess.ts";
-import { HOUR_MS } from "../durations.ts";
+import { HOUR_MS, MINUTE_MS } from "../durations.ts";
 import { plainFactCardTap } from "../pulse/plainFactCardTap.ts";
 import * as LeadDelivery from "./LeadDelivery.ts";
 import type { CardTapAnswer } from "./cardTapDeliveries.ts";
@@ -120,22 +120,34 @@ const unansweredNotice = Effect.fn("KinChatWake.unansweredNotice")(function* (
 const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
   function* (
     orgId: KinOrgId,
+    lastAlive: number | undefined,
     visit: (message: KinMessage) => Effect.Effect<void>,
     unconfigured: boolean,
   ) {
     const sql = yield* SqlClient.SqlClient;
     const repo = yield* KinChatRepository;
+    const since =
+      lastAlive === undefined
+        ? null
+        : DateTime.formatIso(DateTime.makeUnsafe(lastAlive - MINUTE_MS));
+    // Human posts have neither an agent nor a thread, making their date range seekable.
     const rows = yield* sql<{ messageId: string }>`
+    WITH candidates(message_id) AS MATERIALIZED (
+      SELECT message_id FROM kin_messages INDEXED BY idx_kin_messages_agent_thread
+      WHERE org_id = ${orgId} AND author_agent_id IS NULL AND author_thread_id IS NULL
+        AND created_at >= ${since} AND author_kind = 'human'
+      UNION
+      SELECT ref FROM kin_offline_skips WHERE org_id = ${orgId} AND kind = 'message'
+    )
     SELECT DISTINCT m.message_id AS "messageId", m.created_at, m.seq
-    FROM kin_leads l
+    FROM candidates
+    CROSS JOIN kin_messages m ON m.message_id = candidates.message_id AND m.org_id = ${orgId}
+    JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id AND c.archived_at IS NULL
+    JOIN kin_chat_members am ON am.org_id = c.org_id AND am.chat_id = c.chat_id
+      AND am.principal_kind = 'agent' AND am.left_at IS NULL
+    JOIN kin_leads l ON l.org_id = am.org_id AND l.agent_id = am.agent_id
     JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
-    JOIN kin_chat_members am ON am.org_id = l.org_id AND am.principal_kind = 'agent'
-      AND am.agent_id = l.agent_id AND am.left_at IS NULL
-    JOIN kin_chats c ON c.org_id = am.org_id AND c.chat_id = am.chat_id
-      AND c.archived_at IS NULL
-    JOIN kin_messages m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
-    WHERE l.org_id = ${orgId}
-      AND m.author_kind = 'human' AND m.status = 'posted' AND m.kind IN ('text', 'widget_action')
+    WHERE m.author_kind = 'human' AND m.status = 'posted' AND m.kind IN ('text', 'widget_action')
       AND m.origin_json IS NULL AND (NOT ${unconfigured} OR m.kind = 'text')
       -- In a group, only what this lead would answer: it is named, or nobody is and it leads.
       AND (a.retired_at IS NULL OR c.kind = 'direct' OR NOT EXISTS (
@@ -157,12 +169,15 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
             || m.message_id || ':' || l.agent_id
         AND ((NOT ${unconfigured} AND a.retired_at IS NULL)
             OR e.replied_at IS NOT NULL OR e.state = 'done'))
-      AND NOT EXISTS (SELECT 1 FROM kin_events e
-        WHERE e.org_id = m.org_id AND e.agent_id <> l.agent_id
-          AND e.dedupe_key >= CASE m.kind WHEN 'text' THEN 'chat-message:' ELSE 'widget-action:' END
-            || m.message_id || ':'
-          AND e.dedupe_key < CASE m.kind WHEN 'text' THEN 'chat-message:' ELSE 'widget-action:' END
-            || m.message_id || ';')
+      -- Only an inherited group route is suppressed by another lead's event, even if it failed.
+      AND (c.kind = 'direct'
+        OR EXISTS (SELECT 1 FROM json_each(m.mentions_json) j WHERE j.value = am.member_id)
+        OR NOT EXISTS (SELECT 1 FROM kin_events e
+          WHERE e.org_id = m.org_id AND e.agent_id <> l.agent_id
+            AND e.dedupe_key >= CASE m.kind WHEN 'text' THEN 'chat-message:' ELSE 'widget-action:' END
+              || m.message_id || ':'
+            AND e.dedupe_key < CASE m.kind WHEN 'text' THEN 'chat-message:' ELSE 'widget-action:' END
+              || m.message_id || ';'))
       AND NOT EXISTS (SELECT 1 FROM kin_messages x
         WHERE x.org_id = m.org_id AND x.chat_id = m.chat_id AND x.seq > m.seq
           AND x.author_kind = 'agent' AND x.author_agent_id = l.agent_id
@@ -189,13 +204,20 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
     ),
 );
 const catchUp = Effect.fn("KinChatWake.catchUp")(
-  function* (visit: (message: KinMessage) => Effect.Effect<void>, unconfigured = false) {
+  function* (
+    lastAlive: ReadonlyMap<KinOrgId, number>,
+    visit: (message: KinMessage) => Effect.Effect<void>,
+    unconfigured = false,
+  ) {
     const sql = yield* SqlClient.SqlClient;
     const orgs = yield* sql<{ orgId: string }>`
       SELECT DISTINCT org_id AS "orgId" FROM kin_leads ORDER BY org_id`.pipe(
       Effect.mapError(toPersistenceSqlError("KinChatWake.catchUp")),
     );
-    for (const org of orgs) yield* catchUpOrg(KinOrgId.make(org.orgId), visit, unconfigured);
+    for (const org of orgs) {
+      const orgId = KinOrgId.make(org.orgId);
+      yield* catchUpOrg(orgId, lastAlive.get(orgId), visit, unconfigured);
+    }
   },
   Effect.catchCause((cause) => Effect.logError("Kin chat wake-up catch-up failed", { cause })),
 );
@@ -522,6 +544,12 @@ const make = Effect.gen(function* () {
         const agentId = KinAgentId.make(target.agentId);
         const event = wakeEvent(message, agentId, Option.getOrUndefined(actionId));
         const dedupeKey = event.dedupeKey;
+        if (
+          catchingUp &&
+          (yield* sql`SELECT 1 FROM kin_events
+          WHERE org_id = ${event.orgId} AND dedupe_key = ${dedupeKey}`).length > 0
+        )
+          continue;
         // The owner and co-owners are never capped. Anyone else's turn is counted and enqueued in one step.
         const personId = message.author.personId;
         const queued = (yield* mayActAsOwner(message.orgId, personId, {
@@ -634,9 +662,11 @@ const make = Effect.gen(function* () {
   // Subscribe before activation so nothing posted from here on is missed.
   const events = yield* hub.subscribeAll;
   const initialPass = yield* InitialPass;
-  yield* (initialPass?.started ?? Effect.void).pipe(
-    Effect.andThen(
-      catchUp((message) => wake(message, true).pipe(noticeServices)).pipe(noticeServices),
+  yield* (initialPass?.lastAlive ?? Effect.succeed(new Map())).pipe(
+    Effect.flatMap((lastAlive) =>
+      catchUp(lastAlive, (message) => wake(message, true).pipe(noticeServices)).pipe(
+        noticeServices,
+      ),
     ),
     Effect.ensuring(initialPass?.chatDone ?? Effect.void),
     Effect.andThen(
@@ -727,7 +757,10 @@ export const unconfiguredLayer = Layer.effectDiscard(
       Effect.catchCause((cause) => Effect.logError("Kin no-memory notice failed", { cause })),
     );
     const events = yield* hub.subscribeAll;
-    yield* catchUp((message) => explain(message, true), true).pipe(
+    const initialPass = yield* InitialPass;
+    yield* (initialPass?.lastAlive ?? Effect.succeed(new Map())).pipe(
+      Effect.flatMap((lastAlive) => catchUp(lastAlive, (message) => explain(message, true), true)),
+      Effect.ensuring(initialPass?.chatDone ?? Effect.void),
       Effect.andThen(
         Stream.runForEach(events, (event) =>
           event.type === "message.posted" ? explain(event.message) : Effect.void,

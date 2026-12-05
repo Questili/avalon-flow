@@ -32,6 +32,7 @@ import * as Repository from "../chat/KinChatRepository.ts";
 import * as ChatService from "../chat/KinChatService.ts";
 import { reactionAnswer } from "../chat/reactions.ts";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../durations.ts";
+import * as OfflineCatchUp from "../host/offlineCatchUp.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as Presence from "../reply/KinPresence.ts";
 import * as ChatWake from "./ChatWake.ts";
@@ -71,6 +72,13 @@ const seed = Effect.fn("test.seed")(function* (
     VALUES (${`lead-member-${org}`}, ${org}, ${`chat-${org}`}, 'agent', ${lead}, 'member', ${createdAt})`;
   yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
     VALUES (${lead}, ${org}, 'Lead', 0, '{}', '[]', ${`chat-${org}`})`;
+});
+
+const lastAliveAt = Effect.fn("test.lastAliveAt")(function* (at: number) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_org_state (org_id, last_alive_at)
+    SELECT org_id, ${at} FROM kin_orgs WHERE 1
+    ON CONFLICT (org_id) DO UPDATE SET last_alive_at = excluded.last_alive_at`;
 });
 
 const message = (
@@ -140,6 +148,7 @@ const start = Effect.fn("test.start")(function* (discussed: ReadonlyArray<string
   const hub = yield* Hub.KinChatHub;
   yield* Layer.build(
     ChatWake.layer.pipe(
+      Layer.provide(OfflineCatchUp.layer),
       Layer.provide(
         Layer.mergeAll(
           Layer.succeed(KinEventQueue.KinEventQueue, {
@@ -530,6 +539,7 @@ describe("ChatWake", () => {
       yield* seed("b");
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE kin_agents SET retired_at = ${createdAt} WHERE agent_id = 'lead-b'`;
+      yield* lastAliveAt(0);
       yield* storeMessage(message("b", "missed-by-retired"));
       // Messages stored here pick their own seq; Kin's notices take the chat's next.
       yield* sql`UPDATE kin_chats SET last_seq = 10 WHERE chat_id = 'chat-b'`;
@@ -584,6 +594,7 @@ describe("ChatWake", () => {
           yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
             VALUES (${id}, 'g', ${id}, 0, '{}', '[]', 'chat-g')`;
         }
+        yield* lastAliveAt(0);
         yield* storeMessage(message("g", "missed", { mentions: ["growth-member"] }));
         const { attempts, settle } = yield* start(["talked-over"]);
         yield* post("g", "unnamed", { seq: 2 });
@@ -643,8 +654,11 @@ describe("ChatWake", () => {
             yield* storeMessage(message("g", id, { seq }));
             yield* post("g", id, { seq });
             yield* settle;
-            yield* storeMessage(message("g", `reply-${id}`, { seq: seq + 1, agent: true }));
-            yield* sql`UPDATE kin_events SET state = 'done', replied_at = 0
+            const replied = index !== 1;
+            if (replied)
+              yield* storeMessage(message("g", `reply-${id}`, { seq: seq + 1, agent: true }));
+            yield* sql`UPDATE kin_events SET state = ${replied ? "done" : "failed"},
+              replied_at = ${replied ? 0 : null}
               WHERE org_id = 'g' AND dedupe_key = ${`chat-message:${id}:lead-g`}`;
           }
         }),
@@ -672,17 +686,57 @@ describe("ChatWake", () => {
     }).pipe(Effect.provide(services)),
   );
 
+  it.effect("recovers a second mentioned lead when the first event was already queued", () =>
+    Effect.gen(function* () {
+      yield* seed("g", "team_group");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_org_state (org_id, last_alive_at) VALUES ('g', 0)`;
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES ('growth', 'g', 'Growth', 'lead', 'owner-g', ${createdAt})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES ('growth-member', 'g', 'chat-g', 'agent', 'growth', 'member', ${createdAt})`;
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES ('growth', 'g', 'Growth', 0, '{}', '[]', 'chat-g')`;
+      const both = message("g", "partially-routed", {
+        mentions: ["lead-member-g", "growth-member"],
+      });
+      yield* storeMessage(both);
+      const queue = yield* KinEventQueue.KinEventQueue;
+      yield* queue.enqueue(ChatWake.wakeEvent(both, KinAgentId.make("lead-g"), undefined));
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { attempts, settle } = yield* start();
+          yield* settle;
+          assert.deepStrictEqual(keys(attempts), ["chat-message:partially-routed:growth"]);
+        }),
+      );
+      const restarted = yield* start();
+      yield* restarted.settle;
+      assert.deepStrictEqual(keys(restarted.attempts), []);
+      assert.deepStrictEqual(keys((yield* storedEvents()).map(({ event }) => event)).toSorted(), [
+        "chat-message:partially-routed:growth",
+        "chat-message:partially-routed:lead-g",
+      ]);
+    }).pipe(Effect.provide(services)),
+  );
+
   it.effect("with no memory repository, each chat with an agent hears why once, in one line", () =>
     Effect.gen(function* () {
       yield* seed("a");
       const sql = yield* SqlClient.SqlClient;
-      yield* storeMessage(message("a", "waiting-on-restart"));
+      yield* lastAliveAt(2 * DAY_MS);
+      yield* storeMessage(message("a", "before-downtime"));
+      yield* storeMessage({
+        ...message("a", "waiting-on-restart", { seq: 2 }),
+        createdAt: DateTime.formatIso(DateTime.makeUnsafe(2 * DAY_MS + MINUTE_MS)),
+      });
       yield* TestClock.setTime(3 * DAY_MS);
       yield* sql`UPDATE kin_chats SET last_seq = 10 WHERE chat_id = 'chat-a'`;
       const hub = yield* Hub.KinChatHub;
       const pulled = yield* Queue.unbounded<string>();
       yield* Layer.build(
         ChatWake.unconfiguredLayer.pipe(
+          Layer.provide(OfflineCatchUp.withoutMemoryLayer),
           Layer.provide(
             Layer.succeed(Hub.KinChatHub, {
               ...hub,
@@ -720,6 +774,7 @@ describe("ChatWake", () => {
   it.effect("catches up on owner messages the lead has not answered since its last post", () =>
     Effect.gen(function* () {
       yield* seed("a");
+      yield* lastAliveAt(MINUTE_MS / 2);
       yield* storeMessage(message("a", "answered", { seq: 1 }));
       yield* storeMessage(message("a", "lead-reply", { seq: 2, agent: true }));
       yield* storeMessage(message("a", "unanswered", { seq: 3 }));
@@ -757,6 +812,7 @@ describe("ChatWake", () => {
   it.effect("stores one event when catch-up and live delivery see the same message", () =>
     Effect.gen(function* () {
       yield* seed("a");
+      yield* lastAliveAt(0);
       // Committed before catch-up reads, and published to the already subscribed bridge.
       yield* storeMessage(message("a", "both"));
       const { results, settle } = yield* start();
@@ -773,12 +829,11 @@ describe("ChatWake", () => {
     }).pipe(Effect.provide(services)),
   );
 
-  it.effect("counts only posts a lead could answer toward the catch-up limit", () =>
+  it.effect("routes eligible downtime posts to the leads who can answer", () =>
     Effect.gen(function* () {
       yield* seed("a");
       const sql = yield* SqlClient.SqlClient;
-      // A group where every post names another lead, and a retired lead's direct chat, each
-      // busier than the limit.
+      // A group whose posts name another lead, and a retired lead's direct chat.
       yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
         VALUES ('group-a', 'a', 'team_group', 0, ${createdAt})`;
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
@@ -795,7 +850,6 @@ describe("ChatWake", () => {
         VALUES ('old-member', 'a', 'old-chat', 'agent', 'old-a', 'member', ${createdAt})`;
       yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
         VALUES ('old-a', 'a', 'Old', 0, '{}', '[]', 'old-chat')`;
-      // Their ids sort above the direct post, so either one counted would push it out.
       for (let seq = 1; seq <= 200; seq++) {
         const n = String(seq).padStart(3, "0");
         yield* storeMessage(
@@ -803,67 +857,105 @@ describe("ChatWake", () => {
         );
         yield* storeMessage(message("a", `y-retired-${n}`, { seq, chat: "old-chat" }));
       }
+      yield* lastAliveAt(0);
       yield* storeMessage(message("a", "a-direct"));
       const { attempts, settle } = yield* start();
       yield* settle;
       assert.deepStrictEqual(keys(attempts), ["chat-message:a-direct:lead-a"]);
-      // Nor is any of them a skipped message: no lead would have answered them.
       assert.deepStrictEqual(yield* sql`SELECT ref FROM kin_offline_skips ORDER BY ref`, []);
     }).pipe(Effect.provide(services)),
   );
 
-  it.effect(
-    "catches up every unanswered message in arrival order, regardless of age or count",
-    () =>
-      Effect.gen(function* () {
-        yield* seed("a");
-        yield* seed("b");
-        const now = 61 * DAY_MS;
-        yield* TestClock.setTime(now);
-        yield* storeMessage(message("b", "b-quiet"));
-        const recentIds = Array.from(
-          { length: 201 },
-          (_, index) => `m${String(index + 1).padStart(3, "0")}`,
+  it.effect("catches up all downtime posts in arrival order, regardless of the backlog size", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      yield* seed("b");
+      yield* lastAliveAt(0);
+      const now = 61 * DAY_MS;
+      yield* TestClock.setTime(now);
+      yield* storeMessage(message("b", "b-quiet"));
+      const recentIds = Array.from(
+        { length: 201 },
+        (_, index) => `m${String(index + 1).padStart(3, "0")}`,
+      );
+      for (const [id, at, seq] of [
+        ["days", now - 60 * DAY_MS, 1],
+        ["hours", now - 4 * HOUR_MS, 2],
+        ["minutes", now - 2 * MINUTE_MS, 3],
+      ] as const)
+        yield* storeMessage({
+          ...message("a", id, { seq }),
+          createdAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
+        });
+      for (const [index, id] of recentIds.entries())
+        yield* storeMessage({
+          ...message("a", id, { seq: index + 4 }),
+          createdAt: DateTime.formatIso(DateTime.makeUnsafe(now - 1_000 + index)),
+        });
+      const { results, settle } = yield* start();
+      yield* settle;
+      const woken = results.map((result) => result.event);
+      const inOrder = ["days", "hours", "minutes", ...recentIds].map(
+        (id) => `chat-message:${id}:lead-a`,
+      );
+      assert.deepStrictEqual(keys(woken.filter((event) => event.orgId === "a")), inOrder);
+      assert.deepStrictEqual(keys(woken.filter((event) => event.orgId === "b")), [
+        "chat-message:b-quiet:lead-b",
+      ]);
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepStrictEqual(yield* sql`SELECT ref FROM kin_offline_skips`, []);
+      const queue = yield* KinEventQueue.KinEventQueue;
+      yield* TestClock.adjust("20 seconds");
+      const claimed = yield* Effect.scoped(
+        queue.claim({
+          orgId: KinOrgId.make("a"),
+          agentId: KinAgentId.make("lead-a"),
+          wakeupId: KinWakeupId.make("after-restart"),
+          model: "fixture",
+        }),
+      );
+      assert.deepStrictEqual(keys(claimed), inOrder.slice(0, claimed.length));
+      assert.isAtLeast(claimed.length, 3);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("recovers only downtime posts and recorded skips in a retired lead's chat", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      const sql = yield* SqlClient.SqlClient;
+      const lastAlive = 60 * DAY_MS;
+      yield* sql`UPDATE kin_agents SET retired_at = ${createdAt} WHERE agent_id = 'lead-a'`;
+      for (let seq = 1; seq <= 20; seq++) yield* storeMessage(message("a", `old-${seq}`, { seq }));
+      yield* TestClock.setTime(lastAlive);
+      yield* Effect.scoped(Effect.flatMap(start(), ({ settle }) => settle));
+      assert.deepStrictEqual(
+        yield* sql`SELECT 1 FROM kin_messages WHERE author_kind = 'system'`,
+        [],
+      );
+      yield* lastAliveAt(lastAlive);
+      yield* sql`INSERT INTO kin_offline_skips (org_id, kind, ref, reason, at)
+        VALUES ('a', 'message', 'old-5', 'older_than_a_day', 0)`;
+      for (const [seq, at] of [
+        [21, lastAlive + MINUTE_MS],
+        [22, lastAlive + HOUR_MS],
+      ] as const)
+        yield* storeMessage({
+          ...message("a", `down-${seq}`, { seq }),
+          createdAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
+        });
+      yield* sql`UPDATE kin_chats SET last_seq = 22 WHERE chat_id = 'chat-a'`;
+      yield* TestClock.setTime(lastAlive + 2 * HOUR_MS);
+      const notices = sql<{ id: string }>`SELECT message_id AS id FROM kin_messages
+        WHERE author_kind = 'system' ORDER BY seq`;
+      for (const _ of [1, 2]) {
+        yield* Effect.scoped(Effect.flatMap(start(), ({ settle }) => settle));
+        assert.deepStrictEqual(
+          (yield* notices).map(({ id }) => id),
+          ["old-5", "down-21", "down-22"].map((id) => retiredNoticeId(KinMessageId.make(id))),
         );
-        for (const [id, at, seq] of [
-          ["days", now - 60 * DAY_MS, 1],
-          ["hours", now - 4 * HOUR_MS, 2],
-          ["minutes", now - 2 * MINUTE_MS, 3],
-        ] as const)
-          yield* storeMessage({
-            ...message("a", id, { seq }),
-            createdAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
-          });
-        for (const [index, id] of recentIds.entries())
-          yield* storeMessage({
-            ...message("a", id, { seq: index + 4 }),
-            createdAt: DateTime.formatIso(DateTime.makeUnsafe(now - 1_000 + index)),
-          });
-        const { results, settle } = yield* start();
-        yield* settle;
-        const woken = results.map((result) => result.event);
-        const inOrder = ["days", "hours", "minutes", ...recentIds].map(
-          (id) => `chat-message:${id}:lead-a`,
-        );
-        assert.deepStrictEqual(keys(woken.filter((event) => event.orgId === "a")), inOrder);
-        assert.deepStrictEqual(keys(woken.filter((event) => event.orgId === "b")), [
-          "chat-message:b-quiet:lead-b",
-        ]);
-        const sql = yield* SqlClient.SqlClient;
-        assert.deepStrictEqual(yield* sql`SELECT ref FROM kin_offline_skips`, []);
-        const queue = yield* KinEventQueue.KinEventQueue;
-        yield* TestClock.adjust("20 seconds");
-        const claimed = yield* Effect.scoped(
-          queue.claim({
-            orgId: KinOrgId.make("a"),
-            agentId: KinAgentId.make("lead-a"),
-            wakeupId: KinWakeupId.make("after-restart"),
-            model: "fixture",
-          }),
-        );
-        assert.deepStrictEqual(keys(claimed), inOrder.slice(0, claimed.length));
-        assert.isAtLeast(claimed.length, 3);
-      }).pipe(Effect.provide(services)),
+        assert.deepStrictEqual(yield* storedEvents(), []);
+      }
+    }).pipe(Effect.provide(services)),
   );
 
   it.effect(
@@ -872,6 +964,7 @@ describe("ChatWake", () => {
       Effect.gen(function* () {
         yield* seed("a");
         const sql = yield* SqlClient.SqlClient;
+        yield* lastAliveAt(0);
         yield* storeMessage(message("a", "waiting"));
         yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE chat_id = 'chat-a'`;
         yield* sql`UPDATE kin_agents SET retired_at = ${createdAt} WHERE agent_id = 'lead-a'`;
@@ -904,6 +997,7 @@ describe("ChatWake", () => {
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
         VALUES ('zoya-member', 'a', 'chat-a', 'person', 'zoya', 'member', ${createdAt})`;
       yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json) VALUES ('a', ${limited})`;
+      yield* lastAliveAt(0);
       for (const seq of [1, 2])
         yield* storeMessage({
           ...message("a", `waiting-${seq}`, { seq }),

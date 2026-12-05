@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import { forkParked } from "../../serverActivation.ts";
-import { HOUR_MS } from "../durations.ts";
+import { HOUR_MS, MINUTE_MS } from "../durations.ts";
 import { KinHostCare } from "./KinHostCare.ts";
 import { SKIP_KEEP_MS } from "./offlineSkips.ts";
 
@@ -33,20 +33,34 @@ const pendingNotices = Schema.fromJsonString(
 const decodeNotices = Schema.decodeEffect(pendingNotices);
 const encodeNotices = Schema.encodeEffect(pendingNotices);
 
-export const markStarted = Effect.fn("KinOfflineCatchUp.markStarted")(function* (
-  preserveMessageSkips = false,
+const recordOfflineWindow = Effect.fn("KinOfflineCatchUp.recordOfflineWindow")(function* (
+  now: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const now = yield* Clock.currentTimeMillis;
   yield* sql`UPDATE kin_org_state
     SET offline_notices_json = json_insert(offline_notices_json, '$[#]',
       json_object('from', last_alive_at, 'to', ${now}))
-    WHERE last_alive_at < ${now - OFFLINE_MS}`.pipe(
-    Effect.andThen(writeHeartbeat(now)),
-    // Every company's: the keep is the same for all.
-    Effect.andThen(sql`DELETE FROM kin_offline_skips WHERE at < ${now - SKIP_KEEP_MS}
-      AND (NOT ${preserveMessageSkips} OR kind <> 'message')`),
-    sql.withTransaction,
+    WHERE last_alive_at < ${now - OFFLINE_MS}`;
+});
+
+const pruneSkips = Effect.fn("KinOfflineCatchUp.pruneSkips")(function* (
+  now: number,
+  messages: boolean,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`DELETE FROM kin_offline_skips WHERE at < ${now - SKIP_KEEP_MS}
+    AND (kind = 'message') = ${messages}`;
+});
+
+export const markStarted = Effect.fn("KinOfflineCatchUp.markStarted")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* Clock.currentTimeMillis;
+  yield* sql.withTransaction(
+    recordOfflineWindow(now).pipe(
+      Effect.andThen(writeHeartbeat(now)),
+      Effect.andThen(pruneSkips(now, false)),
+      Effect.andThen(pruneSkips(now, true)),
+    ),
   );
 });
 
@@ -145,6 +159,7 @@ const catchUpSources = new Set([
 export class InitialPass extends Context.Reference<
   | {
       readonly started: Effect.Effect<void>;
+      readonly lastAlive: Effect.Effect<ReadonlyMap<KinOrgId, number>>;
       readonly chatDone: Effect.Effect<void>;
       readonly chatReady: Effect.Effect<void>;
       readonly sourcesRegistered: (built: boolean) => Effect.Effect<void>;
@@ -155,84 +170,108 @@ export class InitialPass extends Context.Reference<
   | undefined
 >("t3/kin/host/OfflineCatchUp/InitialPass", { defaultValue: () => undefined }) {}
 
-export const layer = Layer.effect(
-  InitialPass,
-  Effect.gen(function* () {
-    const care = yield* Effect.serviceOption(KinHostCare);
-    if (Option.isNone(care)) return undefined;
-
-    const started = yield* Deferred.make<void>();
-    const chatDone = yield* Deferred.make<void>();
-    const sourcesRegistered = yield* Deferred.make<boolean>();
-    // A source's first pass, then one begun after every first pass: the first passes hand on
-    // work (a trigger's fire, a drained run) that only a later pass finishes or skips.
-    const sources: Array<{
-      readonly first: Deferred.Deferred<void>;
-      readonly after: Deferred.Deferred<void>;
-    }> = [];
-    const firstsDone = yield* Deferred.make<void>();
-
-    yield* Effect.gen(function* () {
-      yield* markStarted(true).pipe(
-        Effect.catch((cause) => Effect.logWarning("Kin offline window unavailable", { cause })),
-        Effect.ensuring(Deferred.succeed(started, undefined)),
-      );
-      yield* Clock.currentTimeMillis.pipe(
-        Effect.flatMap(writeHeartbeat),
-        Effect.catch((cause) => Effect.logWarning("Kin liveness write failed", { cause })),
-        Effect.schedule(Schedule.spaced("1 minute")),
-        Effect.forkScoped,
-      );
-      yield* Deferred.await(chatDone);
-      // Chat catch-up uses old skip rows to distinguish an unrelated post from an answer.
+const initialPassLayer = (reportOffline: boolean) =>
+  Layer.effect(
+    InitialPass,
+    Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const now = yield* Clock.currentTimeMillis;
-      yield* sql`DELETE FROM kin_offline_skips WHERE kind = 'message' AND at < ${now - SKIP_KEEP_MS}`.pipe(
-        Effect.catch((cause) => Effect.logWarning("Kin offline skip cleanup failed", { cause })),
-      );
-      if (yield* Deferred.await(sourcesRegistered)) {
-        yield* Effect.forEach(sources, (source) => Deferred.await(source.first), { discard: true });
-        yield* Deferred.succeed(firstsDone, undefined);
-        yield* Effect.forEach(sources, (source) => Deferred.await(source.after), { discard: true });
-      }
-      yield* deliverPending().pipe(
-        Effect.provideService(KinHostCare, care.value),
-        Effect.catch((cause) => Effect.logWarning("Kin offline notice scan failed", { cause })),
-        Effect.repeat(Schedule.spaced("1 hour")),
-      );
-    }).pipe(forkParked);
+      const care = reportOffline ? yield* Effect.serviceOption(KinHostCare) : Option.none();
+      const started = yield* Deferred.make<ReadonlyMap<KinOrgId, number>>();
+      const chatDone = yield* Deferred.make<void>();
+      const sourcesRegistered = yield* Deferred.make<boolean>();
+      // A source's first pass, then one begun after every first pass: the first passes hand on
+      // work (a trigger's fire, a drained run) that only a later pass finishes or skips.
+      const sources: Array<{
+        readonly first: Deferred.Deferred<void>;
+        readonly after: Deferred.Deferred<void>;
+      }> = [];
+      const firstsDone = yield* Deferred.make<void>();
 
-    return {
-      started: Deferred.await(started),
-      chatDone: Deferred.succeed(chatDone, undefined).pipe(Effect.asVoid),
-      chatReady: Deferred.await(chatDone),
-      sourcesRegistered: Effect.fn("KinOfflineCatchUp.sourcesRegistered")((built: boolean) =>
-        Deferred.succeed(sourcesRegistered, built).pipe(Effect.asVoid),
-      ),
-      observe: (scheduler) =>
-        Scheduler.Scheduler.of({
-          register: Effect.fn("KinOfflineCatchUp.observePass")(function* (name, run) {
-            if (!catchUpSources.has(name)) return yield* scheduler.register(name, run);
-            const source = {
-              first: yield* Deferred.make<void>(),
-              after: yield* Deferred.make<void>(),
-            };
-            sources.push(source);
-            yield* scheduler.register(
-              name,
-              Deferred.await(started).pipe(
-                Effect.andThen(Deferred.isDone(firstsDone)),
-                Effect.flatMap((late) =>
-                  run.pipe(
-                    Effect.ensuring(
-                      Deferred.succeed(late ? source.after : source.first, undefined),
+      yield* Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        const rows = yield* sql<{ orgId: KinOrgId; lastAlive: number }>`
+        SELECT org_id AS "orgId", last_alive_at AS "lastAlive"
+        FROM kin_org_state WHERE last_alive_at IS NOT NULL`.pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Kin offline window unavailable", { cause }).pipe(Effect.as([])),
+          ),
+        );
+        yield* pruneSkips(now, false).pipe(
+          Effect.catch((cause) => Effect.logWarning("Kin offline skip cleanup failed", { cause })),
+        );
+        yield* Deferred.succeed(
+          started,
+          new Map(rows.map(({ orgId, lastAlive }) => [orgId, lastAlive])),
+        );
+        yield* Deferred.await(chatDone);
+        // A crash during recovery must leave the previous window and its skip rows available.
+        yield* sql
+          .withTransaction(
+            (reportOffline ? recordOfflineWindow(now) : Effect.void).pipe(
+              Effect.andThen(writeHeartbeat(now)),
+              Effect.andThen(pruneSkips(now, true)),
+            ),
+          )
+          .pipe(Effect.catch((cause) => Effect.logWarning("Kin liveness write failed", { cause })));
+        yield* Clock.currentTimeMillis.pipe(
+          Effect.flatMap(writeHeartbeat),
+          Effect.catch((cause) => Effect.logWarning("Kin liveness write failed", { cause })),
+          Effect.schedule(Schedule.spaced(MINUTE_MS)),
+          Effect.delay(MINUTE_MS),
+          Effect.forkScoped,
+        );
+        if (Option.isNone(care)) return;
+        if (yield* Deferred.await(sourcesRegistered)) {
+          yield* Effect.forEach(sources, (source) => Deferred.await(source.first), {
+            discard: true,
+          });
+          yield* Deferred.succeed(firstsDone, undefined);
+          yield* Effect.forEach(sources, (source) => Deferred.await(source.after), {
+            discard: true,
+          });
+        }
+        yield* deliverPending().pipe(
+          Effect.provideService(KinHostCare, care.value),
+          Effect.catch((cause) => Effect.logWarning("Kin offline notice scan failed", { cause })),
+          Effect.repeat(Schedule.spaced("1 hour")),
+        );
+      }).pipe(forkParked);
+
+      return {
+        started: Deferred.await(started).pipe(Effect.asVoid),
+        lastAlive: Deferred.await(started),
+        chatDone: Deferred.succeed(chatDone, undefined).pipe(Effect.asVoid),
+        chatReady: Deferred.await(chatDone),
+        sourcesRegistered: Effect.fn("KinOfflineCatchUp.sourcesRegistered")((built: boolean) =>
+          Deferred.succeed(sourcesRegistered, built).pipe(Effect.asVoid),
+        ),
+        observe: (scheduler) =>
+          Scheduler.Scheduler.of({
+            register: Effect.fn("KinOfflineCatchUp.observePass")(function* (name, run) {
+              if (!catchUpSources.has(name)) return yield* scheduler.register(name, run);
+              const source = {
+                first: yield* Deferred.make<void>(),
+                after: yield* Deferred.make<void>(),
+              };
+              sources.push(source);
+              yield* scheduler.register(
+                name,
+                Deferred.await(started).pipe(
+                  Effect.andThen(Deferred.isDone(firstsDone)),
+                  Effect.flatMap((late) =>
+                    run.pipe(
+                      Effect.ensuring(
+                        Deferred.succeed(late ? source.after : source.first, undefined),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            );
+              );
+            }),
           }),
-        }),
-    };
-  }),
-);
+      };
+    }),
+  );
+
+export const layer = initialPassLayer(true);
+export const withoutMemoryLayer = initialPassLayer(false);

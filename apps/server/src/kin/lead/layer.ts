@@ -564,7 +564,10 @@ const unconfigured = containStartup(
       yield* Effect.logError(
         "Kin agents can't run: no memory repository is set (KIN_MEMORY_REPOSITORIES)",
       );
-      return ChatWake.unconfiguredLayer.pipe(Layer.provide(KinChatRepository.layer));
+      return ChatWake.unconfiguredLayer.pipe(
+        Layer.provide(OfflineCatchUp.withoutMemoryLayer),
+        Layer.provide(KinChatRepository.layer),
+      );
     }),
   ),
 );
