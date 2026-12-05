@@ -8,7 +8,8 @@ export const MOBILE_CONFIG_FILE = "apps/mobile/app.config.ts";
 /** Ops values the owner supplies; unset ones leave the build without that capability. */
 export const MOBILE_OPS_ENV = {
   KIN_APPLE_TEAM_ID: "iOS signing team (appleTeamId)",
-  KIN_EAS_PROJECT_ID: "Expo project for OTA updates (extra.eas.projectId, updates.url)",
+  KIN_EAS_PROJECT_ID: "Expo project (extra.eas.projectId; update feed if KIN_UPDATES_URL is unset)",
+  KIN_UPDATES_URL: "Optional self-hosted OTA feed URL (updates.url)",
   KIN_EXPO_OWNER: "Expo account that owns the EAS project (owner)",
   KIN_UPDATES_CODE_SIGNING_CERT:
     "OTA updates: they need a signing certificate, a path from apps/mobile (updates.codeSigningCertificate)",
@@ -80,6 +81,7 @@ export function brandMobileConfig(source: string): {
   if (updates) {
     const projectId = env("KIN_EAS_PROJECT_ID");
     const cert = env("KIN_UPDATES_CODE_SIGNING_CERT");
+    const url = env("KIN_UPDATES_URL");
     set(updates, "codeSigningCertificate", 0, () => "");
     // The url value also carries the code-signing pairs, which upstream doesn't have.
     set(
@@ -87,14 +89,14 @@ export function brandMobileConfig(source: string): {
       "url",
       1,
       () =>
-        `${projectId} ? \`https://u.expo.dev/\${${projectId}}\` : undefined,\n` +
+        `${url} || (${projectId} ? \`https://u.expo.dev/\${${projectId}}\` : undefined),\n` +
         `    codeSigningCertificate: ${cert},\n` +
         `    codeSigningMetadata: ${cert} ? { keyid: "main", alg: "rsa-v1_5-sha256" } : undefined`,
     );
     set(updates, "requestHeaders", 0, () => "");
     // Local builds have no EAS build profile to inject the channel.
     set(updates, "enabled", 1, (current) => {
-      const enabled = `Boolean(${projectId}) && Boolean(${cert}) && (${current.text()})`;
+      const enabled = `Boolean(${url} || ${projectId}) && Boolean(${cert}) && (${current.text()})`;
       return (
         `${enabled},\n` +
         `    requestHeaders: ${enabled} ? { "expo-channel-name": process.env.KIN_UPDATES_CHANNEL || "production" } : undefined`

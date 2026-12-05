@@ -355,40 +355,95 @@ describe("brandMobileConfig", () => {
   const projectId = "00000000-0000-4000-8000-000000000001";
   const certificate = "/tmp/update-certificate.pem";
 
+  const selfHosted = "https://updates.example.test/manifest";
+  const expoHosted = `https://u.expo.dev/${projectId}`;
+
   it.each([
-    ["default channel", projectId, certificate, undefined, undefined, "production"],
-    ["custom channel", projectId, certificate, undefined, "preview", "preview"],
-    ["empty channel", projectId, certificate, undefined, "", "production"],
+    [
+      "default channel",
+      projectId,
+      certificate,
+      undefined,
+      undefined,
+      "production",
+      undefined,
+      expoHosted,
+    ],
+    [
+      "custom channel",
+      projectId,
+      certificate,
+      undefined,
+      "preview",
+      "preview",
+      undefined,
+      expoHosted,
+    ],
+    ["empty channel", projectId, certificate, undefined, "", "production", "", expoHosted],
     ["no project", undefined, certificate, undefined, undefined, undefined],
     ["no certificate", projectId, undefined, undefined, undefined, undefined],
     ["explicitly off", projectId, certificate, "0", undefined, undefined],
-  ])("evaluates update settings with %s", (_, id, cert, enabled, override, channel) => {
-    const { output, problems } = brandMobileConfig(config);
-    assert.deepStrictEqual(problems, []);
-    const updates = NodeVM.runInNewContext(output + "\nconfig.updates", {
-      APP_VARIANT: "production",
-      HOSTED_APP_HOST: "example.test",
-      isIosPersonalTeamBuild: false,
-      process: {
-        env: {
-          KIN_EAS_PROJECT_ID: id,
-          KIN_UPDATES_CODE_SIGNING_CERT: cert,
-          KIN_UPDATES_CHANNEL: override,
-          T3CODE_MOBILE_UPDATES_ENABLED: enabled,
+    [
+      "self-hosted with no project",
+      undefined,
+      certificate,
+      undefined,
+      "preview",
+      "preview",
+      selfHosted,
+      selfHosted,
+    ],
+    [
+      "self-hosted takes precedence",
+      projectId,
+      certificate,
+      undefined,
+      undefined,
+      "production",
+      selfHosted,
+      selfHosted,
+    ],
+    [
+      "self-hosted without a certificate",
+      projectId,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      selfHosted,
+    ],
+    ["self-hosted explicitly off", undefined, certificate, "0", undefined, undefined, selfHosted],
+  ])(
+    "evaluates update settings with %s",
+    (_, id, cert, enabled, override, channel, url?: string, expectedUrl?: string) => {
+      const { output, problems } = brandMobileConfig(config);
+      assert.deepStrictEqual(problems, []);
+      const updates = NodeVM.runInNewContext(output + "\nconfig.updates", {
+        APP_VARIANT: "production",
+        HOSTED_APP_HOST: "example.test",
+        isIosPersonalTeamBuild: false,
+        process: {
+          env: {
+            KIN_EAS_PROJECT_ID: id,
+            KIN_UPDATES_CODE_SIGNING_CERT: cert,
+            KIN_UPDATES_CHANNEL: override,
+            KIN_UPDATES_URL: url,
+            T3CODE_MOBILE_UPDATES_ENABLED: enabled,
+          },
         },
-      },
-    });
-    assert.deepEqual(
-      updates.requestHeaders,
-      channel ? { "expo-channel-name": channel } : undefined,
-    );
-    assert.strictEqual(updates.enabled, channel !== undefined);
-    if (channel) {
-      assert.strictEqual(updates.url, `https://u.expo.dev/${projectId}`);
-      assert.strictEqual(updates.codeSigningCertificate, certificate);
-      assert.deepEqual(updates.codeSigningMetadata, { keyid: "main", alg: "rsa-v1_5-sha256" });
-    }
-  });
+      });
+      assert.deepEqual(
+        updates.requestHeaders,
+        channel ? { "expo-channel-name": channel } : undefined,
+      );
+      assert.strictEqual(updates.enabled, channel !== undefined);
+      if (channel) {
+        assert.strictEqual(updates.url, expectedUrl);
+        assert.strictEqual(updates.codeSigningCertificate, certificate);
+        assert.deepEqual(updates.codeSigningMetadata, { keyid: "main", alg: "rsa-v1_5-sha256" });
+      }
+    },
+  );
 
   it("reports a key upstream moved instead of guessing", () => {
     const { output, problems } = brandMobileConfig(config.replace('  owner: "pingdotgg",\n', ""));
