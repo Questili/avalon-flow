@@ -1,8 +1,4 @@
-import * as ProofKeySessions from "./kin/auth/ProofKeySessions.ts";
-import * as Kin from "./kin/layer.ts";
-import * as ReferenceRates from "./kin/work/referenceRates.ts";
-import * as BankAlertReader from "./kin/work/statements/BankAlertReader.ts";
-import * as ToolBlockStarts from "./kin/reply/ToolBlockStarts.ts";
+import * as Kin from "./kin/replay/serverLayers.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
@@ -603,13 +599,8 @@ const layerProjectFaviconResolver = ProjectFaviconResolver.layer.pipe(
 
 const layerServerEnvironment = ServerEnvironment.layer.pipe(Layer.provide(ServerSecretStore.layer));
 
-export const layerKinRegistry = Kin.mcpRegistryLayer(
-  McpSessionRegistry.layer,
-  layerServerSettings,
-).pipe(Layer.provide(layerServerEnvironment));
-
 export const layerAuth = EnvironmentAuth.layer.pipe(
-  Layer.provide(ProofKeySessions.layer),
+  Layer.provide(Kin.proofKeySessions),
   Layer.provideMerge(layerPersistence),
   Layer.provide(layerServerEnvironment),
   Layer.provide(ServerSecretStore.layer),
@@ -758,14 +749,13 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer,
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   HeldHooksWaker.layer,
-  layerThreadSettlementWorker,
-  layerIdleCompactionWorker,
+  Kin.workers(layerThreadSettlementWorker, layerIdleCompactionWorker),
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),
     Layer.provide(layerServerRestart),
   ),
-  layerThreadPullRequestWorker,
+  Kin.workers(layerThreadPullRequestWorker),
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
@@ -824,12 +814,13 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(layerVcs),
   Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
   Layer.provideMerge(layerPersistence),
-  Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),
+  Layer.provideMerge(Layer.mergeAll(Keybindings.layer, Kin.usageSources(UsageLimitSources.layer))),
   Layer.provideMerge(ProviderRegistry.layer),
   Layer.provideMerge(
     ProviderInstanceRegistryHydration.layer.pipe(
       Layer.provide(SqlitePersistence.layerConfig),
       Layer.provide(layerNativeTelemetry),
+      Kin.providerInstances,
     ),
   ),
   // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
@@ -844,7 +835,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
         Layer.provide(layerServerSettings),
       ),
       CodexInstallation.CodexInstallation.layer,
-    ),
+    ).pipe(Kin.offlineInstallers),
   ),
 );
 
@@ -858,7 +849,6 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
       ResetCreditCoordinator.layer,
       ProviderLatestVersions.layer,
       McpProviderSessions.layer,
-      ToolBlockStarts.layer,
     ),
   ),
   Layer.provideMerge(
@@ -904,7 +894,9 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(TraceDiagnostics.layer),
   Layer.provideMerge(TriageService.layer.pipe(Layer.provide(GitVcsDriver.layer))),
   // Layers memoize by reference, so this is the same policy the settings layer reads.
-  Layer.provideMerge(AnalyticsService.layer.pipe(Layer.provide(ManagedPolicy.layer))),
+  Layer.provideMerge(
+    AnalyticsService.layer.pipe(Layer.provide(ManagedPolicy.layer), Kin.analytics),
+  ),
   Layer.provideMerge(ExternalLauncher.layer),
   Layer.provideMerge(RemoteOpenTargets.layer),
   Layer.provideMerge(DirectEndpoints.layer.pipe(Layer.provide(layerServerEnvironment))),
@@ -950,11 +942,10 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
-    Ws.layer.pipe(HttpRouter.provideRequest(BankAlertReader.layer)),
+    Ws.layer.pipe(HttpRouter.provideRequest(Kin.bankAlertReader)),
     speechStreamRouteLayer,
   ),
   Kin.mcpLayer(McpHttpServer.layer).pipe(
-    Layer.provide(BankAlertReader.layer),
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),
@@ -1227,7 +1218,7 @@ const layerMakeServer = Layer.unwrap(
       Effect.gen(function* () {
         const cloudLink = yield* CloudLink.CloudLink;
         // CloudLink unlinks on startup when the policy turns Connect off; nothing to restore.
-        if (!ManagedLimits.allowsConnect(yield* ManagedPolicy.ManagedPolicy)) {
+        if (!(yield* Kin.connectAllowed)) {
           yield* Deferred.succeed(cloudLinkParked, undefined).pipe(Effect.orDie);
           return;
         }
@@ -1431,7 +1422,7 @@ const layerMakeServer = Layer.unwrap(
       }),
     );
 
-    const layerRuntimeServices = ServerRuntimeStartup.layerWithOptions({
+    const layerRuntimeServices = Kin.startupLayer({
       activate: Deferred.succeed(activation, undefined).pipe(Effect.asVoid),
       abort: (error) => Deferred.die(activation, error).pipe(Effect.asVoid),
       awaitAuxiliaryParked: Effect.all(
@@ -1466,9 +1457,10 @@ const layerMakeServer = Layer.unwrap(
     return layerServerApplication.pipe(
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
       Layer.provideMerge(layerRuntimeServices),
-      // Only the running server fetches the daily reference rates; no test of Kin's layers does.
       Layer.provideMerge(
-        layerKinRegistry.pipe(Layer.provide(Layer.succeed(ReferenceRates.HostFetches, true))),
+        Kin.withRunningKin(McpSessionRegistry.layer, layerServerSettings).pipe(
+          Layer.provide(ServerEnvironment.layer.pipe(Layer.provide(ServerSecretStore.layer))),
+        ),
       ),
       Layer.provide(layerActivation),
       Layer.provideMerge(
@@ -1483,6 +1475,7 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(layerPlatformServices),
       Layer.provideMerge(FeatureFlags.layer),
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),
+      Kin.beforeServing,
     );
   }),
 ).pipe(Layer.provide(ProcessRunner.layer));

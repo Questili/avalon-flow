@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
 import {
   formatKinWhen,
@@ -291,7 +292,7 @@ const make = Effect.gen(function* () {
   const checkout = Option.getOrUndefined(yield* Config.option(Config.String("KIN_CHECKOUT")));
   // Dev only: a checkout whose clean script runs on this server's own temp folder, nothing else.
   const devCheckout =
-    checkout === undefined
+    checkout === undefined && !(yield* isSealed)
       ? Option.getOrUndefined(yield* Config.option(Config.String("KIN_DEV_HOST_CARE")))
       : undefined;
   const host = checkout !== undefined || devCheckout !== undefined;
