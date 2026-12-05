@@ -669,7 +669,7 @@ const make = Effect.gen(function* () {
         noticeServices,
       ),
     ),
-    Effect.ensuring(initialPass?.chatDone ?? Effect.void),
+    Effect.andThen(initialPass?.chatDone ?? Effect.void),
     Effect.andThen(
       Stream.runForEach(events, (event) =>
         event.type === "message.posted"
@@ -761,7 +761,7 @@ export const unconfiguredLayer = Layer.effectDiscard(
     const initialPass = yield* InitialPass;
     yield* (initialPass?.lastAlive ?? noLastAlive).pipe(
       Effect.flatMap((lastAlive) => catchUp(lastAlive, (message) => explain(message, true), true)),
-      Effect.ensuring(initialPass?.chatDone ?? Effect.void),
+      Effect.andThen(initialPass?.chatDone ?? Effect.void),
       Effect.andThen(
         Stream.runForEach(events, (event) =>
           event.type === "message.posted" ? explain(event.message) : Effect.void,
