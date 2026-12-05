@@ -1,3 +1,4 @@
+import { KEY_MESSAGE_SOURCE_PREFIX } from "../chat/keySent.ts";
 import { capText, cutText } from "../text.ts";
 import type { KinAgentId, KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -673,9 +674,17 @@ export const inheritOutside = Effect.fn("KinOutsideContent.inherit")(function* (
   const events =
     input.eventIds.length === 0
       ? []
-      : yield* sql<{ source: string }>`SELECT outside_from AS source FROM kin_event_outside
-          WHERE org_id = ${input.orgId} AND event_id IN ${sql.in(input.eventIds)}
-            AND outside_from <> ''
+      : yield* sql<{ source: string }>`SELECT event_id, outside_from AS source
+          FROM kin_event_outside WHERE org_id = ${input.orgId}
+            AND event_id IN ${sql.in(input.eventIds)} AND outside_from <> ''
+          UNION ALL
+          SELECT e.event_id, origin.outside_from AS source FROM kin_events e
+          JOIN kin_event_outside origin ON origin.org_id = e.org_id
+            AND origin.event_id = ${KEY_MESSAGE_SOURCE_PREFIX} || json_extract(e.json, '$.messageId')
+          WHERE e.org_id = ${input.orgId} AND e.tag = 'chat.message'
+            AND e.event_id IN ${sql.in(input.eventIds)} AND origin.outside_from <> ''
+            AND NOT EXISTS (SELECT 1 FROM kin_event_outside stamp
+              WHERE stamp.org_id = e.org_id AND stamp.event_id = e.event_id AND stamp.outside_from <> '')
           ORDER BY event_id`;
   const stamps = events.map((row) => row.source);
   for (const item of input.items ?? []) {
