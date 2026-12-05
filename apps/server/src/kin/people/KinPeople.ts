@@ -1426,21 +1426,36 @@ export const make = Effect.gen(function* () {
     session: AuthenticatedSession,
     input: KinPeopleSetGithubLoginInput,
   ) {
-    const caller = (yield* identity.resolve(session)).find((p) => p.orgId === input.orgId);
-    if (caller === undefined) return yield* missing;
     return yield* sql
       .withTransaction(
         Effect.gen(function* () {
-          yield* person(input.orgId, input.personId);
+          const caller = (yield* identity.resolve(session)).find((p) => p.orgId === input.orgId);
+          if (caller === undefined) return yield* missing;
+          const current = yield* person(input.orgId, input.personId);
           const own = caller.personId === input.personId;
-          if ((!own || input.githubLogin !== null) && !(yield* level(input.orgId, caller.personId)))
-            return yield* denied;
+          const ownerLevel = yield* level(input.orgId, caller.personId);
+          if ((!own || input.confirm === true) && !ownerLevel) return yield* denied;
           if (!own) yield* mayActOn(caller, input.orgId, input.personId);
 
-          if (input.githubLogin !== null) {
+          const { githubLogin } = input;
+          if (input.confirm === true) {
+            const [active] = yield* sql<{ pending: string | null }>`
+              SELECT github_login_pending AS pending FROM kin_people
+              WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND removed_at IS NULL`;
+            if (
+              active === undefined ||
+              githubLogin === null ||
+              githubLogin !== (active.pending ?? current.githubLogin)
+            )
+              return yield* new KinChatError({
+                reason: "invalid_state",
+                message: "The GitHub username changed. Check it before confirming.",
+              });
+          }
+          if (githubLogin !== null) {
             const clashes =
               yield* sql`SELECT person_id FROM kin_people WHERE org_id = ${input.orgId}
-              AND lower(github_login) = lower(${input.githubLogin}) AND person_id != ${input.personId} ORDER BY person_id`.pipe(
+              AND lower(github_login) = lower(${githubLogin}) AND person_id != ${input.personId} ORDER BY person_id`.pipe(
                 Effect.mapError(toPersistenceSqlError("KinPeople.githubLoginClash")),
               );
             if (clashes.length)
@@ -1449,11 +1464,16 @@ export const make = Effect.gen(function* () {
                 message: "That GitHub login is already linked to someone.",
               });
           }
-          yield* sql`UPDATE kin_people SET github_login = ${input.githubLogin} WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
+          const pending =
+            !ownerLevel && githubLogin !== null && githubLogin !== current.githubLogin;
+          yield* sql`UPDATE kin_people
+            SET github_login = ${pending ? null : githubLogin},
+                github_login_pending = ${pending ? githubLogin : null}
+            WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
             Effect.mapError(toPersistenceSqlError("KinPeople.setGithubLogin")),
           );
           yield* refresh.touch(input.orgId, "people");
-          return yield* person(input.orgId, input.personId);
+          return { ...current, githubLogin: pending ? null : githubLogin };
         }),
       )
       .pipe(Effect.mapError(sqlError("KinPeople.setGithubLogin")));
@@ -1702,10 +1722,12 @@ export const make = Effect.gen(function* () {
     const logins = yield* sql<{
       personId: string;
       login: string | null;
+      pending: string | null;
       ring: number | null;
       settleAfter: number | null;
     }>`
-      SELECT person_id AS "personId", github_login AS login, answers_ring AS ring,
+      SELECT person_id AS "personId", github_login AS login, github_login_pending AS pending,
+        answers_ring AS ring,
         chats_settle_after_hours AS "settleAfter" FROM kin_people
       WHERE org_id = ${orgId} ORDER BY person_id`.pipe(
       Effect.mapError(toPersistenceSqlError("KinPeople.githubLogins")),
@@ -1717,7 +1739,12 @@ export const make = Effect.gen(function* () {
       return {
         ...profile,
         canEdit: editable.has(profile.personId),
-        ...(editable.has(profile.personId) ? { githubLogin: own?.login ?? null } : {}),
+        ...(editable.has(profile.personId)
+          ? {
+              githubLogin: own?.pending ?? own?.login ?? null,
+              ...(own?.pending == null ? {} : { githubLoginPending: true as const }),
+            }
+          : {}),
         // Only they set these, so only they read them.
         ...(isReader && own?.ring != null ? { answersRing: own.ring === 1 } : {}),
         ...(isReader && own?.settleAfter != null
