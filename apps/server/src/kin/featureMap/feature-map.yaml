@@ -2049,6 +2049,13 @@ features:
       - apps/server/src/kin/numbers/KinNumbers.test.ts
 
 unlisted:
+  "rpc:kin.scheduled.list": Served; web and phone Scheduled screens are not wired yet.
+  "rpc:kin.scheduled.get": Served; web and phone Scheduled screens are not wired yet.
+  "rpc:kin.scheduled.pause": Served; web and phone Scheduled screens are not wired yet.
+  "rpc:kin.scheduled.resume": Served; web and phone Scheduled screens are not wired yet.
+  "rpc:kin.scheduled.delete": Served; web and phone Scheduled screens are not wired yet.
+  "rpc:kin.scheduled.runNow": Served; web and phone Scheduled screens are not wired yet.
+  "rpc:kin.scheduled.edit": Served; web and phone Scheduled screens are not wired yet.
   "tool:kin_place": Reads paths across this whole map, not one feature in it.
   "phone:KinCompanyChats": Landing for a retired approval notification; opens Chats for that company.
   "web:numbers": Old address; Numbers left the app, and it opens Avalon Flow's home.
