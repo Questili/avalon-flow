@@ -9,7 +9,6 @@ export default Effect.gen(function* () {
   const wakeups = yield* sql<{ name: string }>`SELECT name FROM pragma_table_info('kin_wakeups')`;
   if (!wakeups.some((column) => column.name === "why_chat_id")) {
     yield* sql`ALTER TABLE kin_wakeups ADD COLUMN why_chat_id TEXT`;
-    yield* sql`ALTER TABLE kin_wakeups ADD COLUMN why_person_id TEXT`;
     yield* sql`ALTER TABLE kin_wakeups ADD COLUMN why_code TEXT`;
   }
   const events = yield* sql<{ name: string }>`SELECT name FROM pragma_table_info('kin_events')`;
@@ -23,12 +22,7 @@ export default Effect.gen(function* () {
           JOIN kin_events e ON e.org_id = w.org_id AND e.event_id = j.value
           JOIN kin_chats c ON c.org_id = e.org_id AND c.chat_id = json_extract(CASE WHEN json_valid(e.json) THEN e.json END, '$.chatId')
           ORDER BY j.key LIMIT 1),
-        (SELECT l.owner_chat_id FROM kin_leads l WHERE l.org_id = w.org_id AND l.agent_id = w.agent_id)),
-      why_person_id = (SELECT CASE WHEN COUNT(DISTINCT m.author_person_id) = 1 THEN MIN(m.author_person_id) END
-        FROM json_each(CASE WHEN json_valid(w.event_ids) THEN w.event_ids END) j JOIN kin_events e ON e.org_id = w.org_id AND e.event_id = j.value
-        JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(CASE WHEN json_valid(e.json) THEN e.json END, '$.messageId')
-          AND m.chat_id = json_extract(CASE WHEN json_valid(e.json) THEN e.json END, '$.chatId') AND m.author_kind = 'human'
-        WHERE e.tag IN ('chat.message', 'widget.action'))
+        (SELECT l.owner_chat_id FROM kin_leads l WHERE l.org_id = w.org_id AND l.agent_id = w.agent_id))
       WHERE w.started_at >= ${since} AND w.why_chat_id IS NULL`;
     yield* sql`WITH attempts AS (
       SELECT w.org_id, w.wakeup_id, j.value AS event_id,

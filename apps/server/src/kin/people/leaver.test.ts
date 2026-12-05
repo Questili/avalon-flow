@@ -1272,6 +1272,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_pulse_nudges: "agent_id person_id",
   kin_pulse_told: "person_id",
   kin_push_devices: "person_id",
+  // Phone decisions grant no authority and age out after seven days, even if the person leaves.
+  kin_push_outcomes: "person_id",
   kin_push_rings: "person_id",
   // Their devices go with their access, so nothing is withdrawn to them; the rows age out in 7 days.
   kin_push_sent: "person_id",

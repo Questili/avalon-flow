@@ -130,7 +130,12 @@ const turnSources = (
       at: sql`w.started_at`,
       chatId: sql`w.why_chat_id`,
       agentId: sql`w.agent_id`,
-      personId: sql`w.why_person_id`,
+      personId: sql`(SELECT CASE WHEN COUNT(DISTINCT m.author_person_id) = 1 THEN MIN(m.author_person_id) END
+        FROM json_each(CASE WHEN json_valid(w.event_ids) THEN w.event_ids END) j
+        JOIN kin_events e ON e.org_id = w.org_id AND e.event_id = j.value
+        JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = ${eventMessage}
+          AND m.chat_id = ${eventChat} AND m.author_kind = 'human'
+        WHERE e.tag IN ('chat.message', 'widget.action'))`,
       wakeupId: sql`w.wakeup_id`,
       startedAt: sql`COALESCE(w.launched_at, w.started_at)`,
       endedAt: sql`w.ended_at`,
