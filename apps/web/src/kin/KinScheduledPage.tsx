@@ -586,9 +586,9 @@ function ItemDetail(props: {
                 </span>
                 <span
                   className={
-                    one.outcome === "posted"
-                      ? "min-w-0 flex-1 text-foreground"
-                      : "min-w-0 flex-1 text-destructive-foreground"
+                    one.outcome === "could_not_run"
+                      ? "min-w-0 flex-1 text-destructive-foreground"
+                      : "min-w-0 flex-1 text-foreground"
                   }
                 >
                   {scheduledOutcome(one)}

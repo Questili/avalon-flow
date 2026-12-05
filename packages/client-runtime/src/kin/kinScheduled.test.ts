@@ -81,9 +81,8 @@ describe("Scheduled rows", () => {
       tone: "failed",
       text: "Couldn't run",
     });
-    expect(
-      kinScheduledStatus(row("d", { lastRun: { at: failed.at, outcome: "posted" } })),
-    ).toBeNull();
+    for (const outcome of ["posted", "nothing_new", "handed_off"] as const)
+      expect(kinScheduledStatus(row("d", { lastRun: { at: failed.at, outcome } }))).toBeNull();
   });
 
   it("shows a written pause note but not an automatic pause's reason twice", () => {
@@ -92,6 +91,9 @@ describe("Scheduled rows", () => {
       "Back in January",
     );
     expect(kinScheduledPauseNoteShown(null)).toBeNull();
+    expect(
+      kinScheduledStatus(row("auto", { pause: { by: null, note: "Paused after 3 failed runs" } })),
+    ).toEqual({ tone: "paused", text: "Paused after 3 failed runs" });
   });
 
   it("says when and how often on the item's own clock", () => {

@@ -193,6 +193,34 @@ describe("Scheduled, an item", () => {
     ]);
   });
 
+  it("reads a quiet run and a hand-off as results, and offers Resume after an automatic pause", async () => {
+    const item = row("s-1", {
+      pause: { by: null, note: "Paused after 3 failed runs" },
+      lastRun: { at: "2026-12-04T09:00:00.000Z", outcome: "handed_off" },
+      can: { ...can, pause: false, resume: true },
+    });
+    setup({
+      list: { items: [item], canListEveryone: false, allowance },
+      detail: {
+        item,
+        words: "w",
+        runs: [
+          { at: "2026-12-04T09:00:00.000Z", outcome: "handed_off" },
+          { at: "2026-12-03T09:00:00.000Z", outcome: "nothing_new" },
+        ],
+      },
+    });
+    await using _screen = await render(scheduledPage({ item: "s-1" }));
+    const sheet = page.getByRole("dialog");
+    await expect.element(sheet.getByText("Paused after 3 failed runs")).toBeVisible();
+    await expect.element(sheet.getByRole("button", { name: "Resume" })).toBeVisible();
+    for (const text of ["Handed to agent", "Nothing new to report"]) {
+      await expect.element(sheet.getByText(text)).toBeVisible();
+      await expect.element(sheet.getByText(text)).not.toHaveClass(/text-destructive/);
+    }
+    await expect.element(sheet.getByText(/^Couldn't run/)).not.toBeInTheDocument();
+  });
+
   it("says the host's refusal in the sheet and keeps the item open", async () => {
     const item = row("s-1");
     setup({
