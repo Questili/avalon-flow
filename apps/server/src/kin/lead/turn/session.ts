@@ -268,14 +268,17 @@ export class KinSessions extends Context.Service<
             Effect.catchDefect((cause) => Effect.succeed(Result.fail(cause))),
           )
         : Result.succeed(false);
-      if (Option.isSome(kin) && Option.isSome(kin.value.services)) {
-        const sql = Context.get(kin.value.services.value, SqlClient.SqlClient);
-        whyHealthState(sql).guard = Option.isNone(policy)
+      const diagnostics = Option.flatMap(kin, (server) =>
+        Option.flatMap(server.services, (services) =>
+          Context.getOption(services, SqlClient.SqlClient),
+        ),
+      );
+      if (Option.isSome(diagnostics))
+        whyHealthState(diagnostics.value).guard = Option.isNone(policy)
           ? "not_configured"
           : Result.isSuccess(guard) && guard.success
             ? "ready"
             : "unavailable";
-      }
       const shellOf = Effect.fn("KinSessions.shell")(function* (
         sessions: KinAgentSessionPolicy["Service"],
         thread: ThreadId,
