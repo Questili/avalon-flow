@@ -52,7 +52,14 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
-import { use, useEffect, useRef, useState, type ComponentPropsWithRef } from "react";
+import {
+  use,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentPropsWithRef,
+  type ComponentRef,
+} from "react";
 import {
   AppState,
   Platform,
@@ -63,7 +70,12 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
-import { KeyboardStickyView, useKeyboardState } from "react-native-keyboard-controller";
+import {
+  KeyboardController,
+  KeyboardEvents,
+  KeyboardStickyView,
+  useKeyboardState,
+} from "react-native-keyboard-controller";
 import Animated, { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -76,7 +88,7 @@ import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { LoadingStrip } from "../../components/ui/LoadingStrip";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { useBarOverlap, useContentTopInset } from "../../components/ui/useBarInset";
+import { useContentTopInset } from "../../components/ui/useBarInset";
 import { useReduceMotionEnabled } from "../../lib/appState";
 import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
@@ -97,6 +109,8 @@ import {
   type KinComposerHandle,
 } from "./components/KinComposer";
 import { KinFoldLine } from "./components/KinFoldLine";
+import { KinFeedReveal } from "./components/kinFeedReveal";
+import { KinScrollToEnd } from "./components/KinScrollToEnd";
 import { askForKinNotifications } from "./notifications/installKinNotifications";
 import { kinStackWithoutChat } from "./state/kinChatStack";
 import { resetRootStack } from "../../lib/root-stack-reset";
@@ -1088,7 +1102,7 @@ function KinChatFeed(props: {
     personId: props.viewer.personId,
     members: props.members,
   });
-  const barSpace = useBarOverlap();
+  const barSpace = useContentTopInset();
   const hasTopSlot = standIn !== null || pins.visible;
   const barOverlap = hasTopSlot ? 0 : barSpace;
   const markdownStyle = useMarkdownPreviewStyles().nativeTextStyle;
@@ -1115,6 +1129,30 @@ function KinChatFeed(props: {
     KIN_COMPOSER_COLLAPSED_HEIGHT + composerInset,
   );
   const [listHeight, setListHeight] = useState(0);
+  const overlayRef = useRef<ComponentRef<typeof View>>(null);
+  // A box opened in a card mid-feed: once the keyboard is up, scroll its bottom clear of the composer.
+  const reveal = (target: ComponentRef<typeof View>) => {
+    const scroll = () =>
+      overlayRef.current?.measureInWindow((_x, overlayTop) =>
+        target.measureInWindow((_tx, top, _w, height) => {
+          const list = listRef.current;
+          const overshoot = top + height + 12 - overlayTop;
+          if (list === null || overshoot <= 0) return;
+          void list.scrollToOffset({
+            offset: list.getState().scroll + overshoot,
+            animated: !reduceMotion,
+          });
+        }),
+      );
+    if (KeyboardController.isVisible()) {
+      scroll();
+      return;
+    }
+    const shown = KeyboardEvents.addListener("keyboardDidShow", () => {
+      shown.remove();
+      scroll();
+    });
+  };
   const onComposerLayout = (event: LayoutChangeEvent) => {
     contentInsetEndAdjustment.set(event.nativeEvent.layout.height);
     setComposerHeight(event.nativeEvent.layout.height);
@@ -1559,10 +1597,9 @@ function KinChatFeed(props: {
   // One way down at a time: the "New messages" pill does what the round button does, and says why.
   const showScrollToEnd = !followsEnd && rows.length > 0 && unseen === 0;
   const pillShown = workingStatus !== null || waiting.rows.length > 0;
-  const floatingShown = pillShown || showScrollToEnd;
   // What floats over the feed's end, so its last lines can still scroll clear of it.
   const endCoverage =
-    (floatingShown ? FLOATING_WORKING_CONTROL_COVERAGE : 0) +
+    (pillShown ? FLOATING_WORKING_CONTROL_COVERAGE : 0) +
     (unseen > 0 ? NEW_MESSAGES_PILL_COVERAGE : 0);
   const leavingRoom = endCoverage - (pillShown ? FLOATING_WORKING_CONTROL_COVERAGE : 0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scroll callbacks read, in the drag's frame, the part of the room that goes at the end
@@ -1997,13 +2034,15 @@ function KinChatFeed(props: {
               ? "other"
               : row.type
         }
-        renderItem={({ item, index }: { readonly item: KinChatRow; readonly index: number }) =>
-          marked && index === landIndex ? (
-            <View className="bg-primary/10">{renderItem({ item })}</View>
-          ) : (
-            renderItem({ item })
-          )
-        }
+        renderItem={({ item, index }: { readonly item: KinChatRow; readonly index: number }) => (
+          <KinFeedReveal value={reveal}>
+            {marked && index === landIndex ? (
+              <View className="bg-primary/10">{renderItem({ item })}</View>
+            ) : (
+              renderItem({ item })
+            )}
+          </KinFeedReveal>
+        )}
         // Both reach rows only through renderItem, which the list doesn't watch.
         extraData={[
           marked,
@@ -2077,13 +2116,13 @@ function KinChatFeed(props: {
         style={{ position: "absolute", bottom: 0, left: 0, right: 0 }}
         offset={{ closed: 0, opened: keyboardOffset }}
       >
-        <View onLayout={onComposerLayout} pointerEvents="box-none">
+        <View ref={overlayRef} onLayout={onComposerLayout} pointerEvents="box-none">
           <FloatingWorkingControl
             colorScheme={themeAppearance}
             status={workingStatus}
             devicePreview={null}
             browserPreview={null}
-            showScrollToEnd={showScrollToEnd}
+            showScrollToEnd={false}
             onScrollToEnd={jumpToEnd}
             agents={null}
             onOpenAgents={openWorking}
@@ -2091,6 +2130,9 @@ function KinChatFeed(props: {
             queueLabel={waiting.count}
             onOpenQueue={() => setWaitingOpen(true)}
           />
+          {showScrollToEnd ? (
+            <KinScrollToEnd colorScheme={themeAppearance} onPress={jumpToEnd} />
+          ) : null}
           {unseen > 0 ? (
             // Out of the overlay's measured height, so the pill never moves the feed.
             <View
@@ -2098,7 +2140,7 @@ function KinChatFeed(props: {
               className="absolute inset-x-0 items-center pb-4"
               style={{
                 bottom: "100%",
-                marginBottom: floatingShown ? FLOATING_WORKING_CONTROL_COVERAGE : 0,
+                marginBottom: pillShown ? FLOATING_WORKING_CONTROL_COVERAGE : 0,
               }}
             >
               <ControlPill
@@ -2228,9 +2270,9 @@ function useMarkdownStyleIn(
   return { ...base, color: text, strongColor: text };
 }
 
-// Messages fade under the floating bar instead of meeting it at a hard edge.
+// A hard edge backs the bar, so the words scrolling under it never sit behind its title.
 const KIN_FEED_EDGE_EFFECTS = {
-  top: "soft",
+  top: "hard",
   bottom: "hidden",
   left: "hidden",
   right: "hidden",
