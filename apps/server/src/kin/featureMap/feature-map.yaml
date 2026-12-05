@@ -459,6 +459,21 @@ features:
       - apps/server/src/kin/memory/MemoryWriter.test.ts
       - apps/server/src/kin/memory/MemoryChanges.test.ts
 
+  - id: scheduled
+    name: See the reminders and repeating agent runs set in chat, and pause, resume, run, edit or delete one
+    synonyms: [Reminders, Recurring runs, Pause a reminder]
+    tab: chats
+    web: [scheduled, button:Pause]
+    roles: { owner: web, co_owner: web, lead: web, member: web }
+    note: >-
+      The sidebar's Scheduled lists Mine, and Everyone's for the owner and co-owners, with today's
+      agent runs used of the cap. An item opens in a sheet with its words and last five runs; its
+      actions are the host's `can`. Items are still made by asking an agent in chat. No phone screen yet.
+    proof:
+      - packages/client-runtime/src/kin/kinScheduled.test.ts
+      - apps/web/src/kin/KinScheduledPage.browser.test.tsx
+      - apps/server/src/kin/scheduled/KinScheduled.test.ts
+
   - id: standing-rules
     name: Standing rules, the text every agent follows
     synonyms: [Standing rules]
@@ -2043,13 +2058,6 @@ features:
       - apps/server/src/kin/numbers/KinNumbers.test.ts
 
 unlisted:
-  "rpc:kin.scheduled.list": Served; web and phone Scheduled screens are not wired yet.
-  "rpc:kin.scheduled.get": Served; web and phone Scheduled screens are not wired yet.
-  "rpc:kin.scheduled.pause": Served; web and phone Scheduled screens are not wired yet.
-  "rpc:kin.scheduled.resume": Served; web and phone Scheduled screens are not wired yet.
-  "rpc:kin.scheduled.delete": Served; web and phone Scheduled screens are not wired yet.
-  "rpc:kin.scheduled.runNow": Served; web and phone Scheduled screens are not wired yet.
-  "rpc:kin.scheduled.edit": Served; web and phone Scheduled screens are not wired yet.
   "tool:kin_place": Reads paths across this whole map, not one feature in it.
   "phone:KinCompanyChats": Landing for a retired approval notification; opens Chats for that company.
   "web:numbers": Old address; Numbers left the app, and it opens Avalon Flow's home.

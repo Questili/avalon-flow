@@ -1,0 +1,210 @@
+import {
+  EnvironmentId,
+  KinAgentId,
+  KinChatError,
+  KinChatId,
+  KinOrgId,
+  KinPersonId,
+  KinScheduledId,
+  type KinScheduledRow,
+} from "@t3tools/contracts";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+const state = vi.hoisted(() => ({
+  list: null as unknown,
+  detail: null as unknown,
+  calls: [] as Array<{ readonly name: string; readonly input: unknown }>,
+  answer: (_name: string, _input: unknown): unknown => undefined,
+}));
+
+vi.mock(import("./useKinScheduled"), async () => {
+  const Effect = await import("effect/Effect");
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const Schema = await import("effect/Schema");
+  const { KinChatError: Refusal } = await import("@t3tools/contracts");
+  const isRefusal = Schema.is(Refusal);
+  const command = (name: string) => ({
+    label: name,
+    run: (_registry: unknown, target: { readonly input: unknown }) =>
+      Effect.suspend(() => {
+        state.calls.push({ name, input: target.input });
+        const answer = state.answer(name, target.input);
+        return isRefusal(answer) ? Effect.fail(answer) : Effect.succeed(answer);
+      }),
+    permissionAtom: () => Atom.make(true),
+  });
+  const Cause = await import("effect/Cause");
+  const read = (value: () => unknown) =>
+    Atom.make(() => {
+      const answer = value();
+      return isRefusal(answer)
+        ? AsyncResult.failure(Cause.fail(answer))
+        : AsyncResult.success(answer);
+    });
+  const list = read(() => state.list);
+  const detail = read(() => state.detail);
+  return {
+    kinScheduled: {
+      listRead: command("listRead"),
+      list: () => list,
+      get: () => detail,
+      ...Object.fromEntries(
+        ["pause", "resume", "delete", "runNow", "edit"].map((name) => [name, command(name)]),
+      ),
+    } as never,
+  };
+});
+
+import "~/index.css";
+import { render } from "../../test/render";
+import { ToastProvider } from "../components/ui/toast";
+import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { KinScheduledPage } from "./KinScheduledPage";
+
+const can = { pause: true, resume: false, delete: true, runNow: true, edit: true };
+const row = (id: string, patch: Partial<KinScheduledRow> = {}): KinScheduledRow => ({
+  id: KinScheduledId.make(id),
+  owner: { personId: KinPersonId.make("p-maya"), name: "Maya Rossi" },
+  title: "Money on Mondays",
+  agentRuns: true,
+  completed: false,
+  agent: { agentId: KinAgentId.make("a-fin"), name: "Finance" },
+  destination: { chatId: KinChatId.make("c-1"), name: "Release group" },
+  createdAt: "2026-12-01T09:00:00.000Z",
+  schedule: { type: "fixed_time", timeOfDay: "09:00", weekdays: [1] },
+  timeZone: "Europe/London",
+  nextAt: "2099-12-07T09:00:00.000Z",
+  waitsUntil: null,
+  pause: null,
+  lastRun: null,
+  can,
+  ...patch,
+});
+const allowance = { usedToday: 3, cap: 20, resetsAt: "2099-12-08T00:00:00.000Z" };
+
+function setup(input: { readonly list: unknown; readonly detail?: unknown }) {
+  state.list = input.list;
+  state.detail = input.detail ?? null;
+  state.calls = [];
+  state.answer = () => undefined;
+}
+
+const scheduledPage = (
+  props: { readonly scope?: "mine" | "everyone"; readonly item?: string } = {},
+) => (
+  <AppAtomRegistryProvider>
+    <ToastProvider>
+      <KinScheduledPage
+        environmentId={EnvironmentId.make("env-1")}
+        orgId={KinOrgId.make("org-1")}
+        scope={props.scope ?? "mine"}
+        itemId={props.item === undefined ? null : KinScheduledId.make(props.item)}
+        onScope={() => {}}
+        onOpen={() => {}}
+      />
+    </ToastProvider>
+  </AppAtomRegistryProvider>
+);
+
+describe("Scheduled, list", () => {
+  it("shows a pause before the last run's failure, the allowance, and Everyone's for owners", async () => {
+    setup({
+      list: {
+        items: [
+          row("s-1", {
+            title: "Release roundup",
+            pause: { by: { personId: KinPersonId.make("p-ana"), name: "Ana" }, note: null },
+            lastRun: { at: "2026-12-04T09:00:00.000Z", outcome: "could_not_run", reason: "x" },
+          }),
+          row("s-2", { title: "Call the landlord", agentRuns: false, agent: null }),
+        ],
+        canListEveryone: true,
+        allowance,
+      },
+    });
+    await using _screen = await render(scheduledPage());
+    await expect.element(page.getByText("Paused by Ana")).toBeVisible();
+    await expect.element(page.getByText("Couldn't run")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Just reminds · Release group")).toBeVisible();
+    await expect.element(page.getByText(/^3 of 20 agent runs used today, resets at/)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Everyone's" })).toBeVisible();
+  });
+
+  it("says how items get made when there are none, with no New button", async () => {
+    setup({ list: { items: [], canListEveryone: false, allowance } });
+    await using _screen = await render(scheduledPage());
+    await expect.element(page.getByText("Nothing scheduled yet")).toBeVisible();
+    await expect.element(page.getByText(/Ask an agent in a chat to remind you/)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Everyone's" })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "New" })).not.toBeInTheDocument();
+  });
+
+  it("gives a member asking for Everyone's the host's refusal and the way back to Mine", async () => {
+    const words = "Only the owner or a co-owner can see everyone's scheduled items.";
+    setup({ list: new KinChatError({ reason: "not_allowed", message: words }) });
+    await using _screen = await render(scheduledPage({ scope: "everyone" }));
+    await expect.element(page.getByText(words)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Mine" })).toBeVisible();
+  });
+});
+
+describe("Scheduled, an item", () => {
+  it("shows only the actions its can allows, pauses with a note and deletes after asking", async () => {
+    const item = row("s-1", { can: { ...can, edit: false } });
+    setup({
+      list: { items: [item], canListEveryone: false, allowance },
+      detail: {
+        item,
+        words: "Sum up what came in and what went out last week.",
+        runs: [
+          {
+            at: "2026-12-04T09:00:00.000Z",
+            outcome: "could_not_run",
+            reason: "The agent couldn't finish this run.",
+          },
+        ],
+      },
+    });
+    await using _screen = await render(scheduledPage({ item: "s-1" }));
+    const sheet = page.getByRole("dialog");
+    await expect
+      .element(sheet.getByText("Sum up what came in and what went out last week."))
+      .toBeVisible();
+    await expect
+      .element(sheet.getByText("Couldn't run: The agent couldn't finish this run."))
+      .toBeVisible();
+    await expect.element(sheet.getByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    await expect.element(sheet.getByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+
+    await userEvent.click(sheet.getByRole("button", { name: "Pause" }));
+    await userEvent.fill(page.getByRole("textbox", { name: "Note (optional)" }), " Away in Jan ");
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Pause" }));
+    await expect.element(page.getByText("Paused", { exact: true })).toBeVisible();
+
+    await userEvent.click(sheet.getByRole("button", { name: "Delete" }));
+    await expect.element(page.getByText("Delete it?")).toBeVisible();
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
+    await expect.element(page.getByText("Deleted")).toBeVisible();
+    expect(state.calls).toEqual([
+      { name: "pause", input: { orgId: "org-1", id: "s-1", note: "Away in Jan" } },
+      { name: "delete", input: { orgId: "org-1", id: "s-1" } },
+    ]);
+  });
+
+  it("says the host's refusal in the sheet and keeps the item open", async () => {
+    const item = row("s-1");
+    setup({
+      list: { items: [item], canListEveryone: false, allowance },
+      detail: { item, words: "w", runs: [] },
+    });
+    const words = "Only the person who set it can run it now.";
+    state.answer = (name) =>
+      name === "runNow" ? new KinChatError({ reason: "not_allowed", message: words }) : undefined;
+    await using _screen = await render(scheduledPage({ item: "s-1" }));
+    await userEvent.click(page.getByRole("button", { name: "Run now" }));
+    await expect.element(page.getByRole("alert").getByText(words)).toBeVisible();
+    await expect.element(page.getByText("No runs yet.")).toBeVisible();
+  });
+});

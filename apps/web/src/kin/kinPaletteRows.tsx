@@ -11,6 +11,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
 import {
+  CalendarClockIcon,
   CalendarDaysIcon,
   FileUpIcon,
   ContactRoundIcon,
@@ -28,6 +29,7 @@ import { KinAvatar } from "./KinAvatar";
 import { kinDestinationLink } from "./kinListSwitch";
 import { KIN_PLACE_PATH } from "./kinPlaces";
 import { kinClient } from "./kinClient";
+import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { kinPlacesAtom } from "./kinPlacesAtom";
 import { useKinSectionOn, useKinShell } from "./useKinShell";
@@ -79,6 +81,9 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   const canImport = useAtomValue(
     kinClient.importApply.permissionAtom(target?.environmentId ?? null),
   );
+  const canSchedule = useAtomValue(
+    kinScheduled.listRead.permissionAtom(target?.environmentId ?? null),
+  );
   const dealsOn = useKinSectionOn(target?.environmentId ?? null, "deals");
   const shell = useKinShell(target?.environmentId ?? null);
   const named = (text: string) => kinSectionNamed(shell, text);
@@ -114,6 +119,28 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
       ),
       description: `${mod}${index + 1}`,
     })),
+    ...(canSchedule
+      ? [
+          row(
+            "scheduled",
+            "Scheduled: reminders and repeating agent runs",
+            CalendarClockIcon,
+            [
+              "scheduled",
+              "reminders",
+              "remind",
+              "recurring",
+              "repeat",
+              "routine",
+              "pause",
+              "run now",
+            ],
+            async () => {
+              await navigate({ to: "/kin/$environmentId/$orgId/scheduled", params: target });
+            },
+          ),
+        ]
+      : []),
     ...(has("clients")
       ? [
           row(

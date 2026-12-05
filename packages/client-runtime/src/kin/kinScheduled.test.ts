@@ -1,0 +1,153 @@
+import {
+  KinAgentId,
+  KinChatId,
+  KinOrgId,
+  KinPersonId,
+  KinScheduledId,
+  type KinScheduledRow,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  kinScheduledDraft,
+  kinScheduledDraftProblem,
+  kinScheduledEditInput,
+  kinScheduledLine,
+  kinScheduledPauseNote,
+  kinScheduledPauseNoteShown,
+  kinScheduledRepeat,
+  kinScheduledSorted,
+  kinScheduledStatus,
+  kinScheduledWhen,
+} from "./kinScheduled.ts";
+
+const all = { pause: true, resume: false, delete: true, runNow: true, edit: true };
+const row = (id: string, patch: Partial<KinScheduledRow> = {}): KinScheduledRow => ({
+  id: KinScheduledId.make(id),
+  owner: { personId: KinPersonId.make("p-maya"), name: "Maya Rossi" },
+  title: id,
+  agentRuns: true,
+  completed: false,
+  agent: { agentId: KinAgentId.make("a-fin"), name: "Finance" },
+  destination: { chatId: KinChatId.make("c-1"), name: "Release group" },
+  createdAt: "2026-12-01T09:00:00.000Z",
+  schedule: { type: "fixed_time", timeOfDay: "9:30", weekdays: [1, 2, 3, 4, 5] },
+  timeZone: "Europe/London",
+  nextAt: "2026-12-07T09:30:00.000Z",
+  waitsUntil: null,
+  pause: null,
+  lastRun: null,
+  can: all,
+  ...patch,
+});
+const now = Date.parse("2026-12-07T07:00:00.000Z");
+
+describe("Scheduled rows", () => {
+  it("lists upcoming soonest first, undated after, and settled one-offs apart, newest first", () => {
+    const sorted = kinScheduledSorted([
+      row("undated", { nextAt: null }),
+      row("later", { nextAt: "2026-12-09T09:30:00.000Z" }),
+      row("old one-off", {
+        completed: true,
+        lastRun: { at: "2026-12-02T10:00:00.000Z", outcome: "posted" },
+      }),
+      row("soon"),
+      row("new one-off", {
+        completed: true,
+        lastRun: { at: "2026-12-04T10:00:00.000Z", outcome: "posted" },
+      }),
+    ]);
+    expect(sorted.upcoming.map((one) => one.title)).toEqual(["soon", "later", "undated"]);
+    expect(sorted.finished.map((one) => one.title)).toEqual(["new one-off", "old one-off"]);
+  });
+
+  it("puts a pause before a wait and a wait before a failed run", () => {
+    const failed = {
+      at: "2026-12-06T09:30:00.000Z",
+      outcome: "could_not_run",
+      reason: "x",
+    } as const;
+    const waits = "2026-12-08T00:00:00.000Z";
+    const pause = { by: { personId: KinPersonId.make("p-ana"), name: "Ana" }, note: "On leave" };
+    expect(kinScheduledStatus(row("a", { pause, waitsUntil: waits, lastRun: failed }))).toEqual({
+      tone: "paused",
+      text: "Paused by Ana",
+    });
+    expect(kinScheduledStatus(row("b", { waitsUntil: waits, lastRun: failed }))?.tone).toBe(
+      "waits",
+    );
+    expect(kinScheduledStatus(row("c", { lastRun: failed }))).toEqual({
+      tone: "failed",
+      text: "Couldn't run",
+    });
+    expect(
+      kinScheduledStatus(row("d", { lastRun: { at: failed.at, outcome: "posted" } })),
+    ).toBeNull();
+  });
+
+  it("shows a written pause note but not an automatic pause's reason twice", () => {
+    expect(kinScheduledPauseNoteShown({ by: null, note: "Paused after 3 failed runs" })).toBeNull();
+    expect(kinScheduledPauseNoteShown({ by: null, note: "Back in January" })).toBe(
+      "Back in January",
+    );
+    expect(kinScheduledPauseNoteShown(null)).toBeNull();
+  });
+
+  it("says when and how often on the item's own clock", () => {
+    const when = kinScheduledWhen(row("a", { timeZone: "Asia/Kolkata" }), now, undefined, "en-GB");
+    expect(when.text).toBe("in 2 h 30 min");
+    // The zone's name is the platform's (ICU), so only the clock is pinned here.
+    expect(when.full).toMatch(/^Mon 7 Dec, 15:00, \S/);
+    expect(kinScheduledWhen(row("b", { completed: true }), now).text).toBe("Done");
+    expect(kinScheduledWhen(row("c", { nextAt: null }), now).text).toBe("No due time");
+    expect(kinScheduledRepeat(row("d").schedule, undefined, "en-GB")).toBe("Weekdays at 09:30");
+    expect(kinScheduledRepeat({ type: "interval", everyMs: 7_200_000 })).toBe("Every 2 h");
+    expect(kinScheduledRepeat({ type: "once", runAt: "2026-12-07T09:30:00Z" })).toBe("Once");
+  });
+
+  it("names the agent and chat, and whose it is on Everyone's", () => {
+    expect(kinScheduledLine(row("a"), false)).toBe("Agent runs · Finance → Release group");
+    expect(
+      kinScheduledLine(row("b", { agentRuns: false, agent: null, destination: null }), true),
+    ).toBe("Maya Rossi · Just reminds");
+  });
+});
+
+describe("Scheduled edit", () => {
+  it("offers the form only where the host allows it on a fixed-time item", () => {
+    expect(kinScheduledDraft(row("a"), "Post the numbers")).toEqual({
+      title: "a",
+      words: "Post the numbers",
+      at: "09:30",
+      days: [1, 2, 3, 4, 5],
+    });
+    expect(kinScheduledDraft(row("b", { can: { ...all, edit: false } }), "w")).toBeNull();
+    expect(
+      kinScheduledDraft(row("c", { schedule: { type: "interval", everyMs: 3_600_000 } }), "w"),
+    ).toBeNull();
+  });
+
+  it("waits for a title, words and a day, then sends them trimmed without touching around", () => {
+    const draft = { title: " Weekly money ", words: " Sum it up ", at: "17:00", days: [5, 1] };
+    expect(kinScheduledDraftProblem({ ...draft, title: " " })).toBe("Give it a title.");
+    expect(kinScheduledDraftProblem({ ...draft, days: [] })).toBe("Pick at least one day.");
+    expect(kinScheduledDraftProblem(draft)).toBeNull();
+    expect(
+      kinScheduledEditInput(
+        { orgId: KinOrgId.make("org-1"), id: KinScheduledId.make("s-1") },
+        draft,
+      ),
+    ).toEqual({
+      orgId: "org-1",
+      id: "s-1",
+      title: "Weekly money",
+      words: "Sum it up",
+      every: { at: "17:00", days: [1, 5] },
+    });
+  });
+
+  it("leaves a blank pause note out", () => {
+    expect(kinScheduledPauseNote("  ")).toEqual({});
+    expect(kinScheduledPauseNote(" Away ")).toEqual({ note: "Away" });
+  });
+});
