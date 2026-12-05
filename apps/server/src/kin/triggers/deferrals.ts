@@ -2,6 +2,7 @@ import { sha256Hex } from "../shortHash.ts";
 import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
 import { reminderLateNoteMs } from "../handler/stale.ts";
 import {
+  KinAgentId,
   type KinAuthor,
   KinChatId,
   KinDeferralCard,
@@ -96,6 +97,7 @@ export const DeferralSnapshot = Schema.Struct({
   graceEndsAt: Schema.optional(Schema.Number),
   /** The re-armed due fire's instant while a reminder is `snoozed`. */
   snoozedUntil: Schema.optional(Schema.Number),
+  reminderAgent: Schema.optionalKey(KinAgentId),
   /** The item's chat and source event, kept when its decision card is posted, for [Start now]. */
   source: Schema.optional(
     Schema.Struct({ chat: Schema.optional(KinChatId), sourceEvent: Schema.optional(KinEventId) }),
@@ -249,7 +251,9 @@ const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
 export const promiserLead = Effect.fn("Deferrals.promiserLead")(function* (
   sql: SqlClient.SqlClient,
   orgId: KinOrgId,
-  item: DeferralSource | undefined,
+  item:
+    | (DeferralSource & Partial<Pick<MemoryItemHead, "said_by" | "trust" | "on_due">>)
+    | undefined,
 ) {
   const [made] =
     item?.source_event === undefined
@@ -260,7 +264,14 @@ export const promiserLead = Effect.fn("Deferrals.promiserLead")(function* (
     sql,
     orgId,
     made === undefined
-      ? { chatId: item?.chat, prefer: CHIEF_OF_STAFF_DOMAIN }
+      ? {
+          agentId:
+            item?.trust === "agent" && (item.on_due ?? "remind") === "remind"
+              ? item.said_by
+              : undefined,
+          chatId: item?.chat,
+          prefer: CHIEF_OF_STAFF_DOMAIN,
+        }
       : { agentId: made.agentId, prefer: CHIEF_OF_STAFF_DOMAIN },
   );
 });
@@ -272,7 +283,9 @@ export const promiserLead = Effect.fn("Deferrals.promiserLead")(function* (
 export const deferralLead = Effect.fn("Deferrals.lead")(function* (
   sql: SqlClient.SqlClient,
   orgId: KinOrgId,
-  item: DeferralSource | undefined,
+  item:
+    | (DeferralSource & Partial<Pick<MemoryItemHead, "said_by" | "trust" | "on_due">>)
+    | undefined,
 ) {
   const lead = yield* promiserLead(sql, orgId, item);
   if (lead === undefined) return undefined;

@@ -1,3 +1,4 @@
+import * as KinScheduled from "./scheduled/KinScheduled.ts";
 import * as ServerHttp from "../http.ts";
 import * as KinPeopleHttp from "./people/http.ts";
 import * as KinExportHttp from "./work/exportHttp.ts";
@@ -258,6 +259,7 @@ const enabled = Layer.effect(
     ).pipe(
       Layer.merge(KinShell.layer),
       Layer.merge(KinFiles.layer),
+      Layer.merge(KinScheduled.layer),
       Layer.merge(FollowUps.itemsLayer),
       Layer.merge(KinNumbers.layer),
       Layer.merge(OwnerNotices.layer),

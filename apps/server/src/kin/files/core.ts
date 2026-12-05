@@ -3361,18 +3361,15 @@ export function build(
         const undoId = newBatch();
         const gather: Gather = { outcomes: [], rows: new Map() };
         const destinations = new Map<string, ReadonlyArray<Row>>();
-        // Trash's own narrowing of what it kept out goes back with the move that made it needed.
-        const keptLabel = new Map(
-          steps.flatMap((step) =>
-            step.op === "label" &&
-            kept.has(step.fileId) &&
-            steps.some((one) => one.op === "move" && one.fileId === step.fileId)
-              ? [[step.fileId, step] as const]
-              : [],
-          ),
-        );
-        for (const step of steps) {
-          if (step.op === "label" && keptLabel.get(step.fileId) === step) continue;
+        for (let n = 0; n < steps.length; n += 1) {
+          let step = steps[n]!;
+          const previous = steps[n + 1];
+          // planMove records its label immediately after its move; Undo checks both together.
+          const label =
+            step.op === "label" && previous?.op === "move" && step.fileId === previous.fileId
+              ? step
+              : undefined;
+          if (label !== undefined) step = steps[++n]!;
           const chain = yield* chainNow(draft, step.fileId);
           if (chain.length === 0) return yield* stale;
           const row = chain.at(-1)!;
@@ -3399,8 +3396,9 @@ export function build(
               if (!(yield* seenNow(draft, viewer, [back])).has(parentId)) return yield* notFound;
               destinations.set(parentId, back);
               const name = step.fromName!;
-              const label = keptLabel.get(step.fileId);
               if (label !== undefined && row.audience !== label.afterAudience) return yield* stale;
+              if (label !== undefined && row.ownersOnly === 1 && label.beforeAudience !== "owners")
+                return yield* refused(OWNERS_ALWAYS);
               const audience = label === undefined ? row.audience : label.beforeAudience;
               const outcomes = outcomesOf(yield* movePlan(draft, chain), back, (one, top) =>
                 top ? { ...one, parentId, name, audience } : one,
@@ -3413,7 +3411,7 @@ export function build(
                 // its reach is then the one it had before the batch (nothing since, by `since`),
                 // and its folder comes back no wider than it was. Anything else is judged from now.
                 outcomes:
-                  label === undefined
+                  label === undefined || !kept.has(step.fileId)
                     ? outcomes
                     : outcomes.map((outcome) => ({ ...outcome, before: reachOf(outcome.after) })),
                 whenWider: "require",
