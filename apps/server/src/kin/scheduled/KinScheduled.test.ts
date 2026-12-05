@@ -105,10 +105,10 @@ const setup = Effect.fn("test.scheduled.setup")(function* () {
   const triggers = yield* TriggerService.KinTriggerService;
   yield* triggers.syncOrg(orgId, [reminder, repeat]);
   assert.deepEqual(
-    yield* sql`SELECT id, item_id, owner_id FROM kin_scheduled_memory WHERE org_id = ${orgId} ORDER BY id`,
+    yield* sql`SELECT id, item_id, owner_person_id FROM kin_scheduled_memory WHERE org_id = ${orgId} ORDER BY id`,
     [
-      { id: reminderId, item_id: reminder.id, owner_id: member.personId },
-      { id: repeatId, item_id: repeat.id, owner_id: owner.personId },
+      { id: reminderId, item_id: reminder.id, owner_person_id: member.personId },
+      { id: repeatId, item_id: repeat.id, owner_person_id: owner.personId },
     ],
   );
   return yield* Scheduled.KinScheduled;
@@ -341,4 +341,26 @@ it.effect(
       assert.strictEqual(detail.item.title, edit.title);
       assert.strictEqual(detail.item.pause?.by?.personId, coOwner.personId);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("retains a leaver's scheduled item for the owner to delete without running it", () =>
+  Effect.gen(function* () {
+    const service = yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_people SET removed_at = ${timestamp}
+      WHERE org_id = ${orgId} AND person_id = ${member.personId}`;
+    assert.strictEqual(
+      (yield* Effect.flip(service.get(member, key(reminderId)))).reason,
+      "not_found",
+    );
+    const { item } = yield* service.get(owner, key(reminderId));
+    assert.deepInclude(item.can, { resume: false, runNow: false, delete: true });
+    assert.include(item.pause?.note ?? "", "has left");
+    assert.include((yield* Effect.flip(service.resume(owner, key(reminderId)))).message, "No one");
+    yield* service.delete(owner, key(reminderId));
+    assert.strictEqual(
+      (yield* Effect.flip(service.get(owner, key(reminderId)))).reason,
+      "not_found",
+    );
+  }).pipe(Effect.provide(layer)),
 );

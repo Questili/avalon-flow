@@ -23,15 +23,15 @@ export const rememberSchedule = Effect.fn("KinScheduled.rememberMemory")(functio
     yield* sql`DELETE FROM kin_scheduled_memory WHERE org_id = ${item.orgId} AND id = ${id}`;
     return;
   }
-  yield* sql`INSERT INTO kin_scheduled_memory (org_id, id, item_id, owner_id, chat_id, title, words)
+  yield* sql`INSERT INTO kin_scheduled_memory (org_id, id, item_id, owner_person_id, chat_id, title, words)
     SELECT p.org_id, ${id}, ${item.id}, p.person_id, c.chat_id, ${item.title}, ${item.what ?? item.title}
     FROM kin_people p LEFT JOIN kin_chats c ON c.org_id = p.org_id AND c.chat_id = ${item.chat ?? null}
     WHERE p.org_id = ${item.orgId} AND p.person_id = ${item.said_by}
       AND NOT EXISTS (SELECT 1 FROM kin_scheduled_control x WHERE x.org_id = p.org_id
         AND x.id = ${id} AND x.deleted_at IS NOT NULL)
-    ON CONFLICT (org_id, id) DO UPDATE SET owner_id = excluded.owner_id,
+    ON CONFLICT (org_id, id) DO UPDATE SET owner_person_id = excluded.owner_person_id,
       chat_id = excluded.chat_id, title = excluded.title, words = excluded.words
-    WHERE owner_id IS NOT excluded.owner_id OR chat_id IS NOT excluded.chat_id
+    WHERE owner_person_id IS NOT excluded.owner_person_id OR chat_id IS NOT excluded.chat_id
       OR title IS NOT excluded.title OR words IS NOT excluded.words`;
 });
 
@@ -92,7 +92,7 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
       ${where("'native:' || s.schedule_id", "s.said_by")}
     UNION ALL
     SELECT m.org_id, m.id, CASE WHEN d.item_id IS NOT NULL THEN 'once' ELSE 'memory' END,
-      m.item_id, m.owner_id, COALESCE(c.lead_agent_id, l.agent_id, CASE WHEN c.kind = 'direct'
+      m.item_id, m.owner_person_id, COALESCE(c.lead_agent_id, l.agent_id, CASE WHEN c.kind = 'direct'
         THEN substr(c.direct_key, instr(c.direct_key, ':') + 1) END), m.chat_id, m.title, m.words,
       CASE WHEN d.item_id IS NOT NULL THEN 1 ELSE t.enabled AND NOT k.paused END,
       d.item_id IS NOT NULL AND d.state NOT IN ('armed','snoozed'), d.item_id IS NULL,
@@ -105,7 +105,7 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
     LEFT JOIN kin_leads l ON l.org_id = m.org_id AND l.owner_chat_id = c.chat_id
     WHERE m.org_id = ${orgId} AND (k.state = 'active' OR (d.item_id IS NOT NULL
       AND d.state NOT IN ('disarmed','undone')))
-      ${where("m.id", "m.owner_id")}
+      ${where("m.id", "m.owner_person_id")}
   )
   SELECT s.id, s.kind, s.item_id AS "itemId", s.owner_id AS "ownerId", p.display_name AS "ownerName",
     ${sql.literal(accessSql("p"))} AS "ownerAccess", p.removed_at IS NOT NULL AS "ownerLeft",

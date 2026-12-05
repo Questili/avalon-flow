@@ -10,7 +10,7 @@ export default Effect.gen(function* () {
     org_id TEXT NOT NULL REFERENCES kin_orgs(org_id),
     id TEXT NOT NULL,
     item_id TEXT NOT NULL,
-    owner_id TEXT NOT NULL,
+    owner_person_id TEXT NOT NULL,
     chat_id TEXT,
     title TEXT NOT NULL,
     words TEXT NOT NULL,
