@@ -842,24 +842,41 @@ const nativeSetupInGroup = Effect.fn("test.nativeSetupInGroup")(function* (
   yield* (yield* ScheduledTasks.KinScheduledTasks).reconcile(orgId);
 });
 
-it.effect("a slot while the routine's last run is still going is skipped and counted", () => {
-  const { layer } = harness();
-  return Effect.gen(function* () {
-    yield* nativeSetup();
-    yield* (yield* ScheduledTasks.KinScheduledTasks).reconcile(orgId);
-    yield* runNow();
-    assert.lengthOf(yield* nativeRuns(), 1);
-    // Its turn hasn't ended: the next two are skipped, one run at a time.
-    yield* runNow(true);
-    yield* runNow(true);
-    assert.lengthOf(yield* nativeRuns(), 1);
-    assert.deepInclude((yield* nativeCard()).state, { overlapSkipped: 2 });
-    assert.include((yield* nativeCard()).state.lastRun, {
-      status: "skipped",
-      note: "the last run was still going",
-    });
-  }).pipe(Effect.provide(layer));
-});
+it.effect(
+  "a slot while the routine's last run is still going is visible but does not count as a failure",
+  () => {
+    const { layer } = harness();
+    return Effect.gen(function* () {
+      yield* nativeSetup();
+      yield* (yield* ScheduledTasks.KinScheduledTasks).reconcile(orgId);
+      yield* runNow();
+      assert.lengthOf(yield* nativeRuns(), 1);
+      // Its turn hasn't ended: the next two are skipped, one run at a time.
+      yield* runNow(true);
+      yield* runNow(true);
+      assert.lengthOf(yield* nativeRuns(), 1);
+      assert.deepInclude((yield* nativeCard()).state, { overlapSkipped: 2 });
+      assert.include((yield* nativeCard()).state.lastRun, {
+        status: "skipped",
+        note: "the last run was still going",
+      });
+      const sql = yield* SqlClient.SqlClient;
+      const results = sql<{ failed: number }>`SELECT counts_as_failure AS failed
+      FROM kin_scheduled_results WHERE org_id = ${orgId} AND id = ${`native:${scheduleId}`}
+      ORDER BY at, fire_id`;
+      assert.deepEqual(yield* results, []);
+      // Losing the agent is a real failure, unlike the two repeated taps during a running turn.
+      yield* sql`UPDATE kin_agents SET retired_at = 1 WHERE org_id = ${orgId} AND agent_id = 'lead-a'`;
+      yield* runNow();
+      assert.deepEqual(yield* results, [{ failed: 1 }]);
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_scheduled_control WHERE org_id = ${orgId}
+      AND id = ${`native:${scheduleId}`} AND paused_at IS NOT NULL`,
+        0,
+      );
+    }).pipe(Effect.provide(layer));
+  },
+);
 
 it.effect("a routine set for a room of owner-level people runs in that room", () => {
   const { layer } = harness();

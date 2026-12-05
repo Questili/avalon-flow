@@ -3293,6 +3293,28 @@ it.effect.each([
     if (turn === "money") expect(normal.full).toContain(PROMPT_HEADINGS.money);
     if (turn === "doc") expect(normal.message).toContain('"body":"# Lead');
     if (roomRun) expect(normal.message).toContain("Prepare the dispatch update");
+    if (turn === "room-routine") {
+      yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${meera}`;
+      yield* sql`UPDATE kin_chats SET direct_key = ${`${meera}:${agentId}`} WHERE chat_id = ${direct}`;
+      yield* sql`UPDATE kin_chat_members SET person_id = ${meera} WHERE chat_id = ${direct}
+        AND principal_kind = 'person'`;
+      yield* sql`UPDATE kin_schedules SET chat_id = ${direct}, said_by = ${meera}, audience = 'owner_only',
+          source_event = ${`kin-settings:scheduled:${orgId}:${scheduledId}`}
+        WHERE task_id = ${KinSchedules.scheduleTaskId(orgId, scheduledId)}`;
+      const event = decodeUnknownEvent({
+        ...due(messageId, { type: "scheduled_task", itemId: scheduledId, runId: messageId }),
+        chatId: direct,
+        origin: { chatId: direct, agentId, personId: meera },
+      });
+      const directRun = yield* prompt.buildSession({
+        ...given,
+        events: [...given.events.slice(0, -1), event],
+      });
+      expect(directRun.message).toContain("Prepare the dispatch update");
+      yield* sql`UPDATE kin_schedules SET chat_id = ${chatId}, said_by = ${personId}, audience = 'shared',
+          source_event = ${wakeupId + ":event-teammate-asks"}
+        WHERE task_id = ${KinSchedules.scheduleTaskId(orgId, scheduledId)}`;
+    }
 
     let injected = 0;
     let readRedrafts = false;

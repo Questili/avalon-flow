@@ -1918,10 +1918,12 @@ const make = Effect.gen(function* () {
         );
         applied = state === null ? null : { state, closed: false };
       } else if (scheduled !== null)
-        applied = yield* ScheduledTasks.applyScheduledTaskTap(widget, scheduled, nowMs).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError(cardTapError),
-        );
+        applied = yield* ScheduledTasks.applyScheduledTaskTap(
+          widget,
+          scheduled,
+          nowMs,
+          identity.personId,
+        ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(cardTapError));
       if (applied !== null) {
         const at = yield* now;
         const updated = yield* repo.updateWidget({
