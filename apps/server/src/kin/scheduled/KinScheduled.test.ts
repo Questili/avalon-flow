@@ -13,6 +13,7 @@ import {
   KinScheduledTaskCard,
   type KinTriggerFired,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -396,7 +397,8 @@ it.effect("a decision deferral waits through pause and the cap, then settles onc
     assert.isNotNull(paused.item.pause);
     assert.isNull(paused.item.waitsUntil);
     assert.isEmpty(paused.runs);
-    const pausedWhy = (yield* readWhy({ orgId }, "triggers")).entries.find(
+    const whyInput = { orgId, chatId: KinChatId.make("chat-a") };
+    const pausedWhy = (yield* readWhy(whyInput, "chat")).entries.find(
       ({ code }) => code === "schedule_paused",
     );
     assert.include(pausedWhy, { subject: "deferral", until: null });
@@ -406,10 +408,11 @@ it.effect("a decision deferral waits through pause and the cap, then settles onc
     const held = yield* service.get(owner, key(decisionId));
     assert.strictEqual(held.item.waitsUntil, iso(reset));
     assert.isEmpty(held.runs);
-    const heldWhy = (yield* readWhy({ orgId }, "triggers")).entries.find(
+    const heldWhy = (yield* readWhy(whyInput, "chat")).entries.find(
       ({ id }) => id === pausedWhy?.id,
     );
-    assert.include(heldWhy, { code: "scheduled_limit", subject: "deferral", until: iso(reset) });
+    assert.include(heldWhy, { code: "scheduled_limit", subject: "deferral" });
+    assert.strictEqual(heldWhy?.until ? DateTime.toEpochMillis(heldWhy.until) : null, reset);
     assert.strictEqual((yield* service.list(owner, list)).allowance.usedToday, cap);
 
     yield* TestClock.setTime(reset);

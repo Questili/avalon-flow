@@ -10,7 +10,6 @@ import * as Repository from "../chat/KinChatRepository.ts";
 import {
   HANDED_OFF,
   clearWait,
-  heldUntil,
   markAdmission,
   recordRun,
   scheduledGate,
@@ -166,10 +165,10 @@ const make = Effect.gen(function* () {
         const target = targetOf(fire);
         if (gate.kind !== "run") {
           if (gate.kind === "wait") {
-            const until = yield* heldUntil(sql, fire);
             yield* noteOutcome(orgId, fireId, {
               outcome: "skipped",
-              code: until === null ? "schedule_paused" : "scheduled_limit",
+              code: gate.until === null ? "schedule_paused" : "scheduled_limit",
+              chatId: gate.row.chatId === null ? undefined : KinChatId.make(gate.row.chatId),
             });
             return {};
           }
@@ -189,7 +188,14 @@ const make = Effect.gen(function* () {
                   }
                 : undefined,
             );
-          yield* noteOutcome(orgId, fireId, { outcome: "skipped", code: "trigger_skipped" });
+          yield* noteOutcome(orgId, fireId, {
+            outcome: "skipped",
+            code: "trigger_skipped",
+            chatId:
+              gate.kind === "failed" && gate.row.chatId !== null
+                ? KinChatId.make(gate.row.chatId)
+                : undefined,
+          });
           yield* Inbox.consumeScheduled(sql, fire, now);
           return {};
         }

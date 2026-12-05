@@ -124,7 +124,7 @@ export const scheduledGate = Effect.fn("KinScheduled.gate")(function* (
     // Resume releases a due one-off, rather than running it while paused or losing it forever.
     yield* sql`UPDATE kin_trigger_inbox SET retry_at = 9007199254740991
       WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
-    return { kind: "wait" as const };
+    return { kind: "wait" as const, row, until: null };
   }
   if (row.waitingFire !== null && row.waitingFire !== fireId && row.repeats)
     return { kind: "drop" as const };
@@ -159,7 +159,7 @@ export const scheduledGate = Effect.fn("KinScheduled.gate")(function* (
         waiting_until = excluded.waiting_until`;
     yield* sql`UPDATE kin_trigger_inbox SET retry_at = ${period.reset}
       WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
-    return { kind: "wait" as const };
+    return { kind: "wait" as const, row, until: period.reset };
   }
   return { kind: "run" as const, row, day: period.day };
 });
