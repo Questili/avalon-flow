@@ -1,14 +1,21 @@
-import * as NodePath from "node:path";
-import * as NodeOS from "node:os";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as NodeNet from "node:net";
-import * as NodeFS from "node:fs";
-import * as NodeChildProcess from "node:child_process";
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import * as NodeOS from "node:os";
+import { afterEach, expect, vi } from "vite-plus/test";
 
 import { requireSealedView } from "./replay.ts";
 import { prepareReplayProcess, replayProcess, sandboxAvailable } from "./replayProcess.ts";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 it("refuses view-as before issuing a credential if the running server is not sealed", async () => {
   const request = vi.fn(async () => Response.json({ sealed: false }, { status: 404 }));
@@ -21,14 +28,19 @@ it("refuses view-as before issuing a credential if the running server is not sea
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-const openListener = async (address: string) => {
-  const listener = NodeNet.createServer((socket) => socket.end());
-  await new Promise<void>((resolve, reject) => {
-    listener.once("error", reject);
-    listener.listen(0, address, resolve);
-  });
-  return listener;
-};
+const openListener = (address: string) =>
+  Effect.acquireRelease(
+    Effect.promise(async () => {
+      const listener = NodeNet.createServer((socket) => socket.end());
+      await new Promise<void>((resolve, reject) => {
+        listener.once("error", reject);
+        listener.listen(0, address, resolve);
+      });
+      return listener;
+    }),
+    (listener) =>
+      Effect.promise(() => new Promise<void>((resolve) => listener.close(() => resolve()))),
+  );
 
 const listenerPort = (listener: ReturnType<typeof NodeNet.createServer>) => {
   const target = listener.address();
@@ -36,18 +48,30 @@ const listenerPort = (listener: ReturnType<typeof NodeNet.createServer>) => {
   return target.port;
 };
 
-it.skipIf(!sandboxAvailable())(
+const readOutput = <E>(stream: Stream.Stream<Uint8Array, E>) =>
+  stream.pipe(
+    Stream.decodeText(),
+    Stream.runFold(
+      () => "",
+      (out, chunk) => out + chunk,
+    ),
+  );
+
+it.live.runIf(sandboxAvailable())(
   "allows the replay backend but refuses other ports in the real sandbox",
-  async (ctx) => {
-    const nonLoopback = Object.values(NodeOS.networkInterfaces())
-      .flat()
-      .find((one) => one?.family === "IPv4" && !one.internal)?.address;
-    if (nonLoopback === undefined)
-      return ctx.skip("No local non-loopback address for the fixture listener.");
-    const backend = await openListener("127.0.0.1");
-    const other = await openListener(nonLoopback);
-    const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "replay-sandbox-fixture-"));
-    try {
+  (ctx) =>
+    Effect.gen(function* () {
+      const nonLoopback = Object.values(NodeOS.networkInterfaces())
+        .flat()
+        .find((one) => one?.family === "IPv4" && !one.internal)?.address;
+      if (nonLoopback === undefined)
+        return ctx.skip("No local non-loopback address for the fixture listener.");
+      const backend = yield* openListener("127.0.0.1");
+      const other = yield* openListener(nonLoopback);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "replay-sandbox-fixture-" });
       vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://fixture.example");
       vi.stubEnv("T3CODE_TELEMETRY_ENABLED", "true");
       const instance = { name: "test-replay", home, meta: home, userdata: home };
@@ -56,9 +80,7 @@ it.skipIf(!sandboxAvailable())(
       expect(replay.env.T3CODE_TELEMETRY_ENABLED).toBe("false");
       expect(replay.env.DO_NOT_TRACK).toBe("1");
       prepareReplayProcess(instance, replay);
-      const settings = JSON.parse(
-        NodeFS.readFileSync(NodePath.join(home, "settings.json"), "utf8"),
-      ) as {
+      const settings = JSON.parse(yield* fs.readFileString(path.join(home, "settings.json"))) as {
         providerInstances: Record<string, { enabled: boolean }>;
       };
       expect(Object.values(settings.providerInstances).length).toBeGreaterThan(0);
@@ -70,29 +92,33 @@ it.skipIf(!sandboxAvailable())(
       socket.on("connect", () => { process.stdout.write("connected"); socket.destroy(); });
       socket.on("error", ({ code }) => { process.stdout.write(code ?? ""); process.exitCode = 1; });
     `;
-      const probe = (port: number, address: string) =>
-        NodeChildProcess.spawnSync(
-          "/usr/bin/sandbox-exec",
-          ["-p", replay.profile, process.execPath, "-e", script, String(port), address],
-          { env: replay.env, encoding: "utf8", timeout: 10_000 },
-        );
-      const allowed = probe(listenerPort(backend), "127.0.0.1");
-      expect(allowed.error).toBeUndefined();
-      expect(allowed.status, allowed.stderr).toBe(0);
-      expect(allowed.stdout).toBe("connected");
-      const denied = probe(listenerPort(other), nonLoopback);
-      expect(denied.error).toBeUndefined();
-      expect(denied.status).toBe(1);
-      expect(denied.stdout).toMatch(/^(EPERM|EACCES)$/);
-      const external = probe(listenerPort(backend), "192.0.2.1");
-      expect(external.error).toBeUndefined();
-      expect(external.status).toBe(1);
-      expect(external.stdout).toMatch(/^(EPERM|EACCES)$/);
-    } finally {
-      await Promise.all(
-        [backend, other].map((one) => new Promise<void>((resolve) => one.close(() => resolve()))),
+      const probe = Effect.fn("test.replaySandbox.probe")(
+        function* (port: number, address: string) {
+          const child = yield* spawner.spawn(
+            ChildProcess.make(
+              "/usr/bin/sandbox-exec",
+              ["-p", replay.profile, process.execPath, "-e", script, String(port), address],
+              { env: replay.env, extendEnv: false },
+            ),
+          );
+          return yield* Effect.all(
+            [child.exitCode, readOutput(child.stdout), readOutput(child.stderr)],
+            { concurrency: "unbounded" },
+          );
+        },
+        Effect.scoped,
+        Effect.timeout("10 seconds"),
       );
-      NodeFS.rmSync(home, { recursive: true, force: true });
-    }
-  },
+      const [status, stdout, stderr] = yield* probe(listenerPort(backend), "127.0.0.1");
+      expect(status, stderr).toBe(0);
+      expect(stdout).toBe("connected");
+      for (const [port, address] of [
+        [listenerPort(other), nonLoopback],
+        [listenerPort(backend), "192.0.2.1"],
+      ] as const) {
+        const [denied, output] = yield* probe(port, address);
+        expect(denied).toBe(1);
+        expect(output).toMatch(/^(EPERM|EACCES)$/);
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
