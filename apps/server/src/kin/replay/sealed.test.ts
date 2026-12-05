@@ -45,7 +45,7 @@ const when = (
           })),
         ).pipe(Layer.provide(layerTest("/private/tmp", { prefix: "replay-seal-" }))),
       ).pipe(
-        Layer.provide(
+        Layer.provideMerge(
           Layer.merge(
             NodeServices.layer,
             ConfigProvider.layer(
