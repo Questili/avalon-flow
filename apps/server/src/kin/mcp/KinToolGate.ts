@@ -667,9 +667,7 @@ export const layer = ReadTools.layer.pipe(
             "KinToolGate.shared",
             (turn, tool, args) =>
               confinedDecides(turn, tool, args).pipe(
-                Effect.flatMap((confined) =>
-                  confined ? Effect.undefined : toolRefusal(turn, tool, args),
-                ),
+                Effect.flatMap((confined) => toolRefusal(turn, tool, args, confined)),
               ),
             SHARED_REFUSAL,
           ),

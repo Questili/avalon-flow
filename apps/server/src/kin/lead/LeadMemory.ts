@@ -114,7 +114,7 @@ import {
   personalSetter,
   recordPersonalSetup,
 } from "../scheduled/personal.ts";
-import { personAccess } from "../scheduled/rows.ts";
+import { personAccess, scheduledId } from "../scheduled/rows.ts";
 import { knownArguments } from "../mcp/knownArguments.ts";
 
 const text = Schema.String.check(Schema.isMaxLength(100_000));
@@ -1796,7 +1796,7 @@ const make = Effect.gen(function* () {
             if (replaced !== undefined) return yield* invalid(SHARED_REFUSAL);
             const [armed] = yield* sql`SELECT 1 FROM kin_scheduled_memory m
               JOIN kin_deferral_runs d ON d.org_id = m.org_id AND d.item_id = m.item_id
-              WHERE m.org_id = ${ctx.orgId} AND m.id = ${`deferral:${oldReminder}`}
+              WHERE m.org_id = ${ctx.orgId} AND m.id = ${scheduledId("once", oldReminder)}
                 AND m.owner_person_id = ${member ?? null} AND m.chat_id = ${chatId}
                 AND d.on_due = 'remind' AND d.state IN ('armed', 'snoozed')
               ORDER BY m.id LIMIT 1`;

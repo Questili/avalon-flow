@@ -54,7 +54,8 @@ import { applyScheduledTaskTap, describeScheduledTaskTap } from "../widgets/sche
 import * as Scheduled from "./KinScheduled.ts";
 import { ALLOWANCE_WAIT, failurePause, markAdmission, recordRun, scheduledGate } from "./runs.ts";
 import { scheduledId } from "./rows.ts";
-import { PERSONAL_RUN_REFUSAL, recordPersonalSetup } from "./personal.ts";
+import { recordPersonalSetup } from "./personal.ts";
+import { PERSONAL_RUN_REFUSAL } from "./personalTools.ts";
 import { GIVE_UP_MS } from "../handler/stale.ts";
 
 const decodeScheduleCard = Schema.decodeUnknownSync(KinScheduledTaskCard);
@@ -916,7 +917,10 @@ it.effect.each([
       });
       const fixedId = scheduledId("once", fixed.itemId);
       if (scenario === "replaces a reminder at the item cap")
-        yield* (yield* TriggerService.KinTriggerService).syncItem(decision);
+        yield* (yield* TriggerService.KinTriggerService).syncItem({
+          ...decision,
+          on_due: "remind",
+        });
       assert.lengthOf(staged, 1);
       const path = `deferrals/${fixed.itemId}.md`;
       const parsed = yield* parseFrontMatter(orgId, path, staged[0]!, true);
@@ -1003,7 +1007,7 @@ it.effect.each([
         ]);
         assert.deepEqual(
           yield* sql`SELECT chat_id FROM kin_messages WHERE org_id = ${orgId}
-          AND body LIKE '%didn''t run%' ORDER BY seq`,
+          AND body LIKE '%couldn''t finish "List my open tasks"%' ORDER BY seq`,
           [{ chat_id: office }],
         );
         const widget = yield* (yield* Repository.KinChatRepository).getWidget({

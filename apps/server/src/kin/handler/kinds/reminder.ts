@@ -713,7 +713,8 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
       return;
     }
     const [row] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
-    if (row?.setupMissing) return;
+    if (row?.setupMissing || (row === undefined && snapshot.source?.sourceEvent !== undefined))
+      return;
     yield* episodeNotice(
       orgId,
       "kin-reminder-failed:",

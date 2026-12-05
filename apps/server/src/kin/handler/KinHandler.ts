@@ -1,5 +1,4 @@
 import { unlessSealed } from "../replay/sealed.ts";
-import { notice } from "../scheduled/notice.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import {
@@ -11,6 +10,7 @@ import {
   scheduledGate,
   targetOf,
 } from "../scheduled/runs.ts";
+import { notice } from "../scheduled/notice.ts";
 import { KinChatId, KinOrgId, KinTriggerFired, type KinTriggerFireId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

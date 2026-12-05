@@ -515,6 +515,8 @@ export const layer = Layer.effect(KinScheduledTasks, make).pipe(
   Layer.provideMerge(KinSchedules.layer),
 );
 
-export const layerWithHandler = layer.pipe(Layer.provideMerge(KinHandler.layer));
+export const layerWithHandler = layer.pipe(
+  Layer.provideMerge(Layer.suspend(() => KinHandler.layer)),
+);
 
 export { isScheduledTask, scheduledTaskWidgetId };

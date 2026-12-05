@@ -19,7 +19,7 @@ import { triageToolAllowed } from "./outsideTriage.ts";
 import { reviewToolAllowed } from "./outsideReview.ts";
 import { boundIssue } from "../github/boundIssue.ts";
 import { boundReview } from "../github/boundReview.ts";
-import { PERSONAL_RUN_REFUSAL, personalRunMayUse } from "../scheduled/personal.ts";
+import { PERSONAL_RUN_REFUSAL, personalRunMayUse } from "../scheduled/personalTools.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
 
 type Turn = {
@@ -325,9 +325,10 @@ export const sharedToolAllowed = Effect.fn("KinSharedTools.allowed")(
  * the call run it again inside them.
  */
 export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
-  function* (turn: Turn, name: string, args: unknown) {
+  function* (turn: Turn, name: string, args: unknown, confined = false) {
     if (yield* aborted(turn)) return SHARED_REFUSAL;
     if ((yield* personalRunMayUse(turn, name, args)) === false) return PERSONAL_RUN_REFUSAL;
+    if (confined) return undefined;
     const refusal = name === "money_in_check" ? MONEY_IN_CHECK_REFUSAL : SHARED_REFUSAL;
     const triage = yield* triageToolAllowed(turn, name);
     if (triage !== undefined) return triage ? undefined : refusal;

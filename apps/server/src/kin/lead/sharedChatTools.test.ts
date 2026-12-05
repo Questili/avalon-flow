@@ -1,6 +1,6 @@
 import { handlers as workHandlers } from "../work/mcp/handlers.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";
-import { PERSONAL_RUN_REFUSAL } from "../scheduled/personal.ts";
+import { PERSONAL_RUN_REFUSAL } from "../scheduled/personalTools.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinSecretsTest } from "./layer.testkit.ts";
 import { assert, it } from "@effect/vitest";

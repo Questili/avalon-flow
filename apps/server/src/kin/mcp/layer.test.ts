@@ -1,4 +1,4 @@
-import { PERSONAL_RUN_TOOLS } from "../scheduled/personal.ts";
+import { PERSONAL_RUN_TOOLS } from "../scheduled/personalTools.ts";
 import * as ScheduledTasks from "../triggers/scheduledTasks.ts";
 import * as DeferralFlow from "../triggers/deferralFlow.ts";
 import * as KinTriggerInbox from "../triggers/KinTriggerInbox.ts";
