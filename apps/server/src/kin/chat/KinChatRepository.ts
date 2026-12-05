@@ -850,6 +850,7 @@ export class KinChatRepository extends Context.Service<
         KinChatHistoryInput & {
           readonly viewerMemberId?: KinMemberId;
           readonly receipts?: false;
+          readonly messageIds?: ReadonlyArray<KinMessageId>;
         },
     ) => Effect.Effect<KinChatHistoryResult, RepositoryError>;
     readonly messagesAfter: (
@@ -2759,6 +2760,7 @@ const make = Effect.gen(function* () {
                 execute:
                   () => sql`SELECT ${sql.literal(columns)} FROM kin_messages WHERE org_id = ${input.orgId}
  AND chat_id = ${input.chatId} AND seq < ${request.beforeSeq}
+ ${input.messageIds === undefined ? sql`` : sql`AND message_id IN ${sql.in(input.messageIds)}`}
  AND ${historyStatus(viewer === null || viewer.role === "owner" ? sql`1` : sql`0`, viewer?.memberId ?? null)}
  AND ${readableBy(sql, input.orgId, viewer?.memberId)}
  AND NOT ${viewer?.principal._tag === "person" ? dismissedArrivalSql(sql) : sql`0`}

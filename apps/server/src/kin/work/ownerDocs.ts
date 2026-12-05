@@ -707,9 +707,9 @@ export const startWhatWeSell = Effect.fn("KinDocs.startWhatWeSell")(
 /** At most this many remembered items lead a search; entries fill the rest. */
 const MEMORY_HITS = 5;
 export const search = Effect.fn("KinDocs.search")(
-  function* (people: ReadonlyArray<PersonIdentity>, input: KinSearchInput) {
+  function* (people: ReadonlyArray<PersonIdentity>, input: KinSearchInput, offset = 0) {
     const now = yield* Clock.currentTimeMillis;
-    const limit = input.limit ?? 20;
+    const limit = offset + (input.limit ?? 20);
     const asked = input.kinds ?? [];
     const recordKinds = asked.filter((kind) => kind !== "memory");
     const everything = input.everything === true;
@@ -780,7 +780,7 @@ export const search = Effect.fn("KinDocs.search")(
           updatedAt: iso(hit.recordedAt),
         })),
         ...recordHits.slice(found.keyedCount),
-      ].slice(0, limit),
+      ].slice(offset, limit),
       indexed: found.indexed,
       asOf: iso(now),
       ...(memory === null ? { memoryUnavailable: true } : {}),

@@ -4,6 +4,10 @@ import type { SectionId } from "../shell/sections.ts";
 import { MATERIAL } from "../you/projection.ts";
 import {
   KinChatError,
+  KinChatId,
+  KinChatKind,
+  KinMessageId,
+  KIN_MESSAGE_BODY_MAX_LENGTH,
   KinDay,
   KinDocumentLine,
   KinFieldValue,
@@ -74,7 +78,8 @@ import {
 } from "./reads.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
 import * as Acts from "./acts.ts";
-import { askAgent } from "./chat.ts";
+import * as Chat from "./chat.ts";
+import { search } from "./search.ts";
 import { listPeople } from "./people.ts";
 import {
   commentMine,
@@ -125,10 +130,34 @@ const TaskCursor = Schema.optional(
     description: "The next value of the page before, for the page after it.",
   }),
 );
+const ChatId = KinChatId.annotate({ description: "The chat id from list_chats." });
+const AskTurn = KinMessageId.annotate({ description: "The turnId that ask_agent returned." });
+const chatLimit = (max: number) =>
+  Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: max })).annotate({
+      description: "How many rows to return on this page.",
+    }),
+  );
+const ChatCard = Schema.Struct({
+  kind: Schema.String,
+  state: Schema.String,
+  text: Schema.String,
+  options: Schema.Array(Schema.String),
+  askedBy: Schema.NullOr(Schema.String),
+});
+const ChatMessage = Schema.Struct({
+  message: KinMessageId,
+  by: Schema.String,
+  at: Schema.String,
+  text: Schema.String,
+  card: Schema.NullOr(ChatCard),
+});
 const TaskDetail = Schema.Struct({
   ...TaskSummary.fields,
   brief: Schema.String,
   checklist: Schema.optional(KinWorkSteps),
+  more: Schema.optional(Schema.Boolean),
+  next: Schema.optional(Schema.NullOr(Schema.String)),
   material: Schema.String,
   comments: Schema.Array(
     Schema.Struct({ by: Schema.String, at: Schema.String, text: Schema.String }),
@@ -171,8 +200,10 @@ const ProjectSheet = Schema.Struct({
   material: Schema.String,
   myOpenTasks: Schema.Array(TaskSummary),
   moreTasks: Schema.Boolean,
+  nextTasks: Schema.optional(Schema.NullOr(Schema.String)),
   docs: Schema.NullOr(Schema.Array(Schema.Struct({ key: Schema.String, title: Schema.String }))),
   moreDocs: Schema.Boolean,
+  nextDocs: Schema.optional(Schema.NullOr(Schema.String)),
 });
 const ClientSheet = Schema.Struct({
   ...ClientRow.fields,
@@ -190,10 +221,12 @@ const ClientSheet = Schema.Struct({
     }),
   ),
   moreContacts: Schema.Boolean,
+  nextContacts: Schema.optional(Schema.NullOr(Schema.String)),
   projects: Schema.Array(
     Schema.Struct({ key: Schema.String, title: Schema.String, state: Schema.String }),
   ),
   moreProjects: Schema.Boolean,
+  nextProjects: Schema.optional(Schema.NullOr(Schema.String)),
   deals: Schema.NullOr(
     Schema.Array(
       Schema.Struct({
@@ -206,6 +239,7 @@ const ClientSheet = Schema.Struct({
     ),
   ),
   moreDeals: Schema.Boolean,
+  nextDeals: Schema.optional(Schema.NullOr(Schema.String)),
 });
 const DocPage = Schema.Struct({
   key: Schema.String,
@@ -271,6 +305,7 @@ const MemoryLines = Schema.Struct({
     }),
   ),
   more: Schema.Boolean,
+  next: Schema.NullOr(Schema.String),
 });
 
 const unavailable = new KinChatError({
@@ -514,16 +549,16 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("list_deals", {
     ...shared,
     description:
-      "List the deals the person can see in Avalon Flow, open ones unless a state is asked: by client key, holder (a name from list_people) or state (open, won or lost). Each gives its key, client, stage, value, expected day and holder.",
+      "List the deals the person can see in Avalon Flow, open ones unless a state is asked: by client key, holder (a name from list_people) or state (open, won or lost). Each gives its key, client, stage, value, expected day and holder. Pass next back as cursor for the next page.",
     parameters: Schema.Struct({
       client: Schema.optional(ClientKey),
+      cursor: TaskCursor,
       holder: Schema.optional(PersonName),
       state: Schema.optional(Schema.Literals(["open", "won", "lost"])),
     }),
     success: Schema.Struct({
       deals: Schema.Array(DealRow),
-      more: Schema.Boolean,
-      material: Schema.String,
+      ...Page,
     }),
   })
     .annotate(Tool.Readonly, true)
@@ -805,7 +840,8 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("list_waiting", {
     ...shared,
     description:
-      "What waits on the person now, as their Needs you list shows it: cards to answer, their late or due tasks, and news, each saying what it is; anything about an entry the key can't reach is left out, and what clients owe is money_summary's. Cards are answered by the person in Avalon Flow, never here.",
+      "What waits on the person now, as their Needs you list shows it: cards to answer, their late or due tasks, and news, each saying what it is; anything about an entry the key can't reach is left out, and what clients owe is money_summary's. Cards are answered by the person in Avalon Flow, never here. Pass next back as cursor for the next page.",
+    parameters: Schema.Struct({ cursor: TaskCursor }),
     success: Schema.Struct({
       waiting: Schema.Array(
         Schema.Struct({
@@ -816,17 +852,110 @@ export const TasksKeyToolkit = Toolkit.make(
           answer: Schema.NullOr(Schema.String),
         }),
       ),
-      material: Schema.String,
+      ...Page,
     }),
   })
     .annotate(Tool.Readonly, true)
     .annotate(Tool.Destructive, false)
     .annotate(Tool.Idempotent, true)
     .annotate(Tool.OpenWorld, false),
+  Tool.make("list_chats", {
+    ...shared,
+    description: `List chats the person can open in Avalon Flow: name, kind, last activity and unread count, most recent first. ${TaskPaging}`,
+    parameters: Schema.Struct({ cursor: TaskCursor, limit: chatLimit(50) }),
+    success: Schema.Struct({
+      ...Page,
+      chats: Schema.Array(
+        Schema.Struct({
+          chat: KinChatId,
+          name: Schema.String,
+          kind: KinChatKind,
+          lastActivity: Schema.NullOr(Schema.String),
+          unread: Schema.Int,
+        }),
+      ),
+    }),
+  })
+    .annotate(Tool.Readonly, true)
+    .annotate(Tool.Destructive, false)
+    .annotate(Tool.Idempotent, true)
+    .annotate(Tool.OpenWorld, false),
+  Tool.make("read_chat", {
+    ...shared,
+    description: `Read one of the person's chats, newest messages first, with who said each and when. Cards show their words and state, never a way to answer. ${TaskPaging}`,
+    parameters: Schema.Struct({ chat: ChatId, cursor: TaskCursor, limit: chatLimit(20) }),
+    success: Schema.Struct({ ...Page, messages: Schema.Array(ChatMessage) }),
+  })
+    .annotate(Tool.Readonly, true)
+    .annotate(Tool.Destructive, false)
+    .annotate(Tool.Idempotent, true)
+    .annotate(Tool.OpenWorld, false),
+  Tool.make("get_agent_reply", {
+    ...shared,
+    description: `Read the reply to one ask_agent turn, or learn that it is still working or did not reply. Check once; don't keep polling. ${TaskPaging}`,
+    parameters: Schema.Struct({ turnId: AskTurn, cursor: TaskCursor }),
+    success: Schema.Struct({
+      ...Page,
+      state: Schema.Literals(["replied", "still_working", "did_not_reply"]),
+      reason: Schema.NullOr(Schema.String),
+      messages: Schema.Array(ChatMessage),
+    }),
+  })
+    .annotate(Tool.Readonly, true)
+    .annotate(Tool.Destructive, false)
+    .annotate(Tool.Idempotent, true)
+    .annotate(Tool.OpenWorld, false),
+  Tool.make("list_needs_you", {
+    ...shared,
+    description: `Read the cards waiting for this person in Needs You: their full words, choices, who asked, where and when. Answering stays a tap in Avalon Flow. ${TaskPaging}`,
+    parameters: Schema.Struct({ cursor: TaskCursor, limit: chatLimit(20) }),
+    success: Schema.Struct({
+      ...Page,
+      answer: Schema.String,
+      cards: Schema.Array(
+        Schema.Struct({
+          ...ChatCard.fields,
+          chat: KinChatId,
+          chatName: Schema.String,
+          since: Schema.String,
+          askedBy: Schema.String,
+        }),
+      ),
+    }),
+  })
+    .annotate(Tool.Readonly, true)
+    .annotate(Tool.Destructive, false)
+    .annotate(Tool.Idempotent, true)
+    .annotate(Tool.OpenWorld, false),
+  Tool.make("send_message", {
+    ...shared,
+    description:
+      "Send a plain message as the person in an existing teammate or group chat they are in. It shows it came from their coding agent. No files, and it never answers a card. Use ask_agent for a direct chat with an agent.",
+    parameters: Schema.Struct({
+      chat: ChatId,
+      text: KinTrimmedText.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(KIN_MESSAGE_BODY_MAX_LENGTH),
+      ).annotate({
+        description: "The words to send, without attachments.",
+      }),
+      requestId: Schema.optional(
+        Words.annotate({
+          description:
+            "Keep this the same on a retry; change it to send the same words again on purpose.",
+        }),
+      ),
+    }),
+    success: Schema.Struct({ sent: Schema.Literal(true), chat: KinChatId, message: KinMessageId }),
+  })
+    .annotate(Tool.Readonly, false)
+    .annotate(Tool.Destructive, false)
+    .annotate(Tool.Idempotent, true)
+    .annotate(Tool.OpenWorld, false),
   Tool.make("ask_agent", {
     ...shared,
     description:
-      "Send a message to one of Avalon Flow's agents (a name from list_people), as the person, in their own chat with it; it starts that agent's turn as their message would, and the chat shows it came from their coding agent. Use it for what an agent does for them: remember something, set a reminder, draft a quote or a new doc, look into something. The agent answers in the person's Avalon Flow chat with it, not here: nothing of its reply comes back through this key. To learn facts, read them with this key's own tools (list_tasks, list_waiting, money_summary, find). Anything the agent then wants that needs the person's Confirm becomes a card for them in Avalon Flow.",
+      "Send a message to one of Avalon Flow's agents (a name from list_people), as the person, in their own chat with it; it starts that agent's turn as their message would, and the chat shows it came from their coding agent. Use it for what an agent does for them: remember something, set a reminder, draft a quote or a new doc, look into something. Use the returned turnId with get_agent_reply to read its answer. To learn facts, read them with this key's own tools (list_tasks, list_waiting, money_summary, find). Anything the agent then wants that needs the person's Confirm becomes a card for them in Avalon Flow.",
     parameters: Schema.Struct({
       agent: PersonName.annotate({ description: "The agent's name, as list_people gives it." }),
       text: KinTrimmedText.check(Schema.isMinLength(1), Schema.isMaxLength(8_000)).annotate({
@@ -837,6 +966,7 @@ export const TasksKeyToolkit = Toolkit.make(
       sent: Schema.Literal(true),
       agent: Schema.String,
       chat: Schema.String,
+      turnId: KinMessageId,
     }),
   })
     .annotate(Tool.Readonly, false)
@@ -856,8 +986,8 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("get_task", {
     ...shared,
     description:
-      "Read one task the person this key belongs to can see in Avalon Flow, by its key: title, brief, state, due date, project key, holder and the newest comments. One they can't see is not found.",
-    parameters: Schema.Struct({ key: TaskKey }),
+      "Read one task the person this key belongs to can see in Avalon Flow, by its key: title, brief, state, due date, project key, holder and the newest comments. One they can't see is not found. Pass next back as cursor for older comments.",
+    parameters: Schema.Struct({ key: TaskKey, cursor: TaskCursor }),
     success: TaskDetail,
   })
     .annotate(Tool.Readonly, true)
@@ -1002,6 +1132,37 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.Destructive, false)
     .annotate(Tool.Idempotent, true)
     .annotate(Tool.OpenWorld, false),
+  Tool.make("search", {
+    ...shared,
+    description: `Search Avalon Flow for visible tasks, clients, projects, docs and chat names. Use a few words or a record key. ${TaskPaging}`,
+    parameters: Schema.Struct({
+      text: KinTrimmedText.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
+        description: "Words or a record key to look for.",
+      }),
+      kind: Schema.optional(
+        Schema.Literals(["work", "clients", "docs", "projects", "chats"]).annotate({
+          description: "Search only this kind; work includes tasks.",
+        }),
+      ),
+      cursor: TaskCursor,
+      limit: chatLimit(40),
+    }),
+    success: Schema.Struct({
+      ...Page,
+      hits: Schema.Array(
+        Schema.Struct({
+          kind: Schema.String,
+          key: Schema.String,
+          title: Schema.String,
+          snippet: Schema.String,
+        }),
+      ),
+    }),
+  })
+    .annotate(Tool.Readonly, true)
+    .annotate(Tool.Destructive, false)
+    .annotate(Tool.Idempotent, true)
+    .annotate(Tool.OpenWorld, false),
   Tool.make("find", {
     ...shared,
     description:
@@ -1044,8 +1205,10 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("open_project", {
     ...shared,
     description:
-      "Open one project by its key, such as a task's project: client, state, lead, repositories, notes, the person's own open tasks on it and its docs. moreTasks or moreDocs is true when a list was cut. One they can't see is not found. Clients, projects, deals and docs marked private, and everything under a private client or project, stay in Avalon Flow and are not shown here.",
+      "Open one project by its key, such as a task's project: client, state, lead, repositories, notes, the person's own open tasks on it and its docs. For more, use nextTasks as tasksCursor or nextDocs as docsCursor. One they can't see is not found. Clients, projects, deals and docs marked private, and everything under a private client or project, stay in Avalon Flow and are not shown here.",
     parameters: Schema.Struct({
+      tasksCursor: TaskCursor,
+      docsCursor: TaskCursor,
       key: KinRecordKey.annotate({ description: "The project's key, such as P-3." }),
     }),
     success: ProjectSheet,
@@ -1057,8 +1220,11 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("open_client", {
     ...shared,
     description:
-      "Open one client by its key: notes, contacts, projects, and deals when the person can see deals. moreContacts, moreProjects or moreDeals is true when a list was cut. One they can't see is not found. Clients, projects, deals and docs marked private, and everything under a private client or project, stay in Avalon Flow and are not shown here.",
+      "Open one client by its key: notes, contacts, projects, and deals when the person can see deals. For more, use nextContacts as contactsCursor, nextProjects as projectsCursor, or nextDeals as dealsCursor. One they can't see is not found. Clients, projects, deals and docs marked private, and everything under a private client or project, stay in Avalon Flow and are not shown here.",
     parameters: Schema.Struct({
+      contactsCursor: TaskCursor,
+      projectsCursor: TaskCursor,
+      dealsCursor: TaskCursor,
       key: KinRecordKey.annotate({ description: "The client's key, such as C-4." }),
     }),
     success: ClientSheet,
@@ -1121,8 +1287,9 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("search_memory", {
     ...shared,
     description:
-      "For owners and co-owners: search what Avalon Flow remembers that the whole team may know, by words. Anything kept to one person stays in Avalon Flow and is not shown here. Each line says who it came from and the day it was recorded; more is true when there are more lines than shown.",
+      "For owners and co-owners: search what Avalon Flow remembers that the whole team may know, by words. Anything kept to one person stays in Avalon Flow and is not shown here. Each line says who it came from and the day it was recorded. Pass next back as cursor for the next page.",
     parameters: Schema.Struct({
+      cursor: TaskCursor,
       text: Words.check(Schema.isMinLength(1)).annotate({ description: "Words to look for." }),
     }),
     success: MemoryLines,
@@ -1149,7 +1316,7 @@ const TASKS_ONLY_TOOLS = new Set<string>([
 
 /** The one standing line an outside agent reads on connecting: who it acts as, and what it can't. */
 export const TASKS_KEY_INSTRUCTIONS =
-  "Avalon Flow (called Kin until December 2026), as the person this key belongs to: every tool acts as them, with what they can see and do in Avalon Flow, and what it writes is marked as from their coding agent. Name people and agents as list_people gives them; what an agent does for the person (remember, remind, draft) goes through ask_agent, whose answer the person reads in Avalon Flow. These stay a tap in Avalon Flow and have no tool here: answering a card (Confirm, a choice, an approval, Post it); anything that sends money or mail out of the company or records money as paid or received; people, roles, places and invitations (Settings → Team); connections, sign-ins and coding agent keys (Settings → Connections, Settings → Profile); updates, backups and the company's settings (Settings → Company details); deleting or archiving anything. When asked for one of these, say it is a tap in Avalon Flow and where, and don't look for a tool.";
+  "Avalon Flow (called Kin until December 2026), as the person this key belongs to: every tool acts as them, with what they can see and do in Avalon Flow, and what it writes is marked as from their coding agent. Name people and agents as list_people gives them; what an agent does for the person (remember, remind, draft) goes through ask_agent, then get_agent_reply reads its answer. Use list_chats and read_chat for chat history, send_message for a teammate or group, list_needs_you for cards waiting on the person, and search for records or chat names. These stay a tap in Avalon Flow and have no tool here: answering a card (Confirm, a choice, an approval, Post it); anything that sends money or mail out of the company or records money as paid or received; people, roles, places and invitations (Settings → Team); connections, sign-ins and coding agent keys (Settings → Connections, Settings → Profile); updates, backups and the company's settings (Settings → Company details); deleting or archiving anything. When asked for one of these, say it is a tap in Avalon Flow and where, and don't look for a tool.";
 /** Listed, and callable, only for a person whose own screens open Money or Memory now. */
 const ownerWithMoney = (holder: TasksKeyHolder) =>
   Effect.zipWith(readsMoney(holder), readsMemory(holder), (money, owner) => money && owner);
@@ -1274,9 +1441,37 @@ const namesFor = Effect.fn("KinTasksKeyTools.names")(function* (holder: TasksKey
 });
 
 const handlers = McpToolAccess.toLayer(TasksKeyToolkit, {
+  search: McpToolAccess.reads(
+    Effect.fn("KinTasksKeyTools.search")((input) => asHolder((holder) => search(holder, input))),
+  ),
+  list_chats: McpToolAccess.reads(
+    Effect.fn("KinTasksKeyTools.listChats")((input) =>
+      asHolder((holder) => Chat.listChats(holder, input)),
+    ),
+  ),
+  read_chat: McpToolAccess.reads(
+    Effect.fn("KinTasksKeyTools.chatHistory")((input) =>
+      asHolder((holder) => Chat.chatHistory(holder, input)),
+    ),
+  ),
+  get_agent_reply: McpToolAccess.reads(
+    Effect.fn("KinTasksKeyTools.agentReply")((input) =>
+      asHolder((holder) => Chat.agentReply(holder, input)),
+    ),
+  ),
+  list_needs_you: McpToolAccess.reads(
+    Effect.fn("KinTasksKeyTools.listCards")((input) =>
+      asHolder((holder) => Chat.listCards(holder, input)),
+    ),
+  ),
+  send_message: McpToolAccess.reads(
+    Effect.fn("KinTasksKeyTools.sendMessage")((input) =>
+      asHolder((holder) => Chat.sendMessage(holder, input)),
+    ),
+  ),
   ask_agent: McpToolAccess.reads(
     Effect.fn("KinTasksKeyTools.askAgent")((input) =>
-      asHolder((holder) => askAgent(holder, input)),
+      asHolder((holder) => Chat.askAgent(holder, input)),
     ),
   ),
   create_client: McpToolAccess.reads(
@@ -1410,8 +1605,10 @@ const handlers = McpToolAccess.toLayer(TasksKeyToolkit, {
     ),
   ),
   list_waiting: McpToolAccess.reads(
-    Effect.fn("KinTasksKeyTools.listWaiting")(() =>
-      asHolder((holder) => inSection("list_waiting", holder, Acts.listWaiting(holder))),
+    Effect.fn("KinTasksKeyTools.listWaiting")((input) =>
+      asHolder((holder) =>
+        inSection("list_waiting", holder, Acts.listWaiting(holder, input.cursor)),
+      ),
     ),
   ),
   list_people: McpToolAccess.reads(
@@ -1447,7 +1644,7 @@ const handlers = McpToolAccess.toLayer(TasksKeyToolkit, {
       asHolder((holder) =>
         requireSection(holder, "clients").pipe(
           Effect.andThen(updateProject(holder, input)),
-          Effect.andThen(openProject(holder, input.key)),
+          Effect.andThen(openProject(holder, input.key, input)),
         ),
       ),
     ),
@@ -1456,7 +1653,9 @@ const handlers = McpToolAccess.toLayer(TasksKeyToolkit, {
     Effect.fn("KinTasksKeyTools.list")((input) => asHolder((holder) => listMine(holder, input))),
   ),
   get_task: McpToolAccess.reads(
-    Effect.fn("KinTasksKeyTools.get")((input) => asHolder((holder) => getMine(holder, input.key))),
+    Effect.fn("KinTasksKeyTools.get")((input) =>
+      asHolder((holder) => getMine(holder, input.key, "task", input.cursor)),
+    ),
   ),
   comment_on_task: McpToolAccess.reads(
     Effect.fn("KinTasksKeyTools.comment")((input) =>
@@ -1533,14 +1732,18 @@ const handlers = McpToolAccess.toLayer(TasksKeyToolkit, {
   open_project: McpToolAccess.reads(
     Effect.fn("KinTasksKeyTools.openProject")((input) =>
       asHolder((holder) =>
-        requireSection(holder, "clients").pipe(Effect.andThen(openProject(holder, input.key))),
+        requireSection(holder, "clients").pipe(
+          Effect.andThen(openProject(holder, input.key, input)),
+        ),
       ),
     ),
   ),
   open_client: McpToolAccess.reads(
     Effect.fn("KinTasksKeyTools.openClient")((input) =>
       asHolder((holder) =>
-        requireSection(holder, "clients").pipe(Effect.andThen(openClient(holder, input.key))),
+        requireSection(holder, "clients").pipe(
+          Effect.andThen(openClient(holder, input.key, input)),
+        ),
       ),
     ),
   ),
@@ -1566,7 +1769,7 @@ const handlers = McpToolAccess.toLayer(TasksKeyToolkit, {
   ),
   search_memory: McpToolAccess.reads(
     Effect.fn("KinTasksKeyTools.memory")((input) =>
-      asHolder((holder) => searchMemory(holder, input.text)),
+      asHolder((holder) => searchMemory(holder, input.text, input.cursor)),
     ),
   ),
 });

@@ -250,7 +250,9 @@ export const projects = Effect.fn("KinWork.projects")(function* (
 export const party = Effect.fn("KinWork.party")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinPartyPageInput,
-  options: ThroughKey = {},
+  options: ThroughKey & {
+    readonly offsets?: { readonly contacts: number; readonly projects: number };
+  } = {},
 ) {
   const viewer = scoped(yield* reader(people, input.orgId), options);
   const row = yield* opened(input, "clients");
@@ -258,13 +260,15 @@ export const party = Effect.fn("KinWork.party")(function* (
   const { now, seq } = yield* asOf(input.orgId, viewer);
   const readers = people.filter((one) => one.orgId === input.orgId).map((one) => one.personId);
   if (viewer._tag === "ownerLevel") {
-    const page = yield* read(Crm.partyPage(row, now, seq, viewer, readers));
+    const page = yield* read(Crm.partyPage(row, now, seq, viewer, readers, null, options.offsets));
     return { ...page, can: { edit: true, log: true, owner: true } } satisfies KinPartyPage;
   }
   const [team] = viewer.people;
   if (team === undefined) return yield* noClients;
   const member = yield* switchedOn(input.orgId, viewer);
-  const page = yield* read(Crm.partyPage(row, now, seq, viewer, readers, member ? null : team));
+  const page = yield* read(
+    Crm.partyPage(row, now, seq, viewer, readers, member ? null : team, options.offsets),
+  );
   if (member) return yield* read(memberPage(page, team, row));
   // Built from what it may carry, so nothing added to the page later reaches a name-only reader.
   const shown = yield* read(

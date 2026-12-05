@@ -76,7 +76,7 @@ export const wakeEvent = (
     : { ...base, _tag: "widget.action", actionId };
 };
 // Matches the resume expiry: older unanswered messages are not worth a wake-up after downtime.
-const CATCH_UP_WINDOW = { hours: 24 } as const;
+export const CATCH_UP_WINDOW = { hours: 24 } as const;
 const CATCH_UP_LIMIT_PER_ORG = 200;
 /** Kin's line once a teammate's day of turns is used up, and how often it is said again. */
 const LIMIT_ID = "kin-dm-limit-";

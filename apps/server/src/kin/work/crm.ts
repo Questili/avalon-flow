@@ -969,6 +969,7 @@ export const partyPage = Effect.fn("KinCrm.partyPage")(function* (
   readers: ReadonlyArray<string> = [],
   /** A teammate without Clients: only the contacts and projects they see themselves. */
   nameOnly: KinPersonId | null = null,
+  offsets = { contacts: 0, projects: 0 },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const orgId = row.orgId as KinOrgId;
@@ -988,7 +989,7 @@ export const partyPage = Effect.fn("KinCrm.partyPage")(function* (
   )}
     WHERE r.org_id = ${orgId} AND r.register_id = 'contacts' AND r.party_id = ${row.recordId}
       AND ${crmSeenBy(sql, viewer)} AND ${nameOnly === null ? sql`1 = 1` : personSees(sql, nameOnly)}
-    ORDER BY r.state != 'open', lower(r.title), r.key LIMIT ${KIN_RECORDS_PAGE_CAP}`;
+    ORDER BY r.state != 'open', lower(r.title), r.key LIMIT ${KIN_RECORDS_PAGE_CAP} OFFSET ${offsets.contacts}`;
   const projectRows = yield* projectRowsWhere(
     orgId,
     now,
@@ -1002,7 +1003,7 @@ export const partyPage = Effect.fn("KinCrm.partyPage")(function* (
     ],
     "target",
     KIN_RECORDS_PAGE_CAP,
-    0,
+    offsets.projects,
     viewer,
     crmSeenBy,
   );

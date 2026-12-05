@@ -12,6 +12,8 @@ import {
   KinMessageId,
   KinRecordKey,
   KinWidgetId,
+  KinWaitingId,
+  KIN_RECORDS_PAGE_CAP,
   MemoryItemHead,
   KinPersonId,
 } from "@t3tools/contracts";
@@ -22,6 +24,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpEffect, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
@@ -30,6 +33,11 @@ import { SessionStore } from "../../auth/SessionStore.ts";
 import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
 import { McpSessionRegistry } from "../../mcp/McpSessionRegistry.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import * as Groups from "../chat/KinGroups.ts";
+import * as ChatService from "../chat/KinChatService.ts";
+import { environment as chatEnvironment } from "../chat/TaskCard.testkit.ts";
+import * as Open from "../open/people.ts";
+import { wakeEvent } from "../lead/ChatWake.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as MemoryChanges from "../memory/MemoryChanges.ts";
 import { authorise, fingerprint, retireLabels } from "../memory/sensitivity.ts";
@@ -46,7 +54,7 @@ import * as MoneyAnswers from "../work/ownerMoneyAnswers.ts";
 import * as Work from "../work/ownerWork.ts";
 import { presetList } from "../work/registers.ts";
 import { page as commentsPage, projectNote } from "../work/workComments.ts";
-import { KinIdentity } from "../chat/KinIdentity.ts";
+import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinServer, type Services } from "../KinServer.ts";
 import { type CreateInput, KinRecords } from "../work/KinRecords.ts";
 import * as KinTasksKeyMcp from "./mcp.ts";
@@ -356,6 +364,12 @@ it.effect(
         record_number: write,
         list_waiting: read,
         ask_agent: write,
+        list_chats: read,
+        search: read,
+        read_chat: read,
+        get_agent_reply: read,
+        list_needs_you: read,
+        send_message: write,
       };
       // A new teammate has Clients and Docs, so Zoya's key lists their tools; she has no Money or
       // Memory and makes no projects, so it lists none of theirs.
@@ -732,6 +746,522 @@ const refusedLike = (result: ReturnType<typeof wireResult>["result"], message: s
   assert.isTrue(result.isError);
   assert.deepInclude(result.structuredContent, { message });
 };
+
+const chatLayer = Groups.layer.pipe(
+  Layer.provideMerge(ChatService.layer),
+  Layer.provideMerge(roundTwoLayer),
+  Layer.provideMerge(chatEnvironment),
+);
+
+it.effect("chat tools follow the app for every role and never answer a card", () =>
+  Effect.gen(function* () {
+    const { orgId, rhea, meera, dev, zoya, arjun, repo, sql } = yield* roundTwo;
+    const groups = yield* Groups.KinGroups;
+    const service = yield* ChatService.KinChatService;
+    const group = yield* groups.create(rhea.app, {
+      orgId,
+      title: "Invented hall",
+      agentIds: [],
+      personIds: [meera, dev, zoya].map((one) => one.app[0]!.personId),
+    });
+    const direct = yield* groups.withPerson(meera.app, { orgId, personId: dev.app[0]!.personId });
+    const first = yield* service.send(rhea.app, {
+      chatId: group.chatId,
+      clientMessageId: "first",
+      body: "First test line",
+    });
+    const second = yield* service.send(meera.app, {
+      chatId: group.chatId,
+      clientMessageId: "second",
+      body: "Second test line",
+    });
+    const third = yield* service.send(dev.app, {
+      chatId: direct.chatId,
+      clientMessageId: "third",
+      body: "Private pair line",
+    });
+    const senders = [
+      [rhea, "Rhea"],
+      [meera, "Meera"],
+      [dev, "Dev Malhotra"],
+      [zoya, "Zoya Sheikh"],
+    ] as const;
+    for (const [person, label] of senders) {
+      const snapshot = Option.getOrThrow(
+        yield* Stream.runHead(service.subscribeChats(person.app, {})),
+      );
+      assert.strictEqual(snapshot._tag, "snapshot");
+      if (snapshot._tag !== "snapshot") return yield* Effect.die("no chat snapshot");
+      const result = yield* person.use("list_chats", { limit: 1 });
+      const chatPage = Schema.decodeUnknownSync(
+        Schema.Struct({
+          chats: Schema.Array(Schema.Struct({ chat: KinChatId, unread: Schema.Int })),
+          next: Schema.NullOr(Schema.String),
+          more: Schema.Boolean,
+        }),
+      );
+      const head = chatPage(result.structuredContent);
+      const tail =
+        head.next === null
+          ? []
+          : chatPage(
+              (yield* person.use("list_chats", { limit: 49, cursor: head.next })).structuredContent,
+            ).chats;
+      assert.deepStrictEqual(
+        [...head.chats, ...tail].sort((a, b) => a.chat.localeCompare(b.chat)),
+        snapshot.chats
+          .map((one) => ({ chat: one.chatId, unread: one.unread }))
+          .sort((a, b) => a.chat.localeCompare(b.chat)),
+      );
+      const personal = yield* Effect.result(
+        service.history(person.app, {
+          chatId: direct.chatId,
+          beforeSeq: Number.MAX_SAFE_INTEGER,
+          limit: 10,
+        }),
+      );
+      const pair = yield* person.use("read_chat", { chat: direct.chatId, limit: 1 });
+      if (personal._tag === "Failure") refusedLike(pair, personal.failure.message);
+      else
+        hasResult(pair, {
+          messages: [
+            {
+              message: third.messageId,
+              at: third.createdAt,
+              text: third.body,
+              by: "Dev Malhotra",
+              card: null,
+            },
+          ],
+        });
+      const { messages } = yield* service.history(person.app, {
+        chatId: group.chatId,
+        beforeSeq: second.seq + 1,
+        limit: 1,
+      });
+      assert.strictEqual(messages[0]?.messageId, second.messageId);
+      const headHistory = yield* person.use("read_chat", {
+        chat: group.chatId,
+        cursor: String(second.seq + 1),
+        limit: 1,
+      });
+      hasResult(headHistory, {
+        more: true,
+        next: String(second.seq),
+        messages: [
+          {
+            message: second.messageId,
+            by: "Meera",
+            at: second.createdAt,
+            text: second.body,
+            card: null,
+          },
+        ],
+      });
+      hasResult(
+        yield* person.use("read_chat", { chat: group.chatId, cursor: String(second.seq) }),
+        {
+          more: false,
+          next: null,
+          messages: [
+            {
+              message: first.messageId,
+              by: "Rhea",
+              at: first.createdAt,
+              text: first.body,
+              card: null,
+            },
+          ],
+        },
+      );
+      const waiting = yield* Open.read(person.app, { orgId });
+      assert.strictEqual(waiting.counts.waiting, 0);
+      hasResult(yield* person.use("list_needs_you"), { cards: [], more: false });
+      const attempt = { chat: group.chatId, text: `From ${label}` };
+      const sent = yield* person.use("send_message", attempt);
+      hasResult(sent, { sent: true, chat: group.chatId });
+      assert.deepStrictEqual(
+        (yield* person.use("send_message", attempt)).structuredContent,
+        sent.structuredContent,
+      );
+      const actual = (yield* service.history(person.app, {
+        chatId: group.chatId,
+        beforeSeq: Number.MAX_SAFE_INTEGER,
+        limit: 1,
+      })).messages[0]!;
+      assert.strictEqual(
+        actual.author._tag === "human" ? actual.author.personId : null,
+        person.app[0]!.personId,
+      );
+      assert.strictEqual(
+        actual.body,
+        `*Sent by my coding agent, Invented terminal.*\n\nFrom ${label}`,
+      );
+      const [saved] = yield* sql<{ id: string }>`SELECT client_message_id AS id FROM kin_messages
+        WHERE org_id = ${orgId} AND message_id = ${actual.messageId}`;
+      assert.include(saved?.id, `send:key:${person.sessionId}:`);
+    }
+    const refused = yield* service
+      .send(arjun.app, { chatId: group.chatId, body: "No", clientMessageId: "no" })
+      .pipe(Effect.flip);
+    refusedLike(
+      yield* arjun.use("send_message", { chat: group.chatId, text: "No" }),
+      refused.message,
+    );
+    const member = yield* repo.activeMember({
+      orgId,
+      chatId: group.chatId,
+      principal: zoya.app[0]!,
+    });
+    assert.isTrue(Option.isSome(member));
+  }).pipe(Effect.provide(chatLayer)),
+);
+
+const chatLead = Effect.fn("test.chatLead")(function* (owner: PersonIdentity) {
+  const service = yield* ChatService.KinChatService;
+  const repo = yield* Repository.KinChatRepository;
+  const sql = yield* SqlClient.SqlClient;
+  const { orgId, personId } = owner;
+  const agentId = KinAgentId.make("invented-guide");
+  yield* repo.insertAgent({
+    orgId,
+    agentId,
+    displayName: "Guide",
+    role: "lead",
+    ownerPersonId: personId,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  });
+  const chat = yield* service.createDirect(owner, { orgId, agentId });
+  yield* sql`INSERT INTO kin_leads (org_id, agent_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+    VALUES (${orgId}, ${agentId}, 'Guide', 0, '{}', '[]', ${chat.chatId})`;
+  return agentId;
+});
+
+it.effect(
+  "ask_agent returns its own turn; reply reads only its bound messages and current app visibility",
+  () =>
+    Effect.gen(function* () {
+      const { orgId, rhea, meera, dev, zoya, repo, sql } = yield* roundTwo;
+      const agentId = yield* chatLead(rhea.app[0]!);
+      const service = yield* ChatService.KinChatService;
+      const ids = Schema.decodeUnknownSync(
+        Schema.Struct({ chat: KinChatId, turnId: KinMessageId }),
+      );
+      for (const person of [rhea, meera, dev, zoya]) {
+        const start = ids(
+          (yield* person.use("ask_agent", { agent: "Guide", text: "Look up the launch." }))
+            .structuredContent,
+        );
+        hasResult(
+          yield* person.use("ask_agent", { agent: "Guide", text: "Look up the launch." }),
+          start,
+        );
+        const pending = yield* person.use("get_agent_reply", { turnId: start.turnId });
+        hasResult(pending, { state: "still_working", messages: [], reason: null });
+        const original = Option.getOrThrow(
+          yield* repo.getMessage({ orgId, messageId: start.turnId }),
+        );
+        const event = wakeEvent(original, agentId, undefined);
+        const [agentMember] = (yield* repo.listMembers({ orgId, chatId: start.chat })).filter(
+          (one) => one.principal._tag === "agent",
+        );
+        const reply = yield* service.notice({
+          orgId,
+          chatId: start.chat,
+          messageId: KinMessageId.make(`reply-${start.turnId}`),
+          body: "Invented answer from this turn.",
+          audience: "chat",
+        });
+        const other = yield* service.notice({
+          orgId,
+          chatId: start.chat,
+          messageId: KinMessageId.make(`other-${start.turnId}`),
+          body: "Different invented answer, do not include.",
+          audience: "chat",
+        });
+        const writeWake = `wake-${start.turnId}`;
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids)
+        VALUES (${writeWake}, ${orgId}, ${agentId}, 'fixture', 0, 'completed', '[]')`;
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+        queued_at, state, wakeup_id, replied_at) VALUES (${event.eventId}, ${orgId}, ${agentId}, 'chat.message',
+        'P1', ${JSON.stringify({ _keyReply: [reply.message.messageId] })}, 0, 0, 'done', ${writeWake}, 1)`;
+        // Only one of the two messages in this wake-up was bound to this ask.
+        for (const one of [reply, other])
+          yield* sql`UPDATE kin_messages SET source_wakeup_id = ${writeWake}, author_kind = 'agent',
+          author_member_id = ${agentMember!.memberId}, author_agent_id = ${agentId},
+          author_owner_person_id = ${rhea.app[0]!.personId}, author_thread_id = 'reply-fixture'
+          WHERE org_id = ${orgId} AND message_id = ${one.message.messageId}`;
+        const found = yield* service.history(person.app, {
+          chatId: start.chat,
+          limit: 100,
+          beforeSeq: Number.MAX_SAFE_INTEGER,
+        });
+        const matched = found.messages.find((one) => one.messageId === reply.message.messageId)!;
+        hasResult(yield* person.use("get_agent_reply", { turnId: start.turnId }), {
+          state: "replied",
+          reason: null,
+          more: false,
+          next: null,
+          messages: [
+            {
+              message: matched.messageId,
+              at: matched.createdAt,
+              by: "Guide",
+              text: matched.body,
+              card: null,
+            },
+          ],
+        });
+        yield* sql`UPDATE kin_events SET state = 'expired', replied_at = NULL, json = '{}'
+        WHERE org_id = ${orgId} AND event_id = ${event.eventId}`;
+        hasResult(yield* person.use("get_agent_reply", { turnId: start.turnId }), {
+          state: "did_not_reply",
+          reason: "expired",
+          messages: [],
+        });
+        const stranger = person === rhea ? zoya : rhea;
+        const denied = yield* service
+          .history(stranger.app, {
+            chatId: start.chat,
+            limit: 1,
+            beforeSeq: Number.MAX_SAFE_INTEGER,
+          })
+          .pipe(Effect.flip);
+        refusedLike(
+          yield* stranger.use("get_agent_reply", { turnId: start.turnId }),
+          denied.message,
+        );
+        refusedLike(yield* stranger.use("read_chat", { chat: start.chat }), denied.message);
+      }
+    }).pipe(Effect.provide(chatLayer)),
+);
+
+it.effect("Needs You pages complete choice cards the app addresses to the same person", () =>
+  Effect.gen(function* () {
+    const { orgId, rhea, meera, dev, zoya, arjun, repo } = yield* roundTwo;
+    const groups = yield* Groups.KinGroups;
+    const service = yield* ChatService.KinChatService;
+    for (const person of [rhea, meera, dev, zoya]) {
+      const personId = person.app[0]!.personId;
+      const { chatId } = yield* groups.withPerson(person.app, {
+        orgId,
+        personId: arjun.app[0]!.personId,
+      });
+      const expected = [];
+      for (const i of [1, 2]) {
+        const messageId = KinMessageId.make(`ask-${personId}-${i}`);
+        const widgetId = KinWidgetId.make(`widget-${personId}-${i}`);
+        const waitingId = KinWaitingId.make(`waiting-${personId}-${i}`);
+        const question = `Use the invented schedule ${i}?`;
+        const detail = "Set-up starts at ten. The room is held until noon.";
+        const { message } = yield* service.notice({
+          orgId,
+          chatId,
+          messageId,
+          body: question,
+          audience: "chat",
+        });
+        yield* repo.insertWidget({
+          orgId,
+          chatId,
+          messageId,
+          widgetId,
+          widgetClass: "native",
+          type: "choice",
+          state: {
+            question,
+            detail,
+            answer: null,
+            options: [
+              { optionId: "accept", label: "Use it" },
+              { optionId: "decline", label: "Use another" },
+            ],
+          },
+          awaiting: [personId],
+          pinnedAt: null,
+          closedAt: null,
+          updatedAt: message.createdAt,
+          source: null,
+          feed: null,
+          audience: "chat",
+        });
+        yield* repo.addWaiting({
+          orgId,
+          chatId,
+          messageId,
+          widgetId,
+          waitingId,
+          personId,
+          reason: "question",
+          createdAt: message.createdAt,
+          resolvedAt: null,
+          resolution: null,
+        });
+        expected.push({
+          chat: chatId,
+          chatName: "Arjun",
+          kind: "question",
+          since: message.createdAt,
+          askedBy: "Avalon Flow",
+          text: `${question}\n\n${detail}`,
+          options: ["Use it", "Use another"],
+          state: "open",
+        });
+      }
+      const app = yield* Open.read(person.app, { orgId });
+      assert.deepStrictEqual(
+        app.rows.flatMap((row) =>
+          row.item._tag === "waiting" && row.item.waiting.waitsFor === undefined
+            ? [row.item.waiting.chatId]
+            : [],
+        ),
+        [chatId, chatId],
+      );
+      hasResult(yield* person.use("list_needs_you", { limit: 1 }), {
+        cards: expected.slice(0, 1),
+        more: true,
+        next: "1",
+        answer: "To answer a card, open it in Needs You in Avalon Flow and tap there.",
+      });
+      hasResult(yield* person.use("list_needs_you", { limit: 1, cursor: "1" }), {
+        cards: expected.slice(1),
+        more: false,
+        next: null,
+      });
+      assert.strictEqual((yield* Open.read(person.app, { orgId })).counts.waiting, 2);
+      hasResult(yield* arjun.use("list_needs_you"), { cards: [] });
+    }
+  }).pipe(Effect.provide(chatLayer)),
+);
+
+it.effect("record search pages in app order without exposing a hidden project or doc", () =>
+  Effect.gen(function* () {
+    const { orgId, rhea, meera, dev, zoya, make, writer } = yield* roundTwo;
+    const privateProject = yield* make("Invented zenith private project", {
+      list: "projects",
+      sensitive: true,
+      team: false,
+    });
+    const privateDoc = yield* Docs.create(
+      orgId,
+      writer,
+      {},
+      {
+        title: "Invented zenith private doc",
+        body: "Invented zenith text.",
+        owner: writer.actor,
+        summary: "Created",
+        projectId: privateProject.recordId,
+        originKey: "zenith-doc",
+      },
+    );
+    yield* make("Invented zenith hidden task", {
+      projectId: privateProject.recordId,
+      team: false,
+      sensitive: true,
+    });
+    yield* make("Invented zenith shared task A", { team: true });
+    yield* make("Invented zenith shared task B", { team: true });
+    const query = "zenith";
+    for (const person of [rhea, meera, dev, zoya]) {
+      const app = yield* OwnerDocs.search(person.app, {
+        orgId,
+        text: query,
+        kinds: ["work", "clients", "docs", "projects"],
+      });
+      const shown = app.hits.map(({ kind, key, title, snippet }) => ({
+        kind,
+        key,
+        title,
+        snippet,
+      }));
+      assert.isAbove(shown.length, 1);
+      hasResult(yield* person.use("search", { text: query, limit: 1 }), {
+        hits: shown.slice(0, 1),
+        more: true,
+        next: "1",
+      });
+      hasResult(yield* person.use("search", { text: query, cursor: "1" }), {
+        hits: shown.slice(1),
+        more: false,
+        next: null,
+      });
+      if (person === zoya) {
+        assert.notInclude(
+          shown.map((row) => row.key),
+          privateProject.key,
+        );
+        assert.notInclude(
+          shown.map((row) => row.key),
+          privateDoc.row.key,
+        );
+      }
+    }
+  }).pipe(Effect.provide(chatLayer)),
+);
+
+it.effect("get_task continues to older comments and open_client continues its contacts", () =>
+  Effect.gen(function* () {
+    const { orgId, rhea, make } = yield* roundTwo;
+    const task = yield* make("Invented comment task");
+    for (const i of Array.from({ length: 11 }, (_, i) => i))
+      hasResult(yield* rhea.use("comment_on_task", { key: task.key, text: `Comment ${i}.` }), {
+        posted: true,
+      });
+    const read = Schema.decodeUnknownSync(
+      Schema.Struct({
+        comments: Schema.Array(Schema.Struct({ text: Schema.String })),
+        more: Schema.Boolean,
+        next: Schema.NullOr(Schema.String),
+      }),
+    );
+    const head = read((yield* rhea.use("get_task", { key: task.key })).structuredContent);
+    assert.strictEqual(head.comments.length, 10);
+    assert.isTrue(head.more);
+    hasResult(yield* rhea.use("get_task", { key: task.key, cursor: head.next }), {
+      next: null,
+      more: false,
+    });
+    assert.deepStrictEqual(
+      read((yield* rhea.use("get_task", { key: task.key, cursor: head.next })).structuredContent)
+        .comments,
+      [{ text: "Comment 0." }],
+    );
+    const client = yield* make("Invented wide client", { list: "clients" });
+    for (const i of Array.from({ length: KIN_RECORDS_PAGE_CAP + 1 }, (_, i) => i))
+      yield* make(`Contact ${String(i).padStart(3, "0")}`, {
+        list: "contacts",
+        partyId: client.recordId,
+      });
+    const app = yield* Clients.party(rhea.app, { orgId, key: client.key });
+    assert.strictEqual(app.contacts.length, KIN_RECORDS_PAGE_CAP);
+    hasResult(yield* rhea.use("open_client", { key: client.key }), {
+      nextContacts: String(KIN_RECORDS_PAGE_CAP),
+      moreContacts: true,
+    });
+    const second = yield* rhea.use("open_client", {
+      key: client.key,
+      contactsCursor: String(KIN_RECORDS_PAGE_CAP),
+    });
+    hasResult(second, { nextContacts: null, moreContacts: false });
+    assert.deepInclude(second.structuredContent, {
+      contacts: [
+        {
+          key: (yield* Clients.party(
+            rhea.app,
+            { orgId, key: client.key },
+            { offsets: { contacts: KIN_RECORDS_PAGE_CAP, projects: 0 } },
+          )).contacts[0]!.key,
+          name: `Contact ${KIN_RECORDS_PAGE_CAP}`,
+          role: null,
+          email: null,
+          phone: null,
+          notes: "",
+        },
+      ],
+    });
+  }).pipe(Effect.provide(roundTwoLayer)),
+);
 
 const agentWork = Effect.gen(function* () {
   const { orgId, rhea, zoya } = yield* team;
