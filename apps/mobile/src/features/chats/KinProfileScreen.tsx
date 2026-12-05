@@ -322,7 +322,7 @@ function KinGithubUsername(props: {
   return (
     <ListSection
       title={copy.label}
-      footer={props.profile.githubLoginPending === true ? copy.unconfirmed("you") : copy.mineHint}
+      footer={props.profile.githubLoginPending === true ? copy.waiting : copy.mineHint}
     >
       {editing ? (
         <View className="gap-2.5 px-4 py-3">

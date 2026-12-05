@@ -18,12 +18,25 @@ import { kinClient } from "./kinClient";
 import { useKinFormOpen } from "./kinOverlayParts";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsControls";
-import { KinSettingsRow } from "./settings/KinSettingsLayout";
+import { KinSettingsRow, KinSettingsStatus } from "./settings/KinSettingsLayout";
 
-export const KIN_GITHUB_TO_CONFIRM = "Confirm GitHub";
-const KIN_GITHUB_WAITING = "Waiting for the owner or a co-owner to confirm it";
-const KIN_GITHUB_CONFIRMED_BY =
-  "The owner or a co-owner confirms it in Team before Avalon Flow uses it for private repos.";
+/** A Team row's status, and under it the prompt to confirm their username when one waits. */
+export function KinTeammateStatus(props: {
+  readonly status: string | null;
+  readonly githubToConfirm: boolean;
+}) {
+  const status =
+    props.status === null ? null : (
+      <KinSettingsStatus tone="quiet">{props.status}</KinSettingsStatus>
+    );
+  if (!props.githubToConfirm) return status;
+  return (
+    <span className="flex flex-col items-end gap-1">
+      {status}
+      <KinSettingsStatus tone="attention">{KIN_GITHUB_LOGIN.toConfirm}</KinSettingsStatus>
+    </span>
+  );
+}
 
 /** Their GitHub username, where the host sends it: a profile row that opens its own form. */
 export function KinGithubLoginRow(props: {
@@ -66,7 +79,9 @@ export function KinGithubLoginRow(props: {
           pending ? (
             <>
               {login} ·{" "}
-              {props.mine ? KIN_GITHUB_WAITING : KIN_GITHUB_LOGIN.unconfirmed(profile.displayName)}
+              {props.mine
+                ? KIN_GITHUB_LOGIN.waiting
+                : KIN_GITHUB_LOGIN.unconfirmed(profile.displayName)}
               {problem === null ? null : (
                 <span role="alert" className="block">
                   {problem}
@@ -135,7 +150,7 @@ function KinGithubLoginDialog(props: {
             ? KIN_GITHUB_LOGIN.theirHint
             : ownerLevel
               ? KIN_GITHUB_LOGIN.mineHint
-              : `${KIN_GITHUB_LOGIN.mineHint} ${KIN_GITHUB_CONFIRMED_BY}`
+              : `${KIN_GITHUB_LOGIN.mineHint} ${KIN_GITHUB_LOGIN.confirmedBy}`
         }
         submitLabel={KIN_GITHUB_LOGIN.saveUsername}
         busy={busy}
