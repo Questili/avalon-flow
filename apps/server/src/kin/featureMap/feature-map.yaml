@@ -268,7 +268,10 @@ features:
       Through the agent, which reads repos, PRs and runs with gh and posts as Avalon Flow's GitHub App
       where it is installed, else as the owner's login (Settings, Connections). Teammates can request
       reviews of watched repos in direct and group chats when everyone there can see the repo;
-      the review posts on the asked PR and its receipt goes to the asker's direct chat.
+      the review posts on the asked PR and its receipt goes to the asker's direct chat. Teammates
+      can also link watched PRs to visible Work tasks and start watching visible repos under an
+      already watched GitHub account. Listing repos, turning off watches and other switches stay
+      owner-level.
     tools:
       [
         kin_github_comment,

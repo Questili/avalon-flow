@@ -96,7 +96,7 @@ export const ASK_REFUSAL = {
   memory: (repo: string) =>
     `${repo} is Avalon Flow's memory repo, which it never reviews. ${NOTHING}`,
   unwatched: (repo: string, ownerLevel: boolean) =>
-    `${repo} isn't a repo Avalon Flow watches, so nothing was started. ${ownerLevel ? "They add it in Settings, Connections." : "Only the owner can add it, in Settings, Connections: pass them that one step now with kin_relay, the step and the repo first, then who asked. Nothing brings it back to you: tell the asker it is with them and to ask again once it is added."}`,
+    `${repo} isn't a repo Avalon Flow watches, so nothing was started. ${ownerLevel ? "They add it in Settings, Connections." : "If they also ask to watch it, use kin_github_watch. The owner adds repos from new GitHub accounts in Settings, Connections."}`,
   noLogin: (name: string) =>
     `Avalon Flow can review only named public repos for ${name} until the owner or a co-owner sets a GitHub username in Team. ${NOTHING}`,
 } as const;
@@ -229,7 +229,7 @@ export const askerOf = Effect.fn("KinGitHubReviewAsk.asker")(function* (turn: {
     WHERE org_id = ${turn.orgId} AND person_id = ${personId} AND removed_at IS NULL`;
   return person === undefined
     ? undefined
-    : { personId, chatId: KinChatId.make(chat.chatId), ...person };
+    : { personId, chatId: KinChatId.make(chat.chatId), owner: behind.owner, ...person };
 });
 
 const reviewAsker = Effect.fn("KinGitHubReviewAsk.reviewAsker")(function* (
@@ -266,7 +266,31 @@ const reviewAsker = Effect.fn("KinGitHubReviewAsk.reviewAsker")(function* (
         FROM kin_people WHERE org_id = ${turn.orgId} AND person_id IN ${sql.in(others)}
         ORDER BY person_id`;
   if (readers.length !== others.length) return undefined;
-  return { ...person, personId, chatId: KinChatId.make(chat.chatId), group: true, readers };
+  return {
+    ...person,
+    personId,
+    chatId: KinChatId.make(chat.chatId),
+    owner: behind.owner,
+    group: true,
+    readers,
+  };
+});
+
+export const maySeeInChat = Effect.fn("KinGitHubReviewAsk.maySeeInChat")(function* (
+  turn: Parameters<typeof askerOf>[0],
+  repo: string,
+) {
+  const asker = yield* reviewAsker(turn);
+  if (asker === undefined) return false;
+  if (!(yield* Reach.reaches(turn.orgId, Reach.person(asker.personId), Reach.agent(turn.agentId))))
+    return false;
+  const api = yield* KinGitHubApi;
+  if ((yield* api.connected()) === null) return false;
+  const viewers = [asker, ...asker.readers].map((reader) => ({
+    himself: reader.personId === asker.owner,
+    login: reader.login,
+  }));
+  return (yield* maySeeTogether((path) => api.call({ path }), repo, viewers)) === "yes";
 });
 
 /**

@@ -68,6 +68,7 @@ import { handlers as leadHandlers } from "../lead/mcp/handlers.ts";
 import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import * as Reach from "../lead/Reach.ts";
 import * as Team from "../team/KinTeam.ts";
+import { KinRecords } from "../work/KinRecords.ts";
 import { signed } from "./agentMark.ts";
 import {
   blocksLine,
@@ -83,6 +84,7 @@ import { KinGitHubApp, make as makeApp } from "./KinGitHubApp.ts";
 import { appHost, fakeHttp, installApp } from "./KinGitHubApp.testkit.ts";
 import { setRepo, setTriage } from "./githubWatchStore.ts";
 import { ownerFlagKey, triagedKey } from "./boundIssue.ts";
+import { REVIEW_REFUSAL } from "../lead/outsideReview.ts";
 import { isOutsideTriage } from "../lead/outsideTriage.ts";
 import { headKey, POSTING } from "./boundReview.ts";
 import { READ_NEXT, READ_REFUSAL } from "./repoRead.ts";
@@ -1570,6 +1572,12 @@ it.effect(
 
       // The first: another PR posts nothing; no answer keeps the head.
       yield* runReview(first!.eventId);
+      for (const [name, args] of [
+        ["kin_github_review_ask", { repo: APP, number: pulls[1] }],
+        ["kin_github_link", { entry: "W-1", url: `https://github.com/${APP}/pull/${pulls[0]}` }],
+        ["kin_github_watch", { repo: APP, watch: true }],
+      ] as const)
+        assert.strictEqual((yield* callAs("tech", name, args)).value.message, REVIEW_REFUSAL);
       const ref = `${APP}#${pulls[0]}`;
       assert.strictEqual((yield* post(pulls[1]!)).value.message, POST_REFUSAL.only(ref));
       github.world.failing = [reviewsPath(pulls[0]!)];
@@ -2780,6 +2788,93 @@ it.effect("triage outside requires the app and inside can post as the owner", ()
     );
   }).pipe(Effect.provide(layer));
 });
+
+it.effect("teammates only turn on visible repos under an already watched GitHub owner", () => {
+  const { github, layer } = harness();
+  return Effect.gen(function* () {
+    const other = "tidewater/tools";
+    const same = "ambermill/guide";
+    github.addRepo({ full_name: same, private: false });
+    github.addRepo({ full_name: other, private: false });
+    const { orgId, sql, ask, directOf } = yield* ambermill(github);
+    yield* setRepo({ orgId, repo: same, watched: false }, 0);
+    yield* setRepo({ orgId, repo: other, watched: false }, 0);
+    yield* setRepo({ orgId, repo: LEDGER, watched: false }, 0);
+    yield* ask("meera", yield* directOf("meera"), "Watch the guide repo too");
+    const watch = (args: Record<string, unknown>) => callAs("tech", "kin_github_watch", args);
+    const enabled = yield* watch({ repo: same.toUpperCase(), watch: true });
+    assert.isTrue(enabled.ok, JSON.stringify(enabled.value));
+    assert.deepInclude((enabled.value.repos as ReadonlyArray<unknown>)[0], {
+      repo: same,
+      watched: true,
+    });
+    for (const input of [
+      { repo: other, watch: true },
+      { repo: "strangers/tools", watch: true },
+      { repo: LEDGER, watch: true },
+      {},
+      { repo: APP, watch: false },
+      { repo: APP, watch: true, triage: true },
+      { repo: APP, watch: true, mentions: true },
+    ]) {
+      const refused = yield* watch(input);
+      assert.isFalse(refused.ok, JSON.stringify(input));
+      if (input.repo === other || input.repo === "strangers/tools")
+        assert.include(refused.value.message, "Settings, Connections");
+    }
+    const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+      FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running' ORDER BY wakeup_id`;
+    yield* markOutside({ orgId, wakeupId: turn!.wakeupId }, "web");
+    assert.strictEqual((yield* watch({ repo: same, watch: true })).value.message, OUTSIDE_REFUSAL);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect(
+  "teammates link watched PRs only to visible Work tasks, without outside instructions",
+  () => {
+    const { github, layer } = harness();
+    return Effect.gen(function* () {
+      const { orgId, sql, owner, ask, directOf } = yield* ambermill(github);
+      const records = Context.get(Option.getOrThrow((yield* Kin.KinServer).services), KinRecords);
+      const make = (title: string, sensitive: boolean) =>
+        records
+          .create(
+            orgId,
+            { actor: owner, via: "owner" },
+            {
+              list: "work",
+              title,
+              sensitive,
+              originKey: title,
+              owner: { _tag: "person", personId: KinPersonId.make(sensitive ? "meera" : "dev") },
+            },
+          )
+          .pipe(Effect.map((created) => created.row));
+      const visible = yield* make("Visible task", false);
+      const hidden = yield* make("Private task", true);
+      yield* ask("dev", yield* directOf("dev"), "Link the PR to my task");
+      const link = (entry: string, repo: string, kind = "pull") =>
+        callAs("tech", "kin_github_link", { entry, url: `https://github.com/${repo}/${kind}/12` });
+      const allowed = yield* link(visible.key, APP);
+      assert.isTrue(allowed.ok, JSON.stringify(allowed.value));
+      for (const [entry, repo, kind] of [
+        [hidden.key, APP, "pull"],
+        [visible.key, FORK, "pull"],
+        [visible.key, APP, "issues"],
+      ] as const)
+        assert.isFalse((yield* link(entry, repo, kind)).ok, `${entry} ${repo} ${kind}`);
+      const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+      FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running' ORDER BY wakeup_id`;
+      yield* markOutside({ orgId, wakeupId: turn!.wakeupId }, "web");
+      assert.strictEqual((yield* link(visible.key, SITE)).value.message, OUTSIDE_REFUSAL);
+      const links = yield* sql<{ id: string; target: string }>`SELECT record_id AS id, target
+      FROM kin_record_links WHERE org_id = ${orgId} AND kind = 'pull_request' ORDER BY record_id`;
+      assert.deepStrictEqual(links, [
+        { id: visible.recordId, target: `https://github.com/${APP}/pull/12` },
+      ]);
+    }).pipe(Effect.provide(layer));
+  },
+);
 
 it.effect("kin_github_watch lists triage and turns it off and on per repo", () => {
   const { github, layer } = harness({}, { app: true });

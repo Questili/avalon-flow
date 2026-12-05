@@ -15,10 +15,11 @@ import { ghApiLayer } from "../../github/GitHubWatch.ts";
 import { agentsView, gitHubApp } from "../../github/KinGitHubApp.ts";
 import { isMemoryRepo, repoList, setRepo } from "../../github/githubWatchStore.ts";
 import { linkGithubItem } from "../../github/githubLink.ts";
+import { watchFromChat } from "../../github/watchFromChat.ts";
 import { postIssueComment } from "../../github/boundIssue.ts";
 import { readRepo } from "../../github/repoRead.ts";
 import { askReview, postReview, readReviewDiff } from "../../github/reviewAsk.ts";
-import { SHARED_REFUSAL } from "../Audience.ts";
+import { effectiveAudience, SHARED_REFUSAL } from "../Audience.ts";
 import { toolAdmitted } from "../SharedTools.ts";
 import {
   KinReplyBridge,
@@ -412,6 +413,8 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
       function* (input) {
         const lead = yield* resolveLead(yield* McpInvocationContext);
         yield* admitted(lead, "kin_github_watch", input);
+        if ((yield* effectiveAudience(lead)) === "shared")
+          return yield* watchFromChat(lead, input).pipe(Effect.provide(ghApiLayer));
         const app = yield* gitHubApp;
         const state = Option.isSome(app) ? yield* app.value.state() : ({ _tag: "none" } as const);
         const repos = withAgentsAs(yield* repoList(lead.orgId), state);
@@ -460,7 +463,7 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
     Effect.fn("KinLeadToolkit.githubLink")(function* (input) {
       const lead = yield* resolveLead(yield* McpInvocationContext);
       yield* admitted(lead, "kin_github_link", input);
-      return yield* linkGithubItem(lead, input);
+      return yield* linkGithubItem(lead, input).pipe(Effect.provide(ghApiLayer));
     }, Effect.mapError(failure)),
   ),
 });
