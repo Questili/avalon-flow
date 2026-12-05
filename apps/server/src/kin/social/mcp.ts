@@ -66,7 +66,7 @@ export const KinSocialToolkit = Toolkit.make(
   Tool.make("social_draft", {
     ...shared,
     description:
-      'Save a draft post in Avalon Flow: group ("our own" or the client), account (an accountId from social_read, a handle or a platform), caption, media (a file id from a chat, optional) and at (a time with its offset). Avalon Flow checks the caption and file against the platform and refuses an account outside the group. With postId: change that draft; with remove: true, drop it. Nothing is posted: drafts reach the owner only on social_week\'s card.',
+      'Save a social draft in your own chat with a teammate: group ("our own" or a client they can see), account (handle, platform or id), caption, media (optional file id from this chat), and at (time with offset). In the owner’s Social chat, postId changes a draft and remove drops it. Nothing is posted until the owner confirms Social’s week card.',
     parameters: Schema.Struct({
       postId: Schema.optional(Name),
       remove: Schema.optional(Schema.Boolean),

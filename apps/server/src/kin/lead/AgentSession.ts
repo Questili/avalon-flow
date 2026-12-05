@@ -217,13 +217,13 @@ export const workerToolScope = (name: string) => {
   return leadT3Tools.has(name) || name === McpToolExposure.TOOL_SEARCH ? "any" : "none";
 };
 
-/** Social's tools show only in the own thread of the lead whose remit is social media. */
+/** A draft also shows in any lead's personal chat; the rest stay with Social. */
 const onSocialSeat = Effect.fn("KinAgentSession.onSocialSeat")(
-  function* (threadId: ThreadId) {
+  function* (threadId: ThreadId, drafting: boolean) {
     // Optional, so the endpoint's list needs no Kin server where Kin is off.
     const services = Option.flatMap(yield* Effect.serviceOption(KinServer), (kin) => kin.services);
     if (Option.isNone(services)) return false;
-    return yield* socialSeatThread(threadId).pipe(
+    return yield* socialSeatThread(threadId, drafting).pipe(
       Effect.provideService(SqlClient.SqlClient, Context.get(services.value, SqlClient.SqlClient)),
     );
   },
@@ -313,7 +313,7 @@ export const visibleOnKinEndpoint = Effect.fn("KinAgentSession.visible")(functio
   )
     return false;
   if (isKinGitHubTool(name)) return LOGIN_GITHUB_TOOLS.has(name) && (yield* loginConnected);
-  if (isSocialTool(name)) return yield* onSocialSeat(threadId);
+  if (isSocialTool(name)) return yield* onSocialSeat(threadId, name === "social_draft");
   if (seatHomeOf(name) !== undefined) {
     const lead = yield* threadSeat(threadId);
     return lead === undefined || !leftToHome(name, lead);
