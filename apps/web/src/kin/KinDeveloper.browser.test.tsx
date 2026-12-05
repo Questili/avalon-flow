@@ -164,7 +164,7 @@ describe("the developer panel", () => {
 
     const top = page.getByRole("region", { name: "Top blocks" });
     await expect.element(top.getByText("Read outside content")).toBeVisible();
-    await expect.element(top.getByText("shell in a shared chat, 2 times")).toBeVisible();
+    await expect.element(top.getByText("a shell command in a shared chat, 2 times")).toBeVisible();
     // A rule this app doesn't know shows its raw id.
     await expect.element(top.getByText("tool.later", { exact: true })).toBeVisible();
     await expect.element(page.getByText(/kept seven days and hold no message text/)).toBeVisible();
