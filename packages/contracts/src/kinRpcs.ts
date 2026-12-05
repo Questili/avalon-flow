@@ -1,3 +1,8 @@
+import {
+  KinCompanySettingsRpcs,
+  KIN_COMPANY_SETTINGS_RPC_ACCESS,
+  KIN_COMPANY_SETTINGS_RPC_SCOPES,
+} from "./kinCompanySettings.ts";
 import { KinShellRpcs, KIN_SHELL_RPC_SCOPES } from "./kinShell.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcSchema from "effect/rpc/RpcSchema";
@@ -51,6 +56,7 @@ import { KinBankSenderRpcs, KIN_BANK_SENDER_RPC_SCOPES } from "./kinBankSenders.
 import { KinRecommendationRpcs, KIN_RECOMMENDATION_RPC_SCOPES } from "./kinRecommendations.ts";
 import { KinHostRpcs, KIN_HOST_RPC_SCOPES } from "./kinHostCare.ts";
 import { KinWatchRpcs, KIN_WATCH_RPC_SCOPES } from "./kinWatches.ts";
+import { KinBlocksRpcs, KIN_BLOCKS_RPC_SCOPES } from "./kinBlocks.ts";
 import { KinBillRpcs, KIN_BILL_RPC_SCOPES } from "./kinBills.ts";
 import { KinBillSenderRpcs } from "./kinBillSenders.ts";
 import { KinAppRpcs, KIN_APP_RPC_SCOPES } from "./kinApp.ts";
@@ -221,6 +227,7 @@ export type KinSubscriptionRpcTag =
   | (typeof KIN_PUSH_WS_METHODS)["watch" | "desktopNotices"];
 export const KinRpcs = [
   ...KinChatAndBudgetRpcs,
+  ...KinCompanySettingsRpcs,
   ...KinApprovalRpcs,
   ...KinLevelRpcs,
   ...KinMemoryRpcs,
@@ -250,6 +257,7 @@ export const KinRpcs = [
   ...KinBillSenderRpcs,
   ...KinHostRpcs,
   ...KinWatchRpcs,
+  ...KinBlocksRpcs,
   ...KinBillRpcs,
   ...KinAppRpcs,
 ] as const;
@@ -260,6 +268,7 @@ export const KIN_STREAM_METHODS = KinRpcs.filter(
   (rpc) => RpcSchema.isStreamSchema(rpc.successSchema) && !ACK_PACED_STREAMS.has(rpc._tag),
 ).map((rpc) => rpc._tag);
 export const KIN_RPC_SCOPES = {
+  ...KIN_COMPANY_SETTINGS_RPC_SCOPES,
   ...KIN_CHAT_RPC_SCOPES,
   ...KIN_APPROVAL_RPC_SCOPES,
   ...KIN_LEVEL_RPC_SCOPES,
@@ -290,6 +299,7 @@ export const KIN_RPC_SCOPES = {
   ...KIN_RECOMMENDATION_RPC_SCOPES,
   ...KIN_HOST_RPC_SCOPES,
   ...KIN_WATCH_RPC_SCOPES,
+  ...KIN_BLOCKS_RPC_SCOPES,
   ...KIN_BILL_RPC_SCOPES,
   "kin.budget.get": AuthKinChatScope,
   "kin.budget.set": AuthKinChatScope,
@@ -334,6 +344,7 @@ export const KIN_RPC_SCOPES = {
  */
 export type KinRpcAccess = "person" | "owner_level" | "org_owner";
 const KIN_RPC_ACCESS = {
+  ...KIN_COMPANY_SETTINGS_RPC_ACCESS,
   "kin.orgs.list": "person",
   "kin.chats.subscribe": "person",
   "kin.chats.createDirect": "person",
@@ -610,6 +621,8 @@ const KIN_RPC_ACCESS = {
   "kin.recommendations.askAgain": "owner_level",
   "kin.host.cacheDaily": "owner_level",
   "kin.host.status": "owner_level",
+  "kin.blocks.top": "owner_level",
+  "kin.blocks.recent": "owner_level",
   "kin.host.freeSpace": "owner_level",
   "kin.host.backUpNow": "owner_level",
   "kin.host.retry": "owner_level",
@@ -748,6 +761,8 @@ export const KIN_RPC_AGGREGATES = {
   "kin.recommendations.askAgain": "kin-recommendations",
   "kin.host.cacheDaily": "kin-host",
   "kin.host.status": "kin-host",
+  "kin.blocks.top": "kin-host",
+  "kin.blocks.recent": "kin-host",
   "kin.host.freeSpace": "kin-host",
   "kin.host.backUpNow": "kin-host",
   "kin.host.retry": "kin-host",
@@ -772,6 +787,8 @@ export const KIN_RPC_AGGREGATES = {
   "kin.briefs.save": "kin-pulse",
   "kin.budget.get": "kin-budget",
   "kin.budget.set": "kin-budget",
+  "kin.companySettings.get": "kin-company-settings",
+  "kin.companySettings.set": "kin-company-settings",
   "kin.org.get": "kin-org",
   "kin.org.pause": "kin-org",
   "kin.org.resume": "kin-org",

@@ -54,6 +54,13 @@ import { ToolResultTransform } from "../../../mcp/McpHttpServer.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 
 // tools/list runs this before handler services are provided; the Kin MCP endpoint provides `KinIdentity`.
+const WatchInput = Schema.Struct({
+  repo: Schema.optional(TrimmedNonEmptyString.annotate({ description: "owner/name" })),
+  watch: Schema.optional(Schema.Boolean),
+  mentions: Schema.optional(Schema.Boolean),
+  triage: Schema.optional(Schema.Boolean),
+});
+
 const enabled = McpToolAccess.threadBoundGate(() => {
   const fiber = Fiber.getCurrent();
   if (!fiber) return false;
@@ -90,12 +97,6 @@ const agentChange = {
 };
 const handoff = { ...shared, dependencies: [...shared.dependencies, Handoff.KinHandoff] };
 const team = { ...shared, dependencies: [...shared.dependencies, Team.KinTeam] };
-export const GitHubWatchInput = Schema.Struct({
-  repo: Schema.optional(TrimmedNonEmptyString.annotate({ description: "owner/name" })),
-  watch: Schema.optional(Schema.Boolean),
-  mentions: Schema.optional(Schema.Boolean),
-  triage: Schema.optional(Schema.Boolean),
-});
 const endClaudeTurn = (result: McpSchema.CallToolResult) =>
   result.isError === true ||
   (Predicate.hasProperty(result.structuredContent, "shown") &&
@@ -391,21 +392,21 @@ export const KinLeadToolkit = turnEventToolkit(
     ...prCare,
     dependencies: [...prCare.dependencies, KinServer],
     description:
-      'Queue the reviews a person asks for in their own chat with you, on the repos Avalon Flow watches that they can read (a private repo needs their GitHub username on file). With no PR named ("my PRs", "the latest changes"), call it with nothing: Avalon Flow finds their open PRs. Give repo, or repo and number, only as they named them. Avalon Flow queues each review as a GitHub review request would; it posts on the PR, and Avalon Flow tells them in this chat when it is posted or didn\'t finish. The result says per PR: queued, under way or already reviewed at this head, or why not. Tell them exactly that. Changing code, merging or re-running CI still goes to the owner with kin_relay: their request and what you couldn\'t check, never a question for the owner to answer.',
+      'Queue requested reviews in direct or group chats on watched repos everyone can read (private repos need GitHub access and usernames on file). With no PR named ("my PRs", "the latest changes"), call it with nothing: Avalon Flow finds their open PRs. Give repo, or repo and number, only as they named them. Avalon Flow queues each review as a GitHub review request would; it posts on the PR, and Avalon Flow tells the asker in their direct chat when it is posted or didn\'t finish. The result says per PR: queued, under way or already reviewed at this head, or why not. Tell them exactly that. Changing code, merging or re-running CI still goes to the owner with kin_relay: their request and what you couldn\'t check, never a question for the owner to answer.',
     parameters: ReviewAsk.AskInput,
     success: ReviewAsk.AskResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("kin_github_watch", {
     ...prCare,
     description:
-      'The GitHub repos Avalon Flow watches for the owner (theirs and their organisations\'). Omit repo to list them. watch false is their "leave repo X alone", true undoes it; mentions true lets an @-mention of the owner there call you; triage false stops the one comment on each new issue there, true turns it on again for issues opened from then on.',
-    parameters: GitHubWatchInput,
+      "In owner-only chats, omit repo to list watched repos. Watch false stops watching; true turns it back on. Mentions true lets an @-mention of the owner call you; triage toggles replies on new issues from then on.",
+    parameters: WatchInput,
     success: KinGitHubRepos,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("kin_github_link", {
     ...prCare,
     description:
-      "Link a GitHub issue or pull request (its URL) to a Work entry by key. A task made from an issue gets its issue this way; a PR linked to a task closes it when the PR merges.",
+      "Link a GitHub issue or PR URL to a Work entry by key. A PR merge closes its task. In teammate chats, link only watched PRs to tasks everyone here can see.",
     parameters: GitHubLink.LinkInput,
     success: GitHubLink.LinkResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
