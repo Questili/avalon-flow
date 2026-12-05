@@ -1377,6 +1377,7 @@ const make = Effect.gen(function* () {
       }
       return yield* Status.list(orgId, startedAt, live);
     },
+    Effect.provideService(SqlClient.SqlClient, sql),
     Effect.mapError(() => unavailable),
     NodeSqliteClient.readOnly,
   );
@@ -1409,6 +1410,7 @@ const make = Effect.gen(function* () {
       }
       return result;
     },
+    Effect.provideService(SqlClient.SqlClient, sql),
     Effect.mapError(() => unavailable),
   );
 
