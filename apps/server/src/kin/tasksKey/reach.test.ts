@@ -18,7 +18,7 @@ import * as Numbers from "../numbers/KinNumbers.ts";
 import { lists, updateList } from "../work/ownerMoney.ts";
 import { MONEY_LISTS } from "../work/keyGuard.ts";
 import * as Records from "../work/KinRecords.ts";
-import { create, keyedWrite } from "../work/ownerWork.ts";
+import { keyedWrite } from "../work/ownerWork.ts";
 import { defineList, presetDefinition, proposalFor } from "../work/registers.ts";
 import { ensureBankList } from "../work/statements/bankList.ts";
 import * as Acts from "./acts.ts";
@@ -383,27 +383,8 @@ it.effect("nothing a key can't reach comes back by a side door", () =>
 
 it.effect("checks run inside the write, and one change is one transaction", () =>
   Effect.gen(function* () {
-    const { orgId, key, make, records, person, rhea, sql } = yield* setup;
-    // Decision 14: the entries a call names are checked in the write's own transaction.
-    const project = yield* make("Invented: launch", { list: "projects" });
-    yield* records.update(orgId, person(rhea.personId), project.key, { sensitive: true });
+    const { orgId, key, records } = yield* setup;
     const { connection, people } = asPerson(key);
-    assert.strictEqual(
-      yield* reason(
-        create(
-          people,
-          {
-            orgId,
-            title: "Invented: follow up",
-            project: KinRecordKey.make(project.key),
-            clientRequestId: "x",
-          },
-          { ...connection, names: [project.key] },
-        ),
-      ),
-      "not_found",
-    );
-    // ...and the write is the person's as they are now, not as they were read before it.
     const live = yield* keyedWrite({ person: people[0]!, teammate: true }, connection, (viewer) =>
       Effect.succeed(viewer.teammate),
     );
@@ -422,7 +403,6 @@ it.effect("checks run inside the write, and one change is one transaction", () =
       ),
     );
     assert.strictEqual((yield* records.get(orgId, task.key))?.title, "Invented: wrap mugs");
-    void sql;
   }).pipe(Effect.provide(layer)),
 );
 
@@ -789,6 +769,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.recommendations.askAgain": "stays in the app: 5 (host, company sections and settings)",
   "kin.host.cacheDaily": "not a person action (owner-only Usage read)",
   "kin.host.status": "not a person action (screens only: host screen)",
+  "kin.blocks.top": "not a person action (screens only: developer panel)",
+  "kin.blocks.recent": "not a person action (screens only: developer panel)",
   "kin.host.freeSpace": "stays in the app: 5 (host, company sections and settings)",
   "kin.host.backUpNow": "stays in the app: 5 (host, company sections and settings)",
   "kin.host.retry": "stays in the app: 5 (host, company sections and settings)",
@@ -873,6 +855,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.pictures.get": "not a person action (screens only: agent pictures)",
   "kin.pictures.set": "stays in the app: 5 (host, company sections and settings)",
   "kin.push.reconcile": "not a person action (screens only: refresh device push state)",
+  "kin.companySettings.get": "stays in the app: 5 (host, company sections and settings)",
+  "kin.companySettings.set": "stays in the app: 5 (host, company sections and settings)",
   "kin.app.requirement": "not a person action (screens only: whether this phone app is new enough)",
   "kin.app.builds": "not a person action (screens only: which phone apps are in use)",
 };

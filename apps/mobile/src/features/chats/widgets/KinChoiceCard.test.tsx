@@ -1,5 +1,5 @@
 import type { EnvironmentId, KinPersonId, KinWidget, KinWidgetsActInput } from "@t3tools/contracts";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -27,10 +27,11 @@ const harness = vi.hoisted(() => ({
 vi.mock("react-native", () => {
   const box =
     (tag: "div" | "span") =>
-    ({ children, accessibilityRole, accessibilityLabel, accessibilityHint }: Props) => {
+    ({ children, accessibilityRole, accessibilityLabel, accessibilityHint, ref }: Props) => {
       const Tag = tag;
       return (
         <Tag
+          ref={ref as Ref<HTMLDivElement>}
           role={accessibilityRole as string | undefined}
           aria-label={accessibilityLabel as string | undefined}
           aria-description={accessibilityHint as string | undefined}
@@ -57,6 +58,7 @@ vi.mock("react-native", () => {
       <input
         aria-label={props.accessibilityLabel as string}
         data-keyboard={props.keyboardType as string}
+        onFocus={props.onFocus as () => void}
         value={props.value as string}
         onChange={(event) => (props.onChangeText as (text: string) => void)(event.target.value)}
       />
@@ -253,6 +255,7 @@ vi.mock("../components/KinMessagePage", () => ({
 
 import { KIN_CARD_REREAD_COPY } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 
+import { KinFeedReveal } from "../components/kinFeedReveal";
 import { KinMessageBubble } from "../components/KinMessageBubble";
 import { KinWidgetView } from "./KinWidgetView";
 
@@ -346,12 +349,13 @@ function setup() {
   };
 }
 
-const card = (widget: KinWidget, viewer = "rhea") => (
+const card = (widget: KinWidget, viewer = "rhea", direct = false) => (
   <KinWidgetView
     widget={widget}
     environmentId={ENV}
     viewerPersonId={viewer as KinPersonId}
     onOpenLink={() => {}}
+    direct={direct}
   />
 );
 
@@ -424,6 +428,82 @@ it("a fill ask's amount field opens the number pad and submits the typed value",
       value: { button: "save", values: { amount: "1,16,820", terms: "30 days" } },
     },
   ]);
+});
+
+const somethingElse = {
+  v: 1,
+  show: [],
+  ask: [
+    { type: "words", id: "words", label: "Something else", fallback: "Reply in your own words." },
+  ],
+  buttons: [
+    { id: "go", label: "Done, go ahead", main: true, does: "answer" },
+    { id: "hold", label: "Not yet, hold another day", does: "answer" },
+    { id: "else", label: "Something else", does: "submit" },
+  ],
+};
+
+it("a Something else ask shows only its buttons; the box opens under them and shuts again", async () => {
+  using screen = setup();
+  const typed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  const box = () => screen.container.querySelector<HTMLInputElement>("input");
+  const reveal = vi.fn();
+  screen.render(
+    <KinFeedReveal value={reveal}>
+      {card(oneAsk(somethingElse, { addressedTo: { kind: "person", personId: "rhea" } }), "rhea")}
+    </KinFeedReveal>,
+  );
+
+  expect(box()).toBeNull();
+  const other = screen.button("Something else");
+  act(() => other.click());
+  expect(box()?.getAttribute("aria-label")).toBe("Something else");
+  expect(before(other, box()!)).toBe(true);
+  // Focusing the box asks the feed to scroll the whole box, Send included, clear of the keyboard.
+  act(() => box()!.focus());
+  expect(reveal).toHaveBeenCalledWith(box()!.parentElement);
+  expect(screen.button("Send").disabled).toBe(true);
+  // The way back: Cancel shuts the box without sending, and so does a second tap on its button.
+  act(() => screen.button("Cancel").click());
+  expect(box()).toBeNull();
+  act(() => other.click());
+  act(() => other.click());
+  expect(box()).toBeNull();
+  expect(harness.posted).toEqual([]);
+
+  act(() => other.click());
+  act(() => {
+    typed.call(box()!, "Hold until Friday");
+    box()!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => screen.button("Send").click());
+  expect(harness.posted).toMatchObject([
+    { actionId: "submit", value: { button: "else", words: "Hold until Friday" } },
+  ]);
+});
+
+it("Dismiss closes the card's own stack of buttons, after its last one", () => {
+  using screen = setup();
+  const asked = oneAsk(somethingElse, { addressedTo: { kind: "person", personId: "rhea" } });
+  screen.render(card({ ...asked, awaiting: ["rhea" as KinPersonId] }, "rhea"));
+  const dismiss = screen.button("Dismiss this question without choosing");
+  expect(screen.buttons().at(-1)).toBe(dismiss);
+  expect(dismiss.dataset.tone).toBe("text");
+});
+
+it("says whom a card is for, except to that one person in their direct chat", () => {
+  using screen = setup();
+  const forRhea = oneAsk(somethingElse, { addressedTo: { kind: "person", personId: "rhea" } });
+  const forZoya = oneAsk(somethingElse, { addressedTo: { kind: "person", personId: "zoya" } });
+
+  screen.render(card(forRhea, "rhea", true));
+  expect(screen.text("For you")).toBeNull();
+  screen.render(card(forRhea, "rhea", false));
+  expect(screen.text("For you")).not.toBeNull();
+  screen.render(card(forZoya, "rhea", true));
+  expect(screen.text("For Zoya Iyer")).not.toBeNull();
+  screen.render(card(oneAsk(paymentBlocks), "rhea", true));
+  expect(screen.text("For owner or co-owner")).not.toBeNull();
 });
 
 const groupLine = (viewer: string, ended?: { readonly ending: string; readonly at: string }) => (

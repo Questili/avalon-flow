@@ -168,6 +168,15 @@ const handedReminders = Effect.fn("test.deferralReminders")(function* () {
       AND json_extract(json, '$.subject.type') = 'reminder' ORDER BY received_at, event_id`;
 });
 
+// An agent's own follow-up wakes its agent at due rather than becoming a person's reminder.
+const agentWakes = Effect.fn("test.deferralAgentWakes")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{ itemId: string; lateByMs: number }>`SELECT
+      json_extract(json, '$.subject.itemId') AS "itemId", json_extract(json, '$.lateByMs') AS "lateByMs"
+    FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due'
+      AND json_extract(json, '$.subject.type') = 'deferral' ORDER BY received_at, event_id`;
+});
+
 const pendingFires = Effect.fn("test.deferralPending")(function* () {
   const sql = yield* SqlClient.SqlClient;
   return yield* sql<{ fireId: string }>`SELECT fire_id AS "fireId" FROM kin_trigger_inbox
@@ -1567,10 +1576,8 @@ it.effect(
       yield* service.syncItem(lifted);
       yield* tick(dueAt + 60_000);
       assert.equal((yield* runOf(lifted.id))?.state, "reminded");
-      assert.deepStrictEqual(yield* handedReminders(), [
-        { itemId: asked.id, lateByMs: 0 },
-        { itemId: lifted.id, lateByMs: 0 },
-      ]);
+      assert.deepStrictEqual(yield* handedReminders(), [{ itemId: asked.id, lateByMs: 0 }]);
+      assert.deepStrictEqual(yield* agentWakes(), [{ itemId: lifted.id, lateByMs: 0 }]);
     }).pipe(Effect.provide(layerFor([agent, asked, lifted])));
   },
 );
@@ -1683,7 +1690,7 @@ it.effect("an agent's own follow-up naming a held record in its title is skipped
     yield* service.syncItem(lifted);
     yield* tick(dueAt + 60_000);
     assert.equal((yield* runOf(lifted.id))?.state, "reminded");
-    assert.deepStrictEqual(yield* handedReminders(), [{ itemId: lifted.id, lateByMs: 0 }]);
+    assert.deepStrictEqual(yield* agentWakes(), [{ itemId: lifted.id, lateByMs: 0 }]);
   }).pipe(Effect.provide(layerFor([held, lifted])));
 });
 
@@ -1800,7 +1807,7 @@ it.effect("a follow-up about two records fires while one of them is still live",
       json_extract(snapshot_json, '$.skipped.record') AS record
       FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = ${both.id}`;
     assert.equal(skipped?.record, "INV-12");
-    assert.deepStrictEqual(yield* handedReminders(), [{ itemId: partial.id, lateByMs: 0 }]);
+    assert.deepStrictEqual(yield* agentWakes(), [{ itemId: partial.id, lateByMs: 0 }]);
   }).pipe(Effect.provide(layerFor([partial, both])));
 });
 
@@ -2901,6 +2908,7 @@ it.effect("chases through the real memory lock without reading memory inside the
           on_due: "remind",
           chat: "chat-a",
           links: [],
+          said_by: "owner",
         }),
       );
       yield* memory.anchor(orgId, "kin/shadow/lead-a", repository.commit());

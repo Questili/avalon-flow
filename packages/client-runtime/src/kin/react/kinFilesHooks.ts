@@ -1,0 +1,205 @@
+import { useAtomSet, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
+import type {
+  KinAttachment,
+  KinFileId,
+  KinFileItem,
+  KinFilePlanId,
+  KinFileStep,
+  KinFilesChangeResult,
+  KinFilesWhenWider,
+} from "@t3tools/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
+import type { M } from "gt-i18n";
+import { useRef, useState } from "react";
+
+import { squashAtomCommandFailure } from "../../state/runtime.ts";
+import {
+  KIN_FILES,
+  kinFilesEmptied,
+  kinFilesOutcome,
+  kinFilesRefusal,
+  kinFilesSwitch,
+  type KinFileChangeKind,
+  type KinFilesOutcome,
+} from "../kinFiles.ts";
+import type { KinFilesClient } from "../kinFilesClient.ts";
+import type { KinScreenTarget } from "../kinScreenReads.ts";
+import type { KinHookApp } from "./kinHookApp.ts";
+import { kinSchedule } from "./kinWorkHooks.ts";
+
+export interface KinFilesHit {
+  readonly item: KinFileItem;
+  readonly path: ReadonlyArray<KinFileStep>;
+}
+
+const SEARCH_WAIT_MS = 250;
+
+/** Files' hooks for one app: its files client, and the app's command runner. */
+export function makeKinFilesHooks<R, ER>(
+  app: Pick<KinHookApp<R, ER>, "useAtomCommand">,
+  files: KinFilesClient,
+) {
+  const { useAtomCommand } = app;
+  /** Changes made from this app, so a search on screen asks again after one. */
+  const changedAtom = Atom.make(0).pipe(Atom.keepAlive);
+
+  /** Whether this host serves Files, from the top folder's read; the switch is the host's own. */
+  function useKinFilesOn({ environmentId, orgId }: KinScreenTarget) {
+    return kinFilesSwitch(useAtomValue(files.list({ environmentId, input: { orgId } })));
+  }
+
+  /**
+   * Every change Files offers, each answered as one outcome: done with the text its Undo shows,
+   * the "who would see it" question, or the host's refusal. Nothing is shown here.
+   */
+  function useKinFilesChanges({ environmentId, orgId }: KinScreenTarget, resolve: M) {
+    const quiet = { reportFailure: false } as const;
+    const run = {
+      makeFolder: useAtomCommand(files.makeFolder, quiet),
+      upload: useAtomCommand(files.upload, quiet),
+      move: useAtomCommand(files.move, quiet),
+      copy: useAtomCommand(files.copy, quiet),
+      rename: useAtomCommand(files.rename, quiet),
+      trash: useAtomCommand(files.trash, quiet),
+      restore: useAtomCommand(files.restore, quiet),
+      emptyTrash: useAtomCommand(files.emptyTrash, quiet),
+      undo: useAtomCommand(files.undo, quiet),
+    };
+    const bump = useAtomSet(changedAtom);
+    const settle = (
+      kind: KinFileChangeKind,
+      answer: AsyncResult.AsyncResult<KinFilesChangeResult, unknown>,
+      to: KinFileStep | null,
+    ) => {
+      const outcome = kinFilesOutcome(kind, answer, to, resolve);
+      if (outcome._tag === "done") bump((n) => n + 1);
+      return outcome;
+    };
+    const refusal = (answer: AsyncResult.AsyncResult<unknown, unknown>) =>
+      kinFilesRefusal(
+        AsyncResult.isFailure(answer) ? squashAtomCommandFailure(answer) : null,
+        resolve(KIN_FILES.changeFailed),
+      );
+    return {
+      canChange: useAtomValue(files.move.permissionAtom(environmentId)),
+      canEmpty: useAtomValue(files.emptyTrash.permissionAtom(environmentId)),
+      makeFolder: async (parentId: KinFileId, name: string) =>
+        settle(
+          "makeFolder",
+          await run.makeFolder({ environmentId, input: { orgId, parentId, name } }),
+          null,
+        ),
+      rename: async (id: KinFileId, name: string) =>
+        settle("rename", await run.rename({ environmentId, input: { orgId, id, name } }), null),
+      upload: async (parentId: KinFileId, attachments: ReadonlyArray<KinAttachment>) =>
+        settle(
+          "upload",
+          await run.upload({ environmentId, input: { orgId, parentId, attachments } }),
+          null,
+        ),
+      /** `whenWider` and `plan` answer the question an earlier try asked. */
+      moveOrCopy: async (
+        kind: "move" | "copy",
+        ids: ReadonlyArray<KinFileId>,
+        to: KinFileStep,
+        whenWider?: KinFilesWhenWider,
+        plan?: KinFilePlanId,
+      ) =>
+        settle(
+          kind,
+          await (kind === "move" ? run.move : run.copy)({
+            environmentId,
+            input: {
+              orgId,
+              ids,
+              toId: to.id,
+              ...(whenWider === undefined ? {} : { whenWider }),
+              ...(plan === undefined ? {} : { plan }),
+            },
+          }),
+          to,
+        ),
+      trash: async (ids: ReadonlyArray<KinFileId>) =>
+        settle("trash", await run.trash({ environmentId, input: { orgId, ids } }), null),
+      restore: async (ids: ReadonlyArray<KinFileId>) =>
+        settle("restore", await run.restore({ environmentId, input: { orgId, ids } }), null),
+      undo: async (batchId: string) =>
+        settle("undo", await run.undo({ environmentId, input: { orgId, batchId } }), null),
+      /** `count` is what the confirm named; the host refuses if Trash changed since. */
+      emptyTrash: async (count: number): Promise<KinFilesOutcome> => {
+        const answer = await run.emptyTrash({ environmentId, input: { orgId, count } });
+        if (!AsyncResult.isSuccess(answer)) return { _tag: "refused", text: refusal(answer) };
+        bump((n) => n + 1);
+        return {
+          _tag: "done",
+          text: kinFilesEmptied(answer.value.removed, resolve),
+          batchId: null,
+        };
+      },
+    };
+  }
+
+  /** Search by name across what this viewer may see, asked once typing pauses. */
+  function useKinFilesSearch({ environmentId, orgId }: KinScreenTarget, resolve: M) {
+    const run = useAtomCommand(files.search, { reportFailure: false });
+    const [query, setQuery] = useState("");
+    const [hits, setHits] = useState<{
+      readonly query: string;
+      readonly items: ReadonlyArray<KinFilesHit>;
+      readonly problem: string | null;
+    } | null>(null);
+    const cancel = useRef<(() => void) | null>(null);
+    // Each ask takes a round; an answer from an earlier round is dropped.
+    const round = useRef({ n: 0, wanted: "" });
+    const stop = (wanted: string) => {
+      cancel.current?.();
+      cancel.current = null;
+      round.current = { n: round.current.n + 1, wanted };
+      return round.current.n;
+    };
+    const ask = async (wanted: string, mine: number) => {
+      const answer = await run({ environmentId, input: { orgId, query: wanted, limit: 50 } });
+      if (mine !== round.current.n) return;
+      setHits(
+        AsyncResult.isSuccess(answer)
+          ? { query: wanted, items: answer.value.hits, problem: null }
+          : {
+              query: wanted,
+              items: [],
+              problem: kinFilesRefusal(
+                AsyncResult.isFailure(answer) ? squashAtomCommandFailure(answer) : null,
+                resolve(KIN_FILES.searchFailed),
+              ),
+            },
+      );
+    };
+    // The hits were read before a change made here; ask again so a renamed or moved hit is current.
+    useAtomSubscribe(changedAtom, () => {
+      const wanted = round.current.wanted;
+      if (wanted !== "") void ask(wanted, stop(wanted));
+    });
+    const wanted = query.trim();
+    return {
+      query,
+      searching: wanted !== "",
+      /** Null while the answer for what is typed now hasn't come. */
+      hits: hits !== null && hits.query === wanted ? hits : null,
+      setQuery: (text: string) => {
+        setQuery(text);
+        const next = text.trim();
+        const mine = stop(next);
+        if (next === "") return setHits(null);
+        cancel.current = kinSchedule(() => void ask(next, mine), SEARCH_WAIT_MS);
+      },
+      clear: () => {
+        stop("");
+        setQuery("");
+        setHits(null);
+      },
+    };
+  }
+
+  return { useKinFilesOn, useKinFilesChanges, useKinFilesSearch };
+}
+
+export type KinFilesHooks = ReturnType<typeof makeKinFilesHooks>;

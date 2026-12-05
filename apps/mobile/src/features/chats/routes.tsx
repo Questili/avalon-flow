@@ -32,6 +32,8 @@ import { KinMyMailboxScreen } from "./connections/KinMyMailboxScreen";
 import { KinGitHubConnectScreen } from "./connections/KinGitHubConnect";
 import { KinSocialConnectScreen, KinSocialLinkScreen } from "./connections/KinSocialConnect";
 import { KinDocFileScreen } from "./KinDocFileScreen";
+import { KinFileMoveScreen, KinFileNameScreen } from "./KinFileSheets";
+import { KinFilesScreen } from "./KinFilesScreen";
 import { KinDocScreen } from "./KinDocScreen";
 import { KinDocChangesScreen, KinDocHistoryScreen, KinSearchScreen } from "./KinDocVersionScreens";
 import { KinGroupFormScreen } from "./KinGroupFormScreen";
@@ -342,6 +344,20 @@ export const KIN_SCREENS = {
     screen: KinDocFileScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
+  // One folder per page, so Back walks up the tree.
+  KinFiles: createNativeStackScreen({
+    screen: KinFilesScreen,
+    linking: "kin/:environmentId/:orgId/files",
+    options: pageRoute({ title: "Files" }),
+  }),
+  KinFileName: createNativeStackScreen({
+    screen: KinFileNameScreen,
+    options: sheetRoute({ detent: "full", android: "fullScreen" }),
+  }),
+  KinFileMove: createNativeStackScreen({
+    screen: KinFileMoveScreen,
+    options: sheetRoute({ detent: "full", android: "fullScreen" }),
+  }),
   KinDocHistory: createNativeStackScreen({
     screen: KinDocHistoryScreen,
     options: sheetRoute({ detent: 0.75 }),
@@ -435,7 +451,8 @@ export const KIN_SCREENS = {
     screen: KinChatScreen,
     // Every Kin host uses the same org id, so the environment names the chat's host.
     linking: "kin/:environmentId/:orgId/chats/:chatId",
-    options: pageRoute({ duoMinimize: "onScrollUp" }),
+    // Solid: the words scrolling up would otherwise show through the bar's avatar and name.
+    options: pageRoute({ header: "solid", duoMinimize: "onScrollUp" }),
   }),
   KinLead: createNativeStackScreen({
     screen: KinLeadScreen,

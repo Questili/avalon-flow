@@ -4,6 +4,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   BotIcon,
   BrainIcon,
+  CodeXmlIcon,
   FileTextIcon,
   ListChecksIcon,
   MessagesSquareIcon,
@@ -19,7 +20,9 @@ import {
   ITEM_ICON_CLASS,
 } from "../components/CommandPalette.logic";
 import { useOpenKinAgentPage, useKinPaletteAgents } from "./kinAgentPageLink";
+import { KIN_DEVELOPER_COPY } from "@t3tools/client-runtime/kin/kinBlocks";
 import { kinClient } from "./kinClient";
+import { kinDeveloperOnAtom, setKinDeveloperOn } from "./kinDeveloperState";
 import { kinListShownAt, kinReturnHref } from "./kinListSwitch";
 import { kinSearchHitPlace } from "./kinPlaces";
 import { kinNewLeadTarget, noKinLeadPermissionAtom, openKinLeadForm } from "./KinNewLeadButton";
@@ -86,6 +89,12 @@ export function useKinPalette(input: {
       ? noKinLeadPermissionAtom
       : kinClient.inviteCreate.permissionAtom(kinNewLead.environmentId),
   );
+  const canDevelop = useAtomValue(
+    kinNewLead === null
+      ? noKinLeadPermissionAtom
+      : kinClient.blocksTopRead.permissionAtom(kinNewLead.environmentId),
+  );
+  const developerOn = useAtomValue(kinDeveloperOnAtom);
   const kinAgents = useKinPaletteAgents(kinNewLead, canCreateKinLead);
   const kinShell = useKinShell(kinNewLead?.environmentId ?? null);
   const kinChatRows = useKinChatRows(
@@ -195,6 +204,19 @@ export function useKinPalette(input: {
       icon: <UsersIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         openKinSettings(router.history, "team");
+      },
+    });
+  }
+
+  if (kinNewLead !== null && canDevelop) {
+    actionItems.push({
+      kind: "action",
+      value: "action:kin-developer",
+      searchTerms: ["kin", "developer", "debug", "blocked", "blocks", "rules", "overlay", "mode"],
+      title: developerOn ? KIN_DEVELOPER_COPY.turnOff : KIN_DEVELOPER_COPY.turnOn,
+      icon: <CodeXmlIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        setKinDeveloperOn(!developerOn);
       },
     });
   }
