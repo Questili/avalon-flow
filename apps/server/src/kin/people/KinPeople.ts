@@ -1473,7 +1473,7 @@ export const make = Effect.gen(function* () {
             Effect.mapError(toPersistenceSqlError("KinPeople.setGithubLogin")),
           );
           yield* refresh.touch(input.orgId, "people");
-          return { ...current, githubLogin };
+          return { ...current, githubLogin: pending ? null : githubLogin };
         }),
       )
       .pipe(Effect.mapError(sqlError("KinPeople.setGithubLogin")));

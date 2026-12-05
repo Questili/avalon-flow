@@ -61,7 +61,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
 import { KinTeammateDevices } from "./KinDevices";
-import { KinGithubLoginRow } from "./KinGithubLogin";
+import { KIN_GITHUB_TO_CONFIRM, KinGithubLoginRow } from "./KinGithubLogin";
 import { KinInviteDialog, type KinInviteDialogState } from "./KinInviteDialog";
 import { KinAwayRow, KinHandOverButton } from "./KinAway";
 import { KinConfirm } from "./KinConfirm";
@@ -219,6 +219,14 @@ function KinTeamBody(props: KinTeamTarget) {
   const open = rows?.find((row) => row.key === openKey) ?? null;
   const alone = rows !== null && rows.every((row) => row.state === "you");
   const grouped = kinTeamGroups(rows ?? []);
+  const githubToConfirm = (personId: KinPersonId | null) =>
+    list?.profiles?.some(
+      (profile) =>
+        profile.personId === personId &&
+        profile.canEdit === true &&
+        profile.githubLoginPending === true &&
+        typeof profile.githubLogin === "string",
+    ) === true;
   const teammateRow = (row: KinTeammate) => (
     <KinSettingsRow
       key={row.key}
@@ -226,9 +234,11 @@ function KinTeamBody(props: KinTeamTarget) {
       title={row.name}
       detail={row.line === "" ? undefined : row.line}
       status={
-        row.status === null ? undefined : (
+        row.status !== null ? (
           <KinSettingsStatus tone="quiet">{row.status}</KinSettingsStatus>
-        )
+        ) : githubToConfirm(row.personId) ? (
+          <KinSettingsStatus tone="attention">{KIN_GITHUB_TO_CONFIRM}</KinSettingsStatus>
+        ) : undefined
       }
       openLabel={KIN_TEAM_PAGE.open(row.name)}
       onOpen={() => {

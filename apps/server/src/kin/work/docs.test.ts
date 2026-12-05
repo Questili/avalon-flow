@@ -562,6 +562,18 @@ it.effect.each(["restore", "label", "file", "start What we sell"] as const)(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a lead's restore the database can't serve answers unavailable, not a raw error", () =>
+  Effect.gen(function* () {
+    const { ids, as, appDoc } = yield* handSeed();
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`ALTER TABLE kin_doc_versions RENAME TO kin_doc_versions_gone`;
+    const failure = yield* Effect.flip(
+      OwnerDocs.restore(as(ids.dev), { orgId, key: appDoc.key, version: 1, latest: 1 }),
+    );
+    assert.strictEqual(reasonOf(failure), "unavailable");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a restore is a new version that brings the old text back, and is undoable", () =>
   Effect.gen(function* () {
     yield* seed;

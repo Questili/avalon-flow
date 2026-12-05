@@ -930,18 +930,19 @@ it.effect(
             ),
           );
       for (const githubLogin of ["invented-one", "invented-two"]) {
-        assert.equal(
+        // The reply carries the confirmed name only: a self-set one isn't confirmed yet.
+        assert.isNull(
           (yield* service.setGithubLogin(session, { ...target, githubLogin })).githubLogin,
-          githubLogin,
         );
         for (const reader of [session, ownerSession])
           assert.include(yield* profileOf(reader), { githubLogin, githubLoginPending: true });
       }
-      yield* service.setGithubLogin(ownerSession, {
+      const confirmed = yield* service.setGithubLogin(ownerSession, {
         ...target,
         githubLogin: "invented-two",
         confirm: true,
       });
+      assert.equal(confirmed.githubLogin, "invented-two");
       assert.isUndefined((yield* profileOf(session))?.githubLoginPending);
       yield* service.setGithubLogin(session, { ...target, githubLogin: "INVENTED-TWO" });
       assert.include(yield* profileOf(session), {
