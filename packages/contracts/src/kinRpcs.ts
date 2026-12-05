@@ -1,3 +1,8 @@
+import {
+  KinCompanySettingsRpcs,
+  KIN_COMPANY_SETTINGS_RPC_ACCESS,
+  KIN_COMPANY_SETTINGS_RPC_SCOPES,
+} from "./kinCompanySettings.ts";
 import { KinShellRpcs, KIN_SHELL_RPC_SCOPES } from "./kinShell.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcSchema from "effect/rpc/RpcSchema";
@@ -218,9 +223,11 @@ export type KinSubscriptionRpcTag =
   | "kin.pulse.subscribe"
   | "kin.money.subscribe"
   | "kin.open.subscribe"
+  | "kin.files.subscribe"
   | (typeof KIN_PUSH_WS_METHODS)["watch" | "desktopNotices"];
 export const KinRpcs = [
   ...KinChatAndBudgetRpcs,
+  ...KinCompanySettingsRpcs,
   ...KinApprovalRpcs,
   ...KinLevelRpcs,
   ...KinMemoryRpcs,
@@ -261,6 +268,7 @@ export const KIN_STREAM_METHODS = KinRpcs.filter(
   (rpc) => RpcSchema.isStreamSchema(rpc.successSchema) && !ACK_PACED_STREAMS.has(rpc._tag),
 ).map((rpc) => rpc._tag);
 export const KIN_RPC_SCOPES = {
+  ...KIN_COMPANY_SETTINGS_RPC_SCOPES,
   ...KIN_CHAT_RPC_SCOPES,
   ...KIN_APPROVAL_RPC_SCOPES,
   ...KIN_LEVEL_RPC_SCOPES,
@@ -336,6 +344,7 @@ export const KIN_RPC_SCOPES = {
  */
 export type KinRpcAccess = "person" | "owner_level" | "org_owner";
 const KIN_RPC_ACCESS = {
+  ...KIN_COMPANY_SETTINGS_RPC_ACCESS,
   "kin.orgs.list": "person",
   "kin.chats.subscribe": "person",
   "kin.chats.createDirect": "person",
@@ -778,6 +787,8 @@ export const KIN_RPC_AGGREGATES = {
   "kin.briefs.save": "kin-pulse",
   "kin.budget.get": "kin-budget",
   "kin.budget.set": "kin-budget",
+  "kin.companySettings.get": "kin-company-settings",
+  "kin.companySettings.set": "kin-company-settings",
   "kin.org.get": "kin-org",
   "kin.org.pause": "kin-org",
   "kin.org.resume": "kin-org",
