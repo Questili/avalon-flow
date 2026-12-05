@@ -3332,6 +3332,37 @@ describe("Kin migrations", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "K260 keeps existing GitHub usernames confirmed and preserves pending names on rerun",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`ALTER TABLE kin_people DROP COLUMN github_login_pending`;
+        yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 260`;
+        yield* sql`INSERT INTO kin_orgs (org_id, name, created_at)
+        VALUES ('github-fixture', 'Fixture', ${timestamp})`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, github_login, created_at)
+        VALUES ('old', 'github-fixture', 'old', 'Old', 'old-login', ${timestamp}),
+              ('new', 'github-fixture', 'new', 'New', NULL, ${timestamp})`;
+
+        assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(260));
+        const rows = sql`SELECT github_login AS login, github_login_pending AS pending
+        FROM kin_people WHERE org_id = 'github-fixture' ORDER BY person_id`;
+        assert.deepStrictEqual(yield* rows, [
+          { login: null, pending: null },
+          { login: "old-login", pending: null },
+        ]);
+        yield* sql`UPDATE kin_people SET github_login_pending = 'new-login'
+        WHERE org_id = 'github-fixture' AND person_id = 'new'`;
+        yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 260`;
+        assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(260));
+        assert.deepStrictEqual(yield* rows, [
+          { login: null, pending: "new-login" },
+          { login: "old-login", pending: null },
+        ]);
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("K259 keeps scheduled outcomes outside the inbox and preserves them on rerun", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -3358,7 +3389,7 @@ describe("Kin migrations", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("K260 upgrades the existing block ledger and preserves details on replay", () =>
+  it.effect("K261 upgrades the existing block ledger and preserves details on replay", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`DROP INDEX idx_kin_gate_hits_org_at`;
@@ -3367,18 +3398,18 @@ describe("Kin migrations", () => {
       yield* sql`ALTER TABLE kin_gate_hits DROP COLUMN chat_id`;
       yield* sql`ALTER TABLE kin_gate_hits DROP COLUMN detail`;
       yield* sql`ALTER TABLE kin_gate_hits DROP COLUMN release_at`;
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 260`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 261`;
       yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES ('fixture', 'Fixture', 1)`;
       yield* sql`INSERT INTO kin_gate_hits (at, rule, attempted, place, org_id)
         VALUES (123, 'role', 'kin.example', 'member', 'fixture')`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(260));
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(261));
       const rows = sql`SELECT chat_id, detail, release_at FROM kin_gate_hits ORDER BY rowid`;
       assert.deepStrictEqual(yield* rows, [{ chat_id: null, detail: null, release_at: null }]);
       yield* sql`INSERT INTO kin_gate_hits (at, rule, attempted, place, org_id, chat_id, detail, release_at)
         VALUES (124, 'hold.quiet', 'notice', 'chat', 'fixture', 'test-chat', 'silent', 456)`;
       const schema = yield* kinSchema;
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 260`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(260));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 261`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(261));
       assert.deepStrictEqual(yield* kinSchema, schema);
       assert.deepStrictEqual(yield* rows, [
         { chat_id: null, detail: null, release_at: null },
