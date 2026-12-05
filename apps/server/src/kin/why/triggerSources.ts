@@ -1,0 +1,107 @@
+import type { WhyWindow } from "./KinWhy.ts";
+
+export function triggerSources({
+  sql,
+  orgId,
+  chatId,
+  messageId,
+  wakeupId,
+  match,
+  source,
+}: WhyWindow) {
+  const trigger = sql`json_extract(i.payload_json, '$.payload.subject.type')`;
+  const item = sql`json_extract(i.payload_json, '$.payload.subject.itemId')`;
+  const outcome = sql`json_extract(i.outcome_json, '$.outcome')`;
+  const recordedChat = sql`COALESCE(c.chat_id, n.chat_id, s.chat_id)`;
+  const fires = source(
+    "trigger",
+    {
+      id: sql`i.fire_id`,
+      at: sql`i.received_at`,
+      attempts: sql`i.attempts`,
+      until: sql`i.retry_at`,
+      endedAt: sql`i.consumed_at`,
+      chatId: recordedChat,
+      agentId: sql`n.agent_id`,
+      subject: sql`CASE WHEN n.check_in = 1 THEN 'check_in' ELSE ${trigger} END`,
+      code: sql`COALESCE(json_extract(i.outcome_json, '$.code'), CASE
+      WHEN i.retry_at IS NOT NULL AND i.consumed_at IS NULL THEN 'retrying'
+      WHEN ${outcome} IN ('posted', 'queued') THEN 'retried'
+      WHEN json_extract(i.outcome_json, '$.reason') = 'invalid data' THEN 'invalid_data'
+      WHEN json_extract(i.outcome_json, '$.reason') = 'time passed' THEN 'gave_up'
+      WHEN json_extract(i.outcome_json, '$.reason') = 'the reminder is no longer due.' THEN 'not_due'
+      WHEN json_extract(i.outcome_json, '$.reason') = 'its record is set aside' THEN 'record_set_aside'
+      WHEN json_extract(i.outcome_json, '$.reason') = 'there is no chat to remind in.' THEN 'no_chat'
+      WHEN json_extract(i.outcome_json, '$.reason') IN (
+        'the task is no longer armed.', 'the task now has a native schedule.'
+      ) THEN 'no_longer_armed'
+      WHEN json_extract(i.outcome_json, '$.reason') = 'Avalon Flow is paused.' THEN 'paused'
+      WHEN json_extract(i.outcome_json, '$.reason') = 'today''s budget is used up.' THEN 'budget'
+      WHEN ${outcome} = 'failed' THEN 'failed'
+      ELSE 'trigger_skipped' END)`,
+    },
+    sql`kin_trigger_inbox i
+    LEFT JOIN kin_chats c ON c.org_id = i.org_id AND c.chat_id = json_extract(i.outcome_json, '$.chatId')
+    LEFT JOIN kin_schedules n ON n.org_id = i.org_id AND n.schedule_id = ${item}
+      AND ${trigger} = 'scheduled_task'
+    LEFT JOIN kin_scheduled_tasks s ON s.org_id = i.org_id AND s.item_id = ${item}
+      AND ${trigger} = 'scheduled_task'`,
+    sql`AND i.org_id = ${orgId} AND (${outcome} IN ('skipped', 'failed') OR i.attempts > 0)
+    AND ${trigger} IN ('reminder', 'deferral', 'routine', 'scheduled_task')
+    ${match(recordedChat, chatId)}`,
+  );
+  const offline = source(
+    "offline",
+    {
+      id: sql`o.kind || ':' || o.ref`,
+      at: sql`o.at`,
+      chatId: sql`m.chat_id`,
+      messageId: sql`m.message_id`,
+      personId: sql`m.author_person_id`,
+      subject: sql`o.kind`,
+      code: sql`CASE o.reason WHEN 'older_than_a_day' THEN 'offline_old'
+      WHEN 'over_the_count' THEN 'offline_limit' WHEN 'time_passed' THEN 'offline_time'
+      WHEN 'outside_hours' THEN 'offline_hours' ELSE 'unknown' END`,
+    },
+    sql`kin_offline_skips o LEFT JOIN kin_messages m ON m.org_id = o.org_id
+    AND m.message_id = o.ref AND o.kind = 'message' AND m.author_kind = 'human'`,
+    sql`AND o.org_id = ${orgId} ${match(sql`m.chat_id`, chatId)} ${match(sql`m.message_id`, messageId)}`,
+  );
+  const delivery = source(
+    "delivery",
+    {
+      id: sql`d.event_id`,
+      at: sql`d.updated_at`,
+      chatId: sql`d.chat_id`,
+      agentId: sql`d.agent_id`,
+      eventId: sql`d.event_id`,
+      wakeupId: sql`COALESCE(e.why_wakeup_id, e.wakeup_id)`,
+      subject: sql`d.kind`,
+      code: sql`'delivery_fallback'`,
+    },
+    sql`kin_lead_deliveries d LEFT JOIN kin_events e ON e.org_id = d.org_id AND e.event_id = d.event_id`,
+    sql`AND d.org_id = ${orgId} AND d.status = 'fallback'
+    ${match(sql`d.chat_id`, chatId)} ${match(sql`COALESCE(e.why_wakeup_id, e.wakeup_id)`, wakeupId)}`,
+  );
+  const mail = source(
+    "mail_rule",
+    {
+      id: sql`r.event_id || ':' || r.arrival_id`,
+      at: sql`r.settled_at`,
+      chatId: sql`m.chat_id`,
+      agentId: sql`m.agent_id`,
+      eventId: sql`r.event_id`,
+      wakeupId: sql`r.wakeup_id`,
+      subject: sql`'mail_rule'`,
+      code: sql`CASE r.outcome WHEN 'held' THEN 'mail_rule_held' ELSE 'mail_rule_nothing' END`,
+    },
+    sql`kin_mail_rule_runs r JOIN kin_mail_rules m ON m.org_id = r.org_id AND m.rule_id = r.rule_id
+    JOIN kin_arrivals a ON a.org_id = r.org_id AND a.arrival_id = r.arrival_id
+    JOIN kin_connections c ON c.org_id = a.org_id AND c.connection_id = a.connection_id`,
+    sql`AND r.org_id = ${orgId} AND r.outcome IN ('held', 'nothing') AND c.person_id IS NULL
+    ${match(sql`m.chat_id`, chatId)} ${match(sql`r.wakeup_id`, wakeupId)}`,
+  );
+  if (messageId !== undefined) return wakeupId === undefined ? [offline] : [];
+  if (wakeupId !== undefined) return [delivery, mail];
+  return [fires, offline, delivery, mail];
+}

@@ -58,6 +58,7 @@ import { makeKinCompanySettingsHandlers } from "./companySettings/rpcHandlers.ts
 import { makeKinShellHandlers } from "./shell/rpcHandlers.ts";
 import { makeKinWatchHandlers } from "./watches/rpcHandlers.ts";
 import { makeKinBlocksHandlers } from "./blocks/rpcHandlers.ts";
+import { makeKinWhyHandlers } from "./why/rpcHandlers.ts";
 import { countryFirstForPerson, isCountryFirst } from "./work/companyProfile.ts";
 import { REFUSAL_WORDS } from "./refusalWords.ts";
 
@@ -216,6 +217,7 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     ...(yield* makeKinHostHandlers(session, usage)),
     ...(yield* makeKinWatchHandlers(session)),
     ...(yield* makeKinBlocksHandlers(session)),
+    ...(yield* makeKinWhyHandlers(session)),
     ...(yield* makeKinAppHandlers(app)),
   });
   // Read once per connection: a host restart, which reconnects every socket, applies a new minimum.

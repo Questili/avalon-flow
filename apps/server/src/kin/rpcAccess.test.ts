@@ -512,6 +512,10 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           "kin.host.retry",
           "kin.blocks.top",
           "kin.blocks.recent",
+          "kin.why.turns",
+          "kin.why.push",
+          "kin.why.chat",
+          "kin.why.triggers",
         ]) {
           assert.isTrue(yield* allowed("kin-default-owner", method));
           assert.isTrue(yield* allowed("meera", method));

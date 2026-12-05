@@ -1,0 +1,63 @@
+import type {
+  KinWhyChatInput,
+  KinWhyPushInput,
+  KinWhyTurnsInput,
+  KinWhyTriggersInput,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import type { Atom } from "effect/reactivity";
+
+import type * as EnvironmentRegistry from "../connection/registry.ts";
+import { createKinQueryAtomFamily, createKinRpcCommand } from "./kinAccess.ts";
+import type { kinGuardedRead } from "./kinClient.ts";
+
+export function makeKinWhy<R, ER>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+  guardedRead: typeof kinGuardedRead,
+) {
+  const turns = createKinRpcCommand(runtime, { label: "kin:why:turns", tag: "kin.why.turns" });
+  const readTurns = guardedRead(turns);
+  const triggers = createKinRpcCommand(runtime, {
+    label: "kin:why:triggers",
+    tag: "kin.why.triggers",
+  });
+  const readTriggers = guardedRead(triggers);
+  const chat = createKinRpcCommand(runtime, { label: "kin:why:chat", tag: "kin.why.chat" });
+  const readChat = guardedRead(chat);
+  const push = createKinRpcCommand(runtime, { label: "kin:why:push", tag: "kin.why.push" });
+  const readPush = guardedRead(push);
+  return {
+    whyTurnsRead: turns,
+    whyTurns: createKinQueryAtomFamily(runtime, {
+      label: "kin:why:turns",
+      execute: Effect.fn("KinClient.whyTurns")(function* (input: KinWhyTurnsInput) {
+        return yield* readTurns(input);
+      }),
+      staleTimeMs: 15_000,
+    }),
+    whyPushRead: push,
+    whyPush: createKinQueryAtomFamily(runtime, {
+      label: "kin:why:push",
+      execute: Effect.fn("KinClient.whyPush")(function* (input: KinWhyPushInput) {
+        return yield* readPush(input);
+      }),
+      staleTimeMs: 15_000,
+    }),
+    whyTriggersRead: triggers,
+    whyTriggers: createKinQueryAtomFamily(runtime, {
+      label: "kin:why:triggers",
+      execute: Effect.fn("KinClient.whyTriggers")(function* (input: KinWhyTriggersInput) {
+        return yield* readTriggers(input);
+      }),
+      staleTimeMs: 15_000,
+    }),
+    whyChatRead: chat,
+    whyChat: createKinQueryAtomFamily(runtime, {
+      label: "kin:why:chat",
+      execute: Effect.fn("KinClient.whyChat")(function* (input: KinWhyChatInput) {
+        return yield* readChat(input);
+      }),
+      staleTimeMs: 15_000,
+    }),
+  };
+}

@@ -8,6 +8,7 @@ import {
   KinOrgId,
   KinPersonId,
   KinWakeupId,
+  KinWhyCode,
   NonNegativeInt,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -41,6 +42,8 @@ import * as Reach from "./Reach.ts";
 import { passiveAsk } from "./passiveAsk.ts";
 import { iso } from "../dayText.ts";
 
+import { rememberTurn } from "../why/turnWrites.ts";
+
 const EventJson = Schema.fromJsonString(KinEvent);
 const encodeEvent = Schema.encodeEffect(EventJson);
 const decodeEvent = Schema.decodeEffect(EventJson);
@@ -57,6 +60,7 @@ const ClaimInput = Schema.Struct({
 });
 type ClaimInput = typeof ClaimInput.Type;
 const ReleaseFields = {
+  why: Schema.optional(KinWhyCode),
   budgetDeferred: Schema.optional(Schema.Boolean),
   orgId: KinOrgId,
   wakeupId: KinWakeupId,
@@ -76,6 +80,7 @@ const ReleaseInput = Schema.Union([
   }),
 ]);
 const FinishInput = Schema.Struct({
+  why: Schema.optional(KinWhyCode),
   orgId: KinOrgId,
   wakeupId: KinWakeupId,
   status: Schema.Literals(["completed", "failed", "interrupted", "timed_out"]),
@@ -910,7 +915,7 @@ const make = Effect.gen(function* () {
                     AND NOT EXISTS (SELECT 1 FROM selected h
                       WHERE h.asked = 1 AND h.received_at <= p.due)) AS alone
                 )
-                UPDATE kin_events SET state = 'claimed', wakeup_id = ${input.wakeupId}, budget_deferred = 0
+                UPDATE kin_events SET state = 'claimed', why_wakeup_id = ${input.wakeupId}, wakeup_id = ${input.wakeupId}, budget_deferred = 0
                 WHERE org_id = ${input.orgId} AND event_id IN (
                   SELECT event_id FROM selected o
                   WHERE CASE WHEN (SELECT alone FROM brief) THEN o.asked = 0 ELSE o.page IS NOT 1 END
@@ -935,6 +940,9 @@ const make = Effect.gen(function* () {
                       const enqueuedAt = Math.min(...rows.map((row) => row.queued_at));
                       yield* sql`UPDATE kin_wakeups SET event_ids = ${eventIds}, enqueued_at = ${enqueuedAt}
                 WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId}`;
+                      yield* rememberTurn(input).pipe(
+                        Effect.provideService(SqlClient.SqlClient, sql),
+                      );
                       yield* linkRuleWake(
                         input.orgId,
                         events.flatMap((event) =>
@@ -1008,7 +1016,7 @@ const make = Effect.gen(function* () {
               AND ${authorOf} <> (SELECT person_id FROM owner)
             LIMIT 1
           )
-          UPDATE kin_events SET state = 'claimed', wakeup_id = ${input.wakeupId}, budget_deferred = 0
+          UPDATE kin_events SET state = 'claimed', why_wakeup_id = ${input.wakeupId}, wakeup_id = ${input.wakeupId}, budget_deferred = 0
           WHERE org_id = ${input.orgId} AND event_id IN (
             SELECT e.event_id FROM kin_events e JOIN wakeup w ON w.org_id = e.org_id AND w.agent_id = e.agent_id
             ${storedAuthor}
@@ -1037,6 +1045,7 @@ const make = Effect.gen(function* () {
               SELECT json_group_array(value) FROM (
                 SELECT value FROM json_each(event_ids) UNION ALL SELECT value FROM json_each(${added})))
             WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND status = 'running'`;
+          yield* rememberTurn(input).pipe(Effect.provideService(SqlClient.SqlClient, sql));
           return events;
         }),
       );
@@ -1071,7 +1080,8 @@ const make = Effect.gen(function* () {
             input.orgId,
             rows.filter((row) => row.state !== "queued").map((row) => row.event_id),
           );
-          yield* sql`UPDATE kin_wakeups SET status = ${input.countAttempt ? "failed" : "released"}, ended_at = ${now}
+          yield* sql`UPDATE kin_wakeups SET status = ${input.countAttempt ? "failed" : "released"}, ended_at = ${now},
+            why_code = ${input.why ?? (input.budgetDeferred === true ? "budget" : input.countAttempt ? "retrying" : "waiting")}
           WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND status = 'running'
             AND NOT EXISTS (SELECT 1 FROM kin_events WHERE org_id = ${input.orgId}
               AND wakeup_id = ${input.wakeupId} AND state = 'claimed')`;
@@ -1100,7 +1110,8 @@ const make = Effect.gen(function* () {
           const none = { failedEventIds: [], stranded: 0, replied: 0, retried: 0, retryInMs: 0 };
           // Aborted for its audience (`abortChatTurns`): a replied message is done.
           // A fresh wake-up answers the rest without spending an attempt or telling anyone.
-          const requeued = yield* sql`UPDATE kin_wakeups SET status = 'released', ended_at = ${now}
+          const requeued =
+            yield* sql`UPDATE kin_wakeups SET status = 'released', ended_at = ${now}, why_code = 'aborted'
             WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND status = 'running'
               AND aborted_at IS NOT NULL
             RETURNING wakeup_id`;
@@ -1125,9 +1136,10 @@ const make = Effect.gen(function* () {
             ORDER BY w.wakeup_id LIMIT 1`;
           const skipped = input.status === "completed" && input.ending === "skipped";
           const closed =
-            yield* sql`UPDATE kin_wakeups SET status = ${input.status}, ended_at = ${now}${
-              skipped ? sql`, ending = 'skipped', settled_at = ${now}` : sql``
-            }
+            yield* sql`UPDATE kin_wakeups SET status = ${input.status}, ended_at = ${now},
+              why_code = ${input.why ?? null}${
+                skipped ? sql`, ending = 'skipped', settled_at = ${now}` : sql``
+              }
           WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND status = 'running'
           RETURNING wakeup_id`;
           if (closed.length === 0) return none;
@@ -1230,7 +1242,7 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
           const unfinished = yield* sql`
-        UPDATE kin_wakeups SET status = 'interrupted', ended_at = ${now}
+        UPDATE kin_wakeups SET status = 'interrupted', ended_at = ${now}, why_code = 'restart'
         WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND status = 'running' AND ended_at IS NULL
         RETURNING wakeup_id
       `;

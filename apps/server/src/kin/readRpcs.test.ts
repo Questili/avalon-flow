@@ -8,6 +8,7 @@ import {
   type EnvironmentAuthorizationError,
   type KinChatError,
   KinAgentId,
+  KinChatId,
   type KinAskId,
   KinPersonId,
   type KinRpcs,
@@ -189,6 +190,10 @@ const cases = (
   "kin.asks.get": { payload: { askId: "ASK-999" satisfies KinAskId }, member: true },
   "kin.blocks.top": { payload: { orgId, days: 7 }, member: false },
   "kin.blocks.recent": { payload: { orgId, days: 7 }, member: false },
+  "kin.why.turns": { payload: { orgId }, member: false },
+  "kin.why.push": { payload: { orgId }, member: false },
+  "kin.why.chat": { payload: { orgId, chatId: KinChatId.make("fixture-chat") }, member: false },
+  "kin.why.triggers": { payload: { orgId }, member: false },
 });
 
 /** An answer, or a stream's first frame. */

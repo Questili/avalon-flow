@@ -5,6 +5,7 @@ import {
   KinEvent,
   KinEventId,
   KinMemberId,
+  KinMessageId,
   KinOrgId,
   KinPersonId,
   KinWakeupId,
@@ -22,6 +23,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { endOfDay } from "../work/recordRows.ts";
+import * as KinWhy from "../why/KinWhy.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 
 const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
@@ -1912,3 +1914,58 @@ describe("KinEventQueue", () => {
       }).pipe(Effect.provide(layer)),
   );
 });
+
+it.effect("finds an unanswered message by chat after a failed turn gives the event back", () =>
+  Effect.gen(function* () {
+    const queue = yield* KinEventQueue.KinEventQueue;
+    const sql = yield* SqlClient.SqlClient;
+    const claim = input("why-wakeup");
+    const { orgId, wakeupId } = claim;
+    const chatId = KinChatId.make("chat-lead-a");
+    const messageId = KinMessageId.make("why-message");
+    yield* seed();
+    yield* ownerPosts(messageId, "text");
+    yield* ownerPosts("no-turn-message", "text");
+    yield* queue.enqueue(yield* event(messageId, "chat.message"));
+    yield* TestClock.adjust("3 seconds");
+    yield* queue.claim(claim);
+    yield* queue.finish({
+      orgId,
+      wakeupId,
+      status: "failed",
+      why: "usage_limit",
+      holdUntil: 90_000,
+    });
+    assert.deepStrictEqual(
+      yield* sql`SELECT wakeup_id FROM kin_events WHERE org_id = ${orgId} AND event_id = ${messageId}`,
+      [{ wakeup_id: null }],
+    );
+    const why = yield* KinWhy.read({ orgId, chatId, messageId });
+    assert.deepStrictEqual(
+      why.entries.map(({ kind, code, wakeupId }) => [kind, code, wakeupId]),
+      [
+        ["turn", "usage_limit", wakeupId],
+        ["event", "usage_limit", wakeupId],
+      ],
+    );
+    assert.include(
+      why.entries.find((row) => row.kind === "event"),
+      {
+        personName: "Owner",
+        agentName: "Lead",
+        messageId,
+      },
+    );
+    const noTurn = yield* KinWhy.read({
+      orgId,
+      chatId,
+      messageId: KinMessageId.make("no-turn-message"),
+    });
+    assert.deepStrictEqual(
+      noTurn.entries.map(({ kind, code }) => [kind, code]),
+      [["message", "no_turn"]],
+    );
+    const wrongOrg = yield* KinWhy.read({ orgId: KinOrgId.make("other"), chatId });
+    assert.isEmpty(wrongOrg.entries);
+  }).pipe(Effect.provide(layer)),
+);

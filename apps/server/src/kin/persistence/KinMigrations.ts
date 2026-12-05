@@ -179,6 +179,7 @@ import FileDevice from "./migrations/K255_FileDevice.ts";
 import GateHits from "./migrations/K256_GateHits.ts";
 import CompanySettings from "./migrations/K257_CompanySettings.ts";
 import OutsideReads from "./migrations/K258_OutsideReads.ts";
+import PushOutcomes from "./migrations/K264_PushOutcomes.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -439,6 +440,7 @@ const migrations = {
   "256_GateHits": GateHits,
   "257_CompanySettings": CompanySettings,
   "258_OutsideReads": OutsideReads,
+  "264_PushOutcomes": PushOutcomes,
 };
 const loader = Migrator.fromRecord(migrations);
 
