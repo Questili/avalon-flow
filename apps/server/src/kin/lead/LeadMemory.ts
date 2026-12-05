@@ -1619,7 +1619,9 @@ const make = Effect.gen(function* () {
         ) {
           yield* KinBlocks.record({
             ...ctx,
-            personId: yield* KinBlocks.turnAsker(ctx),
+            personId:
+              (yield* speaker(ctx, input.sourceEventId))?.person ??
+              (yield* KinBlocks.turnAsker(ctx)),
             rule,
             attempted: "memory_write",
             place: audience === "owner_only" ? "owner" : "shared",
