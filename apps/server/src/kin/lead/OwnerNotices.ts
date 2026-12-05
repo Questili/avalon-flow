@@ -7,6 +7,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { episodeNotice } from "../hostBackup.ts";
+import { memoryAction, recordMemoryWrite } from "../host/memoryStatus.ts";
 import {
   MEMORY_WRITE_FAILURE_WORDS,
   MEMORY_WRITE_OPERATION_WORDS,
@@ -36,26 +37,38 @@ export const layer = Layer.effect(
     const chatService = yield* Effect.serviceOption(Chat.KinChatService);
     const writeEpisode: WriteEpisode = Effect.fn("KinMemoryRecovery.writeEpisode")(
       function* (orgId, operation, failure, link) {
-        if (Option.isNone(chatService)) return;
-        yield* episodeNotice(
-          orgId,
-          `kin-memory-write:${orgId}:${operation}:`,
-          failure === undefined
-            ? undefined
-            : {
-                id: failure,
-                body:
-                  failure === "direct-push-refused"
-                    ? MEMORY_WRITE_FAILURE_WORDS[failure]
-                    : `${MEMORY_WRITE_OPERATION_WORDS[operation]} ${MEMORY_WRITE_FAILURE_WORDS[failure]}${link === undefined ? "" : ` ${link}`}`,
-                scope: "cause",
-                silentDuringQuietHours: true,
-              },
-          { rememberUntilRecovery: true },
-        ).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.provideService(KinChatRepository.KinChatRepository, chat),
-          Effect.provideService(Chat.KinChatService, chatService.value),
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            yield* recordMemoryWrite(orgId, operation, failure).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            );
+            if (
+              Option.isNone(chatService) ||
+              (failure !== undefined && memoryAction(failure) === null)
+            )
+              return;
+            yield* episodeNotice(
+              orgId,
+              `kin-memory-write:${orgId}:${operation}:`,
+              failure === undefined
+                ? undefined
+                : {
+                    id: failure,
+                    body:
+                      failure === "direct-push-refused"
+                        ? MEMORY_WRITE_FAILURE_WORDS[failure]
+                        : `${MEMORY_WRITE_OPERATION_WORDS[operation]} ${MEMORY_WRITE_FAILURE_WORDS[failure]}${link === undefined ? "" : ` ${link}`}`,
+                    scope: "cause",
+                    silentDuringQuietHours: true,
+                  },
+              { rememberUntilRecovery: true },
+            ).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.provideService(KinChatRepository.KinChatRepository, chat),
+              Effect.provideService(Chat.KinChatService, chatService.value),
+              Effect.catch((cause) => Effect.logError("Kin memory owner notice failed", cause)),
+            );
+          }),
         );
       },
       Effect.catchCause((cause) => Effect.logError("Kin memory owner notice failed", cause)),

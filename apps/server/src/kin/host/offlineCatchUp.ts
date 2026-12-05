@@ -15,6 +15,7 @@ import { forkParked } from "../../serverActivation.ts";
 import { HOUR_MS } from "../durations.ts";
 import { KinHostCare } from "./KinHostCare.ts";
 import { SKIP_KEEP_MS } from "./offlineSkips.ts";
+import * as Status from "./statusRows.ts";
 
 const OFFLINE_MS = 3 * HOUR_MS;
 
@@ -36,14 +37,21 @@ const encodeNotices = Schema.encodeEffect(pendingNotices);
 export const markStarted = Effect.fn("KinOfflineCatchUp.markStarted")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
-  yield* sql`UPDATE kin_org_state
-    SET offline_notices_json = json_insert(offline_notices_json, '$[#]',
-      json_object('from', last_alive_at, 'to', ${now}))
-    WHERE last_alive_at < ${now - OFFLINE_MS}`.pipe(
-    Effect.andThen(writeHeartbeat(now)),
-    // Every company's: the keep is the same for all.
-    Effect.andThen(sql`DELETE FROM kin_offline_skips WHERE at < ${now - SKIP_KEEP_MS}`),
-    sql.withTransaction,
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`UPDATE kin_org_state
+        SET offline_notices_json = json_insert(offline_notices_json, '$[#]',
+          json_object('from', last_alive_at, 'to', ${now}))
+        WHERE last_alive_at < ${now - OFFLINE_MS}`;
+      yield* writeHeartbeat(now);
+      const orgs = yield* sql<{ orgId: KinOrgId }>`SELECT org_id AS "orgId" FROM kin_orgs`;
+      for (const { orgId } of orgs)
+        yield* Status.record(orgId, "last_restart", Status.healthyStatus("last_restart"), {
+          at: now,
+          episode: String(now),
+        });
+      yield* sql`DELETE FROM kin_offline_skips WHERE at < ${now - SKIP_KEEP_MS}`;
+    }),
   );
 });
 

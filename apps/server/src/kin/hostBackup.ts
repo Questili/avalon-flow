@@ -24,7 +24,9 @@ import { ownerPrivateChat } from "./chat/ownerPrivateChat.ts";
 import * as Repository from "./chat/KinChatRepository.ts";
 import * as Chat from "./chat/KinChatServiceKey.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "./lead/orgLeads.ts";
-import { DAY_MS, HOUR_MS } from "./durations.ts";
+import { HOUR_MS } from "./durations.ts";
+import * as Status from "./host/statusRows.ts";
+import { memoryAction, recordNightlyMemory } from "./host/memoryStatus.ts";
 import { accessSql } from "./people/KinAccess.ts";
 import { personHoldNow } from "./triggers/quietHold.ts";
 import {
@@ -74,7 +76,7 @@ const tellOwners = Effect.fn("KinHostBackup.tellOwners")(function* (
   const lead = yield* liveLead(sql, org, { prefer: CHIEF_OF_STAFF_DOMAIN }).pipe(
     NodeSqliteClient.readOnly,
   );
-  if (lead === undefined) return;
+  if (lead === undefined) return false;
   yield* chat.notice({
     orgId: org,
     chatId: lead.ownerChatId,
@@ -82,6 +84,7 @@ const tellOwners = Effect.fn("KinHostBackup.tellOwners")(function* (
     audience: "owner",
     body,
   });
+  return true;
 });
 
 const NO_LEAD_NOTICE =
@@ -246,23 +249,28 @@ export const checkLeadNotice = Effect.fn("KinHostBackup.checkLeadNotice")(functi
   orgId: KinOrgId,
 ) {
   const leads = yield* leadsAwake(yield* SqlClient.SqlClient, orgId);
+  yield* Status.record(
+    orgId,
+    "agents",
+    leads.awake
+      ? Status.healthyStatus("agents")
+      : {
+          state: "failing",
+          sentence: "No agent is running.",
+          action: "Resume an agent or add one in Settings › Agents.",
+        },
+  );
   yield* episodeNotice(
     orgId,
     `kin-no-lead:${orgId}:`,
     leads.awake ? undefined : { id: `since:${leads.since}`, body: NO_LEAD_NOTICE },
+    { rememberUntilRecovery: true },
   );
 });
 
 const DREAM_NIGHTS_NOTICE = 3;
-/** The first failing check, in words a person reads: the file it names means nothing to them. */
-const dreamReason = (failure: string) =>
-  (failure.split("\n")[0] ?? "")
-    .replace(/^\S+\.md\b/, "A memory note")
-    .replace(/\bdream\.json\b/, "The night's report")
-    .trim();
-
 /**
- * A writer refusal is told on the next check outside quiet hours. Other nightly failures are told after three nights.
+ * Actionable writer refusals are told outside quiet hours. A streak of other failures is shown in host status.
  */
 export const checkDreamNotice = Effect.fn("KinHostBackup.checkDreamNotice")(function* (
   orgId: KinOrgId,
@@ -290,6 +298,8 @@ export const checkDreamNotice = Effect.fn("KinHostBackup.checkDreamNotice")(func
     );
   const prefix = `kin-dream-failed:${orgId}:`;
   if (writeFailure !== undefined) {
+    yield* recordNightlyMemory(orgId, writeFailure);
+    if (memoryAction(writeFailure) === null) return;
     yield* episodeNotice(
       orgId,
       prefix,
@@ -304,21 +314,8 @@ export const checkDreamNotice = Effect.fn("KinHostBackup.checkDreamNotice")(func
     return;
   }
   if (!failing && latest?.status !== "succeeded") return;
-  const first = runs.at(-1);
-  const reason = dreamReason(latest?.failure ?? "");
-  yield* episodeNotice(
-    orgId,
-    prefix,
-    failing && first !== undefined
-      ? {
-          id: first.ownerDate,
-          outsideQuietHours: true,
-          scope: "nightly-streak",
-          body: `Avalon Flow's nightly memory update has failed three nights in a row\n\nEach night it reads the day and writes down what is worth remembering. That has not finished for three nights, so nothing new was remembered from them. Nothing it already remembered was lost, and tonight it will read those days again.${reason === "" ? "" : `\n\nFor whoever looks after it, the last night stopped on: ${reason}${/[.!?]$/.test(reason) ? "" : "."}`}`,
-        }
-      : undefined,
-    { rememberUntilRecovery: true },
-  );
+  yield* recordNightlyMemory(orgId, failing ? "nightly-streak" : undefined);
+  if (!failing) yield* episodeNotice(orgId, prefix, undefined, { rememberUntilRecovery: true });
 });
 
 /**
@@ -381,7 +378,7 @@ const lowOf = (readings: ReadonlyArray<Option.Option<SpaceReading>>) =>
 
 /**
  * When a folder's disk has less than 20% left: clears old temporary files at once (`clean`), and
- * if it is still low, warns in the log and tells a company's owners at most once a UTC day. A
+ * if it is still low, warns in the log and tells a company's owners once while it stays low. A
  * folder it can't read is skipped. The notice is only on a Kin host.
  */
 export const warnIfLowOnSpace = Effect.fn("KinHostBackup.warnIfLowOnSpace")(function* (
@@ -390,10 +387,16 @@ export const warnIfLowOnSpace = Effect.fn("KinHostBackup.warnIfLowOnSpace")(func
   read: (folder: string) => Effect.Effect<Option.Option<SpaceReading>> = readSpace,
   clean: Effect.Effect<{ readonly ran: boolean }> = Effect.succeed({ ran: false }),
 ) {
-  if (lowOf(yield* Effect.forEach(folders, read)).length === 0) return;
-  const cleaned = yield* clean;
-  const low = lowOf(yield* Effect.forEach(folders, read));
-  if (low.length === 0) return;
+  const before = yield* Effect.forEach(folders, read);
+  const lowBefore = lowOf(before);
+  const cleaned = lowBefore.length > 0 ? yield* clean : { ran: false };
+  const after = lowBefore.length > 0 ? yield* Effect.forEach(folders, read) : before;
+  const low = lowOf(after);
+  if (low.length === 0) {
+    if (after.every(Option.isSome))
+      yield* Status.record(org, "disk_space", Status.healthyStatus("disk_space"));
+    return;
+  }
   yield* Effect.logWarning("Kin host is low on space", {
     orgId: org,
     cleaned: cleaned.ran,
@@ -402,7 +405,34 @@ export const warnIfLowOnSpace = Effect.fn("KinHostBackup.warnIfLowOnSpace")(func
       percentLeft: Math.floor((reading.freeBytes * 100) / reading.totalBytes),
     })),
   });
-  if (Option.isNone(yield* Config.option(Config.String("KIN_CHECKOUT")))) return;
-  const day = Math.floor((yield* Clock.currentTimeMillis) / DAY_MS);
-  yield* tellOwners(org, `kin-host:low-space:${org}:${day}`, LOW_ON_SPACE);
+  const managed = Option.isSome(yield* Config.option(Config.String("KIN_CHECKOUT")));
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const observed = yield* Status.record(org, "disk_space", {
+        state: "needs_attention",
+        sentence: "Avalon Flow's computer is running low on space.",
+        action: managed
+          ? "Open Settings › Avalon Flow's computer to free up space."
+          : "Ask whoever looks after the computer to free up space.",
+      });
+      if (
+        managed &&
+        observed?.toldAt === null &&
+        (yield* tellOwners(
+          org,
+          `kin-host:low-space:${org}:${SecureRandom.uuidV4Unsafe()}`,
+          LOW_ON_SPACE,
+        ).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Kin low-space notice could not be posted", {
+              orgId: org,
+              cause,
+            }).pipe(Effect.as(false)),
+          ),
+        ))
+      )
+        yield* Status.markTold(org, "disk_space");
+    }),
+  );
 });

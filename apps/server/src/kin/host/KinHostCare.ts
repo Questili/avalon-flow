@@ -17,6 +17,7 @@ import {
   type KinHostBackUpResult,
   type KinHostFreeSpaceResult,
   type KinHostStatus,
+  type KinHostStatusRow,
   type KinHostUsage,
   type KinOrgId,
   type KinPersonId,
@@ -54,6 +55,7 @@ import { textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { offlineCatchUpWords, type OfflineCounts } from "./offlineWords.ts";
 import { iso } from "../dayText.ts";
+import * as Status from "./statusRows.ts";
 
 /** How long a held turn waits before it tries again by itself, by cause. */
 export const HOLD_MS: Readonly<Partial<Record<KinTroubleCause, number>>> = {
@@ -71,6 +73,33 @@ const HOST_WIDE: ReadonlySet<KinTroubleCause> = new Set(["space"]);
 const LOW_CLEAN_EVERY_MS = 10 * 60_000;
 const LOW_PERCENT = 20;
 const OUT_BYTES = 64 * 1024 * 1024;
+
+const hostAction = "Ask whoever looks after Avalon Flow's computer to check it.";
+const troubleActions: Partial<Record<KinTroubleCause, string>> = {
+  space: "Free up space in Settings › Avalon Flow's computer or on the computer itself.",
+  signin: "Sign in again in Settings › This computer › AI accounts.",
+  access: "Change the account or model in Settings › Agents.",
+  model: "Choose an available model in Settings › Agents.",
+  program: hostAction,
+  daily_limit: "Change the daily limit in Settings.",
+  connection: "Sign in again in Settings › Connections.",
+};
+const troubleSentences: Record<KinTroubleCause, string> = {
+  space: "Avalon Flow's computer is out of space.",
+  backup: "Avalon Flow's computer has no recent good backup.",
+  signin: "An AI account needs to be signed in again.",
+  access: "An AI account cannot use its agent's model.",
+  model: "An agent's model is unavailable on its AI account.",
+  program: "An agent's AI program could not start.",
+  usage_limit: "An AI account reached its usage limit.",
+  daily_limit: "Today's daily limit for agents has been reached.",
+  unreachable: "Avalon Flow couldn't reach an AI provider.",
+  connection: "A connection needs to be signed in again.",
+  restart: "Avalon Flow restarted while an agent was working.",
+  memory: "An agent couldn't load saved memory.",
+  unknown: "An agent stopped for an unrecognized reason.",
+};
+const retryAction = "Open the affected chat or scheduled task to try the work again.";
 
 const decodeCardValue = Schema.decodeUnknownOption(KinHostTroubleCard);
 const decodeRunCard = Schema.decodeUnknownOption(KinScheduledTaskCard);
@@ -245,6 +274,9 @@ export class KinHostCare extends Context.Service<
       notice: OfflineCounts & { readonly from: number; readonly to: number },
     ) => Effect.Effect<boolean, KinChatError>;
     readonly status: (orgId: KinOrgId) => Effect.Effect<KinHostStatus, KinChatError>;
+    readonly statusList: (
+      orgId: KinOrgId,
+    ) => Effect.Effect<ReadonlyArray<KinHostStatusRow>, KinChatError>;
     readonly freeSpace: (orgId: KinOrgId) => Effect.Effect<KinHostFreeSpaceResult, KinChatError>;
     readonly backUpNow: (orgId: KinOrgId) => Effect.Effect<KinHostBackUpResult, KinChatError>;
     readonly retry: (orgId: KinOrgId) => Effect.Effect<{ readonly requeued: number }, KinChatError>;
@@ -674,6 +706,26 @@ const make = Effect.gen(function* () {
     ) {
       return yield* sql.withTransaction(
         Effect.gen(function* () {
+          const at = yield* noticeWhen(orgId);
+          const body = offlineCatchUpWords(at(notice.from), at(notice.to), notice);
+          const actionable = (notice.older ?? 0) + (notice.scheduled ?? 0) > 0;
+          yield* Status.record(
+            orgId,
+            "last_restart",
+            {
+              state: actionable ? "needs_attention" : "ok",
+              sentence: actionable
+                ? "Avalon Flow restarted and skipped some work that arrived while it was offline."
+                : notice.caughtUp > 0
+                  ? "Avalon Flow restarted and caught up on work that arrived while it was offline."
+                  : (notice.checkIns ?? 0) > 0
+                    ? "Avalon Flow restarted after missing some check-ins."
+                    : "Avalon Flow restarted after being offline.",
+              action: actionable ? retryAction : null,
+            },
+            { at: notice.to, episode: String(notice.from) },
+          );
+          if (!actionable) return true;
           const messageId = KinMessageId.make(`kin-offline:${notice.from}`);
           if (Option.isSome(yield* repo.getMessage({ orgId, messageId }))) return true;
           const lead = yield* noticeOwner(orgId);
@@ -681,12 +733,11 @@ const make = Effect.gen(function* () {
             return false;
           const chatId = yield* ownerPrivateChat(sql, orgId, lead.ownerPersonId);
           if (chatId === undefined) return false;
-          const at = yield* noticeWhen(orgId);
           const message = yield* insertNotice(
             orgId,
             chatId,
             messageId,
-            offlineCatchUpWords(at(notice.from), at(notice.to), notice),
+            `${body} ${retryAction}`,
             yield* Clock.currentTimeMillis,
           );
           yield* publish({ type: "message.posted", orgId, message });
@@ -731,9 +782,13 @@ const make = Effect.gen(function* () {
       return;
     }
     const messageId = KinMessageId.make(widgetId);
-    const body = announce && trouble.closedAt === null ? yield* words(orgId, card) : undefined;
+    const body =
+      announce && trouble.closedAt === null && trouble.toldAt === null
+        ? yield* words(orgId, card)
+        : undefined;
     yield* sql.withTransaction(
       Effect.gen(function* () {
+        const current = yield* troubleById(orgId, troubleId);
         if (Option.isSome(yield* repo.getWidget({ orgId, widgetId }))) return;
         const [bare] = yield* sql<{
           chatId: KinChatId;
@@ -741,7 +796,11 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${orgId} AND message_id = ${messageId} AND kind = 'system'
             AND author_kind = 'system' AND status = 'posted' AND widget_id IS NULL
           ORDER BY message_id`;
-        if (bare === undefined && body === undefined) return;
+        if (
+          bare === undefined &&
+          (body === undefined || current?.closedAt !== null || current.toldAt !== null)
+        )
+          return;
         const chatId = bare?.chatId ?? (yield* noticeChat(orgId, trouble.cause));
         if (chatId === undefined) return;
         if (bare === undefined && body !== undefined)
@@ -850,23 +909,24 @@ const make = Effect.gen(function* () {
   );
 
   // Nothing can be written while storage is full, so what it saw waits here until it can be.
-  const storageSeen = new Set<string>();
+  const storageSeen = new Map<KinOrgId, number>();
   const storageCleaned = new Set<string>();
   const storageFailed = Effect.fn("KinHostCare.storageFailed")(function* (orgId: KinOrgId) {
-    storageSeen.add(orgId);
+    if (!storageSeen.has(orgId)) storageSeen.set(orgId, yield* Clock.currentTimeMillis);
     if (!host || storageCleaned.has(orgId)) return;
     storageCleaned.add(orgId);
     yield* clean("out_of_space");
   });
   const storageRecovered = Effect.fn("KinHostCare.storageRecovered")(
     function* (orgId: KinOrgId) {
-      if (!storageSeen.has(orgId)) return;
+      const seenAt = storageSeen.get(orgId);
+      if (seenAt === undefined) return;
       const cleaned = storageCleaned.has(orgId);
       const troubleId = yield* troubleLock.withPermits(1)(
         sql.withTransaction(
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis;
-            const troubleId = yield* openOrGet(orgId, "space", now);
+            const troubleId = yield* openOrGet(orgId, "space", seenAt);
             if (cleaned)
               yield* sql`UPDATE kin_troubles SET auto_clean_at = COALESCE(auto_clean_at, ${now})
                 WHERE org_id = ${orgId} AND trouble_id = ${troubleId}`;
@@ -876,15 +936,26 @@ const make = Effect.gen(function* () {
       );
       storageSeen.delete(orgId);
       storageCleaned.delete(orgId);
-      yield* projectQuietly(orgId, troubleId, true);
-      // Room again: the notice says what happened and that it is over.
       const space = yield* readSpace();
       if (Option.isSome(space) && levelOf(space.value) !== "out") yield* close(orgId, troubleId);
+      else yield* projectQuietly(orgId, troubleId, true);
     },
     Effect.catchCause((cause) =>
       Effect.logWarning("Kin space trouble still can't be written", { cause }),
     ),
   );
+
+  const actionFor = Effect.fn("KinHostCare.actionFor")(function* (
+    orgId: KinOrgId,
+    cause: KinTroubleCause,
+    troubleId: string,
+  ) {
+    const configured = troubleActions[cause];
+    if (configured !== undefined) return configured;
+    const [manual] = yield* sql`SELECT 1 FROM kin_events e WHERE e.org_id = ${orgId}
+      AND e.held_by = ${troubleId} AND ${stranded} LIMIT 1`;
+    return manual === undefined ? null : retryAction;
+  });
 
   const failed = Effect.fn("KinHostCare.failed")(
     function* (input: TroubleInput) {
@@ -906,7 +977,8 @@ const make = Effect.gen(function* () {
         ),
       );
       if (recorded === undefined) return false;
-      yield* projectQuietly(orgId, recorded.troubleId, true);
+      const action = yield* actionFor(orgId, input.cause, recorded.troubleId);
+      yield* projectQuietly(orgId, recorded.troubleId, action !== null);
       yield* noteRuns(orgId, recorded.held, KIN_TROUBLE_WHY[input.cause]);
       const trouble = yield* troubleById(orgId, recorded.troubleId);
       return trouble?.toldAt != null;
@@ -1119,37 +1191,32 @@ const make = Effect.gen(function* () {
   const backupConfigured = fs.exists(backupEnv).pipe(Effect.orElseSucceed(() => false));
   const checkBackup = Effect.fn("KinHostCare.checkBackup")(
     function* (orgId: KinOrgId, problem: { readonly lastGoodAt: number | null } | undefined) {
-      const open = (yield* openTroubles(orgId)).find((one) => one.cause === "backup");
-      if (problem === undefined) {
-        if (open !== undefined) yield* close(orgId, open.troubleId);
-        return;
-      }
-      const configured = (yield* backupConfigured) ? 1 : 0;
-      const lastGoodAt = problem.lastGoodAt === null ? null : iso(problem.lastGoodAt);
-      if (open !== undefined) {
-        if (open.backupConfigured === configured && open.lastGoodAt === lastGoodAt) return;
-        yield* sql`UPDATE kin_troubles SET backup_configured = ${configured},
-            last_good_at = ${lastGoodAt}
-          WHERE org_id = ${orgId} AND trouble_id = ${open.troubleId}`;
-        yield* projectQuietly(orgId, open.troubleId, open.toldAt === null);
-        return;
-      }
-      // Opened outside the owner's quiet hours: the next hourly check tries again.
-      const lead = yield* noticeOwner(orgId);
-      if (lead === undefined || (yield* noticeHeld(orgId, lead.ownerPersonId)) !== undefined)
-        return;
       const troubleId = yield* troubleLock.withPermits(1)(
         sql.withTransaction(
           Effect.gen(function* () {
-            const troubleId = yield* openOrGet(orgId, "backup", yield* Clock.currentTimeMillis);
-            yield* sql`UPDATE kin_troubles SET backup_configured = ${configured},
-                last_good_at = ${lastGoodAt}
-              WHERE org_id = ${orgId} AND trouble_id = ${troubleId}`;
-            return troubleId;
+            const open = (yield* openTroubles(orgId)).find((one) => one.cause === "backup");
+            if (problem === undefined) {
+              if (open === undefined) return undefined;
+              yield* closeAndRelease(orgId, open.troubleId, yield* Clock.currentTimeMillis);
+              return open.troubleId;
+            }
+            const configured = (yield* backupConfigured) ? 1 : 0;
+            const lastGoodAt = problem.lastGoodAt === null ? null : iso(problem.lastGoodAt);
+            const id =
+              open?.troubleId ??
+              (yield* openOrGet(orgId, "backup", yield* Clock.currentTimeMillis));
+            if (open?.backupConfigured !== configured || open.lastGoodAt !== lastGoodAt)
+              yield* sql`UPDATE kin_troubles SET backup_configured = ${configured},
+                last_good_at = ${lastGoodAt} WHERE org_id = ${orgId} AND trouble_id = ${id}`;
+            return id;
           }),
         ),
       );
-      yield* projectQuietly(orgId, troubleId, true);
+      if (troubleId === undefined) return;
+      const lead = problem === undefined ? undefined : yield* noticeOwner(orgId);
+      const announce =
+        lead !== undefined && (yield* noticeHeld(orgId, lead.ownerPersonId)) === undefined;
+      yield* projectQuietly(orgId, troubleId, announce);
     },
     Effect.catchCause((cause) => Effect.logWarning("Kin backup notice failed", { cause })),
   );
@@ -1205,6 +1272,83 @@ const make = Effect.gen(function* () {
     NodeSqliteClient.readOnly,
   );
 
+  const statusList = Effect.fn("KinHostCare.statusList")(
+    function* (orgId: KinOrgId) {
+      const since = yield* sql<Trouble>`SELECT ${troubleColumns} FROM kin_troubles
+        WHERE org_id = ${orgId} AND (closed_at IS NULL OR trouble_id IN (
+          SELECT trouble_id FROM (
+            SELECT trouble_id, ROW_NUMBER() OVER (PARTITION BY cause ORDER BY closed_at DESC) AS latest
+            FROM kin_troubles WHERE org_id = ${orgId} AND closed_at IS NOT NULL
+          ) WHERE latest = 1
+        )) ORDER BY opened_at, trouble_id`;
+      const live: Array<Omit<KinHostStatusRow, "since"> & { sinceAt: number }> = [];
+      const storageSince = storageSeen.get(orgId);
+      if (storageSince !== undefined)
+        live.push({
+          area: "disk_space",
+          state: "failing",
+          sentence: "Avalon Flow's computer ran out of space to save its work.",
+          action: null,
+          sinceAt: storageSince,
+        });
+      if (!host)
+        live.push({
+          area: "backup",
+          ...Status.ok("This computer does not report managed backups."),
+          sinceAt: startedAt,
+        });
+      for (const trouble of since) {
+        const area =
+          trouble.cause === "space"
+            ? "disk_space"
+            : trouble.cause === "backup"
+              ? "backup"
+              : trouble.cause === "connection"
+                ? "connections"
+                : trouble.cause === "memory"
+                  ? "memory_writes"
+                  : "agents";
+        if (trouble.closedAt !== null) {
+          live.push({ area, ...Status.healthyStatus(area), sinceAt: trouble.closedAt });
+          continue;
+        }
+        const backupAction =
+          trouble.backupConfigured === 1
+            ? "Open Settings › Avalon Flow's computer and choose Back up now."
+            : "Ask whoever looks after Avalon Flow's computer to set up nightly backups.";
+        const mailbox = Option.getOrUndefined(decodeMailboxDetail(trouble.detail))?.connection;
+        const sentence =
+          trouble.cause === "connection" && mailbox?.name !== undefined
+            ? `${mailbox.name} needs to be signed in again.`
+            : troubleSentences[trouble.cause];
+        live.push({
+          area,
+          state: "failing",
+          sentence,
+          action:
+            trouble.cause === "backup"
+              ? backupAction
+              : yield* actionFor(orgId, trouble.cause, trouble.troubleId),
+          sinceAt: mailbox?.since === undefined ? trouble.openedAt : Date.parse(mailbox.since),
+        });
+      }
+      if (host && !live.some((row) => row.area === "backup" && row.state === "failing")) {
+        const backup = yield* backupStatus;
+        if (backup.failed !== null)
+          live.push({
+            area: "backup",
+            state: "needs_attention",
+            sentence: "The last backup attempt failed.",
+            action: null,
+            sinceAt: backup.lastTriedAt === null ? startedAt : Date.parse(backup.lastTriedAt),
+          });
+      }
+      return yield* Status.list(orgId, startedAt, live);
+    },
+    Effect.mapError(() => unavailable),
+    NodeSqliteClient.readOnly,
+  );
+
   const retry = Effect.fn("KinHostCare.retry")(
     function* (orgId: KinOrgId) {
       return yield* sql.withTransaction(
@@ -1225,6 +1369,8 @@ const make = Effect.gen(function* () {
       const result = yield* clean("asked");
       // Real room again is the proof: the space trouble closes and its held turns run now.
       const space = yield* readSpace();
+      if (Option.isSome(space) && levelOf(space.value) === "ok")
+        yield* Status.record(orgId, "disk_space", Status.healthyStatus("disk_space"));
       if (Option.isSome(space) && levelOf(space.value) !== "out") {
         const open = (yield* openTroubles(orgId)).find((one) => one.cause === "space");
         if (open !== undefined) yield* close(orgId, open.troubleId);
@@ -1311,6 +1457,7 @@ const make = Effect.gen(function* () {
     checkBackup,
     postOfflineNotice,
     status,
+    statusList,
     freeSpace,
     backUpNow,
     retry,

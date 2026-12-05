@@ -1,0 +1,111 @@
+import { KinHostStatusArea, type KinHostStatusRow, type KinOrgId } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+import { iso } from "../dayText.ts";
+
+type Area = KinHostStatusRow["area"];
+type State = KinHostStatusRow["state"];
+type Observation = Pick<KinHostStatusRow, "state" | "sentence" | "action">;
+
+export const ok = (sentence: string) => ({ state: "ok", sentence, action: null }) as const;
+
+const healthy = {
+  memory_online: ok("No problem has been reported with the online copy of memory."),
+  memory_writes: ok("No problem has been reported saving memory."),
+  memory_nightly: ok("No problem has been reported with the nightly memory update."),
+  backup: ok("The last good backup is recent."),
+  disk_space: ok("Avalon Flow has reported no problem with disk space."),
+  last_restart: ok("Avalon Flow started."),
+  provider_plan: ok("No observed AI account plan is near its limit."),
+  agents: ok("Avalon Flow has reported no problem running agents."),
+  connections: ok("No connection has reported a sign-in problem."),
+} satisfies Record<Area, Observation>;
+
+export const healthyStatus = (area: Area): Observation => healthy[area];
+
+export const record = Effect.fn("KinHostStatus.record")(function* (
+  orgId: KinOrgId,
+  area: Area,
+  observation: Observation,
+  options: {
+    readonly source?: string;
+    readonly episode?: string;
+    readonly at?: number;
+    readonly expiresAt?: number;
+  } = {},
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const at = options.at ?? (yield* Clock.currentTimeMillis);
+  const [row] = yield* sql<{ toldAt: number | null }>`INSERT INTO kin_host_status
+    (org_id, area, source, state, episode, since_at, checked_at, expires_at, sentence, action)
+    VALUES (${orgId}, ${area}, ${options.source ?? ""}, ${observation.state}, ${options.episode ?? ""},
+      ${at}, ${at}, ${options.expiresAt ?? null}, ${observation.sentence}, ${observation.action})
+    ON CONFLICT (org_id, area, source) DO UPDATE SET
+      state = excluded.state, episode = excluded.episode, checked_at = excluded.checked_at,
+      expires_at = excluded.expires_at, sentence = excluded.sentence, action = excluded.action,
+      told_at = CASE
+        WHEN kin_host_status.state = excluded.state
+          AND kin_host_status.episode = excluded.episode
+        THEN kin_host_status.told_at END,
+      since_at = CASE
+        WHEN kin_host_status.state = excluded.state
+          AND kin_host_status.episode = excluded.episode
+          AND (kin_host_status.expires_at IS NULL OR kin_host_status.expires_at > excluded.checked_at)
+        THEN kin_host_status.since_at ELSE excluded.since_at END
+    WHERE kin_host_status.checked_at <= excluded.checked_at
+      AND (excluded.expires_at IS NULL
+        OR kin_host_status.expires_at IS NOT excluded.expires_at
+        OR kin_host_status.state IS NOT excluded.state
+        OR kin_host_status.sentence IS NOT excluded.sentence)
+    RETURNING told_at AS "toldAt"`;
+  return row;
+});
+
+export const markTold = Effect.fn("KinHostStatus.markTold")(function* (
+  orgId: KinOrgId,
+  area: Area,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const at = yield* Clock.currentTimeMillis;
+  yield* sql`UPDATE kin_host_status SET told_at = ${at}
+    WHERE org_id = ${orgId} AND area = ${area} AND source = ''`;
+});
+
+type StoredRow = Observation & {
+  readonly area: Area;
+  readonly sinceAt: number;
+  readonly expiresAt: number | null;
+};
+
+export const list = Effect.fn("KinHostStatus.list")(function* (
+  orgId: KinOrgId,
+  startedAt: number,
+  live: ReadonlyArray<Omit<StoredRow, "expiresAt">>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* Clock.currentTimeMillis;
+  const observed = yield* sql<StoredRow>`SELECT area, state, sentence, action,
+    since_at AS "sinceAt", expires_at AS "expiresAt" FROM kin_host_status
+    WHERE org_id = ${orgId} ORDER BY area, source`;
+  const rows = [
+    ...live.map((row) => ({ ...row, expiresAt: null })),
+    ...observed.map((row) =>
+      row.expiresAt !== null && row.expiresAt <= now
+        ? { ...row, ...healthy[row.area], sinceAt: row.expiresAt }
+        : row,
+    ),
+  ];
+  const severity: Record<State, number> = { ok: 0, needs_attention: 1, failing: 2 };
+  rows.sort(
+    (a, b) =>
+      severity[b.state] - severity[a.state] ||
+      Number(b.action !== null) - Number(a.action !== null) ||
+      b.sinceAt - a.sinceAt,
+  );
+  return KinHostStatusArea.literals.map((area): KinHostStatusRow => {
+    const row = rows.find((one) => one.area === area);
+    const { state, sentence, action } = row ?? healthy[area];
+    return { area, state, sentence, action, since: iso(row?.sinceAt ?? startedAt) };
+  });
+});

@@ -23,7 +23,7 @@ import * as Logger from "effect/Logger";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
-import { vi } from "vite-plus/test";
+import * as Status from "../host/statusRows.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
@@ -819,104 +819,49 @@ const planSetup = Effect.gen(function* () {
   };
 });
 
-describe("KinBudget provider plan notices", () => {
-  it.effect(
-    "warns at 80% without daily limits and keeps the mark across a restart and chat clear",
-    () =>
-      Effect.gen(function* () {
-        const { charge, registry, set, notices } = yield* planSetup;
-        const post = (id: string) => charge(id).pipe(Effect.provide(registry));
-        const reading = (usedPercent: number, resetsAt = planReset): ServerProvider => ({
-          ...planSnapshot,
-          usageLimits: {
-            ...planReading,
-            windows: [{ ...planReading.windows[0]!, usedPercent, resetsAt }],
-          },
-        });
-        yield* set(reading(79));
-        yield* post("below");
-        assert.isEmpty(yield* notices);
-        yield* set(reading(80, "2026-12-07T13:59:59.800Z"));
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`CREATE TRIGGER refuse_plan_mark BEFORE INSERT ON kin_provider_plan_notices
-          BEGIN SELECT RAISE(ABORT, 'notice ledger write failed'); END`;
-        yield* post("failed-mark");
-        assert.isEmpty(yield* notices);
-        assert.strictEqual((yield* (yield* Budget.KinBudget).get(orgId)).leadUnits, 111);
-        yield* sql`DROP TRIGGER refuse_plan_mark`;
-        const nearReset = Layer.mock(ProviderRegistry)({
-          getProviders: Effect.succeed([reading(80, planReset)]),
-        });
-        const budget = yield* Budget.KinBudget;
-        const withTransaction = sql.withTransaction;
-        const raceBeforeWrite: typeof withTransaction = (write) =>
-          post("at-concurrent").pipe(
-            Effect.provideService(Budget.KinBudget, budget),
-            Effect.orDie,
-            Effect.andThen(withTransaction(write)),
-          );
-        {
-          using transactions = vi.spyOn(sql, "withTransaction");
-          transactions
-            .mockImplementationOnce(withTransaction)
-            .mockImplementationOnce(raceBeforeWrite);
-          yield* charge("at").pipe(Effect.provide(nearReset));
-        }
-        assert.deepStrictEqual(
-          yield* sql`SELECT wakeup_id FROM kin_budget_charges WHERE org_id = ${orgId} ORDER BY wakeup_id`,
-          ["at", "at-concurrent", "below", "failed-mark"].map((wakeup_id) => ({ wakeup_id })),
-        );
-        assert.deepStrictEqual(yield* notices, [
-          {
-            body: "Claude has used 80% of this week's plan. It resets Mon 7 Dec, 09:00.",
-            chat_id: "owner-chat",
-            author_kind: "system",
-            when_json: JSON.stringify({
-              at: "2026-12-07T14:00:00.000Z",
-              zone: "America/New_York",
-              text: "Mon 7 Dec, 09:00",
-            }),
-          },
-        ]);
-        assert.deepStrictEqual(yield* sql`SELECT reset_minute FROM kin_provider_plan_notices`, [
-          { reset_minute: Date.parse(planReset) / 60_000 },
-        ]);
-        yield* set(reading(91, planReset));
-        {
-          using transactions = vi.spyOn(sql, "withTransaction");
-          yield* post("across-minute");
-          assert.strictEqual(transactions.mock.calls.length, 1);
-        }
-        assert.lengthOf(yield* notices, 1);
-        yield* post("after-restart").pipe(Effect.provide(Layer.fresh(Budget.layer)));
-        assert.lengthOf(yield* notices, 1);
-        const repo = yield* Chat.KinChatRepository;
-        yield* repo.clearChat({
-          orgId,
-          chatId: KinChatId.make("owner-chat"),
-          clearedAt: planCheckedAt,
-          clearedAtMs: planNow,
-        });
-        assert.isEmpty(yield* notices);
-        yield* post("after-clear");
-        assert.isEmpty(yield* notices);
-        const next = reading(94.9, "2026-12-14T14:00:00Z");
-        yield* set(next);
-        yield* post("new-reset");
-        assert.lengthOf(yield* notices, 1);
-        assert.lengthOf(yield* sql`SELECT 1 FROM kin_provider_plan_notices`, 2);
-        yield* set({ ...next, auth: { status: "authenticated", email: "second@example.invalid" } });
-        yield* post("new-account");
-        assert.deepStrictEqual(
-          (yield* notices).map(({ body }) => body),
-          [
-            "Claude has used 94% of this week's plan. It resets Mon 14 Dec, 09:00.",
-            "Claude has used 94% of this week's plan. It resets Mon 14 Dec, 09:00.",
-          ],
-        );
-      }).pipe(Effect.provide(planLayer)),
-  );
+describe("KinBudget provider plan status", () => {
+  it.effect("records plan pressure without a chat notice and clears it at the plan reset", () =>
+    Effect.gen(function* () {
+      const { charge, registry, set, notices } = yield* planSetup;
+      const post = (id: string) => charge(id).pipe(Effect.provide(registry));
+      const reading = (usedPercent: number, resetsAt = planReset): ServerProvider => ({
+        ...planSnapshot,
+        usageLimits: {
+          ...planReading,
+          windows: [{ ...planReading.windows[0]!, usedPercent, resetsAt }],
+        },
+      });
+      const status = Status.list(orgId, planNow, []).pipe(
+        Effect.map((rows) => rows.find((row) => row.area === "provider_plan")),
+      );
+      yield* set(reading(79));
+      yield* post("below");
+      assert.propertyVal(yield* status, "state", "ok");
+      yield* set(reading(100));
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TRIGGER refuse_plan_mark BEFORE INSERT ON kin_host_status
+          BEGIN SELECT RAISE(ABORT, 'status write failed'); END`;
+      yield* post("failed-mark");
+      assert.propertyVal(yield* status, "state", "ok");
+      assert.strictEqual((yield* (yield* Budget.KinBudget).get(orgId)).leadUnits, 111);
+      yield* sql`DROP TRIGGER refuse_plan_mark`;
 
+      yield* TestClock.adjust("1 minute");
+      yield* post("at");
+      const since = DateTime.formatIso(DateTime.makeUnsafe(planNow + 60_000));
+      assert.deepInclude(yield* status, { state: "failing", since, action: null });
+      yield* TestClock.adjust("1 minute");
+      yield* post("again").pipe(Effect.provide(Layer.fresh(Budget.layer)));
+      assert.deepInclude(yield* status, { state: "failing", since });
+      assert.isEmpty(yield* notices);
+      yield* TestClock.setTime(Date.parse(planReset));
+      assert.deepInclude(yield* status, {
+        state: "ok",
+        since: DateTime.formatIso(DateTime.makeUnsafe(planReset)),
+      });
+      assert.isEmpty(yield* notices);
+    }).pipe(Effect.provide(planLayer)),
+  );
   it.effect("keeps a successful charge when the plan warning dies", () =>
     Effect.gen(function* () {
       const { charge, notices } = yield* planSetup;
@@ -954,12 +899,15 @@ describe("KinBudget provider plan notices", () => {
   );
 
   it.effect(
-    "skips unusable readings and unrelated scopes, but warns on an applicable monthly reading",
+    "skips unusable readings and unrelated scopes, but records an applicable monthly reading",
     () =>
       Effect.gen(function* () {
         const { charge, registry, set, notices } = yield* planSetup;
         const window = planReading.windows[0]!;
-        const warned: string[] = [];
+        const sql = yield* SqlClient.SqlClient;
+        const observed: string[] = [];
+        const pressures = sql`SELECT sentence FROM kin_host_status
+          WHERE area = 'provider_plan' AND state <> 'ok' ORDER BY source`;
         for (const [id, snapshot, model] of [
           ["missing", planSnapshot],
           [
@@ -1075,9 +1023,9 @@ describe("KinBudget provider plan notices", () => {
           yield* charge(id, { ...planRoute, model: model ?? planRoute.model }).pipe(
             Effect.provide(registry),
           );
-          if ((yield* notices).length > warned.length) warned.push(id);
+          if ((yield* pressures).length > observed.length) observed.push(id);
         }
-        assert.deepStrictEqual(warned, [
+        assert.deepStrictEqual(observed, [
           "23-hour-old",
           "cursor-auto-own-pool",
           "cursor-composer-own-pool",
@@ -1104,10 +1052,10 @@ describe("KinBudget provider plan notices", () => {
             planRoute,
           }),
         ).pipe(Effect.provide(registry));
-        assert.deepStrictEqual(
-          (yield* notices).slice(warned.length).map(({ body }) => body),
-          ["Claude has used 88% of this month's plan. It resets Mon 7 Dec, 09:00."],
-        );
+        assert.deepInclude(yield* pressures, {
+          sentence: "Claude has used 88% of this month's plan and it resets Mon 7 Dec, 09:00.",
+        });
+        assert.isEmpty(yield* notices);
       }).pipe(Effect.provide(planLayer)),
   );
 });

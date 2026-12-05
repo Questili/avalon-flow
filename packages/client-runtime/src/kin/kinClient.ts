@@ -1552,6 +1552,10 @@ export function makeKinClient<R, ER>(
       // Space and failures change on their own; a minute is fresh enough for a glance.
       refreshIntervalMs: 60_000,
     }),
+    hostStatusList: createKinRpcCommand(runtime, {
+      label: "kin:host:status-list:read",
+      tag: "kin.host.statusList",
+    }),
     /** Its `permissionAtom` is whether Settings shows Kin's computer. */
     hostFreeSpace: createKinRpcCommand(runtime, {
       label: "kin:host:free-space",
