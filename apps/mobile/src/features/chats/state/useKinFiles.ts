@@ -98,13 +98,18 @@ export async function kinFilesUploadDrafts(
   | { readonly _tag: "ready"; readonly attachments: ReadonlyArray<KinAttachment> }
   | { readonly _tag: "failed"; readonly text: string }
 > {
+  // One at a time, so on a failure every earlier upload has settled and can be let go.
+  const held: Array<string> = [];
   const prepared = await settlePromise(() =>
     Effect.runPromise(
       prepareTurnAttachments({
         environmentId,
         attachments: drafts,
         supportsImageUploads: true,
-        uploadAttachment: (attachment) => uploadComposerAttachmentShared(environmentId, attachment),
+        uploadAttachment: (attachment) =>
+          uploadComposerAttachmentShared(environmentId, attachment).pipe(
+            Effect.tap((id) => Effect.sync(() => held.push(id))),
+          ),
       }),
     ),
   );
@@ -115,15 +120,18 @@ export async function kinFilesUploadDrafts(
         : [],
     ),
   );
+  const failed = async (text: string) => {
+    await kinFilesReleaseIds(environmentId, held);
+    return { _tag: "failed", text } as const;
+  };
   if (AsyncResult.isFailure(prepared))
-    return {
-      _tag: "failed",
-      text: kinAttachmentFailure(
+    return failed(
+      kinAttachmentFailure(
         squashAtomCommandFailure(prepared),
         drafts.map((draft) => draft.type),
       ).message,
-    };
-  if (prepared.value.status !== "ready") return { _tag: "failed", text: m(KIN_FILES.uploadFailed) };
+    );
+  if (prepared.value.status !== "ready") return failed(m(KIN_FILES.uploadFailed));
   const attachments = prepared.value.attachments.flatMap((uploaded): Array<KinAttachment> => {
     if ("dataUrl" in uploaded) return [];
     const { id, name, mimeType, sizeBytes } = uploaded;
@@ -131,19 +139,25 @@ export async function kinFilesUploadDrafts(
   });
   return attachments.length === drafts.length
     ? { _tag: "ready", attachments }
-    : { _tag: "failed", text: m(KIN_FILES.uploadFailed) };
+    : failed(m(KIN_FILES.uploadFailed));
+}
+
+async function kinFilesReleaseIds(environmentId: EnvironmentId, ids: ReadonlyArray<string>) {
+  if (ids.length === 0) return;
+  await releasePendingAttachmentUploads(environmentId, ids).catch((cause: unknown) =>
+    console.warn("[kin-files] could not let go of uploads", cause),
+  );
 }
 
 /** Uploads the host refused to claim, let go so they don't wait on the host. */
-export async function kinFilesReleaseUploads(
+export const kinFilesReleaseUploads = (
   environmentId: EnvironmentId,
   attachments: ReadonlyArray<KinAttachment>,
-) {
-  await releasePendingAttachmentUploads(
+) =>
+  kinFilesReleaseIds(
     environmentId,
     attachments.map((one) => one.id),
-  ).catch((cause: unknown) => console.warn("[kin-files] could not let go of uploads", cause));
-}
+  );
 
 /**
  * A file's bytes fetched through its ticketed address, then shown in the system viewer or the
