@@ -93,7 +93,6 @@ export interface BlockHit {
   readonly chatId?: KinChatId | undefined;
   readonly detail?: KinBlockDetail | undefined;
   readonly releaseAt?: number | undefined;
-  readonly chatMember?: KinPersonId | undefined;
   readonly threadId?: ThreadId | undefined;
 }
 
@@ -148,20 +147,13 @@ export const record = Effect.fn("KinBlocks.record")(
         FROM kin_wakeups w LEFT JOIN kin_leads l ON l.org_id = w.org_id AND l.agent_id = w.agent_id
         WHERE w.org_id = ${hit.orgId} AND w.wakeup_id = ${hit.wakeupId} AND w.agent_id = ${hit.agentId}
       )`;
-    const member =
-      hit.chatMember === undefined
-        ? sql``
-        : sql`AND EXISTS (
-        SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
-          AND m.principal_kind = 'person' AND m.person_id = ${hit.chatMember} AND m.left_at IS NULL
-      )`;
     const chatId =
       hit.chatId === undefined &&
       hit.threadId === undefined &&
       (hit.wakeupId === undefined || hit.agentId === undefined)
         ? sql`NULL`
         : sql`(SELECT c.chat_id FROM kin_chats c
-        WHERE c.org_id = ${hit.orgId} AND c.chat_id = ${turnChat} ${member})`;
+        WHERE c.org_id = ${hit.orgId} AND c.chat_id = ${turnChat})`;
     yield* sql`INSERT INTO kin_gate_hits (at, rule, attempted, place, org_id, agent_id, person_id,
         wakeup_id, chat_id, detail, release_at)
       VALUES (${yield* Clock.currentTimeMillis}, ${hit.rule}, ${hit.attempted}, ${hit.place},

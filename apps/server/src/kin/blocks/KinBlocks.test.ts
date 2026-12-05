@@ -5,7 +5,6 @@ import {
   KIN_BLOCK_RULE_IDS,
   KinChatId,
   KinOrgId,
-  KinPersonId,
 } from "@t3tools/contracts";
 import {
   KIN_BLOCK_DETAILS,
@@ -50,9 +49,7 @@ const tables = Effect.gen(function* () {
   yield* sql`INSERT INTO kin_agents VALUES ('growth', 'fixture', 'Growth'), ('growth-2', 'other', 'Other')`;
   yield* sql`INSERT INTO kin_people VALUES ('zoya', 'fixture', 'Zoya')`;
   yield* sql`CREATE TABLE kin_chats (org_id TEXT, chat_id TEXT, PRIMARY KEY (org_id, chat_id))`;
-  yield* sql`CREATE TABLE kin_chat_members (org_id TEXT, chat_id TEXT, principal_kind TEXT, person_id TEXT, left_at TEXT)`;
   yield* sql`INSERT INTO kin_chats VALUES ('fixture', 'chat-a'), ('fixture', 'chat-b'), ('other', 'private-chat')`;
-  yield* sql`INSERT INTO kin_chat_members VALUES ('fixture', 'chat-a', 'person', 'zoya', NULL)`;
   // w-1 was asked in chat-a; w-2 replied in chat-a; w-3 belongs to chat-b.
   yield* sql`INSERT INTO kin_events VALUES ('e-1', 'fixture', 'growth', 'w-1', '{"chatId":"chat-a"}'),
     ('e-3', 'fixture', 'growth', 'w-3', '{"chatId":"chat-b"}'),
@@ -192,14 +189,17 @@ it.effect("stores scoped direct chat and release time, and distinguishes the det
       const role = {
         orgId,
         chatId,
-        chatMember: KinPersonId.make("zoya"),
         rule: "role",
         attempted: "kin.blocks.top",
         place: "member",
       } as const;
       yield* blocks.record({ ...role, detail: "owner_level" });
       yield* blocks.record({ ...role, detail: "org_owner_co_owner" });
-      yield* blocks.record({ ...role, chatId: KinChatId.make("chat-b"), detail: "owner_level" });
+      yield* blocks.record({
+        ...role,
+        chatId: KinChatId.make("unknown-chat"),
+        detail: "owner_level",
+      });
       yield* blocks.record({
         ...role,
         chatId: KinChatId.make("private-chat"),
@@ -287,7 +287,6 @@ it("allows only approved codes for the ledger's descriptive fields", () => {
     | "personId"
     | "wakeupId"
     | "chatId"
-    | "chatMember"
     | "detail"
     | "releaseAt"
     | "threadId"

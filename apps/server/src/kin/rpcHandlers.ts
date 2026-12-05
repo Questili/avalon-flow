@@ -5,7 +5,6 @@ import {
   AuthKinChatScope,
   EnvironmentAuthorizationError,
   KinChatError,
-  KinChatId,
   KinFilesRpcs,
   KinRpcs,
   WsRpcGroup,
@@ -19,7 +18,6 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Rpc from "effect/rpc/Rpc";
@@ -71,7 +69,6 @@ const isKinTag = (tag: string | undefined): tag is (typeof kinTags)[number] =>
   tag !== undefined && kinTags.some((known) => known === tag);
 export const withoutKinRpcs = (wire: typeof WsRpcGroup) => wire.omit(...kinTags);
 const isKinChatError = Schema.is(KinChatError);
-const isKinChatId = Schema.is(KinChatId);
 // Every Kin group's error union holds this, and a member's client already reads it as a refusal.
 const refusal = (message: string) =>
   new EnvironmentAuthorizationError({ message, ...authScopeRequiredResponse(AuthKinChatScope) });
@@ -133,7 +130,6 @@ export const admits = Effect.fn("KinRpc.admits")(function* (
   services: Option.Option<Context.Context<Services>>,
   access: KinRpcAccess | undefined,
   attempted?: string,
-  payload?: unknown,
 ) {
   if (access === "person") return;
   if (Option.isNone(services)) return yield* unavailable;
@@ -145,19 +141,11 @@ export const admits = Effect.fn("KinRpc.admits")(function* (
   const alone = access !== "owner_level";
   const ownerWords = access === "org_owner" && kind === "co_owner";
   if (isKinTag(attempted)) {
-    const chatId =
-      personId !== undefined &&
-      Predicate.hasProperty(payload, "chatId") &&
-      isKinChatId(payload.chatId)
-        ? payload.chatId
-        : undefined;
     yield* KinBlocks.record({
       orgId,
       personId,
       rule: "role",
       detail: alone ? (ownerWords ? "org_owner_co_owner" : "org_owner") : "owner_level",
-      chatId,
-      chatMember: personId,
       attempted,
       place: kind ?? "unknown",
     }).pipe(Effect.provideContext(services.value));
@@ -255,10 +243,10 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
         : () => Effect.die(unknown);
       continue;
     }
-    const check = (payload: unknown) =>
+    const check =
       gated && !NEVER_GATED.has(tag)
         ? Effect.fail(tooOld)
-        : admits(session, services, kinRpcAccess(tag), tag, payload);
+        : admits(session, services, kinRpcAccess(tag), tag);
     const reads = KIN_READ_RPCS.has(tag);
     const decoder = payloadDecoder(rpc);
     // Dark, a send's file mentions are a field this host doesn't have: gone before the decode,
@@ -276,7 +264,7 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
               Effect.map((decoded) => handle(decoded, options) as Stream.Stream<unknown>),
             ),
           );
-          return Stream.unwrap(Effect.as(check(payload), reads ? readOnlyStream(stream) : stream));
+          return Stream.unwrap(Effect.as(check, reads ? readOnlyStream(stream) : stream));
         }
       : (payload: unknown, options: unknown) => {
           const effect = Effect.suspend(() => decode(payload, options)).pipe(
@@ -290,8 +278,8 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
               ),
             ),
           );
-          if (reads) return Effect.andThen(check(payload), NodeSqliteClient.readOnly(effect));
-          const authorized = Effect.andThen(check(payload), effect);
+          if (reads) return Effect.andThen(check, NodeSqliteClient.readOnly(effect));
+          const authorized = Effect.andThen(check, effect);
           if (
             Option.isSome(bankReader) &&
             (tag === "kin.widgets.act" || tag === "kin.bankSenders.add")
