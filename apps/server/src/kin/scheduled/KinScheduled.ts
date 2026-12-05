@@ -90,7 +90,7 @@ const ownTiming = (row: SourceRow, schedule: KinTriggerSchedule) => {
     {
       scheduleType: schedule.type,
       timeOfDay: schedule.timeOfDay,
-      weekdays: JSON.stringify(schedule.weekdays),
+      weekdays: schedule.weekdays === undefined ? null : JSON.stringify(schedule.weekdays),
     },
     row.looseAt,
   );

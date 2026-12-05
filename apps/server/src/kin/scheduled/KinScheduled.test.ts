@@ -166,6 +166,7 @@ it.effect("lists a sealed native slot but refuses Run now and leaves due fires u
     const sql = yield* SqlClient.SqlClient;
     yield* sql`CREATE TABLE kin_replay_native_schedules AS
       SELECT task_id,title,enabled,schedule_json,next_run_at,last_run_at,'' AS prompt FROM scheduled_tasks`;
+    yield* sql`UPDATE kin_replay_native_schedules SET schedule_json = '{"type":"fixed_time","timeOfDay":"12:00"}'`;
     yield* sql`DELETE FROM scheduled_tasks`;
     const fire: KinTriggerFired = {
       orgId,
