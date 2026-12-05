@@ -2069,6 +2069,9 @@ it.effect(
         yield* setup({
           ask: "Apples?",
         });
+      yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+        VALUES (${owner.orgId}, ${`event:${wakeupId}`}, 'coding-agent:Invented terminal'),
+          (${owner.orgId}, 'pears', 'coding-agent:Invented terminal')`;
       // A second message steered in, whose answer the restart cuts off.
       yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
         queued_at, state, wakeup_id)
@@ -2091,11 +2094,16 @@ it.effect(
         ),
         1,
       );
+      const [reply] = yield* sql<{ id: string }>`SELECT message_id AS id
+        FROM kin_messages WHERE org_id = ${owner.orgId} AND source_wakeup_id = ${wakeupId}
+          AND body = 'Apples, red and round.' ORDER BY seq`;
+      assert.isDefined(reply);
       assert.deepStrictEqual(
-        yield* sql`SELECT event_id AS "eventId", state FROM kin_events ORDER BY event_id`,
+        yield* sql`SELECT event_id AS "eventId", state,
+          json_extract(json, '$._keyReply[0]') AS reply FROM kin_events ORDER BY event_id`,
         [
-          { eventId: `event:${wakeupId}`, state: "done" },
-          { eventId: "pears", state: "queued" },
+          { eventId: `event:${wakeupId}`, state: "done", reply: reply?.id },
+          { eventId: "pears", state: "queued", reply: null },
         ],
       );
     }).pipe(Effect.provide(layer)),
@@ -3999,7 +4007,7 @@ it.effect("a progress update retried through the post gate returns the stored me
           silent: true,
         },
       ],
-      Effect.void,
+      () => Effect.void,
     );
     assert.strictEqual(retried?.messageId, shown.messageId);
     assert.deepStrictEqual(
