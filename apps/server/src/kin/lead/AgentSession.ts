@@ -1,4 +1,5 @@
-import { KinOrgId, type KinAgentId, type ThreadId } from "@t3tools/contracts";
+import type { KinAgentId, KinOrgId, ThreadId } from "@t3tools/contracts";
+import * as Brand from "effect/Brand";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -35,7 +36,7 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer } from "../KinServer.ts";
 import { approvalOf } from "../questions/approval.ts";
 import { aborted, effectiveAudience, SESSION_REFUSAL, SHARED_THREAD_PREFIX } from "./Audience.ts";
-import { markFileRead, markOutside, outsideRead } from "./OutsideContent.ts";
+import { markFileRead, markOutside, outsideRead, OUTSIDE_TOOLS } from "./OutsideContent.ts";
 import { KinAgentSessionPolicy } from "./sessionPolicy.ts";
 import { listedOnSharedThread, SHARED_TOOLS } from "./SharedTools.ts";
 import { BILLS_THREAD_PREFIX, BILLS_TOOLS } from "./billsOnly.ts";
@@ -77,6 +78,16 @@ const t3Tools: ReadonlySet<string> = new Set(
  * T3 tools Kin classifies, including those it hides. Tests check upstream's registrations.
  */
 export const isT3Tool = (name: string) => t3Tools.has(name);
+
+export type RecordedToolAttempt = string & Brand.Brand<"KinRecordedToolAttempt">;
+const knownTool = Brand.nominal<RecordedToolAttempt>();
+export const toolAttempt = (name: string) =>
+  isT3Tool(name) ||
+  name === McpToolExposure.TOOL_CALL ||
+  Object.hasOwn(SHARED_TOOLS, name) ||
+  Object.hasOwn(OUTSIDE_TOOLS, name)
+    ? knownTool(name)
+    : ("unknown_tool" as const);
 
 type Turn = { orgId: KinOrgId; agentId: KinAgentId; wakeupId: string };
 
@@ -345,22 +356,57 @@ export const endpointVisibility = McpToolPolicy.toolVisibility((name, method) =>
       )
         return false;
     }
-    return yield* visibleOnKinEndpoint(name, scope.value.thread.threadId);
+    const thread = scope.value.thread.threadId;
+    const visible = yield* visibleOnKinEndpoint(name, thread);
+    if (!visible && method === "tools/call") yield* recordHiddenTool(thread, name);
+    return visible;
   }),
 );
 
-export const confinedPlace = (thread: ThreadId | undefined) => {
+export const confinedPlace = (
+  thread: ThreadId | undefined,
+): "bills" | "review" | "triage" | undefined => {
   if (thread?.startsWith(BILLS_THREAD_PREFIX)) return "bills";
   if (thread?.startsWith(REVIEW_THREAD_PREFIX)) return "review";
   if (thread?.startsWith(TRIAGE_THREAD_PREFIX)) return "triage";
   return undefined;
 };
 
+const recordHiddenTool = Effect.fn("KinAgentSession.recordHiddenTool")(
+  function* (thread: ThreadId, name: string) {
+    const services = Option.flatMap(yield* Effect.serviceOption(KinServer), (kin) => kin.services);
+    if (Option.isNone(services)) return;
+    const sql = Context.get(services.value, SqlClient.SqlClient);
+    const identity = Context.get(services.value, KinIdentity);
+    const { turn } = yield* governingTurn(thread).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    yield* Effect.gen(function* () {
+      yield* KinBlocks.record({
+        ...turn,
+        orgId: turn?.orgId ?? identity.owner.orgId,
+        personId: turn === undefined ? undefined : yield* KinBlocks.turnAsker(turn),
+        rule: "tool.hidden",
+        attempted: toolAttempt(name),
+        place:
+          confinedPlace(thread) ?? (thread.startsWith(SHARED_THREAD_PREFIX) ? "shared" : "owner"),
+      });
+    }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+  },
+  Effect.catchCause(() =>
+    Effect.logWarning("Avalon Flow couldn't identify a hidden tool call", { dropped: 1 }),
+  ),
+);
+
 export const recordRefusal = Effect.fn("KinAgentSession.recordRefusal")(
-  function* (thread: ThreadId, attempted: string, why: string | undefined) {
+  function* (thread: ThreadId, attempted: string, why: string | undefined, hostOrgId?: KinOrgId) {
     const { turn, delegated } = yield* governingTurn(thread);
+    const orgId = turn?.orgId ?? hostOrgId;
+    if (orgId === undefined) return;
     const confined = confinedPlace(thread);
-    const reason = Object.entries(SESSION_REFUSAL).find(([, message]) => message === why)?.[0];
+    const reason = (["none", "approved", "aborted", "shared", "outside"] as const).find(
+      (key) => SESSION_REFUSAL[key] === why,
+    );
     // A refusal with words this table doesn't know is not a shared-chat block: count it apart.
     const rule =
       confined ??
@@ -372,10 +418,11 @@ export const recordRefusal = Effect.fn("KinAgentSession.recordRefusal")(
           ? "shared"
           : "owner"));
     yield* KinBlocks.record({
-      orgId: KinOrgId.make("kin-default"),
       ...turn,
+      orgId,
+      personId: turn === undefined ? undefined : yield* KinBlocks.turnAsker(turn),
       rule: `session.${rule}`,
-      attempted,
+      attempted: KinBlocks.providerAttempt(attempted),
       place,
     });
   },
@@ -387,12 +434,13 @@ export const sessionPolicyLayer = Layer.effect(
   Effect.gen(function* () {
     const login = yield* KinGitHubLogin;
     const sql = yield* SqlClient.SqlClient;
+    const identity = yield* KinIdentity;
     const config = yield* ServerConfig;
     return KinAgentSessionPolicy.of({
-      recordRefusal: Effect.fn("KinAgentSessionPolicy.recordRefusal")(
-        recordRefusal,
-        Effect.provideService(SqlClient.SqlClient, sql),
-      ),
+      recordRefusal: (thread, attempted, why) =>
+        recordRefusal(thread, attempted, why, identity.owner.orgId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ),
       refusal: Effect.fn("KinAgentSessionPolicy.refusal")((threadId: ThreadId) =>
         fullSessionRefusal(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       ),

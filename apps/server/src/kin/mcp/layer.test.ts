@@ -1733,6 +1733,13 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           name.startsWith("kin_github_"),
         );
         for (const name of kinGitHub) assert.notInclude(toolNames, name);
+        const hidden = "kin_github_diff";
+        assert.include(yield* leadCall(hidden, {}), "not found");
+        assert.deepStrictEqual(
+          yield* sql`SELECT attempted FROM kin_gate_hits
+          WHERE org_id = ${person.orgId} AND rule = 'tool.hidden' ORDER BY rowid`,
+          [{ attempted: hidden }],
+        );
         // With the owner's own login connected, they show.
         if (Option.isSome(kin.services)) {
           const login = Context.get(kin.services.value, KinGitHubLogin);

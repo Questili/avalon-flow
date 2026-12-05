@@ -1,5 +1,10 @@
 import { assert, it } from "@effect/vitest";
-import { KinOrgId } from "@t3tools/contracts";
+import { expectTypeOf } from "vite-plus/test";
+import { KIN_BLOCK_RULE_IDS, KinOrgId } from "@t3tools/contracts";
+import {
+  KIN_BLOCK_RULES,
+  kinBlockRule,
+} from "../../../../../packages/client-runtime/src/kin/kinBlocks.ts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -15,7 +20,7 @@ it.effect("swallows an insert failure without changing the caller's refusal", ()
     assert.isTrue(Exit.isFailure(sqlFailure));
     const refusal = "fixture refusal";
     const result = yield* (yield* KinBlocks.KinBlocks)
-      .record({ rule: "role", attempted: "kin.example", place: "member", orgId })
+      .record({ rule: "role", attempted: "kin.blocks.top", place: "member", orgId })
       .pipe(Effect.andThen(Effect.fail(refusal)), Effect.flip);
     assert.strictEqual(result, refusal);
   }).pipe(Effect.provide(KinBlocks.layer.pipe(Layer.provide(Sqlite.layerMemory)))),
@@ -31,14 +36,18 @@ const tables = Effect.gen(function* () {
     person_id TEXT, wakeup_id TEXT)`;
   yield* sql`CREATE TABLE kin_agents (agent_id TEXT PRIMARY KEY, org_id TEXT, display_name TEXT)`;
   yield* sql`CREATE TABLE kin_people (person_id TEXT PRIMARY KEY, org_id TEXT, display_name TEXT)`;
-  yield* sql`CREATE TABLE kin_events (event_id TEXT PRIMARY KEY, org_id TEXT, wakeup_id TEXT, json TEXT)`;
+  yield* sql`CREATE TABLE kin_wakeups (org_id TEXT, wakeup_id TEXT, agent_id TEXT, event_ids TEXT)`;
+  yield* sql`CREATE TABLE kin_events (event_id TEXT PRIMARY KEY, org_id TEXT, agent_id TEXT, wakeup_id TEXT, json TEXT)`;
   yield* sql`CREATE TABLE kin_messages (message_id TEXT PRIMARY KEY, org_id TEXT, chat_id TEXT,
     source_wakeup_id TEXT)`;
   yield* sql`INSERT INTO kin_agents VALUES ('growth', 'fixture', 'Growth'), ('growth-2', 'other', 'Other')`;
   yield* sql`INSERT INTO kin_people VALUES ('zoya', 'fixture', 'Zoya')`;
   // w-1 was asked in chat-a; w-2 replied in chat-a; w-3 belongs to chat-b.
-  yield* sql`INSERT INTO kin_events VALUES ('e-1', 'fixture', 'w-1', '{"chatId":"chat-a"}'),
-    ('e-3', 'fixture', 'w-3', '{"chatId":"chat-b"}')`;
+  yield* sql`INSERT INTO kin_events VALUES ('e-1', 'fixture', 'growth', 'w-1', '{"chatId":"chat-a"}'),
+    ('e-3', 'fixture', 'growth', 'w-3', '{"chatId":"chat-b"}'),
+    ('e-4', 'fixture', 'growth', NULL, '{"chatId":"chat-a"}'),
+    ('e-other', 'other', 'growth', NULL, '{"chatId":"chat-b"}')`;
+  yield* sql`INSERT INTO kin_wakeups VALUES ('fixture', 'w-4', 'growth', '["e-4","e-other"]')`;
   yield* sql`INSERT INTO kin_messages VALUES ('m-2', 'fixture', 'chat-a', 'w-2')`;
   const hit = (at: number, rule: string, attempted: string, wakeup: string | null) =>
     sql`INSERT INTO kin_gate_hits VALUES (${at}, ${rule}, ${attempted}, 'shared', 'fixture',
@@ -135,3 +144,41 @@ it.effect(
       }),
     ).pipe(Effect.provide(layer)),
 );
+
+it.effect("keeps a budget block in its chat after the queue releases the turn's events", () =>
+  withTables(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const blocks = yield* KinBlocks.KinBlocks;
+      const orgId = KinOrgId.make("fixture");
+      yield* sql`INSERT INTO kin_gate_hits VALUES (${NOW}, 'cap.daily', 'turn', 'owner', 'fixture',
+        'growth', NULL, 'w-4')`;
+      const inChat = (chatId: string) => blocks.recent(orgId, { days: 7, limit: 50, chatId });
+      assert.include(
+        (yield* inChat("chat-a")).rows.map((row) => row.wakeupId),
+        "w-4",
+      );
+      assert.notInclude(
+        (yield* inChat("chat-b")).rows.map((row) => row.wakeupId),
+        "w-4",
+      );
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it("has words for every rule the ledger accepts", () => {
+  assert.sameMembers(Object.keys(KIN_BLOCK_RULES), [...KIN_BLOCK_RULE_IDS]);
+  for (const rule of KIN_BLOCK_RULE_IDS) {
+    assert.notStrictEqual(kinBlockRule(rule).name, rule);
+    assert.isNotEmpty(kinBlockRule(rule).stops);
+  }
+});
+
+it("allows only approved codes for the ledger's descriptive fields", () => {
+  expectTypeOf<string>().not.toExtend<KinBlocks.BlockHit["rule"]>();
+  expectTypeOf<string>().not.toExtend<KinBlocks.BlockHit["attempted"]>();
+  expectTypeOf<string>().not.toExtend<KinBlocks.BlockHit["place"]>();
+  expectTypeOf<keyof KinBlocks.BlockHit>().toEqualTypeOf<
+    "rule" | "attempted" | "place" | "orgId" | "agentId" | "personId" | "wakeupId"
+  >();
+});

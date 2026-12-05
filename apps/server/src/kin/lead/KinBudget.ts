@@ -770,10 +770,7 @@ const make = Effect.gen(function* () {
             if (event._tag === "bills.read" || cardTaps.includes(event.eventId)) continue;
             const chatId =
               "chatId" in event && event.chatId !== undefined ? event.chatId : lead.ownerChatId;
-            const asker =
-              "provenance" in event && event.provenance._tag === "human"
-                ? event.provenance.personId
-                : undefined;
+            const asker = KinBlocks.eventAsker(event);
             if (!chats.has(chatId) || chats.get(chatId) === undefined) chats.set(chatId, asker);
           }
           for (const [chatId, asker] of chats) {
@@ -801,6 +798,7 @@ const make = Effect.gen(function* () {
                   orgId: input.orgId,
                   agentId: input.agentId,
                   wakeupId: input.wakeupId,
+                  personId: KinBlocks.onlyAsker(input.events.map(KinBlocks.eventAsker)),
                   rule: input.heldBy === "teammates" ? "cap.daily_teammates" : "cap.daily",
                   attempted: "turn",
                   place: input.heldBy === "teammates" ? "teammate" : "owner",

@@ -10,7 +10,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { OrchestratorMcpTarget } from "@t3tools/contracts";
+import { OrchestratorMcpTarget, type KinBlockRuleId } from "@t3tools/contracts";
 
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
 import * as McpToolPolicy from "./toolPolicy.ts";
@@ -22,11 +22,10 @@ import { effectiveAudience, SHARED_REFUSAL, turnPeople } from "../lead/Audience.
 import {
   OUTSIDE_REFUSAL,
   OUTSIDE_SCHEDULE_REFUSAL,
-  OUTSIDE_TOOLS,
   outsideToolAllowed,
   repoReadRefusal,
 } from "../lead/OutsideContent.ts";
-import { MONEY_IN_CHECK_REFUSAL, SHARED_TOOLS, toolAdmitted } from "../lead/SharedTools.ts";
+import { MONEY_IN_CHECK_REFUSAL, toolAdmitted } from "../lead/SharedTools.ts";
 import { readCallArguments } from "../connections/callArguments.ts";
 import { PRIVATE_WRITE, privateRefusal } from "../connections/privateTurn.ts";
 import { COMMENT_REFUSAL, boundIssue } from "../github/boundIssue.ts";
@@ -41,7 +40,12 @@ import { BILLS_REFUSAL, billToolAllowed } from "../lead/billsOnly.ts";
 import { APPROVED_REFUSAL, approvedRefusal, approvedToolAllowed } from "../lead/approvedDraft.ts";
 import { TURN_EVENT_TOOLS, TURN_ONLY_EVENT_TOOLS } from "../lead/eventIds.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
-import { confinedPlace, delegatedTurn, isT3Tool, workerToolScope } from "../lead/AgentSession.ts";
+import {
+  confinedPlace,
+  delegatedTurn,
+  toolAttempt,
+  workerToolScope,
+} from "../lead/AgentSession.ts";
 import { helperModelRefusal, isDevServer, kinHelperProviders } from "../lead/leadModels.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -150,15 +154,9 @@ const offeredToAgents = (
   providers: Parameters<typeof kinHelperProviders>[1],
 ) => Effect.succeed(kinHelperProviders(settings, providers));
 
-const recordTool = (rule: string) =>
+const recordTool = (rule: KinBlockRuleId) =>
   Effect.fn("KinToolGate.record")(
     function* (attempted: string) {
-      if (
-        !isT3Tool(attempted) &&
-        !Object.hasOwn(SHARED_TOOLS, attempted) &&
-        !Object.hasOwn(OUTSIDE_TOOLS, attempted)
-      )
-        return;
       const services = Option.flatMap(
         yield* Effect.serviceOption(KinServer),
         (kin) => kin.services,
@@ -184,7 +182,13 @@ const recordTool = (rule: string) =>
           turn === undefined && rule !== "tool.other_machine" && rule !== "tool.helper_model"
             ? "tool.no_turn"
             : rule,
-        attempted,
+        attempted: toolAttempt(attempted),
+        personId:
+          turn === undefined || agent === undefined
+            ? undefined
+            : yield* KinBlocks.turnAsker({ ...turn, orgId, agentId: agent.agentId }).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ),
         place,
         orgId,
         agentId: agent?.agentId,
@@ -253,7 +257,7 @@ const inRunningTurn = <A, B>(
   );
 
 const gate = (
-  rule: string,
+  rule: KinBlockRuleId,
   check: Check,
   refusal: Parameters<typeof McpToolPolicy.toolCallGate>[1],
 ) =>
@@ -569,14 +573,21 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
       function* (name: string, input: unknown) {
         const { delegated, turn } = yield* asking;
         if (!delegated) return undefined;
-        const deny = (rule: string, message: string, attempted = name) =>
-          KinBlocks.record({
-            orgId: Context.get(services, KinIdentity).owner.orgId,
-            ...turn,
-            rule,
-            attempted: isT3Tool(attempted) || attempted === TOOL_CALL ? attempted : "unknown_tool",
-            place: "delegated",
-          }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.as(message));
+        const deny = Effect.fnUntraced(
+          function* (rule: KinBlockRuleId, message: string, attempted = name) {
+            const personId = turn === undefined ? undefined : yield* KinBlocks.turnAsker(turn);
+            yield* KinBlocks.record({
+              orgId: Context.get(services, KinIdentity).owner.orgId,
+              ...turn,
+              rule,
+              attempted: toolAttempt(attempted),
+              place: "delegated",
+              personId,
+            });
+            return message;
+          },
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
         let tool = name;
         let args = input;
         if (name === TOOL_CALL) {
@@ -593,7 +604,7 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
           args ??= {};
         }
         const reach = workerToolScope(tool);
-        const attempted = isT3Tool(tool) ? tool : name;
+        const attempted = tool;
         if (reach === "none") return yield* deny("tool.worker", WORKER_REFUSAL, attempted);
         if (yield* namesOtherMachine(args))
           return yield* deny("tool.other_machine", REMOTE_REFUSAL, attempted);

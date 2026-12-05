@@ -2,6 +2,8 @@ import { KinOrgId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { Command, Flag, GlobalFlag } from "effect/cli";
@@ -12,6 +14,7 @@ import * as KinBlocks from "../blocks/KinBlocks.ts";
 
 export const blocksCommand = Command.make("blocks", {
   ...authLocationFlags,
+  org: Flag.String("org").pipe(Flag.withSchema(KinOrgId), Flag.optional),
   days: Flag.Int("days").pipe(
     Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 7 }))),
     Flag.withDefault(7),
@@ -27,12 +30,21 @@ export const blocksCommand = Command.make("blocks", {
         Effect.provide(ServerConfig.layer(config)),
       );
       const sqlite = NodeSqliteClient.layer({ filename: dbPath, readonly: true });
-      const rows = yield* KinBlocks.KinBlocks.use((blocks) =>
-        blocks.top(KinOrgId.make("kin-default"), flags.days),
-      ).pipe(Effect.provide(Layer.provide(KinBlocks.layer, sqlite)));
-      yield* Console.log("Rule\tAttempted\tWhere\tCount");
-      for (const { rule, attempted, place, count } of rows)
-        yield* Console.log(`${rule}\t${attempted}\t${place}\t${count}`);
+      const rows = yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const blocks = yield* KinBlocks.KinBlocks;
+        // The read-only host CLI may list its companies; each count stays company-scoped.
+        const orgs = Option.isSome(flags.org)
+          ? [{ orgId: flags.org.value }]
+          : yield* sql<{ orgId: KinOrgId }>`SELECT org_id AS "orgId" FROM kin_orgs ORDER BY org_id`;
+        return yield* Effect.forEach(orgs, ({ orgId }) =>
+          blocks.top(orgId, flags.days).pipe(Effect.map((groups) => ({ orgId, groups }))),
+        );
+      }).pipe(Effect.provide(Layer.provideMerge(KinBlocks.layer, sqlite)));
+      yield* Console.log("Company\tRule\tAttempted\tWhere\tCount");
+      for (const { orgId, groups } of rows)
+        for (const { rule, attempted, place, count } of groups)
+          yield* Console.log(`${orgId}\t${rule}\t${attempted}\t${place}\t${count}`);
     }),
   ),
 );
