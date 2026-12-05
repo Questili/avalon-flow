@@ -195,6 +195,15 @@ it.effect("records the pauser, locks a member out of owner pauses, but lets them
       "Only the owner",
     );
     yield* service.resume(owner, key(nativeId));
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_schedules SET said_by = ${coOwner.personId}
+      WHERE org_id = ${orgId} AND schedule_id = 'sch-native'`;
+    yield* service.pause(owner, key(nativeId));
+    assert.include(
+      (yield* Effect.flip(service.resume(coOwner, key(nativeId)))).message,
+      "another co-owner",
+    );
+    yield* service.resume(owner, key(nativeId));
   }).pipe(Effect.provide(layer)),
 );
 

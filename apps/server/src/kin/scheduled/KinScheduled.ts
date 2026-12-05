@@ -73,11 +73,11 @@ function permissions(viewer: Viewer, row: SourceRow) {
       paused(row) &&
       !row.completed &&
       !row.ownerLeft &&
-      (!locked || owner) &&
+      (!locked || (owner && (!own || viewer.access === "owner"))) &&
       (row.ownerAccess !== "owner" || own),
     delete: manager,
     runNow:
-      own && !row.completed && !row.ownerLeft && (!locked || row.pausedBy === viewer.personId),
+      own && !row.completed && !row.ownerLeft && !locked && (row.kind !== "native" || row.on === 1),
     edit: own && row.kind === "native" && row.repeats === 1 && !row.completed && !row.ownerLeft,
   };
 }
@@ -273,7 +273,11 @@ const make = Effect.gen(function* () {
           return yield* refused("No one can resume an item set by someone who has left.");
         if (row.ownerAccess === "owner" && viewer.personId !== row.ownerId)
           return yield* refused("Only the owner can resume their own scheduled item.");
-        return yield* refused("Only the owner or a co-owner can lift this pause.");
+        return yield* refused(
+          viewer.access === "co_owner"
+            ? "The owner or another co-owner can lift this pause."
+            : "Only the owner or a co-owner can lift this pause.",
+        );
       }
       const { orgId } = input;
       const now = yield* Clock.currentTimeMillis;
