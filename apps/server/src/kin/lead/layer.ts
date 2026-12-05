@@ -320,8 +320,12 @@ const runner = Layer.effectDiscard(
       yield* stop.attach({ ...(yield* KinStop.makeFanOut(routines)), abort: runner.abort });
       if (Option.isSome(routines) && Option.isSome(ownerTimeZone))
         yield* ownerTimeZone.value.attach(routines.value);
-      yield* unlessSealed(runner.start.pipe(Effect.provideContext(context)));
-    }).pipe(forkParked);
+      const startRunner = runner.start.pipe(
+        Effect.provideContext(context),
+        Effect.withSpan("WakeupRunner.start"),
+      );
+      yield* unlessSealed(startRunner);
+    }).pipe(Effect.withSpan("KinLead.activate"), forkParked);
   }),
 ).pipe(
   Layer.provide(WakeupRunner.layer),

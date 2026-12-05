@@ -301,6 +301,7 @@ async function doctor(root: string, one: Instance) {
     "social posting",
     "memory lander, audit, sync and quote rewrite",
     "file sweep",
+    "document toolchain and font downloads",
     "reference rates",
     "startup seeds and Work upkeep",
     "stray task watch",

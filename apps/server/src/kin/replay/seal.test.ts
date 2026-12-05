@@ -21,6 +21,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
 
 import { ServerConfig, layerTest } from "../../config.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
@@ -150,9 +151,24 @@ it.effect("keeps overdue work, queued turns and expired history after eight days
   Effect.gen(function* () {
     yield* TestClock.setTime(now);
     const activate = yield* Deferred.make<void>();
+    const activated = yield* Deferred.make<void>();
     const spawns: Array<string> = [];
     const outbound: Array<string> = [];
     const sources = new Set<string>();
+    const tracer = Tracer.make({
+      span(options) {
+        const span = new Tracer.NativeSpan(options);
+        if (span.name === "WakeupRunner.start") outbound.push("wakeup runner");
+        if (span.name === "KinLead.activate") {
+          const end = span.end.bind(span);
+          span.end = (...args) => {
+            end(...args);
+            Deferred.doneUnsafe(activated, Effect.void);
+          };
+        }
+        return span;
+      },
+    });
     const log = Logger.make(({ message }) => {
       if (!Array.isArray(message) || message[0] !== "Replay did not register scheduler source")
         return;
@@ -219,20 +235,33 @@ it.effect("keeps overdue work, queued turns and expired history after eight days
         ),
       );
       yield* Deferred.succeed(activate, undefined);
+      yield* Deferred.await(activated);
+      assert.notInclude(outbound, "wakeup runner", "the sealed turn engine started");
       yield* TestClock.adjust("8 days");
-      assert.includeMembers(
+      assert.sameMembers(
         [...sources],
         [
-          "kin-sent-look",
-          "kin-triggers",
+          "kin-arrivals",
+          "kin-bills",
+          "kin-cache-daily",
           "kin-deferral-sweep",
+          "kin-github-hook",
           "kin-github-watch",
           "kin-handler",
-          "kin-scheduled-tasks",
+          "kin-host-backup",
           "kin-lead-deliveries",
-          "kin-arrivals",
+          "kin-mail-gaps",
+          "kin-memory-sync",
+          "kin-pulse",
+          "kin-pulse-outside",
+          "kin-recommend",
+          "kin-running-spend",
+          "kin-scheduled-tasks",
+          "kin-sent-look",
           "kin-session-upkeep",
-          "kin-github-hook",
+          "kin-triggers",
+          "kin-watch-rounds",
+          "kin-watchdogs",
         ],
       );
       assert.deepEqual(yield* evidence, before);
@@ -250,6 +279,7 @@ it.effect("keeps overdue work, queued turns and expired history after eight days
       ),
       Effect.provideService(ServerActivation, Deferred.await(activate)),
       Effect.provideService(KinSealed, { takenAt: now }),
+      Effect.withTracer(tracer),
     );
   }),
 );
