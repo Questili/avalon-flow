@@ -1,3 +1,4 @@
+import { offsetOf } from "./paging.ts";
 import { KIN_RECORDS_PAGE_CAP, KinChatError, type KinRecordKey } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -193,6 +194,10 @@ const onMyTasks = Effect.fn("KinTasksKeyReads.onMyTasks")(function* (
 export const openProject = Effect.fn("KinTasksKeyReads.openProject")(function* (
   holder: TasksKeyHolder,
   key: KinRecordKey,
+  cursors: {
+    readonly tasksCursor?: string | undefined;
+    readonly docsCursor?: string | undefined;
+  } = {},
 ) {
   const { connection } = asPerson(holder);
   return yield* readAs(holder, (people) =>
@@ -201,20 +206,29 @@ export const openProject = Effect.fn("KinTasksKeyReads.openProject")(function* (
         Effect.mapError(hidden),
       );
       yield* reachable(holder, page.project.recordId);
-      const tasks = yield* myOpenTasks(holder, people, { project: key });
+      const tasks = yield* myOpenTasks(holder, people, {
+        project: key,
+        ...(cursors.tasksCursor === undefined ? {} : { cursor: cursors.tasksCursor }),
+      });
       // Their Docs answers for the project only where they reach Docs at all.
       const docs = yield* Docs.list(
         people,
-        { orgId: holder.orgId, project: key, acceptSlimLatest: true, limit: ROWS },
+        {
+          orgId: holder.orgId,
+          project: key,
+          acceptSlimLatest: true,
+          limit: ROWS,
+          ...(cursors.docsCursor === undefined ? {} : { cursor: cursors.docsCursor }),
+        },
         keyed,
       ).pipe(
-        Effect.map((found) => ({ rows: found.docs, more: found.nextCursor !== null })),
+        Effect.map((found) => ({ rows: found.docs, next: found.nextCursor })),
         Effect.catchIf(
           (error) => error.reason === "not_allowed",
           () => Effect.succeed(null),
         ),
       );
-      return yield* projectSheet(connection, page, { ...tasks, more: tasks.next !== null }, docs);
+      return yield* projectSheet(connection, page, tasks, docs);
     }),
   );
 });
@@ -241,22 +255,41 @@ export const listClients = Effect.fn("KinTasksKeyReads.listClients")(function* (
 export const openClient = Effect.fn("KinTasksKeyReads.openClient")(function* (
   holder: TasksKeyHolder,
   key: KinRecordKey,
+  cursors: {
+    readonly contactsCursor?: string | undefined;
+    readonly projectsCursor?: string | undefined;
+    readonly dealsCursor?: string | undefined;
+  } = {},
 ) {
   const { connection } = asPerson(holder);
   return yield* readAs(holder, (people) =>
     Effect.gen(function* () {
-      const page = yield* Clients.party(people, { orgId: holder.orgId, key }, keyed).pipe(
-        Effect.mapError(hidden),
-      );
+      const offsets = {
+        contacts: yield* offsetOf(cursors.contactsCursor),
+        projects: yield* offsetOf(cursors.projectsCursor),
+      };
+      const offset = yield* offsetOf(cursors.dealsCursor);
+      const page = yield* Clients.party(
+        people,
+        { orgId: holder.orgId, key },
+        { ...keyed, offsets },
+      ).pipe(Effect.mapError(hidden));
       yield* reachable(holder, page.party.recordId);
-      const deals = yield* Deals.deals(people, { orgId: holder.orgId, party: key }, keyed).pipe(
-        Effect.map((found) => ({ rows: found.deals, more: found.more > 0 })),
+      const deals = yield* Deals.deals(
+        people,
+        { orgId: holder.orgId, party: key },
+        { ...keyed, offset },
+      ).pipe(
+        Effect.map((found) => ({
+          rows: found.deals,
+          next: found.more > 0 ? String(offset + found.deals.length) : null,
+        })),
         Effect.catchIf(
           (error) => error.reason === "not_allowed" || error.reason === "not_found",
           () => Effect.succeed(null),
         ),
       );
-      return yield* clientSheet(connection, page, deals);
+      return yield* clientSheet(connection, page, deals, offsets);
     }),
   );
 });
@@ -401,7 +434,9 @@ export const readsMemory = Effect.fn("KinTasksKeyReads.readsMemory")(function* (
 export const searchMemory = Effect.fn("KinTasksKeyReads.memory")(function* (
   holder: TasksKeyHolder,
   text: string,
+  cursor?: string,
 ) {
+  const offset = yield* offsetOf(cursor);
   const { connection } = asPerson(holder);
   const changes = yield* Effect.serviceOption(KinMemoryChanges);
   return yield* readAs(holder, (people) =>
@@ -413,13 +448,14 @@ export const searchMemory = Effect.fn("KinTasksKeyReads.memory")(function* (
             orgId: holder.orgId,
             text,
             limit: MEMORY_LINES + 1,
+            offset,
             teamOnly: true,
             snapshot: true,
           });
       return yield* memoryLines(
         connection,
         hits.slice(0, MEMORY_LINES),
-        hits.length > MEMORY_LINES,
+        hits.length > MEMORY_LINES ? String(offset + MEMORY_LINES) : null,
       );
     }),
   );

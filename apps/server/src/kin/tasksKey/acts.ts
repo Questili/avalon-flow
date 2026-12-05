@@ -1,3 +1,4 @@
+import { offsetOf, pageAt } from "./paging.ts";
 import { capText } from "../text.ts";
 import {
   KinChatError,
@@ -234,12 +235,14 @@ const dealRow = (name: (who: KinWorkPrincipal) => string) => (one: DealRow) => (
 export const listDeals = Effect.fn("KinTasksKeyActs.listDeals")(function* (
   holder: TasksKeyHolder,
   input: {
+    readonly cursor?: string | undefined;
     readonly client?: KinRecordKey | undefined;
     readonly holder?: string | undefined;
     readonly state?: "open" | "won" | "lost" | undefined;
   },
   name: (who: KinWorkPrincipal) => string,
 ) {
+  const offset = yield* offsetOf(input.cursor);
   const client = yield* reachable(holder, input.client);
   const owner = yield* named(holder, input.holder);
   const found = yield* keyed(holder, (people) =>
@@ -251,10 +254,15 @@ export const listDeals = Effect.fn("KinTasksKeyActs.listDeals")(function* (
         ...(owner === undefined ? {} : { owner }),
         ...(input.state === undefined ? {} : { state: input.state }),
       },
-      keyedRead,
+      { ...keyedRead, offset },
     ),
   );
-  return { deals: found.deals.map(dealRow(name)), more: found.more > 0, material: MATERIAL };
+  return {
+    deals: found.deals.map(dealRow(name)),
+    more: found.more > 0,
+    next: found.more > 0 ? String(offset + found.deals.length) : null,
+    material: MATERIAL,
+  };
 });
 
 const oneDeal = Effect.fn("KinTasksKeyActs.oneDeal")(function* (
@@ -1057,10 +1065,17 @@ export const waitingRows = (
 
 export const listWaiting = Effect.fn("KinTasksKeyActs.listWaiting")(function* (
   holder: TasksKeyHolder,
+  cursor?: string,
 ) {
+  const at = yield* offsetOf(cursor);
   const sql = yield* SqlClient.SqlClient;
   const open = yield* keyed(holder, (people) =>
-    Open.read(people, { orgId: holder.orgId, acceptSenses: undefined }),
+    Open.read(
+      people,
+      { orgId: holder.orgId, acceptSenses: undefined },
+      undefined,
+      Number.POSITIVE_INFINITY,
+    ),
   );
   // A card's subject: the entries its question is about, and any key its words name.
   const cards = open.rows.flatMap((row) => (row.item._tag === "waiting" ? [row.item.waiting] : []));
@@ -1098,5 +1113,6 @@ export const listWaiting = Effect.fn("KinTasksKeyActs.listWaiting")(function* (
     found.map((row) => row.id),
   ).pipe(workFailure);
   const withheld = new Set(found.filter((row) => hidden.has(row.id)).map((row) => row.key));
-  return { waiting: waitingRows(open.rows, withheld, about), material: MATERIAL };
+  const { rows, ...page } = pageAt(waitingRows(open.rows, withheld, about), at, 50);
+  return { waiting: rows, ...page, material: MATERIAL };
 });

@@ -62,7 +62,7 @@ it.effect(
       );
       assert.include(
         entries.find((one) => one.kind === "migration"),
-        { used: kinMigrations.at(-1)?.[0], code: "migration_applied" },
+        { used: Math.max(...kinMigrations.map(([id]) => id)), code: "migration_applied" },
       );
       assert.include(
         entries.find((one) => one.kind === "github_guard"),
