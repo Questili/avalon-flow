@@ -2137,7 +2137,7 @@ it.effect("a due reminder wakes the agent that promised it, else the chief of st
   }).pipe(Effect.provide(layerFor([promised, orphaned, started])));
 });
 
-it.effect("a group's own reminder fires into the group as its agent, else to whoever asked", () => {
+it.effect("a group's own reminder posts fixed words to the group, else to whoever asked", () => {
   const here = makeDeferral("def-s", {
     on_due: "remind",
     chat: KinChatId.make("group-a"),
@@ -2302,27 +2302,11 @@ it.effect("a group's own reminder fires into the group as its agent, else to who
     assert.strictEqual((yield* runOf("def-t"))?.state, "undone");
 
     yield* tick(dueAt);
-    const eventId = yield* reminderEvent();
-    const [due] = yield* sql<{
-      json: string;
-    }>`SELECT json FROM kin_events WHERE event_id = ${eventId}`;
-    assert.deepInclude(JSON.parse(due!.json), {
-      chatId: "group-a",
-      origin: { agentId: lead, chatId: "group-a" },
-    });
-    // Read by who is in the group when it fires, not when it was set.
-    yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status,
-        event_ids) VALUES ('fire-wake', ${orgId}, ${lead}, 'test', 0, 'running', json_array(${eventId}))`;
-    yield* sql`UPDATE kin_events SET state = 'claimed', wakeup_id = 'fire-wake' WHERE event_id = ${eventId}`;
-    const turn = { orgId, agentId: lead, wakeupId: KinWakeupId.make("fire-wake") };
-    assert.equal(yield* turnAudience(turn), "shared");
-    assert.deepInclude(Option.getOrThrow(yield* laneFor(turn)), {
-      chatId: KinChatId.make("group-a"),
-    });
-    yield* sql`UPDATE kin_events SET state = 'queued', wakeup_id = NULL WHERE event_id = ${eventId}`;
-    yield* sql`DELETE FROM kin_wakeups WHERE wakeup_id = 'fire-wake'`;
-    yield* leadWakeup({ orgId, eventId, chatId: "group-a", body: "Time to send the report." });
-    yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
+    assert.lengthOf(yield* handedReminders(), 0);
+    const [posted] = yield* sql<{ kind: string; author: string; body: string }>`SELECT
+      kind, author_kind AS author, body FROM kin_messages
+      WHERE org_id = ${orgId} AND chat_id = 'group-a' AND body LIKE 'Reminder: def-s.%' ORDER BY seq`;
+    assert.deepStrictEqual(posted, { kind: "system", author: "system", body: "Reminder: def-s." });
     assert.deepStrictEqual((yield* cardOf("def-s")).actions, []);
     const fired = yield* reminderCard("def-s", dueAt);
     assert.equal(fired.chatId, "group-a");
@@ -2332,7 +2316,7 @@ it.effect("a group's own reminder fires into the group as its agent, else to who
     // the teammate the reminder, in her own chat. No turn reads its words for the group.
     yield* join("group-a", "group-latecomer", person("latecomer"));
     yield* tick(dueAt + 30 * 60_000);
-    assert.lengthOf(yield* handedReminders(), 1);
+    assert.lengthOf(yield* handedReminders(), 0);
     const told = yield* sql<{ chatId: string; body: string }>`SELECT chat_id AS "chatId", body
       FROM kin_messages WHERE org_id = ${orgId} AND (body LIKE 'A reminder %'
         OR body LIKE 'Reminder: def-w.%') ORDER BY chat_id, seq`;
@@ -2348,7 +2332,7 @@ it.effect("a group's own reminder fires into the group as its agent, else to who
     yield* sql`UPDATE kin_chat_members SET left_at = '1970-01-02T00:00:00.000Z'
       WHERE org_id = ${orgId} AND member_id = 'group-lead'`;
     yield* tick(dueAt + 60 * 60_000);
-    assert.lengthOf(yield* handedReminders(), 1);
+    assert.lengthOf(yield* handedReminders(), 0);
     const [moved] = yield* sql<{ chatId: string; body: string }>`SELECT chat_id AS "chatId", body
       FROM kin_messages WHERE org_id = ${orgId} AND body LIKE 'Reminder: def-m.%' ORDER BY seq`;
     assert.equal(moved?.chatId, "teammate-direct");

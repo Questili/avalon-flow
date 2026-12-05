@@ -139,7 +139,7 @@ export const scheduledGate = Effect.fn("KinScheduled.gate")(function* (
   const person = yield* personAccess(sql, orgId, row.ownerId);
   if (person === undefined)
     return { kind: "failed" as const, row, reason: "The person who set it has left." };
-  if (row.kind !== "native" && !(yield* destinationAllowed(sql, orgId, row)))
+  if (row.kind === "memory" && !(yield* destinationAllowed(sql, orgId, row)))
     return {
       kind: "failed" as const,
       row,
