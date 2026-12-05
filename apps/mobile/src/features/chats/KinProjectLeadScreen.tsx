@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import { useState } from "react";
 import { View } from "react-native";
 
+import { EmptyState } from "../../components/ui/EmptyState";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import { KinLoadFailed } from "./components/KinLoadFailed";
@@ -82,7 +83,13 @@ function KinProjectLeadChoices(props: KinWorkTarget & { readonly projectKey: Kin
   const [problem, setProblem] = useState<KinWorkFormProblem | null>(null);
   const [picked, setPicked] = useState<KinPersonId | null>(null);
   if (!ownerLevel)
-    return <KinMissingLink title="This link doesn't name a project" kind="project" />;
+    return (
+      <EmptyState
+        variant="plain"
+        title="You can't change the project lead"
+        detail="Only the owner or a co-owner can do that."
+      />
+    );
   if (state._tag !== "ready") {
     return state._tag === "loading" ? (
       <View className="items-center py-12">

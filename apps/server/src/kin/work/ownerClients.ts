@@ -1176,6 +1176,11 @@ export const updateProject = Effect.fn("KinWork.updateProject")(function* (
   const { before, row } = yield* asViewer(
     viewer,
     Effect.gen(function* () {
+      if (viewer.teammate && input.campaign !== undefined)
+        return yield* new KinChatError({
+          reason: "not_allowed",
+          message: "Only the owner or a co-owner can change whether this is a campaign.",
+        });
       if (
         viewer.teammate &&
         ((yield* CodingAgentCall) !== undefined ||

@@ -1415,6 +1415,18 @@ it.effect("a project lead edits only their own project's details, not its access
       notes: "Invented note.",
     });
     assert.include(updated, { name: "Invented renamed project", notes: "Invented note." });
+    assert.include(
+      yield* Clients.updateProject([mate], {
+        orgId,
+        key: own.key,
+        rev: updated.rev,
+        campaign: true,
+      }).pipe(Effect.flip),
+      {
+        reason: "not_allowed",
+        message: "Only the owner or a co-owner can change whether this is a campaign.",
+      },
+    );
     assert.propertyVal(
       yield* Clients.updateProject([mate], {
         orgId,

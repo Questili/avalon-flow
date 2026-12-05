@@ -320,7 +320,10 @@ function KinGithubUsername(props: {
     else setProblem(kinGithubLoginFailure(squashAtomCommandFailure(outcome)));
   };
   return (
-    <ListSection title={copy.label} footer={copy.mineHint}>
+    <ListSection
+      title={copy.label}
+      footer={props.profile.githubLoginPending === true ? copy.unconfirmed("you") : copy.mineHint}
+    >
       {editing ? (
         <View className="gap-2.5 px-4 py-3">
           <TextInput

@@ -1845,7 +1845,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "none"
     },
-    "note": "A project lead can file a doc they see in a project they lead, without changing its kind or sharing settings.",
+    "note": "A project lead can file their own unfiled doc, or move a doc between projects they lead. Company docs and policies stay with the owner or a co-owner.",
     "form": true
   },
   {
@@ -2709,17 +2709,17 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Anyone can set, change or clear their own username. The host refuses one another person already has, without saying whose. Settings → Profile on web and phone shows the same row. Agents can't set it: people_update has no field for it.",
+    "note": "Anyone can set, change or clear their own username. A name set by a teammate can find their pull requests in their own chat, but only a confirmed name counts for private access or matching a GitHub actor. Agents can't set it: people_update has no field for it.",
     "form": false
   },
   {
     "id": "teammate-github-username",
-    "name": "Set a teammate's GitHub username",
+    "name": "Set or confirm a teammate's GitHub username",
     "web": [
-      "home",
-      "sheet:Profile",
-      "section:GitHub username",
-      "dialog:GitHub username"
+      "settings",
+      "section:Team",
+      "sheet:Teammate",
+      "section:GitHub username"
     ],
     "phone": [],
     "roles": {
@@ -2728,7 +2728,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "The owner sets anyone's; a co-owner a member's, as with the rest of a profile. Nobody else sees the row on someone else's page.",
+    "note": "The owner sets or confirms anyone's username; a co-owner can do this for a member. A name an owner or co-owner sets for themselves or on Team is confirmed at once.",
     "form": false
   },
   {

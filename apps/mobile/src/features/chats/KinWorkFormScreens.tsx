@@ -1369,43 +1369,47 @@ function ProjectForm(
           />
         )}
       </ListSection>
-      <ListSection footer={draft.campaign ? KIN_MARKETING.audienceHint : undefined}>
-        <KinWorkToggleRow
-          icon="tag"
-          label={KIN_MARKETING.campaign}
-          description={named(KIN_MARKETING.campaignHint)}
-          value={draft.campaign}
-          disabled={state.saving}
-          onValueChange={(campaign) => form.edit({ campaign })}
-        />
-        {draft.campaign ? (
-          <>
-            <KinWorkTextField
-              label={KIN_MARKETING.audience}
-              value={draft.audience}
+      {detailsOnly && !draft.campaign ? null : (
+        <ListSection footer={draft.campaign ? KIN_MARKETING.audienceHint : undefined}>
+          {detailsOnly ? null : (
+            <KinWorkToggleRow
+              icon="tag"
+              label={KIN_MARKETING.campaign}
+              description={named(KIN_MARKETING.campaignHint)}
+              value={draft.campaign}
               disabled={state.saving}
-              maxLength={60}
-              placeholder={KIN_MARKETING.audiencePlaceholder}
-              moved={moved.audience}
-              onChangeText={(audience) => form.edit({ audience })}
+              onValueChange={(campaign) => form.edit({ campaign })}
             />
-            {marketing.tags.length === 0 ? null : (
-              <View className="flex-row flex-wrap gap-2 px-4 pb-3">
-                {marketing.tags.slice(0, 12).map((tag) => (
-                  <Chip
-                    key={tag}
-                    label={tag}
-                    size="small"
-                    selected={draft.audience === tag}
-                    disabled={state.saving}
-                    onPress={() => form.edit({ audience: tag })}
-                  />
-                ))}
-              </View>
-            )}
-          </>
-        ) : null}
-      </ListSection>
+          )}
+          {draft.campaign ? (
+            <>
+              <KinWorkTextField
+                label={KIN_MARKETING.audience}
+                value={draft.audience}
+                disabled={state.saving}
+                maxLength={60}
+                placeholder={KIN_MARKETING.audiencePlaceholder}
+                moved={moved.audience}
+                onChangeText={(audience) => form.edit({ audience })}
+              />
+              {marketing.tags.length === 0 ? null : (
+                <View className="flex-row flex-wrap gap-2 px-4 pb-3">
+                  {marketing.tags.slice(0, 12).map((tag) => (
+                    <Chip
+                      key={tag}
+                      label={tag}
+                      size="small"
+                      selected={draft.audience === tag}
+                      disabled={state.saving}
+                      onPress={() => form.edit({ audience: tag })}
+                    />
+                  ))}
+                </View>
+              )}
+            </>
+          ) : null}
+        </ListSection>
+      )}
       <ListSection>
         <KinWorkTextField
           label={COPY.project.repos}

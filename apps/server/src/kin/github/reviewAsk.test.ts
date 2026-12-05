@@ -5,6 +5,7 @@ import { kinSecretsTest } from "../lead/layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
 import {
   AuthSessionId,
+  AuthKinChatScope,
   AuthStandardClientScopes,
   CommandId,
   EnvironmentId,
@@ -88,6 +89,9 @@ import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import { REVIEW_REFUSAL } from "../lead/outsideReview.ts";
 import { isOutsideTriage } from "../lead/outsideTriage.ts";
 import { headKey, POSTING } from "./boundReview.ts";
+import { checkAuthorLinked } from "./headChecks.ts";
+import * as People from "../people/KinPeople.ts";
+import { SessionStore } from "../../auth/SessionStore.ts";
 import { READ_NEXT, READ_REFUSAL } from "./repoRead.ts";
 import {
   askedReviewMayStart,
@@ -196,8 +200,16 @@ const harness = (config: Record<string, unknown> = {}, options: { readonly app?:
   const kinServices = Layer.unwrap(
     Effect.gen(function* () {
       const services = Option.getOrThrow((yield* Kin.KinServer).services);
-      return Layer.mergeAll(Handoff.layer, Team.layer, Layer.mock(LeadMemory)({})).pipe(
+      return Layer.mergeAll(
+        Handoff.layer,
+        Team.layer,
+        People.layer,
+        Layer.mock(LeadMemory)({}),
+      ).pipe(
         Layer.provideMerge(Layer.succeedContext(services)),
+        Layer.provide(
+          Layer.mock(SessionStore)({ cookieName: "fixture", legacyCookieName: undefined }),
+        ),
       );
     }),
   );
@@ -902,12 +914,106 @@ it.effect(
   },
 );
 
+it.effect(
+  "a teammate's own GitHub username cannot grant private review access or match an actor",
+  () => {
+    const { github, layer } = harness();
+    return Effect.gen(function* () {
+      const open = (repo: string) =>
+        github.openItem({
+          repo,
+          pull: true,
+          author: "invented-collaborator",
+          association: "MEMBER",
+          title: "Invented change",
+        });
+      const privatePull = open(LEDGER);
+      const publicPull = open(APP);
+      github.world.repos.find((repo) => repo.full_name === LEDGER)!.collaborators = [
+        "dev-gh",
+        "invented-collaborator",
+      ];
+      const { orgId, sql, directOf, groupOf, ask, end, review } = yield* ambermill(github);
+      const people = yield* People.KinPeople;
+      const session = (id: string) => ({
+        sessionId: AuthSessionId.make(id),
+        subject: "browser",
+        method: "browser-session-cookie" as const,
+        scopes: id === "owner" ? AuthStandardClientScopes : [AuthKinChatScope],
+      });
+      for (const id of ["zoya", "arjun"]) {
+        yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES (${id}, ${orgId}, ${id}, 0)`;
+      }
+      const target = { orgId, personId: KinPersonId.make("zoya") };
+      const login = { ...target, githubLogin: "invented-collaborator" };
+      yield* people.setGithubLogin(session("zoya"), login);
+      const chat = yield* directOf("zoya");
+      const group = yield* groupOf("zoya", "dev");
+      const reviewPrivate = Effect.fnUntraced(function* (label: string) {
+        yield* ask("zoya", chat, label);
+        const outcome = yield* review({ repo: LEDGER, number: privatePull });
+        yield* end("completed");
+        return outcome;
+      });
+      const unconfirmed = yield* reviewPrivate("Before confirmation");
+      assert.isFalse(unconfirmed.ok);
+      assert.isFalse(yield* checkAuthorLinked(orgId, login.githubLogin));
+
+      yield* ask("zoya", group, "Find my pull requests in the group");
+      assert.isFalse((yield* review({})).ok);
+      yield* end("completed");
+
+      yield* ask("zoya", chat, "Find my own public pull requests");
+      assert.deepStrictEqual(outcomes((yield* review({})).value), [
+        [`${APP}#${publicPull}`, "queued"],
+      ]);
+      yield* end("completed");
+
+      assert.propertyVal(
+        yield* people
+          .setGithubLogin(session("zoya"), { ...login, confirm: true })
+          .pipe(Effect.flip),
+        "reason",
+        "not_allowed",
+      );
+      yield* people.setGithubLogin(session("arjun"), { ...login, confirm: true });
+      assert.isTrue(yield* checkAuthorLinked(orgId, login.githubLogin));
+      assert.isTrue((yield* reviewPrivate("After co-owner confirmation")).ok);
+
+      yield* people.setGithubLogin(session("zoya"), {
+        ...target,
+        githubLogin: "invented-replacement",
+      });
+      assert.isFalse(yield* checkAuthorLinked(orgId, login.githubLogin));
+      assert.isFalse(yield* checkAuthorLinked(orgId, "invented-replacement"));
+      assert.isFalse((yield* reviewPrivate("After member changes it")).ok);
+      assert.propertyVal(
+        yield* people
+          .setGithubLogin(session("owner"), { ...login, confirm: true })
+          .pipe(Effect.flip),
+        "reason",
+        "invalid_state",
+      );
+      yield* people.setGithubLogin(session("arjun"), {
+        orgId,
+        personId: KinPersonId.make("arjun"),
+        githubLogin: "invented-co-owner",
+      });
+      assert.isTrue(yield* checkAuthorLinked(orgId, "invented-co-owner"));
+      yield* people.setGithubLogin(session("owner"), login);
+      assert.isTrue(yield* checkAuthorLinked(orgId, login.githubLogin));
+      assert.isTrue((yield* reviewPrivate("After an owner sets it")).ok);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
 it("a missing GitHub username points to the owner level, never the asker's own settings", () => {
   for (const said of [
     ASK_REFUSAL.noLogin("Zoya Sheikh"),
     READ_REFUSAL.noLogin(LEDGER, "Zoya Sheikh"),
   ]) {
-    assert.include(said, "the owner or a co-owner sets");
+    assert.include(said, "the owner or a co-owner sets or confirms");
     assert.notInclude(said, "You →");
   }
 });

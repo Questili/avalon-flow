@@ -1224,13 +1224,15 @@ export function KinProjectDialog(
           </p>
         </div>
       ) : null}
-      <PrivateSwitch
-        label={KIN_MARKETING.campaign}
-        note={named(KIN_MARKETING.campaignHint)}
-        checked={draft.campaign}
-        disabled={state.saving}
-        onChange={(campaign) => form.edit({ campaign })}
-      />
+      {detailsOnly ? null : (
+        <PrivateSwitch
+          label={KIN_MARKETING.campaign}
+          note={named(KIN_MARKETING.campaignHint)}
+          checked={draft.campaign}
+          disabled={state.saving}
+          onChange={(campaign) => form.edit({ campaign })}
+        />
+      )}
       {draft.campaign ? (
         <Field
           id={ids.audience}

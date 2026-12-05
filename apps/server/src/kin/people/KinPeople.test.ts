@@ -921,11 +921,36 @@ it.effect(
       const session = yield* sessions.verify(member.accessToken);
       const target = { orgId, personId: member.person.personId };
 
-      for (const githubLogin of ["invented-one", "invented-two", null])
+      const profileOf = (reader: Parameters<typeof service.profiles>[0]) =>
+        service
+          .profiles(reader, orgId)
+          .pipe(
+            Effect.map(({ profiles }) =>
+              profiles.find((profile) => profile.personId === target.personId),
+            ),
+          );
+      for (const githubLogin of ["invented-one", "invented-two"]) {
         assert.equal(
           (yield* service.setGithubLogin(session, { ...target, githubLogin })).githubLogin,
           githubLogin,
         );
+        for (const reader of [session, ownerSession])
+          assert.include(yield* profileOf(reader), { githubLogin, githubLoginPending: true });
+      }
+      yield* service.setGithubLogin(ownerSession, {
+        ...target,
+        githubLogin: "invented-two",
+        confirm: true,
+      });
+      assert.isUndefined((yield* profileOf(session))?.githubLoginPending);
+      yield* service.setGithubLogin(session, { ...target, githubLogin: "INVENTED-TWO" });
+      assert.include(yield* profileOf(session), {
+        githubLogin: "INVENTED-TWO",
+        githubLoginPending: true,
+      });
+      yield* service.setGithubLogin(session, { ...target, githubLogin: null });
+      assert.include(yield* profileOf(session), { githubLogin: null });
+      assert.isUndefined((yield* profileOf(session))?.githubLoginPending);
       assert.propertyVal(
         yield* service
           .setGithubLogin(session, {

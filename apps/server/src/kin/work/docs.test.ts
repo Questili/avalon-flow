@@ -1138,60 +1138,100 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a lead files a visible doc only under a project they lead", () =>
+it.effect("a lead files their own unfiled docs and docs in their own projects only", () =>
   Effect.gen(function* () {
     const { ids, as, appDoc, siteDoc, companyDoc } = yield* handSeed();
-    const file = (project: KinRecordKey) =>
-      OwnerDocs.file(as(ids.dev), {
-        orgId,
-        key: companyDoc.key,
-        rev: companyDoc.rev,
-        project,
-      });
     const records = yield* KinRecords.KinRecords;
     const app = (yield* records.getById(orgId, appDoc.projectId!))!;
     const site = (yield* records.getById(orgId, siteDoc.projectId!))!;
-    assert.propertyVal(yield* file(site.key).pipe(Effect.flip), "reason", "not_allowed");
-    assert.propertyVal(
-      yield* OwnerDocs.file(as(ids.dev), {
+    const make = (personId: KinPersonId, title: string, kind?: "policy") =>
+      Docs.create(
         orgId,
-        key: siteDoc.key,
-        rev: siteDoc.rev,
-        project: app.key,
-      }).pipe(Effect.flip),
-      "reason",
-      "not_allowed",
-    );
-    assert.propertyVal(
-      yield* OwnerDocs.file(as(ids.dev), {
-        orgId,
-        key: companyDoc.key,
-        rev: companyDoc.rev,
-        project: app.key,
-        kind: "playbook",
-      }).pipe(Effect.flip),
-      "reason",
-      "not_allowed",
-    );
-    const lead = as(ids.dev);
-    const list = yield* OwnerDocs.list(lead, { orgId, acceptSlimLatest: true });
-    const eligible = list.docs.find((row) => row.key === companyDoc.key);
-    const ineligible = list.docs.find((row) => row.key === siteDoc.key);
-    assert.isDefined(eligible);
-    assert.isDefined(ineligible);
+        { actor: { _tag: "person", personId }, via: "owner", teamShared: true },
+        {},
+        {
+          title,
+          body: plan,
+          originKey: `test:filing:${title}`,
+          summary: "Created",
+          owner: { _tag: "person", personId },
+          ...(kind === undefined ? {} : { kind }),
+        },
+      ).pipe(Effect.map(({ row }) => row));
+    const own = yield* make(ids.dev, "Invented lead document");
+    const other = yield* make(ids.zoya, "Invented teammate document");
+    const policy = yield* make(ids.dev, "Invented policy", "policy");
+    const filingLead = as(ids.dev);
+    const file = (row: typeof own, project = app.key, people = filingLead) =>
+      OwnerDocs.file(people, { orgId, key: row.key, rev: row.rev, project });
+    const refusal = {
+      reason: "not_allowed",
+      message: "Only the owner can file this document",
+    } as const;
+
+    // Visible in the list is not the same as eligible to file.
+    const list = yield* OwnerDocs.list(filingLead, { orgId, acceptSlimLatest: true });
+    for (const [row, allowed] of [
+      [own, true],
+      [appDoc, true],
+      [other, undefined],
+      [companyDoc, undefined],
+      [policy, undefined],
+      [siteDoc, undefined],
+    ] as const) {
+      const listed = list.docs.find((doc) => doc.key === row.key);
+      assert.isDefined(listed, row.title);
+      assert.strictEqual(listed?.fileable, allowed, row.title);
+      assert.strictEqual(
+        (yield* OwnerDocs.get(filingLead, { orgId, key: row.key })).fileable,
+        allowed,
+        row.title,
+      );
+    }
+    for (const row of [other, companyDoc, policy, siteDoc])
+      assert.include(yield* file(row).pipe(Effect.flip), refusal);
+    assert.include(yield* file(own, site.key).pipe(Effect.flip), refusal);
+
     const pull = yield* Stream.toPull(records.changes(orgId));
     yield* pull;
-    const stream = yield* OwnerDocs.makeDocsStream(lead, { orgId, acceptRows: true });
-    const filed = yield* file(app.key);
-    const events = yield* stream.burst(yield* pull);
-    const updated = events.find((event) => event.key === companyDoc.key)?.row;
-    assert.isDefined(updated);
-    assert.deepStrictEqual(
-      [eligible?.fileable, ineligible?.fileable, updated?.fileable],
-      [true, undefined, true],
-    );
+    const stream = yield* OwnerDocs.makeDocsStream(filingLead, { orgId, acceptRows: true });
+    const filed = yield* file(own);
     assert.strictEqual(filed.project?.key, app.key);
     assert.isTrue(filed.fileable);
+    const events = yield* stream.burst(yield* pull);
+    assert.isTrue(events.find((event) => event.key === own.key)?.row?.fileable);
+    const edited = yield* records.update(orgId, agentWriter(lead), other.key, {
+      title: "Edited teammate doc",
+    });
+    const updatedOther = (yield* stream.burst(yield* pull)).find(
+      (event) => event.key === edited.key,
+    )?.row;
+    assert.isDefined(updatedOther);
+    assert.isUndefined(updatedOther?.fileable);
+
+    yield* turn("mate", "shared");
+    for (const row of [other, companyDoc, policy, siteDoc]) {
+      assert.include(
+        yield* LeadDocs.move(scopeOf(lead), {
+          key: row.key,
+          sourceEventId: "ask-event",
+          project: app.key,
+        }).pipe(Effect.flip),
+        refusal,
+      );
+    }
+    assert.strictEqual((yield* file(companyDoc, app.key, [owner])).project?.key, app.key);
+    yield* pull;
+    assert.strictEqual((yield* file(policy, app.key, as(ids.meera))).project?.key, app.key);
+    yield* pull;
+    yield* records.update(orgId, agentWriter(lead), app.key, {
+      owner: { _tag: "person", personId: ids.zoya },
+    });
+    const leadChanged = yield* stream.burst(yield* pull);
+    assert.lengthOf(leadChanged, 1);
+    assert.isUndefined(leadChanged[0]?.key);
+    assert.isUndefined(leadChanged[0]?.row);
+    assert.isUndefined((yield* OwnerDocs.get(filingLead, { orgId, key: own.key })).fileable);
   }).pipe(Effect.provide(layer)),
 );
 

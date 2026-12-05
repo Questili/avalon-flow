@@ -12,11 +12,16 @@ import "~/index.css";
 import { act, render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinProfileSheetHost, openKinProfile } from "./KinProfileSheet";
+import { KinGithubLoginRow } from "./KinGithubLogin";
 
 const state = vi.hoisted(() => ({
   /** What the host sends for each person's GitHub username; absent, the reader may not change it. */
   logins: {} as Record<string, string | null | undefined>,
-  saved: [] as Array<{ readonly personId: string; readonly githubLogin: string | null }>,
+  saved: [] as Array<{
+    readonly personId: string;
+    readonly githubLogin: string | null;
+    readonly confirm?: true;
+  }>,
   /** Each profile save, as sent. */
   updates: [] as Array<Record<string, unknown>>,
   /** Whether Rhea has a picture of her own. */
@@ -118,7 +123,11 @@ vi.mock("../state/use-atom-command", async () => {
     useAtomCommand:
       (command: { readonly label: string }) =>
       async (value: {
-        readonly input: { readonly personId: string; readonly githubLogin: string | null };
+        readonly input: {
+          readonly personId: string;
+          readonly githubLogin: string | null;
+          readonly confirm?: true;
+        };
       }) => {
         if (command.label === "kin:profile:update") {
           state.updates.push(value.input);
@@ -138,6 +147,7 @@ vi.mock("../state/use-atom-command", async () => {
         state.saved.push({
           personId: value.input.personId,
           githubLogin: value.input.githubLogin,
+          ...(value.input.confirm === true ? { confirm: true } : {}),
         });
         return AsyncResult.success({});
       },
@@ -295,6 +305,48 @@ describe("a GitHub username on a profile", () => {
     await save().click();
     await expect.element(field()).not.toBeInTheDocument();
     expect(state.saved).toEqual([{ personId: rhea, githubLogin: "invented-new" }]);
+  });
+
+  it("shows who set an unconfirmed username and confirms the exact name from Team", async () => {
+    setup({}, "saved");
+    const profile = {
+      personId: zoya,
+      displayName: "Zoya",
+      handle: "zoya",
+      pictureId: null,
+      roleTags: [],
+      skills: "",
+      timeZone: null,
+      workHours: null,
+      githubLogin: "invented-zoya",
+      githubLoginPending: true,
+    } satisfies KinPersonProfile;
+    await using _team = await render(
+      <AppAtomRegistryProvider>
+        <KinGithubLoginRow
+          environmentId={environmentId}
+          orgId={orgId}
+          profile={profile}
+          mine={false}
+          editable
+          confirmPending
+        />
+      </AppAtomRegistryProvider>,
+      { router: "/kin" },
+    );
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _restoreViewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    const status = page.getByText("invented-zoya · Set by Zoya, not confirmed");
+    const confirm = page.getByRole("button", { name: "Confirm", exact: true });
+    for (const width of [390, 1440]) {
+      await page.viewport(width, 900);
+      await expect.element(status).toBeVisible();
+      await expect.element(confirm).toBeVisible();
+    }
+    await confirm.click();
+    expect(state.saved).toEqual([{ personId: zoya, githubLogin: "invented-zoya", confirm: true }]);
   });
 
   it("isn't on someone else's page when the host doesn't let the reader change it", async () => {
