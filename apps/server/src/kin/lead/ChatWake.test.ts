@@ -860,11 +860,17 @@ describe("ChatWake", () => {
         );
         yield* storeMessage(message("a", `y-retired-${n}`, { seq, chat: "old-chat" }));
       }
+      yield* sql`UPDATE kin_chats SET last_seq = 200 WHERE chat_id IN ('group-a', 'old-chat')`;
       yield* lastAliveAt(0);
       yield* storeMessage(message("a", "a-direct"));
       const { attempts, settle } = yield* start();
       yield* settle;
       assert.deepStrictEqual(keys(attempts), ["chat-message:a-direct:lead-a"]);
+      assert.lengthOf(
+        yield* sql`SELECT message_id FROM kin_messages
+        WHERE chat_id = 'old-chat' AND author_kind = 'system'`,
+        200,
+      );
       assert.deepStrictEqual(yield* sql`SELECT ref FROM kin_offline_skips ORDER BY ref`, []);
     }).pipe(Effect.provide(services)),
   );
@@ -989,58 +995,116 @@ describe("ChatWake", () => {
       );
       yield* TestClock.adjust(0);
       const sql = yield* SqlClient.SqlClient;
-      assert.deepStrictEqual(yield* sql`SELECT last_alive_at FROM kin_org_state`, [
-        { last_alive_at: 0 },
-      ]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT last_alive_at, offline_notices_json FROM kin_org_state`,
+        [{ last_alive_at: HOUR_MS, offline_notices_json: '[{"chatRecoveryFrom":0}]' }],
+      );
       const { attempts, settle } = yield* start();
       yield* settle;
       assert.deepStrictEqual(keys(attempts), ["chat-message:waiting:lead-a"]);
     }).pipe(Effect.provide(services)),
   );
 
-  it.effect("preserves a failed company's recovery window while other heartbeats advance", () =>
+  it.effect("continues catch-up after one message fails and records it once", () =>
     Effect.gen(function* () {
       yield* seed("a");
-      yield* seed("b");
       yield* lastAliveAt(0);
-      yield* storeMessage(message("a", "waiting-a"));
-      yield* storeMessage(message("b", "waiting-b"));
+      for (const [seq, id] of ["first", "broken", "third"].entries())
+        yield* storeMessage(message("a", id, { seq: seq + 1 }));
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_chats SET last_seq = 3 WHERE chat_id = 'chat-a'`;
+      yield* sql`CREATE TEMP TRIGGER reject_one_wake BEFORE INSERT ON kin_events
+        WHEN NEW.dedupe_key = 'chat-message:broken:lead-a'
+        BEGIN SELECT RAISE(ABORT, 'fixture enqueue failure'); END`;
       yield* TestClock.setTime(HOUR_MS);
 
-      const sql = yield* SqlClient.SqlClient;
-      const heartbeat = sql<{ org: string; at: number }>`
-        SELECT org_id AS org, last_alive_at AS at FROM kin_org_state ORDER BY org_id`;
-      let failed = false;
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const { attempts, settle } = yield* start();
+          const { attempts, results, settle } = yield* start();
           yield* settle;
-          assert.isTrue(failed);
-          assert.deepStrictEqual(keys(attempts), ["chat-message:waiting-b:lead-b"]);
-          yield* TestClock.adjust(2 * MINUTE_MS);
-          const [a, b] = yield* heartbeat;
-          assert.deepStrictEqual(a, { org: "a", at: 0 });
-          assert.isAbove(b!.at, HOUR_MS);
-        }),
-      ).pipe(
-        Effect.provideService(SqlStatement.CurrentTransformer, (statement) => {
-          if (!failed && statement.compile()[0].includes("WITH candidates(message_id)")) {
-            failed = true;
-            return Effect.succeed(sql`SELECT * FROM missing_catch_up_table`);
-          }
-          return Effect.succeed(statement);
+          assert.deepStrictEqual(keys(attempts), [
+            "chat-message:first:lead-a",
+            "chat-message:broken:lead-a",
+            "chat-message:third:lead-a",
+          ]);
+          assert.deepStrictEqual(keys(results.map(({ event }) => event)), [
+            "chat-message:first:lead-a",
+            "chat-message:third:lead-a",
+          ]);
+          yield* TestClock.adjust(4 * HOUR_MS);
         }),
       );
+      assert.deepStrictEqual(yield* sql`SELECT last_alive_at FROM kin_org_state`, [
+        { last_alive_at: 5 * HOUR_MS },
+      ]);
 
-      yield* TestClock.setTime(2 * HOUR_MS);
       yield* Effect.scoped(
         Effect.gen(function* () {
           const { attempts, settle } = yield* start();
           yield* settle;
-          assert.deepStrictEqual(keys(attempts), ["chat-message:waiting-a:lead-a"]);
+          assert.deepStrictEqual(attempts, []);
         }),
       );
+      assert.deepStrictEqual(yield* sql`SELECT ref, reason FROM kin_offline_skips`, [
+        { ref: "broken", reason: "catch_up_failed" },
+      ]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT message_id, reply_to FROM kin_messages WHERE author_kind = 'system'`,
+        [{ message_id: "kin-unanswered:broken", reply_to: "broken" }],
+      );
+      assert.deepStrictEqual(yield* sql`SELECT offline_notices_json FROM kin_org_state`, [
+        { offline_notices_json: "[]" },
+      ]);
     }).pipe(Effect.provide(services)),
+  );
+
+  it.effect(
+    "preserves only the failed company's recovery window while both heartbeats advance",
+    () =>
+      Effect.gen(function* () {
+        yield* seed("a");
+        yield* seed("b");
+        yield* lastAliveAt(0);
+        yield* storeMessage(message("a", "waiting-a"));
+        yield* storeMessage(message("b", "waiting-b"));
+        yield* TestClock.setTime(HOUR_MS);
+
+        const sql = yield* SqlClient.SqlClient;
+        const heartbeat = sql`
+        SELECT org_id AS org, last_alive_at AS at, offline_notices_json AS entries
+        FROM kin_org_state ORDER BY org_id`;
+        let failed = false;
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { attempts, settle } = yield* start();
+            yield* settle;
+            assert.isTrue(failed);
+            assert.deepStrictEqual(keys(attempts), ["chat-message:waiting-b:lead-b"]);
+            yield* TestClock.adjust(2 * MINUTE_MS);
+            assert.deepStrictEqual(yield* heartbeat, [
+              { org: "a", at: HOUR_MS + 2 * MINUTE_MS, entries: '[{"chatRecoveryFrom":0}]' },
+              { org: "b", at: HOUR_MS + 2 * MINUTE_MS, entries: "[]" },
+            ]);
+          }),
+        ).pipe(
+          Effect.provideService(SqlStatement.CurrentTransformer, (statement) => {
+            if (!failed && statement.compile()[0].includes("WITH candidates(message_id)")) {
+              failed = true;
+              return Effect.succeed(sql`SELECT * FROM missing_catch_up_table`);
+            }
+            return Effect.succeed(statement);
+          }),
+        );
+
+        yield* TestClock.setTime(2 * HOUR_MS);
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { attempts, settle } = yield* start();
+            yield* settle;
+            assert.deepStrictEqual(keys(attempts), ["chat-message:waiting-a:lead-a"]);
+          }),
+        );
+      }).pipe(Effect.provide(services)),
   );
 
   it.effect(

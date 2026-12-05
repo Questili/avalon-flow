@@ -326,6 +326,10 @@ const runner = Layer.effectDiscard(
       if (Option.isSome(native) && Option.isSome(scheduled))
         yield* scheduled.value.attach(native.value);
       const startRunner = (initialPass?.chatReady ?? Effect.void).pipe(
+        Effect.timeoutOrElse({
+          duration: "1 minute",
+          orElse: () => Effect.logWarning("Kin chat catch-up did not finish before runner startup"),
+        }),
         Effect.andThen(
           runner.start.pipe(Effect.provideContext(context), Effect.withSpan("WakeupRunner.start")),
         ),

@@ -13,6 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlStatement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
@@ -338,6 +339,48 @@ it.effect(
     }).pipe(Effect.provide(harness()));
     return TestClock.setTime(takenAt).pipe(Effect.andThen(verify), provideDeterministicTestRuntime);
   },
+);
+
+it.effect("starts the wake runner after a minute without chat readiness", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const waiting = yield* Deferred.make<void>();
+    const started = yield* Deferred.make<void>();
+    const logs: Array<unknown> = [];
+    const tracer = Tracer.make({
+      span(options) {
+        const span = new Tracer.NativeSpan(options);
+        if (span.name === "WakeupRunner.start") Deferred.doneUnsafe(started, Effect.void);
+        return span;
+      },
+    });
+    yield* Layer.build(
+      KinLead.layerRuntime.pipe(
+        Layer.provide(external),
+        Layer.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({
+              KIN_MEMORY_REPOSITORIES: JSON.stringify([{ orgId, repoUrl: "fixture" }]),
+            }),
+          ),
+        ),
+        Layer.provide(Logger.layer([Logger.make(({ message }) => logs.push(message))])),
+      ),
+    ).pipe(
+      Effect.provideService(SqlStatement.CurrentTransformer, (statement) =>
+        statement.compile()[0].includes("WITH candidates(message_id)")
+          ? Deferred.succeed(waiting, undefined).pipe(Effect.andThen(Effect.never))
+          : Effect.succeed(statement),
+      ),
+      Effect.withTracer(tracer),
+    );
+    yield* Deferred.await(waiting);
+    yield* TestClock.adjust("59 seconds");
+    assert.isFalse(yield* Deferred.isDone(started));
+    yield* TestClock.adjust("1 second");
+    assert.isTrue(yield* Deferred.isDone(started));
+    assert.include(JSON.stringify(logs), "Kin chat catch-up did not finish before runner startup");
+  }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
 );
 
 it.effect("a cleared chat and each memory sync sweep deleted messages' quotes", () =>

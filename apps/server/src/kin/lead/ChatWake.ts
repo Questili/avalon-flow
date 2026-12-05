@@ -12,6 +12,7 @@ import {
   type KinReaction,
 } from "@t3tools/contracts";
 
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -31,6 +32,7 @@ import { codingAgentSource, storedStamp } from "./OutsideContent.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { speakerOrder } from "../floor/KinFloor.ts";
 import { InitialPass } from "../host/offlineCatchUp.ts";
+import { recordSkips } from "../host/offlineSkips.ts";
 import { unlessSealed } from "../replay/sealed.ts";
 import { KinPresence, queueLabel, syncQueued } from "../reply/KinPresence.ts";
 import { KinTeam } from "../team/KinTeam.ts";
@@ -85,7 +87,7 @@ const noLastAlive = Effect.succeed<ReadonlyMap<KinOrgId, number>>(new Map());
 const LIMIT_ID = "kin-dm-limit-";
 
 const unansweredNotice = Effect.fn("KinChatWake.unansweredNotice")(function* (
-  message: KinMessage,
+  message: Pick<KinMessage, "orgId" | "chatId">,
   messageId: KinMessageId,
   body: string,
   replyTo: KinMessageId | null = null,
@@ -138,7 +140,7 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
         ? null
         : DateTime.formatIso(DateTime.makeUnsafe(lastAlive - MINUTE_MS));
     // Human posts have neither an agent nor a thread, making their date range seekable.
-    const rows = yield* sql<{ messageId: string }>`
+    const rows = yield* sql<{ messageId: KinMessageId; chatId: KinChatId }>`
     WITH candidates(message_id) AS MATERIALIZED (
       SELECT message_id FROM kin_messages INDEXED BY idx_kin_messages_agent_thread
       WHERE org_id = ${orgId} AND author_agent_id IS NULL AND author_thread_id IS NULL
@@ -146,7 +148,7 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
       UNION
       SELECT ref FROM kin_offline_skips WHERE org_id = ${orgId} AND kind = 'message'
     )
-    SELECT DISTINCT m.message_id AS "messageId", m.created_at, m.seq
+    SELECT DISTINCT m.message_id AS "messageId", m.chat_id AS "chatId", m.created_at, m.seq
     FROM candidates
     CROSS JOIN kin_messages m ON m.message_id = candidates.message_id AND m.org_id = ${orgId}
     JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id AND c.archived_at IS NULL
@@ -168,6 +170,9 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
           SELECT 1 FROM json_each(m.mentions_json) j
           JOIN kin_chat_members x ON x.org_id = m.org_id AND x.chat_id = m.chat_id
             AND x.member_id = j.value AND x.principal_kind = 'agent' AND x.left_at IS NULL)))
+      AND NOT EXISTS (SELECT 1 FROM kin_offline_skips skip
+        WHERE skip.org_id = m.org_id AND skip.kind = 'message' AND skip.ref = m.message_id
+          AND skip.reason = 'catch_up_failed')
       AND NOT EXISTS (SELECT 1 FROM kin_messages n WHERE n.org_id = m.org_id
         AND n.message_id IN (${RETIRED_NOTICE_PREFIX} || m.message_id, ${UNANSWERED_NOTICE_PREFIX} || m.message_id))
       AND NOT EXISTS (SELECT 1 FROM kin_events e
@@ -196,21 +201,59 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
     ORDER BY m.created_at, m.seq, m.message_id`.pipe(
       Effect.mapError(toPersistenceSqlError("KinChatWake.catchUpOrg")),
     );
-    for (const row of rows) {
-      const message = yield* repo.getMessage({
-        orgId,
-        messageId: KinMessageId.make(row.messageId),
-      });
-      if (Option.isSome(message)) yield* visit(message.value);
+    for (const { messageId, chatId } of rows) {
+      yield* Effect.gen(function* () {
+        const message = yield* repo.getMessage({ orgId, messageId });
+        if (Option.isSome(message)) yield* visit(message.value);
+      }).pipe(
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterrupts(cause),
+          (cause) =>
+            Effect.gen(function* () {
+              yield* Effect.logError("Kin could not catch up a chat message", {
+                orgId,
+                messageId,
+                cause,
+              });
+              yield* unansweredNotice(
+                { orgId, chatId },
+                KinMessageId.make(UNANSWERED_NOTICE_PREFIX + messageId),
+                "Your message wasn't answered because Kin couldn't recover it after restarting.",
+                messageId,
+              ).pipe(
+                Effect.catchCause((noticeCause) =>
+                  Effect.logWarning("Kin could not post an unanswered-message notice", {
+                    orgId,
+                    messageId,
+                    cause: noticeCause,
+                  }),
+                ),
+              );
+              yield* recordSkips(orgId, "message", [
+                { ref: messageId, reason: "catch_up_failed", at: yield* Clock.currentTimeMillis },
+              ]).pipe(
+                Effect.catchCause((skipCause) =>
+                  Effect.logWarning("Kin could not record a failed chat catch-up", {
+                    orgId,
+                    messageId,
+                    cause: skipCause,
+                  }),
+                ),
+              );
+            }),
+        ),
+      );
     }
   },
   (effect, orgId) =>
     effect.pipe(
       Effect.as(true),
-      Effect.catchCause((cause) =>
-        Effect.logError("Kin chat wake-up catch-up failed", { orgId, cause }).pipe(
-          Effect.as(false),
-        ),
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterrupts(cause),
+        (cause) =>
+          Effect.logError("Kin chat wake-up catch-up failed", { orgId, cause }).pipe(
+            Effect.as(false),
+          ),
       ),
     ),
 );
@@ -234,8 +277,9 @@ const catchUp = Effect.fn("KinChatWake.catchUp")(
     }
     return failedOrgs;
   },
-  Effect.catchCause((cause) =>
-    Effect.logError("Kin chat wake-up catch-up failed", { cause }).pipe(Effect.as(null)),
+  Effect.catchCauseIf(
+    (cause) => !Cause.hasInterrupts(cause),
+    (cause) => Effect.logError("Kin chat wake-up catch-up failed", { cause }).pipe(Effect.as(null)),
   ),
 );
 

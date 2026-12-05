@@ -19,33 +19,35 @@ import { isSealed } from "../replay/sealed.ts";
 
 const OFFLINE_MS = 3 * HOUR_MS;
 
-const pendingNotices = Schema.fromJsonString(
+const offlineEntries = Schema.fromJsonString(
   Schema.Array(
-    Schema.Struct({
-      from: Schema.Int,
-      to: Schema.Int,
-      caughtUp: Schema.optionalKey(Schema.Int),
-      older: Schema.optionalKey(Schema.Int),
-      scheduled: Schema.optionalKey(Schema.Int),
-      checkIns: Schema.optionalKey(Schema.Int),
-    }),
+    Schema.Union([
+      Schema.Struct({
+        from: Schema.Int,
+        to: Schema.Int,
+        caughtUp: Schema.optionalKey(Schema.Int),
+        older: Schema.optionalKey(Schema.Int),
+        scheduled: Schema.optionalKey(Schema.Int),
+        checkIns: Schema.optionalKey(Schema.Int),
+      }),
+      Schema.Struct({ chatRecoveryFrom: Schema.Int }),
+    ]),
   ),
 );
-const decodeNotices = Schema.decodeEffect(pendingNotices);
-const encodeNotices = Schema.encodeEffect(pendingNotices);
+const decodeNotices = Schema.decodeEffect(offlineEntries);
+const encodeNotices = Schema.encodeEffect(offlineEntries);
 
 const excludeFailedOrgs = (sql: SqlClient.SqlClient, failedOrgs: ReadonlyArray<KinOrgId>) =>
   failedOrgs.length === 0 ? sql`` : sql`AND org_id NOT IN ${sql.in(failedOrgs)}`;
 
 const recordOfflineWindow = Effect.fn("KinOfflineCatchUp.recordOfflineWindow")(function* (
   now: number,
-  failedOrgs: ReadonlyArray<KinOrgId> = [],
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`UPDATE kin_org_state
     SET offline_notices_json = json_insert(offline_notices_json, '$[#]',
       json_object('from', last_alive_at, 'to', ${now}))
-    WHERE last_alive_at < ${now - OFFLINE_MS} ${excludeFailedOrgs(sql, failedOrgs)}`;
+    WHERE last_alive_at < ${now - OFFLINE_MS}`;
 });
 
 const pruneSkips = Effect.fn("KinOfflineCatchUp.pruneSkips")(function* (
@@ -70,15 +72,37 @@ export const markStarted = Effect.fn("KinOfflineCatchUp.markStarted")(function* 
   );
 });
 
-const writeHeartbeat = Effect.fn("KinOfflineCatchUp.writeHeartbeat")(function* (
-  now: number,
-  failedOrgs: ReadonlyArray<KinOrgId> = [],
-) {
+const writeHeartbeat = Effect.fn("KinOfflineCatchUp.writeHeartbeat")(function* (now: number) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO kin_org_state (org_id, last_alive_at, stop_managed)
-    SELECT org_id, ${now}, 0 FROM kin_orgs WHERE 1 ${excludeFailedOrgs(sql, failedOrgs)}
+    SELECT org_id, ${now}, 0 FROM kin_orgs WHERE 1
     ON CONFLICT (org_id) DO UPDATE SET last_alive_at = excluded.last_alive_at
     WHERE last_alive_at IS NULL OR last_alive_at < excluded.last_alive_at`;
+});
+
+// The chat cursor survives failed scans while last_alive_at keeps measuring process liveness.
+const saveChatWindow = Effect.fn("KinOfflineCatchUp.saveChatWindow")(function* (now: number) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_org_state (org_id, offline_notices_json, stop_managed)
+    SELECT org_id, json_array(json_object('chatRecoveryFrom', ${now})), 0 FROM kin_orgs WHERE 1
+    ON CONFLICT (org_id) DO UPDATE SET offline_notices_json = json_insert(
+      offline_notices_json, '$[#]', json_object('chatRecoveryFrom', COALESCE(last_alive_at, ${now}))
+    ) WHERE NOT EXISTS (
+      SELECT 1 FROM json_each(kin_org_state.offline_notices_json)
+      WHERE json_type(value, '$.chatRecoveryFrom') = 'integer'
+    )`;
+});
+
+const clearChatWindows = Effect.fn("KinOfflineCatchUp.clearChatWindows")(function* (
+  failedOrgs: ReadonlyArray<KinOrgId>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`UPDATE kin_org_state AS state
+    SET offline_notices_json = json_remove(state.offline_notices_json, '$[' || cursor.key || ']')
+    FROM (
+      SELECT org_id, key FROM kin_org_state, json_each(offline_notices_json)
+      WHERE json_type(value, '$.chatRecoveryFrom') = 'integer' ${excludeFailedOrgs(sql, failedOrgs)}
+    ) AS cursor WHERE state.org_id = cursor.org_id`;
 });
 
 const countCaughtUp = Effect.fn("KinOfflineCatchUp.countCaughtUp")(function* (
@@ -115,16 +139,19 @@ const countSkipped = Effect.fn("KinOfflineCatchUp.countSkipped")(function* (
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ kind: string; total: number }>`SELECT kind, COUNT(*) AS total
     FROM kin_offline_skips WHERE org_id = ${orgId} AND at > ${from} AND at <= ${to}
+      AND reason <> 'catch_up_failed'
     GROUP BY kind ORDER BY kind`;
   const total = (kind: string) => rows.find((row) => row.kind === kind)?.total ?? 0;
   return { older: total("message"), scheduled: total("scheduled"), checkIns: total("check_in") };
 });
 
-export const deliverPending = Effect.fn("KinOfflineCatchUp.deliverPending")(function* () {
+export const deliverPending = Effect.fn("KinOfflineCatchUp.deliverPending")(function* (
+  failedOrgs: ReadonlyArray<KinOrgId> = [],
+) {
   const sql = yield* SqlClient.SqlClient;
   const care = yield* KinHostCare;
   const orgs = yield* sql<{ orgId: KinOrgId }>`SELECT org_id AS "orgId" FROM kin_org_state
-    WHERE offline_notices_json <> '[]' ORDER BY org_id`;
+    WHERE offline_notices_json <> '[]' ${excludeFailedOrgs(sql, failedOrgs)} ORDER BY org_id`;
   for (const { orgId } of orgs)
     yield* sql
       .withTransaction(
@@ -135,6 +162,10 @@ export const deliverPending = Effect.fn("KinOfflineCatchUp.deliverPending")(func
           const pending = yield* decodeNotices(row.pending);
           const stillPending = [];
           for (const notice of pending) {
+            if ("chatRecoveryFrom" in notice) {
+              stillPending.push(notice);
+              continue;
+            }
             // A notice counted before skips were recorded keeps its skips unknown.
             const counted =
               notice.caughtUp === undefined
@@ -200,41 +231,45 @@ const initialPassLayer = (reportOffline: boolean) =>
       yield* Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
         const rows = yield* sql<{ orgId: KinOrgId; lastAlive: number }>`
-        SELECT org_id AS "orgId", last_alive_at AS "lastAlive"
-        FROM kin_org_state WHERE last_alive_at IS NOT NULL`.pipe(
+          SELECT org_id AS "orgId", COALESCE((
+            SELECT json_extract(value, '$.chatRecoveryFrom')
+            FROM json_each(offline_notices_json)
+            WHERE json_type(value, '$.chatRecoveryFrom') = 'integer'
+          ), last_alive_at) AS "lastAlive"
+          FROM kin_org_state WHERE last_alive_at IS NOT NULL`.pipe(
           Effect.catch((cause) =>
             Effect.logWarning("Kin offline window unavailable", { cause }).pipe(Effect.as(null)),
           ),
         );
-        yield* pruneSkips(now, false).pipe(
-          Effect.catch((cause) => Effect.logWarning("Kin offline skip cleanup failed", { cause })),
-        );
-        yield* Deferred.succeed(
-          started,
-          rows === null ? null : new Map(rows.map(({ orgId, lastAlive }) => [orgId, lastAlive])),
-        );
-        const failedOrgs = yield* Deferred.await(chatDone);
-        // Each incomplete scan keeps its window and skip rows through the next startup.
-        if (failedOrgs !== null) {
-          yield* sql
-            .withTransaction(
-              (reportOffline ? recordOfflineWindow(now, failedOrgs) : Effect.void).pipe(
-                Effect.andThen(writeHeartbeat(now, failedOrgs)),
-                Effect.andThen(pruneSkips(now, true, failedOrgs)),
-              ),
-            )
-            .pipe(
-              Effect.catch((cause) => Effect.logWarning("Kin liveness write failed", { cause })),
-            );
+        const tracking = yield* sql
+          .withTransaction(
+            (reportOffline ? recordOfflineWindow(now) : Effect.void).pipe(
+              Effect.andThen(saveChatWindow(now)),
+              Effect.andThen(writeHeartbeat(now)),
+              Effect.andThen(pruneSkips(now, false)),
+            ),
+          )
+          .pipe(
+            Effect.as(true),
+            Effect.catch((cause) =>
+              Effect.logWarning("Kin liveness write failed", { cause }).pipe(Effect.as(false)),
+            ),
+          );
+        if (tracking)
           yield* Clock.currentTimeMillis.pipe(
-            Effect.flatMap((at) => writeHeartbeat(at, failedOrgs)),
+            Effect.flatMap(writeHeartbeat),
             Effect.catch((cause) => Effect.logWarning("Kin liveness write failed", { cause })),
             Effect.schedule(Schedule.spaced(MINUTE_MS)),
             Effect.delay(MINUTE_MS),
             Effect.forkScoped,
           );
-        }
-        if (Option.isNone(care)) return;
+        yield* Deferred.succeed(
+          started,
+          rows === null ? null : new Map(rows.map(({ orgId, lastAlive }) => [orgId, lastAlive])),
+        );
+
+        const failedOrgs = yield* Deferred.await(chatDone);
+        if (failedOrgs === null || Option.isNone(care)) return;
         if (yield* Deferred.await(sourcesRegistered)) {
           yield* Effect.forEach(sources, (source) => Deferred.await(source.first), {
             discard: true,
@@ -244,7 +279,7 @@ const initialPassLayer = (reportOffline: boolean) =>
             discard: true,
           });
         }
-        yield* deliverPending().pipe(
+        yield* deliverPending(failedOrgs).pipe(
           Effect.provideService(KinHostCare, care.value),
           Effect.catch((cause) => Effect.logWarning("Kin offline notice scan failed", { cause })),
           Effect.repeat(Schedule.spaced("1 hour")),
@@ -254,10 +289,26 @@ const initialPassLayer = (reportOffline: boolean) =>
       return {
         started: Deferred.await(started).pipe(Effect.asVoid),
         lastAlive: Deferred.await(started),
-        chatDone: Effect.fn("KinOfflineCatchUp.chatDone")(
-          (failedOrgs: ReadonlyArray<KinOrgId> | null) =>
-            Deferred.succeed(chatDone, failedOrgs).pipe(Effect.asVoid),
-        ),
+        chatDone: Effect.fn("KinOfflineCatchUp.chatDone")(function* (
+          failedOrgs: ReadonlyArray<KinOrgId> | null,
+        ) {
+          if (failedOrgs !== null) {
+            const now = yield* Clock.currentTimeMillis;
+            yield* sql
+              .withTransaction(
+                clearChatWindows(failedOrgs).pipe(
+                  Effect.andThen(pruneSkips(now, true, failedOrgs)),
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                ),
+              )
+              .pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("Kin offline skip cleanup failed", { cause }),
+                ),
+              );
+          }
+          yield* Deferred.succeed(chatDone, failedOrgs);
+        }),
         chatReady: Deferred.await(chatDone).pipe(Effect.asVoid),
         sourcesRegistered: Effect.fn("KinOfflineCatchUp.sourcesRegistered")((built: boolean) =>
           Deferred.succeed(sourcesRegistered, built).pipe(Effect.asVoid),
