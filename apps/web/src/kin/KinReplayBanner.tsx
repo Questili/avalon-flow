@@ -10,29 +10,59 @@ import { useEffect, useState, type ReactNode } from "react";
 const decode = Schema.decodeUnknownOption(KinReplayState);
 
 export function KinReplayFrame({ children }: { children: ReactNode }) {
-  const [replay, setReplay] = useState<KinReplayState | null>(null);
+  const sealedBuild = import.meta.env.VITE_KIN_SEALED === "1";
+  const [replay, setReplay] = useState<KinReplayState | "unknown" | null>(
+    sealedBuild ? "unknown" : null,
+  );
   const locale = useLocale();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- load the local server's seal and cookie-bound identity.
   useEffect(() => {
     if (!isLocalLoopbackHost(window.location.hostname)) return;
-    const abort = new AbortController();
-    void fetch(KIN_REPLAY_STATE_ROUTE, { signal: abort.signal, credentials: "same-origin" })
-      .then(async (response) =>
-        response.ok ? Option.getOrNull(decode(await response.json())) : null,
-      )
-      .then(setReplay)
-      .catch(() => undefined);
-    return () => abort.abort();
-  }, []);
+    let request: AbortController | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let knownSealed = sealedBuild;
+    const refresh = async () => {
+      request?.abort();
+      clearTimeout(retry);
+      const next = new AbortController();
+      request = next;
+      const state = await fetch(KIN_REPLAY_STATE_ROUTE, {
+        signal: next.signal,
+        credentials: "same-origin",
+      })
+        .then(async (response) =>
+          response.ok ? Option.getOrNull(decode(await response.json())) : null,
+        )
+        .catch(() => null);
+      if (next.signal.aborted) return;
+      if (state !== null) knownSealed = true;
+      setReplay(state ?? (knownSealed ? "unknown" : null));
+      if (state === null && knownSealed) retry = setTimeout(refresh, 3000);
+    };
+    void refresh();
+    window.addEventListener("online", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("focus", refresh);
+      request?.abort();
+      clearTimeout(retry);
+    };
+  }, [sealedBuild]);
   if (replay === null) return children;
 
-  const time = formatKinWhen(DateTime.toEpochMillis(replay.takenAt), "dateTimeYear", { locale });
+  const time =
+    replay === "unknown"
+      ? null
+      : formatKinWhen(DateTime.toEpochMillis(replay.takenAt), "dateTimeYear", { locale });
   return (
     <div className="flex h-full min-h-0 flex-col">
       <aside className="flex shrink-0 items-center justify-center gap-2 border-b border-border bg-muted px-3 py-1.5 text-center text-sm font-medium text-foreground [overflow-wrap:anywhere]">
         <ArchiveIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="text-balance">
-          {replay.person ? (
+          {replay === "unknown" ? (
+            <T>Sealed copy · state unknown</T>
+          ) : replay.person ? (
             <T>
               Sealed copy · as <Var>{replay.person.displayName}</Var> · data from <Var>{time}</Var>
             </T>

@@ -69,6 +69,9 @@ export const validate = Effect.fn("KinReplay.validate")(function* () {
         "A stamped replay copy only runs in a loopback dev server with KIN_SEALED=1 and no host policy.",
     });
 
+  if ((yield* Config.String("KIN_REPLAY_LAUNCHED").pipe(Config.withDefault(""))) !== "1")
+    return yield* new KinSealError({ message: "Start this sealed copy with kv replay up." });
+
   const rows = yield* sql<{ readonly taken_at: number }>`SELECT taken_at FROM kin_replay_seal`;
   const takenAt = rows[0]?.taken_at;
   if (

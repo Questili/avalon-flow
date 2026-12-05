@@ -53,6 +53,7 @@ export function replayProcess(instance: Instance, serverPort?: number): ReplayPr
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "false",
     KIN_ENABLED: "true",
     KIN_SEALED: "1",
+    VITE_KIN_SEALED: "1",
     T3CODE_DEV_INSTANCE: instance.name,
     CI: "1",
     NPM_CONFIG_OFFLINE: "true",
@@ -73,6 +74,38 @@ export function replayProcess(instance: Instance, serverPort?: number): ReplayPr
       (allow network-bind (local ip "localhost:*"))
       (deny file-read* (regex #${JSON.stringify(`^${ROOT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/(.*/)?\\.env($|\\.)`)}))`,
   };
+}
+
+const outboundProbe = `
+  const socket = require("node:net").connect(Number(process.argv[1]), "127.0.0.1");
+  socket.once("connect", () => { process.exitCode = 10; socket.destroy(); });
+  socket.once("error", (error) => {
+    process.exitCode = error.code === "EPERM" || error.code === "EACCES" ? 11 : 12;
+  });
+`;
+
+export async function probeReplaySandbox(replay: ReplayProcess): Promise<"on" | "off" | "unknown"> {
+  if (!sandboxAvailable() || replay.serverPort === undefined) return "unknown";
+  const listener = NodeNet.createServer((socket) => socket.destroy());
+  try {
+    await new Promise<void>((resolve, reject) => {
+      listener.once("error", reject);
+      listener.listen(0, "127.0.0.1", resolve);
+    });
+    const address = listener.address();
+    if (address === null || typeof address === "string" || address.port === replay.serverPort)
+      return "unknown";
+    const result = NodeChildProcess.spawnSync(
+      sandbox,
+      ["-p", replay.profile, process.execPath, "-e", outboundProbe, String(address.port)],
+      { env: replay.env, timeout: 3000 },
+    );
+    return result.status === 11 ? "on" : result.status === 10 ? "off" : "unknown";
+  } catch {
+    return "unknown";
+  } finally {
+    await new Promise<void>((resolve) => listener.close(() => resolve()));
+  }
 }
 
 export function prepareReplayProcess(instance: Instance, replay: ReplayProcess) {

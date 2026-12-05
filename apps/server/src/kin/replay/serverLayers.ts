@@ -15,6 +15,7 @@ import * as BankAlertReader from "../work/statements/BankAlertReader.ts";
 import { withoutReplayRecovery } from "./runtimeRecovery.ts";
 import * as Seal from "./sealed.ts";
 
+export { analytics, providerInstances, usageSources } from "./hostServices.ts";
 export { offlineInstallers } from "./providerInstallers.ts";
 export { layerRoutes } from "../layer.ts";
 

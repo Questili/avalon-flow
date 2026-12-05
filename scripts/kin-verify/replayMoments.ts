@@ -58,6 +58,10 @@ export function recordedMoments(db: NodeSqlite.DatabaseSync, orgId: string): Rea
           CASE WHEN delivered_at IS NULL THEN 'undelivered' ELSE 'delivered' END, chat_id, person_id
         FROM kin_held_posts WHERE org_id = ?1
         UNION ALL
+        SELECT json_extract(before_json, '$.held_at'), 'held', json_extract(before_json, '$.hold_id'),
+          'sealed_at_import', json_extract(before_json, '$.chat_id'), json_extract(before_json, '$.person_id')
+        FROM kin_replay_parked WHERE source = 'kin_held_posts' AND json_extract(before_json, '$.org_id') = ?1
+        UNION ALL
         SELECT coalesce(i.consumed_at, i.received_at), 'reminder', i.fire_id,
           json_extract(i.outcome_json, '$.outcome'), s.chat_id,
           coalesce(json_extract(i.payload_json, '$.payload.subject.person'), s.said_by)

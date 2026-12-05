@@ -8,6 +8,8 @@ import * as DateTime from "effect/DateTime";
 
 import { sqlite } from "./actors.ts";
 import { gitHead, isInside, LIVE_T3, ROOT } from "./instance.ts";
+import { parkReplayBacklog } from "./replayBacklog.ts";
+import { snapshotTime } from "./replayTime.ts";
 import { replayColumns, replayOtherColumns } from "./replayColumns.ts";
 import { keepsRows, threadTables } from "./replayPolicy.ts";
 import { VerifyError } from "./rpc.ts";
@@ -52,7 +54,7 @@ export function rejectLiveSnapshot(snapshot: string) {
     if (live !== undefined && info.ino === live.ino && info.dev === live.dev)
       throw new VerifyError("Use a detached SQLite snapshot, not a live app database.");
   }
-  return { source, takenAt: Math.trunc(info.mtimeMs), size: info.size };
+  return { source, size: info.size };
 }
 
 const tables = (db: NodeSqlite.DatabaseSync) =>
@@ -107,12 +109,7 @@ function cloneInMemory(source: NodeSqlite.DatabaseSync, target: NodeSqlite.Datab
   return hash;
 }
 
-export function stripAndStamp(
-  db: NodeSqlite.DatabaseSync,
-  takenAt: number,
-  hash: string,
-  commit: string,
-) {
+function stripAndStamp(db: NodeSqlite.DatabaseSync, hash: string, commit: string) {
   verifyReplaySchema(db);
   const names = new Map(tables(db).map((entry) => [entry.name, entry]));
   const required = [
@@ -139,6 +136,7 @@ export function stripAndStamp(
   )
     throw new VerifyError("Snapshot does not hold the reserved company and owner.");
 
+  const takenAt = snapshotTime(db);
   const operations: Record<string, number> = {};
   const run = (name: string, statement: string, ...params: (number | string)[]) => {
     operations[name] = Number(db.prepare(statement).run(...params).changes);
@@ -292,16 +290,8 @@ export function stripAndStamp(
       "kin_scheduled_memory",
       `UPDATE kin_scheduled_memory SET title = 'Scheduled item from memory', words = ''`,
     );
-    guarded(
-      "kin_scheduled_control",
-      `UPDATE kin_scheduled_control SET waiting_fire = NULL, waiting_until = NULL
-      WHERE waiting_fire IS NOT NULL OR waiting_until IS NOT NULL`,
-    );
-    for (const table of ["kin_schedules", "kin_scheduled_tasks"])
-      guarded(
-        table,
-        `UPDATE ${identifier(table)} SET run_now_at = NULL WHERE run_now_at IS NOT NULL`,
-      );
+    guarded("kin_grants", "UPDATE kin_grants SET compact='' WHERE compact<>''");
+    Object.assign(operations, parkReplayBacklog(db, takenAt));
     if (columns(db, "kin_people").includes("github_login_pending"))
       run(
         "pending account claims",
@@ -343,7 +333,7 @@ export function stripAndStamp(
 }
 
 export function importSnapshot(snapshot: string, home: string) {
-  const { source, takenAt, size } = rejectLiveSnapshot(snapshot);
+  const { source, size } = rejectLiveSnapshot(snapshot);
   pathOutside(home, NodePath.dirname(home));
   NodeFS.mkdirSync(NodePath.dirname(home), { recursive: true, mode: 0o700 });
   NodeFS.mkdirSync(home, { mode: 0o700 });
@@ -358,7 +348,7 @@ export function importSnapshot(snapshot: string, home: string) {
       } finally {
         readOnly.close();
       }
-      const counts = stripAndStamp(db, takenAt, hash, gitHead());
+      const counts = stripAndStamp(db, hash, gitHead());
       const partial = NodePath.join(home, "stamped.sqlite");
       db.prepare("VACUUM INTO ?").run(NodeURL.pathToFileURL(partial).href);
       const compacted = new (sqlite().DatabaseSync)(partial);

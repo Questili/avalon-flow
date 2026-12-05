@@ -6,8 +6,19 @@ import * as NodeSqlite from "node:sqlite";
 
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
+import { KinOrgId } from "@t3tools/contracts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { describe, it } from "@effect/vitest";
 import { expect } from "vite-plus/test";
+import { Scheduler } from "../../scheduling/Scheduler.ts";
+import * as Queue from "../lead/KinEventQueue.ts";
+import { duePosts } from "../social/rows.ts";
+import { deliverHeld } from "../triggers/heldDelivery.ts";
+import * as TriggerInbox from "../triggers/KinTriggerInbox.ts";
+import * as TriggerScheduler from "../triggers/KinTriggerScheduler.ts";
+import * as TriggerStore from "../triggers/KinTriggerStore.ts";
 
 import { runKinMigrations } from "../persistence/KinMigrations.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
@@ -18,6 +29,7 @@ import {
 } from "../../../../../scripts/kin-verify/replayImport.ts";
 import { recordedMoments } from "../../../../../scripts/kin-verify/replayMoments.ts";
 import { emptyKinTables, keepsRows } from "../../../../../scripts/kin-verify/replayPolicy.ts";
+import { KinSealed } from "./sealed.ts";
 
 const at = "2026-12-05T12:00:00.000Z";
 const original = Effect.fn("ReplayImport.fixture")(function* () {
@@ -100,6 +112,108 @@ const seed = (db: NodeSqlite.DatabaseSync) => {
 };
 
 describe("sealed replay import", () => {
+  it.effect("parks copied backlog before any seal-aware service runs", () =>
+    Effect.gen(function* () {
+      const { dir, source } = yield* original();
+      using db = new NodeSqlite.DatabaseSync(source);
+      seed(db);
+      db.exec(`
+        INSERT INTO kin_org_state (org_id,last_alive_at,offline_notices_json)
+          VALUES ('kin-default',100,'[{"from":50,"to":100}]');
+        INSERT INTO kin_events (event_id,org_id,agent_id,tag,priority,json,received_at,queued_at)
+          VALUES ('queued','kin-default','lead','routine','P1','{}',100,100);
+        INSERT INTO kin_triggers (trigger_id,org_id,subject_json,schedule_json,time_zone,enabled,next_run_at,created_at,updated_at)
+          VALUES ('due','kin-default','{"type":"routine","routine":"owner_check"}',
+            '{"type":"once","at":"1970-01-01T00:00:00.200Z"}','UTC',1,200,100,100);
+        INSERT INTO kin_trigger_inbox (fire_id,org_id,payload_json,received_at)
+          VALUES ('inbox','kin-default','{}',100);
+        INSERT INTO kin_deferral_runs VALUES ('kin-default','deferral','armed',200,'remind','{}',100);
+        INSERT INTO kin_lead_deliveries (org_id,event_id,kind,agent_id,chat_id,widget_id,widget_type,state_json,fallback_body,deadline_at,status,created_at,updated_at)
+          VALUES ('kin-default','queued','reminder','lead','chat','widget','reminder','{}','fixture',200,'pending',100,100);
+        INSERT INTO kin_pending_actions (action_id,org_id,idempotency_key,kind,target_json,resolved_json,target_digest,nonce,revision,reason,requested_by_agent_id,requested_by_thread_id,provenance_json,required_approvers_json,state,created_at,updated_at,expires_at)
+          VALUES ('approval','kin-default','key','fixture','{}','{}','hash','fixture',0,'fixture','lead','thread-running','{}','[]','approved',100,100,200);
+        INSERT INTO kin_social_posts (org_id,post_id,kind,caption,at_ms,state,agent_id,created_at,updated_at)
+          VALUES ('kin-default','post','post','Fixture post',200,'scheduling','lead',100,100);
+      `);
+      const home = NodePath.join(dir, "sealed");
+      importSnapshot(source, home);
+      using imported = new NodeSqlite.DatabaseSync(NodePath.join(home, BASELINE), {
+        readOnly: true,
+      });
+      for (const sql of [
+        "SELECT 1 FROM kin_events WHERE state IN ('queued','claimed')",
+        "SELECT 1 FROM kin_triggers WHERE enabled=1 OR next_run_at IS NOT NULL",
+        "SELECT 1 FROM kin_trigger_inbox WHERE consumed_at IS NULL",
+        "SELECT 1 FROM kin_deferral_runs WHERE state IN ('armed','pending','snoozed','started')",
+        "SELECT 1 FROM kin_lead_deliveries WHERE status='pending'",
+        "SELECT 1 FROM kin_held_posts WHERE delivered_at IS NULL",
+        "SELECT 1 FROM kin_pending_actions WHERE state IN ('awaiting_approval','approved','executing')",
+        "SELECT 1 FROM kin_social_posts WHERE state IN ('scheduling','scheduled','undoing')",
+        "SELECT 1 FROM kin_org_state WHERE offline_notices_json <> '[]' OR last_alive_at IS NOT NULL",
+      ])
+        expect(imported.prepare(sql).all(), sql).toEqual([]);
+      expect(
+        recordedMoments(imported, "kin-default").find((moment) => moment.ref === "hold"),
+      ).toMatchObject({ kind: "held", code: "sealed_at_import" });
+      expect(imported.prepare("SELECT state_reason FROM kin_pending_actions").get()).toEqual({
+        state_reason: "sealed_at_import",
+      });
+      const unexpectedDelivery = () => Effect.die("An old-style consumer acted on copied backlog");
+      yield* Effect.gen(function* () {
+        const now = Date.parse(at) + 86_400_000;
+        yield* TestClock.setTime(now);
+        const orgId = KinOrgId.make("kin-default");
+        yield* (yield* TriggerScheduler.KinTriggerScheduler).runDue();
+        expect(yield* (yield* Queue.KinEventQueue).readyLeads(orgId)).toEqual([]);
+        expect(yield* (yield* TriggerInbox.KinTriggerInbox).listPending(orgId)).toEqual([]);
+        expect(yield* duePosts(now)).toEqual([]);
+        expect(
+          yield* deliverHeld(
+            orgId,
+            { notice: unexpectedDelivery, dismissArrival: unexpectedDelivery },
+            { notify: unexpectedDelivery },
+          ),
+        ).toBe(0);
+        const sql = yield* SqlClient.SqlClient;
+        expect(yield* sql`SELECT fire_id FROM kin_trigger_fires`).toEqual([]);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            TriggerScheduler.layer.pipe(Layer.provide(TriggerStore.layer)),
+            TriggerInbox.layer,
+            Queue.layer,
+          ),
+        ),
+        Effect.provideService(Scheduler, { register: () => Effect.void }),
+        Effect.provideService(KinSealed, null),
+        Effect.provide(NodeSqliteClient.layer({ filename: NodePath.join(home, BASELINE) })),
+      );
+    }),
+  );
+
+  it.effect("uses the newest recorded activity, not the snapshot file's transfer time", () =>
+    Effect.gen(function* () {
+      const { dir, source } = yield* original();
+      {
+        using db = new NodeSqlite.DatabaseSync(source);
+        seed(db);
+        db.prepare("INSERT INTO kin_org_state (org_id,last_alive_at) VALUES ('kin-default',?)").run(
+          Date.parse("2026-12-05T13:00:05.678Z"),
+        );
+      }
+      const transfer = Date.parse("2026-12-06") / 1000;
+      NodeFS.utimesSync(source, transfer, transfer);
+      const home = NodePath.join(dir, "sealed");
+      importSnapshot(source, home);
+      using imported = new NodeSqlite.DatabaseSync(NodePath.join(home, BASELINE), {
+        readOnly: true,
+      });
+      expect(imported.prepare("SELECT taken_at FROM kin_replay_seal").get()).toEqual({
+        taken_at: Date.parse("2026-12-05T13:00:05.678Z"),
+      });
+    }),
+  );
+
   it.effect(
     "copies committed WAL pages without writing the source and strips known credential stores",
     () =>

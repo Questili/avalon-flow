@@ -30,6 +30,7 @@ import { keepsRows } from "./replayPolicy.ts";
 import {
   chooseReplayPort,
   prepareReplayProcess,
+  probeReplaySandbox,
   replayProcess,
   sandboxAvailable,
 } from "./replayProcess.ts";
@@ -64,6 +65,14 @@ const usingBaseline = <A>(root: string, use: (db: NodeSqlite.DatabaseSync) => A)
   try {
     if (db.prepare("SELECT taken_at FROM kin_replay_seal").all().length !== 1)
       throw new VerifyError("Replay seal is invalid. Import the snapshot again.");
+    if (
+      !db
+        .prepare("SELECT 1 FROM sqlite_schema WHERE name='kin_replay_parked' AND type='table'")
+        .get()
+    )
+      throw new VerifyError(
+        "This copy predates backlog parking. Import the original snapshot into a new directory.",
+      );
     return use(db);
   } finally {
     db.close();
@@ -257,6 +266,7 @@ async function doctor(root: string, one: Instance) {
   const providersOff =
     settings !== undefined &&
     Object.values(settings.providerInstances).every((provider) => !provider.enabled);
+  const profile = await probeReplaySandbox(replayProcess(one, Number(new URL(state.origin).port)));
   const stubLog = NodePath.join(one.meta, "no-models", "calls.log");
   const providersInvoked = NodeFS.existsSync(stubLog) && NodeFS.statSync(stubLog).size > 0;
   const sockets = NodeChildProcess.spawnSync(
@@ -288,7 +298,7 @@ async function doctor(root: string, one: Instance) {
     "Lock 2 · running server validated stamp, dev mode, loopback bind and no host markers: on",
   );
   console.log(
-    `Lock 3 · macOS sandbox / providers disabled: ${providersOff ? "on" : "OFF"}; provider stub calls ${providersInvoked ? "present" : "none"}; sockets ${loopback ? "loopback only" : "not verified"}`,
+    `Lock 3 · macOS sandbox outbound probe: ${profile}; providers disabled: ${providersOff ? "on" : "off"}; provider stub calls ${providersInvoked ? "present" : "none"}; sockets ${loopback ? "loopback only" : "not verified"}`,
   );
   const fileVault = NodeChildProcess.spawnSync("/usr/bin/fdesetup", ["status"], {
     encoding: "utf8",
@@ -316,7 +326,7 @@ async function doctor(root: string, one: Instance) {
     "telemetry, external updates, relay and tunnels",
   ])
     console.log(`  off · ${path} (seal policy)`);
-  if (leftover !== 0 || !providersOff || providersInvoked || !loopback)
+  if (leftover !== 0 || profile !== "on" || !providersOff || providersInvoked || !loopback)
     throw new VerifyError("One of the replay locks could not be verified.");
 }
 

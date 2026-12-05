@@ -295,7 +295,18 @@ export async function startServer(
   }
   const child = NodeChildProcess.spawn(
     replay === undefined ? process.execPath : "/usr/bin/sandbox-exec",
-    replay === undefined ? args : ["-p", replay.profile, process.execPath, ...args],
+    replay === undefined
+      ? args
+      : [
+          "-p",
+          replay.profile,
+          "/bin/sh",
+          "-c",
+          'export KIN_REPLAY_LAUNCHED=1; exec "$@"',
+          "kin-replay",
+          process.execPath,
+          ...args,
+        ],
     { cwd: ROOT, env, detached: true, stdio: ["ignore", log, log] },
   );
   NodeFS.closeSync(log);

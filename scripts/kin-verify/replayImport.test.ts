@@ -10,7 +10,12 @@ import * as NodeOS from "node:os";
 import { afterEach, expect, vi } from "vite-plus/test";
 
 import { requireSealedView } from "./replay.ts";
-import { prepareReplayProcess, replayProcess, sandboxAvailable } from "./replayProcess.ts";
+import {
+  prepareReplayProcess,
+  probeReplaySandbox,
+  replayProcess,
+  sandboxAvailable,
+} from "./replayProcess.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -56,6 +61,27 @@ const readOutput = <E>(stream: Stream.Stream<Uint8Array, E>) =>
       (out, chunk) => out + chunk,
     ),
   );
+
+it.live.runIf(sandboxAvailable())("measures the profile even when providers are disabled", () =>
+  Effect.gen(function* () {
+    const backend = yield* openListener("127.0.0.1");
+    const home = "/fixture/replay";
+    const instance = { name: "fixture", home, meta: home, userdata: home };
+    const profile = replayProcess(instance, listenerPort(backend));
+    expect(yield* Effect.promise(() => probeReplaySandbox(profile))).toBe("on");
+    expect(
+      yield* Effect.promise(() =>
+        probeReplaySandbox({
+          ...profile,
+          profile: "(version 1)(allow default)",
+        }),
+      ),
+    ).toBe("off");
+    expect(yield* Effect.promise(() => probeReplaySandbox(replayProcess(instance)))).toBe(
+      "unknown",
+    );
+  }),
+);
 
 it.live.runIf(sandboxAvailable())(
   "allows the replay backend but refuses other ports in the real sandbox",

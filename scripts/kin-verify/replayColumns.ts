@@ -537,6 +537,7 @@ export const replayOtherColumns = new Map([
     "kin_push_devices_next",
     "aps_environment created_at device_label org_id person_id platform proof_key_thumbprint session_id token updated_at",
   ],
+  ["kin_replay_parked", "before_json row_key source"],
   ["kin_replay_interruptions", "kind id thread_id original_status original_recovery"],
   [
     "kin_replay_native_schedules",

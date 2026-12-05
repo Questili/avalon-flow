@@ -19,6 +19,7 @@ const when = (
     checkout?: string;
     host?: string;
     tail?: boolean;
+    launched?: boolean;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -51,6 +52,7 @@ const when = (
             ConfigProvider.layer(
               ConfigProvider.fromUnknown({
                 ...(requested ? { KIN_SEALED: "1" } : {}),
+                ...(options.launched === false ? {} : { KIN_REPLAY_LAUNCHED: "1" }),
                 ...(options.checkout === undefined ? {} : { KIN_CHECKOUT: options.checkout }),
               }),
             ),
@@ -82,6 +84,13 @@ describe("replay seal", () => {
         const failure = yield* Effect.flip(check);
         assert.strictEqual(failure._tag, "KinSealError");
       }
+    }),
+  );
+
+  it.effect("tells a hand-started sealed server to use the launcher", () =>
+    Effect.gen(function* () {
+      const failure = yield* Effect.flip(when(true, true, { launched: false }));
+      assert.include(failure.message, "kv replay up");
     }),
   );
 });

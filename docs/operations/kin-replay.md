@@ -24,10 +24,10 @@ kv replay down
 Use `--dir <new-directory>` to keep more than one backup; pass the same directory to each command.
 The default is `~/.local/share/kin-rehearsal/replay/default`. The original is opened read-only; the
 strip happens in memory before publishing the sealed baseline, so import needs RAM for multiple
-copies of the database. “Data from” is the snapshot file's modification time. Preserve that time
-when copying a backup to the Mac. If you import a newer schema, use a checkout that knows its
-schema rather than bypassing the review. Reimport an old sealed baseline to get the current replay
-schema.
+copies of the database. “Data from” is the newest recorded activity inside the snapshot, not the
+file's transfer time or a future appointment. If you import a newer schema, use a checkout that
+knows its schema rather than bypassing the review. To replace a copy made by an older replay
+importer, import the original snapshot into a new directory.
 
 Open the one-time link in a separate browser profile for each person. A moment prints a sign-in
 link and, separately, the chat address; some records no longer identify a visible chat or person.
@@ -39,8 +39,9 @@ for display only, not as executable tasks. Run now and schedule edits are disabl
 
 Use the launcher, not a hand-started development server. It requires the macOS network sandbox;
 there is no unrestricted fallback. The sandbox allows outbound TCP only to the chosen backend
-port on this Mac; the backend binds to loopback. The local web
-client receives a policy that blocks third-party subresources. No setup files, attachments, or
+port on this Mac; the backend binds to loopback. The replay dev web server applies a policy that
+blocks third-party subresources to the documents it serves. Proxied APIs use their own attachment
+and visual policies. No setup files, attachments, or
 memory repository are transferred. SQLite credentials and pending external work are stripped or
 neutralized; normal sign-in creates local-only sessions. A background turn is never required to
 sign in or inspect a chat.

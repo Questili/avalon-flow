@@ -15,6 +15,9 @@ import { NpmRelease } from "../../cloud/npmRelease.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import { AntigravityInstallation } from "../../provider/AntigravityInstallation.ts";
 import { CodexInstallation } from "../../provider/CodexInstallation.ts";
+import { ProviderInstanceRegistry } from "../../provider/ProviderInstanceRegistry.ts";
+import { ProviderInstanceRegistryMutator } from "../../provider/ProviderInstanceRegistryMutator.ts";
+import { UsageLimitSources } from "../../usage/UsageLimitSources.ts";
 import * as EgressGuard from "../connections/EgressGuard.ts";
 import { Memory, MemoryRecoveryHooks } from "../memory/Memory.ts";
 import * as MemoryConfig from "../memory/MemoryConfig.ts";
@@ -32,11 +35,42 @@ import { replayProcess } from "../../../../../scripts/kin-verify/replayProcess.t
 import { fetchLayer } from "./httpTransport.ts";
 import { offlineInstallers } from "./providerInstallers.ts";
 import { KinSealed } from "./sealed.ts";
+import { analytics, providerInstances, usageSources } from "./hostServices.ts";
 import { withoutReplayRecovery } from "./runtimeRecovery.ts";
 import { connectAllowed } from "./serverLayers.ts";
 import { releaseLayer as releases, rpcScopes } from "./socketPolicy.ts";
 
 const sealed = { takenAt: 1 };
+
+it.effect("a sealed host does not build live provider probes, analytics or quota refresh", () =>
+  Effect.gen(function* () {
+    const providers = yield* ProviderInstanceRegistry;
+    assert.isEmpty(yield* providers.listInstances);
+    const telemetry = yield* Analytics.AnalyticsService;
+    assert.isFalse(yield* telemetry.record("fixture.live-analytics"));
+    yield* telemetry.flush;
+    const sources = yield* UsageLimitSources;
+    yield* sources.refresh;
+    assert.isEmpty(yield* sources.current);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        providerInstances(
+          Layer.merge(
+            Layer.effect(ProviderInstanceRegistry, Effect.die("sealed provider hydration ran")),
+            Layer.effect(
+              ProviderInstanceRegistryMutator,
+              Effect.die("sealed provider mutation ran"),
+            ),
+          ),
+        ),
+        analytics(Layer.effect(Analytics.AnalyticsService, Effect.die("sealed analytics ran"))),
+        usageSources(Layer.effect(UsageLimitSources, Effect.die("sealed quota refresh ran"))),
+      ).pipe(Layer.provide(NodeServices.layer), Layer.provide(NodeCrypto.layer)),
+    ),
+    Effect.provideService(KinSealed, sealed),
+  ),
+);
 
 it.effect(
   "startup and shutdown cannot resume a provider or deliver completed delegated work",
