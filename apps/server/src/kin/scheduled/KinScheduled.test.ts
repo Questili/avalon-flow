@@ -22,6 +22,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { KinChatService } from "../chat/KinChatService.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
+import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as Handler from "../handler/KinHandler.ts";
 import { iso } from "../dayText.ts";
 import * as Budget from "../lead/KinBudget.ts";
@@ -208,7 +209,15 @@ it.effect("lists a sealed native slot but refuses Run now and leaves due fires u
           orgId,
           scheduleId: KinMemoryItemId.make("sch-native"),
           action: "run_now",
-        }),
+        }).pipe(
+          Effect.provide(
+            Layer.mock(KinIdentity)({
+              owner,
+              isAgentThread: () => false,
+              isLeadThread: () => false,
+            }),
+          ),
+        ),
       )).message,
       "Scheduled is read-only in a sealed replay.",
     );

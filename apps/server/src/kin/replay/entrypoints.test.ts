@@ -9,6 +9,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { FetchHttpClient, HttpClient } from "effect/http";
+import { ChildProcessSpawner } from "effect/process";
 import { authorizeRpc } from "../../auth/RpcAuthorization.ts";
 import { NpmRelease } from "../../cloud/npmRelease.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
@@ -158,8 +159,9 @@ it.effect(
     }),
 );
 
-it.effect("does not build live provider installers, look up a release, or restore Connect", () =>
-  Effect.gen(function* () {
+it.effect("does not build live provider installers, look up a release, or restore Connect", () => {
+  const attempted: string[] = [];
+  return Effect.gen(function* () {
     const installer = yield* CodexInstallation;
     const second = yield* AntigravityInstallation;
     assert.isFalse((yield* installer.state).canRemove);
@@ -168,6 +170,7 @@ it.effect("does not build live provider installers, look up a release, or restor
     yield* Effect.flip(second.start);
     assert.isNull(yield* (yield* NpmRelease).get({ spec: "latest" }));
     assert.isFalse(yield* connectAllowed);
+    assert.isEmpty(attempted);
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
@@ -184,9 +187,22 @@ it.effect("does not build live provider installers, look up a release, or restor
         ManagedPolicy.layerTest(),
       ),
     ),
+    Effect.provideService(
+      ChildProcessSpawner.ChildProcessSpawner,
+      ChildProcessSpawner.make(() =>
+        Effect.sync(() => attempted.push("process")).pipe(
+          Effect.andThen(Effect.die("replay ran the release checker")),
+        ),
+      ),
+    ),
+    Effect.provideService(FetchHttpClient.Fetch, () => {
+      attempted.push("HTTP");
+      return Promise.reject(new Error("replay fetched release metadata"));
+    }),
+    Effect.provide(NodeServices.layer),
     Effect.provideService(KinSealed, sealed),
-  ),
-);
+  );
+});
 
 it.effect("blocks external HTTP before either underlying transport is called", () =>
   Effect.gen(function* () {
