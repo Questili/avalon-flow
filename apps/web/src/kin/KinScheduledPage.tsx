@@ -312,7 +312,7 @@ function ScheduledItemSheet(
   const [said, setSaid] = useState<{
     readonly text: string;
     readonly before: string | null;
-    readonly paused?: boolean;
+    readonly paused: boolean | null;
   } | null>(null);
 
   /** One change: fresh reads and a line saying so, or the host's refusal in its own words. */
@@ -320,7 +320,7 @@ function ScheduledItemSheet(
     answer: Awaited<ReturnType<typeof run.pause>>,
     done: string,
     gone = false,
-    paused?: boolean,
+    paused: boolean | null = null,
   ) => {
     setBusy(false);
     props.onChanged();
@@ -344,7 +344,7 @@ function ScheduledItemSheet(
     command: (typeof run)["resume"],
     done: string,
     gone = false,
-    paused?: boolean,
+    paused: boolean | null = null,
   ): Promise<boolean> => {
     setBusy(true);
     setProblem(null);
@@ -379,7 +379,7 @@ function ScheduledItemSheet(
         said={
           said !== null &&
           (detail.item.lastRun?.at ?? null) === said.before &&
-          (said.paused === undefined || said.paused === (detail.item.pause !== null))
+          (said.paused === null || said.paused === (detail.item.pause !== null))
             ? said.text
             : null
         }
