@@ -231,9 +231,9 @@ export const holdIfQuiet = Effect.fn("KinQuiet.hold")(function* (input: {
   if (!quiet.quiet) return false;
   const holdId = SecureRandom.uuidV4Unsafe();
   yield* sql`INSERT INTO kin_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
-      audience, held_at, deliver_at)
+      audience, held_at, deliver_at, why_code)
     VALUES (${holdId}, ${input.orgId}, ${input.chatId}, ${input.personId},
-      ${input.kind}, ${input.body}, ${input.audience}, ${now}, ${quiet.endsAt})`;
+      ${input.kind}, ${input.body}, ${input.audience}, ${now}, ${quiet.endsAt}, ${quiet.why === "quiet" ? "quiet_hours" : quiet.why === "off" ? "off_hours" : (quiet.why ?? null)})`;
   const reason = quiet.why;
   if (reason !== undefined)
     yield* Effect.gen(function* () {
@@ -337,11 +337,21 @@ export const holdLine = Effect.fn("KinQuiet.holdLine")(function* (input: {
     WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND kind = ${input.key}
     ORDER BY rowid LIMIT 1`;
   if (held !== undefined) return held.at;
+  const why =
+    input.quiet === "quiet"
+      ? "quiet_hours"
+      : input.quiet === "off"
+        ? "off_hours"
+        : input.quiet === "away"
+          ? "away"
+          : input.waits
+            ? "next_check_in"
+            : null;
   yield* sql`INSERT INTO kin_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
-      audience, held_at, deliver_at, agent_id, waits, relay_json)
+      audience, held_at, deliver_at, agent_id, waits, why_code, why_wakeup_id, relay_json)
     VALUES (${SecureRandom.uuidV4Unsafe()}, ${input.orgId}, ${input.chatId}, ${input.personId},
       ${input.key}, ${input.body}, ${input.audience}, ${yield* Clock.currentTimeMillis},
-      ${input.at}, ${input.agentId ?? null}, ${input.waits === true ? 1 : 0},
+      ${input.at}, ${input.agentId ?? null}, ${input.waits === true ? 1 : 0}, ${why}, ${input.wakeupId ?? null},
       ${input.relay === undefined ? null : yield* encodeRelay(input.relay).pipe(Effect.orDie)})`;
   const reason = input.deferred ?? input.quiet;
   if (reason !== undefined)

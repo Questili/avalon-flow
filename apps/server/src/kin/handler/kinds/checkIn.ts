@@ -78,7 +78,11 @@ export const makeCheckIn = Effect.fn("KinHandler.makeCheckIn")(function* () {
             },
       );
       return {
-        outcome: "queued",
+        ...(result._tag === "nothing_new" ||
+        result._tag === "folded" ||
+        result._tag === "past_its_day"
+          ? { outcome: "skipped" as const, code: result._tag }
+          : { outcome: "queued" as const }),
         afterCommit: outsideSource.seen(orgId, outside.seen),
       } as const;
     });

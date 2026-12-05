@@ -44,6 +44,13 @@ export const prune = Effect.fn("KinRetention.prune")(function* () {
   yield* pruneHeldAlerts(now);
   // What pushes told each person of keeps 7 days (`push/KinPushTopics.ts`).
   yield* prunePushSent(yield* Clock.currentTimeMillis);
+  // The scheduled prune spans every org; the age index keeps each write batch small.
+  for (let batch = 0; batch < BATCHES; batch++) {
+    const gone = yield* sql`DELETE FROM kin_push_outcomes WHERE seq IN (
+      SELECT seq FROM kin_push_outcomes WHERE at < ${now - WEEK_MS}
+      ORDER BY at, seq LIMIT ${BATCH}) RETURNING 1`;
+    if (gone.length < BATCH) break;
+  }
 });
 
 /** Pruned at start and daily. */

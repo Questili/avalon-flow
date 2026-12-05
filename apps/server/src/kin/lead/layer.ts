@@ -36,6 +36,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as MemoryConfig from "../memory/MemoryConfig.ts";
+import { whyHealthState } from "../why/healthState.ts";
 import { devMemoryRepository } from "../memory/devMemory.ts";
 import { ServerConfig } from "../../config.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
@@ -538,8 +539,11 @@ const configured = <R, R2>(
   type Runtime = Layer.Layer<never, Layer.Error<WithMemory>, Layer.Services<WithMemory> | R2>;
   const selected = Effect.gen(function* () {
     const repositories = yield* MemoryConfig.configuredRepositories;
+    const dev = repositories.length > 0 ? undefined : yield* devMemoryRepository();
+    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+    if (Option.isSome(sql))
+      whyHealthState(sql.value).memory = new Set((dev ?? repositories).map((repo) => repo.orgId));
     if (repositories.length > 0) return withMemory(MemoryConfig.layer(repositories));
-    const dev = yield* devMemoryRepository();
     return dev === undefined
       ? withoutMemory
       : withMemory(MemoryConfig.layer(dev, { directMainPush: true }));

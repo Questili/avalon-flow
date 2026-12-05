@@ -1483,6 +1483,12 @@ it.effect("held invoice reminders stay queued without blocking later reminders",
     yield* tick(dueAt + threeDays);
     assert.lengthOf(yield* handedReminders(), 1);
     assert.lengthOf(yield* pendingFires(), 150);
+    assert.deepStrictEqual(
+      yield* sql`SELECT COUNT(*) AS n FROM kin_trigger_inbox WHERE org_id = ${orgId}
+        AND consumed_at IS NULL AND json_extract(outcome_json, '$.outcome') = 'skipped'
+        AND json_extract(outcome_json, '$.code') = 'section_off'`,
+      [{ n: 150 }],
+    );
     yield* sql`UPDATE kin_company_shell SET shell_json = '[]', rev = 2 WHERE org_id = ${orgId}`;
     yield* tick(dueAt + threeDays + 60_000);
     yield* tick(dueAt + threeDays + 120_000);

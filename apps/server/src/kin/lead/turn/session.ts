@@ -15,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../../config.ts";
 import { ServerSettingsService } from "../../../serverSettings.ts";
@@ -22,6 +23,7 @@ import { threadPrefix as dreamThreadPrefix } from "../../dreaming/DreamIsolation
 import { agentShellScripts, GH_APP_FOLDER } from "../../github/ghSign.ts";
 import { KinEnabled, layer as kinEnabledLayer } from "../../KinEnabled.ts";
 import { KinServer } from "../../KinServer.ts";
+import { whyHealthState } from "../../why/healthState.ts";
 import { SESSION_REFUSAL, SHARED_THREAD_PREFIX } from "../Audience.ts";
 import { BILLS_REFUSAL, BILLS_THREAD_PREFIX } from "../billsOnly.ts";
 import {
@@ -257,13 +259,25 @@ export class KinSessions extends Context.Service<
           yield* fs.writeFileString(file, script.text);
           yield* fs.chmod(file, 0o755);
         }
+        return node !== "";
       });
       const guard = Option.isSome(policy)
         ? yield* installGuard(policy.value).pipe(
             Effect.result,
             Effect.catchDefect((cause) => Effect.succeed(Result.fail(cause))),
           )
-        : Result.succeed(undefined);
+        : Result.succeed(false);
+      const diagnostics = Option.flatMap(kin, (server) =>
+        Option.flatMap(server.services, (services) =>
+          Context.getOption(services, SqlClient.SqlClient),
+        ),
+      );
+      if (Option.isSome(diagnostics))
+        whyHealthState(diagnostics.value).guard = Option.isNone(policy)
+          ? "not_configured"
+          : Result.isSuccess(guard) && guard.success
+            ? "ready"
+            : "unavailable";
       const shellOf = Effect.fn("KinSessions.shell")(function* (
         sessions: KinAgentSessionPolicy["Service"],
         thread: ThreadId,

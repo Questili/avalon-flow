@@ -41,6 +41,7 @@ import { HOUR_MS } from "../durations.ts";
 import { plainFactCardTap } from "../pulse/plainFactCardTap.ts";
 import * as LeadDelivery from "./LeadDelivery.ts";
 import type { CardTapAnswer } from "./cardTapDeliveries.ts";
+import { rememberNoTurn } from "../why/turnWrites.ts";
 import { SKIP_KEEP_DAYS } from "../host/offlineSkips.ts";
 
 const decodeChoice = Schema.decodeUnknownOption(KinChoiceCardState);
@@ -145,6 +146,7 @@ const make = Effect.gen(function* () {
         Reach.agent(target.agentId),
       ).pipe(access))
     ) {
+      yield* rememberNoTurn(message, "reach_restricted").pipe(access);
       yield* blocked("wake.reach");
       return false;
     }
@@ -154,6 +156,7 @@ const make = Effect.gen(function* () {
     }).pipe(access);
     if (used.turns < dailyTurns || !(yield* teammatesLimited(message.orgId).pipe(access)))
       return true;
+    yield* rememberNoTurn(message, "person_turn_limit").pipe(access);
     if (cardTap) {
       yield* blocked("cap.teammate_turns", "silent");
       return false;
@@ -227,6 +230,9 @@ const make = Effect.gen(function* () {
       Effect.mapError(toPersistenceSqlError("KinChatWake.retiredNotice")),
     );
     if (agent === undefined) return;
+    yield* rememberNoTurn(message, "agent_retired").pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
     const messageId = retiredNoticeId(message.messageId);
     if (Option.isSome(yield* repo.getMessage({ orgId: message.orgId, messageId }))) return;
     const notice = yield* repo.insertMessage({
@@ -644,6 +650,9 @@ export const unconfiguredLayer = Layer.effectDiscard(
             AND m.principal_kind = 'agent' AND m.left_at IS NULL
           ORDER BY a.created_at, a.agent_id LIMIT 1`;
         if (lead === undefined) return;
+        yield* rememberNoTurn(message, "memory").pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
         const messageId = KinMessageId.make(`kin-no-memory-${shortHash(message.chatId, 32)}`);
         if (Option.isSome(yield* repo.getMessage({ orgId: message.orgId, messageId }))) return;
         const notice = yield* repo.insertMessage({

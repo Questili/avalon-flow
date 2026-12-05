@@ -11,6 +11,7 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Fiber from "effect/Fiber";
 
+import type { PushDecision } from "../why/pushDecisions.ts";
 import type { KinPushNotification, KinPushOutcome } from "./KinPushSender.ts";
 import type { KinPushSettled } from "./KinPushTopics.ts";
 
@@ -34,6 +35,9 @@ export class KinPushSender extends Context.Service<
      */
     readonly settle: (orgId: KinOrgId, settled: KinPushSettled) => Effect.Effect<void>;
     /** Waits for every batch of withdrawals already started to be sent. */
+    readonly noteDecision: (decision: PushDecision) => Effect.Effect<void>;
+    readonly drainDecisions: Effect.Effect<void>;
+    readonly lostDecisions: Effect.Effect<number>;
     readonly drainWithdrawals: Effect.Effect<void>;
     /**
      * One bounded pass over what pushes told that is still live: whatever no longer stands, by the
