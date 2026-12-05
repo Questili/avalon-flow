@@ -61,6 +61,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
 import { KinTeammateDevices } from "./KinDevices";
+import { KIN_GITHUB_TO_CONFIRM, KinGithubLoginRow } from "./KinGithubLogin";
 import { KinInviteDialog, type KinInviteDialogState } from "./KinInviteDialog";
 import { KinAwayRow, KinHandOverButton } from "./KinAway";
 import { KinConfirm } from "./KinConfirm";
@@ -218,6 +219,14 @@ function KinTeamBody(props: KinTeamTarget) {
   const open = rows?.find((row) => row.key === openKey) ?? null;
   const alone = rows !== null && rows.every((row) => row.state === "you");
   const grouped = kinTeamGroups(rows ?? []);
+  const githubToConfirm = (personId: KinPersonId | null) =>
+    list?.profiles?.some(
+      (profile) =>
+        profile.personId === personId &&
+        profile.canEdit === true &&
+        profile.githubLoginPending === true &&
+        typeof profile.githubLogin === "string",
+    ) === true;
   const teammateRow = (row: KinTeammate) => (
     <KinSettingsRow
       key={row.key}
@@ -225,9 +234,11 @@ function KinTeamBody(props: KinTeamTarget) {
       title={row.name}
       detail={row.line === "" ? undefined : row.line}
       status={
-        row.status === null ? undefined : (
+        row.status !== null ? (
           <KinSettingsStatus tone="quiet">{row.status}</KinSettingsStatus>
-        )
+        ) : githubToConfirm(row.personId) ? (
+          <KinSettingsStatus tone="attention">{KIN_GITHUB_TO_CONFIRM}</KinSettingsStatus>
+        ) : undefined
       }
       openLabel={KIN_TEAM_PAGE.open(row.name)}
       onOpen={() => {
@@ -431,6 +442,9 @@ function KinTeammatePage(props: {
             }}
           />
           <KinTeammateAway {...target} personId={personId} />
+          {props.viewer === "owner" || props.viewer === "co_owner" ? (
+            <KinTeammateGithubLogin {...target} personId={personId} />
+          ) : null}
         </KinSettingsSection>
       )}
       {personId === null ? null : <KinTeammateTasks {...target} personId={personId} />}
@@ -756,6 +770,12 @@ function useKinProfile(environmentId: EnvironmentId, orgId: KinOrgId, personId: 
   const result = useKinProfiles(environmentId, orgId);
   const held = result === null ? null : Option.getOrNull(AsyncResult.value(result));
   return held?.profiles.find((profile) => profile.personId === personId) ?? null;
+}
+
+function KinTeammateGithubLogin(props: KinTeamTarget & { readonly personId: KinPersonId }) {
+  const profile = useKinProfile(props.environmentId, props.orgId, props.personId);
+  if (profile?.canEdit !== true) return null;
+  return <KinGithubLoginRow {...props} profile={profile} mine={false} editable confirmPending />;
 }
 
 /** Their Away row, beside their profile on the teammate's own page. */

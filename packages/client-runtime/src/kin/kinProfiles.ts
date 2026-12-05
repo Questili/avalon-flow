@@ -75,10 +75,12 @@ export const KIN_PROFILE_COPY = {
 export const KIN_GITHUB_LOGIN = {
   label: "GitHub username",
   none: "Not set",
+  unconfirmed: (person: string) => `Set by ${person}, not confirmed`,
+  confirm: "Confirm",
+  confirmFailed: "Couldn't confirm the GitHub username.",
   mineHint: "Avalon Flow uses it to find your pull requests when you ask an agent to review them.",
   theirHint:
     "Avalon Flow uses it to find their pull requests when they ask an agent to review them.",
-  ownerSets: "The owner or a co-owner sets this on your page in Team.",
   set: "Add GitHub username…",
   change: "Change",
   remove: "Remove",
