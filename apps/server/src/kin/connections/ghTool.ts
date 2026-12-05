@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
 import { KinChatError } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -182,6 +183,7 @@ export const layer = Layer.effect(
     });
 
     const ensure: KinGhTool["Service"]["ensure"] = Effect.fn("KinGhTool.ensure")(function* () {
+      if (yield* isSealed) return yield* unavailable("GitHub sign-in is off in a sealed replay.");
       return yield* pinned().pipe(
         Effect.catch((cause) =>
           Effect.gen(function* () {
@@ -199,6 +201,7 @@ export const layer = Layer.effect(
       );
     }, lock.withPermits(1));
     const find: KinGhTool["Service"]["find"] = Effect.fn("KinGhTool.find")(function* () {
+      if (yield* isSealed) return undefined;
       if (yield* fs.exists(binary).pipe(Effect.orElseSucceed(() => false))) return binary;
       return ghVersionUsable(yield* versionOf("gh")) ? "gh" : undefined;
     });

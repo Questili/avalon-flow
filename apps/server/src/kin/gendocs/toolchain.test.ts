@@ -17,6 +17,7 @@ import { ServerConfig } from "../../config.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import { ServerActivation } from "../../serverActivation.ts";
 import { KIN_VISUAL_FONTS } from "@t3tools/shared/kinVisual";
+import { KinSealed } from "../replay/sealed.ts";
 
 import {
   KinToolchain,
@@ -103,6 +104,27 @@ const fakeDownloads = (http: HttpClient.HttpClient, activation: Effect.Effect<vo
     Layer.provideMerge(Layer.succeed(HostProcess.Architecture, "x64")),
   );
 };
+
+it.effect("never fetches the toolchain or fonts in a sealed replay", () => {
+  const requests: Array<string> = [];
+  const http = HttpClient.make((request) =>
+    Effect.sync(() => {
+      requests.push(request.url);
+      return HttpClientResponse.fromWeb(request, new Response(null, { status: 503 }));
+    }),
+  );
+  return Effect.gen(function* () {
+    const toolchain = yield* KinToolchain;
+    assert.isUndefined(yield* toolchain.present());
+    assert.strictEqual((yield* Effect.flip(toolchain.ensure())).reason, "unavailable");
+    assert.isUndefined(yield* toolchain.fonts());
+    yield* TestClock.adjust("8 days");
+    assert.isEmpty(requests);
+  }).pipe(
+    Effect.provide(fakeDownloads(http, Effect.void)),
+    Effect.provideService(KinSealed, { takenAt: 1 }),
+  );
+});
 
 it.effect("parks warm-up until activation and shares downloads with concurrent saves", () => {
   const activate = Deferred.makeUnsafe<void>();

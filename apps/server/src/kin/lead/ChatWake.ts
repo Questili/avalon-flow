@@ -31,6 +31,7 @@ import { codingAgentSource, storedStamp } from "./OutsideContent.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { speakerOrder } from "../floor/KinFloor.ts";
 import { InitialPass } from "../host/offlineCatchUp.ts";
+import { unlessSealed } from "../replay/sealed.ts";
 import { KinPresence, queueLabel, syncQueued } from "../reply/KinPresence.ts";
 import { KinTeam } from "../team/KinTeam.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
@@ -700,13 +701,16 @@ const make = Effect.gen(function* () {
   // Subscribe before activation so nothing posted from here on is missed.
   const events = yield* hub.subscribeAll;
   const initialPass = yield* InitialPass;
-  yield* (initialPass?.lastAlive ?? noLastAlive).pipe(
-    Effect.flatMap((lastAlive) =>
-      catchUp(lastAlive, (message) => wake(message, true).pipe(noticeServices)).pipe(
-        noticeServices,
+  yield* unlessSealed(
+    (initialPass?.lastAlive ?? noLastAlive).pipe(
+      Effect.flatMap((lastAlive) =>
+        catchUp(lastAlive, (message) => wake(message, true).pipe(noticeServices)).pipe(
+          noticeServices,
+        ),
       ),
+      Effect.flatMap((failedOrgs) => initialPass?.chatDone(failedOrgs) ?? Effect.void),
     ),
-    Effect.flatMap((failedOrgs) => initialPass?.chatDone(failedOrgs) ?? Effect.void),
+  ).pipe(
     Effect.andThen(
       Stream.runForEach(events, (event) =>
         event.type === "message.posted"
@@ -803,9 +807,14 @@ export const unconfiguredLayer = Layer.effectDiscard(
     );
     const events = yield* hub.subscribeAll;
     const initialPass = yield* InitialPass;
-    yield* (initialPass?.lastAlive ?? noLastAlive).pipe(
-      Effect.flatMap((lastAlive) => catchUp(lastAlive, (message) => explain(message, true), true)),
-      Effect.flatMap((failedOrgs) => initialPass?.chatDone(failedOrgs) ?? Effect.void),
+    yield* unlessSealed(
+      (initialPass?.lastAlive ?? noLastAlive).pipe(
+        Effect.flatMap((lastAlive) =>
+          catchUp(lastAlive, (message) => explain(message, true), true),
+        ),
+        Effect.flatMap((failedOrgs) => initialPass?.chatDone(failedOrgs) ?? Effect.void),
+      ),
+    ).pipe(
       Effect.andThen(
         Stream.runForEach(events, (event) =>
           event.type === "message.posted" ? explain(event.message, false) : Effect.void,

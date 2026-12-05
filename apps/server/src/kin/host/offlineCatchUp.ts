@@ -15,6 +15,7 @@ import { forkParked } from "../../serverActivation.ts";
 import { HOUR_MS, MINUTE_MS } from "../durations.ts";
 import { KinHostCare } from "./KinHostCare.ts";
 import { SKIP_KEEP_MS } from "./offlineSkips.ts";
+import { isSealed } from "../replay/sealed.ts";
 
 const OFFLINE_MS = 3 * HOUR_MS;
 
@@ -182,6 +183,7 @@ const initialPassLayer = (reportOffline: boolean) =>
   Layer.effect(
     InitialPass,
     Effect.gen(function* () {
+      if (yield* isSealed) return undefined;
       const sql = yield* SqlClient.SqlClient;
       const care = reportOffline ? yield* Effect.serviceOption(KinHostCare) : Option.none();
       const started = yield* Deferred.make<ReadonlyMap<KinOrgId, number> | null>();
