@@ -52,6 +52,8 @@ import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as MemoryConfig from "../memory/MemoryConfig.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
 import * as Scan from "../memory/secretScan.ts";
+import { scheduledId } from "../scheduled/rows.ts";
+import { readRuns } from "../scheduled/runs.ts";
 import * as DeferralFlow from "./deferralFlow.ts";
 import { KinDeferralGithubReader, type GithubLinkState } from "./deferralGithub.ts";
 import * as Deferrals from "./deferrals.ts";
@@ -248,7 +250,7 @@ it.effect("the heads-up asks once, even after replay, without touching another c
   const github = new Map([
     ["acme/api#12", { state: "open" as const, assignees: ["bob"], linkedPrs: [] }],
   ]);
-  const linked = makeDeferral("def-1", { links: [issue] });
+  const linked = makeDeferral("def-1", { links: [issue], said_by: "owner-a" });
   const foreign = makeDeferral("def-b", { orgId: otherOrg, chat: KinChatId.make("chat-b") });
   return Effect.gen(function* () {
     yield* setup();
@@ -281,6 +283,12 @@ it.effect("the heads-up asks once, even after replay, without touching another c
     assert.deepStrictEqual(yield* cardOf("def-1"), asked);
     assert.isEmpty(yield* starts());
     assert.isEmpty(yield* pendingFires());
+
+    assert.isEmpty(yield* readRuns(sql, orgId, scheduledId("once", linked.id), 5));
+    assert.isEmpty(
+      yield* sql`SELECT fire_id FROM kin_scheduled_admissions
+      WHERE org_id = ${orgId} ORDER BY fire_id`,
+    );
 
     // Org a's ticks never touch org b's run, card or fires.
     assert.deepStrictEqual(yield* foreignState(), foreignBefore);
@@ -1807,13 +1815,13 @@ it.effect("a follow-up about two records fires while one of them is still live",
 it.effect("remind, ask and chase act at due, noting lateness", () => {
   const remind = makeDeferral("def-r", { on_due: "remind" });
   const ask = makeDeferral("def-a", { on_due: "ask" });
-  const chase = makeDeferral("def-c", { on_due: "chase", owner: "owner" });
+  const chase = makeDeferral("def-c", { on_due: "chase", owner: "owner", said_by: "owner-a" });
   const quiet = makeDeferral("def-q", {
     on_due: "chase",
     owner: "owner",
     due: "2026-11-13T07:00+05:30",
   });
-  const broken = makeDeferral("def-x", { on_due: "ask" });
+  const broken = makeDeferral("def-x", { on_due: "ask", said_by: "owner-a" });
   const items = [remind, ask, chase, quiet, broken];
   return Effect.gen(function* () {
     yield* setup();
@@ -1865,6 +1873,18 @@ it.effect("remind, ask and chase act at due, noting lateness", () => {
       ),
     );
     assert.equal((yield* runOf("def-x"))?.state, "armed");
+    const settledAt = new Date(dueAt + 20 * 60_000).toISOString();
+    assert.deepStrictEqual(yield* readRuns(sql, orgId, scheduledId("once", chase.id), 5), [
+      { at: settledAt, outcome: "posted" },
+    ]);
+    assert.deepStrictEqual(yield* readRuns(sql, orgId, scheduledId("once", broken.id), 5), [
+      { at: settledAt, outcome: "could_not_run", reason: "This item's details could not be read." },
+    ]);
+    assert.lengthOf(
+      yield* sql`SELECT fire_id FROM kin_scheduled_admissions
+        WHERE org_id = ${orgId} AND person_id = 'owner-a' ORDER BY fire_id`,
+      1,
+    );
     assert.lengthOf(yield* pendingFires(), 0);
   }).pipe(Effect.provide(layerFor(items)));
 });
@@ -1872,8 +1892,8 @@ it.effect("remind, ask and chase act at due, noting lateness", () => {
 it.effect(
   "a due promise to ask a third person wakes the holding agent and posts no card to the asker; ask me still posts the card",
   () => {
-    const zoya = makeDeferral("def-z", { on_due: "ask", owner: "zoya", said_by: "owner" });
-    const me = makeDeferral("def-m", { on_due: "ask", owner: "owner", said_by: "owner" });
+    const zoya = makeDeferral("def-z", { on_due: "ask", owner: "zoya", said_by: "owner-a" });
+    const me = makeDeferral("def-m", { on_due: "ask", owner: "owner-a", said_by: "owner-a" });
     const items = [zoya, me];
     return Effect.gen(function* () {
       yield* setup();
@@ -1899,6 +1919,15 @@ it.effect(
 
       assert.equal((yield* runOf("def-m"))?.state, "asked");
       assert.equal((yield* cardOf("def-m")).phase, "asked");
+      for (const entry of items)
+        assert.deepStrictEqual(yield* readRuns(sql, orgId, scheduledId("once", entry.id), 5), [
+          { at: new Date(dueAt).toISOString(), outcome: "posted" },
+        ]);
+      assert.lengthOf(
+        yield* sql`SELECT fire_id FROM kin_scheduled_admissions
+          WHERE org_id = ${orgId} AND person_id = 'owner-a' ORDER BY fire_id`,
+        2,
+      );
     }).pipe(Effect.provide(layerFor(items)));
   },
 );

@@ -50,9 +50,16 @@ const isPermanent = (error: unknown) => {
 };
 
 type FireError = { readonly _tag: string };
-type Committed = { readonly afterCommit?: Effect.Effect<void, FireError> };
+type Committed = {
+  readonly afterCommit?: Effect.Effect<void, FireError>;
+  readonly settledOnHandoff?: true;
+};
 type Act = Effect.Effect<(typeof Outcome.Type & Committed) | undefined, FireError>;
-type Prepared = { readonly act: Act | undefined; readonly title?: string };
+type Prepared = {
+  readonly act: Act | undefined;
+  readonly title?: string;
+  readonly obsolete?: true;
+};
 
 interface Kind {
   readonly prepare: (
@@ -118,7 +125,10 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
         if (current?.attempts !== attempt || (current.retryAt !== null && current.retryAt > now))
           return undefined;
-        const gate = yield* scheduledGate(sql, fire, now);
+        const gate =
+          prepared._tag === "Success" && prepared.success?.obsolete === true
+            ? { kind: "run" as const }
+            : yield* scheduledGate(sql, fire, now);
         const target = targetOf(fire);
         if (gate.kind !== "run") {
           if (gate.kind === "wait") return {};
@@ -131,20 +141,20 @@ const make = Effect.gen(function* () {
         const acted = yield* sql.withTransaction(act).pipe(Effect.result);
         if (acted._tag === "Success") {
           if (acted.success === undefined) return undefined;
-          const { afterCommit, ...outcome } = acted.success;
+          const { afterCommit, settledOnHandoff, ...outcome } = acted.success;
           if (target?.headsUp === false && gate.row !== undefined) {
-            if (outcome.outcome === "queued" && gate.day !== undefined)
+            const handedOff = outcome.outcome === "queued";
+            const posted = outcome.outcome === "posted" || settledOnHandoff === true;
+            if ((handedOff || posted) && gate.day !== undefined)
               yield* markAdmission(sql, fire, gate.row.ownerId, gate.day);
-            if (outcome.outcome !== "queued")
+            if (!handedOff || posted)
               yield* recordRun(
                 results,
                 orgId,
                 target.id,
                 fireId,
                 now,
-                outcome.outcome === "posted"
-                  ? null
-                  : (outcome.reason ?? "The scheduled run did not finish."),
+                posted ? null : (outcome.reason ?? "The scheduled run did not finish."),
               );
           }
           yield* clearWait(sql, fire);

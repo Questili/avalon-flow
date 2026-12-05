@@ -22,6 +22,7 @@ import * as LeadDelivery from "../lead/LeadDelivery.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as Inbox from "../triggers/KinTriggerInbox.ts";
 import * as DeferralFlow from "../triggers/deferralFlow.ts";
+import * as TriggerScheduler from "../triggers/KinTriggerScheduler.ts";
 import * as TriggerService from "../triggers/KinTriggerService.ts";
 import * as Native from "../triggers/kinSchedules.ts";
 import { nativeScheduler } from "../triggers/kinSchedules.testkit.ts";
@@ -51,6 +52,16 @@ const reminder = item("def-fixture", {
   said_by: member.personId,
   chat: office,
 });
+const decision = item("def-decision", {
+  kind: "deferral",
+  due: reminder.due,
+  path: "deferrals/def-decision.md",
+  title: "Check the dispatch",
+  on_due: "ask",
+  chat: KinChatId.make("chat-a"),
+  said_by: owner.personId,
+});
+const decisionId = scheduledId("once", decision.id);
 const repeat = item("sch-member", {
   kind: "deferral",
   path: "deferrals/sch-member.md",
@@ -70,7 +81,7 @@ const layer = Layer.mergeAll(Scheduled.layer, Handler.layer, TriggerService.laye
   Layer.provideMerge(LeadDelivery.layer),
   Layer.provideMerge(Budget.layer.pipe(Layer.provide(MemoryCache.layer))),
   Layer.provideMerge(Native.layer.pipe(Layer.provideMerge(bindNative))),
-  Layer.provideMerge(fixture([reminder, repeat])),
+  Layer.provideMerge(fixture([reminder, repeat, decision])),
 );
 const setup = Effect.fn("test.scheduled.setup")(function* () {
   yield* seed();
@@ -320,6 +331,46 @@ it.effect("holds a capped agent run until local midnight while fixed reminders s
     assert.deepEqual((yield* service.get(member, key(nativeId))).runs, [
       { at: iso(reset), outcome: "could_not_run", reason: "The agent couldn't finish this run." },
     ]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a decision deferral waits through pause and the cap, then settles once", () =>
+  Effect.gen(function* () {
+    const service = yield* setup();
+    yield* (yield* TriggerService.KinTriggerService).syncItem(decision);
+    yield* service.pause(owner, key(decisionId));
+
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_people SET time_zone = 'Asia/Kolkata'
+      WHERE org_id = ${orgId} AND person_id = ${owner.personId}`;
+    const cap = (yield* service.list(owner, list)).allowance.cap;
+    yield* sql`WITH RECURSIVE used(slot) AS (SELECT 1 UNION ALL SELECT slot + 1 FROM used WHERE slot < ${cap})
+      INSERT INTO kin_scheduled_admissions (org_id, fire_id, person_id, day)
+      SELECT ${orgId}, 'used-' || slot, ${owner.personId}, '2026-12-05' FROM used`;
+    yield* TestClock.setTime(at + 300_000);
+    yield* (yield* TriggerScheduler.KinTriggerScheduler).runDue();
+    const handler = yield* Handler.KinHandler;
+    yield* handler.drain(orgId);
+    const paused = yield* service.get(owner, key(decisionId));
+    assert.isNotNull(paused.item.pause);
+    assert.isNull(paused.item.waitsUntil);
+    assert.isEmpty(paused.runs);
+
+    yield* service.resume(owner, key(decisionId));
+    yield* handler.drain(orgId);
+    const held = yield* service.get(owner, key(decisionId));
+    assert.strictEqual(held.item.waitsUntil, iso(reset));
+    assert.isEmpty(held.runs);
+    assert.strictEqual((yield* service.list(owner, list)).allowance.usedToday, cap);
+
+    yield* TestClock.setTime(reset);
+    yield* handler.drain(orgId);
+    yield* handler.drain(orgId);
+    const settled = yield* service.get(owner, key(decisionId));
+    assert.isTrue(settled.item.completed);
+    assert.isNull(settled.item.waitsUntil);
+    assert.deepStrictEqual(settled.runs, [{ at: iso(reset), outcome: "posted" }]);
+    assert.strictEqual((yield* service.list(owner, list)).allowance.usedToday, 1);
   }).pipe(Effect.provide(layer)),
 );
 
