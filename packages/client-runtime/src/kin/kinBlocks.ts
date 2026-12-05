@@ -210,7 +210,8 @@ export const KIN_BLOCK_RULES: Readonly<Record<KinBlockRuleId, KinBlockRule>> &
   "hold.check_in": {
     name: "Held for check-in",
     stops: "Delivering a line before the next check-in.",
-    shown: null,
+    shown:
+      "Left for [person]'s next check-in with you ([check-in], [time] on the company's clock), which Avalon Flow gives it to tell once; if none tells it by the day after, it is sent as a message. Tell [asker] [person] hears it then.",
   },
   "hold.turn_hours": {
     name: "Turn waits for available hours",
@@ -445,7 +446,7 @@ export const KIN_DEVELOPER_COPY = {
   retry: KIN_RETRY,
   more: "Show more",
   shown: "What they were told",
-  silent: "Nothing was shown; the call was quietly denied.",
+  silent: "No refusal or delay notice to quote.",
   turn: "Turn",
   keeps:
     "Records are kept seven days and hold no message text: only the rule, what was tried, where, and who.",
