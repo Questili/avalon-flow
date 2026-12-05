@@ -80,7 +80,7 @@ const writeHeartbeat = Effect.fn("KinOfflineCatchUp.writeHeartbeat")(function* (
     WHERE last_alive_at IS NULL OR last_alive_at < excluded.last_alive_at`;
 });
 
-// The chat cursor survives failed scans while last_alive_at keeps measuring process liveness.
+// The chat recovery window survives failed scans while last_alive_at keeps measuring process liveness.
 const saveChatWindow = Effect.fn("KinOfflineCatchUp.saveChatWindow")(function* (now: number) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO kin_org_state (org_id, offline_notices_json, stop_managed)
@@ -98,11 +98,11 @@ const clearChatWindows = Effect.fn("KinOfflineCatchUp.clearChatWindows")(functio
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`UPDATE kin_org_state AS state
-    SET offline_notices_json = json_remove(state.offline_notices_json, '$[' || cursor.key || ']')
+    SET offline_notices_json = json_remove(state.offline_notices_json, '$[' || recovery.key || ']')
     FROM (
       SELECT org_id, key FROM kin_org_state, json_each(offline_notices_json)
       WHERE json_type(value, '$.chatRecoveryFrom') = 'integer' ${excludeFailedOrgs(sql, failedOrgs)}
-    ) AS cursor WHERE state.org_id = cursor.org_id`;
+    ) AS recovery WHERE state.org_id = recovery.org_id`;
 });
 
 const countCaughtUp = Effect.fn("KinOfflineCatchUp.countCaughtUp")(function* (
