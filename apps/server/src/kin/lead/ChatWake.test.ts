@@ -676,6 +676,23 @@ describe("ChatWake", () => {
     }).pipe(Effect.provide(services)),
   );
 
+  it.effect("recovers a recorded skip even after a later unthreaded agent post", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      yield* storeMessage(message("a", "previously-skipped", { seq: 1 }));
+      yield* storeMessage(message("a", "later-post", { seq: 2, agent: true }));
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_offline_skips (org_id, kind, ref, reason, at)
+        VALUES ('a', 'message', 'previously-skipped', 'older_than_a_day', 0)`;
+      yield* TestClock.setTime(3 * DAY_MS);
+      const { settle } = yield* start();
+      yield* settle;
+      assert.deepStrictEqual(keys((yield* storedEvents()).map(({ event }) => event)), [
+        "chat-message:previously-skipped:lead-a",
+      ]);
+    }).pipe(Effect.provide(services)),
+  );
+
   it.effect("stores one event when catch-up and live delivery see the same message", () =>
     Effect.gen(function* () {
       yield* seed("a");
@@ -740,37 +757,51 @@ describe("ChatWake", () => {
       Effect.gen(function* () {
         yield* seed("a");
         yield* seed("b");
-        for (let seq = 1; seq <= 201; seq++)
-          yield* storeMessage(message("a", `m${String(seq).padStart(3, "0")}`, { seq }));
-        yield* storeMessage(message("b", "b-quiet"));
         const now = 61 * DAY_MS;
         yield* TestClock.setTime(now);
+        yield* storeMessage(message("b", "b-quiet"));
+        const recentIds = Array.from(
+          { length: 201 },
+          (_, index) => `m${String(index + 1).padStart(3, "0")}`,
+        );
         for (const [id, at, seq] of [
-          ["days", now - 3 * DAY_MS, 300],
-          ["hours", now - 4 * HOUR_MS, 301],
-          ["minutes", now - 2 * MINUTE_MS, 302],
+          ["days", now - 60 * DAY_MS, 1],
+          ["hours", now - 4 * HOUR_MS, 2],
+          ["minutes", now - 2 * MINUTE_MS, 3],
         ] as const)
           yield* storeMessage({
             ...message("a", id, { seq }),
             createdAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
           });
+        for (const [index, id] of recentIds.entries())
+          yield* storeMessage({
+            ...message("a", id, { seq: index + 4 }),
+            createdAt: DateTime.formatIso(DateTime.makeUnsafe(now - 1_000 + index)),
+          });
         const { results, settle } = yield* start();
         yield* settle;
         const woken = results.map((result) => result.event);
-        assert.deepStrictEqual(
-          keys(woken.filter((event) => event.orgId === "a")),
-          [
-            ...Array.from({ length: 201 }, (_, index) => `m${String(index + 1).padStart(3, "0")}`),
-            "days",
-            "hours",
-            "minutes",
-          ].map((id) => `chat-message:${id}:lead-a`),
+        const inOrder = ["days", "hours", "minutes", ...recentIds].map(
+          (id) => `chat-message:${id}:lead-a`,
         );
+        assert.deepStrictEqual(keys(woken.filter((event) => event.orgId === "a")), inOrder);
         assert.deepStrictEqual(keys(woken.filter((event) => event.orgId === "b")), [
           "chat-message:b-quiet:lead-b",
         ]);
         const sql = yield* SqlClient.SqlClient;
         assert.deepStrictEqual(yield* sql`SELECT ref FROM kin_offline_skips`, []);
+        const queue = yield* KinEventQueue.KinEventQueue;
+        yield* TestClock.adjust("20 seconds");
+        const claimed = yield* Effect.scoped(
+          queue.claim({
+            orgId: KinOrgId.make("a"),
+            agentId: KinAgentId.make("lead-a"),
+            wakeupId: KinWakeupId.make("after-restart"),
+            model: "fixture",
+          }),
+        );
+        assert.deepStrictEqual(keys(claimed), inOrder.slice(0, claimed.length));
+        assert.isAtLeast(claimed.length, 3);
       }).pipe(Effect.provide(services)),
   );
 

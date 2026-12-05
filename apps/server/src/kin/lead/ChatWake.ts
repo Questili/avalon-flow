@@ -155,7 +155,9 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
         WHERE x.org_id = m.org_id AND x.chat_id = m.chat_id AND x.seq > m.seq
           AND x.author_kind = 'agent' AND x.author_agent_id = l.agent_id
           AND x.status = 'posted' AND x.relay_json IS NULL
-          AND (x.reply_to = m.message_id OR x.reply_to IS NULL))
+          AND (x.reply_to = m.message_id OR (x.reply_to IS NULL AND NOT EXISTS (
+            SELECT 1 FROM kin_offline_skips skipped
+            WHERE skipped.org_id = m.org_id AND skipped.kind = 'message' AND skipped.ref = m.message_id))))
       AND NOT EXISTS (SELECT 1 FROM kin_events e
         WHERE e.org_id = m.org_id AND e.dedupe_key =
           CASE m.kind WHEN 'text' THEN 'chat-message:' ELSE 'widget-action:' END
@@ -627,7 +629,9 @@ const make = Effect.gen(function* () {
   const events = yield* hub.subscribeAll;
   const initialPass = yield* InitialPass;
   yield* (initialPass?.started ?? Effect.void).pipe(
-    Effect.andThen(catchUp((message) => wake(message, true)).pipe(noticeServices)),
+    Effect.andThen(
+      catchUp((message) => wake(message, true).pipe(noticeServices)).pipe(noticeServices),
+    ),
     Effect.ensuring(initialPass?.chatDone ?? Effect.void),
     Effect.andThen(
       Stream.runForEach(events, (event) =>
