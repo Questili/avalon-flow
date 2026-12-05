@@ -31,7 +31,7 @@ export function KinReplayFrame({ children }: { children: ReactNode }) {
     <div className="flex h-full min-h-0 flex-col">
       <aside className="flex shrink-0 items-center justify-center gap-2 border-b border-border bg-muted px-3 py-1.5 text-center text-sm font-medium text-foreground [overflow-wrap:anywhere]">
         <ArchiveIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        <span>
+        <span className="text-balance">
           {replay.person ? (
             <T>
               Sealed copy · as <Var>{replay.person.displayName}</Var> · data from <Var>{time}</Var>
