@@ -727,7 +727,7 @@ export const tellHolding = Effect.fn("KinAssignNotices.tell")(function* (
           createdAt: DateTime.formatIso(yield* DateTime.now),
           editedAt: null,
         });
-        if (senderId !== null)
+        if (senderId !== null && senderId !== person)
           yield* queuePersonPush(
             {
               orgId: turn.orgId,
@@ -737,6 +737,9 @@ export const tellHolding = Effect.fn("KinAssignNotices.tell")(function* (
               messageId,
               ...(here === undefined ? {} : { sourceChatId: KinChatId.make(here.chatId) }),
               urgent: theirs.some((notice) => notice.row.urgent === 1),
+              ...(theirs.every((notice) => notice.kind === "given")
+                ? { assignmentIds: theirs.map((notice) => notice.row.recordId) }
+                : {}),
             },
             Option.getOrUndefined(chats),
           );

@@ -25,6 +25,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -46,6 +47,7 @@ import * as MemoryCache from "../memory/MemoryCache.ts";
 import { KinApnsTransport, type KinApnsPush } from "../push/Apns.ts";
 import { KinFcmTransport } from "../push/Fcm.ts";
 import * as Push from "../push/KinPushSender.ts";
+import * as PushDispatch from "../push/KinPushDispatch.ts";
 import { KinPushDevices } from "../push/KinPushDevices.ts";
 import { MemoryWriter } from "../memory/MemoryWriter.ts";
 import * as ReplyBridge from "../reply/KinReplyBridge.ts";
@@ -57,9 +59,12 @@ import * as KinToolGate from "../mcp/KinToolGate.ts";
 import * as Handoff from "./Handoff.ts";
 import * as Team from "../team/KinTeam.ts";
 import { LeadMemory } from "./LeadMemory.ts";
+import { KinLevelGate } from "./LevelGate.ts";
 import { handlers as leadHandlers } from "./mcp/handlers.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
+import { movedNotices, tellHolding } from "../work/assignNotices.ts";
+import { KinRecords } from "../work/KinRecords.ts";
 import * as OwnerWork from "../work/ownerWork.ts";
 import { reholdAfter } from "../triggers/quietHold.ts";
 import * as People from "../people/KinPeople.ts";
@@ -344,7 +349,29 @@ const registerPushReader = Effect.fn("test.registerPushReader")(function* (
   assert.lengthOf(yield* devices.forPeople(orgId, [readerId]), 1);
   const notify = (notification: Push.KinPushNotification) =>
     push.notify(notification).pipe(Effect.tap(Fiber.join));
-  return { token, pushes, notify };
+  const completed = yield* Queue.unbounded<Push.KinPushNotification>();
+  yield* Layer.build(
+    PushDispatch.layer.pipe(
+      Layer.fresh,
+      Layer.provide(
+        Layer.succeed(Push.KinPushSender, {
+          ...push,
+          notify: (notification) =>
+            push
+              .notify(notification)
+              .pipe(
+                Effect.tap((fiber) =>
+                  Fiber.join(fiber).pipe(Effect.andThen(Queue.offer(completed, notification))),
+                ),
+              ),
+        }),
+      ),
+      Layer.provide(Layer.succeedContext(services)),
+    ),
+  );
+  const dispatched = (matches: (notification: Push.KinPushNotification) => boolean) =>
+    Stream.fromQueue(completed).pipe(Stream.filter(matches), Stream.runHead, Effect.asVoid);
+  return { token, pushes, notify, dispatched };
 });
 
 type Phase = "day" | "night" | "urgent" | "off";
@@ -367,7 +394,8 @@ const WAKE: Record<Phase, { at: number; clock: string }> = {
 // Ambermill, run 4 (16 Nov 2026): kin_relay to a teammate was refused by the floor, and later in
 // their quiet hours. Each route a message to a person takes, by the agent's tool call, through
 // the gate, the chat service and the floor into their chat; in quiet hours, held until 07:00.
-const routes = (phase: Phase, checkPush = false) =>
+type PushCase = "relay" | "question" | "screen-task" | "self-task" | "hand-back" | "kept-task";
+const routes = (phase: Phase, checkPush?: PushCase) =>
   // Set before Kin's schedules start. Each route waits 11 minutes, so none answers a fresh message.
   Effect.andThen(
     TestClock.setTime(START[phase]),
@@ -456,47 +484,152 @@ const routes = (phase: Phase, checkPush = false) =>
         rowsIn(sql, orgId, chatId).pipe(Effect.map((rows) => rows.at(-1)));
 
       const arjunsChat = yield* direct("arjun");
-      if (checkPush) {
-        const { pushes, notify } = yield* registerPushReader(orgId, KinPersonId.make("arjun"));
-        const texts = ["Please check the loading slot.", "Please confirm the delivery address."];
-        for (const body of texts) {
-          const sourceEventId = yield* says(owner, ownerChat, body);
-          const result = yield* relay({ to: "Arjun", text: body, sourceEventId });
-          assert.isTrue(result.ok, JSON.stringify(result.value));
-          const [posted] = yield* sql<{ messageId: KinMessageId }>`SELECT message_id AS "messageId"
-            FROM kin_messages WHERE chat_id = ${arjunsChat} AND body = ${body} AND status = 'posted'`;
-          assert.isDefined(posted, "Arjun can read the relay immediately");
-          yield* notify({ _tag: "message", orgId, messageId: posted!.messageId });
-        }
-        const notices = (yield* rowsIn(sql, orgId, ownerChat)).filter(
-          (row) => row.author === "system" && row.body.startsWith("Arjun Rao will be notified"),
-        );
-        if (phase === "urgent") {
-          assert.lengthOf(notices, 0);
-        } else {
-          assert.deepStrictEqual(notices, [
-            {
-              author: "system",
-              body: "Arjun Rao will be notified at 10:00 am their time (Tue 17 Nov).",
-            },
-          ]);
-          const release = deliverHeld(orgId, chats, { notify });
-          assert.lengthOf(pushes, 0, "No push outside Arjun's working hours");
+      if (checkPush !== undefined) {
+        const arjun = person("arjun");
+        const { pushes, notify, dispatched } = yield* registerPushReader(orgId, arjun.personId);
+        const release = deliverHeld(orgId, chats, { notify });
+        const alerts = () =>
+          pushes.map(({ payload }) => {
+            const { aps } = payload as { aps: { alert?: { body: string }; sound?: string } };
+            return [aps.alert?.body, aps.sound];
+          });
+        const expectRings = (bodies: ReadonlyArray<string>) =>
+          assert.deepStrictEqual(
+            alerts(),
+            bodies.map((body) => [body, "default"]),
+          );
+        const expectAtOpening = Effect.fn("test.expectAtOpening")(function* (
+          bodies: ReadonlyArray<string>,
+        ) {
+          assert.deepStrictEqual(alerts(), [], "No push at posting time");
           yield* TestClock.setTime(WAKE[phase].at - 1);
           yield* release;
-          assert.lengthOf(pushes, 0);
+          assert.deepStrictEqual(alerts(), [], "No push before hours begin");
           yield* TestClock.setTime(WAKE[phase].at);
           yield* release;
           yield* release;
+          expectRings(bodies);
+        });
+        const posted = Effect.fn("test.posted")(function* (text: string) {
+          const [row] = yield* sql<{
+            messageId: KinMessageId;
+            body: string;
+          }>`SELECT message_id AS "messageId", body
+            FROM kin_messages WHERE chat_id = ${arjunsChat} AND instr(body, ${text}) > 0 AND status = 'posted'
+            ORDER BY seq DESC LIMIT 1`;
+          assert.isDefined(row, "Arjun can read the post immediately");
+          yield* dispatched((n) => n._tag === "message" && n.messageId === row!.messageId);
+          return row!.body;
+        });
+
+        if (checkPush === "relay") {
+          const bodies: string[] = [];
+          for (const [sender, chatId, text] of [
+            [owner, ownerChat, "Please check the loading slot."],
+            [owner, ownerChat, "Please confirm the delivery address."],
+            [person("zoya"), zoyasChat, "Please verify the pallet count."],
+          ] as const) {
+            const sourceEventId = yield* says(sender, chatId, text);
+            const result = yield* relay({ to: "Arjun", text, sourceEventId });
+            assert.isTrue(result.ok, JSON.stringify(result.value));
+            yield* posted(text);
+            bodies.push(text);
+          }
+          const notices = (yield* rowsIn(sql, orgId, ownerChat)).filter(
+            (row) => row.author === "system" && row.body.startsWith("Arjun Rao will be notified"),
+          );
+          if (phase === "urgent") {
+            assert.lengthOf(notices, 0);
+            expectRings(bodies);
+          } else {
+            assert.deepStrictEqual(notices, [
+              {
+                author: "system",
+                body: "Arjun Rao will be notified at 10:00 am their time (Tue 17 Nov).",
+              },
+            ]);
+            yield* expectAtOpening(bodies);
+          }
+          return [];
         }
-        assert.deepStrictEqual(
-          pushes
-            .map(
-              (item) => (item.payload as { aps: { alert: { body: string }; sound: string } }).aps,
-            )
-            .map(({ alert, sound }) => [alert.body, sound]),
-          texts.map((body) => [body, "default"]),
+
+        if (checkPush === "question") {
+          const question = "Can the delivery slot move to Thursday?";
+          yield* says(owner, ownerChat, "Ask Arjun about the delivery slot.");
+          const { agent } = yield* agentServices.pipe(
+            Effect.provideService(McpInvocationContext, scope),
+          );
+          const widget = yield* Context.get(services, KinLevelGate).askTo(
+            agent,
+            arjun.personId,
+            {
+              chatId: arjunsChat,
+              clientMessageId: "delivery-question",
+              question,
+              options: [{ label: "Yes" }, { label: "No" }],
+              untilAnswered: true,
+              requestedBy: { personId: owner.personId, chatId: ownerChat },
+              ...(phase === "urgent" ? { urgent: true as const } : {}),
+            },
+            () => Effect.void,
+          );
+          assert.strictEqual(widget?.chatId, arjunsChat);
+          yield* dispatched((n) => n._tag === "widget" && n.widgetId === widget?.widgetId);
+          if (phase === "urgent") expectRings([question]);
+          else yield* expectAtOpening([question]);
+          return [];
+        }
+
+        const runWork = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(Effect.provide(Layer.succeedContext(services)));
+        const title = "Check the delivery paperwork";
+        const task = yield* runWork(
+          OwnerWork.create([checkPush === "self-task" ? arjun : owner], {
+            orgId,
+            title,
+            urgent: phase === "urgent",
+            clientRequestId: "delivery-task",
+          }),
         );
+        if (checkPush === "self-task") {
+          const wakeupId = yield* startAgentWakeup({
+            orgId,
+            agentId: chief,
+            threadId,
+            event: (base) => ({
+              ...base,
+              _tag: "pulse",
+              provenance: { _tag: "system" },
+              factKeys: [],
+              origin: { agentId: chief, chatId: arjunsChat, personId: arjun.personId },
+            }),
+          });
+          const row = yield* Context.get(services, KinRecords).get(orgId, task.key);
+          assert.isDefined(row);
+          yield* runWork(
+            tellHolding({ orgId, agentId: chief, wakeupId }, movedNotices(undefined, row!)),
+          );
+          yield* posted(title);
+          assert.isFalse(alerts().some(([, sound]) => sound === "default"));
+          pushes.length = 0;
+          yield* expectAtOpening([]);
+        } else if (checkPush === "hand-back" || checkPush === "kept-task") {
+          const sourceEventId = yield* says(owner, ownerChat, "Give Arjun the delivery paperwork.");
+          const given = yield* call("record_assign", {
+            sourceEventId,
+            tasks: [{ key: task.key, to: "Arjun Rao", reason: "He booked the slot" }],
+          });
+          assert.isTrue(given.ok, JSON.stringify(given.value));
+          const body = yield* posted(title);
+          if (checkPush === "hand-back")
+            yield* runWork(OwnerWork.handBack([arjun], { orgId, key: task.key }));
+          yield* expectAtOpening(checkPush === "hand-back" ? [] : [body]);
+        } else {
+          yield* runWork(OwnerWork.assign([owner], { orgId, key: task.key, to: arjun }));
+          const body = yield* posted(title);
+          if (phase === "urgent") expectRings([body]);
+          else yield* expectAtOpening([body]);
+        }
         return [];
       }
 
@@ -831,7 +964,7 @@ it.effect("a teammate's direct message rings on Friday after the reader's workin
       VALUES (${readerId}, ${orgId}, 'arjun', 'Arjun Rao', ${at}, 'member', 'UTC',
         '{"days":[1,2,3,4,5],"start":"09:00","end":"17:00"}', '{"from":"22:00","to":"07:00"}')`;
       yield* signIn(orgId, readerId);
-      const { token, pushes, notify } = yield* registerPushReader(orgId, readerId);
+      const { token, pushes, dispatched } = yield* registerPushReader(orgId, readerId);
       const { chatId } = yield* groups.withPerson([owner], { orgId, personId: readerId });
       const body = "Can you confirm the delivery address?";
       const { messageId } = yield* chats.send(owner, {
@@ -839,7 +972,7 @@ it.effect("a teammate's direct message rings on Friday after the reader's workin
         body,
         clientMessageId: "friday-dm",
       });
-      yield* notify({ _tag: "message", orgId, messageId });
+      yield* dispatched((n) => n._tag === "message" && n.messageId === messageId);
 
       const held = yield* sql<{ kind: string }>`SELECT kind FROM kin_held_posts
       WHERE org_id = ${orgId} AND person_id = ${readerId}`;
@@ -858,10 +991,32 @@ it.effect("a teammate's direct message rings on Friday after the reader's workin
 );
 
 it.effect("personal relays post immediately, ring at opening, and tell their sender once", () =>
-  routes("off", true).pipe(Effect.asVoid),
+  routes("off", "relay").pipe(Effect.asVoid),
 );
 it.effect("an urgent personal relay rings immediately", () =>
-  routes("urgent", true).pipe(Effect.asVoid),
+  routes("urgent", "relay").pipe(Effect.asVoid),
+);
+
+it.effect("an urgent LevelGate question rings during quiet hours", () =>
+  routes("urgent", "question").pipe(Effect.asVoid),
+);
+it.effect("an ordinary LevelGate question posts now and rings when hours begin", () =>
+  routes("off", "question").pipe(Effect.asVoid),
+);
+it.effect("an urgent Tasks-screen assignment rings during quiet hours", () =>
+  routes("urgent", "screen-task").pipe(Effect.asVoid),
+);
+it.effect("an ordinary Tasks-screen assignment posts now and rings when hours begin", () =>
+  routes("off", "screen-task").pipe(Effect.asVoid),
+);
+it.effect("a task notice from one's own turn does not ring at opening", () =>
+  routes("off", "self-task").pipe(Effect.asVoid),
+);
+it.effect("an agent assignment handed back before opening does not ring at opening", () =>
+  routes("off", "hand-back").pipe(Effect.asVoid),
+);
+it.effect("an agent assignment they still hold rings at opening", () =>
+  routes("off", "kept-task").pipe(Effect.asVoid),
 );
 
 it.effect("outside their working hours, on their own clock, it waits until they start", () =>

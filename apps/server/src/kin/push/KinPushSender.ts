@@ -1729,12 +1729,21 @@ const make = Effect.gen(function* () {
         w.widget_id AS "widgetId"
       FROM kin_held_posts h
       JOIN kin_messages m ON m.org_id = h.org_id AND m.chat_id = h.chat_id
-        AND m.message_id = CASE WHEN json_valid(h.body) THEN json_extract(h.body, '$') END
+        AND m.message_id = CASE WHEN json_valid(h.body)
+          THEN COALESCE(json_extract(h.body, '$.messageId'), json_extract(h.body, '$')) END
         AND m.status = 'posted'
       JOIN kin_chat_members member ON member.org_id = m.org_id AND member.chat_id = m.chat_id
         AND member.person_id = h.person_id AND member.left_at IS NULL
       LEFT JOIN kin_widgets w ON w.org_id = m.org_id AND w.message_id = m.message_id
       WHERE h.org_id = ${orgId} AND h.hold_id IN ${sql.in(holdIds)}
+        AND CASE json_type(CASE WHEN json_valid(h.body) THEN h.body END, '$.assignmentIds')
+          WHEN 'array'
+          THEN EXISTS (
+            SELECT 1 FROM json_each(h.body, '$.assignmentIds') assignment
+            JOIN kin_records r ON r.org_id = h.org_id AND r.record_id = assignment.value
+            WHERE r.owner_kind = 'person' AND r.owner_id = h.person_id
+              AND r.state NOT IN ('done', 'dropped')
+          ) ELSE 1 END
         AND m.seq > COALESCE((SELECT last_read_seq FROM kin_read_state
           WHERE org_id = m.org_id AND chat_id = m.chat_id AND member_id = member.member_id), 0)
       ORDER BY h.held_at, h.rowid`;

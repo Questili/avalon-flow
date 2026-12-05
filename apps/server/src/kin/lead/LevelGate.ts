@@ -80,6 +80,7 @@ export const isHeld = (posted: KinMessage | HeldPost): posted is HeldPost =>
 type WidgetInput = Parameters<KinChatService["Service"]["upsertWidget"]>[1];
 type AskInput = Parameters<KinChatService["Service"]["ask"]>[1];
 type AskToInput = AskInput & {
+  readonly urgent?: true;
   readonly requestedBy?: { readonly personId: KinPersonId; readonly chatId: KinChatId };
   readonly revise?: Pick<
     Parameters<KinChatService["Service"]["reviseChoice"]>[0],
@@ -487,6 +488,7 @@ const make = Effect.gen(function* () {
               personId,
               senderId: input.requestedBy.personId,
               sourceChatId: input.requestedBy.chatId,
+              urgent: input.urgent === true,
             },
             chat,
           );

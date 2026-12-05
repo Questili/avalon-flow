@@ -31,7 +31,17 @@ const notificationTimeNoteId = (
   personId: KinPersonId,
   at: number,
 ) => KinMessageId.make(notePrefix + shortHash(JSON.stringify([orgId, senderId, personId, at]), 32));
-const encodeMessageId = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
+const encodeReference = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Union([
+      Schema.String,
+      Schema.Struct({
+        messageId: Schema.String,
+        assignmentIds: Schema.Array(Schema.String),
+      }),
+    ]),
+  ),
+);
 
 const pushKind = () => `${DM_NEWS}person:`;
 const urgentKind = () => `${pushKind()}urgent`;
@@ -111,7 +121,7 @@ export const tellWhenNotified = Effect.fn("KinPush.tellWhenNotified")(function* 
     );
 });
 
-/** Called in the post's transaction, before its hub event announces the message. */
+/** Shares the post's transaction so the push mode is committed before the hub publishes. */
 export const queuePersonPush = Effect.fn("KinPush.queuePerson")(function* (
   input: Post & {
     readonly senderId: KinPersonId;
@@ -119,6 +129,7 @@ export const queuePersonPush = Effect.fn("KinPush.queuePerson")(function* (
     readonly urgent?: boolean;
     readonly groupDirect?: true;
     readonly notBefore?: number;
+    readonly assignmentIds?: ReadonlyArray<string>;
   },
   chat?: Pick<KinChatService["Service"], "notice" | "createDirect">,
 ) {
@@ -131,9 +142,11 @@ export const queuePersonPush = Effect.fn("KinPush.queuePerson")(function* (
   const direct = held !== undefined && input.groupDirect === true;
   const kind =
     held === undefined ? urgentKind() : direct ? `${DM_NEWS}${input.messageId}` : pushKind();
-  const body = direct
-    ? input.messageId
-    : yield* encodeMessageId(input.messageId).pipe(Effect.orDie);
+  const ref =
+    held === undefined || input.assignmentIds === undefined
+      ? input.messageId
+      : { messageId: input.messageId, assignmentIds: input.assignmentIds };
+  const body = direct ? input.messageId : yield* encodeReference(ref).pipe(Effect.orDie);
   const now = yield* Clock.currentTimeMillis;
   const inserted = yield* sql`INSERT INTO kin_held_posts (hold_id, org_id, chat_id, person_id,
       kind, body, audience, held_at, deliver_at, delivered_at)
