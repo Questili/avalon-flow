@@ -122,14 +122,16 @@ const unansweredNotice = Effect.fn("KinChatWake.unansweredNotice")(function* (
 });
 
 const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
-  function* (
+  function* <E>(
     orgId: KinOrgId,
     lastAlive: number | undefined,
-    visit: (message: KinMessage) => Effect.Effect<void>,
+    visit: (message: KinMessage) => Effect.Effect<void, E>,
     unconfigured: boolean,
   ) {
     const sql = yield* SqlClient.SqlClient;
     const repo = yield* KinChatRepository;
+    // Without a heartbeat, only recorded skips prove which posts were missed.
+    // A NULL bound leaves older chat history out of the first scan.
     const since =
       lastAlive === undefined
         ? null
@@ -203,28 +205,37 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
   },
   (effect, orgId) =>
     effect.pipe(
+      Effect.as(true),
       Effect.catchCause((cause) =>
-        Effect.logError("Kin chat wake-up catch-up failed", { orgId, cause }),
+        Effect.logError("Kin chat wake-up catch-up failed", { orgId, cause }).pipe(
+          Effect.as(false),
+        ),
       ),
     ),
 );
 const catchUp = Effect.fn("KinChatWake.catchUp")(
-  function* (
-    lastAlive: ReadonlyMap<KinOrgId, number>,
-    visit: (message: KinMessage) => Effect.Effect<void>,
+  function* <E>(
+    lastAlive: ReadonlyMap<KinOrgId, number> | null,
+    visit: (message: KinMessage) => Effect.Effect<void, E>,
     unconfigured = false,
   ) {
+    if (lastAlive === null) return null;
     const sql = yield* SqlClient.SqlClient;
     const orgs = yield* sql<{ orgId: string }>`
       SELECT DISTINCT org_id AS "orgId" FROM kin_leads ORDER BY org_id`.pipe(
       Effect.mapError(toPersistenceSqlError("KinChatWake.catchUp")),
     );
+    const failedOrgs: Array<KinOrgId> = [];
     for (const org of orgs) {
       const orgId = KinOrgId.make(org.orgId);
-      yield* catchUpOrg(orgId, lastAlive.get(orgId), visit, unconfigured);
+      if (!(yield* catchUpOrg(orgId, lastAlive.get(orgId), visit, unconfigured)))
+        failedOrgs.push(orgId);
     }
+    return failedOrgs;
   },
-  Effect.catchCause((cause) => Effect.logError("Kin chat wake-up catch-up failed", { cause })),
+  Effect.catchCause((cause) =>
+    Effect.logError("Kin chat wake-up catch-up failed", { cause }).pipe(Effect.as(null)),
+  ),
 );
 
 /**
@@ -600,7 +611,12 @@ const make = Effect.gen(function* () {
         if (queued === "queued") yield* showQueued(message.orgId, message.chatId, agentId);
       }
     },
-    Effect.catchCause((cause) => Effect.logError("Kin chat wake-up failed", { cause })),
+    (effect, _message, catchingUp) =>
+      catchingUp
+        ? effect
+        : effect.pipe(
+            Effect.catchCause((cause) => Effect.logError("Kin chat wake-up failed", { cause })),
+          ),
   );
 
   // A waking reaction (the chat service decides) becomes `chat.reaction`; withdrawing it before
@@ -690,7 +706,7 @@ const make = Effect.gen(function* () {
         noticeServices,
       ),
     ),
-    Effect.andThen(initialPass?.chatDone ?? Effect.void),
+    Effect.flatMap((failedOrgs) => initialPass?.chatDone(failedOrgs) ?? Effect.void),
     Effect.andThen(
       Stream.runForEach(events, (event) =>
         event.type === "message.posted"
@@ -776,13 +792,20 @@ export const unconfiguredLayer = Layer.effectDiscard(
           chatId: message.chatId,
         });
       },
-      Effect.catchCause((cause) => Effect.logError("Kin no-memory notice failed", { cause })),
+      (effect, _message, catchingUp) =>
+        catchingUp
+          ? effect
+          : effect.pipe(
+              Effect.catchCause((cause) =>
+                Effect.logError("Kin no-memory notice failed", { cause }),
+              ),
+            ),
     );
     const events = yield* hub.subscribeAll;
     const initialPass = yield* InitialPass;
     yield* (initialPass?.lastAlive ?? noLastAlive).pipe(
       Effect.flatMap((lastAlive) => catchUp(lastAlive, (message) => explain(message, true), true)),
-      Effect.andThen(initialPass?.chatDone ?? Effect.void),
+      Effect.flatMap((failedOrgs) => initialPass?.chatDone(failedOrgs) ?? Effect.void),
       Effect.andThen(
         Stream.runForEach(events, (event) =>
           event.type === "message.posted" ? explain(event.message) : Effect.void,

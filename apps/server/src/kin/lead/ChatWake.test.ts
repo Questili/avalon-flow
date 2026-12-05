@@ -25,6 +25,7 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlStatement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -994,6 +995,51 @@ describe("ChatWake", () => {
       const { attempts, settle } = yield* start();
       yield* settle;
       assert.deepStrictEqual(keys(attempts), ["chat-message:waiting:lead-a"]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("preserves a failed company's recovery window while other heartbeats advance", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      yield* seed("b");
+      yield* lastAliveAt(0);
+      yield* storeMessage(message("a", "waiting-a"));
+      yield* storeMessage(message("b", "waiting-b"));
+      yield* TestClock.setTime(HOUR_MS);
+
+      const sql = yield* SqlClient.SqlClient;
+      const heartbeat = sql<{ org: string; at: number }>`
+        SELECT org_id AS org, last_alive_at AS at FROM kin_org_state ORDER BY org_id`;
+      let failed = false;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { attempts, settle } = yield* start();
+          yield* settle;
+          assert.isTrue(failed);
+          assert.deepStrictEqual(keys(attempts), ["chat-message:waiting-b:lead-b"]);
+          yield* TestClock.adjust(2 * MINUTE_MS);
+          const [a, b] = yield* heartbeat;
+          assert.deepStrictEqual(a, { org: "a", at: 0 });
+          assert.isAbove(b!.at, HOUR_MS);
+        }),
+      ).pipe(
+        Effect.provideService(SqlStatement.CurrentTransformer, (statement) => {
+          if (!failed && statement.compile()[0].includes("WITH candidates(message_id)")) {
+            failed = true;
+            return Effect.succeed(sql`SELECT * FROM missing_catch_up_table`);
+          }
+          return Effect.succeed(statement);
+        }),
+      );
+
+      yield* TestClock.setTime(2 * HOUR_MS);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { attempts, settle } = yield* start();
+          yield* settle;
+          assert.deepStrictEqual(keys(attempts), ["chat-message:waiting-a:lead-a"]);
+        }),
+      );
     }).pipe(Effect.provide(services)),
   );
 

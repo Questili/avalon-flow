@@ -1448,7 +1448,7 @@ it.effect("publishes the bare system line after the chat and scheduled startup p
       at: number;
     }>`SELECT last_alive_at AS at FROM kin_org_state WHERE org_id = ${orgId}`;
     assert.deepStrictEqual(yield* heartbeat, [{ at: DAY_START - 4 * HOUR }]);
-    assert.strictEqual((yield* initialPass.lastAlive).get(orgId), DAY_START - 4 * HOUR);
+    assert.strictEqual((yield* initialPass.lastAlive)?.get(orgId), DAY_START - 4 * HOUR);
     assert.deepStrictEqual(yield* oldSkip, [{ ref: "older-than-retention" }]);
     // Recorded by a first pass: the line is read only after a pass begun once they all ended.
     yield* recordSkips(orgId, "message", [
@@ -1464,7 +1464,7 @@ it.effect("publishes the bare system line after the chat and scheduled startup p
     );
     yield* initialPass.sourcesRegistered(true);
     assert.lengthOf(yield* notices, 0);
-    yield* initialPass.chatDone;
+    yield* initialPass.chatDone([]);
     // Two ticks of the five-second scheduler: the second begins after every first pass ended.
     yield* TestClock.adjust("10 seconds");
     const posted = yield* Queue.take(events);
