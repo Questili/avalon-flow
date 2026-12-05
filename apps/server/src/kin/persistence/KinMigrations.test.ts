@@ -427,6 +427,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_messages_changes" },
           { name: "idx_kin_messages_conversation" },
           { name: "idx_kin_offline_skips_at" },
+          { name: "idx_kin_outside_reads_daily" },
           { name: "idx_kin_pending_actions_approved" },
           { name: "idx_kin_pending_actions_expiry" },
           { name: "idx_kin_pending_actions_org_state" },
@@ -3314,14 +3315,14 @@ describe("Kin migrations", () => {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`DROP TABLE kin_gate_hits`;
       yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 256`;
-      assert.deepStrictEqual(yield* runKinMigrations(), [[256, "GateHits"]]);
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(256));
       yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES ('fixture', 'Fixture', 1)`;
       yield* sql`INSERT INTO kin_gate_hits (at, rule, attempted, place, org_id)
         VALUES (123, 'role', 'kin.example', 'member', 'fixture')`;
       const rows = sql`SELECT * FROM kin_gate_hits ORDER BY rowid`;
       const before = yield* rows;
       yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 256`;
-      assert.deepStrictEqual(yield* runKinMigrations(), [[256, "GateHits"]]);
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(256));
       assert.deepStrictEqual(yield* rows, before);
     }).pipe(Effect.provide(layer)),
   );
@@ -3345,6 +3346,48 @@ describe("Kin migrations", () => {
       yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 254`;
       assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(254));
       assert.deepStrictEqual(yield* notices, before);
+      assert.deepStrictEqual(yield* runKinMigrations(), []);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("creates the outside reader ledger and preserves rows when reapplied", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const columns = yield* sql<{ name: string; pk: number }>`
+        SELECT name, pk FROM pragma_table_info('kin_outside_reads')
+      `;
+      assert.deepStrictEqual(
+        columns.map(({ name }) => name),
+        [
+          "org_id",
+          "source",
+          "item_id",
+          "state",
+          "route_json",
+          "verdict_json",
+          "reader",
+          "content_sha",
+          "outcome",
+          "tries",
+          "created_at",
+          "read_at",
+        ],
+      );
+      assert.deepStrictEqual(
+        columns.filter(({ pk }) => pk > 0).map(({ name }) => name),
+        ["org_id", "source", "item_id"],
+      );
+      yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES ('tidewater', 'Tidewater Freight', 1)`;
+      yield* sql`INSERT INTO kin_outside_reads (org_id, source, item_id, state, created_at)
+        VALUES ('tidewater', 'mail', 'arrival-1', 'pending', 1)`;
+      const rows = sql`SELECT * FROM kin_outside_reads`;
+      const before = yield* rows;
+      const migration = kinMigrations.find(([, name]) => name === "OutsideReads");
+      assert.isDefined(migration);
+      if (migration === undefined) return;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= ${migration[0]}`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(migration[0]));
+      assert.deepStrictEqual(yield* rows, before);
       assert.deepStrictEqual(yield* runKinMigrations(), []);
     }).pipe(Effect.provide(layer)),
   );

@@ -369,45 +369,54 @@ describe("rows", () => {
     expect(label(new Map([["m-ravi", "Ravi"]]))).toEqual(["Ravi"]);
   });
 
-  it("shows a card tap as the button's label and its card's title, never its JSON, card or a choice it answered", () => {
+  it("draws no bubble for a card tap: the card shows what was chosen", () => {
     const tap = (messageId: string, body: string) =>
       ({
         ...all.find((m) => m.author._tag === "human")!,
         messageId,
         kind: "widget_action",
-        widgetId: "choice:card",
+        widgetId: "w_card",
         body,
       }) as KinMessage;
+    const typed = {
+      ...all.find((m) => m.author._tag === "human")!,
+      messageId: "typed",
+      body: "Leave it, the fee is theirs to cover.",
+    } as KinMessage;
     const rows = messageRows(
       [
         tap("choice", JSON.stringify({ actionId: "choose", text: 'Chose "Ship it" on "Ship?"' })),
+        tap("ask", JSON.stringify({ actionId: "submit", ask: true, answer: "Monday" })),
         tap(
-          "statement",
+          "done",
           JSON.stringify({
-            widgetId: "kin-statement:st_1:abc",
-            actionId: "confirm",
-            text: 'Tapped "Confirm" on statement st_1. Recorded 1 payment on invoices.',
+            actionId: "done",
+            text: 'Tapped "Done" on the reminder "Send the quote"',
           }),
         ),
-        tap("ask", JSON.stringify({ actionId: "submit", ask: true, answer: "Monday" })),
-        tap("ship", JSON.stringify({ text: 'Chose "Ship it" on "Ship?"' })),
         tap(
-          "reminder",
-          JSON.stringify({ text: 'Tapped "Done" on the reminder "Say "hi" to Sam"' }),
+          "snooze",
+          JSON.stringify({
+            actionId: "snooze_10m",
+            text: 'Tapped "Snooze 10 min" on the reminder "Send the quote"',
+          }),
         ),
-        tap("no-text", '{"actionId":"start_now"}'),
+        tap("deferral", JSON.stringify({ actionId: "cancel", handled: true })),
+        tap(
+          "scheduled",
+          JSON.stringify({
+            actionId: "edit",
+            text: 'Tapped "Edit" on the scheduled task "Weekly report"',
+          }),
+        ),
+        tap("mail-rule", JSON.stringify({ actionId: "turn_on", text: "Turn on", handled: true })),
         tap("not-json", "{broken"),
+        typed,
       ],
       viewer,
       new Set(),
     );
-    expect(rows.map((row) => row.type === "message" && row.message.body)).toEqual([
-      "Ship it · Ship?",
-      'Done · Say "hi" to Sam',
-      "Start now",
-      "Tapped a button",
-    ]);
-    expect(rows.every((row) => row.type === "message" && row.message.widgetId === null)).toBe(true);
+    expect(rows.map((row) => row.type === "message" && row.message.messageId)).toEqual(["typed"]);
   });
 
   it("hides dismissed suggestions and draws system messages as their own rows", () => {
@@ -813,27 +822,6 @@ describe("rows", () => {
     ]);
   });
 
-  it("names the card a tap bubble answered", () => {
-    const tap = (text: string) =>
-      ({
-        ...ownMessage(5),
-        kind: "widget_action",
-        body: JSON.stringify({ text }),
-      }) as KinMessage;
-    const body = (text: string) =>
-      messageRows([tap(text)], viewer, new Set()).map(
-        (row) => row.type === "message" && row.message.body,
-      );
-    expect(body('Tapped "Snooze" on the reminder "Send the Tidewater Freight quote"')).toEqual([
-      "Snooze · Send the Tidewater Freight quote",
-    ]);
-    expect(body('Tapped "Start now" on "Draft the Tidewater Freight brief"')).toEqual([
-      "Start now · Draft the Tidewater Freight brief",
-    ]);
-    // A tap whose words name no card by its title keeps the label alone.
-    expect(body('Tapped "Approve" on Rhea\'s posts')).toEqual(["Approve"]);
-  });
-
   it("starts each local day and each quiet gap with a divider, restarting author lines", () => {
     const rows = buildKinFeedRows(
       [
@@ -961,6 +949,12 @@ describe("streaming replies", () => {
       order(live.messages),
       order(live.messages, live.drafts),
       order([prior, question, doc, text, next, otherTurn]),
+      order([
+        prior,
+        question,
+        { ...text, widgetId: KinWidgetId.make("kin-reminder:pick-up") },
+        next,
+      ]),
       order([prior, question, { ...otherTurn, seq: 3 }, text]),
       order([
         prior,
@@ -971,11 +965,21 @@ describe("streaming replies", () => {
         },
         text,
       ]),
+      // kin_ask's card is posted by Kin for the turn, so it spends no floor run of its own.
+      order([prior, { ...question, floorRunId: null }, { ...text, floorRunId: "run-1" }]),
+      order([
+        prior,
+        { ...question, floorRunId: null, sourceWakeupId: otherTurn.sourceWakeupId },
+        { ...text, floorRunId: "run-1" },
+      ]),
     ]).toEqual([
       ["fixture-1", "m2", "m3"],
       ["fixture-1", "reply:tidewater", "m2", "m3"],
       ["fixture-1", "reply:tidewater", "m2", "m3", "m5", "m6"],
+      ["fixture-1", "reply:tidewater", "m2", "m5"],
       ["fixture-1", "m2", "m6", "reply:tidewater"],
+      ["fixture-1", "m2", "reply:tidewater"],
+      ["fixture-1", "reply:tidewater", "m2"],
       ["fixture-1", "m2", "reply:tidewater"],
     ]);
   });
