@@ -62,6 +62,14 @@ export const record = Effect.fn("KinHostStatus.record")(function* (
   return row;
 });
 
+export const clear = Effect.fn("KinHostStatus.clear")(function* (orgId: KinOrgId, area: Area) {
+  const sql = yield* SqlClient.SqlClient;
+  const at = yield* Clock.currentTimeMillis;
+  yield* sql`UPDATE kin_host_status SET state = 'ok', sentence = ${healthy[area].sentence},
+      since_at = ${at}, checked_at = ${at}, action = NULL, told_at = NULL
+    WHERE org_id = ${orgId} AND area = ${area} AND source = '' AND state <> 'ok'`;
+});
+
 export const markTold = Effect.fn("KinHostStatus.markTold")(function* (
   orgId: KinOrgId,
   area: Area,

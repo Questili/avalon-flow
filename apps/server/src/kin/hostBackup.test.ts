@@ -1514,6 +1514,29 @@ const stoppedMailbox = {
   connections: [{ connectionId: "dispatch", name: "Dispatch", since: DAY_START }],
 };
 
+it.effect(
+  "a mailbox retry outage clears silently and a sign-in failure still gets one notice",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const care = yield* KinHostCare.KinHostCare;
+      const transient = {
+        ...stoppedMailbox,
+        connections: [{ ...stoppedMailbox.connections[0]!, needsSignIn: false }],
+      };
+      assert.propertyVal(yield* statusFor("connections"), "state", "ok");
+      yield* care.mailboxStopped?.(transient) ?? Effect.void;
+      assert.isEmpty(yield* notices);
+      assert.deepInclude(yield* statusFor("connections"), { state: "failing", action: null });
+      yield* care.mailboxesRead?.({ orgId }) ?? Effect.void;
+      assert.isEmpty(yield* notices);
+      assert.propertyVal(yield* statusFor("connections"), "state", "ok");
+      yield* care.mailboxStopped?.(stoppedMailbox) ?? Effect.void;
+      yield* care.mailboxStopped?.(stoppedMailbox) ?? Effect.void;
+      assert.lengthOf(yield* notices, 1);
+    }).pipe(Effect.provide(daytimeServices)),
+);
+
 it.effect("a mailbox trouble reopens within a day without posting again", () =>
   Effect.gen(function* () {
     yield* seed;

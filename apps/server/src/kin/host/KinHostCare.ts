@@ -81,6 +81,7 @@ const troubleActions: Partial<Record<KinTroubleCause, string>> = {
   access: "Change the account or model in Settings › Agents.",
   model: "Choose an available model in Settings › Agents.",
   program: hostAction,
+  memory: "Ask whoever looks after Avalon Flow's computer to check saved memory.",
   daily_limit: "Change the daily limit in Settings.",
   connection: "Sign in again in Settings › Connections.",
 };
@@ -137,6 +138,7 @@ type StoppedMailbox = {
   readonly connectionId: string;
   readonly name: string;
   readonly since: number;
+  readonly needsSignIn?: boolean;
 };
 
 type MailboxReport = {
@@ -238,7 +240,7 @@ export class KinHostCare extends Context.Service<
      * write): the clean runs once until writes work again, and the queue is left as it was.
      */
     readonly storageFailed: (orgId: KinOrgId) => Effect.Effect<void>;
-    /** Writes work again: a storage failure seen meanwhile becomes the space trouble, told. */
+    /** Records recovery and tells the owner if the disk still needs space. */
     readonly storageRecovered: (orgId: KinOrgId) => Effect.Effect<void>;
     /** Dev stand-in only: fails as a full disk would while `$TMPDIR/kin-dev-disk-full` exists. */
     readonly devFullDisk: Effect.Effect<void, KinHostSpaceFull>;
@@ -745,6 +747,7 @@ const make = Effect.gen(function* () {
         }),
       );
     },
+    Effect.provideService(SqlClient.SqlClient, sql),
     Effect.mapError(() => unavailable),
   );
 
@@ -1025,10 +1028,47 @@ const make = Effect.gen(function* () {
     if (closed) yield* projectQuietly(orgId, troubleId, false);
   });
 
+  const closeMailboxTrouble = Effect.fn("KinHostCare.closeMailboxTrouble")(
+    function* ({ orgId }: { readonly orgId: KinOrgId }) {
+      yield* troubleLock.withPermits(1)(
+        Effect.gen(function* () {
+          const [closed] = yield* sql<{ troubleId: string }>`UPDATE kin_troubles
+            SET closed_at = ${yield* Clock.currentTimeMillis}
+            WHERE org_id = ${orgId} AND cause = 'connection' AND closed_at IS NULL
+              AND detail LIKE ${mailboxPattern}
+              AND NOT EXISTS (SELECT 1 FROM kin_trouble_agents a
+                WHERE a.org_id = kin_troubles.org_id AND a.trouble_id = kin_troubles.trouble_id)
+            RETURNING trouble_id AS "troubleId"`;
+          if (closed !== undefined) yield* projectQuietly(orgId, closed.troubleId, false);
+        }),
+      );
+    },
+    Effect.catchCause((cause) => Effect.logWarning("Kin mailbox trouble not closed", { cause })),
+  );
+
   const mailboxStopped = Effect.fn("KinHostCare.mailboxStopped")(
     function* ({ orgId, connections }: MailboxReport) {
-      const first = connections[0];
-      if (first === undefined) return;
+      const signedOut = connections.filter((one) => one.needsSignIn !== false);
+      const unreachable = connections.filter((one) => one.needsSignIn === false);
+      if (unreachable.length === 0) {
+        yield* Status.clear(orgId, "connections");
+      } else {
+        yield* Status.record(
+          orgId,
+          "connections",
+          {
+            state: "failing",
+            sentence: "Avalon Flow couldn't check for new mail and is trying again.",
+            action: null,
+          },
+          { episode: "mailbox-unreachable" },
+        );
+      }
+      const first = signedOut[0];
+      if (first === undefined) {
+        yield* closeMailboxTrouble({ orgId });
+        return;
+      }
       const now = yield* Clock.currentTimeMillis;
       yield* troubleLock.withPermits(1)(
         Effect.gen(function* () {
@@ -1059,7 +1099,7 @@ const make = Effect.gen(function* () {
                       .slice(0, 200)
                       .trim() || "Mailbox",
                   since: iso(first.since),
-                  more: connections.length - 1,
+                  more: signedOut.length - 1,
                 },
                 ...(silent ? { silent: true } : {}),
               });
@@ -1077,25 +1117,17 @@ const make = Effect.gen(function* () {
         }),
       );
     },
+    Effect.provideService(SqlClient.SqlClient, sql),
     Effect.catchCause((cause) => Effect.logWarning("Kin mailbox trouble not recorded", { cause })),
   );
 
   const mailboxesRead = Effect.fn("KinHostCare.mailboxesRead")(
-    function* ({ orgId }: { readonly orgId: KinOrgId }) {
-      yield* troubleLock.withPermits(1)(
-        Effect.gen(function* () {
-          const [closed] = yield* sql<{ troubleId: string }>`UPDATE kin_troubles
-            SET closed_at = ${yield* Clock.currentTimeMillis}
-            WHERE org_id = ${orgId} AND cause = 'connection' AND closed_at IS NULL
-              AND detail LIKE ${mailboxPattern}
-              AND NOT EXISTS (SELECT 1 FROM kin_trouble_agents a
-                WHERE a.org_id = kin_troubles.org_id AND a.trouble_id = kin_troubles.trouble_id)
-            RETURNING trouble_id AS "troubleId"`;
-          if (closed !== undefined) yield* projectQuietly(orgId, closed.troubleId, false);
-        }),
-      );
+    function* (input: { readonly orgId: KinOrgId }) {
+      yield* Status.clear(input.orgId, "connections");
+      yield* closeMailboxTrouble(input);
     },
-    Effect.catchCause((cause) => Effect.logWarning("Kin mailbox trouble not closed", { cause })),
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.catchCause((cause) => Effect.logWarning("Kin mailbox status not cleared", { cause })),
   );
 
   const succeeded = Effect.fn("KinHostCare.succeeded")(
