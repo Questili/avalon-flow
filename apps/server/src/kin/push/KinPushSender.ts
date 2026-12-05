@@ -15,6 +15,8 @@ import type {
   KinPushWithdrawn,
   KinRecordKey,
   KinWidgetId,
+  KinWhyCode,
+  KinWhyPushOutcome,
 } from "@t3tools/contracts";
 import {
   KIN_DEVICE_LINKED_NOTICE,
@@ -128,6 +130,7 @@ export type KinPushOutcome = {
 export type KinPushDelivery = "ring" | "quiet" | "badge";
 
 type Recipient = {
+  readonly reason?: KinWhyCode | undefined;
   readonly personId: KinPersonId;
   readonly delivery: KinPushDelivery;
   /**
@@ -412,6 +415,7 @@ const kinPushConcerns = (input: {
 }) => input.direct || input.mentioned || input.repliesToThem;
 
 import { KinPushSender } from "./KinPushSenderService.ts";
+import { makePushDecisions } from "../why/pushDecisions.ts";
 
 export { KinPushSender };
 
@@ -420,6 +424,7 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const apns = yield* KinApnsTransport;
   const fcm = yield* KinFcmTransport;
+  const decisions = yield* makePushDecisions();
   const statusFor = (platform: KinPushPlatform) =>
     platform === "android" ? fcm.status : apns.status;
   const status: KinPushSendingStatus =
@@ -783,7 +788,7 @@ const make = Effect.gen(function* () {
       const told = { personId: recipient.personId, ...(subject === undefined ? {} : { subject }) };
       recipients.push(
         recipient.muted
-          ? { ...told, delivery: "badge" }
+          ? { ...told, delivery: "badge", reason: "muted" }
           : hold === "quiet"
             ? asked !== undefined && (yield* quietAnswerRings(orgId, recipient.personId, asked))
               ? {
@@ -791,9 +796,9 @@ const make = Effect.gen(function* () {
                   delivery: "ring",
                   capped: { since: turn?.startedAt ?? now, spent: "quiet" },
                 }
-              : { ...told, delivery: "quiet" }
+              : { ...told, delivery: "quiet", reason: "quiet_hours" }
             : hold === "off" && !fromPerson && !answers
-              ? { ...told, delivery: "quiet" }
+              ? { ...told, delivery: "quiet", reason: "off_hours" }
               : fromPerson || answers || ownerTimed || own !== undefined || trouble !== undefined
                 ? { ...told, delivery: "ring" }
                 : { ...told, delivery: "ring", capped: { spent: "badge" } },
@@ -925,8 +930,17 @@ const make = Effect.gen(function* () {
             (recipient.capped === undefined ||
               recipient.capped.spent === "quiet" ||
               (yield* rangSince(orgId, recipient.personId, messageId))))
-        )
+        ) {
           awaiting.delete(recipient.personId);
+          yield* decisions.record({
+            orgId,
+            personId: recipient.personId,
+            chatId: row.chat_id,
+            messageId: row.message_id,
+            outcome: "suppressed",
+            reason: "covered_by_message",
+          });
+        }
     }
     const chat = yield* chatName(orgId, row.chat_id);
     const people = yield* chatPeople(orgId, row.chat_id);
@@ -942,7 +956,12 @@ const make = Effect.gen(function* () {
       const subject = { _tag: "message", messageId: row.message_id } as const;
       recipients.push(
         person.muted || row.silent === 1 || held === "away"
-          ? { personId: person.personId, delivery: "badge", subject }
+          ? {
+              personId: person.personId,
+              delivery: "badge",
+              subject,
+              reason: person.muted ? "muted" : held === "away" ? "away" : "card_silent",
+            }
           : held === "quiet"
             ? asked !== undefined && (yield* quietAnswerRings(orgId, person.personId, asked))
               ? {
@@ -951,9 +970,9 @@ const make = Effect.gen(function* () {
                   capped: { since: turn?.startedAt ?? now, spent: "quiet" },
                   subject,
                 }
-              : { personId: person.personId, delivery: "quiet", subject }
+              : { personId: person.personId, delivery: "quiet", subject, reason: "quiet_hours" }
             : held === "off" && asked === undefined
-              ? { personId: person.personId, delivery: "quiet", subject }
+              ? { personId: person.personId, delivery: "quiet", subject, reason: "off_hours" }
               : { personId: person.personId, delivery: "ring", subject },
       );
     }
@@ -1051,12 +1070,28 @@ const make = Effect.gen(function* () {
     return "failed" as const;
   });
 
+  const gatewayReason = (
+    device: KinPushDevice,
+    status: number,
+    reason: string | undefined,
+  ): KinWhyCode =>
+    (
+      device.platform === "android"
+        ? FCM_DEAD_REASONS.has(reason ?? "")
+        : status === 410 || DEAD_TOKEN_REASONS.has(reason ?? "")
+    )
+      ? "token_dead"
+      : status === 429
+        ? "gateway_rate_limited"
+        : "gateway_error";
+
   const sendTo = Effect.fn("KinPushSender.sendTo")(function* (
     orgId: KinOrgId,
     push: Push,
     device: KinPushDevice,
     recipient: {
       readonly delivery: KinPushDelivery;
+      readonly reason: KinWhyCode | undefined;
       readonly badge: number;
       readonly subject: KinPushSubject | undefined;
       /** Their unread in the push's chat, for a chat topic's count. */
@@ -1065,16 +1100,42 @@ const make = Effect.gen(function* () {
       readonly version: Effect.Effect<number | undefined> | undefined;
     },
   ) {
+    const note = (outcome: KinWhyPushOutcome, reason: KinWhyCode, httpStatus?: number) =>
+      decisions.record({
+        orgId,
+        personId: device.personId,
+        platform: device.platform,
+        chatId: push.chatId,
+        messageId: push.source,
+        outcome,
+        reason,
+        httpStatus,
+      });
+    const reportGateway = (result: {
+      readonly status: number;
+      readonly reason: string | undefined;
+    }) =>
+      result.status === 200
+        ? note(
+            recipient.delivery === "ring" ? "sent" : recipient.delivery,
+            recipient.reason ?? (recipient.delivery === "badge" ? "badge_update" : "push_sent"),
+          )
+        : note(
+            result.status === 429 ? "dropped" : "failed",
+            gatewayReason(device, result.status, result.reason),
+            result.status,
+          );
     if (push.chatId !== undefined && (yield* presence.isWatching(device.sessionId, push.chatId)))
-      return "suppressed" as const;
+      return yield* note("suppressed", "watching_chat").pipe(Effect.as("suppressed" as const));
     // A send waits behind others; who may hear of it is decided now. One already sent stays sent.
     if (
       push.chatId !== undefined &&
       (push.source === undefined ||
         !(yield* stillReads(orgId, device.personId, push.chatId, push.source)))
     )
-      return "dropped" as const;
-    if (statusFor(device.platform) === "unconfigured") return "skipped" as const;
+      return yield* note("dropped", "no_longer_reads").pipe(Effect.as("dropped" as const));
+    if (statusFor(device.platform) === "unconfigured")
+      return yield* note("skipped", "not_configured").pipe(Effect.as("skipped" as const));
     // A build that matches by topic: the push replaces the last about the same thing, and says
     // how many are unread in a chat it stands for.
     const topical = device.withdraws;
@@ -1102,7 +1163,10 @@ const make = Effect.gen(function* () {
         recipient.delivery === "badge" ||
         (recipient.delivery === "quiet" && !device.quietChannel)
       )
-        return "skipped" as const;
+        return yield* note(
+          "skipped",
+          recipient.delivery === "badge" ? "badge_unsupported" : "quiet_unsupported",
+        ).pipe(Effect.as("skipped" as const));
       const encoded = yield* encodeJson(data);
       // Data only: the app draws the banner, with its category's buttons, even when killed.
       const message = (body: string) => ({
@@ -1122,6 +1186,7 @@ const make = Effect.gen(function* () {
         priority: "HIGH",
         data: message(kinPushFit(push.body, KIN_FCM_DATA_MAX - dataBytes(message("")))),
       });
+      yield* reportGateway(result);
       return yield* fcmOutcome(orgId, device, result, recipient.badge);
     }
     const payload = (body: string) => ({
@@ -1148,6 +1213,7 @@ const make = Effect.gen(function* () {
       ...(collapseId === undefined || recipient.delivery === "badge" ? {} : { collapseId }),
       payload: payload(kinPushFit(push.body, KIN_APNS_PAYLOAD_MAX - jsonBytes(payload("")))),
     });
+    yield* reportGateway(result);
     if (result.status === 200) {
       shownBadge.set(device.token, recipient.badge);
       return "sent" as const;
@@ -1184,13 +1250,41 @@ const make = Effect.gen(function* () {
     return "failed" as const;
   });
 
-  const deliver = Effect.fn("KinPushSender.deliver")(function* (orgId: KinOrgId, push: Push) {
-    const targets = (yield* devices.forPeople(
+  const deliver = Effect.fn("KinPushSender.deliver")(function* (
+    orgId: KinOrgId,
+    push: Push,
+    off = false,
+  ) {
+    const devicesForPush = (yield* devices.forPeople(
       orgId,
       push.recipients.map((recipient) => recipient.personId),
-    )).filter(
+    )).filter((device) => device.sessionId !== push.exceptSession);
+    const withDevice = new Set(devicesForPush.map((device) => device.personId));
+    for (const recipient of push.recipients)
+      if (!withDevice.has(recipient.personId))
+        yield* decisions.record({
+          orgId,
+          personId: recipient.personId,
+          chatId: push.chatId,
+          messageId: push.source,
+          outcome: "skipped",
+          reason: off ? "not_configured" : "no_device",
+        });
+    for (const device of devicesForPush)
+      if (statusFor(device.platform) === "unconfigured")
+        yield* decisions.record({
+          orgId,
+          personId: device.personId,
+          chatId: push.chatId,
+          messageId: push.source,
+          platform: device.platform,
+          outcome: "skipped",
+          reason: "not_configured",
+        });
+    if (off) return { sent: 0, suppressed: 0, failed: 0 };
+    const targets = devicesForPush.filter(
       // A phone whose platform has no sender gets nothing, and so spends no ring.
-      (device) => device.sessionId !== push.exceptSession && statusFor(device.platform) === "ready",
+      (device) => statusFor(device.platform) === "ready",
     );
     // Who a version was taken for: checked once more after the sends (`recheck`).
     const reserved = new Set<KinPersonId>();
@@ -1198,6 +1292,7 @@ const make = Effect.gen(function* () {
       KinPersonId,
       {
         delivery: KinPushDelivery;
+        reason: KinWhyCode | undefined;
         replaceBanner: boolean;
         badge: number;
         subject: KinPushSubject | undefined;
@@ -1214,6 +1309,7 @@ const make = Effect.gen(function* () {
         : undefined;
     for (const recipient of push.recipients) {
       let delivery = recipient.delivery;
+      let reason = recipient.reason;
       let replaceBanner = false;
       // A rationed ring is spent only when a phone can show it or a desktop is listening.
       if (recipient.capped !== undefined && delivery === "ring") {
@@ -1228,6 +1324,7 @@ const make = Effect.gen(function* () {
         if (!shows && (yield* desktop.listening(orgId, recipient.personId))) shows = true;
         if (shows && !(yield* mayRing(orgId, recipient.personId, recipient.capped.since))) {
           delivery = recipient.capped.spent;
+          reason = "ring_rationed";
           if (delivery === "badge" && counted !== undefined) {
             const [banner] = yield* topics.live(orgId, {
               topics: [push.topic],
@@ -1239,6 +1336,7 @@ const make = Effect.gen(function* () {
       }
       recipients.set(recipient.personId, {
         delivery,
+        reason,
         replaceBanner,
         badge: yield* badgeFor(orgId, recipient.personId),
         subject: recipient.subject,
@@ -1544,17 +1642,45 @@ const make = Effect.gen(function* () {
     const results = yield* Effect.forEach(
       targets,
       Effect.fnUntraced(function* (device) {
-        if (shownBadge.get(device.token) === badge) return "suppressed" as const;
-        if (yield* presence.isWatching(device.sessionId, chatId)) return "suppressed" as const;
-        if (statusFor(device.platform) === "unconfigured") return "skipped" as const;
+        const note = (outcome: KinWhyPushOutcome, reason: KinWhyCode, httpStatus?: number) =>
+          decisions.record({
+            orgId,
+            chatId,
+            personId: row.person_id,
+            platform: device.platform,
+            outcome,
+            reason,
+            httpStatus,
+          });
+        const reportGateway = (result: {
+          readonly status: number;
+          readonly reason: string | undefined;
+        }) =>
+          result.status === 200
+            ? note("badge", "badge_update")
+            : note(
+                result.status === 429 ? "dropped" : "failed",
+                gatewayReason(device, result.status, result.reason),
+                result.status,
+              );
+        if (shownBadge.get(device.token) === badge)
+          return yield* note("suppressed", "badge_unchanged").pipe(
+            Effect.as("suppressed" as const),
+          );
+        if (yield* presence.isWatching(device.sessionId, chatId))
+          return yield* note("suppressed", "watching_chat").pipe(Effect.as("suppressed" as const));
+        if (statusFor(device.platform) === "unconfigured")
+          return yield* note("skipped", "not_configured").pipe(Effect.as("skipped" as const));
         if (device.platform === "android") {
           // Only to take the chat's banners off: an Android launcher's count follows them.
-          if (!cleared) return "skipped" as const;
+          if (!cleared)
+            return yield* note("skipped", "badge_unsupported").pipe(Effect.as("skipped" as const));
           const result = yield* fcm.send({
             token: device.token,
             priority: "NORMAL",
             data: { body: encoded },
           });
+          yield* reportGateway(result);
           return yield* fcmOutcome(orgId, device, result, badge);
         }
         const result = yield* apns.send({
@@ -1562,6 +1688,7 @@ const make = Effect.gen(function* () {
           environment: device.apsEnvironment,
           payload: { aps: { badge, "content-available": 1 }, body: data },
         });
+        yield* reportGateway(result);
         if (result.status !== 200) return "failed" as const;
         shownBadge.set(device.token, badge);
         return "sent" as const;
@@ -1786,8 +1913,8 @@ const make = Effect.gen(function* () {
 
   const run = Effect.fn("KinPushSender.run")(
     function* (notification: KinPushNotification) {
-      if (status === "unconfigured" && !(yield* desktop.listeningIn(notification.orgId)))
-        return nothing;
+      const off = status === "unconfigured" && !(yield* desktop.listeningIn(notification.orgId));
+      if (off && notification._tag !== "message" && notification._tag !== "widget") return nothing;
       if (notification._tag === "restate")
         return {
           status,
@@ -1811,7 +1938,7 @@ const make = Effect.gen(function* () {
                 ? yield* messagePush(notification.orgId, notification.messageId).pipe(
                     // A ring a teammate's message waits on, until the reader's quiet hours end.
                     Effect.tap((said) =>
-                      said === undefined
+                      said === undefined || off
                         ? Effect.void
                         : Effect.forEach(said.later.people, (personId) =>
                             holdDm(
@@ -1831,7 +1958,7 @@ const make = Effect.gen(function* () {
       if (push === undefined || push.recipients.length === 0) return nothing;
       const outcome: KinPushOutcome = {
         status,
-        ...(yield* deliver(notification.orgId, push)),
+        ...(yield* deliver(notification.orgId, push, off)),
       };
       return outcome;
     },
@@ -1853,6 +1980,9 @@ const make = Effect.gen(function* () {
     settle,
     reconcile,
     drainWithdrawals: FiberSet.awaitEmpty(batches),
+    noteDecision: decisions.record,
+    drainDecisions: decisions.drain,
+    lostDecisions: decisions.lost,
     recover: recover(),
   });
 });
