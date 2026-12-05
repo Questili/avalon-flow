@@ -1,6 +1,13 @@
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
-import { clearWait, markAdmission, recordRun, scheduledGate, targetOf } from "../scheduled/runs.ts";
+import {
+  HANDED_OFF,
+  clearWait,
+  markAdmission,
+  recordRun,
+  scheduledGate,
+  targetOf,
+} from "../scheduled/runs.ts";
 import { KinOrgId, KinTriggerFired, type KinTriggerFireId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -54,7 +61,7 @@ const isPermanent = (error: unknown) => {
 type FireError = { readonly _tag: string };
 type Committed = {
   readonly afterCommit?: Effect.Effect<void, FireError>;
-  readonly settledOnHandoff?: true;
+  readonly settledOnHandoff?: true | "agent";
 };
 type Act = Effect.Effect<(typeof Outcome.Type & Committed) | undefined, FireError>;
 type Prepared = {
@@ -163,14 +170,18 @@ const make = Effect.gen(function* () {
             const posted = outcome.outcome === "posted" || settledOnHandoff === true;
             if ((handedOff || posted) && gate.day !== undefined)
               yield* markAdmission(sql, fire, gate.row.ownerId, gate.day);
-            if (!handedOff || posted)
+            if (!handedOff || posted || settledOnHandoff === "agent")
               yield* recordRun(
                 results,
                 orgId,
                 target.id,
                 fireId,
                 now,
-                posted ? null : (outcome.reason ?? "The scheduled run did not finish."),
+                posted
+                  ? null
+                  : settledOnHandoff === "agent"
+                    ? HANDED_OFF
+                    : (outcome.reason ?? "The scheduled run did not finish."),
               );
           }
           yield* clearWait(sql, fire);

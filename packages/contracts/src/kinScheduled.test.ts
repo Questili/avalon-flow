@@ -42,6 +42,7 @@ it("round-trips the list row and detail without exposing a separate reminder or 
     runs: [
       { at, outcome: "could_not_run", reason: "No chat to remind in." },
       { at, outcome: "nothing_new" },
+      { at, outcome: "handed_off" },
       { at, outcome: "posted" },
     ],
   };

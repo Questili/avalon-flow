@@ -168,6 +168,13 @@ const handedReminders = Effect.fn("test.deferralReminders")(function* () {
     FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due'
       AND json_extract(json, '$.subject.type') = 'reminder' ORDER BY received_at, event_id`;
 });
+const agentWakes = Effect.fn("test.deferralAgentWakes")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{ itemId: string; lateByMs: number }>`SELECT
+      json_extract(json, '$.subject.itemId') AS "itemId", json_extract(json, '$.lateByMs') AS "lateByMs"
+    FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due'
+      AND json_extract(json, '$.subject.type') = 'deferral' ORDER BY received_at, event_id`;
+});
 
 const pendingFires = Effect.fn("test.deferralPending")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -1577,10 +1584,8 @@ it.effect(
       yield* service.syncItem(lifted);
       yield* tick(dueAt + 60_000);
       assert.equal((yield* runOf(lifted.id))?.state, "reminded");
-      assert.deepStrictEqual(yield* handedReminders(), [
-        { itemId: asked.id, lateByMs: 0 },
-        { itemId: lifted.id, lateByMs: 0 },
-      ]);
+      assert.deepStrictEqual(yield* handedReminders(), [{ itemId: asked.id, lateByMs: 0 }]);
+      assert.deepStrictEqual(yield* agentWakes(), [{ itemId: lifted.id, lateByMs: 0 }]);
     }).pipe(Effect.provide(layerFor([agent, asked, lifted])));
   },
 );
@@ -1693,7 +1698,7 @@ it.effect("an agent's own follow-up naming a held record in its title is skipped
     yield* service.syncItem(lifted);
     yield* tick(dueAt + 60_000);
     assert.equal((yield* runOf(lifted.id))?.state, "reminded");
-    assert.deepStrictEqual(yield* handedReminders(), [{ itemId: lifted.id, lateByMs: 0 }]);
+    assert.deepStrictEqual(yield* agentWakes(), [{ itemId: lifted.id, lateByMs: 0 }]);
   }).pipe(Effect.provide(layerFor([held, lifted])));
 });
 
@@ -1810,7 +1815,7 @@ it.effect("a follow-up about two records fires while one of them is still live",
       json_extract(snapshot_json, '$.skipped.record') AS record
       FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = ${both.id}`;
     assert.equal(skipped?.record, "INV-12");
-    assert.deepStrictEqual(yield* handedReminders(), [{ itemId: partial.id, lateByMs: 0 }]);
+    assert.deepStrictEqual(yield* agentWakes(), [{ itemId: partial.id, lateByMs: 0 }]);
   }).pipe(Effect.provide(layerFor([partial, both])));
 });
 
@@ -2143,9 +2148,11 @@ it.effect("an old agent reminder wakes its promiser, else the chief of staff", (
     yield* service.syncItem(promised);
     yield* service.syncItem(orphaned);
     yield* tick(dueAt);
+    assert.isEmpty(yield* handedReminders());
     const woke = yield* sql<{ itemId: string; agentId: string }>`SELECT
         json_extract(json, '$.subject.itemId') AS "itemId", agent_id AS "agentId"
-      FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due' ORDER BY "itemId"`;
+      FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due'
+        AND json_extract(json, '$.subject.type') = 'deferral' ORDER BY "itemId"`;
     assert.deepStrictEqual(woke, [
       { itemId: "def-p", agentId: "finance" },
       { itemId: "def-q", agentId: "chief" },
@@ -2892,7 +2899,7 @@ it.effect("chases through the real memory lock without reading memory inside the
         WHERE org_id = ${orgId} AND item_id = 'def-c' ORDER BY person`;
       assert.deepStrictEqual(pings, [{ person: "owner-a" }]);
 
-      // An L0 lead's deferral lives only on its shadow branch, and still arms and reminds.
+      // An L0 lead's deferral lives only on its shadow branch, and still arms and wakes it.
       yield* sql`UPDATE kin_leads SET level = 'L0' WHERE org_id = ${orgId}`;
       const remindAt = Date.parse("2026-11-14T03:30:00.000Z");
       repository.files.set(
@@ -2916,8 +2923,9 @@ it.effect("chases through the real memory lock without reading memory inside the
       assert.equal(due?.nextRunAt, remindAt);
       yield* tick(remindAt);
       assert.equal((yield* runOf("def-s"))?.state, "reminded");
+      assert.isEmpty(yield* handedReminders());
       assert.deepStrictEqual(
-        (yield* handedReminders()).map((row) => row.itemId),
+        (yield* agentWakes()).map((row) => row.itemId),
         ["def-s"],
       );
       assert.deepStrictEqual(writing, []);

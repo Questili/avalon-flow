@@ -17,6 +17,7 @@ export const decodeSchedule = Schema.decodeUnknownEffect(Schema.fromJsonString(K
 const scheduleSetter = Effect.fn("KinScheduled.setter")(function* (
   sql: SqlClient.SqlClient,
   item: MemoryItemHead,
+  legacyHandles = false,
 ) {
   if (item.said_by === undefined) return undefined;
   const chatSource =
@@ -30,7 +31,7 @@ const scheduleSetter = Effect.fn("KinScheduled.setter")(function* (
       CASE WHEN json_valid(e.json) AND json_extract(e.json, '$.provenance._tag') = 'human'
         THEN json_extract(e.json, '$.provenance.personId') END,
       (SELECT a.person_id FROM kin_people a WHERE a.org_id = p.org_id
-        AND (a.person_id = ${item.said_by} OR (${chatSource ? 1 : 0} = 1
+        AND (a.person_id = ${item.said_by} OR (${chatSource || legacyHandles ? 1 : 0} = 1
           AND (a.handle = ${item.said_by} OR
             (${item.said_by} = 'owner' AND ${sql.literal(accessSql("a"))} = 'owner'))))
         ORDER BY
@@ -41,19 +42,25 @@ const scheduleSetter = Effect.fn("KinScheduled.setter")(function* (
   return person?.personId;
 });
 
+export const reminderPerson = (sql: SqlClient.SqlClient, item: MemoryItemHead) =>
+  item.trust === "owner" || item.trust === "member"
+    ? scheduleSetter(sql, item, true)
+    : Effect.undefined;
+
 export const rememberSchedule = Effect.fn("KinScheduled.rememberMemory")(function* (
   item: MemoryItemHead,
   id: string,
+  agent?: { readonly ownerPersonId: string; readonly ownerChatId: string } | null,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const setter = yield* scheduleSetter(sql, item);
+  const setter = agent === undefined ? yield* scheduleSetter(sql, item) : agent?.ownerPersonId;
   if (setter === undefined) {
     yield* sql`DELETE FROM kin_scheduled_memory WHERE org_id = ${item.orgId} AND id = ${id}`;
     return;
   }
   yield* sql`INSERT INTO kin_scheduled_memory (org_id, id, item_id, owner_person_id, chat_id, title, words)
     SELECT p.org_id, ${id}, ${item.id}, p.person_id, c.chat_id, ${item.title}, ${item.what ?? item.title}
-    FROM kin_people p LEFT JOIN kin_chats c ON c.org_id = p.org_id AND c.chat_id = ${item.chat ?? null}
+    FROM kin_people p LEFT JOIN kin_chats c ON c.org_id = p.org_id AND c.chat_id = ${agent?.ownerChatId ?? item.chat ?? null}
     WHERE p.org_id = ${item.orgId} AND p.person_id = ${setter}
       AND NOT EXISTS (SELECT 1 FROM kin_scheduled_control x WHERE x.org_id = p.org_id
         AND x.id = ${id} AND x.deleted_at IS NOT NULL)
@@ -124,11 +131,15 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
       ${where("'native:' || s.schedule_id", "s.said_by")}
     UNION ALL
     SELECT m.org_id, m.id, CASE WHEN d.item_id IS NOT NULL THEN 'once' ELSE 'memory' END,
-      m.item_id, m.owner_person_id, COALESCE(c.lead_agent_id, l.agent_id, CASE WHEN c.kind = 'direct'
+      m.item_id, m.owner_person_id, COALESCE(
+        CASE WHEN json_valid(d.snapshot_json) THEN json_extract(d.snapshot_json, '$.reminderAgent') END,
+        c.lead_agent_id, l.agent_id, CASE WHEN c.kind = 'direct'
         THEN substr(c.direct_key, instr(c.direct_key, ':') + 1) END), m.chat_id, m.title, m.words,
       CASE WHEN d.item_id IS NOT NULL THEN 1 ELSE t.enabled AND NOT k.paused END,
       d.item_id IS NOT NULL AND d.state NOT IN ('armed','snoozed'), d.item_id IS NULL,
-      d.on_due IS NULL OR d.on_due <> 'remind', t.schedule_json, NULL, NULL,
+      d.on_due IS NULL OR d.on_due <> 'remind'
+        OR CASE WHEN json_valid(d.snapshot_json) THEN json_extract(d.snapshot_json, '$.reminderAgent') IS NOT NULL ELSE 0 END,
+      t.schedule_json, NULL, NULL,
       CASE WHEN d.state = 'snoozed' AND json_valid(d.snapshot_json)
         THEN json_extract(d.snapshot_json, '$.snoozedUntil') END,
       t.time_zone, d.due_at,

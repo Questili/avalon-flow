@@ -31,6 +31,9 @@ it("keeps one vocabulary for what happens, pauses, results and the daily allowan
   expect(scheduledOutcome({ at: "2026-12-05T09:00:00.000Z", outcome: "nothing_new" })).toBe(
     "Nothing new to report",
   );
+  expect(scheduledOutcome({ at: "2026-12-05T09:00:00.000Z", outcome: "handed_off" })).toBe(
+    "Handed to agent",
+  );
   expect(scheduledAllowance({ usedToday: 4, cap: 20 })).toBe("4 of 20 agent runs used today");
   expect(scheduledText.waits).toBe("Waits until tomorrow: today's runs are used up");
 });

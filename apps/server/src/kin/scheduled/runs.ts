@@ -22,6 +22,7 @@ import { notice } from "./notice.ts";
 import { clearWait, targetOf } from "./wait.ts";
 import { personAccess, scheduleRows, type SourceRow } from "./rows.ts";
 
+export const HANDED_OFF = "handed to agent";
 export const NOTHING_TO_REPORT = "nothing to report.";
 export const failurePause = "Paused after 3 failed runs";
 export const manualScheduledFire = (fireId: string) =>
@@ -69,7 +70,9 @@ export const readRuns = Effect.fn("KinScheduled.readRuns")(function* (
       ? { at: iso(at), outcome: "posted" as const }
       : reason === NOTHING_TO_REPORT
         ? { at: iso(at), outcome: "nothing_new" as const }
-        : { at: iso(at), outcome: "could_not_run" as const, reason },
+        : reason === HANDED_OFF
+          ? { at: iso(at), outcome: "handed_off" as const }
+          : { at: iso(at), outcome: "could_not_run" as const, reason },
   );
 });
 
@@ -185,7 +188,7 @@ export const recordRun = Effect.fn("KinScheduled.recordRun")(function* (
   fireId: string,
   at: number,
   reason: string | null,
-  countsAsFailure = reason !== null && reason !== NOTHING_TO_REPORT,
+  countsAsFailure = reason !== null && reason !== NOTHING_TO_REPORT && reason !== HANDED_OFF,
 ) {
   const { sql } = deps;
   const [row] = yield* scheduleRows(sql, orgId, { id });

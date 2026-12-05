@@ -74,6 +74,23 @@ const decision = item("def-decision", {
   chat: KinChatId.make("chat-a"),
   said_by: owner.personId,
 });
+const selfFollowUps = [
+  {
+    ...reminder,
+    id: KinMemoryItemId.make("def-agent-note"),
+    path: "deferrals/def-agent-note.md",
+    title: "Check the dispatch room",
+    trust: "agent" as const,
+    said_by: "lead-a",
+  },
+  {
+    ...reminder,
+    id: KinMemoryItemId.make("def-unknown-note"),
+    path: "deferrals/def-unknown-note.md",
+    title: "Check missing dispatch slips",
+    said_by: "unknown",
+  },
+];
 const decisionId = scheduledId("once", decision.id);
 const repeat = item("sch-member", {
   kind: "deferral",
@@ -94,7 +111,7 @@ const layer = Layer.mergeAll(Scheduled.layer, Handler.layer, TriggerService.laye
   Layer.provideMerge(LeadDelivery.layer),
   Layer.provideMerge(Budget.layer.pipe(Layer.provide(MemoryCache.layer))),
   Layer.provideMerge(Native.layer.pipe(Layer.provideMerge(bindNative))),
-  Layer.provideMerge(fixture([reminder, repeat, decision])),
+  Layer.provideMerge(fixture([reminder, repeat, decision, ...selfFollowUps])),
 );
 const setup = Effect.fn("test.scheduled.setup")(function* () {
   yield* seed();
@@ -643,6 +660,45 @@ it.effect("a completed turn without a post settles as nothing new, not a pause f
       yield* sql`SELECT counts_as_failure AS failed FROM kin_scheduled_results
       WHERE org_id = ${orgId} AND id = ${repeatId} ORDER BY at`,
       [{ failed: 0 }, { failed: 0 }, { failed: 0 }],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("agent follow-ups are agent runs and never post a reminder card to a person", () =>
+  Effect.gen(function* () {
+    const service = yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    const messages = sql`SELECT message_id FROM kin_messages WHERE org_id = ${orgId} ORDER BY seq`;
+    const existing = yield* messages;
+    const triggers = yield* TriggerService.KinTriggerService;
+    for (const note of selfFollowUps) yield* triggers.syncItem(note);
+    const mine = yield* service.list(owner, list);
+    for (const note of selfFollowUps) {
+      const id = scheduledId("once", note.id);
+      assert.deepInclude(
+        mine.items.find((entry) => entry.id === id),
+        {
+          agentRuns: true,
+          agent: { agentId: "lead-a", name: "Lead" },
+        },
+      );
+      yield* service.runNow(owner, key(id));
+    }
+    yield* (yield* Handler.KinHandler).drain(orgId);
+    assert.deepEqual(
+      yield* sql`SELECT json_extract(json, '$.subject.itemId') AS item, agent_id AS agent,
+      json_extract(json, '$.subject.type') AS type FROM kin_events
+      WHERE org_id = ${orgId} AND tag = 'deferral.due' ORDER BY item`,
+      selfFollowUps.map((note) => ({ item: note.id, agent: "lead-a", type: "deferral" })),
+    );
+    assert.deepEqual(yield* messages, existing);
+    for (const note of selfFollowUps)
+      assert.deepEqual((yield* service.get(owner, key(scheduledId("once", note.id)))).runs, [
+        { at: timestamp, outcome: "handed_off" },
+      ]);
+    assert.strictEqual(
+      (yield* service.list(owner, list)).allowance.usedToday,
+      selfFollowUps.length,
     );
   }).pipe(Effect.provide(layer)),
 );
