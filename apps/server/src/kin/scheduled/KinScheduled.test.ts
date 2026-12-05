@@ -36,7 +36,7 @@ import { onHostClock } from "../pulse/checkInSeeds.ts";
 import * as Native from "../triggers/kinSchedules.ts";
 import { nativeScheduler } from "../triggers/kinSchedules.testkit.ts";
 import { fixture, item, orgId, otherOrg, seed } from "../triggers/routines.testkit.ts";
-import { read as readWhy } from "../why/KinWhy.ts";
+import * as KinWhy from "../why/KinWhy.ts";
 import { applyScheduledTaskTap, describeScheduledTaskTap } from "../widgets/scheduledTaskCard.ts";
 import * as Scheduled from "./KinScheduled.ts";
 import { failurePause, markAdmission, recordRun, scheduledGate } from "./runs.ts";
@@ -398,7 +398,8 @@ it.effect("a decision deferral waits through pause and the cap, then settles onc
     assert.isNull(paused.item.waitsUntil);
     assert.isEmpty(paused.runs);
     const whyInput = { orgId, chatId: KinChatId.make("chat-a") };
-    const pausedWhy = (yield* readWhy(whyInput, "chat")).entries.find(
+    const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
+    const pausedWhy = (yield* diagnostics.chat(whyInput)).entries.find(
       ({ code }) => code === "schedule_paused",
     );
     assert.include(pausedWhy, { subject: "deferral", until: null });
@@ -408,7 +409,7 @@ it.effect("a decision deferral waits through pause and the cap, then settles onc
     const held = yield* service.get(owner, key(decisionId));
     assert.strictEqual(held.item.waitsUntil, iso(reset));
     assert.isEmpty(held.runs);
-    const heldWhy = (yield* readWhy(whyInput, "chat")).entries.find(
+    const heldWhy = (yield* diagnostics.chat(whyInput)).entries.find(
       ({ id }) => id === pausedWhy?.id,
     );
     assert.include(heldWhy, { code: "scheduled_limit", subject: "deferral" });

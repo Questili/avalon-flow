@@ -633,6 +633,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
     );
     return {
       act: prepared._tag === "Success" ? prepared.success : Effect.fail(prepared.failure),
+      chatId: committed?.head.chat,
       ...(committed !== undefined && (yield* reminderPerson(sql, committed.head)) !== undefined
         ? { title: committed.head.title }
         : {}),

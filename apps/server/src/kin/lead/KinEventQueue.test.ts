@@ -1918,6 +1918,7 @@ describe("KinEventQueue", () => {
 
 it.effect("finds an unanswered message by chat after a failed turn gives the event back", () =>
   Effect.gen(function* () {
+    const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
     const queue = yield* KinEventQueue.KinEventQueue;
     const sql = yield* SqlClient.SqlClient;
     const claim = input("why-wakeup");
@@ -1941,7 +1942,7 @@ it.effect("finds an unanswered message by chat after a failed turn gives the eve
       yield* sql`SELECT wakeup_id FROM kin_events WHERE org_id = ${orgId} AND event_id = ${messageId}`,
       [{ wakeup_id: null }],
     );
-    const why = yield* KinWhy.read({ orgId, chatId, messageId });
+    const why = yield* diagnostics.turns({ orgId, chatId, messageId });
     assert.deepStrictEqual(
       why.entries.map(({ kind, code, wakeupId }) => [kind, code, wakeupId]),
       [
@@ -1957,7 +1958,7 @@ it.effect("finds an unanswered message by chat after a failed turn gives the eve
         messageId,
       },
     );
-    const noTurn = yield* KinWhy.read({
+    const noTurn = yield* diagnostics.turns({
       orgId,
       chatId,
       messageId: KinMessageId.make("no-turn-message"),
@@ -1966,12 +1967,32 @@ it.effect("finds an unanswered message by chat after a failed turn gives the eve
       noTurn.entries.map(({ kind, code }) => [kind, code]),
       [["message", "no_turn"]],
     );
-    const wrongOrg = yield* KinWhy.read({ orgId: KinOrgId.make("other"), chatId });
+    const blockedId = KinMessageId.make("no-turn-message");
+    yield* sql`UPDATE kin_messages SET why_no_turn = 'reach_restricted'
+      WHERE org_id = ${orgId} AND message_id = ${blockedId}`;
+    assert.deepStrictEqual(
+      (yield* diagnostics.turns({ orgId, messageId: blockedId })).entries.map(
+        ({ kind, chatId, messageId, code }) => [kind, chatId, messageId, code],
+      ),
+      [["message", chatId, blockedId, "reach_restricted"]],
+    );
+    assert.isEmpty(
+      (yield* diagnostics.turns({ orgId: KinOrgId.make("other"), messageId: blockedId })).entries,
+    );
+    assert.isEmpty(
+      (yield* diagnostics.turns({
+        orgId,
+        chatId: KinChatId.make("somewhere-else"),
+        messageId: blockedId,
+      })).entries,
+    );
+    const wrongOrg = yield* diagnostics.turns({ orgId: KinOrgId.make("other"), chatId });
     assert.isEmpty(wrongOrg.entries);
   }).pipe(Effect.provide(layer)),
 );
 it.effect("includes a quick completed turn that only succeeded on a provider retry", () =>
   Effect.gen(function* () {
+    const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
     yield* seed();
     const queue = yield* KinEventQueue.KinEventQueue;
     const sql = yield* SqlClient.SqlClient;
@@ -1987,12 +2008,12 @@ it.effect("includes a quick completed turn that only succeeded on a provider ret
       (attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider, provider_thread_id, status, payload_json)
       VALUES ('one', 'example-thread', 'example-run', 1, 'root-one', 'codex', 'provider-thread', 'failed', '{}')`;
     const filter = { orgId, chatId: KinChatId.make("chat-lead-a"), wakeupId };
-    assert.isEmpty((yield* KinWhy.read(filter)).entries);
+    assert.isEmpty((yield* diagnostics.turns(filter)).entries);
     yield* sql`INSERT INTO orchestration_v2_projection_run_attempts
       (attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider, provider_thread_id, status, payload_json)
       VALUES ('two', 'example-thread', 'example-run', 2, 'root-two', 'codex', 'provider-thread', 'completed', '{}')`;
     assert.deepStrictEqual(
-      (yield* KinWhy.read(filter)).entries.map(({ kind, code, attempts }) => [
+      (yield* diagnostics.turns(filter)).entries.map(({ kind, code, attempts }) => [
         kind,
         code,
         attempts,
@@ -2003,6 +2024,7 @@ it.effect("includes a quick completed turn that only succeeded on a provider ret
 );
 it.effect("pages a chat's mixed reasons once per row even when their times tie", () =>
   Effect.gen(function* () {
+    const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
     const { orgId } = input("unused");
     const chatId = KinChatId.make("chat-lead-a");
     const sql = yield* SqlClient.SqlClient;
@@ -2018,10 +2040,10 @@ it.effect("pages a chat's mixed reasons once per row even when their times tie",
         '{"outcome":"skipped","code":"section_off","chatId":"chat-lead-a"}'),
       ('old-slot', ${orgId}, '{"payload":{"subject":{"type":"reminder"}}}', 0,
         '{"outcome":"skipped","code":"section_off","chatId":"chat-lead-a"}')`;
-    const first = yield* KinWhy.read({ orgId, chatId }, "chat");
+    const first = yield* diagnostics.chat({ orgId, chatId });
     assert.isNotNull(first.next);
     if (first.next === null) return;
-    const second = yield* KinWhy.read({ orgId, chatId, before: first.next }, "chat");
+    const second = yield* diagnostics.chat({ orgId, chatId, before: first.next });
     assert.lengthOf(first.entries, 50);
     assert.lengthOf(second.entries, 3);
     assert.strictEqual(new Set([...first.entries, ...second.entries].map(({ id }) => id)).size, 53);
@@ -2054,7 +2076,8 @@ it.effect(
         quiet: "quiet",
         at,
       });
-      const first = yield* KinWhy.read({ orgId, chatId }, "held");
+      const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
+      const first = yield* diagnostics.held({ orgId, chatId });
       assert.deepStrictEqual(
         first.entries.map((row) => [
           row.kind,
@@ -2066,7 +2089,7 @@ it.effect(
       );
       assert.notInclude(JSON.stringify(first), "Invented private held text");
       yield* sql`UPDATE kin_held_posts SET delivered_at = ${at} WHERE org_id = ${orgId}`;
-      const second = yield* KinWhy.read({ orgId, chatId }, "held");
+      const second = yield* diagnostics.held({ orgId, chatId });
       assert.isEmpty(second.entries);
     }).pipe(Effect.provide(layer)),
 );

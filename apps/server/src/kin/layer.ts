@@ -95,6 +95,7 @@ import * as KinNumbers from "./numbers/KinNumbers.ts";
 import * as KinShell from "./shell/KinShell.ts";
 import * as KinFiles from "./files/KinFiles.ts";
 import * as FollowUps from "./watches/followUps.ts";
+import * as KinWhy from "./why/KinWhy.ts";
 
 const enabled = Layer.effect(
   KinServer,
@@ -276,6 +277,7 @@ const enabled = Layer.effect(
           Layer.provide(ConnectionSecrets.layer),
           Layer.provideMerge(withSocial),
         ),
+      (core) => KinWhy.layer.pipe(Layer.provideMerge(core)),
     ),
   ),
   Layer.provide(Scheduler.layer),

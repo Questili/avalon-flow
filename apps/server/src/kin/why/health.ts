@@ -14,9 +14,9 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { DAY_MS, MINUTE_MS, WEEK_MS } from "../durations.ts";
-import { KinBudget } from "../lead/KinBudget.ts";
-import { KinPictures } from "../pictures/KinPictures.ts";
-import { KinPushSender } from "../push/KinPushSenderService.ts";
+import type { KinBudget } from "../lead/KinBudget.ts";
+import type { KinPictures } from "../pictures/KinPictures.ts";
+import type { KinPushSender } from "../push/KinPushSenderService.ts";
 import { allowance as scheduledAllowance } from "../scheduled/runs.ts";
 import { personAccess } from "../scheduled/rows.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
@@ -33,7 +33,16 @@ const modelId = /^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,159}$/u;
 
 export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
   { orgId, after }: KinWhyHealthInput,
-  settings?: ServerSettings,
+  settings: ServerSettings | undefined,
+  {
+    budget,
+    pictures,
+    sender,
+  }: {
+    readonly budget: Option.Option<KinBudget["Service"]>;
+    readonly pictures: Option.Option<KinPictures["Service"]>;
+    readonly sender: Option.Option<KinPushSender["Service"]>;
+  },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
@@ -82,13 +91,12 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
     resetsAt: number,
   ) =>
     add(kind, id, limit === null ? "no_allowance_limit" : "allowance", { used, limit, resetsAt });
-  const budget = yield* Effect.serviceOption(KinBudget);
   if (Option.isSome(budget)) {
     const usage = yield* budget.value.allowance(orgId);
     yield* allowance(
       "agent_units",
       "daily",
-      usage.leadUnits,
+      usage.ownerUnits,
       usage.limits.leadUnits,
       usage.nextReset,
     );
@@ -107,7 +115,6 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
       usage.nextReset,
     );
   }
-  const pictures = yield* Effect.serviceOption(KinPictures);
   if (Option.isSome(pictures)) {
     const usage = yield* pictures.value.allowance(orgId);
     yield* allowance("pictures", "monthly", usage.used, usage.limit, resetMonth);
@@ -244,7 +251,6 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
   yield* add("background_errors", "trigger_handler", "background_error_count", {
     used: runtime.handlerErrors.get(orgId) ?? 0,
   });
-  const sender = yield* Effect.serviceOption(KinPushSender);
   if (Option.isSome(sender))
     yield* add("background_errors", "push_log", "background_error_count", {
       used: yield* sender.value.lostDecisions,

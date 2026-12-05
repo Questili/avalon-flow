@@ -33,6 +33,7 @@ import { makeReminder } from "./kinds/reminder.ts";
 import { updateScheduleCard } from "../scheduled/cardState.ts";
 import { iso } from "../dayText.ts";
 import { clearDroppedTaskTap, makeTask } from "./kinds/task.ts";
+import { scheduledId } from "../scheduled/wait.ts";
 import { GIVE_UP_MS } from "./stale.ts";
 import { whyHealthState } from "../why/healthState.ts";
 
@@ -77,6 +78,7 @@ type Act = Effect.Effect<(typeof Outcome.Type & Committed) | undefined, FireErro
 type Prepared = {
   readonly act: Act | undefined;
   readonly title?: string;
+  readonly chatId?: KinChatId | undefined;
   readonly obsolete?: true;
 };
 
@@ -138,6 +140,20 @@ const make = Effect.gen(function* () {
     yield* sql`UPDATE kin_trigger_inbox SET outcome_json = ${encoded}
       WHERE org_id = ${orgId} AND fire_id = ${fireId} AND outcome_json IS NOT ${encoded}`;
   });
+  const memoryFireChat = Effect.fn("KinHandler.memoryFireChat")(function* (
+    fire: KinTriggerFired,
+    fallback: KinChatId | undefined,
+  ) {
+    const p = fire.payload;
+    if (p.kind !== "time" || (p.subject.type !== "reminder" && p.subject.type !== "deferral"))
+      return undefined;
+    const [row] = yield* sql<{ chatId: KinChatId }>`SELECT c.chat_id AS "chatId"
+      FROM kin_chats c WHERE c.org_id = ${fire.orgId} AND c.chat_id = COALESCE((
+        SELECT m.chat_id FROM kin_scheduled_memory m WHERE m.org_id = ${fire.orgId}
+          AND m.id = ${scheduledId("once", p.subject.itemId)}
+      ), ${fallback ?? null})`;
+    return row?.chatId;
+  });
   const processFire = Effect.fn("KinHandler.processFire")(function* (
     kind: Kind,
     fire: KinTriggerFired,
@@ -148,6 +164,7 @@ const make = Effect.gen(function* () {
     if (prepared._tag === "Success" && prepared.success === undefined) return undefined;
     const act: Act | undefined =
       prepared._tag === "Success" ? prepared.success?.act : Effect.fail(prepared.failure);
+    const preparedChat = prepared._tag === "Success" ? prepared.success?.chatId : undefined;
     if (act === undefined) return false;
     const committed = yield* sql.withTransaction(
       Effect.gen(function* (): Effect.fn.Return<Committed | undefined, FireError> {
@@ -194,7 +211,7 @@ const make = Effect.gen(function* () {
             chatId:
               gate.kind === "failed" && gate.row.chatId !== null
                 ? KinChatId.make(gate.row.chatId)
-                : undefined,
+                : yield* memoryFireChat(fire, preparedChat),
           });
           yield* Inbox.consumeScheduled(sql, fire, now);
           return {};
@@ -205,7 +222,10 @@ const make = Effect.gen(function* () {
           if (acted.success === undefined) return undefined;
           const { afterCommit, hold, settledOnHandoff, ...outcome } = acted.success;
           if (hold === true) {
-            yield* noteOutcome(orgId, fireId, outcome);
+            yield* noteOutcome(orgId, fireId, {
+              ...outcome,
+              chatId: outcome.chatId ?? (yield* memoryFireChat(fire, preparedChat)),
+            });
             return undefined;
           }
           if (target?.headsUp === false && gate.row !== undefined) {
@@ -229,7 +249,11 @@ const make = Effect.gen(function* () {
           }
           yield* clearWait(sql, fire);
           yield* sql`UPDATE kin_trigger_inbox SET consumed_at = ${now},
-              outcome_json = ${yield* encodeOutcome(outcome)}, retry_at = NULL
+              outcome_json = ${yield* encodeOutcome(
+                outcome.outcome === "skipped" && outcome.chatId === undefined
+                  ? { ...outcome, chatId: yield* memoryFireChat(fire, preparedChat) }
+                  : outcome,
+              )}, retry_at = NULL
               WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
           return afterCommit === undefined ? {} : { afterCommit };
         }
@@ -273,6 +297,7 @@ const make = Effect.gen(function* () {
           ? yield* encodeOutcome({
               outcome: "failed",
               reason: permanent ? "invalid data" : "time passed",
+              chatId: yield* memoryFireChat(fire, preparedChat),
             })
           : null;
         yield* sql`UPDATE kin_trigger_inbox SET outcome_json = ${outcome}, attempts = ${attempts},

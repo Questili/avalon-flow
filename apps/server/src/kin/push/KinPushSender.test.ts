@@ -3977,7 +3977,8 @@ it.effect(
       const result = yield* notify({ _tag: "message", orgId, messageId });
       assert.strictEqual(result.failed, 1);
       yield* sender.drainDecisions;
-      const page = yield* KinWhy.read({ orgId, personId: member }, "push");
+      const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
+      const page = yield* diagnostics.push({ orgId, personId: member });
       assert.lengthOf(page.entries, 1);
       assert.include(page.entries.at(0), {
         kind: "push",
