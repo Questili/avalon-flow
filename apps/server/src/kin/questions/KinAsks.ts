@@ -230,6 +230,17 @@ const privateStampKey = (key: string) => "ask-private:" + key;
 /** Crockford's base32: no I, L, O or U to misread; 32 divides 256, so each byte maps evenly. */
 const ID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const ID_LENGTH = 5;
+
+export const newAskId = (bytesOf: (length: number) => Uint8Array = NodeCrypto.randomBytes) => {
+  for (;;) {
+    const code = Array.from(
+      bytesOf(ID_LENGTH),
+      (byte) => ID_ALPHABET[byte % ID_ALPHABET.length],
+    ).join("");
+    if (/[A-Z]/.test(code)) return `ASK-${code}`;
+  }
+};
+
 const CLOSE_TEXT_MAX = 200;
 /** The longest a host-made ask may state it lives, from when it is asked. */
 const HOST_LIFE_MAX_MS = 30 * DAY_MS;
@@ -355,8 +366,7 @@ const make = Effect.gen(function* () {
   /** A public id that says nothing of how many asks there are; `serial` stays internal. */
   const freshId = Effect.fn("KinAsks.freshId")(function* (orgId: KinOrgId) {
     for (;;) {
-      const bytes = NodeCrypto.randomBytes(ID_LENGTH);
-      const askId = `ASK-${Array.from(bytes, (byte) => ID_ALPHABET[byte % ID_ALPHABET.length]).join("")}`;
+      const askId = newAskId();
       const [taken] =
         yield* sql`SELECT 1 FROM kin_asks WHERE org_id = ${orgId} AND ask_id = ${askId}`;
       if (taken === undefined) return askId;
