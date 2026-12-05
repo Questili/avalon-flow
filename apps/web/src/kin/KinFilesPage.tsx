@@ -1,23 +1,24 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_FILES,
+  kinFileActionLabel,
   kinFileActions,
   kinFileMoreLabel,
   kinFileRow,
-  kinFilesChangedText,
   kinFilesCrumbs,
-  kinFilesEmptied,
   kinFilesEmptyTrashDetail,
   kinFilesEmptyTrashTitle,
   kinFilesNameTaken,
   kinFilesPickerProblem,
   kinFilesRefusal,
   kinFilesSorted,
+  kinFilesStemEnd,
   kinFilesUploadRefused,
+  kinFilesWhere,
   kinFilesWiderText,
   type KinFileAction,
-  type KinFileChangeKind,
   type KinFileIcon,
+  type KinFilesOutcome,
 } from "@t3tools/client-runtime/kin/kinFiles";
 import { kinHostLacksCall } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_UNDO_MS } from "@t3tools/client-runtime/kin/kinWorkChanges";
@@ -27,7 +28,6 @@ import {
   type KinFileId,
   type KinFileItem,
   type KinFilePlanId,
-  type KinFilesChangeResult,
   type KinFileStep,
   type KinFilesWhenWider,
   type KinRecordKey,
@@ -99,7 +99,7 @@ import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
 import { KinSettingsFormDialog } from "./settings/KinSettingsControls";
 import { useNowMinuteMs } from "./useKinClock";
-import { kinFiles, uploadKinFile } from "./useKinFiles";
+import { kinFiles, uploadKinFile, useKinFilesChanges, useKinFilesSearch } from "./useKinFiles";
 import { useKinWorkDirectory, type KinWorkTarget } from "./useKinWork";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 
@@ -149,22 +149,10 @@ export function KinFilesPage(
   const listed = Option.getOrNull(AsyncResult.value(result));
   const { names } = useKinWorkDirectory(props, true);
   const now = new Date(useNowMinuteMs());
-  const canChange = useAtomValue(kinFiles.move.permissionAtom(environmentId));
-  const canEmpty = useAtomValue(kinFiles.emptyTrash.permissionAtom(environmentId));
-
-  const run = {
-    get: useAtomCommand(kinFiles.get, { reportFailure: false }),
-    search: useAtomCommand(kinFiles.search, { reportFailure: false }),
-    makeFolder: useAtomCommand(kinFiles.makeFolder, { reportFailure: false }),
-    upload: useAtomCommand(kinFiles.upload, { reportFailure: false }),
-    move: useAtomCommand(kinFiles.move, { reportFailure: false }),
-    copy: useAtomCommand(kinFiles.copy, { reportFailure: false }),
-    rename: useAtomCommand(kinFiles.rename, { reportFailure: false }),
-    trash: useAtomCommand(kinFiles.trash, { reportFailure: false }),
-    restore: useAtomCommand(kinFiles.restore, { reportFailure: false }),
-    emptyTrash: useAtomCommand(kinFiles.emptyTrash, { reportFailure: false }),
-    undo: useAtomCommand(kinFiles.undo, { reportFailure: false }),
-  };
+  const changes = useKinFilesChanges(props, m);
+  const { canChange, canEmpty } = changes;
+  const found = useKinFilesSearch(props, m);
+  const openFile = useAtomCommand(kinFiles.get, { reportFailure: false });
 
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -173,31 +161,18 @@ export function KinFilesPage(
   const [picking, setPicking] = useState<Picking | null>(null);
   const [wider, setWider] = useState<Wider | null>(null);
   const [emptying, setEmptying] = useState(false);
-  const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<{
-    readonly query: string;
-    readonly items: ReadonlyArray<{
-      readonly item: KinFileItem;
-      readonly path: ReadonlyArray<KinFileStep>;
-    }>;
-    readonly problem: string | null;
-  } | null>(null);
-  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const searchRound = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
 
   const folder = listed?.folder ?? null;
   const crumbs = listed === null || trash ? [] : kinFilesCrumbs(listed, m);
   const items = listed === null ? [] : kinFilesSorted(listed.items);
-  const searching = !trash && query.trim() !== "";
+  const searching = !trash && found.searching;
   const canAdd = canChange && !trash && folder !== null;
 
   const refresh = () => appAtomRegistry.refresh(listAtom);
   const leave = () => {
-    if (searchTimer.current !== null) clearTimeout(searchTimer.current);
-    setQuery("");
-    setHits(null);
+    found.clear();
     setProblem(null);
   };
   const openFolder = (id: KinFileId | null) => {
@@ -208,29 +183,16 @@ export function KinFilesPage(
     leave();
     props.onOpenTrash();
   };
-  const refused = kinFilesRefusal;
 
   /** One change: its toast with Undo, or the refusal in the host's words (returned, not shown). */
-  const settle = (
-    kind: KinFileChangeKind,
-    answer: Awaited<ReturnType<typeof run.move>>,
-    to: KinFileStep | null,
-  ): string | null => {
-    if (!AsyncResult.isSuccess(answer))
-      return refused(
-        AsyncResult.isFailure(answer) ? squashAtomCommandFailure(answer) : null,
-        m(KIN_FILES.changeFailed),
-      );
-    const value: KinFilesChangeResult = answer.value;
-    if (value._tag === "wider") return kinFilesWiderText(value.gains, m);
+  const settle = (outcome: KinFilesOutcome): string | null => {
+    if (outcome._tag !== "done") return outcome.text;
     setProblem(null);
-    // The hits were read before this change; ask again so a renamed or moved row is current.
-    if (searching) search(query);
-    const folderName = to === null ? null : to.name === "" ? m(KIN_FILES.top) : to.name;
+    const { batchId } = outcome;
     const id = toastManager.add({
       type: "success",
-      title: kinFilesChangedText(kind, value, folderName, m),
-      ...(kind === "undo"
+      title: outcome.text,
+      ...(batchId === null
         ? {}
         : {
             timeout: KIN_UNDO_MS,
@@ -238,7 +200,7 @@ export function KinFilesPage(
               children: m(KIN_FILES.undo),
               onClick: () => {
                 toastManager.close(id);
-                void undo(value.batchId);
+                void undo(batchId);
               },
             },
           }),
@@ -250,8 +212,7 @@ export function KinFilesPage(
     if (said !== null) setProblem(said);
   };
 
-  const undo = async (batchId: string) =>
-    shown(settle("undo", await run.undo({ environmentId, input: { orgId, batchId } }), null));
+  const undo = async (batchId: string) => shown(settle(await changes.undo(batchId)));
 
   /** Null once done, or once the "who would see it" question is up; else the refusal. */
   const moveOrCopy = async (
@@ -261,22 +222,12 @@ export function KinFilesPage(
     whenWider?: KinFilesWhenWider,
     plan?: KinFilePlanId,
   ) => {
-    const command = kind === "move" ? run.move : run.copy;
-    const answer = await command({
-      environmentId,
-      input: {
-        orgId,
-        ids,
-        toId: to.id,
-        ...(whenWider === undefined ? {} : { whenWider }),
-        ...(plan === undefined ? {} : { plan }),
-      },
-    });
-    if (AsyncResult.isSuccess(answer) && answer.value._tag === "wider") {
-      setWider({ kind, ids, to, gains: answer.value.gains, planId: answer.value.planId });
+    const outcome = await changes.moveOrCopy(kind, ids, to, whenWider, plan);
+    if (outcome._tag === "wider") {
+      setWider({ kind, ids, to, gains: outcome.gains, planId: outcome.planId });
       return null;
     }
-    return settle(kind, answer, to);
+    return settle(outcome);
   };
 
   const act = async (action: KinFileAction, item: KinFileItem) => {
@@ -290,32 +241,23 @@ export function KinFilesPage(
       case "copy":
         return setPicking({ kind: action, items: [item] });
       case "trash":
-        return shown(
-          settle(
-            "trash",
-            await run.trash({ environmentId, input: { orgId, ids: [item.id] } }),
-            null,
-          ),
-        );
+        return shown(settle(await changes.trash([item.id])));
       case "restore":
-        return shown(
-          settle(
-            "restore",
-            await run.restore({ environmentId, input: { orgId, ids: [item.id] } }),
-            null,
-          ),
-        );
+        return shown(settle(await changes.restore([item.id])));
     }
   };
 
   const open = async (item: KinFileItem) => {
     if (item.kind === "folder") return openFolder(item.id);
     if (item.doc !== undefined) return props.onOpenDoc(item.doc.key as KinRecordKey);
-    const answer = await run.get({ environmentId, input: { orgId, id: item.id } });
+    const answer = await openFile({ environmentId, input: { orgId, id: item.id } });
     const failed = m(KIN_FILES.openFailed);
     if (!AsyncResult.isSuccess(answer))
       return setProblem(
-        refused(AsyncResult.isFailure(answer) ? squashAtomCommandFailure(answer) : null, failed),
+        kinFilesRefusal(
+          AsyncResult.isFailure(answer) ? squashAtomCommandFailure(answer) : null,
+          failed,
+        ),
       );
     const opened = answer.value.open;
     const url = opened === undefined ? null : await kinFileDownloadUrl(environmentId, opened.url);
@@ -340,11 +282,7 @@ export function KinFilesPage(
         const attachments = await Promise.all(
           chunk.map((file) => uploadKinFile(environmentId, file, held, m(KIN_FILES.uploadFailed))),
         );
-        const answer = await run.upload({
-          environmentId,
-          input: { orgId, parentId: folder.id, attachments },
-        });
-        const said = settle("upload", answer, null);
+        const said = settle(await changes.upload(folder.id, attachments));
         if (said !== null) {
           setProblem(said);
           break;
@@ -357,33 +295,6 @@ export function KinFilesPage(
     }
     for (const id of held) releaseAttachmentUpload(id);
     setBusy(null);
-  };
-
-  const search = (text: string) => {
-    setQuery(text);
-    if (searchTimer.current !== null) clearTimeout(searchTimer.current);
-    const wanted = text.trim();
-    const round = ++searchRound.current;
-    if (wanted === "") return setHits(null);
-    searchTimer.current = setTimeout(() => {
-      void run
-        .search({ environmentId, input: { orgId, query: wanted, limit: 50 } })
-        .then((answer) => {
-          if (round !== searchRound.current) return;
-          setHits(
-            AsyncResult.isSuccess(answer)
-              ? { query: wanted, items: answer.value.hits, problem: null }
-              : {
-                  query: wanted,
-                  items: [],
-                  problem: refused(
-                    AsyncResult.isFailure(answer) ? squashAtomCommandFailure(answer) : null,
-                    m(KIN_FILES.searchFailed),
-                  ),
-                },
-          );
-        });
-    }, 250);
   };
 
   const dropOver = (event: DragEvent) => {
@@ -516,23 +427,21 @@ export function KinFilesPage(
     );
   } else if (searching) {
     body =
-      hits === null || hits.query !== query.trim() ? (
+      found.hits === null ? (
         <div className="mx-auto flex w-full max-w-4xl justify-center p-6" role="status">
           <Spinner />
         </div>
-      ) : hits.items.length === 0 ? (
+      ) : found.hits.items.length === 0 ? (
         <p className="mx-auto w-full max-w-4xl px-6 py-6 text-sm text-muted-foreground">
-          {hits.problem ?? m(KIN_FILES.searchNothing)}
+          {found.hits.problem ?? m(KIN_FILES.searchNothing)}
         </p>
       ) : (
         <FileList>
-          {hits.items.map(({ item, path }) => (
+          {found.hits.items.map(({ item, path }) => (
             <FileRow
               key={item.id}
               item={item}
-              where={kinFilesCrumbs({ path }, m)
-                .map((step) => step.name)
-                .join(" › ")}
+              where={kinFilesWhere(path, m)}
               names={names}
               now={now}
               canChange={canChange}
@@ -638,8 +547,8 @@ export function KinFilesPage(
                 aria-label={m(KIN_FILES.search)}
                 spellCheck={false}
                 autoComplete="off"
-                value={query}
-                onChange={(event) => search(event.target.value)}
+                value={found.query}
+                onChange={(event) => found.setQuery(event.target.value)}
               />
             </InputGroup>
           </div>
@@ -674,13 +583,7 @@ export function KinFilesPage(
           submit={m(KIN_FILES.make)}
           initial=""
           taken={(name) => kinFilesNameTaken(items, name, null, m)}
-          onSubmit={async (name) => {
-            const answer = await run.makeFolder({
-              environmentId,
-              input: { orgId, parentId: folder.id, name },
-            });
-            return settle("makeFolder", answer, null);
-          }}
+          onSubmit={async (name) => settle(await changes.makeFolder(folder.id, name))}
           onClose={() => setMaking(false)}
         />
       ) : null}
@@ -696,11 +599,7 @@ export function KinFilesPage(
           }
           onSubmit={async (name) => {
             if (name === renaming.name) return null;
-            const answer = await run.rename({
-              environmentId,
-              input: { orgId, id: renaming.id, name },
-            });
-            return settle("rename", answer, null);
+            return settle(await changes.rename(renaming.id, name));
           }}
           onClose={() => setRenaming(null)}
         />
@@ -752,23 +651,7 @@ export function KinFilesPage(
             : null
         }
         onConfirm={() =>
-          void run
-            .emptyTrash({ environmentId, input: { orgId, count: items.length } })
-            .then((answer) => {
-              if (AsyncResult.isSuccess(answer)) {
-                setProblem(null);
-                toastManager.add({
-                  type: "success",
-                  title: kinFilesEmptied(answer.value.removed, m),
-                });
-              } else
-                setProblem(
-                  refused(
-                    AsyncResult.isFailure(answer) ? squashAtomCommandFailure(answer) : null,
-                    m(KIN_FILES.changeFailed),
-                  ),
-                );
-            })
+          void changes.emptyTrash(items.length).then((outcome) => shown(settle(outcome)))
         }
         onClose={() => setEmptying(false)}
       />
@@ -812,22 +695,7 @@ function FileRow(props: {
   const Icon = ICON[row.icon];
   const actions = kinFileActions(item, m).filter((one) => one.action === "open" || props.canChange);
   const inTrash = item.trashed !== undefined;
-  const label = (action: KinFileAction) =>
-    action === "open"
-      ? item.doc !== undefined
-        ? m(KIN_FILES.openInDocs)
-        : item.kind === "folder"
-          ? m(KIN_FILES.open)
-          : m(KIN_FILES.download)
-      : m(
-          {
-            rename: KIN_FILES.rename,
-            move: KIN_FILES.move,
-            copy: KIN_FILES.copy,
-            trash: KIN_FILES.toTrash,
-            restore: KIN_FILES.restore,
-          }[action],
-        );
+  const label = (action: KinFileAction) => kinFileActionLabel(action, item, "download", m);
   const offReason = actions.find((one) => one.off !== null)?.off ?? undefined;
   const meta = [row.kind, row.size].filter((one) => one !== "").join(" · ");
   return (
@@ -998,8 +866,10 @@ function NameDialog(props: {
         ref={(node) => {
           if (node === null || node.dataset.selected === "1") return;
           node.dataset.selected = "1";
-          const dot = props.stemOnly === true ? props.initial.lastIndexOf(".") : -1;
-          node.setSelectionRange(0, dot > 0 ? dot : props.initial.length);
+          node.setSelectionRange(
+            0,
+            kinFilesStemEnd(props.initial, props.stemOnly === true ? "file" : "folder"),
+          );
         }}
         onChange={(event) => {
           setName(event.target.value);
