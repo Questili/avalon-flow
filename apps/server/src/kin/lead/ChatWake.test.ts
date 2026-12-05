@@ -31,6 +31,7 @@ import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as ChatService from "../chat/KinChatService.ts";
 import { reactionAnswer } from "../chat/reactions.ts";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "../durations.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as Presence from "../reply/KinPresence.ts";
 import * as ChatWake from "./ChatWake.ts";
@@ -551,15 +552,16 @@ describe("ChatWake", () => {
         WHERE org_id = 'b' AND author_kind = 'system' ORDER BY message_id`;
       const line = { chat_id: "chat-b", kind: "system", body: retiredAgentNotice("Lead") };
       assert.deepStrictEqual(yield* notices, [
+        { message_id: retiredNoticeId(KinMessageId.make("missed-by-retired")), ...line },
         { message_id: retiredNoticeId(KinMessageId.make("to-retired")), ...line },
         { message_id: retiredNoticeId(KinMessageId.make("while-retired")), ...line },
       ]);
       assert.deepStrictEqual(keys(attempts), ["chat-message:wake:lead-a"]);
-      // Restored, catch-up takes up what it missed while down, never what Kin already answered.
+      // The retirement notices also settle the posts missed while down.
       yield* sql`UPDATE kin_agents SET retired_at = NULL WHERE agent_id = 'lead-b'`;
       const restarted = yield* start();
       yield* restarted.settle;
-      assert.deepStrictEqual(keys(restarted.attempts), ["chat-message:missed-by-retired:lead-b"]);
+      assert.deepStrictEqual(keys(restarted.attempts), []);
     }).pipe(Effect.provide(services)),
   );
 
@@ -613,6 +615,8 @@ describe("ChatWake", () => {
     Effect.gen(function* () {
       yield* seed("a");
       const sql = yield* SqlClient.SqlClient;
+      yield* storeMessage(message("a", "waiting-on-restart"));
+      yield* TestClock.setTime(3 * DAY_MS);
       yield* sql`UPDATE kin_chats SET last_seq = 10 WHERE chat_id = 'chat-a'`;
       const hub = yield* Hub.KinChatHub;
       const pulled = yield* Queue.unbounded<string>();
@@ -643,8 +647,12 @@ describe("ChatWake", () => {
       while ((yield* Queue.take(pulled)) !== settle);
       const notices = yield* sql<{ body: string }>`SELECT body FROM kin_messages
         WHERE org_id = 'a' AND author_kind = 'system' ORDER BY message_id`;
-      assert.lengthOf(notices, 1);
+      assert.lengthOf(notices, 2);
       assert.match(notices[0]!.body, /^Lead can't answer: this server has no memory repository/);
+      assert.strictEqual(
+        notices[1]!.body,
+        "Your message wasn't answered because this server has no memory repository set up for its agents.",
+      );
     }).pipe(Effect.provide(services)),
   );
 
@@ -726,39 +734,111 @@ describe("ChatWake", () => {
     }).pipe(Effect.provide(services)),
   );
 
-  it.effect("limits catch-up per organization, so a busy one cannot starve another", () =>
+  it.effect(
+    "catches up every unanswered message in arrival order, regardless of age or count",
+    () =>
+      Effect.gen(function* () {
+        yield* seed("a");
+        yield* seed("b");
+        for (let seq = 1; seq <= 201; seq++)
+          yield* storeMessage(message("a", `m${String(seq).padStart(3, "0")}`, { seq }));
+        yield* storeMessage(message("b", "b-quiet"));
+        const now = 61 * DAY_MS;
+        yield* TestClock.setTime(now);
+        for (const [id, at, seq] of [
+          ["days", now - 3 * DAY_MS, 300],
+          ["hours", now - 4 * HOUR_MS, 301],
+          ["minutes", now - 2 * MINUTE_MS, 302],
+        ] as const)
+          yield* storeMessage({
+            ...message("a", id, { seq }),
+            createdAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
+          });
+        const { results, settle } = yield* start();
+        yield* settle;
+        const woken = results.map((result) => result.event);
+        assert.deepStrictEqual(
+          keys(woken.filter((event) => event.orgId === "a")),
+          [
+            ...Array.from({ length: 201 }, (_, index) => `m${String(index + 1).padStart(3, "0")}`),
+            "days",
+            "hours",
+            "minutes",
+          ].map((id) => `chat-message:${id}:lead-a`),
+        );
+        assert.deepStrictEqual(keys(woken.filter((event) => event.orgId === "b")), [
+          "chat-message:b-quiet:lead-b",
+        ]);
+        const sql = yield* SqlClient.SqlClient;
+        assert.deepStrictEqual(yield* sql`SELECT ref FROM kin_offline_skips`, []);
+      }).pipe(Effect.provide(services)),
+  );
+
+  it.effect(
+    "tells the chat once per unanswered message after restart if its lead has retired",
+    () =>
+      Effect.gen(function* () {
+        yield* seed("a");
+        const sql = yield* SqlClient.SqlClient;
+        yield* storeMessage(message("a", "waiting"));
+        yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE chat_id = 'chat-a'`;
+        yield* sql`UPDATE kin_agents SET retired_at = ${createdAt} WHERE agent_id = 'lead-a'`;
+        yield* TestClock.setTime(3 * DAY_MS);
+        for (const _ of [1, 2])
+          yield* Effect.scoped(Effect.flatMap(start(), ({ settle }) => settle));
+
+        assert.deepStrictEqual(yield* storedEvents(), []);
+        assert.deepStrictEqual(
+          yield* sql`SELECT message_id, chat_id, author_kind, body FROM kin_messages
+          WHERE author_kind = 'system'`,
+          [
+            {
+              message_id: retiredNoticeId(KinMessageId.make("waiting")),
+              chat_id: "chat-a",
+              author_kind: "system",
+              body: retiredAgentNotice("Lead"),
+            },
+          ],
+        );
+      }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("tells a teammate once for each message beyond their budget after restart", () =>
     Effect.gen(function* () {
       yield* seed("a");
-      yield* seed("b");
-      for (let seq = 1; seq <= 201; seq++)
-        yield* storeMessage(message("a", `m${String(seq).padStart(3, "0")}`, { seq }));
-      // Sorts below org a's ids, so a single global limit would drop it.
-      yield* storeMessage(message("b", "b-quiet"));
-      // A day and a half old is skipped; two months old is past what is kept at all.
-      const dayAndHalf = -36 * 60 * 60_000;
-      for (const [id, at, seq] of [
-        ["old", dayAndHalf, 300],
-        ["ancient", -60 * 24 * 60 * 60_000, 301],
-      ] as const)
-        yield* storeMessage({
-          ...message("a", id, { seq }),
-          createdAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
-        });
-      const { results, settle } = yield* start();
-      yield* settle;
-      const woken = results.map((result) => result.event);
-      assert.strictEqual(woken.filter((event) => event.orgId === "a").length, 200);
-      assert.deepStrictEqual(keys(woken.filter((event) => event.orgId === "b")), [
-        "chat-message:b-quiet:lead-b",
-      ]);
       const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('zoya', 'a', 'zoya', 'Zoya', ${createdAt})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('zoya-member', 'a', 'chat-a', 'person', 'zoya', 'member', ${createdAt})`;
+      yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json) VALUES ('a', ${limited})`;
+      for (const seq of [1, 2])
+        yield* storeMessage({
+          ...message("a", `waiting-${seq}`, { seq }),
+          author: {
+            _tag: "human",
+            personId: KinPersonId.make("zoya"),
+            memberId: KinMemberId.make("zoya-member"),
+          },
+          authorRole: "member",
+        });
+      yield* sql`UPDATE kin_chats SET last_seq = 2 WHERE chat_id = 'chat-a'`;
+      yield* TestClock.setTime(HOUR_MS);
+      for (const _ of [1, 2])
+        yield* Effect.scoped(Effect.flatMap(start(), ({ settle }) => settle)).pipe(
+          Effect.provide(
+            ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 0 })),
+          ),
+        );
+
+      assert.deepStrictEqual(yield* storedEvents(), []);
       assert.deepStrictEqual(
-        yield* sql`SELECT org_id AS "orgId", kind, ref, reason, at FROM kin_offline_skips
-          ORDER BY at`,
-        [
-          { orgId: "a", kind: "message", ref: "old", reason: "older_than_a_day", at: dayAndHalf },
-          { orgId: "a", kind: "message", ref: "m001", reason: "over_the_count", at: 0 },
-        ],
+        yield* sql`SELECT author_kind, reply_to, body FROM kin_messages WHERE author_kind = 'system' ORDER BY seq`,
+        ["waiting-1", "waiting-2"].map((id) => ({
+          author_kind: "system",
+          reply_to: id,
+          body: "Your message wasn't answered because you've reached your daily limit for agent turns.",
+        })),
       );
     }).pipe(Effect.provide(services)),
   );

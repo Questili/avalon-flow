@@ -605,6 +605,15 @@ Restart ==
                                  ELSE ev[m]])
         /\ wake' = "idle" /\ presence' = "off"
         /\ TurnOver
+     \/ /\ ended = "no" /\ ~aborted /\ ~stopping
+        \* A provider run still has a record but recovery finds it interrupted. Already replied
+        \* messages are done, and a machine event may still finish without a reply.
+        /\ Ev([m \in Msgs |-> IF m \in Claimed
+                                THEN IF answered[m] \/ TrigMsg(m) \/ Broken = "restart-drops-message"
+                                     THEN "done" ELSE "queued"
+                                ELSE ev[m]])
+        /\ wake' = "idle" /\ presence' = "off"
+        /\ TurnOver
      \/ /\ ended # "no"
         \* The receipt is read back (`storedSend`); the variant forgets it, so the flush posts the
         \* text held beside the send.

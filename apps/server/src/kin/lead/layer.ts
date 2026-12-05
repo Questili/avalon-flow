@@ -318,6 +318,7 @@ const runner = Layer.effectDiscard(
       yield* stop.attach({ ...(yield* KinStop.makeFanOut(routines)), abort: runner.abort });
       if (Option.isSome(routines) && Option.isSome(ownerTimeZone))
         yield* ownerTimeZone.value.attach(routines.value);
+      yield* initialPass?.chatReady ?? Effect.void;
       yield* runner.start.pipe(Effect.provideContext(context));
     }).pipe(forkParked);
   }),

@@ -143,6 +143,7 @@ export class InitialPass extends Context.Reference<
   | {
       readonly started: Effect.Effect<void>;
       readonly chatDone: Effect.Effect<void>;
+      readonly chatReady: Effect.Effect<void>;
       readonly sourcesRegistered: (built: boolean) => Effect.Effect<void>;
       readonly observe: (
         scheduler: Scheduler.Scheduler["Service"],
@@ -195,6 +196,7 @@ export const layer = Layer.effect(
     return {
       started: Deferred.await(started),
       chatDone: Deferred.succeed(chatDone, undefined).pipe(Effect.asVoid),
+      chatReady: Deferred.await(chatDone),
       sourcesRegistered: Effect.fn("KinOfflineCatchUp.sourcesRegistered")((built: boolean) =>
         Deferred.succeed(sourcesRegistered, built).pipe(Effect.asVoid),
       ),
