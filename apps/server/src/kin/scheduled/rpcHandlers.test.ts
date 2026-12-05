@@ -37,10 +37,9 @@ it.effect("a change made over RPC reaches the hub open Scheduled screens hear", 
         taskCardUpdater: undefined as never,
       }),
     );
-    yield* handlers["kin.scheduled.pause"](
-      { orgId, id: KinScheduledId.make("native:sch-a") },
-      undefined as never,
-    ) as Effect.Effect<void, unknown>;
+    yield* handlers["kin.scheduled.pause"]({ orgId, id: KinScheduledId.make("native:sch-a") }).pipe(
+      Effect.orDie,
+    );
     assert.deepEqual(moved, [`${orgId}:scheduled`]);
   }),
 );
