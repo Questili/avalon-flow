@@ -66,7 +66,7 @@ export const KinSocialToolkit = Toolkit.make(
   Tool.make("social_draft", {
     ...shared,
     description:
-      'Save a draft post in Avalon Flow: group ("our own" or the client), account (an accountId from social_read, a handle or a platform), caption, media (a file id from this chat, optional) and at (time with offset). In Social’s chat with the owner, postId changes that draft and remove: true drops it. In a teammate’s own chat: new drafts only, for our own or a client they can see. Nothing is posted until the owner confirms social_week’s card.',
+      'Draft a post: group ("our own" or the client), account (id from social_read, handle or platform), caption, optional media (file id from this chat), at (time with offset). In an owner-level chat, Social can edit via postId or drop via remove: true. In a teammate’s own chat, only new drafts for our own or a client they can see. Nothing posts until the owner or a co-owner confirms social_week’s card.',
     parameters: Schema.Struct({
       postId: Schema.optional(Name),
       remove: Schema.optional(Schema.Boolean),
@@ -81,7 +81,7 @@ export const KinSocialToolkit = Toolkit.make(
   Tool.make("social_week", {
     ...shared,
     description:
-      "Put one group's drafts still to come on one card for the owner: each post with its preview, a remove per post and one Confirm. One card per group; never mix clients. Only the owner's Confirm schedules them; until then nothing is posted, so never say it was.",
+      "Preview one group's upcoming drafts here, with Remove per post and one Confirm. Never mix clients. Only the owner or a co-owner can confirm and schedule them. Nothing is posted by this call.",
     parameters: Schema.Struct({
       group: Name,
       title: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
@@ -91,7 +91,7 @@ export const KinSocialToolkit = Toolkit.make(
   Tool.make("social_pack", {
     ...shared,
     description:
-      "A ready-to-post pack for a post Avalon Flow can't make itself (not connected, a WhatsApp channel, a personal account, a Story sticker): where, why, caption, media (optional file id) and at (a time with its offset). The owner gets a card with Copy and Save, and a reminder at that time in the chat named by chatId, from sourceEventId.",
+      "A ready-to-post pack for a post Avalon Flow can't make itself (not connected, WhatsApp channel, personal account, Story sticker): where, why, caption, optional media (file id from this chat), at (time with offset). This chat gets a card with Copy and Save; chatId and sourceEventId set the reminder.",
     parameters: Schema.Struct({
       where: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
       why: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(300)),

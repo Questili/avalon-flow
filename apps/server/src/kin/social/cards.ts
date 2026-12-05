@@ -26,7 +26,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
-import { mayActAsOwner } from "../people/KinAccess.ts";
+import { effectiveAudience, turnChat } from "../lead/Audience.ts";
+import { chatShared } from "../chat/sharing.ts";
+import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { textLocale, type TextClock } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import {
@@ -64,18 +66,30 @@ const isWeekAction = (actionId: string): actionId is KinSocialWeekCardAction =>
 const isPackAction = (actionId: string): actionId is KinSocialPackCardAction =>
   KIN_SOCIAL_PACK_CARD_ACTIONS.some((action) => action === actionId);
 
-/** The owner's direct chat with this agent: where its cards go, read by the owner alone. */
-const ownerChatOf = Effect.fn("KinSocialCards.ownerChat")(function* (
-  orgId: KinOrgId,
-  agentId: KinAgentId | string,
-) {
+const ownerCardTarget = Effect.fn("KinSocialCards.target")(function* (turn: {
+  readonly orgId: KinOrgId;
+  readonly agentId: KinAgentId;
+  readonly wakeupId: string;
+}) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ chatId: string; personId: string }>`
-    SELECT l.owner_chat_id AS "chatId", a.owner_person_id AS "personId" FROM kin_leads l
-    JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
-    JOIN kin_chats c ON c.org_id = l.org_id AND c.chat_id = l.owner_chat_id AND c.kind = 'direct'
-    WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId} ORDER BY l.agent_id`;
-  return row;
+  const lane = yield* turnChat(turn);
+  const refused = new KinChatError({
+    reason: "not_allowed",
+    message: "Social's cards need a chat only the owner or co-owners read.",
+  });
+  if (lane === undefined || (yield* effectiveAudience(turn)) !== "owner_only")
+    return yield* refused;
+  const chatId = KinChatId.make(lane.chatId);
+  const awaiting = yield* sql<{ personId: KinPersonId }>`SELECT m.person_id AS "personId"
+    FROM kin_chat_members m JOIN kin_chats c USING (org_id, chat_id)
+    JOIN kin_people p USING (org_id, person_id)
+    WHERE m.org_id = ${turn.orgId} AND m.chat_id = ${chatId} AND c.archived_at IS NULL
+      AND m.principal_kind = 'person' AND m.left_at IS NULL
+      AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}
+    ORDER BY m.person_id`;
+  if (awaiting.length === 0 || (yield* chatShared(sql, { orgId: turn.orgId, chatId })))
+    return yield* refused;
+  return { chatId, awaiting: awaiting.map(({ personId }) => personId) };
 });
 
 /** One post as the card shows it: the account as the service named it, the time in his zone. */
@@ -152,7 +166,7 @@ export const refreshWeekCard = Effect.fn("KinSocialCards.refresh")(function* (
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
   const found = yield* repo.getWidget({ orgId, widgetId: KinWidgetId.make(cardId) });
-  if (Option.isNone(found)) return;
+  if (Option.isNone(found) || (yield* chatShared(sql, found.value))) return;
   const card = change(yield* decodeWeek(found.value.state));
   const state = yield* weekState(orgId, cardId, card);
   const done = state.posts.every((post) => ["removed", "cancelled", "posted"].includes(post.state));
@@ -170,12 +184,13 @@ export const refreshWeekCard = Effect.fn("KinSocialCards.refresh")(function* (
 });
 
 /**
- * In one transaction: the group's next card in the owner's chat with the agent, its drafts on it
+ * In one transaction: the group's next card in the turn's owner-level chat, its drafts on it
  * as proposed, and the group's older open card closed as replaced.
  */
 export const writeWeekCard = Effect.fn("KinSocialCards.writeWeek")(function* (input: {
   readonly orgId: KinOrgId;
   readonly agentId: KinAgentId;
+  readonly wakeupId: string;
   readonly group: GroupRow;
   readonly drafts: ReadonlyArray<PostRow>;
   readonly title: string;
@@ -183,18 +198,13 @@ export const writeWeekCard = Effect.fn("KinSocialCards.writeWeek")(function* (in
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
-  const owner = yield* ownerChatOf(input.orgId, input.agentId);
-  if (owner === undefined)
-    return yield* invalid(
-      "Avalon Flow can't find your direct chat with the owner to put the card in.",
-    );
+  const { chatId, awaiting } = yield* ownerCardTarget(input);
   const now = yield* Clock.currentTimeMillis;
   const at = iso(now);
   const older = yield* sql<{ cardId: string }>`SELECT DISTINCT card_id AS "cardId"
     FROM kin_social_posts WHERE org_id = ${input.orgId} AND group_id = ${input.group.groupId}
       AND card_id IS NOT NULL AND state = 'proposed' ORDER BY card_id`;
   const widgetId = KinWidgetId.make(`kin-social:${input.group.groupId}:${now.toString(36)}`);
-  const chatId = KinChatId.make(owner.chatId);
   const message = yield* repo.insertMessage({
     orgId: input.orgId,
     chatId,
@@ -243,7 +253,7 @@ export const writeWeekCard = Effect.fn("KinSocialCards.writeWeek")(function* (in
     state: card,
     source: null,
     feed: null,
-    awaiting: [KinPersonId.make(owner.personId)],
+    awaiting,
     pinnedAt: null,
     closedAt: null,
     updatedAt: at,
@@ -296,15 +306,12 @@ const ownerTap = Effect.fn("KinSocialCards.ownerTap")(function* (
   personId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [owner] = yield* sql<{ personId: string }>`SELECT a.owner_person_id AS "personId"
-    FROM kin_leads l JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
-    WHERE l.org_id = ${widget.orgId} AND l.owner_chat_id = ${widget.chatId} ORDER BY l.agent_id`;
-  if (
-    owner === undefined ||
-    !(yield* mayActAsOwner(widget.orgId, KinPersonId.make(personId), owner).pipe(
-      Effect.orElseSucceed(() => false),
-    ))
-  )
+  const [member] =
+    yield* sql`SELECT 1 FROM kin_chat_members m JOIN kin_people p USING (org_id, person_id)
+    WHERE m.org_id = ${widget.orgId} AND m.chat_id = ${widget.chatId} AND m.person_id = ${personId}
+      AND m.principal_kind = 'person' AND m.left_at IS NULL AND p.removed_at IS NULL
+      AND ${sql.literal(isOwnerLevelSql("p"))} LIMIT 1`;
+  if (member === undefined || (yield* chatShared(sql, widget)))
     return yield* new KinChatError({
       reason: "not_allowed",
       message: "Only the owner or a co-owner confirms posts.",
@@ -434,10 +441,11 @@ const showFile = Effect.fn("KinSocialCards.showFile")(function* (input: {
   if (held.length === 0) yield* (yield* KinChatRepository).attachCardFile(input);
 });
 
-/** A pack: everything to post by hand, in the owner's chat with the agent. */
+/** A pack: everything to post by hand, in the turn's owner-level chat. */
 export const writePackCard = Effect.fn("KinSocialCards.writePack")(function* (input: {
   readonly orgId: KinOrgId;
   readonly agentId: KinAgentId;
+  readonly wakeupId: string;
   readonly packId: string;
   readonly where: string;
   readonly why: string;
@@ -449,14 +457,9 @@ export const writePackCard = Effect.fn("KinSocialCards.writePack")(function* (in
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
-  const owner = yield* ownerChatOf(input.orgId, input.agentId);
-  if (owner === undefined)
-    return yield* invalid(
-      "Avalon Flow can't find your direct chat with the owner to put the pack in.",
-    );
+  const { chatId } = yield* ownerCardTarget(input);
   const at = iso(yield* Clock.currentTimeMillis);
   const widgetId = KinWidgetId.make(`kin-social-pack:${input.packId}`);
-  const chatId = KinChatId.make(owner.chatId);
   const message = yield* repo.insertMessage({
     orgId: input.orgId,
     chatId,

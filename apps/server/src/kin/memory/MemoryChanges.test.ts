@@ -216,7 +216,7 @@ it.effect.each([
   }).pipe(Effect.scoped, Effect.provide(root)),
 );
 
-it.effect("only the owner can undo an item on an earlier memory change card", () =>
+it.effect("a private memory change card can be undone only by its chat owner", () =>
   Effect.gen(function* () {
     const kin = yield* Kin.KinServer;
     const services = Option.getOrThrow(kin.services);
@@ -312,6 +312,13 @@ it.effect("only the owner can undo an item on an earlier memory change card", ()
     assert.include(yield* memory.undo(member, input).pipe(Effect.flip), {
       reason: "not_allowed",
     });
+    const coOwner = KinPersonId.make("fixture-co-owner");
+    yield* sql`INSERT INTO kin_people (org_id, person_id, handle, display_name, created_at, access)
+      VALUES (${orgId}, ${coOwner}, 'birch', 'Birch', '1970-01-01T00:00:00.000Z', 'co_owner')`;
+    assert.include(
+      yield* memory.undo([{ _tag: "person", orgId, personId: coOwner }], input).pipe(Effect.flip),
+      { reason: "not_allowed", message: "Only the agent's owner can undo its memory changes." },
+    );
     assert.deepStrictEqual(undone, []);
 
     const { card } = yield* memory.undo([owner], input);

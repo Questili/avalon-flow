@@ -3,6 +3,8 @@ import * as Deferred from "effect/Deferred";
 import { assert, it } from "@effect/vitest";
 import {
   AuthKinChatScope,
+  CLIENT_GUARDED_RPC_SCOPES,
+  KinPeopleSetAccessInput,
   AuthStandardClientScopes,
   AuthSessionId,
   KIN_DEVICE_LINKED_NOTICE,
@@ -22,6 +24,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -79,6 +82,7 @@ const layer = People.layer.pipe(
   Layer.provideMerge(identities),
   Layer.provideMerge(database),
 );
+const isAccessInput = Schema.is(KinPeopleSetAccessInput);
 const ownerSession = {
   sessionId: AuthSessionId.make("owner"),
   subject: "browser",
@@ -359,6 +363,55 @@ it.effect(
       const paired = yield* sessions.verify(second.accessToken);
       yield* exercise(paired, "co_owner");
       assert.deepStrictEqual((yield* sessions.verify(second.accessToken)).scopes, paired.scopes);
+
+      const refusals = yield* Effect.forEach(KinRpcs, (method) =>
+        Effect.gen(function* () {
+          const attempt = (session: AuthenticatedSession) =>
+            authorizeRpc(session.scopes, method._tag, {}).pipe(
+              Effect.andThen(admits(session, services, kinRpcAccess(method._tag))),
+              Effect.match({ onFailure: (error) => error.message, onSuccess: () => "allowed" }),
+            );
+          const owner = yield* attempt(ownerSession);
+          const coOwner = yield* attempt(paired);
+          return { method: method._tag, owner, coOwner };
+        }),
+      );
+      assert.deepStrictEqual(
+        refusals.filter(
+          ({ owner, coOwner, method }) =>
+            owner !== coOwner &&
+            (Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method) || kinRpcAccess(method) !== "person"),
+        ),
+        [
+          {
+            method: "kin.people.setAccess",
+            owner: "allowed",
+            coOwner: "Only the owner can do that.",
+          },
+          {
+            method: "kin.people.setOwnerName",
+            owner: "allowed",
+            coOwner: "Only the owner can do that.",
+          },
+          {
+            method: "kin.refreshes.announce",
+            owner: "allowed",
+            coOwner: "The authenticated token is missing required scope: orchestration:operate.",
+          },
+          {
+            method: "kin.host.cacheDaily",
+            owner: "allowed",
+            coOwner: "The authenticated token is missing required scope: diagnostics:read.",
+          },
+        ],
+      );
+      assert.isFalse(
+        isAccessInput({
+          orgId,
+          personId: first.person.personId,
+          access: "owner",
+        }),
+      );
     }).pipe(Effect.provide(MemoryChanges.layer.pipe(Layer.provideMerge(layer)))),
 );
 
@@ -1392,6 +1445,7 @@ it.effect(
       });
       assert.equal(promoted.access, "co_owner");
       assert.equal(yield* kind(raviSession), "co_owner");
+      yield* alike(raviSession, { money: false, docs: false });
       // The Team list's load counts are owner-level, so a co-owner gets them too.
       const asCoOwner = yield* service.profiles(raviSession, orgId);
       assert.isDefined(asCoOwner.profiles[0]?.load);
