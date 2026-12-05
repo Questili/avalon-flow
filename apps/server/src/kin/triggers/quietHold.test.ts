@@ -22,7 +22,7 @@ it.effect(
       yield* sql`INSERT INTO kin_people (org_id, person_id, handle, display_name, time_zone, created_at)
       VALUES (${orgId}, ${personId}, 'member', 'Fixture member', 'UTC', '1970-01-01')`;
       yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, last_seq, created_at)
-        VALUES (${orgId}, ${chatId}, 'group', 0, '1970-01-01')`;
+        VALUES (${orgId}, ${chatId}, 'team_group', 0, '1970-01-01')`;
       const input = { orgId, personId, chatId, body, audience: "chat" } as const;
       const hits = sql`SELECT rule, attempted, place, person_id FROM kin_gate_hits ORDER BY rowid`;
       yield* TestClock.setTime(Date.parse("2026-11-16T12:00:00Z"));
