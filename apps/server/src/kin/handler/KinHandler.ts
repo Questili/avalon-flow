@@ -1,3 +1,6 @@
+import { KinChatHub } from "../chat/KinChatHub.ts";
+import * as Repository from "../chat/KinChatRepository.ts";
+import { clearWait, markAdmission, recordRun, scheduledGate, targetOf } from "../scheduled/runs.ts";
 import { KinOrgId, KinTriggerFired, type KinTriggerFireId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -47,9 +50,16 @@ const isPermanent = (error: unknown) => {
 };
 
 type FireError = { readonly _tag: string };
-type Committed = { readonly afterCommit?: Effect.Effect<void, FireError> };
+type Committed = {
+  readonly afterCommit?: Effect.Effect<void, FireError>;
+  readonly settledOnHandoff?: true;
+};
 type Act = Effect.Effect<(typeof Outcome.Type & Committed) | undefined, FireError>;
-type Prepared = { readonly act: Act | undefined; readonly title?: string };
+type Prepared = {
+  readonly act: Act | undefined;
+  readonly title?: string;
+  readonly obsolete?: true;
+};
 
 interface Kind {
   readonly prepare: (
@@ -73,6 +83,11 @@ const fireWarning = (fireId: KinTriggerFireId) =>
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const ticks = yield* Scheduler.Scheduler;
+  const results = {
+    sql,
+    repo: yield* Repository.KinChatRepository,
+    hub: yield* Effect.serviceOption(KinChatHub),
+  };
   const sweeps = yield* KinDeferralSweep;
   const task = yield* makeTask;
   const nativeTask = yield* makeNativeTask();
@@ -110,18 +125,46 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
         if (current?.attempts !== attempt || (current.retryAt !== null && current.retryAt > now))
           return undefined;
+        const gate =
+          prepared._tag === "Success" && prepared.success?.obsolete === true
+            ? { kind: "run" as const }
+            : yield* scheduledGate(sql, fire, now);
+        const target = targetOf(fire);
+        if (gate.kind !== "run") {
+          if (gate.kind === "wait") return {};
+          if (gate.kind === "failed" && target?.headsUp === false)
+            yield* recordRun(results, orgId, target.id, fireId, now, gate.reason);
+          yield* Inbox.consumeScheduled(sql, fire, now);
+          return {};
+        }
         // Roll back a failed act before recording its retry in the enclosing transaction.
         const acted = yield* sql.withTransaction(act).pipe(Effect.result);
         if (acted._tag === "Success") {
           if (acted.success === undefined) return undefined;
-          const { afterCommit, ...outcome } = acted.success;
+          const { afterCommit, settledOnHandoff, ...outcome } = acted.success;
+          if (target?.headsUp === false && gate.row !== undefined) {
+            const handedOff = outcome.outcome === "queued";
+            const posted = outcome.outcome === "posted" || settledOnHandoff === true;
+            if ((handedOff || posted) && gate.day !== undefined)
+              yield* markAdmission(sql, fire, gate.row.ownerId, gate.day);
+            if (!handedOff || posted)
+              yield* recordRun(
+                results,
+                orgId,
+                target.id,
+                fireId,
+                now,
+                posted ? null : (outcome.reason ?? "The scheduled run did not finish."),
+              );
+          }
+          yield* clearWait(sql, fire);
           yield* sql`UPDATE kin_trigger_inbox SET consumed_at = ${now},
               outcome_json = ${yield* encodeOutcome(outcome)}, retry_at = NULL
               WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
           return afterCommit === undefined ? {} : { afterCommit };
         }
         const attempts = attempt + 1;
-        const dueAt = Date.parse(fire.dueAt);
+        const dueAt = Math.max(Date.parse(fire.dueAt), gate.row?.waitingUntil ?? 0);
         const permanent = isPermanent(acted.failure);
         const terminal = permanent || now - dueAt > GIVE_UP_MS;
         if (terminal && kind.giveUp !== undefined)
@@ -131,6 +174,17 @@ const make = Effect.gen(function* () {
             permanent,
             prepared._tag === "Success" ? prepared.success?.title : undefined,
           );
+        if (terminal && target?.headsUp === false && gate.row !== undefined) {
+          yield* recordRun(
+            results,
+            orgId,
+            target.id,
+            fireId,
+            now,
+            permanent ? "This item's details could not be read." : "It could not run in time.",
+          );
+          yield* clearWait(sql, fire);
+        }
         const logger = terminal || attempts === 1 ? Effect.logWarning : Effect.logDebug;
         yield* logger(kind.failureMessage, {
           orgId,

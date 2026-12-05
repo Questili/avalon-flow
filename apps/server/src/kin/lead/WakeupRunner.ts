@@ -1,3 +1,5 @@
+import { manualScheduledFire } from "../scheduled/runs.ts";
+import { scheduledId } from "../scheduled/rows.ts";
 import {
   CommandId,
   DEFAULT_KIN_BACKGROUND_MODEL_SELECTION,
@@ -795,6 +797,12 @@ const make = Effect.gen(function* () {
       if (subject.type === "deferral") return yield* staleStart(orgId, subject.itemId);
       if (subject.type === "scheduled_task") {
         const schedule = yield* KinSchedules.readSchedule(sql, orgId, subject.itemId);
+        const manual = manualScheduledFire(subject.runId);
+        const [hold] = yield* sql`SELECT 1 FROM kin_scheduled_control
+          WHERE org_id = ${orgId} AND id = ${scheduledId(schedule === undefined ? "memory" : "native", subject.itemId)}
+            AND (deleted_at IS NOT NULL OR (paused_at IS NOT NULL AND (${manual ? 0 : 1} OR paused_by_owner = 1)))
+          ORDER BY id LIMIT 1`;
+        if (hold !== undefined) return true;
         if (schedule !== undefined) {
           // Paused, or its setter gone, since it was queued: the run is dropped.
           const task = yield* KinSchedules.readNativeTask(sql, schedule.taskId);

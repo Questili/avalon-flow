@@ -1,3 +1,4 @@
+import { clearWait } from "../scheduled/runs.ts";
 import {
   KinOrgId,
   KinRoutine,
@@ -74,6 +75,16 @@ export const fireOpen = (sql: SqlClient.SqlClient, orgId: KinOrgId, fireId: KinT
     AND i.consumed_at IS NULL AND NOT ${retirementHeld(sql, sql`i`)}`.pipe(
     Effect.map((rows) => rows.length > 0),
   );
+
+export const consumeScheduled = Effect.fn("KinTriggerInbox.consumeScheduled")(function* (
+  sql: SqlClient.SqlClient,
+  fire: KinTriggerFired,
+  now: number,
+) {
+  yield* sql`UPDATE kin_trigger_inbox SET consumed_at = ${now}, retry_at = NULL
+    WHERE org_id = ${fire.orgId} AND fire_id = ${fire.fireId} AND consumed_at IS NULL`;
+  yield* clearWait(sql, fire);
+});
 
 export const listPendingHandlerRows = Effect.fn("KinTriggerInbox.listPendingHandlerRows")(
   (

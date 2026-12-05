@@ -1,3 +1,4 @@
+import { rememberSchedule } from "../scheduled/rows.ts";
 import {
   KinAgentId,
   KinChatId,
@@ -163,6 +164,7 @@ export const syncScheduledTasks = Effect.fn("KinScheduledTasks.sync")(function* 
           WHERE kin_scheduled_tasks.state <> 'active' OR kin_scheduled_tasks.recorded_at <> excluded.recorded_at
             OR kin_scheduled_tasks.chat_id IS NOT excluded.chat_id`;
         const triggerId = scheduledTaskTriggerId(item.id);
+        yield* rememberSchedule({ ...item, orgId }, triggerId);
         const schedule = yield* encodeSchedule(scheduleOf(every));
         const [trigger] = yield* sql<{
           schedule: string;

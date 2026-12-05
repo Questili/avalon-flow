@@ -1,3 +1,5 @@
+import { recordRun } from "../scheduled/runs.ts";
+import { scheduledId } from "../scheduled/rows.ts";
 import {
   type KinAgentId,
   KinChatId,
@@ -33,7 +35,7 @@ import * as KinEventQueue from "./KinEventQueue.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import { sendClientMessageId } from "../reply/turnVoice.ts";
 import { cardTapFailureId, decodeCardTapAnswer } from "./cardTapDeliveries.ts";
-import { directChatWith } from "../triggers/deferralOrigin.ts";
+import { directChatWith, theirDirectChat } from "../triggers/deferralOrigin.ts";
 import { iso } from "../dayText.ts";
 
 export type DeliveryKind = "reminder" | "routine" | "scheduled_task" | "card_tap";
@@ -353,7 +355,12 @@ const make = Effect.gen(function* () {
         .insertMessage({
           orgId,
           chatId: delivery.chatId,
-          audience: cardAudience(delivery.widget.state),
+          audience: cardAudience(
+            delivery.widget.state,
+            (yield* theirDirectChat(sql, orgId, delivery.chatId, delivery.agentId)) === undefined
+              ? "owner"
+              : "chat",
+          ),
           messageId: KinMessageId.make(`kin-run-failed:${delivery.eventId}`),
           author: { _tag: "system" },
           kind: "system",
@@ -525,11 +532,14 @@ const make = Effect.gen(function* () {
         if (pending === undefined) return;
         const [event] = yield* sql<{
           state: string;
+          runId: string | null;
+          itemId: string | null;
           budgetDeferred: number;
           wakeupId: string | null;
           startedAt: number | null;
           endedAt: number | null;
-        }>`SELECT e.state, e.budget_deferred AS "budgetDeferred", w.wakeup_id AS "wakeupId",
+        }>`SELECT e.state, json_extract(e.json, '$.subject.runId') AS "runId",
+            json_extract(e.json, '$.subject.itemId') AS "itemId", e.budget_deferred AS "budgetDeferred", w.wakeup_id AS "wakeupId",
             w.started_at AS "startedAt",
             w.ended_at AS "endedAt"
           FROM kin_events e
@@ -541,6 +551,23 @@ const make = Effect.gen(function* () {
         ) {
           yield* sql`UPDATE kin_lead_deliveries SET status = ${status}, message_id = ${messageId},
             updated_at = ${now} WHERE org_id = ${orgId} AND event_id = ${row.eventId}`;
+          if (row.kind === "scheduled_task" && event?.runId != null && event.itemId != null) {
+            const runId = event.runId;
+            const native = runId.startsWith("ns:");
+            yield* recordRun(
+              { sql, repo, hub },
+              orgId,
+              scheduledId(native ? "native" : "memory", event.itemId),
+              runId,
+              now,
+              status === "fallback"
+                ? "The agent couldn't finish this run."
+                : messageId === null
+                  ? NOTHING_TO_REPORT
+                  : null,
+              status === "fallback",
+            );
+          }
           if (status !== "delivered" || row.kind !== "card_tap" || Option.isNone(chat)) return;
           // Several taps can be recorded in the same millisecond. Row IDs reflect insertion order.
           const earlier = yield* sql<{ eventId: KinEventId }>`SELECT event_id AS "eventId"
