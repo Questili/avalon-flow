@@ -5,6 +5,7 @@ import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { KinDesktopAlerts } from "./KinDesktopAlerts";
+import { KinDeveloperHost } from "./KinDeveloper";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinAgentPageHost } from "./KinAgentPage";
 import { KinChatList } from "./KinChatList";
@@ -41,6 +42,7 @@ export function KinPage() {
       <KinMessageAlerts />
       {hasDesktopWindowChrome && <KinDesktopAlerts />}
       <KinSettingsModalHost />
+      <KinDeveloperHost />
     </SidebarInset>
   );
 }

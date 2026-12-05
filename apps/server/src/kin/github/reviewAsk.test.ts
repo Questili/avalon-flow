@@ -68,6 +68,7 @@ import { handlers as leadHandlers } from "../lead/mcp/handlers.ts";
 import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import * as Reach from "../lead/Reach.ts";
 import * as Team from "../team/KinTeam.ts";
+import { KinRecords } from "../work/KinRecords.ts";
 import { signed } from "./agentMark.ts";
 import {
   blocksLine,
@@ -81,8 +82,10 @@ import { emptyWorld, FakeGitHub, ghApiOutput, ghApiStderr, runGh } from "./fakeG
 import * as GitHubWatch from "./GitHubWatch.ts";
 import { KinGitHubApp, make as makeApp } from "./KinGitHubApp.ts";
 import { appHost, fakeHttp, installApp } from "./KinGitHubApp.testkit.ts";
-import { setRepo, setTriage } from "./githubWatchStore.ts";
+import { isWatchedRepo, setRepo, setTriage } from "./githubWatchStore.ts";
 import { ownerFlagKey, triagedKey } from "./boundIssue.ts";
+import { SHARED_REFUSAL } from "../lead/Audience.ts";
+import { REVIEW_REFUSAL } from "../lead/outsideReview.ts";
 import { isOutsideTriage } from "../lead/outsideTriage.ts";
 import { headKey, POSTING } from "./boundReview.ts";
 import { READ_NEXT, READ_REFUSAL } from "./repoRead.ts";
@@ -188,7 +191,7 @@ const harness = (config: Record<string, unknown> = {}, options: { readonly app?:
   const github = new FakeGitHub(emptyWorld(OWNER_LOGIN, 0));
   for (const repo of [APP, SITE, BATCH, MEMORY, BUSY])
     github.addRepo({ full_name: repo, private: false });
-  github.addRepo({ full_name: FORK, fork: true });
+  github.addRepo({ full_name: FORK, fork: true, private: false });
   github.addRepo({ full_name: LEDGER, collaborators: ["dev-gh"] });
   const kinServices = Layer.unwrap(
     Effect.gen(function* () {
@@ -331,6 +334,17 @@ const ambermill = Effect.fn("test.ambermill")(function* (github: FakeGitHub) {
     chats
       .createDirect(person(id), { orgId, agentId: tech })
       .pipe(Effect.map((chat) => chat.chatId));
+  const groupOf = Effect.fn("test.groupOf")(function* (...people: string[]) {
+    const chatId = KinChatId.make("releases");
+    yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+      VALUES (${chatId}, ${orgId}, 'team_group', 'Releases', 0, ${at})`;
+    for (const id of people)
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES (${`g-${id}`}, ${orgId}, ${chatId}, 'person', ${id}, 'member', ${at})`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+      VALUES ('g-tech', ${orgId}, ${chatId}, 'agent', ${tech}, 'member', ${at})`;
+    return chatId;
+  });
   const queue = Context.get(services, KinEventQueue);
   /** Ends the running turn as `status`, through the queue's own finish. */
   const end = (status: "completed" | "failed") =>
@@ -393,6 +407,7 @@ const ambermill = Effect.fn("test.ambermill")(function* (github: FakeGitHub) {
     queue,
     look,
     directOf,
+    groupOf,
     ask,
     end,
     runReview,
@@ -438,7 +453,7 @@ it.effect(
       for (let index = 0; index < 100; index++) pr(BUSY, `someone-${index}`, `Busy ${index}`);
       const head = (repo: string, number: number) => headOf(github, repo, number);
       const firstHead = head(APP, devApp);
-      const { review, ask, directOf, githubEvents, sql, orgId, owner } = yield* ambermill(github);
+      const { review, ask, directOf, githubEvents, orgId, owner } = yield* ambermill(github);
       const chatOf = {
         dev: yield* directOf("dev"),
         zoya: yield* directOf("zoya"),
@@ -483,7 +498,7 @@ it.effect(
           name: "no username: a repo Kin doesn't watch",
           who: "zoya",
           args: { repo: FORK },
-          refused: ASK_REFUSAL.noLogin("Zoya Sheikh"),
+          refused: ASK_REFUSAL.watchOff(FORK),
         },
         {
           name: "his own open PRs on every watched repo he can read, the private one too",
@@ -590,7 +605,7 @@ it.effect(
           name: "a repo Kin doesn't watch",
           who: "dev",
           args: { repo: FORK },
-          refused: ASK_REFUSAL.unwatched(FORK, false),
+          refused: ASK_REFUSAL.watchOff(FORK),
         },
         {
           name: "a repo Kin doesn't watch, asked by a co-owner, who adds it herself",
@@ -663,20 +678,6 @@ it.effect(
         assert.isString(event.trigger.pull?.diff);
       }
 
-      // A group others read is not his own chat.
-      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
-      VALUES ('releases', ${orgId}, 'team_group', 'Releases', 0, ${at})`;
-      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
-      VALUES ('g-rhea', ${orgId}, 'releases', 'person', ${owner.personId}, 'owner', ${at})`;
-      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
-      VALUES ('g-dev', ${orgId}, 'releases', 'person', 'dev', 'member', ${at})`;
-      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
-      VALUES ('g-tech', ${orgId}, 'releases', 'agent', ${tech}, 'member', ${at})`;
-      yield* ask("dev", KinChatId.make("releases"), "Check my PRs");
-      const inGroup = yield* review({});
-      assert.isFalse(inGroup.ok);
-      assert.strictEqual(inGroup.value.message, ASK_REFUSAL.chat);
-
       // A restricted pair: the owner restricted Dev and the Tech lead while his turn ran.
       yield* ask("dev", chatOf.dev, "Check my PRs again");
       yield* Reach.setLimit({
@@ -693,6 +694,73 @@ it.effect(
         ASK_REFUSAL.restricted("Dev Malhotra", "Tech lead"),
       );
       assert.lengthOf(yield* githubEvents, 5);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "a teammate can ask in a group; the review and its receipt go to their direct chat",
+  () => {
+    const { github, layer } = harness();
+    return Effect.gen(function* () {
+      const number = github.openItem({
+        repo: APP,
+        pull: true,
+        author: "dev-gh",
+        association: "MEMBER",
+        title: "Tidy a test",
+      });
+      const privateNumber = github.openItem({
+        repo: LEDGER,
+        pull: true,
+        author: "dev-gh",
+        association: "MEMBER",
+        title: "Private change",
+      });
+      const { orgId, sql, groupOf, directOf, review, ask, end, runReview, githubEvents, told } =
+        yield* ambermill(github);
+      const room = yield* groupOf("dev", "meera");
+      yield* ask("dev", room, "Review the latest changes");
+      for (const [repo, pull] of [
+        [FORK, 1],
+        [LEDGER, privateNumber],
+      ] as const) {
+        const refused = yield* review({ repo, number: pull });
+        assert.isFalse(refused.ok);
+        assert.strictEqual(
+          refused.value.message,
+          repo === FORK
+            ? `The owner turned off watching for ${FORK}. They can turn it back on in Settings, Connections. Nothing was started.`
+            : ASK_REFUSAL.unwatched(repo, false),
+        );
+      }
+      assert.lengthOf(yield* githubEvents, 0);
+      const queued = yield* review({ repo: APP, number });
+      assert.isTrue(queued.ok, JSON.stringify(queued.value));
+      assert.deepStrictEqual(outcomes(queued.value), [[`${APP}#${number}`, "queued"]]);
+      assert.include(String(queued.value.next), "direct chat");
+      const [event] = yield* githubEvents;
+      const direct = yield* directOf("dev");
+      assert.deepInclude(event, { chatId: direct, askedBy: KinPersonId.make("dev") });
+      yield* end("completed");
+      yield* runReview(event!.eventId);
+      const post = (repo: string, pull: number) =>
+        callAs("tech", "kin_github_review", { repo, number: pull, body: "Reads well." });
+      assert.isFalse((yield* post(LEDGER, privateNumber)).ok);
+      assert.isTrue((yield* post(APP, number)).ok);
+      yield* end("completed");
+      assert.deepStrictEqual(
+        github.world.reviews.map(({ repo, number }) => [repo, number]),
+        [[APP, number]],
+      );
+      assert.lengthOf(yield* told(direct), 1);
+      assert.deepStrictEqual(yield* told(room), []);
+
+      yield* ask("dev", room, "Review again after reading outside content");
+      const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+      FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running' ORDER BY wakeup_id`;
+      yield* markOutside({ orgId, wakeupId: turn!.wakeupId }, "web");
+      assert.strictEqual((yield* review({ repo: APP, number })).value.message, OUTSIDE_REFUSAL);
     }).pipe(Effect.provide(layer));
   },
 );
@@ -858,11 +926,11 @@ it.effect("the daily limit holds per pull request, and never for a co-owner", ()
           association: "MEMBER",
           title: `${author} change ${index}`,
         });
-    const { review, ask, directOf, sql, orgId } = yield* ambermill(github);
+    const { review, ask, directOf, groupOf, sql, orgId } = yield* ambermill(github);
     yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json)
       VALUES (${orgId}, ${JSON.stringify({ leadUnits: 1000, workerUnits: 1000 })})`;
     // His message is one turn; two reviews make three, and the third PR is past the limit.
-    yield* ask("dev", yield* directOf("dev"), "Review my PRs");
+    yield* ask("dev", yield* groupOf("dev", "meera"), "Review my PRs");
     assert.deepStrictEqual(
       outcomes((yield* review({})).value).map(([, outcome]) => outcome),
       ["queued", "queued", ASK_REFUSAL.limit("Dev Malhotra")],
@@ -1510,6 +1578,12 @@ it.effect(
 
       // The first: another PR posts nothing; no answer keeps the head.
       yield* runReview(first!.eventId);
+      for (const [name, args] of [
+        ["kin_github_review_ask", { repo: APP, number: pulls[1] }],
+        ["kin_github_link", { entry: "W-1", url: `https://github.com/${APP}/pull/${pulls[0]}` }],
+        ["kin_github_watch", { repo: APP, watch: true }],
+      ] as const)
+        assert.strictEqual((yield* callAs("tech", name, args)).value.message, REVIEW_REFUSAL);
       const ref = `${APP}#${pulls[0]}`;
       assert.strictEqual((yield* post(pulls[1]!)).value.message, POST_REFUSAL.only(ref));
       github.world.failing = [reviewsPath(pulls[0]!)];
@@ -2720,6 +2794,77 @@ it.effect("triage outside requires the app and inside can post as the owner", ()
     );
   }).pipe(Effect.provide(layer));
 });
+
+it.effect(
+  "discovered repos are watched by default and teammates cannot undo the owner's switch",
+  () => {
+    const { github, layer } = harness();
+    return Effect.gen(function* () {
+      const repo = "ambermill/guide";
+      github.addRepo({ full_name: repo, private: false });
+      const { orgId, sql, ask, directOf } = yield* ambermill(github);
+      assert.deepStrictEqual(
+        yield* sql`SELECT watched FROM kin_github_repo_prefs
+      WHERE org_id = ${orgId} AND repo = ${repo} ORDER BY repo`,
+        [],
+      );
+      assert.isTrue(yield* isWatchedRepo(orgId, repo));
+      yield* setRepo({ orgId, repo, watched: false }, 0);
+      yield* ask("meera", yield* directOf("meera"), "Watch the guide repo too");
+      const refused = yield* callAs("tech", "kin_github_watch", { repo, watch: true });
+      assert.isFalse(refused.ok);
+      assert.strictEqual(refused.value.message, SHARED_REFUSAL);
+      assert.isFalse(yield* isWatchedRepo(orgId, repo));
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "teammates link watched PRs only to visible Work tasks, without outside instructions",
+  () => {
+    const { github, layer } = harness();
+    return Effect.gen(function* () {
+      const { orgId, sql, owner, ask, directOf } = yield* ambermill(github);
+      const records = Context.get(Option.getOrThrow((yield* Kin.KinServer).services), KinRecords);
+      const make = (title: string, sensitive: boolean) =>
+        records
+          .create(
+            orgId,
+            { actor: owner, via: "owner" },
+            {
+              list: "work",
+              title,
+              sensitive,
+              originKey: title,
+              owner: { _tag: "person", personId: KinPersonId.make(sensitive ? "meera" : "dev") },
+            },
+          )
+          .pipe(Effect.map((created) => created.row));
+      const visible = yield* make("Visible task", false);
+      const hidden = yield* make("Private task", true);
+      yield* ask("dev", yield* directOf("dev"), "Link the PR to my task");
+      const link = (entry: string, repo: string, kind = "pull") =>
+        callAs("tech", "kin_github_link", { entry, url: `https://github.com/${repo}/${kind}/12` });
+      const allowed = yield* link(visible.key, APP);
+      assert.isTrue(allowed.ok, JSON.stringify(allowed.value));
+      for (const [entry, repo, kind] of [
+        [hidden.key, APP, "pull"],
+        [visible.key, FORK, "pull"],
+        [visible.key, APP, "issues"],
+      ] as const)
+        assert.isFalse((yield* link(entry, repo, kind)).ok, `${entry} ${repo} ${kind}`);
+      const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+      FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running' ORDER BY wakeup_id`;
+      yield* markOutside({ orgId, wakeupId: turn!.wakeupId }, "web");
+      assert.strictEqual((yield* link(visible.key, SITE)).value.message, OUTSIDE_REFUSAL);
+      const links = yield* sql<{ id: string; target: string }>`SELECT record_id AS id, target
+      FROM kin_record_links WHERE org_id = ${orgId} AND kind = 'pull_request' ORDER BY record_id`;
+      assert.deepStrictEqual(links, [
+        { id: visible.recordId, target: `https://github.com/${APP}/pull/12` },
+      ]);
+    }).pipe(Effect.provide(layer));
+  },
+);
 
 it.effect("kin_github_watch lists triage and turns it off and on per repo", () => {
   const { github, layer } = harness({}, { app: true });
