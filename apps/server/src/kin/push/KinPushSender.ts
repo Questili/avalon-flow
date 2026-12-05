@@ -1,4 +1,4 @@
-import { isSealed } from "../replay/sealed.ts";
+import { isSealed, unlessSealed } from "../replay/sealed.ts";
 import type {
   EnvironmentId,
   KinChatId,
@@ -2065,7 +2065,9 @@ const make = Effect.gen(function* () {
     settle,
     reconcile,
     drainWithdrawals: FiberSet.awaitEmpty(batches),
-    noteDecision: decisions.record,
+    noteDecision: Effect.fn("KinPushSender.noteDecision")((decision) =>
+      unlessSealed(decisions.record(decision)),
+    ),
     drainDecisions: decisions.drain,
     lostDecisions: decisions.lost,
     recover: recover(),

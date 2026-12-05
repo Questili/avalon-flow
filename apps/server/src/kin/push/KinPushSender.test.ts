@@ -2950,7 +2950,7 @@ describe("KinPushSender to Android phones", () => {
     const apns = makeApns();
     const fcm = makeFcm("ready");
     return Effect.gen(function* () {
-      const { notify, sql, devices } = yield* seedAndroid;
+      const { notify, sql, devices, sender } = yield* seedAndroid;
       yield* devices.register(caller("sess-owner-phone", owner), {
         orgId,
         token: ownerPhone,
@@ -2982,6 +2982,16 @@ describe("KinPushSender to Android phones", () => {
         suppressed: 0,
         failed: 0,
       });
+      yield* sender.noteDecision({
+        orgId,
+        personId: owner,
+        chatId: KinChatId.make("chat_dm"),
+        messageId: fresh,
+        outcome: "suppressed",
+        reason: "watching_chat",
+      });
+      yield* sender.drainDecisions;
+      assert.isEmpty(yield* sql`SELECT seq FROM kin_push_outcomes WHERE org_id = ${orgId}`);
       yield* TestClock.adjust("8 days");
       assert.deepStrictEqual(apns.sent, []);
       assert.deepStrictEqual(fcm.sent, []);
