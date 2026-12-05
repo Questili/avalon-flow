@@ -774,6 +774,15 @@ const TaskNews = Schema.Struct({
 type TaskNews = typeof TaskNews.Type;
 const encodeNews = Schema.encodeEffect(Schema.fromJsonString(TaskNews));
 const decodeNews = Schema.decodeUnknownOption(Schema.fromJsonString(TaskNews));
+const taskMoveMessageId = (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  change: string,
+  urgent: boolean,
+) =>
+  KinMessageId.make(
+    `kin-task-move-${shortHash(JSON.stringify([orgId, personId, change, urgent]), 32)}`,
+  );
 
 /**
  * Posts the task change and queues its banner with the mover's news already waiting.
@@ -880,9 +889,7 @@ export const tellOnTasks = Effect.fn("KinAssignNotices.tellOnTasks")(function* (
           [markedUrgent, true],
         ] as const) {
           if (news.length === 0) continue;
-          const messageId = KinMessageId.make(
-            `kin-task-move-${shortHash(JSON.stringify([orgId, person, mover.change, urgent]), 32)}`,
-          );
+          const messageId = taskMoveMessageId(orgId, person, mover.change, urgent);
           yield* chats.notice({
             orgId,
             chatId,

@@ -2,6 +2,7 @@ import { type KinChatId, KinMessageId, type KinOrgId, type KinPersonId } from "@
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { KinChatService } from "../chat/KinChatServiceKey.ts";
@@ -24,6 +25,13 @@ const pushId = (orgId: KinOrgId, personId: KinPersonId, messageId: KinMessageId)
 
 const notePrefix = "kin-notifies-";
 export const isNotificationTimeNote = (messageId: KinMessageId) => messageId.startsWith(notePrefix);
+const notificationTimeNoteId = (
+  orgId: KinOrgId,
+  senderId: KinPersonId,
+  personId: KinPersonId,
+  at: number,
+) => KinMessageId.make(notePrefix + shortHash(JSON.stringify([orgId, senderId, personId, at]), 32));
+const encodeMessageId = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
 
 const pushKind = () => `${DM_NEWS}person:`;
 const urgentKind = () => `${pushKind()}urgent`;
@@ -61,10 +69,7 @@ export const tellWhenNotified = Effect.fn("KinPush.tellWhenNotified")(function* 
         AND other.chat_id = c.chat_id AND other.principal_kind = 'person'
         AND other.person_id != ${input.senderId} AND other.left_at IS NULL)
     ORDER BY c.chat_id = ${input.sourceChatId ?? null} DESC, c.chat_id LIMIT 1`;
-  const messageId = KinMessageId.make(
-    notePrefix +
-      shortHash(JSON.stringify([input.orgId, input.senderId, input.personId, held.at]), 32),
-  );
+  const messageId = notificationTimeNoteId(input.orgId, input.senderId, input.personId, held.at);
   const [already] = yield* sql`SELECT 1 FROM kin_messages
     WHERE org_id = ${input.orgId} AND message_id = ${messageId}`;
   if (already !== undefined) return;
@@ -126,7 +131,9 @@ export const queuePersonPush = Effect.fn("KinPush.queuePerson")(function* (
   const direct = held !== undefined && input.groupDirect === true;
   const kind =
     held === undefined ? urgentKind() : direct ? `${DM_NEWS}${input.messageId}` : pushKind();
-  const body = direct ? input.messageId : JSON.stringify(input.messageId);
+  const body = direct
+    ? input.messageId
+    : yield* encodeMessageId(input.messageId).pipe(Effect.orDie);
   const now = yield* Clock.currentTimeMillis;
   const inserted = yield* sql`INSERT INTO kin_held_posts (hold_id, org_id, chat_id, person_id,
       kind, body, audience, held_at, deliver_at, delivered_at)
