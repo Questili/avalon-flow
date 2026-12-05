@@ -61,7 +61,7 @@ it.effect(
       );
       assert.include(
         entries.find((one) => one.kind === "migration"),
-        { used: 264, code: "migration_applied" },
+        { used: 261, code: "migration_applied" },
       );
       assert.include(
         entries.find((one) => one.kind === "github_guard"),

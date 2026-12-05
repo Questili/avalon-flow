@@ -3338,11 +3338,11 @@ describe("Kin migrations", () => {
   );
 
   it.effect(
-    "K264 keeps the chat of a released turn and upgrades past malformed historical JSON",
+    "K261 keeps the chat of a released turn and upgrades past malformed historical JSON",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* migrateThrough(259);
+        yield* migrateThrough(260);
         yield* sql`INSERT INTO kin_orgs VALUES ('org', 'Fixture company', ${timestamp})`;
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
         VALUES ('pat', 'org', 'pat', 'Pat', ${timestamp})`;
@@ -3357,7 +3357,7 @@ describe("Kin migrations", () => {
           ('broken', 'org', 'lead', 'pulse', 'P1', '{', 1, 1)`;
         yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids)
         VALUES ('wake', 'org', 'lead', 'fixture', 1, 'released', '["event","broken"]')`;
-        assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(264));
+        assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(261));
         assert.deepStrictEqual(
           yield* sql`SELECT why_chat_id FROM kin_wakeups WHERE wakeup_id = 'wake'`,
           [{ why_chat_id: "other-chat" }],
@@ -3366,8 +3366,8 @@ describe("Kin migrations", () => {
           yield* sql`SELECT why_wakeup_id, wakeup_id FROM kin_events WHERE event_id = 'event'`,
           [{ why_wakeup_id: "wake", wakeup_id: null }],
         );
-        yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 264`;
-        assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(264));
+        yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 261`;
+        assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(261));
         assert.deepStrictEqual(
           yield* sql`SELECT why_chat_id FROM kin_wakeups WHERE wakeup_id = 'wake'`,
           [{ why_chat_id: "other-chat" }],
