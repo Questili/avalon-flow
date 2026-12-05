@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { KinOrgId } from "@t3tools/contracts";
+import { KinOrgId, KinWhyId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -49,15 +49,15 @@ it.effect(
       const scheduled = entries.filter((one) => one.kind === "scheduled_runs");
       assert.lengthOf(scheduled, 2);
       const [owner, member] = scheduled;
-      assert.include(owner, { id: "cam", used: 0, limit: 60 });
-      assert.include(member, { id: "pat", used: 1, limit: 20 });
+      assert.include(owner, { id: KinWhyId.make("cam"), used: 0, limit: 60 });
+      assert.include(member, { id: KinWhyId.make("pat"), used: 1, limit: 20 });
       assert.strictEqual(
         member?.resetsAt ? DateTime.formatIso(member.resetsAt) : null,
         "2026-11-20T18:30:00.000Z",
       );
       assert.include(
         entries.find((one) => one.kind === "host_trouble"),
-        { code: "space", id: "space-one" },
+        { code: "space", id: KinWhyId.make("space-one") },
       );
       assert.include(
         entries.find((one) => one.kind === "migration"),
