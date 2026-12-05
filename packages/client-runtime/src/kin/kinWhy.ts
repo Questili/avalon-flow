@@ -27,6 +27,7 @@ export const KIN_WHY_ENGLISH = {
     "Retrying",
     "Avalon Flow put the work back in the queue after an unsuccessful attempt.",
   ],
+  turn_retried: ["Provider retried", "The turn needed more than one provider attempt."],
   schedule_paused: ["Schedule paused", "This item is waiting for someone to resume its schedule."],
   scheduled_limit: [
     "Scheduled allowance used",

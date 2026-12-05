@@ -123,6 +123,9 @@ const turnSources = (
 ) => {
   const eventChat = sql`json_extract(CASE WHEN json_valid(e.json) THEN e.json END, '$.chatId')`;
   const eventMessage = sql`json_extract(CASE WHEN json_valid(e.json) THEN e.json END, '$.messageId')`;
+  const providerAttempts = sql`FROM orchestration_v2_projection_run_attempts a
+    WHERE a.run_id = w.run_id AND a.thread_id = w.thread_id`;
+  const retried = sql`EXISTS (SELECT 1 ${providerAttempts} LIMIT 1 OFFSET 1)`;
   const turn = source(
     "turn",
     {
@@ -142,8 +145,7 @@ const turnSources = (
       until: sql`(SELECT MIN(e.not_before) FROM json_each(CASE WHEN json_valid(w.event_ids) THEN w.event_ids END) j
         JOIN kin_events e ON e.org_id = w.org_id AND e.event_id = j.value
         WHERE e.why_wakeup_id = w.wakeup_id AND e.state = 'queued' AND e.not_before > ${now})`,
-      attempts: sql`(SELECT COUNT(*) FROM orchestration_v2_projection_run_attempts a
-        WHERE a.run_id = w.run_id AND a.thread_id = w.thread_id)`,
+      attempts: sql`(SELECT COUNT(*) ${providerAttempts})`,
       code: sql`CASE
         WHEN w.aborted_at IS NOT NULL THEN 'aborted'
         WHEN w.why_code IS NOT NULL THEN w.why_code
@@ -155,6 +157,7 @@ const turnSources = (
         WHEN r.status IN ('queued', 'waiting') AND w.status = 'running' THEN r.status
         WHEN COALESCE(w.ended_at, ${now}) - COALESCE(w.launched_at, w.started_at) >= ${slowMs}
           OR w.quiet_since IS NOT NULL THEN 'slow'
+        WHEN ${retried} THEN 'turn_retried'
         ELSE 'working' END`,
     },
     sql`kin_wakeups w
@@ -171,8 +174,8 @@ const turnSources = (
         WHERE e.tag IN ('chat.message', 'widget.action') AND ${eventMessage} = ${messageId}
           ${match(eventChat, chatId)})`
       }
-      AND (w.status <> 'completed' OR w.ending = 'skipped'
-        OR w.ended_at - COALESCE(w.launched_at, w.started_at) >= ${slowMs})`,
+      AND (w.status <> 'completed' OR w.ending = 'skipped' OR w.quiet_since IS NOT NULL
+        OR w.ended_at - COALESCE(w.launched_at, w.started_at) >= ${slowMs} OR ${retried})`,
   );
   const event = source(
     "event",

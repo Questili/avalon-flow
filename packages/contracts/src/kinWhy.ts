@@ -47,6 +47,7 @@ export const KinWhyCode = Schema.Union([
     "working",
     "waiting",
     "retrying",
+    "turn_retried",
     "budget",
     "scheduled_limit",
     "schedule_paused",

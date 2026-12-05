@@ -1970,6 +1970,37 @@ it.effect("finds an unanswered message by chat after a failed turn gives the eve
     assert.isEmpty(wrongOrg.entries);
   }).pipe(Effect.provide(layer)),
 );
+it.effect("includes a quick completed turn that only succeeded on a provider retry", () =>
+  Effect.gen(function* () {
+    yield* seed();
+    const queue = yield* KinEventQueue.KinEventQueue;
+    const sql = yield* SqlClient.SqlClient;
+    const claim = input("retried-turn");
+    const { orgId, wakeupId } = claim;
+    yield* queue.enqueue(yield* event("retry-example"));
+    yield* TestClock.adjust("20 seconds");
+    yield* queue.claim(claim);
+    yield* finish(wakeupId);
+    yield* sql`UPDATE kin_wakeups SET thread_id = 'example-thread', run_id = 'example-run'
+      WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
+    yield* sql`INSERT INTO orchestration_v2_projection_run_attempts
+      (attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider, provider_thread_id, status, payload_json)
+      VALUES ('one', 'example-thread', 'example-run', 1, 'root-one', 'codex', 'provider-thread', 'failed', '{}')`;
+    const filter = { orgId, chatId: KinChatId.make("chat-lead-a"), wakeupId };
+    assert.isEmpty((yield* KinWhy.read(filter)).entries);
+    yield* sql`INSERT INTO orchestration_v2_projection_run_attempts
+      (attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider, provider_thread_id, status, payload_json)
+      VALUES ('two', 'example-thread', 'example-run', 2, 'root-two', 'codex', 'provider-thread', 'completed', '{}')`;
+    assert.deepStrictEqual(
+      (yield* KinWhy.read(filter)).entries.map(({ kind, code, attempts }) => [
+        kind,
+        code,
+        attempts,
+      ]),
+      [["turn", "turn_retried", 2]],
+    );
+  }).pipe(Effect.provide(layer)),
+);
 it.effect("pages a chat's mixed reasons once per row even when their times tie", () =>
   Effect.gen(function* () {
     const { orgId } = input("unused");
