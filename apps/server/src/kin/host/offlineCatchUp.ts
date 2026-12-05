@@ -33,7 +33,9 @@ const pendingNotices = Schema.fromJsonString(
 const decodeNotices = Schema.decodeEffect(pendingNotices);
 const encodeNotices = Schema.encodeEffect(pendingNotices);
 
-export const markStarted = Effect.fn("KinOfflineCatchUp.markStarted")(function* () {
+export const markStarted = Effect.fn("KinOfflineCatchUp.markStarted")(function* (
+  preserveMessageSkips = false,
+) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
   yield* sql`UPDATE kin_org_state
@@ -42,7 +44,8 @@ export const markStarted = Effect.fn("KinOfflineCatchUp.markStarted")(function* 
     WHERE last_alive_at < ${now - OFFLINE_MS}`.pipe(
     Effect.andThen(writeHeartbeat(now)),
     // Every company's: the keep is the same for all.
-    Effect.andThen(sql`DELETE FROM kin_offline_skips WHERE at < ${now - SKIP_KEEP_MS}`),
+    Effect.andThen(sql`DELETE FROM kin_offline_skips WHERE at < ${now - SKIP_KEEP_MS}
+      AND (NOT ${preserveMessageSkips} OR kind <> 'message')`),
     sql.withTransaction,
   );
 });
@@ -170,7 +173,7 @@ export const layer = Layer.effect(
     const firstsDone = yield* Deferred.make<void>();
 
     yield* Effect.gen(function* () {
-      yield* markStarted().pipe(
+      yield* markStarted(true).pipe(
         Effect.catch((cause) => Effect.logWarning("Kin offline window unavailable", { cause })),
         Effect.ensuring(Deferred.succeed(started, undefined)),
       );
@@ -181,6 +184,12 @@ export const layer = Layer.effect(
         Effect.forkScoped,
       );
       yield* Deferred.await(chatDone);
+      // Chat catch-up uses old skip rows to distinguish an unrelated post from an answer.
+      const sql = yield* SqlClient.SqlClient;
+      const now = yield* Clock.currentTimeMillis;
+      yield* sql`DELETE FROM kin_offline_skips WHERE kind = 'message' AND at < ${now - SKIP_KEEP_MS}`.pipe(
+        Effect.catch((cause) => Effect.logWarning("Kin offline skip cleanup failed", { cause })),
+      );
       if (yield* Deferred.await(sourcesRegistered)) {
         yield* Effect.forEach(sources, (source) => Deferred.await(source.first), { discard: true });
         yield* Deferred.succeed(firstsDone, undefined);

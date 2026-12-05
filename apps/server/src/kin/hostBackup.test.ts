@@ -1430,6 +1430,11 @@ it.effect("publishes the bare system line after the chat and scheduled startup p
     yield* seed;
     yield* OfflineCatchUp.markStarted();
     yield* TestClock.setTime(DAY_START);
+    const sql = yield* SqlClient.SqlClient;
+    yield* recordSkips(orgId, "message", [
+      { ref: "older-than-retention", reason: "older_than_a_day", at: DAY_START - 31 * 24 * HOUR },
+    ]);
+    const oldSkip = sql`SELECT ref FROM kin_offline_skips WHERE ref = 'older-than-retention'`;
     const hub = yield* Hub.KinChatHub;
     const events = yield* Stream.toQueue(yield* hub.subscribeAll, { capacity: "unbounded" });
     const initialPass = Context.get(
@@ -1439,13 +1444,13 @@ it.effect("publishes the bare system line after the chat and scheduled startup p
     assert.isDefined(initialPass);
     if (initialPass === undefined) return;
     yield* initialPass.started;
+    assert.deepStrictEqual(yield* oldSkip, [{ ref: "older-than-retention" }]);
     // Recorded by a first pass: the line is read only after a pass begun once they all ended.
     yield* recordSkips(orgId, "message", [
       { ref: "older", reason: "older_than_a_day", at: DAY_START - HOUR },
     ]);
 
     const scheduler = yield* Layer.build(Scheduler.layer);
-    const sql = yield* SqlClient.SqlClient;
     yield* initialPass.observe(Context.get(scheduler, Scheduler.Scheduler)).register(
       "kin-arrivals",
       sql`INSERT INTO kin_events (org_id, event_id, agent_id, tag, priority, json, received_at, queued_at)
@@ -1458,6 +1463,7 @@ it.effect("publishes the bare system line after the chat and scheduled startup p
     // Two ticks of the five-second scheduler: the second begins after every first pass ended.
     yield* TestClock.adjust("10 seconds");
     const posted = yield* Queue.take(events);
+    assert.deepStrictEqual(yield* oldSkip, []);
     assert.strictEqual(posted.type, "message.posted");
     if (posted.type === "message.posted") {
       assert.strictEqual(posted.message.author._tag, "system");

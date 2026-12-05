@@ -151,6 +151,12 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
             AND x.member_id = j.value AND x.principal_kind = 'agent' AND x.left_at IS NULL)))
       AND NOT EXISTS (SELECT 1 FROM kin_messages n WHERE n.org_id = m.org_id
         AND n.message_id IN (${RETIRED_NOTICE_PREFIX} || m.message_id, ${UNANSWERED_NOTICE_PREFIX} || m.message_id))
+      AND NOT EXISTS (SELECT 1 FROM kin_events e
+        WHERE e.org_id = m.org_id AND e.dedupe_key =
+          CASE m.kind WHEN 'text' THEN 'chat-message:' ELSE 'widget-action:' END
+            || m.message_id || ':' || l.agent_id
+        AND ((NOT ${unconfigured} AND a.retired_at IS NULL)
+            OR e.replied_at IS NOT NULL OR e.state = 'done'))
       AND NOT EXISTS (SELECT 1 FROM kin_messages x
         WHERE x.org_id = m.org_id AND x.chat_id = m.chat_id AND x.seq > m.seq
           AND x.author_kind = 'agent' AND x.author_agent_id = l.agent_id
@@ -158,12 +164,6 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
           AND (x.reply_to = m.message_id OR (x.reply_to IS NULL AND NOT EXISTS (
             SELECT 1 FROM kin_offline_skips skipped
             WHERE skipped.org_id = m.org_id AND skipped.kind = 'message' AND skipped.ref = m.message_id))))
-      AND NOT EXISTS (SELECT 1 FROM kin_events e
-        WHERE e.org_id = m.org_id AND e.dedupe_key =
-          CASE m.kind WHEN 'text' THEN 'chat-message:' ELSE 'widget-action:' END
-            || m.message_id || ':' || l.agent_id
-        AND ((NOT ${unconfigured} AND a.retired_at IS NULL)
-            OR e.replied_at IS NOT NULL OR e.state = 'done'))
     ORDER BY m.created_at, m.seq, m.message_id`.pipe(
       Effect.mapError(toPersistenceSqlError("KinChatWake.catchUpOrg")),
     );
