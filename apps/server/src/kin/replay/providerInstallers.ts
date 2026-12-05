@@ -1,4 +1,4 @@
-import { ProviderDriverKind, type ProviderInstallState } from "@t3tools/contracts";
+import type { ProviderDriverKind, ProviderInstallState } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -8,12 +8,14 @@ import {
   AntigravityInstallationError,
 } from "../../provider/AntigravityInstallation.ts";
 import { CodexInstallation, CodexInstallationError } from "../../provider/CodexInstallation.ts";
+import { AntigravityDriver } from "../../provider/Drivers/AntigravityDriver.ts";
+import { CodexDriver } from "../../provider/Drivers/CodexDriver.ts";
 import { isSealed } from "./sealed.ts";
 
 const message = "Provider installation is off in a sealed copy.";
-const idle = (driver: string) => {
+const idle = (driver: ProviderDriverKind) => {
   const state: ProviderInstallState = {
-    driver: ProviderDriverKind.make(driver),
+    driver,
     operationId: null,
     phase: "idle",
     downloadedBytes: 0,
@@ -39,7 +41,7 @@ const noAntigravity = Effect.fail(
 
 const sealedInstallers = Layer.merge(
   Layer.succeed(CodexInstallation, {
-    ...idle("codex"),
+    ...idle(CodexDriver.driverKind),
     resolve: Effect.fn("CodexInstallation.resolve")(() => noCodex),
     acquire: Effect.fn("CodexInstallation.acquire")(() => noCodex),
     start: noCodex,
@@ -47,7 +49,7 @@ const sealedInstallers = Layer.merge(
     remove: Effect.fn("CodexInstallation.remove")(() => noCodex),
   }),
   Layer.succeed(AntigravityInstallation, {
-    ...idle("antigravity"),
+    ...idle(AntigravityDriver.driverKind),
     resolve: Effect.fn("AntigravityInstallation.resolve")(() => noAntigravity),
     acquire: Effect.fn("AntigravityInstallation.acquire")(() => noAntigravity),
     start: noAntigravity,
@@ -57,6 +59,6 @@ const sealedInstallers = Layer.merge(
   }),
 );
 
-export const offlineWhenSealed = <E, R>(
+export const offlineInstallers = <E, R>(
   live: Layer.Layer<CodexInstallation | AntigravityInstallation, E, R>,
 ) => Layer.unwrap(Effect.map(isSealed, (sealed) => (sealed ? sealedInstallers : live)));

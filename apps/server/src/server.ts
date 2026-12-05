@@ -1,11 +1,4 @@
-import { withoutReplayRecovery } from "./kin/replay/runtimeRecovery.ts";
-import { offlineWhenSealed } from "./kin/replay/providerInstallers.ts";
-import * as KinReplaySeal from "./kin/replay/sealed.ts";
-import * as ProofKeySessions from "./kin/auth/ProofKeySessions.ts";
-import * as Kin from "./kin/layer.ts";
-import * as ReferenceRates from "./kin/work/referenceRates.ts";
-import * as BankAlertReader from "./kin/work/statements/BankAlertReader.ts";
-import * as ToolBlockStarts from "./kin/reply/ToolBlockStarts.ts";
+import * as Kin from "./kin/replay/serverLayers.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
@@ -117,7 +110,6 @@ import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
-import * as McpSessionRegistry from "./mcp/McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
@@ -606,13 +598,10 @@ const layerProjectFaviconResolver = ProjectFaviconResolver.layer.pipe(
 
 const layerServerEnvironment = ServerEnvironment.layer.pipe(Layer.provide(ServerSecretStore.layer));
 
-export const layerKinRegistry = Kin.mcpRegistryLayer(
-  McpSessionRegistry.layer,
-  layerServerSettings,
-).pipe(Layer.provide(layerServerEnvironment));
+export const layerKinRegistry = Kin.registry(layerServerSettings, layerServerEnvironment);
 
 export const layerAuth = EnvironmentAuth.layer.pipe(
-  Layer.provide(ProofKeySessions.layer),
+  Layer.provide(Kin.proofKeySessions),
   Layer.provideMerge(layerPersistence),
   Layer.provide(layerServerEnvironment),
   Layer.provide(ServerSecretStore.layer),
@@ -700,21 +689,15 @@ const layerOrchestrationApplication = Layer.merge(
 ).pipe(Layer.provideMerge(layerCheckpointStore), Layer.provideMerge(layerOrchestrationV2Runtime));
 
 const layerThreadSettlementWorker = Layer.effectDiscard(
-  KinReplaySeal.unlessSealed(
-    ThreadSettlementService.make.pipe(Effect.flatMap((service) => service.start())),
-  ),
+  ThreadSettlementService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(layerPullRequestService), Layer.provide(ProjectionStoreV2.layer));
 
 const layerIdleCompactionWorker = Layer.effectDiscard(
-  KinReplaySeal.unlessSealed(
-    IdleCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
-  ),
+  IdleCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(ProjectionStoreV2.layer));
 
 const layerThreadPullRequestWorker = Layer.effectDiscard(
-  KinReplaySeal.unlessSealed(
-    ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
-  ),
+  ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(layerPullRequestService));
 
 const layerProviderInstallationRefresh = Layer.effectDiscard(
@@ -767,14 +750,13 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer,
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   HeldHooksWaker.layer,
-  layerThreadSettlementWorker,
-  layerIdleCompactionWorker,
+  Kin.workers(layerThreadSettlementWorker, layerIdleCompactionWorker),
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),
     Layer.provide(layerServerRestart),
   ),
-  layerThreadPullRequestWorker,
+  Kin.workers(layerThreadPullRequestWorker),
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
@@ -848,14 +830,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // terminal and preview layers share.
   Layer.provideMerge(layerPortScanner),
   Layer.provideMerge(
-    offlineWhenSealed(
-      Layer.mergeAll(
-        AntigravityInstallation.AntigravityInstallation.layer.pipe(
-          Layer.provide(layerServerSettings),
-        ),
-        CodexInstallation.CodexInstallation.layer,
+    Layer.mergeAll(
+      AntigravityInstallation.AntigravityInstallation.layer.pipe(
+        Layer.provide(layerServerSettings),
       ),
-    ),
+      CodexInstallation.CodexInstallation.layer,
+    ).pipe(Kin.offlineInstallers),
   ),
 );
 
@@ -869,7 +849,6 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
       ResetCreditCoordinator.layer,
       ProviderLatestVersions.layer,
       McpProviderSessions.layer,
-      ToolBlockStarts.layer,
     ),
   ),
   Layer.provideMerge(
@@ -961,11 +940,10 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
-    Ws.layer.pipe(HttpRouter.provideRequest(BankAlertReader.layer)),
+    Ws.layer.pipe(HttpRouter.provideRequest(Kin.bankAlertReader)),
     speechStreamRouteLayer,
   ),
   Kin.mcpLayer(McpHttpServer.layer).pipe(
-    Layer.provide(BankAlertReader.layer),
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),
@@ -1238,10 +1216,7 @@ const layerMakeServer = Layer.unwrap(
       Effect.gen(function* () {
         const cloudLink = yield* CloudLink.CloudLink;
         // CloudLink unlinks on startup when the policy turns Connect off; nothing to restore.
-        if (
-          (yield* KinReplaySeal.isSealed) ||
-          !ManagedLimits.allowsConnect(yield* ManagedPolicy.ManagedPolicy)
-        ) {
+        if (!(yield* Kin.connectAllowed)) {
           yield* Deferred.succeed(cloudLinkParked, undefined).pipe(Effect.orDie);
           return;
         }
@@ -1445,7 +1420,7 @@ const layerMakeServer = Layer.unwrap(
       }),
     );
 
-    const layerRuntimeServices = ServerRuntimeStartup.layerWithOptions({
+    const layerRuntimeServices = Kin.startupLayer({
       activate: Deferred.succeed(activation, undefined).pipe(Effect.asVoid),
       abort: (error) => Deferred.die(activation, error).pipe(Effect.asVoid),
       awaitAuxiliaryParked: Effect.all(
@@ -1457,11 +1432,7 @@ const layerMakeServer = Layer.unwrap(
         ],
         { concurrency: "unbounded" },
       ).pipe(Effect.asVoid),
-    }).pipe(
-      withoutReplayRecovery,
-      Layer.provideMerge(layerRuntimeDependencies),
-      Layer.provide(layerLauncher),
-    );
+    }).pipe(Layer.provideMerge(layerRuntimeDependencies), Layer.provide(layerLauncher));
 
     const layerRoutes = HttpRouter.serve(layerMakeRoutes.pipe(Layer.provide(layerLauncher)), {
       disableLogger: !config.logWebSocketEvents,
@@ -1484,10 +1455,7 @@ const layerMakeServer = Layer.unwrap(
     return layerServerApplication.pipe(
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
       Layer.provideMerge(layerRuntimeServices),
-      // Only the running server fetches the daily reference rates; no test of Kin's layers does.
-      Layer.provideMerge(
-        layerKinRegistry.pipe(Layer.provide(Layer.succeed(ReferenceRates.HostFetches, true))),
-      ),
+      Kin.withRunningKin(layerKinRegistry),
       Layer.provide(layerActivation),
       Layer.provideMerge(
         RelayTracing.layerServerRelayBroker.pipe(Layer.provide(ManagedPolicy.layer)),
@@ -1501,7 +1469,7 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(layerPlatformServices),
       Layer.provideMerge(FeatureFlags.layer),
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),
-      Layer.provide(KinReplaySeal.layer.pipe(Layer.provide(ManagedPolicy.layer))),
+      Kin.beforeServing,
     );
   }),
 ).pipe(Layer.provide(ProcessRunner.layer));

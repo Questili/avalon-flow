@@ -190,9 +190,6 @@ const PROVIDER_CLIS = [
   "kiro-cli",
   "gemini",
   "agy",
-  "fx",
-  "muse",
-  "pi",
 ];
 
 /**
@@ -214,10 +211,10 @@ export function withoutRealModels(base: NodeJS.ProcessEnv, own: string): NodeJS.
   return { ...rest, PATH: [stubs, base.PATH].filter(Boolean).join(NodePath.delimiter) };
 }
 
-export function writeProviderStubs(stubs: string) {
+export function writeProviderStubs(stubs: string, extra: ReadonlyArray<string> = []) {
   NodeFS.mkdirSync(stubs, { recursive: true });
   const calls = NodePath.join(stubs, "calls.log");
-  for (const cli of PROVIDER_CLIS)
+  for (const cli of new Set([...PROVIDER_CLIS, ...extra]))
     NodeFS.writeFileSync(
       NodePath.join(stubs, cli),
       `#!/bin/sh\necho "${cli} $*" >> ${JSON.stringify(calls)}\necho 'kin-verify: real models are off (KIN_VERIFY_REAL_MODELS=1 allows them)' >&2\nexit 1\n`,

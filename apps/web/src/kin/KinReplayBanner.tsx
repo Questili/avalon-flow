@@ -5,18 +5,11 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { T, useLocale, Var } from "gt-react";
 import { ArchiveIcon } from "lucide-react";
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-  type ComponentType,
-  type ReactNode,
-} from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 const decode = Schema.decodeUnknownOption(KinReplayState);
 
-function KinReplayFrame({ children }: { children: ReactNode }) {
+export function KinReplayFrame({ children }: { children: ReactNode }) {
   const [replay, setReplay] = useState<KinReplayState | null>(null);
   const locale = useLocale();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- load the local server's seal and cookie-bound identity.
@@ -56,17 +49,3 @@ function KinReplayFrame({ children }: { children: ReactNode }) {
     </div>
   );
 }
-
-const ReplayFramePresent = createContext(false);
-
-export const withKinReplayFrame = <Props extends object>(Page: ComponentType<Props>) =>
-  function ReplayPage(props: Props) {
-    if (useContext(ReplayFramePresent)) return <Page {...props} />;
-    return (
-      <ReplayFramePresent value>
-        <KinReplayFrame>
-          <Page {...props} />
-        </KinReplayFrame>
-      </ReplayFramePresent>
-    );
-  };

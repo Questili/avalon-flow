@@ -65,11 +65,6 @@ export function prepareReplayProcess(instance: Instance, replay: ReplayProcess) 
     );
   NodeFS.mkdirSync(replay.env.TMPDIR!, { recursive: true, mode: 0o700 });
   const stubs = NodePath.join(instance.meta, "no-models");
-  writeProviderStubs(stubs);
-  NodeFS.writeFileSync(NodePath.join(stubs, "gh"), "#!/bin/sh\nexit 1\n", {
-    mode: 0o755,
-    flag: "wx",
-  });
   const settings = NodeChildProcess.spawnSync(
     sandbox,
     ["-p", replay.profile, process.execPath, "apps/server/scripts/kin-replay-providers.ts"],
@@ -81,7 +76,15 @@ export function prepareReplayProcess(instance: Instance, replay: ReplayProcess) 
   );
   if (settings.status !== 0)
     throw new VerifyError("Could not read provider defaults from this checkout.");
-  const providerInstances: unknown = JSON.parse(settings.stdout);
+  const { instances: providerInstances, commands } = JSON.parse(settings.stdout) as {
+    readonly instances: unknown;
+    readonly commands: ReadonlyArray<string>;
+  };
+  writeProviderStubs(stubs, commands);
+  NodeFS.writeFileSync(NodePath.join(stubs, "gh"), "#!/bin/sh\nexit 1\n", {
+    mode: 0o755,
+    flag: "wx",
+  });
   writeJson(NodePath.join(instance.userdata, "settings.json"), {
     providerInstances,
     kinBackgroundModelSelection: null,

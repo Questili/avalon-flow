@@ -57,7 +57,7 @@ import { resolveInitialServerAuthGateState } from "../environments/primary";
 import { GUEST_PAGE_PATH } from "../guestPage";
 import { KinChatOnlyRoot, isKinTeammateGate, routeKinSession } from "../kin/KinChatOnlyRoot";
 import { kinRootLanding } from "../kin/kinNoCode";
-import { withKinReplayFrame } from "../kin/KinReplayBanner";
+import { KinReplayFrame } from "../kin/KinReplayBanner";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
 import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedPromptLinkLanding";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
@@ -118,9 +118,10 @@ export const Route = createRootRoute({
       authGateState,
     };
   },
-  component: withKinReplayFrame(RootRouteView),
-  errorComponent: withKinReplayFrame(RootRouteErrorView),
-  notFoundComponent: withKinReplayFrame(RootRouteNotFoundView),
+  shellComponent: KinReplayFrame,
+  component: RootRouteView,
+  errorComponent: RootRouteErrorView,
+  notFoundComponent: RootRouteNotFoundView,
   head: () => ({
     meta: [{ name: "title", content: APP_DISPLAY_NAME }],
   }),

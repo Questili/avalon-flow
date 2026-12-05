@@ -141,10 +141,11 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     if (yield* isSealed)
       return KinToolchain.of({
-        ensure: () =>
+        ensure: Effect.fn("KinToolchain.ensure")(() =>
           Effect.fail(unavailable("Document rendering is unavailable in a sealed copy.")),
-        present: () => Effect.succeed(undefined),
-        fonts: () => Effect.succeed(undefined),
+        ),
+        present: Effect.fn("KinToolchain.present")(() => Effect.undefined),
+        fonts: Effect.fn("KinToolchain.fonts")(() => Effect.undefined),
       });
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;

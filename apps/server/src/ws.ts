@@ -1,4 +1,4 @@
-import { isSealed } from "./kin/replay/sealed.ts";
+import * as ReplayReleases from "./kin/replay/releases.ts";
 import { makeKinHandlerContext, servedWsRpcGroup, withoutKinRpcs } from "./kin/rpcHandlers.ts";
 import { guardWorkflowDefinitions } from "./kin/workflowDefinitions.ts";
 import { authorizeAttachmentReadOnHost } from "./kin/chat/attachmentAccess.ts";
@@ -2885,10 +2885,7 @@ export const layerWsRpc = (
         [WS_METHODS.providerInstallSubscribe]: (input) => providerInstallation.subscribe(input),
         [WS_METHODS.providerInstallRemove]: (input) => providerInstallation.remove(input),
         [WS_METHODS.serverUpdateServer]: (input) => serverSelfUpdate.update(input),
-        [WS_METHODS.serverGetNpmRelease]: (input) =>
-          Effect.flatMap(isSealed, (sealed) =>
-            sealed ? Effect.succeed(null) : npmRelease.get(input),
-          ),
+        [WS_METHODS.serverGetNpmRelease]: (input) => npmRelease.get(input),
         [WS_METHODS.serverUpdateServerWithProgress]: (input) =>
           ServerSelfUpdate.updateProgressStream(serverSelfUpdate, input),
         [WS_METHODS.serverCommitDesktopUpdate]: (input) =>
@@ -4211,4 +4208,4 @@ export const layer = Layer.unwrap(
       ),
     );
   }),
-).pipe(Layer.provide(NpmRelease.layer));
+).pipe(Layer.provide(ReplayReleases.layer));
