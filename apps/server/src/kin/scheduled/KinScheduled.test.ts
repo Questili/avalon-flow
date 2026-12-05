@@ -679,7 +679,7 @@ it.effect("agent follow-ups are agent runs and never post a reminder card to a p
         mine.items.find((entry) => entry.id === id),
         {
           agentRuns: true,
-          agent: { agentId: "lead-a", name: "Lead" },
+          agent: { agentId: KinAgentId.make("lead-a"), name: "Lead" },
         },
       );
       yield* service.runNow(owner, key(id));
