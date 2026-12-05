@@ -160,7 +160,7 @@ const reader = (people: ReadonlyArray<PersonIdentity>, orgId: KinOrgId) =>
  * and a client the viewer doesn't see (`hidden`) not named.
  */
 const docRowOf = (
-  ...[row, latest, now, { hidden, filingProjects, marks } = {}]: [
+  ...[row, latest, now, options]: [
     ...Parameters<typeof Docs.toDocRow>,
     options?: {
       readonly hidden?: ReadonlySet<string>;
@@ -169,6 +169,7 @@ const docRowOf = (
     },
   ]
 ) => {
+  const { hidden, filingProjects, marks } = options ?? {};
   const { party, ...whole } = withOfferings(Docs.toDocRow(row, latest, now), row);
   const unseen = row.partyId !== null && hidden?.has(row.partyId) === true;
   const deleted = marks?.deleted.get(row.recordId);
