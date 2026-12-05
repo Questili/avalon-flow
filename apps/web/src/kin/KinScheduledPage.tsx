@@ -485,6 +485,7 @@ function ItemDetail(props: {
   const status = kinScheduledStatus(item);
   const when = kinScheduledWhen(item, props.now, m);
   const { can } = item;
+  const canEdit = can.edit && kinScheduledDraft(item, words) !== null;
   const pauseNote = kinScheduledPauseNoteShown(item.pause);
   const facts: ReadonlyArray<readonly [string, ReactNode]> = [
     [m(KIN_SCHEDULED.when), kinScheduledRepeat(item.schedule, m)],
@@ -503,7 +504,7 @@ function ItemDetail(props: {
     ...(item.agent === null ? [] : [[m(KIN_SCHEDULED.agent), item.agent.name] as const]),
     ...(item.destination === null ? [] : [[m(KIN_SCHEDULED.chat), item.destination.name] as const]),
   ];
-  const anyAction = can.pause || can.resume || can.runNow || can.edit || can.delete;
+  const anyAction = can.pause || can.resume || can.runNow || canEdit || can.delete;
   return (
     <>
       {status === null ? null : (
@@ -529,7 +530,7 @@ function ItemDetail(props: {
               {m(KIN_SCHEDULED.runNow)}
             </Button>
           ) : null}
-          {can.edit ? (
+          {canEdit ? (
             <Button size="sm" variant="outline" disabled={props.busy} onClick={props.onEdit}>
               {m(KIN_SCHEDULED.edit)}
             </Button>
@@ -579,8 +580,8 @@ function ItemDetail(props: {
           <p className="text-sm text-muted-foreground">{m(KIN_SCHEDULED.noRuns)}</p>
         ) : (
           <ol className="flex flex-col gap-1.5">
-            {runs.map((one) => (
-              <li key={one.at} className="flex gap-3 text-sm">
+            {runs.map((one, index) => (
+              <li key={`${one.at}:${index}`} className="flex gap-3 text-sm">
                 <span className="w-32 shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">
                   {formatKinWhen(Date.parse(one.at), "dayTime", { zone: item.timeZone })}
                 </span>
