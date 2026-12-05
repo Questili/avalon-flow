@@ -24,7 +24,7 @@ import { ownerPrivateChat } from "./chat/ownerPrivateChat.ts";
 import * as Repository from "./chat/KinChatRepository.ts";
 import * as Chat from "./chat/KinChatServiceKey.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "./lead/orgLeads.ts";
-import { HOUR_MS } from "./durations.ts";
+import { DAY_MS, HOUR_MS } from "./durations.ts";
 import * as Status from "./host/statusRows.ts";
 import { memoryAction, recordNightlyMemory } from "./host/memoryStatus.ts";
 import { accessSql } from "./people/KinAccess.ts";
@@ -378,8 +378,8 @@ const lowOf = (readings: ReadonlyArray<Option.Option<SpaceReading>>) =>
 
 /**
  * When a folder's disk has less than 20% left: clears old temporary files at once (`clean`), and
- * if it is still low, warns in the log and tells a company's owners once while it stays low. A
- * folder it can't read is skipped. The notice is only on a Kin host.
+ * if it is still low, warns in the log and tells a company's owners once per episode, at most once
+ * per UTC day. A folder it can't read is skipped. The notice is only on a Kin host.
  */
 export const warnIfLowOnSpace = Effect.fn("KinHostBackup.warnIfLowOnSpace")(function* (
   org: KinOrgId,
@@ -405,6 +405,7 @@ export const warnIfLowOnSpace = Effect.fn("KinHostBackup.warnIfLowOnSpace")(func
       percentLeft: Math.floor((reading.freeBytes * 100) / reading.totalBytes),
     })),
   });
+  const day = Math.floor((yield* Clock.currentTimeMillis) / DAY_MS);
   const managed = Option.isSome(yield* Config.option(Config.String("KIN_CHECKOUT")));
   const sql = yield* SqlClient.SqlClient;
   yield* sql.withTransaction(
@@ -419,11 +420,7 @@ export const warnIfLowOnSpace = Effect.fn("KinHostBackup.warnIfLowOnSpace")(func
       if (
         managed &&
         observed?.toldAt === null &&
-        (yield* tellOwners(
-          org,
-          `kin-host:low-space:${org}:${SecureRandom.uuidV4Unsafe()}`,
-          LOW_ON_SPACE,
-        ).pipe(
+        (yield* tellOwners(org, `kin-host:low-space:${org}:${day}`, LOW_ON_SPACE).pipe(
           Effect.catch((cause) =>
             Effect.logWarning("Kin low-space notice could not be posted", {
               orgId: org,

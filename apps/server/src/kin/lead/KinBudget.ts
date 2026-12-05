@@ -44,6 +44,7 @@ import { isOrgOwner } from "./orgState.ts";
 import { trackedCardTapIds } from "./cardTapDeliveries.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 import * as Status from "../host/statusRows.ts";
+import { shortHash } from "../shortHash.ts";
 import { type PlanRoute, providerPlanReading } from "./providerPlanWindows.ts";
 
 import * as KinBlocks from "../blocks/KinBlocks.ts";
@@ -132,6 +133,7 @@ const usageJsonValue = (value: unknown): unknown => {
 // No limit until the owner sets one: a limit nobody chose must never hold the company back.
 const defaults: KinBudgetLimits = { leadUnits: null, workerUnits: null, teammateUnits: null };
 export const USUAL_LIMITS = { leadUnits: 5_000_000, workerUnits: 6_000_000 };
+const RESET_JITTER_MINUTES = 6 * 60;
 const CHAT_TAGS = ["chat.message", "widget.action", "chat.reaction"];
 const decodeLimits = Schema.decodeUnknownEffect(KinBudgetLimits);
 const decodeStoredLimits = Schema.decodeUnknownEffect(Schema.fromJsonString(KinBudgetLimits));
@@ -570,13 +572,59 @@ const make = Effect.gen(function* () {
                 action: null,
               },
           { source: `${route.instanceId}:${accountKey}:${kind}:${id}`, expiresAt: resetsAt },
+        ).pipe(
+          Effect.catchCauseIf(
+            (cause) => !Cause.hasInterruptsOnly(cause),
+            () => Effect.logWarning("Kin could not record provider plan status"),
+          ),
         );
       }
+
+      if (planWarnAtPercent === "off") return;
+      const warnings = reading.windows.filter(
+        ({ usedPercent }) => usedPercent >= planWarnAtPercent,
+      );
+      const isMarked = ({ kind, resetMinute }: (typeof warnings)[number]) =>
+        sql`SELECT 1 FROM kin_provider_plan_notices
+          WHERE org_id = ${orgId} AND provider_instance_id = ${route.instanceId}
+            AND account_key = ${accountKey} AND window_kind = ${kind}
+            AND reset_minute BETWEEN ${resetMinute - RESET_JITTER_MINUTES} AND ${resetMinute + RESET_JITTER_MINUTES}
+          LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
+      const pending = yield* Effect.filter(warnings, (window) =>
+        Effect.map(isMarked(window), (marked) => !marked),
+      );
+      if (pending.length === 0) return;
+
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
+          if (lead === undefined) return;
+          for (const window of pending) {
+            if (yield* isMarked(window)) continue;
+            const { kind, usedPercent, resetsAt, resetMinute } = window;
+            const period = kind === "weekly" ? "week" : "month";
+            const text = formatKinWhen(resetsAt, "dayTime", { zone, locale: KIN_TEXT_LOCALE });
+            const posted = yield* system({
+              orgId,
+              chatId: KinChatId.make(lead.ownerChatId),
+              audience: "owner",
+              messageId: `kin-plan-warning:${shortHash([orgId, route.instanceId, accountKey, kind, resetMinute].join("\0"), 32)}`,
+              body: `${providerName} has used ${Math.floor(usedPercent)}% of this ${period}'s plan. It resets ${text}.`,
+              now,
+              when: { at: DateTime.formatIso(DateTime.makeUnsafe(resetsAt)), zone, text },
+            });
+            if (posted)
+              yield* sql`INSERT INTO kin_provider_plan_notices
+              (org_id, provider_instance_id, account_key, window_kind, reset_minute, warned_at)
+              VALUES (${orgId}, ${route.instanceId}, ${accountKey}, ${kind}, ${resetMinute}, ${now})`;
+          }
+        }),
+      );
     },
     Effect.provideService(SqlClient.SqlClient, sql),
     Effect.catchCauseIf(
       (cause) => !Cause.hasInterruptsOnly(cause),
-      () => Effect.logWarning("Kin could not record provider plan status"),
+      () => Effect.logWarning("Kin could not post a provider plan warning"),
     ),
   );
   const measure = Effect.fn("KinBudget.measure")(function* (

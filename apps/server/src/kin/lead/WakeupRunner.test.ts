@@ -8961,10 +8961,17 @@ describe("WakeupRunner", () => {
         } else {
           assert.isEmpty(planStatus);
         }
-        assert.isEmpty(
-          yield* sql`SELECT 1 FROM kin_messages
-          WHERE org_id = ${orgId} AND message_id LIKE 'kin-plan-warning:%'`,
-        );
+        const planNotices = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+          WHERE org_id = ${orgId} AND message_id LIKE 'kin-plan-warning:%'`;
+        if (turnStarted) {
+          assert.lengthOf(planNotices, 1);
+          assert.match(
+            planNotices[0]!.body,
+            /^Continuation account has used 85% of this week's plan\./,
+          );
+        } else {
+          assert.isEmpty(planNotices);
+        }
         assert.deepStrictEqual(yield* sql`SELECT status FROM kin_wakeups ORDER BY status`, [
           { status: "completed" },
           { status: "interrupted" },
