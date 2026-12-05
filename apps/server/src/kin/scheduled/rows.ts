@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { accessSql } from "../people/KinAccess.ts";
 import { hostTimeZone } from "../triggers/kinSchedules.ts";
+import { scheduledMoved } from "./wait.ts";
 
 export const decodeSchedule = Schema.decodeUnknownEffect(Schema.fromJsonString(KinTriggerSchedule));
 
@@ -55,10 +56,13 @@ export const rememberSchedule = Effect.fn("KinScheduled.rememberMemory")(functio
   const sql = yield* SqlClient.SqlClient;
   const setter = agent === undefined ? yield* scheduleSetter(sql, item) : agent?.ownerPersonId;
   if (setter === undefined) {
-    yield* sql`DELETE FROM kin_scheduled_memory WHERE org_id = ${item.orgId} AND id = ${id}`;
+    const dropped = yield* sql`DELETE FROM kin_scheduled_memory
+      WHERE org_id = ${item.orgId} AND id = ${id} RETURNING id`;
+    if (dropped.length > 0) yield* scheduledMoved(item.orgId);
     return;
   }
-  yield* sql`INSERT INTO kin_scheduled_memory (org_id, id, item_id, owner_person_id, chat_id, title, words)
+  const kept =
+    yield* sql`INSERT INTO kin_scheduled_memory (org_id, id, item_id, owner_person_id, chat_id, title, words)
     SELECT p.org_id, ${id}, ${item.id}, p.person_id, c.chat_id, ${item.title}, ${item.what ?? item.title}
     FROM kin_people p LEFT JOIN kin_chats c ON c.org_id = p.org_id AND c.chat_id = ${agent?.ownerChatId ?? item.chat ?? null}
     WHERE p.org_id = ${item.orgId} AND p.person_id = ${setter}
@@ -67,7 +71,8 @@ export const rememberSchedule = Effect.fn("KinScheduled.rememberMemory")(functio
     ON CONFLICT (org_id, id) DO UPDATE SET owner_person_id = excluded.owner_person_id,
       chat_id = excluded.chat_id, title = excluded.title, words = excluded.words
     WHERE owner_person_id IS NOT excluded.owner_person_id OR chat_id IS NOT excluded.chat_id
-      OR title IS NOT excluded.title OR words IS NOT excluded.words`;
+      OR title IS NOT excluded.title OR words IS NOT excluded.words RETURNING id`;
+  if (kept.length > 0) yield* scheduledMoved(item.orgId);
 });
 
 export interface SourceRow {
@@ -97,6 +102,8 @@ export interface SourceRow {
   readonly dueState: string | null;
   readonly nextAt: number | null;
   readonly createdAt: number;
+  /** When a completed item settled: its last result, else when its source last changed. */
+  readonly finishedAt: number | null;
   readonly pausedAt: number | null;
   readonly pausedBy: string | null;
   readonly pausedName: string | null;
@@ -109,7 +116,7 @@ export interface SourceRow {
 export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
   sql: SqlClient.SqlClient,
   orgId: KinOrgId,
-  filter: { readonly owner?: string; readonly id?: string; readonly upcoming?: boolean } = {},
+  filter: { readonly owner?: string; readonly id?: string; readonly finishedSince?: number } = {},
 ) {
   const where = (id: string, owner: string) =>
     sql`${filter.id === undefined ? sql`` : sql`AND ${sql.literal(id)} = ${filter.id}`}
@@ -124,7 +131,8 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
       json_extract(n.schedule_json, '$.type') <> 'once' AS repeats, 1 AS agent_runs,
       n.schedule_json AS schedule, s.owner_time_json AS owner_time, s.loose_at AS loose_at,
       NULL AS snoozed_until, COALESCE(s.scheduled_zone, ${hostTimeZone()}) AS zone,
-      NULL AS due_at, NULL AS due_state, unixepoch(n.next_run_at, 'subsec') * 1000 AS next_at, s.created_at
+      NULL AS due_at, NULL AS due_state, unixepoch(n.next_run_at, 'subsec') * 1000 AS next_at, s.created_at,
+      unixepoch(n.last_run_at, 'subsec') * 1000 AS settled_at
     FROM kin_schedules s JOIN scheduled_tasks n ON n.task_id = s.task_id
     WHERE s.org_id = ${orgId} AND s.check_in = 0 AND s.deleted_at IS NULL
       AND (s.source_event NOT LIKE 'kin-settings:%' OR s.source_event = 'kin-settings:scheduled:' || s.org_id || ':' || s.schedule_id)
@@ -143,7 +151,7 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
       CASE WHEN d.state = 'snoozed' AND json_valid(d.snapshot_json)
         THEN json_extract(d.snapshot_json, '$.snoozedUntil') END,
       t.time_zone, d.due_at,
-      d.state, t.next_run_at, t.created_at
+      d.state, t.next_run_at, t.created_at, d.updated_at
     FROM kin_scheduled_memory m JOIN kin_triggers t ON t.org_id = m.org_id AND t.trigger_id = m.id
     LEFT JOIN kin_scheduled_tasks k ON k.org_id = m.org_id AND k.item_id = m.item_id AND m.id LIKE 'schedule:%'
     LEFT JOIN kin_deferral_runs d ON d.org_id = m.org_id AND d.item_id = m.item_id AND m.id LIKE 'deferral:%'
@@ -152,6 +160,10 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
     WHERE m.org_id = ${orgId} AND (k.state = 'active' OR (d.item_id IS NOT NULL
       AND d.state NOT IN ('disarmed','undone')))
       ${where("m.id", "m.owner_person_id")}
+  ), timed AS (
+    SELECT s.*, CASE WHEN s.completed THEN COALESCE((SELECT MAX(r.at) FROM kin_scheduled_results r
+      WHERE r.org_id = s.org_id AND r.id = s.id), s.settled_at, s.created_at) END AS finished_at
+    FROM source s
   )
   SELECT s.id, s.kind, s.item_id AS "itemId", s.owner_id AS "ownerId", p.display_name AS "ownerName",
     ${sql.literal(accessSql("p"))} AS "ownerAccess", p.removed_at IS NOT NULL AS "ownerLeft",
@@ -159,17 +171,17 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
     COALESCE(c.title, a.name) AS "chatName", s.on_switch AS "on", s.completed, s.repeats,
     s.agent_runs AS "agentRuns", s.schedule, s.owner_time AS "ownerTime", s.loose_at AS "looseAt",
     s.snoozed_until AS "snoozedUntil", s.zone, s.due_at AS "dueAt", s.due_state AS "dueState",
-    s.next_at AS "nextAt", s.created_at AS "createdAt", x.paused_at AS "pausedAt",
+    s.next_at AS "nextAt", s.created_at AS "createdAt", s.finished_at AS "finishedAt", x.paused_at AS "pausedAt",
     x.paused_by AS "pausedBy", who.display_name AS "pausedName",
     x.paused_by_owner AS "pausedByOwner", x.note, x.waiting_until AS "waitingUntil",
     x.waiting_fire AS "waitingFire"
-  FROM source s JOIN kin_people p ON p.org_id = s.org_id AND p.person_id = s.owner_id
+  FROM timed s JOIN kin_people p ON p.org_id = s.org_id AND p.person_id = s.owner_id
   LEFT JOIN kin_leads a ON a.org_id = s.org_id AND a.agent_id = s.agent_id
   LEFT JOIN kin_chats c ON c.org_id = s.org_id AND c.chat_id = s.chat_id
   LEFT JOIN kin_scheduled_control x ON x.org_id = s.org_id AND x.id = s.id
   LEFT JOIN kin_people who ON who.org_id = x.org_id AND who.person_id = x.paused_by
   WHERE s.org_id = ${orgId} AND x.deleted_at IS NULL
-    ${filter.upcoming === true ? sql`AND NOT s.completed` : sql``}
+    ${filter.finishedSince === undefined ? sql`` : sql`AND (NOT s.completed OR s.finished_at >= ${filter.finishedSince})`}
   ORDER BY s.next_at IS NULL, s.next_at, s.id`.pipe(NodeSqliteClient.readOnly);
 });
 

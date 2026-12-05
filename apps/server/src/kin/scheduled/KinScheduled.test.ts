@@ -20,6 +20,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { KinChatService } from "../chat/KinChatService.ts";
+import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as Handler from "../handler/KinHandler.ts";
@@ -701,4 +702,76 @@ it.effect("agent follow-ups are agent runs and never post a reminder card to a p
       selfFollowUps.length,
     );
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("moves the Scheduled topic on a pause and on a run's outcome, once per outcome", () =>
+  Effect.gen(function* () {
+    const service = yield* setup();
+    const moved: Array<string> = [];
+    const watching = Effect.provideService(KinRefreshObserver, {
+      touch: (touchedOrg, topic) => Effect.sync(() => moved.push(`${touchedOrg}:${topic}`)),
+    });
+    yield* service.pause(owner, key(repeatId)).pipe(watching);
+    assert.deepEqual(moved, [`${orgId}:scheduled`]);
+    moved.length = 0;
+    const sql = yield* SqlClient.SqlClient;
+    const deps = {
+      sql,
+      repo: yield* Repository.KinChatRepository,
+      hub: Option.some(yield* KinChatHub),
+    };
+    const outcome = sql.withTransaction(
+      recordRun(deps, orgId, repeatId, "fire-outcome", at, "The agent couldn't finish this run."),
+    );
+    yield* outcome.pipe(watching);
+    assert.deepEqual(moved, [`${orgId}:scheduled`]);
+    yield* outcome.pipe(watching);
+    assert.lengthOf(moved, 1);
+    moved.length = 0;
+    yield* service.runNow(member, key(reminderId)).pipe(watching);
+    yield* (yield* Handler.KinHandler).drain(orgId).pipe(watching);
+    assert.include(moved, `${orgId}:scheduled`);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "lists a fired one-off under Finished with its outcome for 30 days, only to whom it belongs",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* setup();
+      yield* (yield* TriggerService.KinTriggerService).syncItem(decision);
+      yield* TestClock.setTime(at + 300_000);
+      yield* (yield* TriggerScheduler.KinTriggerScheduler).runDue();
+      yield* (yield* Handler.KinHandler).drain(orgId);
+      const finished = (
+        rows: ReadonlyArray<{ readonly completed: boolean; readonly id: string }>,
+      ) =>
+        rows
+          .filter((row) => row.completed)
+          .map((row) => row.id)
+          .toSorted();
+      const memberMine = yield* service.list(member, list);
+      assert.deepEqual(finished(memberMine.items), [reminderId]);
+      assert.deepInclude(
+        memberMine.items.find((row) => row.id === reminderId),
+        {
+          completed: true,
+          nextAt: null,
+          lastRun: { at: iso(at + 300_000), outcome: "posted" },
+          can: { pause: false, resume: false, delete: true, runNow: false, edit: false },
+        },
+      );
+      assert.deepEqual(finished((yield* service.list(owner, list)).items), [decisionId]);
+      assert.deepEqual(
+        finished((yield* service.list(owner, { orgId, scope: "everyone" })).items),
+        [decisionId, reminderId].toSorted(),
+      );
+      const opened = yield* service.get(member, key(reminderId));
+      assert.deepEqual(opened.runs, [{ at: iso(at + 300_000), outcome: "posted" }]);
+      yield* TestClock.setTime(at + 300_000 + 29 * 86_400_000);
+      assert.deepEqual(finished((yield* service.list(member, list)).items), [reminderId]);
+      yield* TestClock.setTime(at + 300_000 + 31 * 86_400_000);
+      assert.deepEqual(finished((yield* service.list(member, list)).items), []);
+      assert.deepEqual(finished((yield* service.list(owner, list)).items), []);
+    }).pipe(Effect.provide(layer)),
 );

@@ -41,6 +41,7 @@ import { canResume, paused, resumeSchedule, resumedCard } from "./controls.ts";
 import { pausedCard, updateScheduleCard } from "./cardState.ts";
 import { allowance, readRuns } from "./runs.ts";
 import { decodeSchedule, personAccess, scheduleRows, type SourceRow } from "./rows.ts";
+import { scheduledMoved } from "./wait.ts";
 
 const absent = new KinChatError({
   reason: "not_found",
@@ -101,6 +102,8 @@ const ownTiming = (row: SourceRow, schedule: KinTriggerSchedule) => {
 };
 
 const encodeFire = Schema.encodeEffect(Schema.fromJsonString(KinTriggerFired));
+const FINISHED_DAYS = 30;
+const FINISHED_SHOWN = 50;
 
 export class KinScheduled extends Context.Service<
   KinScheduled,
@@ -246,18 +249,21 @@ const make = Effect.gen(function* () {
     const canListEveryone = kinOwnerLevel(viewer.access);
     if (scope === "everyone" && !canListEveryone)
       return yield* refused("Only the owner or a co-owner can see everyone's scheduled items.");
-    const rows = yield* scheduleRows(
+    const now = yield* Clock.currentTimeMillis;
+    const finishedSince = now - FINISHED_DAYS * 86_400_000;
+    const read = yield* scheduleRows(
       sql,
       orgId,
-      scope === "mine" ? { owner: viewer.personId, upcoming: true } : { upcoming: true },
+      scope === "mine" ? { owner: viewer.personId, finishedSince } : { finishedSince },
     );
-    const usage = yield* allowance(
-      sql,
-      orgId,
-      viewer.personId,
-      viewer,
-      yield* Clock.currentTimeMillis,
-    );
+    const rows = [
+      ...read.filter((row) => !row.completed),
+      ...read
+        .filter((row) => row.completed)
+        .toSorted((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))
+        .slice(0, FINISHED_SHOWN),
+    ];
+    const usage = yield* allowance(sql, orgId, viewer.personId, viewer, now);
     const zone = rows.some((row) => row.ownerTime !== null) ? yield* clockZone(orgId) : undefined;
     const items = yield* Effect.forEach(rows, (row) =>
       readRuns(sql, orgId, row.id, 1).pipe(
@@ -298,6 +304,7 @@ const make = Effect.gen(function* () {
         paused_by = excluded.paused_by, paused_by_owner = excluded.paused_by_owner, note = excluded.note`;
       if (row.kind !== "once")
         yield* updateScheduleCard(cards, input.orgId, row.itemId, now, pausedCard);
+      yield* scheduledMoved(input.orgId);
     },
     sql.withTransaction,
     Effect.catch(asChatError),
@@ -324,6 +331,7 @@ const make = Effect.gen(function* () {
         yield* updateScheduleCard(cards, input.orgId, row.itemId, now, (card) =>
           resumedCard(card, next),
         );
+      yield* scheduledMoved(input.orgId);
     },
     sql.withTransaction,
     Effect.catch(asChatError),
@@ -356,6 +364,7 @@ const make = Effect.gen(function* () {
       yield* sql`UPDATE kin_trigger_inbox SET consumed_at = ${now}, retry_at = NULL
       WHERE org_id = ${orgId} AND consumed_at IS NULL AND json_valid(payload_json)
         AND json_extract(payload_json, '$.payload.triggerId') IN ${sql.in(triggers)}`;
+      yield* scheduledMoved(orgId);
     },
     sql.withTransaction,
     Effect.catch(asChatError),

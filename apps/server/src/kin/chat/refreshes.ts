@@ -64,6 +64,7 @@ const same = (a: KinRefreshes, b: KinRefreshes) =>
   a.pins === b.pins &&
   a.shell === b.shell &&
   a.numbers === b.numbers &&
+  a.scheduled === b.scheduled &&
   a.boot === b.boot;
 
 /**
@@ -195,6 +196,8 @@ export const subscribeRefreshes = (
               pins: now.pins,
               shell: now.shell,
               numbers,
+              // Like watches: the reads show a teammate only their own items.
+              scheduled: now.scheduled,
               // Only a company that waited on its country: no other gains a byte.
               ...(waited ? { company } : {}),
               boot: hub.boot,

@@ -1,18 +1,20 @@
-import type { KinScheduledKey, KinScheduledListInput } from "@t3tools/contracts";
+import type { EnvironmentId, KinScheduledKey, KinScheduledListInput } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { Atom } from "effect/reactivity";
 
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { createKinQueryAtomFamily, createKinRpcCommand } from "./kinAccess.ts";
 import { kinGuardedRead } from "./kinClient.ts";
+import { createKinRefreshTriggers } from "./kinRefresh.ts";
 
 /**
- * Scheduled's reads and changes on one app's connection. The host sends no change signal, so a
- * screen reads the list and the open item again after each change it makes.
+ * Scheduled's reads and changes on one app's connection. The list and an open item read again when
+ * the host moves its `scheduled` topic: a change here, on another device, or a run settling.
  */
 export function makeKinScheduledClient<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
 ) {
+  const refreshOn = createKinRefreshTriggers(runtime);
   const listRead = createKinRpcCommand(runtime, {
     label: "kin:scheduled:list:read",
     tag: "kin.scheduled.list",
@@ -30,6 +32,10 @@ export function makeKinScheduledClient<R, ER>(
         return yield* readList(input);
       }),
       staleTimeMs: 30_000,
+      refreshTrigger: (target: {
+        readonly environmentId: EnvironmentId;
+        readonly input: KinScheduledListInput;
+      }) => refreshOn("scheduled")(target),
     }),
     get: createKinQueryAtomFamily(runtime, {
       label: "kin:scheduled:get",
@@ -37,6 +43,10 @@ export function makeKinScheduledClient<R, ER>(
         return yield* readItem(input);
       }),
       staleTimeMs: 30_000,
+      refreshTrigger: (target: {
+        readonly environmentId: EnvironmentId;
+        readonly input: KinScheduledKey;
+      }) => refreshOn("scheduled")(target),
     }),
     pause: createKinRpcCommand(runtime, {
       label: "kin:scheduled:pause",

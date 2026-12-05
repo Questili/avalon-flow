@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
   detail: null as unknown,
   calls: [] as Array<{ readonly name: string; readonly input: unknown }>,
   answer: (_name: string, _input: unknown): unknown => undefined,
+  /** The host's refresh revisions, as `kin.refreshes.subscribe` would send them. */
+  revisions: null as unknown,
 }));
 
 vi.mock(import("./useKinScheduled"), async () => {
@@ -35,8 +37,18 @@ vi.mock(import("./useKinScheduled"), async () => {
     permissionAtom: () => Atom.make(true),
   });
   const Cause = await import("effect/Cause");
+  const { kinRefreshTriggers } = await import("@t3tools/client-runtime/kin/kinRefresh");
+  const { EnvironmentId: Env, KinOrgId: Org } = await import("@t3tools/contracts");
+  const revisions = Atom.make(AsyncResult.initial()).pipe(Atom.keepAlive);
+  state.revisions = revisions;
+  const moved = kinRefreshTriggers(
+    () => revisions as never,
+    () => Atom.make(1),
+  )("scheduled")({ environmentId: Env.make("env-1"), input: { orgId: Org.make("org-1") } });
+  // Like the real reads: they read again when the host moves the `scheduled` topic.
   const read = (value: () => unknown) =>
-    Atom.make(() => {
+    Atom.make((get) => {
+      get(moved);
       const answer = value();
       return isRefusal(answer)
         ? AsyncResult.failure(Cause.fail(answer))
@@ -58,8 +70,10 @@ vi.mock(import("./useKinScheduled"), async () => {
 
 import "~/index.css";
 import { render } from "../../test/render";
+import { AsyncResult, type Atom } from "effect/reactivity";
+import type { KinRefreshes } from "@t3tools/contracts";
 import { ToastProvider } from "../components/ui/toast";
-import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { KinScheduledPage } from "./KinScheduledPage";
 
 const can = { pause: true, resume: false, delete: true, runNow: true, edit: true };
@@ -82,6 +96,12 @@ const row = (id: string, patch: Partial<KinScheduledRow> = {}): KinScheduledRow 
   ...patch,
 });
 const allowance = { usedToday: 3, cap: 20, resetsAt: "2099-12-08T00:00:00.000Z" };
+
+const hostSays = (revision: KinRefreshes) =>
+  appAtomRegistry.set(
+    state.revisions as Atom.Writable<AsyncResult.AsyncResult<KinRefreshes, unknown>>,
+    AsyncResult.success(revision),
+  );
 
 function setup(input: { readonly list: unknown; readonly detail?: unknown }) {
   state.list = input.list;
@@ -234,5 +254,61 @@ describe("Scheduled, an item", () => {
     await userEvent.click(page.getByRole("button", { name: "Run now" }));
     await expect.element(page.getByRole("alert").getByText(words)).toBeVisible();
     await expect.element(page.getByText("No runs yet.")).toBeVisible();
+  });
+
+  it("shows a run's result while the item stays open, when the host says Scheduled moved", async () => {
+    const item = row("s-1");
+    setup({
+      list: { items: [item], canListEveryone: false, allowance },
+      detail: { item, words: "w", runs: [] },
+    });
+    hostSays({ scheduled: 4, boot: "run-a" });
+    await using _screen = await render(scheduledPage({ item: "s-1" }));
+    await userEvent.click(page.getByRole("button", { name: "Run now" }));
+    await expect.element(page.getByText("No runs yet.")).toBeVisible();
+    const ran = { at: "2026-12-06T09:00:00.000Z", outcome: "nothing_new" as const };
+    state.detail = { item: { ...item, lastRun: ran }, words: "w", runs: [ran] };
+    // Another topic moving reads nothing again.
+    hostSays({ scheduled: 4, watches: 1, boot: "run-a" });
+    await expect.element(page.getByText("No runs yet.")).toBeVisible();
+    hostSays({ scheduled: 5, watches: 1, boot: "run-a" });
+    const sheet = page.getByRole("dialog");
+    await expect.element(sheet.getByText("Nothing new to report")).toBeVisible();
+    await expect.element(sheet.getByText("No runs yet.")).not.toBeInTheDocument();
+  });
+});
+
+describe("Scheduled, finished", () => {
+  it("puts a fired reminder under Finished with its outcome, and offers only Delete", async () => {
+    const posted = { at: "2026-12-05T17:55:00.000Z", outcome: "posted" as const };
+    const finished = row("deferral:def-call:due", {
+      title: "Call the shop",
+      agentRuns: false,
+      completed: true,
+      agent: { agentId: KinAgentId.make("a-office"), name: "Office" },
+      destination: { chatId: KinChatId.make("c-office"), name: "Office" },
+      schedule: { type: "once", runAt: "2026-12-05T17:55:00.000Z" },
+      timeZone: "Asia/Kolkata",
+      nextAt: null,
+      lastRun: posted,
+      can: { pause: false, resume: false, delete: true, runNow: false, edit: false },
+    });
+    setup({
+      list: { items: [row("s-1"), finished], canListEveryone: false, allowance },
+      detail: { item: finished, words: "Call the shop about the order.", runs: [posted] },
+    });
+    {
+      await using _list = await render(scheduledPage());
+      const section = page.getByRole("region", { name: "Finished" });
+      await expect.element(section.getByText("Call the shop")).toBeVisible();
+      await expect.element(section.getByText("Money on Mondays")).not.toBeInTheDocument();
+    }
+    await using _item = await render(scheduledPage({ item: "deferral:def-call:due" }));
+    const sheet = page.getByRole("dialog");
+    await expect.element(sheet.getByText("Call the shop about the order.")).toBeVisible();
+    await expect.element(sheet.getByText("Posted")).toBeVisible();
+    await expect.element(sheet.getByRole("button", { name: "Delete" })).toBeVisible();
+    for (const name of ["Pause", "Resume", "Run now", "Edit"])
+      await expect.element(sheet.getByRole("button", { name })).not.toBeInTheDocument();
   });
 });
