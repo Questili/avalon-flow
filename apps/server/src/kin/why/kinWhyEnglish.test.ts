@@ -1,6 +1,6 @@
 import { KinWhyCode } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { expect, it } from "vitest";
+import { expect, it } from "@effect/vitest";
 
 import { KIN_WHY_ENGLISH } from "../../../../../packages/client-runtime/src/kin/kinWhy.ts";
 

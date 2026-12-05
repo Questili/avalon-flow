@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { expect, it } from "vitest";
+import { expect, it } from "@effect/vitest";
 
 import { KinWhyCode, KinWhyEntry, KinWhyHealthEntry, KinWhyPage, KinWhySubject } from "./kinWhy.ts";
 
