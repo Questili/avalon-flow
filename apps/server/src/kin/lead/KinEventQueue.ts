@@ -168,6 +168,7 @@ const decodeReleaseInput = Schema.decodeEffect(ReleaseInput);
 const decodeFinishInput = Schema.decodeEffect(FinishInput);
 
 type EnqueueOptions = {
+  readonly refusal?: string;
   readonly notBefore?: number;
   readonly checkInPause?: { readonly until: number; readonly dayEndsAt?: number };
 };
@@ -640,20 +641,24 @@ const make = Effect.gen(function* () {
           const json = yield* encodeEvent(event);
           const now = yield* Clock.currentTimeMillis;
           const inserted = yield* sql`
-      INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, dedupe_key, received_at, queued_at, not_before)
+      INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, dedupe_key, received_at, queued_at, not_before, state)
       VALUES (${event.eventId}, ${event.orgId}, ${event.agentId}, ${event._tag}, ${priority},
         ${
-          options?.checkInPause === undefined
-            ? json
-            : sql`json_set(${json}, '$._checkInPause', json_object(
+          options?.refusal !== undefined
+            ? sql`json_set(${json}, '$._admissionRefusal', ${options.refusal})`
+            : options?.checkInPause === undefined
+              ? json
+              : sql`json_set(${json}, '$._checkInPause', json_object(
                 'until', ${options.checkInPause.until}, 'dayEndsAt', ${options.checkInPause.dayEndsAt ?? null}))`
         },
         ${event.dedupeKey}, ${DateTime.toEpochMillis(event.receivedAt)}, ${now},
-        ${options?.notBefore !== undefined && options.notBefore > now ? options.notBefore : null})
+        ${options?.notBefore !== undefined && options.notBefore > now ? options.notBefore : null},
+        ${options?.refusal === undefined ? "queued" : "expired"})
       ON CONFLICT DO NOTHING
       RETURNING event_id
     `;
           if (inserted.length > 0) {
+            if (options?.refusal !== undefined) return { event, duplicate: false };
             // A new message brings forward a failed start still backing off in this chat.
             if (
               (event._tag === "chat.message" || event._tag === "widget.action") &&
