@@ -3278,6 +3278,7 @@ describe("Kin migrations", () => {
         for (const table of ["kin_files", "kin_file_changes", "kin_file_copies", "kin_file_plans"])
           yield* sql`DROP TABLE ${sql(table)}`;
         yield* sql`ALTER TABLE kin_messages DROP COLUMN file_refs_json`;
+        yield* sql`DROP INDEX idx_kin_why_trigger_received`;
         for (const column of ["outcome_json", "attempts", "retry_at"])
           yield* sql`ALTER TABLE kin_trigger_inbox DROP COLUMN ${sql(column)}`;
         yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 252`;
