@@ -17,7 +17,7 @@ const healthy = {
   backup: ok("The last good backup is recent."),
   disk_space: ok("Avalon Flow has reported no problem with disk space."),
   last_restart: ok("Avalon Flow started."),
-  provider_plan: ok("No observed AI account plan is near its limit."),
+  provider_plan: ok("No observed AI account plan needs attention."),
   agents: ok("Avalon Flow has reported no problem running agents."),
   connections: ok("No connection has reported a sign-in problem."),
 } satisfies Record<Area, Observation>;

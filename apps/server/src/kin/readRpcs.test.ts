@@ -188,6 +188,8 @@ const cases = (
   "kin.leads.list": { payload: { orgId }, member: true },
   "kin.host.statusList": { payload: { orgId }, member: false },
   "kin.asks.get": { payload: { askId: "ASK-999" satisfies KinAskId }, member: true },
+  "kin.blocks.top": { payload: { orgId, days: 7 }, member: false },
+  "kin.blocks.recent": { payload: { orgId, days: 7 }, member: false },
 });
 
 /** An answer, or a stream's first frame. */
