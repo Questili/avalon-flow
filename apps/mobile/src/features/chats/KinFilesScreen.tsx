@@ -35,7 +35,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -189,6 +189,13 @@ function KinFilesPage(
     readonly source: FilePreviewSource;
     readonly dispose: () => void;
   } | null>(null);
+  const scope = useRef(new AbortController());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaving the screen cancels its downloads
+  useEffect(() => {
+    if (scope.current.signal.aborted) scope.current = new AbortController();
+    const current = scope.current;
+    return () => current.abort();
+  }, []);
 
   const folder = listed?.folder ?? null;
   const items = listed === null ? [] : kinFilesSorted(listed.items);
@@ -231,12 +238,14 @@ function KinFilesPage(
       );
     }
     const file = { name: opened.name, mimeType: opened.mimeType };
+    const { signal } = scope.current;
     if (share) {
-      const said = await kinFilesShare({ environmentId, path: opened.url, file });
+      const said = await kinFilesShare({ environmentId, path: opened.url, file, signal });
       setBusy(null);
       return setProblem(said);
     }
-    const local = await kinFilesFetchLocal(environmentId, opened.url);
+    const local = await kinFilesFetchLocal(environmentId, opened.url, signal);
+    if (signal.aborted) return local?.dispose();
     setBusy(null);
     if (local === null) return setProblem(m(KIN_FILES.openFailed));
     setViewing({

@@ -1,8 +1,4 @@
-import {
-  KIN_FILES,
-  KIN_FILES_MAX_BYTES,
-  type KinFilesOutcome,
-} from "@t3tools/client-runtime/kin/kinFiles";
+import { KIN_FILES, type KinFilesOutcome } from "@t3tools/client-runtime/kin/kinFiles";
 import { KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import { createKinFileLinkReader } from "@t3tools/client-runtime/kin/kinFileLink";
 import { makeKinFilesClient } from "@t3tools/client-runtime/kin/kinFilesClient";
@@ -20,16 +16,16 @@ import {
   releasePendingAttachmentUploads,
 } from "../../../lib/attachmentUpload";
 import {
-  pickComposerFiles,
-  pickComposerMedia,
   removePersistedComposerAttachmentFile,
   type DraftComposerAttachment,
 } from "../../../lib/composerImages";
-import { uuidv4 } from "../../../lib/uuid";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentSession } from "../../../state/session";
 import { uploadComposerAttachmentShared } from "../../../state/composer-attachment-uploads";
+import { kinFilesDownload } from "./kinFilesLocal";
 import { kinHookApp } from "./kinHookApp";
+
+export { kinFilesPick } from "./kinFilesLocal";
 
 /** Files' reads and changes on this phone's connection. */
 export const kinFiles = makeKinFilesClient(connectionAtomRuntime);
@@ -71,16 +67,6 @@ export function kinFilesReportDone(
     at: Date.now(),
   });
   return null;
-}
-
-/** The document picker or the photo library, as chat attachments use them, up to Files' limit. */
-export async function kinFilesPick(from: "file" | "photo") {
-  if (from === "file") {
-    const picked = await pickComposerFiles({ existingCount: 0, maxBytes: KIN_FILES_MAX_BYTES });
-    return { drafts: picked.files, error: picked.error };
-  }
-  const picked = await pickComposerMedia({ existingCount: 0, maxVideoBytes: KIN_FILES_MAX_BYTES });
-  return { drafts: picked.attachments, error: picked.error };
 }
 
 /**
@@ -154,22 +140,10 @@ export const kinFilesReleaseUploads = (
 export async function kinFilesFetchLocal(
   environmentId: EnvironmentId,
   path: string,
+  signal: AbortSignal,
 ): Promise<{ readonly uri: string; readonly dispose: () => void } | null> {
   const url = await kinFileLink(environmentId, path);
-  if (url === null) return null;
-  const { Directory, File, Paths } = await import("expo-file-system");
-  const directory = new Directory(Paths.cache, "kin-files", uuidv4());
-  const dispose = () => {
-    if (directory.exists) directory.delete();
-  };
-  try {
-    directory.create({ idempotent: true, intermediates: true });
-    const local = await File.downloadFileAsync(url, new File(directory, "file"));
-    return { uri: local.uri, dispose };
-  } catch {
-    dispose();
-    return null;
-  }
+  return url === null || signal.aborted ? null : kinFilesDownload(url, signal);
 }
 
 /** A file's bytes handed to the share sheet; null when done, else what to say. */
@@ -177,14 +151,16 @@ export async function kinFilesShare(input: {
   readonly environmentId: EnvironmentId;
   readonly path: string;
   readonly file: { readonly name: string; readonly mimeType: string };
+  readonly signal: AbortSignal;
 }): Promise<string | null> {
-  const local = await kinFilesFetchLocal(input.environmentId, input.path);
+  const local = await kinFilesFetchLocal(input.environmentId, input.path, input.signal);
+  if (input.signal.aborted) return null;
   if (local === null) return m(KIN_FILES.openFailed);
   try {
     await shareLocalAttachment({
       uri: local.uri,
       attachment: { name: input.file.name, mimeType: input.file.mimeType },
-      signal: new AbortController().signal,
+      signal: input.signal,
     });
     return null;
   } catch (cause) {
