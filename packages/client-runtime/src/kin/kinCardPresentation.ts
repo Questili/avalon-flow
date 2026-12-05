@@ -445,7 +445,7 @@ export function kinScheduledTaskCardView(
     ? ["Deleted."]
     : [
         scheduleLine(card.every, card.timeZone, timeZone, card.around),
-        ...(card.status === "paused" ? ["Paused."] : []),
+        ...(card.status === "paused" ? [card.pauseNote ?? "Paused."] : []),
         ...(card.status === "active" && nextMs !== null
           ? [`Next run ${formatKinDeferralTime(nextMs, timeZone)}.`]
           : []),

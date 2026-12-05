@@ -1,3 +1,4 @@
+import { makeKinScheduledHandlers } from "./scheduled/rpcHandlers.ts";
 import { makeKinMailRuleHandlers } from "./arrivals/rpcHandlers.ts";
 import { makeKinPeopleHandlers } from "./people/rpcHandlers.ts";
 import {
@@ -207,6 +208,7 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     ...(yield* makeKinMemoryHandlers(session)),
     ...(yield* makeKinWorkHandlers(session)),
     ...(yield* makeKinFilesHandlers(session)),
+    ...(yield* makeKinScheduledHandlers(session)),
     ...(yield* makeKinPushHandlers(session)),
     ...(yield* makeKinConnectionHandlers(session)),
     ...(yield* makeKinMailRuleHandlers(session)),

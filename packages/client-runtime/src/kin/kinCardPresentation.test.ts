@@ -1845,6 +1845,12 @@ describe("reminder and scheduled task cards", () => {
       zone,
     )!;
     expect(paused.lines).toEqual(["Weekdays at 8:00.", "Paused."]);
+    expect(
+      kinScheduledTaskCardView(
+        scheduled({ status: "paused", nextRunAt: null, pauseNote: "Paused after 3 failed runs" }),
+        zone,
+      )!.lines,
+    ).toEqual(["Weekdays at 8:00.", "Paused after 3 failed runs"]);
     expect(paused.countdown).toBeNull();
     expect(paused.actions.map((action) => action.id)).toEqual([
       "run_now",
