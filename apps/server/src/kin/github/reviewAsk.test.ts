@@ -331,6 +331,17 @@ const ambermill = Effect.fn("test.ambermill")(function* (github: FakeGitHub) {
     chats
       .createDirect(person(id), { orgId, agentId: tech })
       .pipe(Effect.map((chat) => chat.chatId));
+  const groupOf = Effect.fn("test.groupOf")(function* (...people: string[]) {
+    const chatId = KinChatId.make("releases");
+    yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+      VALUES (${chatId}, ${orgId}, 'team_group', 'Releases', 0, ${at})`;
+    for (const id of people)
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES (${`g-${id}`}, ${orgId}, ${chatId}, 'person', ${id}, 'member', ${at})`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+      VALUES ('g-tech', ${orgId}, ${chatId}, 'agent', ${tech}, 'member', ${at})`;
+    return chatId;
+  });
   const queue = Context.get(services, KinEventQueue);
   /** Ends the running turn as `status`, through the queue's own finish. */
   const end = (status: "completed" | "failed") =>
@@ -393,6 +404,7 @@ const ambermill = Effect.fn("test.ambermill")(function* (github: FakeGitHub) {
     queue,
     look,
     directOf,
+    groupOf,
     ask,
     end,
     runReview,
@@ -438,7 +450,7 @@ it.effect(
       for (let index = 0; index < 100; index++) pr(BUSY, `someone-${index}`, `Busy ${index}`);
       const head = (repo: string, number: number) => headOf(github, repo, number);
       const firstHead = head(APP, devApp);
-      const { review, ask, directOf, githubEvents, sql, orgId, owner } = yield* ambermill(github);
+      const { review, ask, directOf, githubEvents, orgId, owner } = yield* ambermill(github);
       const chatOf = {
         dev: yield* directOf("dev"),
         zoya: yield* directOf("zoya"),
@@ -663,20 +675,6 @@ it.effect(
         assert.isString(event.trigger.pull?.diff);
       }
 
-      // A group others read is not his own chat.
-      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
-      VALUES ('releases', ${orgId}, 'team_group', 'Releases', 0, ${at})`;
-      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
-      VALUES ('g-rhea', ${orgId}, 'releases', 'person', ${owner.personId}, 'owner', ${at})`;
-      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
-      VALUES ('g-dev', ${orgId}, 'releases', 'person', 'dev', 'member', ${at})`;
-      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
-      VALUES ('g-tech', ${orgId}, 'releases', 'agent', ${tech}, 'member', ${at})`;
-      yield* ask("dev", KinChatId.make("releases"), "Check my PRs");
-      const inGroup = yield* review({});
-      assert.isFalse(inGroup.ok);
-      assert.strictEqual(inGroup.value.message, ASK_REFUSAL.chat);
-
       // A restricted pair: the owner restricted Dev and the Tech lead while his turn ran.
       yield* ask("dev", chatOf.dev, "Check my PRs again");
       yield* Reach.setLimit({
@@ -693,6 +691,68 @@ it.effect(
         ASK_REFUSAL.restricted("Dev Malhotra", "Tech lead"),
       );
       assert.lengthOf(yield* githubEvents, 5);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "a teammate can ask in a group; the review and its receipt go to their direct chat",
+  () => {
+    const { github, layer } = harness();
+    return Effect.gen(function* () {
+      const number = github.openItem({
+        repo: APP,
+        pull: true,
+        author: "dev-gh",
+        association: "MEMBER",
+        title: "Tidy a test",
+      });
+      const privateNumber = github.openItem({
+        repo: LEDGER,
+        pull: true,
+        author: "dev-gh",
+        association: "MEMBER",
+        title: "Private change",
+      });
+      const { orgId, sql, groupOf, directOf, review, ask, end, runReview, githubEvents, told } =
+        yield* ambermill(github);
+      const room = yield* groupOf("dev", "meera");
+      yield* ask("dev", room, "Review the latest changes");
+      for (const [repo, pull] of [
+        [FORK, 1],
+        [LEDGER, privateNumber],
+      ] as const) {
+        const refused = yield* review({ repo, number: pull });
+        assert.isFalse(refused.ok);
+        assert.strictEqual(refused.value.message, ASK_REFUSAL.unwatched(repo, false));
+      }
+      assert.lengthOf(yield* githubEvents, 0);
+      const queued = yield* review({ repo: APP, number });
+      assert.isTrue(queued.ok, JSON.stringify(queued.value));
+      assert.deepStrictEqual(outcomes(queued.value), [[`${APP}#${number}`, "queued"]]);
+      assert.include(String(queued.value.next), "direct chat");
+      const [event] = yield* githubEvents;
+      const direct = yield* directOf("dev");
+      assert.deepInclude(event, { chatId: direct, askedBy: KinPersonId.make("dev") });
+      yield* end("completed");
+      yield* runReview(event!.eventId);
+      const post = (repo: string, pull: number) =>
+        callAs("tech", "kin_github_review", { repo, number: pull, body: "Reads well." });
+      assert.isFalse((yield* post(LEDGER, privateNumber)).ok);
+      assert.isTrue((yield* post(APP, number)).ok);
+      yield* end("completed");
+      assert.deepStrictEqual(
+        github.world.reviews.map(({ repo, number }) => [repo, number]),
+        [[APP, number]],
+      );
+      assert.lengthOf(yield* told(direct), 1);
+      assert.deepStrictEqual(yield* told(room), []);
+
+      yield* ask("dev", room, "Review again after reading outside content");
+      const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+      FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running' ORDER BY wakeup_id`;
+      yield* markOutside({ orgId, wakeupId: turn!.wakeupId }, "web");
+      assert.strictEqual((yield* review({ repo: APP, number })).value.message, OUTSIDE_REFUSAL);
     }).pipe(Effect.provide(layer));
   },
 );
@@ -858,11 +918,11 @@ it.effect("the daily limit holds per pull request, and never for a co-owner", ()
           association: "MEMBER",
           title: `${author} change ${index}`,
         });
-    const { review, ask, directOf, sql, orgId } = yield* ambermill(github);
+    const { review, ask, directOf, groupOf, sql, orgId } = yield* ambermill(github);
     yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json)
       VALUES (${orgId}, ${JSON.stringify({ leadUnits: 1000, workerUnits: 1000 })})`;
     // His message is one turn; two reviews make three, and the third PR is past the limit.
-    yield* ask("dev", yield* directOf("dev"), "Review my PRs");
+    yield* ask("dev", yield* groupOf("dev", "meera"), "Review my PRs");
     assert.deepStrictEqual(
       outcomes((yield* review({})).value).map(([, outcome]) => outcome),
       ["queued", "queued", ASK_REFUSAL.limit("Dev Malhotra")],

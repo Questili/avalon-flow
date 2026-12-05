@@ -266,7 +266,9 @@ features:
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
       Through the agent, which reads repos, PRs and runs with gh and posts as Avalon Flow's GitHub App
-      where it is installed, else as the owner's login (Settings, Connections).
+      where it is installed, else as the owner's login (Settings, Connections). Teammates can request
+      reviews of watched repos in direct and group chats when everyone there can see the repo;
+      the review posts on the asked PR and its receipt goes to the asker's direct chat.
     tools:
       [
         kin_github_comment,

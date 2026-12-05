@@ -403,6 +403,7 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
       return yield* askReview(yield* McpInvocationContext, input).pipe(
         Effect.provide(ghApiLayer),
         Effect.provideService(KinEventQueue, Context.get(services, KinEventQueue)),
+        Effect.provideService(KinChatService, Context.get(services, KinChatService)),
       );
     }, Effect.mapError(failure)),
   ),

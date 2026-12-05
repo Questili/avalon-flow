@@ -16,6 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { peopleBehind, SHARED_REFUSAL, turnChat } from "../lead/Audience.ts";
 import { teammatesLimited } from "../lead/KinBudget.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
@@ -57,7 +58,7 @@ import { companyRepo, isMemoryRepo, repoList } from "./githubWatchStore.ts";
 import { gitHubApp } from "./KinGitHubApp.ts";
 
 /**
- * A person's request, in their own chat with an agent, for a review of pull requests on the
+ * A person's request, in a direct or group chat with an agent, for a review of pull requests on the
  * company's watched repos they can read. It enters the watch's own path (`claimTrigger`) as a
  * re-requested review would: same lane, key and caps, a turn with no shell bound to that pull
  * request and head, and the outcome told to them from the post's receipt (`askedFor.ts`).
@@ -85,7 +86,7 @@ const NOTHING = "Nothing was started.";
 const short = (sha: string) => sha.slice(0, 7);
 
 export const ASK_REFUSAL = {
-  chat: `A review is asked for only in a person's own direct chat with you. ${NOTHING}`,
+  chat: `A review needs one person asking in a direct or group chat with you. ${NOTHING}`,
   restricted: (name: string, agent: string) =>
     `${name} and ${agent} can't message each other. The owner can lift that. ${NOTHING}`,
   limit: (name: string) =>
@@ -137,24 +138,33 @@ const refuse = (message: string) =>
  * profile is a collaborator there; the owner's own ask reads as the connected login. GitHub's
  * answer when it gave none. The one check for both a review ask and `kin_github_read`.
  */
-export const maySee = Effect.fn("KinGitHubReviewAsk.mayAsk")(function* (
+type GitHubViewer = { readonly himself: boolean; readonly login: string | null };
+
+const maySeeTogether = Effect.fn("KinGitHubReviewAsk.maySeeTogether")(function* (
   get: (path: string) => Effect.Effect<ApiAnswer>,
   repo: string,
-  who: { readonly himself: boolean; readonly login: string | null },
+  people: ReadonlyArray<GitHubViewer>,
 ) {
-  if (who.himself) return "yes" as const;
+  const viewers = people.filter((person) => !person.himself);
+  if (viewers.length === 0) return "yes" as const;
   const answer = yield* get(`repos/${repo}`);
   const visibility = answer.status === 200 ? decodeVisibility(answer.body) : Option.none();
   if (Option.isNone(visibility)) return answer;
   if (!visibility.value.private) return "yes" as const;
-  if (who.login === null) return "no" as const;
-  const member = yield* get(`repos/${repo}/collaborators/${encodeURIComponent(who.login)}`);
-  return member.status === 204
-    ? ("yes" as const)
-    : member.status === 404
-      ? ("no" as const)
-      : member;
+  for (const { login } of viewers) {
+    if (login === null) return "no" as const;
+    const member = yield* get(`repos/${repo}/collaborators/${encodeURIComponent(login)}`);
+    if (member.status === 404) return "no" as const;
+    if (member.status !== 204) return member;
+  }
+  return "yes" as const;
 });
+
+export const maySee = (
+  get: (path: string) => Effect.Effect<ApiAnswer>,
+  repo: string,
+  who: GitHubViewer,
+) => maySeeTogether(get, repo, [who]);
 
 const mayReadAskedReview = Effect.fn("KinGitHubReviewAsk.mayRead")(function* (input: {
   readonly orgId: KinOrgId;
@@ -222,6 +232,43 @@ export const askerOf = Effect.fn("KinGitHubReviewAsk.asker")(function* (turn: {
     : { personId, chatId: KinChatId.make(chat.chatId), ...person };
 });
 
+const reviewAsker = Effect.fn("KinGitHubReviewAsk.reviewAsker")(function* (
+  turn: Parameters<typeof askerOf>[0],
+) {
+  const direct = yield* askerOf(turn);
+  if (direct !== undefined) return { ...direct, group: false, readers: [] };
+  const chat = yield* turnChat(turn);
+  if (chat === undefined || !chat.asked) return undefined;
+  const behind = yield* peopleBehind(turn);
+  if (behind === undefined || behind.askers.size !== 1) return undefined;
+  const [personId] = behind.askers;
+  if (personId === undefined) return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  const [person] = yield* sql<{ name: string; login: string | null }>`SELECT
+      p.display_name AS name, p.github_login AS login
+    FROM kin_chats c JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+    JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id
+    WHERE c.org_id = ${turn.orgId} AND c.chat_id = ${chat.chatId}
+      AND c.kind IN ('team_group', 'project_group') AND c.archived_at IS NULL
+      AND m.principal_kind = 'person' AND m.role <> 'guest' AND m.left_at IS NULL
+      AND p.person_id = ${personId} AND p.removed_at IS NULL
+      AND EXISTS (SELECT 1 FROM kin_chat_members a WHERE a.org_id = c.org_id
+        AND a.chat_id = c.chat_id AND a.principal_kind = 'agent'
+        AND a.agent_id = ${turn.agentId} AND a.left_at IS NULL)
+    ORDER BY m.member_id LIMIT 1`;
+  if (person === undefined) return undefined;
+  const others = [...behind.readers].filter((reader) => reader !== personId);
+  const readers =
+    others.length === 0
+      ? []
+      : yield* sql<{ personId: string; login: string | null }>`SELECT person_id AS "personId",
+          CASE WHEN removed_at IS NULL THEN github_login END AS login
+        FROM kin_people WHERE org_id = ${turn.orgId} AND person_id IN ${sql.in(others)}
+        ORDER BY person_id`;
+  if (readers.length !== others.length) return undefined;
+  return { ...person, personId, chatId: KinChatId.make(chat.chatId), group: true, readers };
+});
+
 /**
  * Which pull requests a person's ask names, checked, and each one that passes queued as the watch
  * queues a re-requested review. The server decides which and whether; the model only asks.
@@ -236,7 +283,7 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
   const sql = yield* SqlClient.SqlClient;
   const { orgId } = lead;
   const agentId = KinAgentId.make(lead.agentId);
-  const asker = yield* askerOf(lead);
+  const asker = yield* reviewAsker(lead);
   if (asker === undefined) return yield* refuse(ASK_REFUSAL.chat);
   const [agent] = yield* sql<{ name: string; ownerPersonId: string }>`SELECT l.name,
       a.owner_person_id AS "ownerPersonId" FROM kin_leads l
@@ -269,8 +316,15 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
   // The connected login is the owner's: his own ask reads as him, anyone else's as themselves.
   const himself = isOwnerHimself(owner, asker.personId);
   const login = asker.login ?? (himself ? account.login : null);
+  const viewers = [
+    { himself, login },
+    ...asker.readers.map((reader) => ({
+      himself: isOwnerHimself(owner, reader.personId),
+      login: reader.login,
+    })),
+  ];
   const mayAsk = (repo: string) =>
-    maySee(get, repo, { himself, login }).pipe(
+    maySeeTogether(get, repo, viewers).pipe(
       Effect.map((may) => (typeof may === "string" ? may : ("error" as const))),
     );
   // One answer for a repo they may not ask about and one Kin doesn't watch.
@@ -349,6 +403,7 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
   });
   const pulls: Array<(typeof AskResult.Type)["pulls"][number]> = [];
   let queued = 0;
+  let replyChat = asker.group ? undefined : asker.chatId;
   // Once GitHub refuses Kin for now, the rest aren't asked of it: each reads as refused.
   let refused: { readonly until: number | undefined } | undefined;
   for (const candidate of candidates) {
@@ -429,6 +484,16 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
       facts(PULL_REFUSAL.diff);
       continue;
     }
+    if (!(yield* toolAdmitted(lead, "kin_github_review_ask", input)))
+      return yield* refuse(SHARED_REFUSAL);
+    if (replyChat === undefined) {
+      const chats = yield* KinChatService;
+      const direct = yield* chats.createDirect(
+        { _tag: "person", orgId, personId: asker.personId },
+        { orgId, agentId },
+      );
+      replyChat = direct.chatId;
+    }
     const outcome = yield* claimTrigger({
       orgId,
       thread,
@@ -440,7 +505,7 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
       happenedAt: now,
       diff,
       askedBy: asker.personId,
-      asked: { chatId: asker.chatId, wakeupId: KinWakeupId.make(lead.wakeupId) },
+      asked: { chatId: replyChat, wakeupId: KinWakeupId.make(lead.wakeupId) },
     });
     if (outcome === "woke") queued += 1;
     facts(
@@ -473,7 +538,7 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
       (pulls.length === 0
         ? `${asker.name} has no open pull requests there. ${NOTHING}`
         : queued > 0
-          ? "Tell them each line as it reads. You haven't read a queued one yet: Avalon Flow tells them in this chat when its review is posted, or that it didn't finish."
+          ? `Tell them each line as it reads. You haven't read a queued one yet: Avalon Flow tells them in ${asker.group ? "their direct chat with you" : "this chat"} when its review is posted, or that it didn't finish.`
           : "Tell them each line as it reads.") +
       refusedNote +
       cutNote,

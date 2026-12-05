@@ -185,7 +185,7 @@ export const SHARED_TOOLS = {
   // A public repo for anyone here; a private one only for the asker GitHub lets see it, in their
   // own chat with this agent, by the review ask's check (`readRepo`, `maySee`). Reads only.
   kin_github_read: "allowed",
-  // Only from the asker's own direct chat with this agent, checked by the service (`askReview`).
+  // A direct or group ask; the service checks GitHub visibility and routes the review privately.
   kin_github_review_ask: "allowed",
   kin_github_link: "refused",
   kin_github_watch: "refused",
