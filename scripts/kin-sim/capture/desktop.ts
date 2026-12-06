@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { gitHead, instanceOf, isInside, readState, ROOT } from "../../kin-verify/instance.ts";
 import * as Schema from "effect/Schema";
+import sharp from "sharp";
 import { brandState, type SimBrand } from "../brand/state.ts";
 import { measureBrandedWeb } from "../brand/kit.ts";
 import { readCatalogue } from "../catalogue/index.ts";
@@ -24,6 +25,7 @@ import {
   desktopSizes,
   withDesktopDisplay,
   type DesktopDisplay,
+  type DesktopPicture,
 } from "./desktop-display.ts";
 import {
   brandedDesktop,
@@ -124,6 +126,30 @@ function hasDesktopInk(transcript: string, witness: string) {
 export function assertDesktopInk(transcript: string, witness: string) {
   if (!hasDesktopInk(transcript, witness))
     throw new Error(`State witness not painted in the screenshot: ${witness}`);
+}
+
+async function observeDesktopInk(
+  picture: DesktopPicture,
+  witness: string,
+  audit: Awaited<ReturnType<typeof hostAudit>>,
+) {
+  let transcript = "";
+  const remember = (ink: string) => {
+    transcript = ink;
+  };
+  await audit(picture.shot, remember);
+  if (hasDesktopInk(transcript, witness)) return transcript;
+  for (const bounds of picture.dialogs) {
+    // Sparse OCR on the whole screen can miss the small GTK text over a dark workspace.
+    const dialog = await sharp(picture.shot)
+      .extract(bounds)
+      .resize({ width: bounds.width * 2 })
+      .png()
+      .toBuffer();
+    await audit(dialog, remember);
+    if (hasDesktopInk(transcript, witness)) return transcript;
+  }
+  return transcript;
 }
 
 export async function runDesktopCli(args: ReadonlyArray<string>, instance?: string) {
@@ -330,7 +356,7 @@ async function runDesktopBaseControl(
   scenario: DesktopCase,
   host: Host,
   launch: (run: (session: DesktopSession) => Promise<void>) => Promise<void>,
-  shot: (session: DesktopSession) => Promise<Buffer>,
+  shot: (session: DesktopSession) => Promise<DesktopPicture>,
   audit: Awaited<ReturnType<typeof hostAudit>>,
 ) {
   try {
@@ -346,11 +372,8 @@ async function runDesktopBaseControl(
         throw error;
       }
       if (scenario.native) {
-        let visible = false;
-        await audit(await shot(session), (ink) => {
-          visible = hasDesktopInk(ink, scenario.ink);
-        });
-        if (!visible) return;
+        const transcript = await observeDesktopInk(await shot(session), scenario.ink, audit);
+        if (!hasDesktopInk(transcript, scenario.ink)) return;
       }
       throw new UnprovenWebCapture({
         message: "The same witness passed on the base state before setup and steps",
@@ -430,18 +453,16 @@ async function captureDesktopPose(input: {
           undefined,
           { timeout: 5_000 },
         );
-        let shot = await shotOf(session);
+        let picture = await shotOf(session);
+        let ink = await observeDesktopInk(picture, scenario.ink, audit);
         if (scenario.native) {
-          for (let attempt = 0; attempt < 12; attempt++) {
-            let visible = false;
-            await audit(shot, (ink) => {
-              visible = hasDesktopInk(ink, scenario.ink);
-            });
-            if (visible) break;
-            shot = await shotOf(session);
+          for (let attempt = 0; attempt < 11 && !hasDesktopInk(ink, scenario.ink); attempt++) {
+            picture = await shotOf(session);
+            ink = await observeDesktopInk(picture, scenario.ink, audit);
           }
         }
-        await audit(shot, (ink) => assertDesktopInk(ink, scenario.ink));
+        assertDesktopInk(ink, scenario.ink);
+        const { shot } = picture;
         await scenario.afterShot?.(session);
         const renderer = await session.page.screenshot({ scale: "css", caret: "hide" });
         const { kit, brandLeakCount } = await measureBrandedWeb(session.page, stage, renderer);

@@ -110,13 +110,19 @@ export async function withDesktopDisplay<A>(
 
 type Bounds = { x: number; y: number; width: number; height: number };
 
-async function desktopFrame(display: DesktopDisplay, bounds: Bounds): Promise<Bounds> {
+export type DesktopPicture = {
+  readonly shot: Buffer;
+  readonly dialogs: ReadonlyArray<{ left: number; top: number; width: number; height: number }>;
+};
+
+async function desktopFrame(display: DesktopDisplay, bounds: Bounds) {
   const env = { ...display.env, PATH: process.env.PATH, LC_ALL: "C" };
   const { stdout: tree } = await exec("xwininfo", ["-root", "-children"], { env, timeout: 3000 });
   const windows = tree.matchAll(/^\s+(0x[0-9a-f]+)\s/gm);
   let { x, y } = bounds;
   let right = x + bounds.width;
   let bottom = y + bounds.height;
+  const dialogs: Bounds[] = [];
   for (const [, id] of windows) {
     const info = await exec("xwininfo", ["-id", id!], { env, timeout: 3000 }).catch(() => null);
     if (!info?.stdout.includes("Map State: IsViewable")) continue;
@@ -125,6 +131,10 @@ async function desktopFrame(display: DesktopDisplay, bounds: Bounds): Promise<Bo
     ].map((match) => Number(match[1]));
     if (fields.length !== 4) throw new Error("Could not measure a visible native X window");
     const [left, top, width, height] = fields as [number, number, number, number];
+    if (width <= 24 || height <= 24) continue;
+    if (left === bounds.x && top === bounds.y && width === bounds.width && height === bounds.height)
+      continue;
+    dialogs.push({ x: left, y: top, width, height });
     x = Math.min(x, left);
     y = Math.min(y, top);
     right = Math.max(right, left + width);
@@ -132,11 +142,17 @@ async function desktopFrame(display: DesktopDisplay, bounds: Bounds): Promise<Bo
   }
   x = Math.max(0, x);
   y = Math.max(0, y);
+  right = Math.min(right, large.width + 80);
+  bottom = Math.min(bottom, large.height + 80);
   return {
-    x,
-    y,
-    width: Math.min(right, large.width + 80) - x,
-    height: Math.min(bottom, large.height + 80) - y,
+    bounds: { x, y, width: right - x, height: bottom - y },
+    dialogs: dialogs.flatMap((rect) => {
+      const left = Math.max(rect.x, x);
+      const top = Math.max(rect.y, y);
+      const width = Math.min(rect.x + rect.width, right) - left;
+      const height = Math.min(rect.y + rect.height, bottom) - top;
+      return width > 0 && height > 0 ? [{ left: left - x, top: top - y, width, height }] : [];
+    }),
   };
 }
 
@@ -144,9 +160,10 @@ export async function captureDesktopWindow(
   display: DesktopDisplay,
   bounds: Bounds,
   includeDialogs = false,
-) {
+): Promise<DesktopPicture> {
   // GTK can place its transient outside the window the simulator resized.
-  const { x, y, width, height } = includeDialogs ? await desktopFrame(display, bounds) : bounds;
+  const frame = includeDialogs ? await desktopFrame(display, bounds) : { bounds, dialogs: [] };
+  const { x, y, width, height } = frame.bounds;
   const { stdout } = await exec(
     "import",
     ["-window", "root", "-crop", `${width}x${height}+${x}+${y}`, "+repage", "png:-"],
@@ -157,7 +174,7 @@ export async function captureDesktopWindow(
       timeout: 5000,
     },
   );
-  return stdout;
+  return { shot: stdout, dialogs: frame.dialogs };
 }
 
 // XTest delivers gestures to the native Chromium and GTK widgets as well as the web contents.
