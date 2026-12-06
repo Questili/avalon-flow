@@ -19,6 +19,7 @@ type AxNode = {
   readonly identifier?: string;
   readonly enabled?: boolean;
   readonly value?: string;
+  readonly enabled?: boolean;
   readonly rect?: {
     readonly x: number;
     readonly y: number;

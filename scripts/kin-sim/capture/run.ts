@@ -16,10 +16,11 @@ import { listScenarios as authoredScenarios } from "../core/scenarios.ts";
 import { gitHead } from "../../kin-verify/instance.ts";
 import { capturePhonePose } from "../phone/capture.ts";
 import { phoneSession } from "../phone/connection.ts";
+import { phoneRole } from "../phone/plan.ts";
 import examples from "./examples/index.ts";
 import { readHost, usingHost } from "./host.ts";
 import { withCleanup } from "./lifecycle.ts";
-import { phoneSizes } from "./phone.ts";
+import { phoneSizes, type TextSize } from "./phone.ts";
 import {
   type CaptureEntry,
   type CaptureIdentity,
@@ -38,18 +39,22 @@ const authoredSetup = (scenario: SimScenario) =>
   scenario.setup !== undefined || scenario.rules !== undefined;
 
 const themes: ReadonlyArray<Theme> = ["light", "dark"];
-const phonePoses = themes.flatMap((theme) => phoneSizes.map((size) => `${theme}-${size}` as const));
-type PhonePose = (typeof phonePoses)[number];
+type PhonePose = `${Theme}-${TextSize}`;
+const phonePoses = themes.flatMap((theme) =>
+  phoneSizes.map((size) => ({ surface: "phone", theme, size }) as const),
+);
 
-export function parsePhonePoses(value: string): ReadonlySet<PhonePose> {
-  return new Set(
-    value.split(",").map((part) => {
-      const pose = phonePoses.find((candidate) => candidate === part.trim());
-      if (!pose) throw new Error(`--poses must name: ${phonePoses.join(", ")}`);
-      return pose;
-    }),
-  );
+export function parsePhonePoses(input: string): ReadonlySet<PhonePose> {
+  const known = new Set(phonePoses.map(({ theme, size }): PhonePose => `${theme}-${size}`));
+  const selected = new Set<PhonePose>();
+  for (const value of input.split(",")) {
+    const pose = [...known].find((candidate) => candidate === value.trim());
+    if (!pose) throw new Error(`Unknown phone pose "${value}"; use ${[...known].join(", ")}`);
+    selected.add(pose);
+  }
+  return selected;
 }
+
 const idPattern = /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/;
 type Source = { readonly scenario: SimScenario; readonly source: string };
 
@@ -90,9 +95,9 @@ const defaultOut = (commit: string) =>
   NodePath.join(NodeOS.homedir(), ".kin-sim", "runs", commit.slice(0, 10));
 
 export async function capture(options: CaptureOptions): Promise<CaptureManifest> {
-  process.env.KIN_VERIFY_HEADLESS ??= "1";
   if (options.poses && options.surface !== "phone")
     throw new Error("--poses requires --surface phone");
+  process.env.KIN_VERIFY_HEADLESS ??= "1";
   const jobs = options.jobs ?? 4;
   if (!Number.isSafeInteger(jobs) || jobs < 1) throw new Error("--jobs must be a positive integer");
   const commit = gitHead();
@@ -182,11 +187,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     }
     if (scenario.open.phone !== undefined && options.surface !== "web") {
       groups.push(
-        ...themes.flatMap((theme) =>
-          phoneSizes
-            .filter((size) => !options.poses || options.poses.has(`${theme}-${size}`))
-            .map((size) => [{ surface: "phone", theme, size } as const]),
-        ),
+        ...phonePoses
+          .filter(({ theme, size }) => !options.poses || options.poses.has(`${theme}-${size}`))
+          .map((pose) => [pose]),
       );
     }
     for (const group of groups) {
@@ -196,7 +199,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         ...pose,
         scenario: scenario.id,
         title: scenario.title,
-        as: scenario.as,
+        as: pose.surface === "phone" ? phoneRole(scenario) : scenario.as,
         covers: scenario.covers,
       });
       if (group.every((pose) => entries.has(capturePath(identity(pose))))) continue;
@@ -354,8 +357,7 @@ async function captureCli(options: CaptureOptions) {
         (!options.surface || failure.surface === options.surface) &&
         (!options.only || options.only.has(failure.scenario)) &&
         (!options.poses ||
-          (failure.surface === "phone" &&
-            typeof failure.size === "string" &&
+          (typeof failure.size !== "number" &&
             options.poses.has(`${failure.theme}-${failure.size}`))),
     );
     if (selectedFailures.length)

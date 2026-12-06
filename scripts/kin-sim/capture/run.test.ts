@@ -17,14 +17,13 @@ import { motionNumbers } from "./motion.ts";
 import { fixBrowserDate } from "./browser-clock.ts";
 import { listScenarios, parsePhonePoses } from "./run.ts";
 
-it("accepts one pose or a comma-separated set without guessing invalid poses", () => {
-  expect([...parsePhonePoses("light-normal")]).toEqual(["light-normal"]);
-  expect([...parsePhonePoses("dark-normal, light-largest, dark-largest")]).toEqual([
-    "dark-normal",
-    "light-largest",
+it("accepts a comma-separated subset of native poses, not browser sizes or empty selections", () => {
+  expect([...parsePhonePoses("light-normal, dark-largest, light-normal")]).toEqual([
+    "light-normal",
     "dark-largest",
   ]);
-  expect(() => parsePhonePoses("light-regular")).toThrow("--poses must name:");
+  expect(() => parsePhonePoses("light-390")).toThrow("Unknown phone pose");
+  expect(() => parsePhonePoses("")).toThrow("Unknown phone pose");
 });
 
 it("discovers the ten runnable web examples with independent role and screen declarations", async () => {

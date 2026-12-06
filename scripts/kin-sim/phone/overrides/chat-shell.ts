@@ -1,14 +1,22 @@
-import type { SimScenario } from "../../types.ts";
+import type { Step, SimHandle, SimScenario } from "../../types.ts";
 import type { PhoneWitness } from "../witness.ts";
+
+export type PhoneStep =
+  | Step
+  | { readonly do: "longpress"; readonly target: string; readonly ms?: number };
 
 export type PhoneOverride =
   | {
       readonly route: string;
       readonly witness: PhoneWitness;
-      readonly setup?: SimScenario["setup"];
-      readonly steps?: SimScenario["steps"];
+      readonly steps?: ReadonlyArray<PhoneStep>;
+      readonly resolveRoute?: (sim: SimHandle, route: string) => Promise<string>;
+      readonly afterSteps?: (sim: SimHandle) => Promise<void>;
+      readonly ruleHits?: ReadonlyArray<string>;
       readonly settle?: SimScenario["settle"];
-      readonly rules?: SimScenario["rules"];
+      readonly setup?: SimScenario["setup"] | null;
+      readonly as?: SimScenario["as"];
+      readonly rules?: SimScenario["rules"] | null;
       readonly motion?: boolean;
       readonly startWithShelfClosed?: true;
     }
