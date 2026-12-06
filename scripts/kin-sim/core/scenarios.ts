@@ -5,6 +5,7 @@ import * as NodeURL from "node:url";
 import * as Schema from "effect/Schema";
 import { ROOT } from "../../kin-verify/instance.ts";
 import type { SimHandle, SimScenario } from "../types.ts";
+import { markForMotion, reviewScenarios } from "../review/scenarios.ts";
 import { decodeRules, Millis, Text } from "./rules.ts";
 
 const defaultDir = NodePath.join(ROOT, "scripts", "kin-sim", "scenarios");
@@ -86,6 +87,19 @@ export async function listScenarios(dir = defaultDir): Promise<ReadonlyArray<Sce
         `Could not load scenario ${file}: ${cause instanceof Error ? cause.message : String(cause)}`,
         { cause },
       );
+    }
+  }
+  if (dir === defaultDir) {
+    for (const scenario of reviewScenarios) {
+      if (seen.has(scenario.id)) throw new Error(`Duplicate scenario id ${scenario.id}`);
+      modules.push({
+        scenario,
+        path: NodeURL.fileURLToPath(new URL("../review/scenarios.ts", import.meta.url)),
+      });
+    }
+    for (const [i, { path, scenario }] of modules.entries()) {
+      const motion = markForMotion(scenario);
+      if (motion !== scenario) modules[i] = { path, scenario: motion };
     }
   }
   return modules.sort(({ scenario: a }, { scenario: b }) => a.id.localeCompare(b.id));
