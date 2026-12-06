@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off - live proof sets a real reminder safely in the future.
 import { KinScheduledList } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { directStudioChat } from "./cards.ts";
@@ -16,6 +17,7 @@ export default scene({
       decodeList(await sim.rpc("teammate", "kin.scheduled.list", { scope: "mine" }));
     if ((await read()).items.some((item) => item.title === title && !item.completed)) return;
     const { chatId } = await directStudioChat(sim, "teammate");
+    const due = new Date(Date.now() + 7 * 86_400_000).toISOString();
     const results = await sim.agentSay({
       agent: "chief",
       person: "teammate",
@@ -25,7 +27,7 @@ export default scene({
           name: "kin_defer",
           arguments: {
             what: title,
-            due: "2027-01-06T16:00:00+00:00",
+            due,
             onDue: "remind",
             chatId,
             sourceEventId: "$event",

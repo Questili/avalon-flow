@@ -1,4 +1,8 @@
+// @effect-diagnostics nodeBuiltinImport:off - writes a temporary, isolated simulator tape.
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 import {
+  KinAccessMeResult,
   KinChat,
   KinChatStreamEvent,
   KinDeferralCard,
@@ -10,7 +14,8 @@ import {
   kinReminderWidgetId,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import type { SimHandle, SimRule } from "../../types.ts";
+import { gitHead } from "../../../kin-verify/instance.ts";
+import type { SimHandle, SimRule, TapeEntry } from "../../types.ts";
 import { fail, hang, moment, replace, roles, scene, tap, text } from "./shared.ts";
 
 const stream = "kin.chat.subscribe";
@@ -28,6 +33,7 @@ type ReminderStatus = KinReminderCard["status"];
 type Card = { phase: Phase } | { reminder: ReminderStatus };
 type Outcome = "pending" | "sent" | "stale" | "error" | "holding";
 
+const decodeAccess = Schema.decodeUnknownSync(KinAccessMeResult);
 const decodeLeads = Schema.decodeUnknownSync(KinLeadsListResult);
 const decodeChat = Schema.decodeUnknownSync(KinChat);
 const decodeDeferral = Schema.decodeUnknownSync(KinDeferralCard);
@@ -43,8 +49,8 @@ export async function directStudioChat(sim: SimHandle, role: (typeof roles)[numb
   return decodeChat(await sim.rpc(role, "kin.chats.createDirect", { agentId }));
 }
 
-export function makeCard(chat: Pick<KinChat, "orgId" | "chatId">, card: Card) {
-  const itemId = "def-sim-paper";
+export function makeCard(chat: Pick<KinChat, "orgId" | "chatId">, card: Card, role = "owner") {
+  const itemId = `def-sim-paper-${role}`;
   const isReminder = "reminder" in card;
   const widgetId = isReminder
     ? kinReminderWidgetId(chat.orgId, itemId, Date.parse(at))
@@ -123,13 +129,34 @@ export function makeCard(chat: Pick<KinChat, "orgId" | "chatId">, card: Card) {
 
 async function stage(sim: SimHandle, card: Card, outcome?: Outcome) {
   const rules: SimRule[] = [];
+  const entries: TapeEntry[] = [];
   for (const role of roles) {
     const { orgId, chatId } = await directStudioChat(sim, role);
-    const { message, widget, backlog } = makeCard({ orgId, chatId }, card);
-    rules.push({
-      ...replace(stream, [backlog], `scheduled-card-${role}`),
-      match: { method: stream, payloadContains: { chatId } },
-    });
+    const { personId: person } = decodeAccess(await sim.rpc(role, "kin.access.me"));
+    const { message, widget, backlog } = makeCard({ orgId, chatId }, card, role);
+    rules.push(
+      {
+        id: `scheduled-card-${role}`,
+        match: { method: stream, payloadContains: { chatId } },
+        action: { kind: "tape" },
+      },
+      {
+        ...replace(
+          "kin.chat.history",
+          { messages: [message], widgets: [widget], hasMore: false },
+          `scheduled-history-${role}`,
+        ),
+        match: { method: "kin.chat.history", payloadContains: { chatId } },
+      },
+    );
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const frame = { t: 0, conn: role, id: String(attempt), person };
+      entries.push(
+        { ...frame, kind: "request", method: stream, payload: { chatId } },
+        { ...frame, kind: "item", payload: { _tag: "reset", lastSeq: 0, cleared: true } },
+        { ...frame, kind: "item", payload: backlog },
+      );
+    }
     if (outcome === undefined) continue;
     const answer =
       outcome === "pending"
@@ -145,7 +172,19 @@ async function stage(sim: SimHandle, card: Card, outcome?: Outcome) {
       match: { method: action, payloadContains: { widgetId: widget.widgetId } },
     });
   }
-  await sim.setRules(rules);
+  const scratch = await NodeFSP.mkdtemp(NodePath.join(import.meta.dirname, ".card-tape-"));
+  try {
+    const file = NodePath.join(scratch, "chat.ndjson");
+    const header = { tape: 1, commit: gitHead(), seed: "lifecycle", recordedAt: createdAt };
+    await NodeFSP.writeFile(
+      file,
+      [header, ...entries].map((entry) => JSON.stringify(entry)).join("\n") + "\n",
+    );
+    await sim.loadTape(file);
+    await sim.setRules(rules);
+  } finally {
+    await NodeFSP.rm(scratch, { recursive: true });
+  }
 }
 
 const titles: Record<Phase, string> = {
@@ -180,7 +219,7 @@ export function deferral(phase: Phase) {
     settle: text(settles[phase]),
     proof: {
       selector: cardSelector,
-      ...(countdown ? { visible: [phase === "confirmed" ? "Due " : "Starting "] } : {}),
+      ...(countdown ? { visible: [phase === "confirmed" ? "Due " : "Starting in "] } : {}),
     },
   });
 }

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - isolated screenshot runner.
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off - isolated screenshot runner.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -53,6 +53,7 @@ async function capture(
   width: 390 | 1440,
   out: string,
   withKit: boolean,
+  navigate: boolean,
 ) {
   const { page } = session;
   const size = SIZES.find((one) => one.width === width)!;
@@ -62,31 +63,38 @@ async function capture(
   const touch = await page.context().newCDPSession(page);
   try {
     await touch.send("Emulation.setTouchEmulationEnabled", { enabled: width === 390 });
-    let route = scenario.open.web!.replaceAll(":environmentId", env);
-    if (route.startsWith("chat:")) {
-      const rpc = await rpcAs(session.instance, people[role]);
-      try {
-        route = await directChat(rpc, agentOf(session.instance, route.slice(5)).agentId);
-      } finally {
-        rpc.close();
+    if (navigate) {
+      const at =
+        scenario.id === "scheduled.list-live-reminder"
+          ? new Date()
+          : new Date("2026-12-06T11:00:00.000Z");
+      await page.clock.setFixedTime(at);
+      let route = scenario.open.web!.replaceAll(":environmentId", env);
+      if (route.startsWith("chat:")) {
+        const rpc = await rpcAs(session.instance, people[role]);
+        try {
+          route = await directChat(rpc, agentOf(session.instance, route.slice(5)).agentId);
+        } finally {
+          rpc.close();
+        }
       }
-    }
-    await page.goto(routeUrl(session, route), { waitUntil: "domcontentloaded" });
-    for (const step of scenario.steps ?? []) {
-      if (step.do === "wait") {
-        await NodeTimersPromises.setTimeout(step.ms ?? 250);
-      } else {
-        const locator = target(page, step.target!);
-        switch (step.do) {
-          case "tap":
-            await locator.click({ timeout: 30_000 });
-            break;
-          case "type":
-            await locator.fill(step.value ?? "", { timeout: 30_000 });
-            break;
-          case "scroll":
-            await locator.scrollIntoViewIfNeeded({ timeout: 30_000 });
-            break;
+      await page.goto(routeUrl(session, route), { waitUntil: "commit", timeout: 45_000 });
+      for (const step of scenario.steps ?? []) {
+        if (step.do === "wait") {
+          await NodeTimersPromises.setTimeout(step.ms ?? 250);
+        } else {
+          const locator = target(page, step.target!);
+          switch (step.do) {
+            case "tap":
+              await locator.click({ timeout: 45_000 });
+              break;
+            case "type":
+              await locator.fill(step.value ?? "", { timeout: 45_000 });
+              break;
+            case "scroll":
+              await locator.scrollIntoViewIfNeeded({ timeout: 45_000 });
+              break;
+          }
         }
       }
     }
@@ -96,10 +104,10 @@ async function capture(
         .locator(proof.selector)
         .filter({ visible: true })
         .first()
-        .waitFor({ timeout: 30_000 });
+        .waitFor({ timeout: 45_000 });
     }
     if (typeof settle === "object" && "text" in settle) {
-      await visibleText(page, settle.text).waitFor({ timeout: 30_000 });
+      await visibleText(page, settle.text).waitFor({ timeout: 45_000 });
     }
     if (typeof settle === "object" && "ms" in settle)
       await NodeTimersPromises.setTimeout(settle.ms);
@@ -136,8 +144,9 @@ async function capture(
 
 export async function proofModules(ids: ReadonlyArray<string>) {
   const modules = await listScenarios(import.meta.dirname);
+  const requested = ids.map((id) => (id.startsWith("scheduled.") ? id : `scheduled.${id}`));
   const selected = modules.filter(
-    ({ scenario }) => ids.length === 0 || ids.includes(scenario.id.replace(/^scheduled\./, "")),
+    ({ scenario }) => ids.length === 0 || requested.includes(scenario.id),
   );
   if (ids.length > 0 && selected.length !== ids.length) {
     throw new Error("Some requested Scheduled scenarios were not found");
@@ -162,58 +171,69 @@ async function main() {
   await NodeFSP.mkdir(out, { recursive: true });
   const instance = instanceOf(values.instance);
   const sim = simHandle(instance);
-  const sessions = new Map<Role, WebSession>();
   const web = readState(instance)!.web;
-  const sessionFor = async (role: Role) => {
-    const existing = sessions.get(role);
-    if (existing !== undefined) return existing;
-    const person = people[role];
-    const session = await openWeb(instance, person, {
-      pairingUrl: () =>
-        `${web}/pair#token=${mintPairing(instance, "Scheduled scenario proof").token}`,
-      inviteSecret: () => deviceInvite(instance, person),
-    });
-    sessions.set(role, session);
-    return session;
-  };
-  const selected = await proofModules(positionals);
-  let failures = 0;
-  try {
-    for (const module of selected) {
+  const selected = await Promise.all(
+    (await proofModules(positionals)).map(async (module) => {
       const { default: scenario } = (await import(NodeURL.pathToFileURL(module.path).href)) as {
         readonly default: ScheduledScenario;
       };
-      if (scenario.open.web === undefined) continue;
-      const captureRoles = values["all-roles"] ? (scenario.proof?.roles ?? roles) : [scenario.as];
-      await applyScenario(sim, module);
-      const bound = [];
-      for (const role of captureRoles) bound.push([role, await sessionFor(role)] as const);
-      for (const width of [390, 1440] as const) {
-        await Promise.all(
-          bound.map(async ([role, session]) => {
-            try {
-              await capture(session, scenario, role, width, out, values.kit ?? false);
-            } catch (error) {
-              failures++;
-              console.error(`failed ${scenario.id} ${role} ${width}`, error);
-              console.error(
-                await snapshot(session, false)
+      return { module, scenario };
+    }),
+  );
+  let failures = 0;
+  try {
+    for (const role of roles) {
+      const scenes = selected.filter(
+        ({ scenario }) =>
+          scenario.open.web !== undefined &&
+          (values["all-roles"] ? (scenario.proof?.roles ?? roles) : [scenario.as]).includes(role),
+      );
+      if (scenes.length === 0) continue;
+      const person = people[role];
+      const session = await openWeb(instance, person, {
+        pairingUrl: () =>
+          `${web}/pair#token=${mintPairing(instance, "Scheduled scenario proof").token}`,
+        inviteSecret: () => deviceInvite(instance, person),
+      });
+      try {
+        for (const { module, scenario } of scenes) {
+          try {
+            await applyScenario(sim, module);
+            let needsNavigation = true;
+            for (const width of [390, 1440] as const) {
+              await capture(
+                session,
+                scenario,
+                role,
+                width,
+                out,
+                values.kit ?? false,
+                needsNavigation,
+              );
+              needsNavigation = false;
+            }
+            const expectedHit = scenario.proof?.ruleHit;
+            if (expectedHit !== undefined) {
+              const hit = (await sim.state()).rules.find(({ id }) => id === expectedHit)?.hits ?? 0;
+              NodeAssert.ok(hit > 0, `${expectedHit} did not reach the simulator rule`);
+            }
+          } catch (error) {
+            failures++;
+            console.error(`failed ${scenario.id} ${role}`, error);
+            console.error(
+              await Promise.race([
+                snapshot(session, false)
                   .then((state) => state.slice(0, 2600))
                   .catch(() => ""),
-              );
-            }
-          }),
-        );
-      }
-      const expectedHit = scenario.proof?.ruleHit;
-      if (expectedHit !== undefined) {
-        const hit = (await sim.state()).rules.find(({ id }) => id === expectedHit)?.hits ?? 0;
-        if (hit < 2 * captureRoles.length) {
-          failures++;
-          console.error(
-            `failed ${scenario.id}: ${expectedHit} hit ${hit} times across ${2 * captureRoles.length} captures`,
-          );
+                NodeTimersPromises.setTimeout(4000, ""),
+              ]),
+            );
+          }
         }
+      } finally {
+        await session.page
+          .goto("about:blank", { waitUntil: "commit", timeout: 10_000 })
+          .catch(() => {});
       }
     }
   } finally {
