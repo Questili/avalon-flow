@@ -12,6 +12,7 @@ import {
   type KinPhoneSettingsRow,
 } from "@t3tools/client-runtime/kin/kinNavigation";
 import { Atom } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -34,6 +35,7 @@ import { KinQuietHoursRows } from "./KinQuietHoursRows";
 import { useKinIsHome } from "./state/kinHome";
 import { openKinNotificationSettings } from "./notifications/installKinNotifications";
 import { KinStopRows } from "./KinStopRows";
+import { KinDailyLimitRows } from "./KinDailyLimitRows";
 import { KIN_CONNECTION_LABEL } from "./KinThisPhoneScreen";
 import { useKinOwnerLevel } from "./state/kinChatOnly";
 import { useKinInbox } from "./state/useKinInbox";
@@ -43,8 +45,8 @@ import { useForgetReplacedComputers, useKinLeaving } from "./state/useKinReconne
 const noSessionAtom = Atom.make(null);
 
 /**
- * Settings where Kin is the whole app: what is used in the day. Set-up pages are on the computer,
- * and one line says so; This phone holds the computers, other teams and each team's way out.
+ * Settings where Kin is the whole app: what is used in the day, and every way to rescue it.
+ * Set-up pages are on the computer, and one line says so; This phone holds the computers, other teams and each team's way out.
  * Drawn as a tab of the Kin home, or as a pushed page where there is no dock.
  */
 const COMPANY_ROWS: Partial<
@@ -58,6 +60,8 @@ const COMPANY_ROWS: Partial<
         | "square.grid.2x2"
         | "chart.bar.xaxis"
         | "eye"
+        | "link"
+        | "brain"
         | "server.rack";
       readonly route:
         | "KinTeam"
@@ -66,6 +70,8 @@ const COMPANY_ROWS: Partial<
         | "KinSections"
         | "KinDealStages"
         | "KinWatchLog"
+        | "KinConnections"
+        | "KinMemory"
         | "KinHost";
       readonly title: string;
     }
@@ -81,6 +87,12 @@ const COMPANY_ROWS: Partial<
   },
   deals: { icon: "chart.bar.xaxis", route: "KinDealStages", title: KIN_SETTINGS_PAGE_TITLES.deals },
   watches: { icon: "eye", route: "KinWatchLog", title: KIN_SETTINGS_PAGE_TITLES.watches },
+  connections: {
+    icon: "link",
+    route: "KinConnections",
+    title: KIN_SETTINGS_PAGE_TITLES.connections,
+  },
+  memory: { icon: "brain", route: "KinMemory", title: KIN_SETTINGS_PAGE_TITLES.memory },
   host: { icon: "server.rack", route: "KinHost", title: KIN_SETTINGS_PAGE_TITLES.host },
 };
 
@@ -93,6 +105,7 @@ export function KinSettings(props: {
   readonly inCodingApp?: boolean;
 }) {
   const inCodingApp = props.inCodingApp === true;
+  const m = useMessages();
   const navigation = useNavigation();
   const pushed = useRoute().name !== "Home";
   const settingsBack = useSettingsPageBack();
@@ -125,6 +138,10 @@ export function KinSettings(props: {
   // The owner and co-owners, as the host gates `kin.memory.saveRules`.
   const rules = useAtomValue(
     kinClient.memorySaveRules.permissionAtom(host._tag === "host" ? host.environmentId : null),
+  );
+  // Memory as the chat list's way in gates it, so a row never opens a page that refuses.
+  const memory = useAtomValue(
+    kinClient.memorySetVisibility.permissionAtom(host._tag === "host" ? host.environmentId : null),
   );
   const rows = kinPhoneSettingsRows({ ownerLevel: company !== null, rules });
   // What Kin checked is everyone's: a teammate's holds the watches on their own things.
@@ -226,6 +243,7 @@ export function KinSettings(props: {
               {rows.company.map((page) => {
                 if (page === "mailRules") return <KinMailRulesSettingsRow key={page} {...here} />;
                 if (page === "rules") return <KinRulesSettingsRow key={page} {...here} />;
+                if (page === "memory" && !memory) return null;
                 const row = COMPANY_ROWS[page];
                 if (row === undefined) return null;
                 return (
@@ -242,9 +260,10 @@ export function KinSettings(props: {
           )}
           {company === null ? null : (
             <>
+              {rows.company.includes("dailyLimit") ? <KinDailyLimitRows {...company} /> : null}
               {rows.company.includes("stop") ? <KinStopRows {...company} /> : null}
               <Text textRole="footnote" className="px-4 text-foreground-muted">
-                {KIN_SET_UP_ON_COMPUTER.line}
+                {m(KIN_SET_UP_ON_COMPUTER.line)}
               </Text>
             </>
           )}

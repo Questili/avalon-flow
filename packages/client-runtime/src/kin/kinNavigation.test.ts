@@ -7,6 +7,7 @@ import {
   kinDestinations,
   kinDockSelection,
   kinDockShown,
+  KIN_SET_UP_ON_COMPUTER,
   kinPhoneSettingsRows,
   kinPlaceInPlace,
   kinSettingsGroups,
@@ -314,16 +315,20 @@ describe("kinSettingsGroups", () => {
 
   it("keeps the phone's Settings to the day's rows: Company for the owner level, the log for a teammate", () => {
     // Sections and Deals are the owner level's, for their switches; mail rules are paused,
-    // resumed and looked into on the day, though a lead proposes each one in chat.
+    // resumed and looked into on the day, though a lead proposes each one in chat. Connections,
+    // memory and the daily limit rescue a stuck day, so they are on the phone too.
     const owner = [
       "team",
       "agents",
+      "memory",
       "company",
       "sections",
       "deals",
       "watches",
+      "connections",
       "mailRules",
       "host",
+      "dailyLimit",
       "stop",
     ];
     expect(kinPhoneSettingsRows(ROLES.owner)).toEqual({
@@ -339,6 +344,15 @@ describe("kinSettingsGroups", () => {
     // Clients on or off, a teammate's Company is What Kin checked alone: no read-only Deals.
     expect(kinPhoneSettingsRows(ROLES.member).company).toEqual(["watches"]);
     expect(kinPhoneSettingsRows(ROLES.lead).company).toEqual(["watches"]);
+  });
+
+  it("shows each rescue once on the phone, and stops saying the phone can't do them", () => {
+    const { you, company } = kinPhoneSettingsRows({ ...ROLES.owner, rules: true });
+    const all = [...you, ...company];
+    expect(all.filter((row) => row === "stop")).toHaveLength(1);
+    expect(all).toEqual(expect.arrayContaining(["connections", "memory", "dailyLimit"]));
+    expect(new Set(all).size).toBe(all.length);
+    expect(KIN_SET_UP_ON_COMPUTER.line).not.toMatch(/connections|memory|daily limit/i);
   });
 
   it("opens a Company address only for the owner level; anything else lands on the profile", () => {

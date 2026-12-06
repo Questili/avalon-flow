@@ -4,6 +4,7 @@
  */
 
 import type { KinShell } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 
 import { kinSectionName, kinSectionOn } from "./kinShell.ts";
 import { KIN_RULES_COPY } from "./kinRules.ts";
@@ -239,14 +240,18 @@ export type KinPhoneSettingsRow =
   | "deals"
   | "watches"
   | "mailRules"
+  | "connections"
+  | "memory"
   | "host"
   | "mailbox"
+  | "dailyLimit"
   | "stop";
 
 /**
  * The phone's Settings rows above its briefs (You) and below them (Company): the same for an owner
  * and a co-owner, standing rules included when `rules` allows; a teammate has You and
- * What Kin checked. Set-up pages live on the computer.
+ * What Kin checked. What rescues a stuck day (a mail sign-in, the daily limit, memory, stopping
+ * every agent) is here once; brand and an agent's set-up live on the computer.
  */
 export function kinPhoneSettingsRows(input: {
   readonly ownerLevel: boolean;
@@ -262,12 +267,15 @@ export function kinPhoneSettingsRows(input: {
           "team",
           "agents",
           ...(input.rules === true ? (["rules"] as const) : []),
+          "memory",
           "company",
           "sections",
           "deals",
           "watches",
+          "connections",
           "mailRules",
           "host",
+          "dailyLimit",
           "stop",
         ]
       : ["watches"],
@@ -276,7 +284,9 @@ export function kinPhoneSettingsRows(input: {
 
 /** Where the phone says what moved off it, written once so web and phone can both show it. */
 export const KIN_SET_UP_ON_COMPUTER = {
-  line: "Connections, memory, the daily limit, brand and templates, and an agent's character and model are set up in Avalon Flow on your computer.",
+  line: msg(
+    "Brand and templates, and an agent's character and model, are set up in Avalon Flow on your computer.",
+  ),
   agents:
     "The model new agents start on, and agents on other providers, are set up in Avalon Flow on your computer.",
   checkInAdd:
