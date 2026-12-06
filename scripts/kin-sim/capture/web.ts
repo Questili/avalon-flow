@@ -2,7 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { chromium, errors, type Browser, type BrowserContext, type Page } from "playwright-core";
-import * as Data from "effect/Data";
+import * as Schema from "effect/Schema";
 import { TIME_ZONE } from "../../kin-lookbook/capture.ts";
 import { SIZES } from "../../kin-lookbook/manifest.ts";
 import { chromePath } from "../../kin-verify/web.ts";
@@ -144,14 +144,23 @@ type CaptureMode =
       readonly audit?: (shot: Buffer) => Promise<ReadonlyArray<string>>;
     };
 
-export class WitnessNotStateSpecific extends Data.TaggedError("WitnessNotStateSpecific")<{
-  readonly baseline: WebBaseline;
-  readonly witness: ReadonlyArray<string>;
-  readonly witnessKind: WitnessKind;
-  readonly expectedRules: ReadonlyArray<string>;
-  readonly ruleHits: Readonly<Record<string, number>>;
-  readonly message: string;
-}> {}
+export class WitnessNotStateSpecific extends Schema.TaggedError<WitnessNotStateSpecific>()(
+  "WitnessNotStateSpecific",
+  {
+    baseline: Schema.Struct({
+      witnessPresent: Schema.Boolean,
+      text: Schema.String,
+      unavailableAction: Schema.optionalKey(Schema.String),
+    }),
+    witness: Schema.Array(Schema.String),
+    witnessKind: Schema.Literals(["state-specific", "settle-text"]),
+    expectedRules: Schema.Array(Schema.String),
+    ruleHits: Schema.Record(Schema.String, Schema.Number),
+    message: Schema.String,
+  },
+) {}
+
+export const isWitnessNotStateSpecific = Schema.is(WitnessNotStateSpecific);
 
 const visibleText = (page: Page) =>
   page
@@ -434,6 +443,13 @@ async function captureWeb(
       const dark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
       if (dark !== (pose.theme === "dark")) throw new Error(`Theme did not reach ${pose.theme}`);
       const witness = anchors.filter((anchor) => !anchor.hidden).map((anchor) => anchor.target);
+      const webCovers = scenario.covers.filter((id) => id.startsWith("web."));
+      const sharedWitness =
+        proof && "sharedWitness" in proof && typeof proof.sharedWitness === "string"
+          ? proof.sharedWitness.trim()
+          : "";
+      const proofCovers =
+        !proof?.public && (webCovers.length === 1 || sharedWitness) ? webCovers : [];
       if (mode.baseline.witnessPresent)
         throw new WitnessNotStateSpecific({
           baseline: mode.baseline,
@@ -486,13 +502,16 @@ async function captureWeb(
         ruleHits,
         baseline: "absent" as const,
         brandFindings,
+        proofCovers,
+        ...(proof?.public ? { publicWeb: true as const } : {}),
+        ...(sharedWitness ? { sharedWitness } : {}),
         ...(mode.baseline.unavailableAction
           ? { baselineAction: mode.baseline.unavailableAction }
           : {}),
         ...(note ? { note } : {}),
       };
     } catch (cause) {
-      if (cause instanceof WitnessNotStateSpecific) throw cause;
+      if (isWitnessNotStateSpecific(cause)) throw cause;
       const text = await visibleText(page);
       throw new Error(`${String(cause).slice(0, 1200)}; page shows: ${text}`, { cause });
     } finally {

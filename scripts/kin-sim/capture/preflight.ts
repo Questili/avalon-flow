@@ -35,7 +35,7 @@ export function resolveWebTarget(target: string) {
   return target;
 }
 
-function supportedTarget(target: string, action: boolean) {
+function supportedTarget(target: string, action: boolean): boolean {
   const name = resolveWebTarget(target);
   if (name.includes(" › ")) return name.split(" › ").every((part) => supportedTarget(part, action));
   if (name === "narrow section picker") return false;

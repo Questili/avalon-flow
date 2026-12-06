@@ -36,7 +36,7 @@ import {
   writeManifest,
 } from "./manifest.ts";
 import type { SimScenario, CaptureSurface, Theme, Variant } from "../types.ts";
-import { runWeb, webSizes, WitnessNotStateSpecific } from "./web.ts";
+import { isWitnessNotStateSpecific, runWeb, webSizes } from "./web.ts";
 import { hostAudit, requireFreeDisk } from "./host-audit.ts";
 
 const authoredSetup = (scenario: SimScenario) =>
@@ -434,7 +434,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
             options.log?.(path);
           } catch (error) {
             if (options.signal?.aborted) return;
-            if (error instanceof WitnessNotStateSpecific) {
+            if (isWitnessNotStateSpecific(error)) {
               rejected.set(path, {
                 ...item,
                 commit,

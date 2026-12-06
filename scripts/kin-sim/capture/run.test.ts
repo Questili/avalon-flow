@@ -206,6 +206,7 @@ it("only credits four witnessed poses from the same role, recipe and commit", ()
     kit: "kit.json",
     kitSummary: {},
     baseline: "absent",
+    proofCovers: ["web.demo.empty"],
     witness: ["Nothing left"],
     witnessKind: "state-specific",
     webVariant: "hosted",

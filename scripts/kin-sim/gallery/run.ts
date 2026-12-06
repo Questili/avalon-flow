@@ -44,6 +44,7 @@ export interface Capture {
   readonly webVariant?: WebVariant;
   readonly webBrand?: WebBrand;
   readonly brandFindings?: ReadonlyArray<string>;
+  readonly publicWeb?: boolean;
   readonly witnessKind?: WitnessKind;
   readonly ruleHits?: Readonly<Record<string, number>>;
   readonly surface: Surface;
@@ -401,6 +402,7 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
             webBrand: one.webBrand ?? manifest.webBrand ?? "t3-code",
           }
         : {}),
+      ...(one.publicWeb ? { publicWeb: true } : {}),
       ...(one.brandFindings ? { brandFindings: one.brandFindings } : {}),
       ...(one.witnessKind ? { witnessKind: one.witnessKind } : {}),
       ...(one.ruleHits ? { ruleHits: one.ruleHits } : {}),
@@ -449,14 +451,16 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
 
 export function coverageOf(
   catalogue: ReadonlyArray<CatalogueEntry>,
-  captures: ReadonlyArray<Pick<Capture, "covers" | "scenario" | "surface" | "role">>,
+  captures: ReadonlyArray<Pick<Capture, "covers" | "scenario" | "surface" | "role" | "publicWeb">>,
   manifestCoverage?: CaptureManifest["coverage"],
 ) {
   const authored = new Map(manifestCoverage?.map((pair) => [`${pair.id}\t${pair.role}`, pair]));
   const rows = coveragePairs(
     catalogue,
     [],
-    captures.map((capture) => ({ ...capture, as: capture.role })),
+    captures
+      .filter((capture) => !capture.publicWeb)
+      .map((capture) => ({ ...capture, as: capture.role })),
   ).map((row) => ({
     ...row,
     authored: authored.get(`${row.entry.id}\t${row.role}`)?.authored ?? row.authored,

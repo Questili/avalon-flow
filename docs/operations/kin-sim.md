@@ -72,7 +72,10 @@ command to finish a stopped run. A missing artifact is recaptured. Pass `--retry
 fixing a witness that also appeared with the rules off.
 
 The manifest keeps the rule receipts, baseline verdict, role, variant and brand per pose. Coverage
-credits four successful poses for the same scenario, role, build and recorded commit. The gallery
+credits four successful poses for the same scenario, role, build and recorded commit. For a
+web recipe claiming multiple catalogue entries, set `webProof.sharedWitness` to explain how the
+same visible witness proves those entries. Otherwise the recipe can yield pictures without
+claiming four-pose coverage for each listed entry. The gallery
 also shows individual poses, rule-off rejections and the headless PDF capture limit. The web focus
 probe checks the first twelve Tab stops per pose for a visible focus indicator.
 

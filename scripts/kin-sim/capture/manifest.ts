@@ -25,6 +25,9 @@ export type CaptureEntry = SharedCaptureEntry &
     readonly baselineAction?: string;
     readonly brandFindings?: ReadonlyArray<string>;
     readonly nativeWitness?: true;
+    readonly publicWeb?: true;
+    readonly proofCovers?: ReadonlyArray<string>;
+    readonly sharedWitness?: string;
   };
 type Unavailable = Pick<CaptureIdentity, "scenario" | "title" | "as" | "covers"> & {
   readonly surface: "web";

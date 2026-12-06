@@ -405,7 +405,7 @@
           return `<button class="cell${item.index === ui.focus ? " focus" : ""}" data-i="${item.index}" style="left:${item.x}px;top:${item.y}px;width:${layout.cellW}px;height:${layout.cellH}px" title="${esc(c.key)}">
 <div class="thumb">${img}</div>
 <div class="cap1"><span class="state">${esc(route.params.get("order") === "worst" ? c.screen + ": " + c.state : c.state)}</span>${sevBadges(c.counts)}</div>
-<div class="cap2"><span class="meta">${esc(c.surface)} ${esc(c.webVariant ?? "")} ${esc(c.webBrand ?? "")} ${esc(c.theme)} ${esc(c.size)} ${esc(c.role)}</span>${marks[c.key] ? '<span class="flag">Marked</span>' : ""}${changed}${c.note ? `<span class="meta" title="${esc(c.note)}">PDF not drawn</span>` : ""}</div></button>`;
+<div class="cap2"><span class="meta">${esc(c.surface)} ${esc(c.webVariant ?? "")} ${esc(c.webBrand ?? "")} ${esc(c.theme)} ${esc(c.size)} ${esc(c.publicWeb ? "public" : c.role)}</span>${marks[c.key] ? '<span class="flag">Marked</span>' : ""}${changed}${c.note ? `<span class="meta" title="${esc(c.note)}">PDF not drawn</span>` : ""}</div></button>`;
         };
 
         let drawn = "";
@@ -769,7 +769,7 @@ rect{fill:none;stroke-width:1;vector-effect:non-scaling-stroke}
             : `<p class="meta">This scenario names no catalogue entry.</p>`;
           $("#side").innerHTML = `<h2>${esc(c.screen)}</h2>
 <div class="state-line">${esc(c.state)}</div>
-<div class="meta">${esc(c.surface)} ${esc(c.webVariant ?? "")} ${esc(c.webBrand ?? "")} ${esc(c.theme)} ${esc(c.size)} ${esc(c.role)}</div>
+<div class="meta">${esc(c.surface)} ${esc(c.webVariant ?? "")} ${esc(c.webBrand ?? "")} ${esc(c.theme)} ${esc(c.size)} ${esc(c.publicWeb ? "public" : c.role)}</div>
 ${c.witnessKind ? `<p class="meta">${esc(c.witnessKind)} witness · ${Object.keys(c.ruleHits ?? {}).length} expected rules hit</p>` : ""}
 ${(c.brandFindings ?? []).map((finding) => `<p class="meta">${esc(finding)}</p>`).join("")}
 ${c.against ? `<div class="meta">${c.against.share === 0 ? "No pixel changed" : `${pct(c.against.share)} of pixels changed`} since run ${esc(DATA.against.commit)}</div>` : DATA.against ? `<div class="meta">Not in run ${esc(DATA.against.commit)}</div>` : ""}

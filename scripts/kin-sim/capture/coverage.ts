@@ -46,6 +46,7 @@ export function completePoseClaims(entries: ReadonlyArray<CaptureEntry>) {
     if (entry.note || entry.kitSummary.pending || !entry.commit) continue;
     if (entry.surface === "web") {
       if (
+        entry.publicWeb ||
         entry.baseline !== "absent" ||
         !entry.witness?.length ||
         !entry.witnessKind ||
@@ -70,8 +71,10 @@ export function completePoseClaims(entries: ReadonlyArray<CaptureEntry>) {
     if (!pose) return [];
     const sizes = pose.surface === "web" ? [1440, 390] : ["normal", "largest"];
     if (!sizes.every((size) => group.has(`light-${size}`) && group.has(`dark-${size}`))) return [];
-    const covers = pose.covers.filter((id) =>
-      [...group.values()].every((item) => item.covers.includes(id)),
+    const proven = (item: CaptureEntry) =>
+      item.surface === "web" ? (item.proofCovers ?? []) : item.covers;
+    const covers = proven(pose).filter((id) =>
+      [...group.values()].every((item) => proven(item).includes(id)),
     );
     return [{ surface: pose.surface, as: pose.as, covers }];
   });
