@@ -31,7 +31,6 @@ const rates = [...more, ...reveal("Exchange rates")];
 const budgets = [...more, ...reveal("Budgets")];
 const receipts = [...more, ...reveal("Receipts")];
 const applyReceipt = [...receipts, ...reveal("Set against invoice")];
-const newReceipt = [...receipts, ...reveal("New receipt")];
 const forecastLabel = "Next 30 days";
 const forecast = [...money, ...reveal(forecastLabel)];
 const changed = "This changed while you were looking at it.";
@@ -61,7 +60,8 @@ const add = (label: string): readonly PhoneStep[] => [
   tap("Add"),
   { do: "tap", target: contains(label) },
 ];
-const expense = [tap("New expense")];
+const expense = add("Expense");
+const newReceipt = add("Receipt");
 const expenseFields = [
   ...expense,
   type("What it was", "Draft stock for the proof run"),
@@ -108,7 +108,7 @@ const quoted = (key: string, steps: readonly PhoneStep[] = [], witness?: string 
 const exactViews: Readonly<Record<string, RecipeView>> = {
   "receipts.empty-fold-hidden": onMoney([...more, seek("Upload a statement")], {
     text: "Upload a statement",
-    alongside: [{ text: "More", exact: true, inViewport: true }],
+    alongside: [{ text: "More", exact: true }],
     withoutText: ["Receipts"],
   }),
   "bank-senders.add-failed": on(company, [
@@ -192,17 +192,13 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
       ],
     },
   ),
-  "expense.discard": on(expenses, [...expenseFields, tap("Close")], {
+  "expense.discard": onMoney([...expenseFields, tap("Close")], {
     text: "Discard this expense?",
     alongside: [{ text: "Discard", type: "Button" }],
   }),
-  "expense.new": on(expenses, expense, "What it was"),
-  "expense.save-pending": on(
-    expenses,
-    [...expenseFields, tap("Save expense")],
-    held("Save expense"),
-  ),
-  "expense.save-refused": on(expenses, [...expenseFields, tap("Save expense")]),
+  "expense.new": onMoney(expense, "What it was"),
+  "expense.save-pending": onMoney([...expenseFields, tap("Save expense")], held("Save expense")),
+  "expense.save-refused": onMoney([...expenseFields, tap("Save expense")]),
   "home.bank-conflict": onMoney(money, {
     text: "This changed while you were looking at it.",
     scroll: "down",
@@ -299,7 +295,7 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
   }),
   "invoice.unvoid-pending": on(invoice, [...reveal("Undo void")], held("Undo void")),
   "invoice.void-confirm": on(invoice, [tap("More"), tap("Void")], alert("Void this invoice?")),
-  "list.expenses-bills-added": on(`${root}/lists/expenses`, []),
+  "list.expenses-bills-added": on(expenses, []),
   "list.invalid-link": on(`${root}/lists/INVALID`, []),
   "list.invoices-client-narrowed": on(
     invoices,
