@@ -44,8 +44,9 @@ export async function build(options: BuildOptions) {
   return { page, run, catalogue, sheets };
 }
 
-if (import.meta.main) {
+export async function runGalleryCli(args: ReadonlyArray<string>) {
   const { values, positionals } = NodeUtil.parseArgs({
+    args: [...args],
     allowPositionals: true,
     options: {
       against: { type: "string" },
@@ -54,12 +55,10 @@ if (import.meta.main) {
     },
   });
   const runDir = positionals[0];
-  if (runDir === undefined) {
-    console.error(
-      "usage: node scripts/kin-sim/gallery/build.ts <run dir> [--against <other run dir>] [--catalogue <dir>]... [--sheets]",
+  if (runDir === undefined)
+    throw new Error(
+      "Usage: kin-sim gallery <run dir> [--against <other run dir>] [--catalogue <dir>]... [--sheets]",
     );
-    process.exit(2);
-  }
   const started = performance.now();
   const result = await build({
     runDir,
@@ -80,3 +79,5 @@ if (import.meta.main) {
       `sheets: ${result.sheets.length} in ${NodePath.join(NodePath.resolve(runDir), "sheets")} (index.md lists them)`,
     );
 }
+
+if (import.meta.main) await runGalleryCli(process.argv.slice(2));

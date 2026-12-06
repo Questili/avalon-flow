@@ -174,19 +174,22 @@ export interface RunCapture {
   readonly surface: Surface;
   readonly theme: "light" | "dark";
   /** `1440` / `390` on web and desktop, `normal` / `largest` on the phone. */
-  readonly size: string;
+  readonly size: string | number;
   readonly dir?: string;
+  readonly shot?: string;
+  readonly kit?: string;
 }
 
 export interface RunFailure {
   readonly scenario: string;
   readonly surface?: Surface;
   readonly theme?: string;
-  readonly size?: string;
+  readonly size?: string | number;
   readonly error: string;
 }
 
 export interface RunManifest {
+  readonly version?: 1;
   readonly run?: number;
   readonly commit?: string;
   readonly shortCommit?: string;
@@ -205,9 +208,14 @@ export interface KitFinding {
   readonly kind: string;
   readonly message: string;
   readonly box?: Box;
+  readonly boxes?: ReadonlyArray<Box>;
 }
 
 export interface KitFile {
+  readonly version?: 1;
+  readonly surface?: Surface;
+  readonly pending?: true;
+  readonly details?: unknown;
   readonly viewport?: { readonly width: number; readonly height: number };
   readonly findings?: ReadonlyArray<KitFinding>;
   readonly type?: ReadonlyArray<{
@@ -294,4 +302,26 @@ export interface ClientCallSite {
   readonly file: string;
   readonly line: number;
   readonly component?: string;
+}
+
+export interface CaptureIdentity extends Variant {
+  readonly scenario: string;
+  readonly title: string;
+  readonly as: Role;
+  readonly covers: ReadonlyArray<string>;
+}
+
+export interface CaptureEntry extends CaptureIdentity {
+  readonly shot: string;
+  readonly kit: string;
+  readonly kitSummary: { readonly pending: true } | Readonly<Record<string, unknown>>;
+  readonly motion?: string;
+}
+
+export interface CaptureManifest {
+  readonly version: 1;
+  readonly commit: string;
+  readonly capturedAt: string;
+  readonly captures: ReadonlyArray<CaptureEntry>;
+  readonly failed: ReadonlyArray<CaptureIdentity & { readonly error: string }>;
 }

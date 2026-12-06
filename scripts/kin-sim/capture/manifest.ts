@@ -4,29 +4,9 @@ import * as NodePath from "node:path";
 import { PNG } from "pngjs";
 import { diffPixels } from "../../kin-lookbook/compare.ts";
 import { isInside, LIVE_T3, ROOT } from "../../kin-verify/instance.ts";
-import type { Role, Variant } from "../types.ts";
+import type { CaptureEntry, CaptureIdentity, CaptureManifest, Variant } from "../types.ts";
 
-export interface CaptureIdentity extends Variant {
-  readonly scenario: string;
-  readonly title: string;
-  readonly as: Role;
-  readonly covers: ReadonlyArray<string>;
-}
-
-export interface CaptureEntry extends CaptureIdentity {
-  readonly shot: string;
-  readonly kit: string;
-  readonly kitSummary: { readonly pending: true } | Readonly<Record<string, unknown>>;
-  readonly motion?: string;
-}
-
-export interface CaptureManifest {
-  readonly version: 1;
-  readonly commit: string;
-  readonly capturedAt: string;
-  readonly captures: ReadonlyArray<CaptureEntry>;
-  readonly failed: ReadonlyArray<CaptureIdentity & { readonly error: string }>;
-}
+export type { CaptureEntry, CaptureIdentity, CaptureManifest } from "../types.ts";
 
 export const capturePath = (item: Pick<CaptureIdentity, "scenario" | keyof Variant>) =>
   `${item.scenario}/${item.surface}-${item.theme}-${item.size}`;

@@ -4,7 +4,8 @@ import * as NodePath from "node:path";
 import type { Page } from "playwright-core";
 import sharp from "sharp";
 import { isInside, LIVE_T3 } from "../../../kin-verify/instance.ts";
-import { browserReader } from "./dom.ts";
+import type { Box, KitFile, Rect } from "../../types.ts";
+import { browserReader, type Screen } from "./dom.ts";
 import { focusMeasures } from "./focus.ts";
 import { ref, spacingAndButtons, targetMeasures } from "./geometry.ts";
 import { sampleHitAreas } from "./hit.ts";
@@ -142,7 +143,10 @@ export async function measure(page: Page, out: string, options: { readonly shot?
     ]);
     await NodeFSP.mkdir(out, { recursive: true });
     await Promise.all([
-      NodeFSP.writeFile(NodePath.join(out, files.figures), JSON.stringify(kit, null, 2) + "\n"),
+      NodeFSP.writeFile(
+        NodePath.join(out, files.figures),
+        JSON.stringify(webKitFile(kit, screen.runs), null, 2) + "\n",
+      ),
       NodeFSP.writeFile(NodePath.join(out, files.shot), shot),
       NodeFSP.writeFile(NodePath.join(out, files.hierarchy), images[0]),
       NodeFSP.writeFile(NodePath.join(out, files.layers), images[1]),
@@ -157,3 +161,53 @@ export async function measure(page: Page, out: string, options: { readonly shot?
 }
 
 export type WebKit = Awaited<ReturnType<typeof measure>>;
+
+const box = ({ x, y, width, height }: Rect): Box => [x, y, width, height];
+
+export const webKitFile = (kit: WebKit, runs: Screen["runs"]): KitFile => ({
+  version: 1,
+  surface: "web",
+  viewport: kit.viewport,
+  details: kit,
+  type: kit.typography.faces.map(({ face, count }) => ({
+    size: face.size,
+    weight: face.weight,
+    color: face.color,
+    count,
+    boxes: runs
+      .filter((one) => JSON.stringify(one.face) === JSON.stringify(face))
+      .map((one) => box(one.ref.rect)),
+  })),
+  spacing: {
+    gaps: [...kit.spacing.horizontal, ...kit.spacing.vertical].map(({ px, occurrences }) => ({
+      px,
+      count: occurrences,
+    })),
+    leftEdges: kit.spacing.leftEdges.map(({ px, occurrences }) => ({ px, count: occurrences })),
+  },
+  targets: kit.targets.targets.map((target) => ({
+    label: target.element.text || target.element.selector,
+    box: box(target.element.rect),
+    ...(target.hitRect === null ? {} : { hit: box(target.hitRect) }),
+    problems: [...(target.small ? ["small"] : []), ...(target.smaller ? ["shrunk"] : [])],
+  })),
+  layers: kit.layers.map((layer) => ({
+    name: layer.element.text || layer.element.selector,
+    box: box(layer.element.rect),
+    fill: layer.fill,
+    shadow: layer.shadow,
+    opacity: layer.opacity,
+  })),
+  bars: { count: kit.bars.bars.length, heightShare: kit.bars.viewportHeightShare },
+  emptyRects: kit.emptySpace.rectangles.map(({ rect }) => box(rect)),
+  findings: kit.findings.map((f) => ({
+    severity: /clipped|overflow|contrast/.test(f.code)
+      ? "high"
+      : /small|hit|focus/.test(f.code)
+        ? "medium"
+        : "low",
+    kind: f.code,
+    message: f.detail,
+    boxes: f.elements.map(({ rect }) => box(rect)),
+  })),
+});

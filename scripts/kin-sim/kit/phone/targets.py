@@ -441,7 +441,7 @@ def main():
     tree, ax, shot, out = map(Path, sys.argv[1:])
     image = Image.open(shot).convert("RGB")
     report = analyze(json.loads(tree.read_text()), json.loads(ax.read_text())["data"], image)
-    (out / "kit.json").write_text(json.dumps(report, indent=2) + "\n")
+    (out / "phone-measurement.json").write_text(json.dumps(report, indent=2) + "\n")
     annotate(image, report, out / "annotated.png")
     print(f"{out}: {report['visibleReactHosts']} visible hosts, {len(report['targets'])} targets, {len(report['findings'])} findings")
 

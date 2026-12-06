@@ -148,7 +148,7 @@ interface Drawn {
 }
 
 function draw(scenario: FixtureScenario, capture: RunCapture, variant: string): Drawn {
-  const { width, height } = viewportOf(capture.surface, capture.size);
+  const { width, height } = viewportOf(capture.surface, String(capture.size));
   const rnd = random(`${capture.scenario}/${capture.surface}-${capture.theme}-${capture.size}`);
   const dark = capture.theme === "dark";
   const bg = dark ? "#000000" : "#fafafa";
@@ -282,7 +282,7 @@ function draw(scenario: FixtureScenario, capture: RunCapture, variant: string): 
 }
 
 function kitOf(capture: RunCapture, drawn: Drawn): KitFile {
-  const viewport = viewportOf(capture.surface, capture.size);
+  const viewport = viewportOf(capture.surface, String(capture.size));
   const rnd = random(`kit ${capture.scenario}/${capture.surface}-${capture.theme}-${capture.size}`);
   const pool = [11, 12, 13, 14, 15, 16, 18, 20, 24];
   const sizes = pool.filter(() => rnd() < 0.55);
@@ -528,14 +528,17 @@ export async function writeFixture(outDir: string, variant = "a", scale = 1) {
     }
   });
   const manifest: RunManifest = {
-    run: 1,
+    version: 1,
     commit:
       variant === "a"
         ? "f1x7ure0a0000000000000000000000000000000"
         : "f1x7ure0b0000000000000000000000000000000",
     shortCommit: variant === "a" ? "fixture-a" : "fixture-b",
     capturedAt: "2030-06-04T03:05:00.000Z",
-    captures: captures.map(({ drawnFor: _drawnFor, ...capture }) => capture),
+    captures: captures.map(({ drawnFor: _drawnFor, ...capture }) => {
+      const dir = `${capture.scenario}/${capture.surface}-${capture.theme}-${capture.size}`;
+      return { ...capture, shot: `${dir}/shot.png`, kit: `${dir}/kit.json` };
+    }),
     failed: FAILED,
   };
   NodeFS.writeFileSync(

@@ -4,11 +4,10 @@ import * as NodePath from "node:path";
 import type { BrowserContext, Page } from "playwright-core";
 import { TIME_ZONE } from "../../kin-lookbook/capture.ts";
 import { SIZES } from "../../kin-lookbook/manifest.ts";
-import { ROOT } from "../../kin-verify/instance.ts";
 import { openWeb, routeUrl } from "../../kin-verify/web.ts";
 import { fixBrowserDate } from "./browser-clock.ts";
-import { applyControls, exists, type Host, personFor } from "./host.ts";
-import { writeJson } from "./manifest.ts";
+import { applyControls, type Host, personFor } from "./host.ts";
+import { measure } from "../kit/web/measure.ts";
 import { startMotion } from "./motion.ts";
 import { motionBrowser } from "./motion-browser.ts";
 import type { Settle, SimScenario, Step, Theme } from "../types.ts";
@@ -84,28 +83,6 @@ async function stepWeb(page: Page, step: Step) {
   }
 }
 
-const webKit = new URL("../kit/web/measure.ts", import.meta.url);
-
-async function measureWeb(page: Page, dir: string, shot: Buffer) {
-  const filepath = NodePath.join(dir, "kit.json");
-  if (!(await exists(NodePath.join(ROOT, "scripts/kin-sim/kit/web/measure.ts")))) {
-    const pending = { pending: true } as const;
-    await writeJson(filepath, pending);
-    return pending;
-  }
-  const kit = (await import(webKit.href)) as {
-    measure: (
-      page: Page,
-      out: string,
-      options: { shot: Buffer },
-    ) => Promise<Record<string, unknown>>;
-  };
-  const written = await kit.measure(page, dir, { shot });
-  return typeof written.summary === "object" && written.summary !== null
-    ? (written.summary as Record<string, unknown>)
-    : { findings: Array.isArray(written.findings) ? written.findings.length : null };
-}
-
 export async function signInWeb(host: Host, scenario: SimScenario) {
   const person = personFor(scenario.as);
   const session = await openWeb(host.instance, person, await host.signIn(person));
@@ -142,7 +119,7 @@ export async function runWeb(
   try {
     context.setDefaultTimeout(timeout);
     // Screencast and browser performance entries must keep the same real time origin.
-    await context.addInitScript(fixBrowserDate(host.screenAt));
+    if (host.screenAt !== undefined) await context.addInitScript(fixBrowserDate(host.screenAt));
     await context.addInitScript(
       ({ key, theme, origin }) => {
         const browser = globalThis as unknown as {
@@ -164,7 +141,21 @@ export async function runWeb(
       await page.goto(url.href, { waitUntil: "domcontentloaded" });
       for (const [index, step] of (scenario.steps ?? []).entries()) {
         if (motion) await motion.step(index, step.do);
-        await stepWeb(page, step);
+        try {
+          await stepWeb(page, step);
+        } catch (cause) {
+          const visible = await page
+            .locator("body")
+            .innerText({ timeout: 1500 })
+            .then(
+              (text) => text.replaceAll(/\s+/g, " ").slice(0, 350),
+              () => "",
+            );
+          throw new Error(
+            `Step ${index + 1} (${step.do} ${step.target ?? ""}) failed; page shows: ${visible}`,
+            { cause },
+          );
+        }
       }
       await settleWeb(page, scenario.settle);
       if (scenario.motion && (scenario.settle === "idle" || "text" in scenario.settle))
@@ -182,7 +173,8 @@ export async function runWeb(
     } finally {
       if (motion) await motion.stop();
     }
-    return await measureWeb(page, dir, shot);
+    const kit = await measure(page, dir, { shot });
+    return { findings: kit.findings.length, targets: kit.targets.targets.length };
   } finally {
     await context.close();
   }

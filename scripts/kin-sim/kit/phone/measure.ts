@@ -6,6 +6,7 @@ import * as NodeUtil from "node:util";
 import { collectExpression } from "./collect.ts";
 import { device, safePort } from "./device.ts";
 import { inspect } from "./inspector.ts";
+import { phoneKitFile, type PhoneMeasurement } from "./wire.ts";
 import { record } from "./record.ts";
 
 export async function measurePhone(args: readonly string[] = process.argv.slice(2)) {
@@ -59,25 +60,41 @@ export async function measurePhone(args: readonly string[] = process.argv.slice(
       values["hide-touches"],
     );
   } else {
-    const tree = await inspect(port, collectExpression, values.target);
-    if (!tree || typeof tree !== "object" || !("measurable" in tree) || !tree.measurable) {
-      throw new Error("Inspector attached but returned no measurable Fabric React hosts");
-    }
-    const shot = NodePath.join(out, "shot.png");
-    const snapshot = NodePath.join(out, "ax.json");
-    const treePath = NodePath.join(out, "tree.json");
-    await NodeFSP.writeFile(treePath, JSON.stringify(tree, null, 2) + "\n");
-    await NodeFSP.writeFile(
-      snapshot,
-      JSON.stringify(JSON.parse(run(["snapshot", "-i", "--json"])), null, 2) + "\n",
-    );
-    run(["screenshot", shot, "--pixel-density", "3"]);
-    NodeChildProcess.execFileSync(
-      "python3",
-      [NodePath.join(import.meta.dirname, "targets.py"), treePath, snapshot, shot, out],
-      { stdio: "inherit" },
-    );
+    await measurePhoneFrame(out, run, port, values.target);
   }
+}
+
+export async function measurePhoneFrame(
+  out: string,
+  run: ReturnType<typeof device>,
+  port: number,
+  target?: string,
+  keepShot = false,
+) {
+  const tree = await inspect(port, collectExpression, target);
+  if (!tree || typeof tree !== "object" || !("measurable" in tree) || !tree.measurable)
+    throw new Error("Inspector attached but returned no measurable Fabric React hosts");
+  const shot = NodePath.join(out, "shot.png");
+  const snapshot = NodePath.join(out, "ax.json");
+  const treePath = NodePath.join(out, "tree.json");
+  await NodeFSP.writeFile(treePath, JSON.stringify(tree, null, 2) + "\n");
+  await NodeFSP.writeFile(
+    snapshot,
+    JSON.stringify(JSON.parse(run(["snapshot", "-i", "--json"])), null, 2) + "\n",
+  );
+  if (!keepShot) run(["screenshot", shot, "--pixel-density", "3"]);
+  NodeChildProcess.execFileSync(
+    "python3",
+    [NodePath.join(import.meta.dirname, "targets.py"), treePath, snapshot, shot, out],
+    { stdio: "inherit" },
+  );
+  const kit = phoneKitFile(
+    JSON.parse(
+      await NodeFSP.readFile(NodePath.join(out, "phone-measurement.json"), "utf8"),
+    ) as PhoneMeasurement,
+  );
+  await NodeFSP.writeFile(NodePath.join(out, "kit.json"), JSON.stringify(kit, null, 2) + "\n");
+  return kit;
 }
 
 if (import.meta.main) await measurePhone();

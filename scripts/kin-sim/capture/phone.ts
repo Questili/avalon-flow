@@ -5,7 +5,7 @@ import * as NodePerfHooks from "node:perf_hooks";
 import * as NodeTimersPromises from "node:timers/promises";
 import { withCleanup } from "./lifecycle.ts";
 import { writeJson } from "./manifest.ts";
-import type { Settle, SimScenario, Step, Theme } from "../types.ts";
+import type { KitFile, Settle, SimScenario, Step, Theme } from "../types.ts";
 
 export type TextSize = "normal" | "largest";
 
@@ -31,10 +31,7 @@ export async function runPhone(input: {
   readonly out: string;
   readonly link?: string;
   readonly prepare?: () => Promise<void>;
-  readonly measure?: (
-    device: CaptureDevice,
-    dir: string,
-  ) => Promise<Readonly<Record<string, unknown>>>;
+  readonly measure?: (device: CaptureDevice, dir: string) => Promise<KitFile>;
 }) {
   const { device, scenario, out } = input;
   const link = input.link ?? scenario.open.phone;
@@ -103,7 +100,11 @@ export async function runPhone(input: {
     },
     "Phone capture and recording teardown failed",
   );
-  const kit = (await input.measure?.(device, out)) ?? { pending: true };
+  const kit: KitFile = (await input.measure?.(device, out)) ?? {
+    version: 1,
+    surface: "phone",
+    pending: true,
+  };
   await writeJson(NodePath.join(out, "kit.json"), kit);
   return kit;
 }

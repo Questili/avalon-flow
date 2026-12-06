@@ -77,38 +77,16 @@ const readJson = (path: string): unknown => {
   }
 };
 
-export const keyOf = (one: { scenario: string; surface: string; theme: string; size: string }) =>
-  `${one.scenario}/${one.surface}-${one.theme}-${one.size}`;
+export const keyOf = (one: {
+  scenario: string;
+  surface: string;
+  theme: string;
+  size: string | number;
+}) => `${one.scenario}/${one.surface}-${one.theme}-${one.size}`;
 
 export const kindOf = (state: string) => state.split(":")[0]!.trim() || "unknown";
 
-/** Catalogue entries from `web.json` and `phone.json` in each folder given; an array or `{ entries }`. */
-export function readCatalogue(dirs: ReadonlyArray<string>): ReadonlyArray<CatalogueEntry> {
-  const byId = new Map<string, CatalogueEntry>();
-  for (const dir of dirs)
-    for (const name of ["web.json", "phone.json"]) {
-      const raw = readJson(NodePath.join(dir, name));
-      const list = Array.isArray(raw)
-        ? raw
-        : Array.isArray((raw as { entries?: unknown } | undefined)?.entries)
-          ? (raw as { entries: Array<unknown> }).entries
-          : [];
-      for (const one of list as Array<Partial<CatalogueEntry>>)
-        if (typeof one?.id === "string" && !byId.has(one.id))
-          byId.set(one.id, {
-            id: one.id,
-            surface: one.surface ?? (name === "phone.json" ? "phone" : "web"),
-            screen: one.screen ?? one.id,
-            reach: one.reach ?? "",
-            state: one.state ?? "unknown",
-            roles: one.roles ?? [],
-            source: one.source ?? "",
-            cause: one.cause ?? "",
-            ...(one.scenario === undefined ? {} : { scenario: one.scenario }),
-          });
-    }
-  return [...byId.values()];
-}
+export { readCatalogue } from "../catalogue/index.ts";
 
 /** The run's manifest, or the folders `<scenario>/<surface>-<theme>-<size>/shot.png` when it has none. */
 export function readManifest(dir: string): RunManifest {
@@ -316,7 +294,10 @@ const overlaysOf = (kit: KitFile, findings: ReadonlyArray<KitFinding>): Overlays
   spacing: (kit.spacing?.leftEdges ?? []).map((one) => one.px),
   empty: kit.emptyRects ?? [],
   findings: findings.flatMap((one) =>
-    one.box === undefined ? [] : [{ box: one.box, severity: one.severity }],
+    (one.boxes ?? (one.box === undefined ? [] : [one.box])).map((box) => ({
+      box,
+      severity: one.severity,
+    })),
   ),
 });
 
@@ -357,9 +338,17 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
   const manifest = readManifest(dir);
   const entries = new Map(catalogue.map((one) => [one.id, one]));
   const captures = manifest.captures.map((one): Capture => {
-    const relative = one.dir ?? `${one.scenario}/${one.surface}-${one.theme}-${one.size}`;
+    const relative =
+      one.shot === undefined
+        ? (one.dir ?? `${one.scenario}/${one.surface}-${one.theme}-${one.size}`)
+        : NodePath.posix.dirname(one.shot);
+    if (NodePath.isAbsolute(relative) || relative.split(/[\\/]/).includes(".."))
+      throw new Error(`Capture path leaves the run: ${relative}`);
     const captureDir = NodePath.join(dir, relative);
-    const raw = readJson(NodePath.join(captureDir, "kit.json")) as KitFile | undefined;
+    const kitPath = one.kit ?? NodePath.join(relative, "kit.json");
+    if (NodePath.isAbsolute(kitPath) || kitPath.split(/[\\/]/).includes(".."))
+      throw new Error(`Kit path leaves the run: ${kitPath}`);
+    const raw = readJson(NodePath.join(dir, kitPath)) as KitFile | undefined;
     const kit = raw ?? {};
     const findings = findingsOf(kit);
     const covered = (one.covers ?? [])
@@ -391,7 +380,7 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
       sentences: describeKit(kit),
       overlays: overlaysOf(kit, findings),
       motion: motionOf(captureDir, relative),
-      kitMissing: raw === undefined,
+      kitMissing: raw === undefined || raw.pending === true,
     };
   });
   const rank = (capture: Capture) =>

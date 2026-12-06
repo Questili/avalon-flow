@@ -126,7 +126,7 @@ export async function readHost(name: string, env: NodeJS.ProcessEnv = process.en
   return {
     instance,
     sim,
-    screenAt: reuse ? Date.now() : FROZEN_AT + 30 * 60_000,
+    screenAt: reuse ? undefined : FROZEN_AT + 30 * 60_000,
     signIn: async (person: string) => {
       const { stdout } =
         person === "owner"

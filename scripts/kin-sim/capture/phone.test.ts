@@ -73,7 +73,7 @@ describe("phone capture with an injected device", () => {
           },
           measure: async () => {
             calls.push(["measure"]);
-            return { smallTargets: 4 };
+            return { version: 1, surface: "phone", details: { smallTargets: 4 } };
           },
         });
         expect(calls).toEqual([
@@ -91,7 +91,7 @@ describe("phone capture with an injected device", () => {
           ["record-stop"],
           ["measure"],
         ]);
-        expect(kit).toEqual({ smallTargets: 4 });
+        expect(kit).toEqual({ version: 1, surface: "phone", details: { smallTargets: 4 } });
         expect(JSON.parse(await NodeFSP.readFile(NodePath.join(out, "kit.json"), "utf8"))).toEqual(
           kit,
         );
