@@ -77,6 +77,12 @@ async function perform(
       if (step.target.startsWith("frame:") && step.value !== undefined) {
         await visualFrame(page, step.target.slice(6))
           .getByRole("link", { name: step.value, exact: true })
+          .or(
+            visualFrame(page, step.target.slice(6)).getByRole("button", {
+              name: step.value,
+              exact: true,
+            }),
+          )
           .click();
         break;
       }
@@ -103,6 +109,8 @@ async function perform(
     case "wait":
       if (step.target === "sim:offline" && step.ms !== undefined) {
         await sim.offline(step.ms);
+      } else if (step.target === "sim:resume") {
+        await sim.clock(1);
       } else if (step.target === "browser:fast-forward" && step.ms !== undefined) {
         await page.clock.fastForward(step.ms);
       } else if (step.target?.startsWith("rule:")) {
@@ -284,6 +292,8 @@ async function main() {
     } finally {
       await sim.online();
       await sim.setRules([]);
+      await sim.unloadTape();
+      await sim.clock(1);
     }
   }
   if (failed) process.exitCode = 1;

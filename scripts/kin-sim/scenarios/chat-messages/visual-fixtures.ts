@@ -40,6 +40,8 @@ export function visualScene(
 export const visualHeading = "Thursday at the workshop";
 export const visualLink = "Workshop collection notes";
 export const visualAssetTitle = "Press pickup timeline";
+export const exportTitle = "Draft cover swatch export";
+export const exportButton = "Download swatch";
 const decodeOrgs = Schema.decodeUnknownSync(KinOrgsListResult);
 const decodeChat = Schema.decodeUnknownSync(KinChat);
 const decodeHistory = Schema.decodeUnknownSync(KinChatHistoryResult);
@@ -88,6 +90,7 @@ async function postedVisual(sim: SimHandle, title: string, html: string) {
 type StoredVisual = Pick<SimScenario, "covers" | "steps" | "settle"> & {
   readonly rules?: ReadonlyArray<SimRule>;
   readonly blockedHost?: boolean;
+  readonly invalidExport?: boolean;
   readonly embed?: boolean;
   readonly sensitive?: boolean;
 };
@@ -95,15 +98,25 @@ type StoredVisual = Pick<SimScenario, "covers" | "steps" | "settle"> & {
 export function storedVisualScene(
   name: string,
   title: string,
-  { blockedHost, embed, sensitive, rules, ...scene }: StoredVisual,
+  { blockedHost, invalidExport, embed, sensitive, rules, ...scene }: StoredVisual,
 ): SimScenario {
-  const assetTitle = blockedHost ? "Press pickup preview" : visualAssetTitle;
+  const assetTitle = invalidExport
+    ? exportTitle
+    : blockedHost
+      ? "Press pickup preview"
+      : visualAssetTitle;
   const html = [
     `<section style="font:16px Georgia,serif;padding:12px"><strong>${visualHeading}</strong>`,
     "<p><b>3:30</b> Review the matte proof • <b>4:00</b> Collect the signed set</p>",
-    blockedHost
-      ? '<img src="https://print-previews.example/proof.png" alt="Print proof preview">'
-      : `<a href="https://workshop-notes.example/collection">${visualLink}</a>`,
+    invalidExport
+      ? `<button type="button" id="save-swatch">${exportButton}</button><script>
+          document.getElementById("save-swatch").addEventListener("click", () => {
+            kin.save("swatch.svg", "These are plain paper-sample notes.", "image/svg+xml");
+          });
+        </script>`
+      : blockedHost
+        ? '<img src="https://print-previews.example/proof.png" alt="Print proof preview">'
+        : `<a href="https://workshop-notes.example/collection">${visualLink}</a>`,
     "</section>",
   ].join("");
   const shell = chatScenario(name, title, scene);

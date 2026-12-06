@@ -2,7 +2,7 @@ import type { KinAskBlocks } from "@t3tools/contracts";
 import { choiceScene } from "./choice-fixtures.ts";
 
 const field = "Notes for the printer";
-const blocks = {
+export const blocks = {
   v: 1,
   show: [],
   ask: [
