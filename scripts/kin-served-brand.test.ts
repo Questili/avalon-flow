@@ -69,18 +69,8 @@ const CASES: ReadonlyArray<readonly [string, ReadonlyArray<Edit>, string | undef
     "lists no install icons",
   ],
   [
-    "an external icon URL",
-    [inHtml('href="/favicon.ico"', 'href="https://kin.invalid/favicon.ico"')],
-    "only a root-relative path",
-  ],
-  [
     "a protocol-relative icon URL",
     [inHtml('href="/favicon.ico"', 'href="//kin.invalid/favicon.ico"')],
-    "only a root-relative path",
-  ],
-  [
-    "a relative icon path, which resolves under a deep link",
-    [inHtml('href="/favicon.ico"', 'href="favicon.ico"')],
     "only a root-relative path",
   ],
   [

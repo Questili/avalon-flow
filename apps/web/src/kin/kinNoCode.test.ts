@@ -1,3 +1,4 @@
+import { isRedirect } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 
 import { SETTINGS_SEARCH_ITEMS, settingsNavGroups } from "../components/settings/settingsSearch";
@@ -10,6 +11,7 @@ import {
   kinSettingHidden,
   kinSettingsSearchHidden,
   kinSettingsShown,
+  redirectCodingToKin,
 } from "./kinNoCode";
 import { KIN_SETTINGS_SEARCH_ITEMS } from "./kinSettingsSearch";
 import { kinSettingsNavGroups } from "./useKinSettingsNavGroups";
@@ -214,5 +216,38 @@ describe("the Kin web app's settings", () => {
     ];
     expect(anchors.filter((id) => kinSettingHidden(id, false))).toEqual([]);
     expect(kinKeyShown("composer.previousWorktree", false)).toBe(true);
+  });
+});
+
+describe("redirectCodingToKin", () => {
+  const redirectFor = (path: string) => {
+    try {
+      redirectCodingToKin(path, true);
+    } catch (redirect) {
+      if (isRedirect(redirect)) return redirect.options;
+      throw redirect;
+    }
+    throw new Error(`Expected a redirect for ${path}`);
+  };
+
+  it("preserves the helper thread in the redirect to Kin's home", () => {
+    expect(redirectFor(`/env-1/${encodeURIComponent(HELPER)}`)).toMatchObject({
+      to: "/kin",
+      replace: true,
+      state: { kinStrayThread: { environmentId: "env-1", threadId: HELPER } },
+    });
+  });
+
+  it("opens Kin Settings from a coding settings page", () => {
+    expect(redirectFor("/settings/worktrees")).toMatchObject({
+      to: "/kin",
+      replace: true,
+      search: { settings: "" },
+    });
+  });
+
+  it("does not redirect normal app settings or change routes in T3 Code's build", () => {
+    expect(() => redirectCodingToKin("/settings/providers", true)).not.toThrow();
+    expect(() => redirectCodingToKin(`/env-1/${encodeURIComponent(HELPER)}`, false)).not.toThrow();
   });
 });

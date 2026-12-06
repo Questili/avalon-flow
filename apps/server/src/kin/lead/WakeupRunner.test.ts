@@ -3356,83 +3356,80 @@ describe("WakeupRunner", () => {
     },
   );
 
-  it.effect.each(["list", "budget", "recipe", "zone"] as const)(
-    "a %s definition change continues the session with its line",
-    (kind) => {
-      let recipes: ReadonlyArray<StoredRecipe> = [];
-      const reads: string[] = [];
-      const beforeTurn = ({ threadId, runOrdinal }: ProviderAdapterV2TurnInput) =>
-        runOrdinal === 2
-          ? readCarryHook(threadId).pipe(Effect.tap((text) => Effect.sync(() => reads.push(text))))
-          : Effect.void;
-      return Effect.gen(function* () {
-        const sql = yield* seedCarry;
-        const list = { ...PRESETS.expenses, currency: "USD" };
-        const field = {
-          key: "costCentre",
-          label: "Cost centre",
-          type: "text",
+  it.effect("carries each changed definition in one continued session", () => {
+    let recipes: ReadonlyArray<StoredRecipe> = [];
+    const reads: string[] = [];
+    const beforeTurn = ({ threadId, runOrdinal }: ProviderAdapterV2TurnInput) =>
+      runOrdinal === 2
+        ? readCarryHook(threadId).pipe(Effect.tap((text) => Effect.sync(() => reads.push(text))))
+        : Effect.void;
+    return Effect.gen(function* () {
+      const sql = yield* seedCarry;
+      const list = { ...PRESETS.expenses, currency: "USD" };
+      const field = {
+        key: "costCentre",
+        label: "Cost centre",
+        type: "text",
+        sensitive: false,
+      } as const;
+      const before = yield* encodeDefinition({ ...list, fields: [] });
+      const after = yield* encodeDefinition({ ...list, fields: [field] });
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at, definition_json)
+          VALUES (${orgId}, 'expenses', 'Expenses', 'EX', 0, ${before})`;
+      yield* sql`INSERT INTO kin_money_budgets (org_id, budget_id, category, currency, limit_minor, set_by_kind, set_by_id, set_at)
+          VALUES (${orgId}, 'bg-storage', 'Storage', 'USD', 1000, 'person', 'owner', 0)`;
+      yield* sql`INSERT INTO kin_trigger_settings VALUES
+          (${orgId}, 'America/Chicago', '08:30', '18:30', '03:00', 0, 1, '09:00', '[]')`;
+      yield* wake("tidewater-first");
+      yield* sql`UPDATE kin_registers SET definition_json = ${after}, rev = rev + 1
+          WHERE register_id = 'expenses'`;
+      yield* sql`UPDATE kin_money_budgets SET limit_minor = 2000, set_at = ${yield* Clock.currentTimeMillis}`;
+      yield* sql`UPDATE kin_trigger_settings SET time_zone = 'Asia/Kolkata'`;
+      recipes = [
+        {
+          name: "dispatch",
+          kind: "typst",
+          title: "Dispatch",
+          description: "",
+          list: null,
+          numbered: false,
           sensitive: false,
-        } as const;
-        const before = yield* encodeDefinition({ ...list, fields: [] });
-        const after = yield* encodeDefinition({ ...list, fields: [field] });
-        if (kind === "list")
-          yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at, definition_json)
-            VALUES (${orgId}, 'expenses', 'Expenses', 'EX', 0, ${before})`;
-        if (kind === "budget")
-          yield* sql`INSERT INTO kin_money_budgets (org_id, budget_id, category, currency, limit_minor, set_by_kind, set_by_id, set_at)
-            VALUES (${orgId}, 'bg-storage', 'Storage', 'USD', 1000, 'person', 'owner', 0)`;
-        if (kind === "zone")
-          yield* sql`INSERT INTO kin_trigger_settings VALUES
-            (${orgId}, 'America/Chicago', '08:30', '18:30', '03:00', 0, 1, '09:00', '[]')`;
-        yield* wake("tidewater-first");
-        if (kind === "list")
-          yield* sql`UPDATE kin_registers SET definition_json = ${after}, rev = rev + 1
-            WHERE register_id = 'expenses'`;
-        if (kind === "budget")
-          yield* sql`UPDATE kin_money_budgets SET limit_minor = 2000, set_at = ${yield* Clock.currentTimeMillis}`;
-        if (kind === "zone") yield* sql`UPDATE kin_trigger_settings SET time_zone = 'Asia/Kolkata'`;
-        if (kind === "recipe")
-          recipes = [
-            {
-              name: "dispatch",
-              kind: "typst",
-              title: "Dispatch",
-              description: "",
-              list: null,
-              numbered: false,
-              sensitive: false,
-              default: false,
-              inputs: [],
-              computed: [],
-              amount: null,
-              sheets: [],
-              workbook: null,
-              outputs: [],
-              instructions: "Text from an example must not reach a note.",
-              files: [],
-              commit: "a".repeat(40),
-              changed: { _tag: "starter" },
-              changedAt: yield* Clock.currentTimeMillis,
-            },
-          ];
-        yield* wake("tidewater-second");
-        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
-        assert.deepStrictEqual(yield* sessions(), [1, 1]);
-        const expected = {
-          list: ['list "Expenses": changed', "fields: costCentre (text)", "fields: none"],
-          budget: ['budget "Storage": changed', "$20", "$10"],
-          recipe: ['recipe "dispatch": added', "typst", "inputs: none"],
-          zone: ["the owner's time zone: changed", "Asia/Kolkata", "America/Chicago"],
-        }[kind];
-        for (const part of expected) assert.include(reads[0], JSON.stringify(part).slice(1, -1));
-        assert.notInclude(reads[0], "Text from an example");
-      }).pipe(
-        Effect.provide(carryHarness({ beforeTurn }, undefined, () => recipes)),
-        provideDeterministicTestRuntime,
-      );
-    },
-  );
+          default: false,
+          inputs: [],
+          computed: [],
+          amount: null,
+          sheets: [],
+          workbook: null,
+          outputs: [],
+          instructions: "Text from an example must not reach a note.",
+          files: [],
+          commit: "a".repeat(40),
+          changed: { _tag: "starter" },
+          changedAt: yield* Clock.currentTimeMillis,
+        },
+      ];
+      yield* wake("tidewater-second");
+      assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+      assert.deepStrictEqual(yield* sessions(), [1, 1]);
+      const expected = {
+        list: ['list "Expenses": changed', "fields: costCentre (text)", "fields: none"],
+        budget: ['budget "Storage": changed', "$20", "$10"],
+        recipe: ['recipe "dispatch": added', "typst", "inputs: none"],
+        zone: ["the owner's time zone: changed", "Asia/Kolkata", "America/Chicago"],
+      };
+      const note = reads[0]!;
+      for (const [kind, parts] of Object.entries(expected)) {
+        const [heading, ...values] = parts.map((part) => JSON.stringify(part).slice(1, -1));
+        const line = note.split("\n").find((candidate) => candidate.includes(heading!));
+        assert.isDefined(line, kind);
+        for (const value of values) assert.include(line, value, kind);
+      }
+      assert.notInclude(reads[0], "Text from an example");
+    }).pipe(
+      Effect.provide(carryHarness({ beforeTurn }, undefined, () => recipes)),
+      provideDeterministicTestRuntime,
+    );
+  });
 
   it.effect("continues after more than 40 changed index lines with the overflow sentence", () => {
     let index = "Invented index";

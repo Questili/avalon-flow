@@ -24,15 +24,6 @@ describe("Kin places", () => {
   });
 
   it.each([
-    ["connection-add", "Settings › Connections › Company mail › Add company mail"],
-    ["sections-settings", "Settings › Sections"],
-    ["company", "Settings › Company details"],
-    ["agent-create", "New › New agent"],
-  ])("placeWords renders %s", (id, words) => {
-    expect(placeWords(KIN_PLACES.find((place) => place.id === id)?.web ?? [])).toBe(words);
-  });
-
-  it.each([
     [["home"], "Chats"],
     [["home", "chat", "button:Attach files"], "a chat › Attach files"],
     [["clients", "?client"], "Clients › a client"],

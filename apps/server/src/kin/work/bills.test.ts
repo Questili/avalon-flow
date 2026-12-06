@@ -2728,42 +2728,49 @@ describe("bills in bulk", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect.each([
-    { country: "JP", home: "JPY", mark: "¥", currency: "JPY", assumed: true },
-    { country: "SE", home: "SEK", mark: "kr", currency: "SEK", assumed: true },
-    { country: "GB", home: "GBP", mark: "£", currency: "GBP", assumed: true },
-    { country: "KR", home: "KRW", mark: "₩", currency: "KRW", assumed: true },
-    { country: "PK", home: "PKR", mark: "Rs", currency: "PKR", assumed: true },
-    { country: "IN", home: "INR", mark: "Rs.", currency: "INR", assumed: true },
-    { country: "IN", home: "INR", mark: "rE.", currency: "INR", assumed: true },
-    { country: "MY", home: "MYR", mark: "RM", currency: "MYR", assumed: undefined },
-    { country: "NI", home: "NIO", mark: "C$", currency: undefined, assumed: undefined },
-  ] as const)(
-    "resolves $mark in a $home company with the expected certainty",
-    ({ country, home, mark, currency, assumed }) =>
+  it.effect(
+    "resolves each printed mark against its company's currency with the expected certainty",
+    () =>
       Effect.gen(function* () {
         yield* seed;
-        yield* setProfile(
-          orgId,
-          { _tag: "person", personId: rhea },
-          { country, homeCurrency: home },
-          undefined,
-        );
-        const added = yield* addPage(yield* upload("mark.jpg", "printed-mark"));
-        const { wakeupId } = yield* claimTurn(1);
-        yield* read({
-          bill: "B1",
-          vendor: "Harbor Cafe",
-          date: "2026-11-03",
-          amount: mark === "Rs." ? "980.00" : mark === "RM" ? "40" : mark === "kr" ? "120" : "42",
-          currencyMark: mark,
-        });
-        yield* endTurn(wakeupId);
-        const { bills } = yield* Bills.list(as(rhea), { orgId, batchId: added.batchId });
-        assert.deepStrictEqual(
-          bills.map(({ read }) => [read.currency, read.currencyAssumed]),
-          [[currency, assumed]],
-        );
+        const cases = [
+          { country: "JP", home: "JPY", mark: "¥", currency: "JPY", assumed: true },
+          { country: "SE", home: "SEK", mark: "kr", currency: "SEK", assumed: true },
+          { country: "GB", home: "GBP", mark: "£", currency: "GBP", assumed: true },
+          { country: "KR", home: "KRW", mark: "₩", currency: "KRW", assumed: true },
+          { country: "PK", home: "PKR", mark: "Rs", currency: "PKR", assumed: true },
+          { country: "IN", home: "INR", mark: "Rs.", currency: "INR", assumed: true },
+          { country: "IN", home: "INR", mark: "rE.", currency: "INR", assumed: true },
+          { country: "MY", home: "MYR", mark: "RM", currency: "MYR", assumed: undefined },
+          { country: "NI", home: "NIO", mark: "C$", currency: undefined, assumed: undefined },
+        ] as const;
+        for (const [index, { country, home, mark, currency, assumed }] of cases.entries()) {
+          yield* setProfile(
+            orgId,
+            { _tag: "person", personId: rhea },
+            { country, homeCurrency: home },
+            undefined,
+          );
+          const added = yield* addPage(
+            yield* upload("mark.jpg", `printed-mark-${index}`),
+            `printed-mark-${index}`,
+          );
+          const { wakeupId } = yield* claimTurn(index + 1);
+          yield* read({
+            bill: "B1",
+            vendor: `Harbor Cafe ${index}`,
+            date: "2026-11-03",
+            amount: mark === "Rs." ? "980.00" : mark === "RM" ? "40" : mark === "kr" ? "120" : "42",
+            currencyMark: mark,
+          });
+          yield* endTurn(wakeupId);
+          const { bills } = yield* Bills.list(as(rhea), { orgId, batchId: added.batchId });
+          assert.deepStrictEqual(
+            bills.map(({ read }) => [read.currency, read.currencyAssumed]),
+            [[currency, assumed]],
+            `${home} ${mark}`,
+          );
+        }
       }).pipe(Effect.provide(layer)),
   );
 
@@ -3773,38 +3780,41 @@ describe("bills in bulk", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect.each([
-    [{ date: "2026-11-22" }, "The date is after today."],
-    [{ date: "2016-11-20" }, "The date is more than ten years back: check it."],
-    [{ tax: "9007199254740992" }, "The tax isn't a valid amount."],
-    [{ tax: "-1" }, "The tax isn't a valid amount."],
-    [{ tax: "12.01" }, "The tax isn't a valid amount."],
-    [{ tax: "unclear" }, "The tax isn't a valid amount."],
-    [{ category: "retired" }, "Pick a category from Expenses."],
-    [{ amount: "-12" }, "Enter the amount."],
-    [{ amount: "0" }, "Enter the amount."],
-  ] as const)("refuses entered bill figures without writing: %j", ([change, message]) =>
+  it.effect("refuses entered bill figures without writing", () =>
     Effect.gen(function* () {
       const { first, batchId } = yield* billPair();
       // November 21 at the company, still November 20 in UTC.
       yield* TestClock.setTime(Date.parse("2026-11-20T19:00:00.000Z"));
       const before = yield* billRows;
       const beforeCard = yield* card(batchId);
-      const result = yield* keepEntered(first.sha256, {
-        ...enteredBill,
-        date: "2026-11-21",
-        ...change,
-      }).pipe(Effect.result);
-      assert.strictEqual(result._tag, "Failure");
-      if (result._tag === "Failure") assert.include(result.failure, { message });
-      assert.deepStrictEqual(yield* billRows, before);
-      assert.deepStrictEqual(yield* card(batchId), beforeCard);
-      assert.deepStrictEqual(yield* keepCounts, { expenses: 0, paid: 0, receipts: 0 });
-      if ("date" in change && change.date === "2026-11-22") {
-        yield* keepEntered(first.sha256, { ...enteredBill, date: "2026-11-21", tax: "0" });
-        const expense = yield* expenseOf(batchId);
-        assert.deepStrictEqual(expense.tax, { minor: 0, currency: "EUR" });
+      // The refusals are expressly required not to consume a request id or change the
+      // draft. Reusing both here checks that every bad attempt leaves a retry possible.
+      for (const [change, message] of [
+        [{ date: "2026-11-22" }, "The date is after today."],
+        [{ date: "2016-11-20" }, "The date is more than ten years back: check it."],
+        [{ tax: "9007199254740992" }, "The tax isn't a valid amount."],
+        [{ tax: "-1" }, "The tax isn't a valid amount."],
+        [{ tax: "12.01" }, "The tax isn't a valid amount."],
+        [{ tax: "unclear" }, "The tax isn't a valid amount."],
+        [{ category: "retired" }, "Pick a category from Expenses."],
+        [{ amount: "-12" }, "Enter the amount."],
+        [{ amount: "0" }, "Enter the amount."],
+      ] as const) {
+        const label = JSON.stringify(change);
+        const result = yield* keepEntered(first.sha256, {
+          ...enteredBill,
+          date: "2026-11-21",
+          ...change,
+        }).pipe(Effect.result);
+        assert.strictEqual(result._tag, "Failure", label);
+        if (result._tag === "Failure") assert.include(result.failure, { message }, label);
+        assert.deepStrictEqual(yield* billRows, before, label);
+        assert.deepStrictEqual(yield* card(batchId), beforeCard, label);
+        assert.deepStrictEqual(yield* keepCounts, { expenses: 0, paid: 0, receipts: 0 }, label);
       }
+      yield* keepEntered(first.sha256, { ...enteredBill, date: "2026-11-21", tax: "0" });
+      const expense = yield* expenseOf(batchId);
+      assert.deepStrictEqual(expense.tax, { minor: 0, currency: "EUR" });
     }).pipe(Effect.provide(layer)),
   );
 

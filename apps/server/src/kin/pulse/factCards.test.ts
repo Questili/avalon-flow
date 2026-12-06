@@ -39,8 +39,10 @@ import { Scheduler } from "../../scheduling/Scheduler.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
-import { authorityLayer } from "../chat/WakeupAuthority.testkit.ts";
+import { authorityLayerWithDatabase } from "../chat/WakeupAuthority.testkit.ts";
 import * as Kin from "../layer.ts";
+import * as KinPersistence from "../persistence/KinPersistence.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Reach from "../lead/Reach.ts";
 import { openAskLines } from "../questions/KinAsks.ts";
 import type { Services } from "../KinServer.ts";
@@ -51,6 +53,9 @@ import { plainFactCardTap } from "./plainFactCardTap.ts";
 import { factCards } from "./factCards.ts";
 import * as KinPulse from "./KinPulse.ts";
 import { untold } from "./told.ts";
+
+const database = KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
+const authorityLayer = authorityLayerWithDatabase(database);
 
 // Invented: Rhea's Ambermill. Zoya's W-1 waits on Arjun, W-2 on Rhea; Meera is a co-owner.
 const stamp = "1970-01-01T00:00:00.000Z";
@@ -918,20 +923,6 @@ it.effect(
     ),
 );
 
-it.effect("the holder's notice of Not mine names the person, not a pronoun", () =>
-  run((ctx) =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(NOW);
-      yield* tickAt(ctx, NOW);
-      const [card] = yield* cards(ctx);
-      yield* tap(ctx, arjunId, card!, "Not mine");
-      assert.deepStrictEqual(yield* noticesTo(ctx, zoyaId), [
-        "Arjun says W-1 Revised pilot quote doesn't wait on Arjun. Change who it waits on, or pick it up.",
-      ]);
-    }),
-  ),
-);
-
 it.effect(
   "Not mine quiets only the person who said it, and the answer stays on the task as Kin's comment",
   () =>
@@ -941,6 +932,9 @@ it.effect(
         yield* tickAt(ctx, NOW);
         const [card] = yield* cards(ctx);
         yield* tap(ctx, arjunId, card!, "Not mine");
+        assert.deepStrictEqual(yield* noticesTo(ctx, zoyaId), [
+          "Arjun says W-1 Revised pilot quote doesn't wait on Arjun. Change who it waits on, or pick it up.",
+        ]);
         assert.isFalse(yield* personSees(ctx, arjunId, "waiting_long", "W-1", NOW + HOUR));
         assert.isTrue(yield* ownerSees(ctx, "waiting_long", "W-1", NOW + HOUR));
         const comments = yield* ctx.sql<{ kind: string; body: string }>`SELECT

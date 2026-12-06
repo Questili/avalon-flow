@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
-import { createOxlintRuleHarness } from "../test/utils.ts";
+import { kinRuleFixtures } from "./kin-fixtures.testkit.ts";
 
-const state = createOxlintRuleHarness("t3code/kin-owner-level", { filename: "fixture.ts" });
+const state = kinRuleFixtures("t3code/kin-owner-level", { filename: "fixture.ts" });
 
 // RequestAction before the co-owner fix: a co-owner's answer in her own chat counted as a member's (G01).
 state.invalid(
@@ -20,3 +20,5 @@ state.valid(
 );
 state.valid("allows a presence check", "const known = ownerPersonId !== undefined;");
 state.valid("allows the record holder's id", "const mine = row.ownerId === personId;");
+
+state.check();

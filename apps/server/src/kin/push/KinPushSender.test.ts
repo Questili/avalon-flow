@@ -17,7 +17,6 @@ import {
   kinPeopleChatTeamId,
   KIN_DEVICE_LINKED_NOTICE,
 } from "@t3tools/contracts";
-import * as Arbitrary from "effect/Arbitrary";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Clock from "effect/Clock";
@@ -35,7 +34,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as SessionStore from "../../auth/SessionStore.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { layerKinAuthTest, repairProofKey } from "../auth/ProofKeySessions.testkit.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
@@ -140,8 +139,9 @@ const buildOn = <A, E, R>(
       ),
     ),
   );
+const sqlite = makeMigratedSqliteLayer();
 const build = (apns: ReturnType<typeof makeApns>, fcm?: ReturnType<typeof makeFcm>) =>
-  buildOn(apns, Sqlite.layerMemory, fcm);
+  buildOn(apns, sqlite, fcm);
 // Real T3 auth with Kin's proof key hooks, so revocations write what #54 writes.
 const buildRelay = (apns: ReturnType<typeof makeApns>) =>
   buildOn(apns, layerKinAuthTest("kin-push-"));
@@ -1446,82 +1446,31 @@ describe("KinPushSender", () => {
         apns.sent.map((push) => (push.payload as { aps: { badge: number } }).aps.badge),
         [2, 2],
       );
+      const ringAfterReadingDm = () =>
+        Effect.gen(function* () {
+          yield* sql`UPDATE kin_read_state SET last_read_seq = (SELECT MAX(seq) FROM kin_messages
+            WHERE org_id = 'org_01' AND chat_id = 'chat_dm')
+            WHERE org_id = 'org_01' AND chat_id = 'chat_dm' AND member_id = 'm_owner_dm'`;
+          apns.sent.length = 0;
+          const messageId = yield* postMessage(sql, dm, "posted", { chatId: "chat_dm" });
+          yield* notify({ _tag: "message", orgId, messageId });
+          return apns.sent.map((push) => (push.payload as { aps: { badge: number } }).aps.badge);
+        });
+
+      yield* postMessage(sql, { personId: member, memberId: "m_priya" });
+      assert.deepStrictEqual(yield* ringAfterReadingDm(), [3, 3], "visible unread group");
+      yield* sql`UPDATE kin_chats SET archived_at = ${T} WHERE chat_id = 'chat_team'`;
+      assert.deepStrictEqual(yield* ringAfterReadingDm(), [1, 1], "archived group");
+      yield* sql`UPDATE kin_chats SET archived_at = NULL WHERE chat_id = 'chat_team'`;
+      yield* sql`UPDATE kin_chat_members SET left_at = ${T} WHERE member_id = 'm_owner'`;
+      assert.deepStrictEqual(yield* ringAfterReadingDm(), [1, 1], "group the owner left");
+      yield* sql`UPDATE kin_chat_members SET left_at = NULL WHERE member_id = 'm_owner'`;
+      yield* sql`INSERT INTO kin_read_state (org_id, chat_id, member_id, last_read_seq, updated_at)
+        SELECT 'org_01', 'chat_team', 'm_owner', MAX(seq), ${T} FROM kin_messages
+        WHERE org_id = 'org_01' AND chat_id = 'chat_team'`;
+      assert.deepStrictEqual(yield* ringAfterReadingDm(), [1, 1], "caught-up group");
     }).pipe(Effect.provide(build(apns)));
   });
-
-  // Generated chats, readers and waiting items: the icon says what the Chats list adds up.
-  const said = Arbitrary.all({
-    inTeam: Arbitrary.schema(Schema.Boolean),
-    by: Arbitrary.schema(Schema.Literals(["owner", "priya", "lead", "system"])),
-    silent: Arbitrary.schema(Schema.Boolean),
-  });
-  const state = Arbitrary.all({
-    messages: Arbitrary.array(said, { maxLength: 12 }),
-    teamRead: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 14 }))),
-    dmRead: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 14 }))),
-    waiting: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 }))),
-    teamArchived: Arbitrary.schema(Schema.Boolean),
-    leftTeam: Arbitrary.schema(Schema.Boolean),
-  });
-  it.effect.prop(
-    "the badge is the unread total of the chats the Chats list shows",
-    [state],
-    ([world]) => {
-      const apns = makeApns();
-      return Effect.gen(function* () {
-        const { notify, sql } = yield* seed;
-        const chats = yield* Repository.KinChatRepository;
-        for (const message of world.messages) {
-          const chatId = message.inTeam ? "chat_team" : "chat_dm";
-          const author: Author =
-            message.by === "owner"
-              ? { personId: owner, memberId: message.inTeam ? "m_owner" : "m_owner_dm" }
-              : message.by === "priya" && message.inTeam
-                ? { personId: member, memberId: "m_priya" }
-                : message.by === "lead"
-                  ? { agentMemberId: message.inTeam ? "m_fin" : "m_fin_dm" }
-                  : "system";
-          yield* postMessage(sql, author, "posted", { chatId, silent: message.silent });
-        }
-        for (const [chatId, memberId, seq] of [
-          ["chat_team", "m_owner", world.teamRead],
-          ["chat_dm", "m_owner_dm", world.dmRead],
-        ] as const)
-          yield* sql`INSERT INTO kin_read_state (org_id, chat_id, member_id, last_read_seq,
-              updated_at) VALUES ('org_01', ${chatId}, ${memberId}, ${seq}, ${T})`;
-        for (let index = 0; index < world.waiting; index++)
-          yield* sql`INSERT INTO kin_waiting (waiting_id, org_id, person_id, chat_id, reason,
-              created_at) VALUES (${`wait_${index}`}, 'org_01', ${owner}, 'chat_dm', 'question', ${T})`;
-        if (world.teamArchived)
-          yield* sql`UPDATE kin_chats SET archived_at = ${T} WHERE chat_id = 'chat_team'`;
-        if (world.leftTeam)
-          yield* sql`UPDATE kin_chat_members SET left_at = ${T} WHERE member_id = 'm_owner'`;
-        const ring = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
-          chatId: "chat_dm",
-        });
-        // What the Chats list shows: each chat's own unread, for the chats it lists.
-        let listed = 0;
-        for (const [chatId, memberId] of [
-          ["chat_team", "m_owner"],
-          ["chat_dm", "m_owner_dm"],
-        ] as const) {
-          if (chatId === "chat_team" && (world.teamArchived || world.leftTeam)) continue;
-          listed += yield* chats.unreadCount({
-            orgId,
-            chatId: KinChatId.make(chatId),
-            memberId: KinMemberId.make(memberId),
-          });
-        }
-        yield* notify({ _tag: "message", orgId, messageId: ring });
-        const badges = apns.sent.map(
-          (push) => (push.payload as { aps: { badge: number } }).aps.badge,
-        );
-        // The DM rings both of the owner's devices with the same number.
-        assert.deepStrictEqual(badges, [listed, listed]);
-      }).pipe(Effect.provide(build(apns)));
-    },
-    { arbitrary: { runs: 30 } },
-  );
 
   it.effect("tells a person on their phones each time they link a device, loud", () => {
     const apns = makeApns();

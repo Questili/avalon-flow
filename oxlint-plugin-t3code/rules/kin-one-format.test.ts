@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
-import { createOxlintRuleHarness } from "../test/utils.ts";
+import { kinRuleFixtures } from "./kin-fixtures.testkit.ts";
 
-const state = createOxlintRuleHarness("t3code/kin-one-format", { filename: "fixture.ts" });
+const state = kinRuleFixtures("t3code/kin-one-format", { filename: "fixture.ts" });
 
 // Each invalid case is a copy that drifted before contracts held the one source.
 state.invalid(
@@ -51,3 +51,5 @@ state.valid(
   'const shown = new Intl.NumberFormat("en-US").format(n);',
 );
 state.valid("allows the one source", 'const shown = formatKinWhen(at, "day", { zone });');
+
+state.check();

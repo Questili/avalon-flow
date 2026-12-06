@@ -146,23 +146,16 @@ describe("New task on the web", () => {
     await userEvent.click(page.getByRole("button", { name: /^More/ }));
     const client = page.getByRole("combobox", { name: "Client" });
     await userEvent.click(client);
+    await userEvent.fill(client, "nobody");
+    await expect.element(page.getByText("No client named “nobody”")).toBeVisible();
     await userEvent.fill(client, "zephyr");
     await userEvent.click(page.getByRole("option", { name: "Zephyr Kitchens" }));
-    expect(host.searched).toEqual(["zephyr"]);
+    expect(host.searched).toEqual(["nobody", "zephyr"]);
     await userEvent.click(page.getByRole("button", { name: "Add task" }));
     await vi.waitFor(() =>
       expect(host.created).toEqual([
         expect.objectContaining({ title: "Book the kitchen audit", party: "C-120" }),
       ]),
     );
-  });
-
-  it("says plainly when the host knows no client by that name", async () => {
-    setup();
-    await using _screen = await render(<NewTask />);
-    await userEvent.click(page.getByRole("button", { name: /^More/ }));
-    await userEvent.click(page.getByRole("combobox", { name: "Client" }));
-    await userEvent.keyboard("nobody");
-    await expect.element(page.getByText("No client named “nobody”")).toBeVisible();
   });
 });

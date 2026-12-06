@@ -6,7 +6,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { setAway } from "./awaySet.ts";
 
@@ -15,7 +15,7 @@ const agentId = KinAgentId.make("chief");
 const at = "2026-11-18T00:00:00.000Z";
 // Wednesday 18 Nov 2026, 11:30 in Zoya's Kolkata.
 const NOW = Date.UTC(2026, 10, 18, 6);
-const layer = Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory);
+const layer = Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer());
 
 const message = (chatId: string, messageId: string, extra: Record<string, unknown> = {}) => ({
   _tag: "chat.message",
@@ -217,17 +217,18 @@ describe("away_set", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect.each([
-    ["2026-11-17", "Tue 17 Nov has passed on their calendar (today is Wed 18 Nov)"],
-    ["2027-11-19", "Fri 19 Nov 2027 is more than a year away"],
-  ] as const)("%s is refused", ([until, why]) =>
+  it.effect("refuses dates outside the calendar window without changing the stored date", () =>
     Effect.gen(function* () {
       yield* setup("own");
       const before = yield* awayDates();
-      const exit = yield* Effect.exit(setAway(turn("own"), { until }));
-      assert.include(JSON.stringify(exit), why);
-      assert.deepStrictEqual(yield* awayDates(), before);
-      // A year from today is still allowed.
+      for (const [until, why] of [
+        ["2026-11-17", "Tue 17 Nov has passed on their calendar (today is Wed 18 Nov)"],
+        ["2027-11-19", "Fri 19 Nov 2027 is more than a year away"],
+      ] as const) {
+        const exit = yield* Effect.exit(setAway(turn("own"), { until }));
+        assert.include(JSON.stringify(exit), why);
+        assert.deepStrictEqual(yield* awayDates(), before);
+      }
       assert.strictEqual(
         (yield* setAway(turn("own"), { until: "2027-11-18" })).until,
         "2027-11-18",

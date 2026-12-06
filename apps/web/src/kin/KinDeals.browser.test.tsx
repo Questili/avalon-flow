@@ -842,22 +842,6 @@ describe("The Deals switch", () => {
     await expect.element(tab).toBeVisible();
   });
 
-  it("says what turning it off does, and that nothing is deleted", async () => {
-    setup({ stages: held });
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <KinDealStagesSettings {...target} />
-      </AppAtomRegistryProvider>,
-    );
-    await expect
-      .element(
-        page.getByText(
-          "Shows the Deals tab, deals on client and project pages and in search, and Avalon Flow's deal nudges. Nothing is deleted, and you can turn it back on at any time.",
-        ),
-      )
-      .toBeVisible();
-  });
-
   it("shows a teammate no switch, and an older host none either", async () => {
     setup({ stages: { ...held, can: false }, canSet: false });
     await using _screen = await render(

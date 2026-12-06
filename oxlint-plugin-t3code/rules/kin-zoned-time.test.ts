@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
-import { createOxlintRuleHarness } from "../test/utils.ts";
+import { kinRuleFixtures } from "./kin-fixtures.testkit.ts";
 
-const state = createOxlintRuleHarness("t3code/kin-zoned-time", { filename: "fixture.ts" });
+const state = kinRuleFixtures("t3code/kin-zoned-time", { filename: "fixture.ts" });
 
 // widgets/reminderCard.ts before check-ins followed the owner's zone: its own read, UTC when unset.
 state.invalid(
@@ -38,3 +38,5 @@ state.valid(
   "allows other settings reads",
   "const rows = yield* sql`SELECT quiet_hours_json FROM kin_trigger_settings WHERE org_id = ${orgId}`;",
 );
+
+state.check();

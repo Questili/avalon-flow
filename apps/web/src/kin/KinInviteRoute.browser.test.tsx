@@ -70,17 +70,6 @@ function visitor(state: Partial<typeof join>) {
 }
 
 describe("the invite page", () => {
-  it("says it is joining while the join is under way, then shows how it went", async () => {
-    const router = inviteRouter();
-    await using _screen = await render(<RouterProvider router={router} />, { router: false });
-
-    await expect.element(page.getByText("Joining your team…")).toBeVisible();
-
-    join.settle("spent");
-    await expect.element(page.getByText("This invite link no longer works")).toBeVisible();
-    expect(page.getByText("Joining your team…").elements()).toHaveLength(0);
-  });
-
   it("shows the waiting line when mounted the way the app starts, after the router's first load", async () => {
     const router = inviteRouter();
     // As main.tsx does: nothing is drawn until the first load settles.
@@ -91,6 +80,7 @@ describe("the invite page", () => {
 
     join.settle("spent");
     await expect.element(page.getByText("This invite link no longer works")).toBeVisible();
+    expect(page.getByText("Joining your team…").elements()).toHaveLength(0);
   });
 
   it("on a phone, says only one moment while it asks the host about the app, and joins nothing", async () => {

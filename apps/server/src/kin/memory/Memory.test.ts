@@ -17,7 +17,7 @@ import * as Logger from "effect/Logger";
 import * as TestClock from "effect/testing/TestClock";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { ownerOnlyWakeup } from "../lead/Audience.testkit.ts";
 import * as Memory from "./Memory.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
@@ -47,7 +47,9 @@ const databaseLayer = Layer.effectDiscard(
       yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES (${org}, 'Fixture', '2026-11-01')`;
     }
   }),
-).pipe(Layer.provideMerge(KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory))));
+).pipe(
+  Layer.provideMerge(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()))),
+);
 
 it.effect("memory and Work use the saved owner zone or the host zone", () =>
   Effect.gen(function* () {
@@ -116,7 +118,9 @@ it.effect("reads every touched memory path with one log, including edits that we
     yield* commit("kin(finance): owner edits item");
     yield* fs.writeFileString(title, "Original Harborview renewal terms");
     yield* commit("kin(finance): owner undoes edit");
-    for (let index = 1; index < 500; index++)
+    const itemLimit = 31;
+    const overflow = 9;
+    for (let index = 1; index < itemLimit + overflow; index++)
       yield* fs.writeFileString(`${writer}/claims/item-${index}.md`, "Invented");
     yield* run(["add", "--", "claims"]);
     yield* commit("Tidewater Freight");
@@ -136,35 +140,36 @@ it.effect("reads every touched memory path with one log, including edits that we
     yield* Effect.gen(function* () {
       const memory = yield* Memory.Memory;
       const one = yield* memory.changedItems!(orgA, before, after, {
-        limit: 31,
+        limit: itemLimit,
         excludeSubjects: new Set(["Tidewater Freight"]),
       });
       expect(one.items).toMatchObject([
         { path: "claims/harborview-terms.md", subject: "kin(finance): owner undoes edit" },
       ]);
       const all = yield* memory.changedItems!(orgA, before, after, {
-        limit: 31,
+        limit: itemLimit,
         excludeSubjects: new Set(),
       });
-      expect(all.items).toHaveLength(31);
-      expect(all.overflow).toBe(469);
+      expect(all.items).toHaveLength(itemLimit);
+      expect(all.overflow).toBe(overflow);
       expect(calls).toHaveLength(2);
       expect(calls.every((args) => args.includes("log"))).toBe(true);
       const bad = yield* memory.changedItems!(orgA, "--all", after, {
-        limit: 31,
+        limit: itemLimit,
         excludeSubjects: new Set(),
       }).pipe(Effect.flip);
       expect(bad).toMatchObject({ _tag: "MemoryChangeHeadInvalid" });
       expect(calls).toHaveLength(2);
 
       // A path-filtered log can walk past commits that never touched Memory.
+      const commitLimit = (SESSION_CHANGES_CAP + 1) * 4;
       yield* real.run({
         operation: "Test.memoryHistory",
         command: "git",
         cwd: writer,
         args: ["fast-import", "--quiet"],
         stdin: Array.from(
-          { length: 2_000 },
+          { length: commitLimit + 8 },
           (_, n) =>
             `commit refs/heads/main\ncommitter Meera <meera@example.invalid> ${n + 2_000_000_000} +0000\n` +
             `data 6\nUpdate\n${n === 0 ? `from ${after}\n` : ""}M 100644 inline notes.txt\ndata 1\n${n % 2}\n\n`,
@@ -176,7 +181,7 @@ it.effect("reads every touched memory path with one log, including edits that we
         excludeSubjects: new Set(),
       });
       expect(calls).toHaveLength(3);
-      expect(calls[2]).toContain(`--max-count=${(SESSION_CHANGES_CAP + 1) * 4}`);
+      expect(calls[2]).toContain(`--max-count=${commitLimit}`);
       expect(distant.items).toEqual([]);
       expect(distant.overflow).toBeGreaterThan(0);
     }).pipe(Effect.provide(service));

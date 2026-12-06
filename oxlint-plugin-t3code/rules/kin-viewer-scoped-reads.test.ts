@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
-import { createOxlintRuleHarness } from "../test/utils.ts";
+import { kinRuleFixtures } from "./kin-fixtures.testkit.ts";
 
-const scoped = createOxlintRuleHarness("t3code/kin-viewer-scoped-reads", {
+const scoped = kinRuleFixtures("t3code/kin-viewer-scoped-reads", {
   filename: "fixture.ts",
 });
 
@@ -60,7 +60,7 @@ scoped.invalid(
   });`,
 );
 
-const readModel = createOxlintRuleHarness("t3code/kin-viewer-scoped-reads", {
+const readModel = kinRuleFixtures("t3code/kin-viewer-scoped-reads", {
   filename: "fixture.ts",
   ruleOptions: [{ readModel: true }],
 });
@@ -89,7 +89,7 @@ readModel.valid(
   "export const pullNumber = (url: string) => Number.parseInt(url, 10);",
 );
 
-const transport = createOxlintRuleHarness("t3code/kin-viewer-scoped-reads", {
+const transport = kinRuleFixtures("t3code/kin-viewer-scoped-reads", {
   filename: "fixture.ts",
   ruleOptions: [{ transport: true }],
 });
@@ -152,3 +152,7 @@ scoped.valid(
     return yield* sql\`SELECT * FROM kin_records r WHERE r.org_id = \${lead.orgId}\`;
   });`,
 );
+
+scoped.check("checks viewer propagation");
+readModel.check("checks exported read models");
+transport.check("checks transport reads");

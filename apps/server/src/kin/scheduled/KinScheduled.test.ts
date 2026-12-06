@@ -65,6 +65,7 @@ import { ALLOWANCE_WAIT, failurePause, markAdmission, recordRun, scheduledGate }
 import { scheduledId } from "./rows.ts";
 import { LOST_SETUP, privateDirectChat, recordPersonalSetup } from "./personal.ts";
 import { runKinMigrations } from "../persistence/KinMigrations.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { PERSONAL_RUN_REFUSAL } from "./personalTools.ts";
 import { GIVE_UP_MS } from "../handler/stale.ts";
 
@@ -147,7 +148,7 @@ const layersFor = (
     Layer.provideMerge(fixture(items, sqlite === undefined ? {} : { sqlite })),
   );
 const seedItems = [reminder, repeat, decision, ...selfFollowUps];
-const layer = layersFor(seedItems);
+const layer = layersFor(seedItems, makeMigratedSqliteLayer());
 const setup = Effect.fn("test.scheduled.setup")(function* () {
   yield* seed();
   yield* TestClock.setTime(at);

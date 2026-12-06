@@ -44,29 +44,20 @@ function Detail(props: { readonly onRemove: () => void }) {
 }
 
 describe("Kin details over Settings", () => {
-  it("open in front of the Settings modal and take clicks", async () => {
+  it("handles detail clicks above Settings, then replaces it with the form until Back", async () => {
     const onRemove = vi.fn();
-    await using _screen = await render(
+    await using screen = await render(
       <AppRouteModal label="Settings">
         <Detail onRemove={onRemove} />
       </AppRouteModal>,
       { router: "/kin?settings=team" },
     );
-
     const remove = page.getByRole("button", { name: "Remove access" });
     await expect.element(remove).toBeVisible();
     expect(onTop(remove.element() as HTMLElement)).toBe(true);
     await userEvent.click(remove);
     expect(onRemove).toHaveBeenCalledOnce();
-  });
 
-  it("show one sheet at a time: a form replaces its detail, and Back closes the form", async () => {
-    await using screen = await render(
-      <AppRouteModal label="Settings">
-        <Detail onRemove={() => {}} />
-      </AppRouteModal>,
-      { router: "/kin?settings=team" },
-    );
     screen.router!.history.push("/kin?settings=team&profile=p1");
 
     await userEvent.click(page.getByRole("button", { name: "Set away" }));
