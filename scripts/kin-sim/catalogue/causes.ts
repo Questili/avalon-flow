@@ -3,6 +3,14 @@ import ts from "typescript-legacy";
 import { localTargets, predicates, prop, textOf, type SourceReader } from "./source.ts";
 
 const rpc = Contracts.WsRpcGroup.requests;
+export const cashProjectionMethod = (() => {
+  const matches = [...rpc.values()].filter(
+    (method) => method.payloadSchema === Contracts.KinOutlookInput,
+  );
+  if (matches.length !== 1)
+    throw new Error("Expected one cash projection read in the RPC contract");
+  return matches[0]!._tag;
+})();
 const groups = new Map(
   Object.entries(Contracts).flatMap(([key, value]) =>
     /METHODS$/.test(key) && typeof value === "object" && value !== null
@@ -173,6 +181,12 @@ export function explainBranch(node: ts.Node, kind: string, resolver: CauseResolv
           )
         : localTargets(node);
   const tags = resolver.methods(target);
+  const priorFailureGuard =
+    kind === "toast"
+      ? here
+          .slice(1)
+          .find(({ condition }) => /_tag.*Failure|AsyncResult\.isFailure/.test(textOf(condition)))
+      : undefined;
   const input =
     flag ??
     (kind === "pending" && isJsx(node)
@@ -180,8 +194,13 @@ export function explainBranch(node: ts.Node, kind: string, resolver: CauseResolv
       : undefined) ??
     (nearest ? (nearest.positive ? "" : "not ") + textOf(nearest.condition) : undefined);
   const opening = ["dialog", "sheet", "menu", "popover"].includes(kind) && input === undefined;
+  const outcome = priorFailureGuard
+    ? priorFailureGuard.positive
+      ? textOf(priorFailureGuard.condition)
+      : `not (${textOf(priorFailureGuard.condition)})`
+    : undefined;
   const condition = input
-    ? `Rendered when ${input}.`
+    ? `Rendered when ${input}${outcome ? ` and ${outcome}` : ""}.`
     : opening
       ? "Open this overlay from its screen."
       : kind === "toast"

@@ -886,7 +886,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Add teammate dialog: Something didn't load"
+    "label": "Add teammate dialog: The action or read failed"
   },
   {
     "id": "web.add-teammate-dialog.banner-error-kin-team-add-copy-linkdropped",
@@ -1482,28 +1482,28 @@
     "surface": "web",
     "screen": "Agent sheet",
     "reach": "/kin/$environmentId/$orgId/$chatId › sheet:Agent",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinLeadSheet.tsx:219",
     "cause": "Rendered when clearState === \"failed\".",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Agent sheet: Shows p"
+    "label": "Agent sheet: The action or read failed"
   },
   {
     "id": "web.agent-sheet.failed-mutestate-failed",
     "surface": "web",
     "screen": "Agent sheet",
     "reach": "/kin/$environmentId/$orgId/$chatId › sheet:Agent",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinLeadSheet.tsx:191",
     "cause": "Rendered when muteState === \"failed\".",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Agent sheet: Shows p"
+    "label": "Agent sheet: The action or read failed"
   },
   {
     "id": "web.agent-sheet.pending",
@@ -1744,6 +1744,20 @@
     "label": "Agent visual: Shows Visual Frame"
   },
   {
+    "id": "web.app-routes.failed-kinshowsupdatedpage-error",
+    "surface": "web",
+    "screen": "App routes",
+    "reach": "/",
+    "state": "variant",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/web/src/routes/__root.tsx:274",
+    "cause": "Rendered when kinShowsUpdatedPage(error).",
+    "builds": ["web-kin-only"],
+    "product": "avalon-flow",
+    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "label": "App routes: Shows Updated Page"
+  },
+  {
     "id": "web.ask-card-blocks.pending",
     "surface": "web",
     "screen": "Ask card blocks",
@@ -1881,7 +1895,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Avalon Flow's computer › Phone apps: Something didn't load"
+    "label": "Avalon Flow's computer › Phone apps: The action or read failed"
   },
   {
     "id": "web.avalon-flow-s-computer-phone-apps.loading-builds-null",
@@ -1951,7 +1965,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Avalon Flow's computer › Status: Something didn't load"
+    "label": "Avalon Flow's computer › Status: The action or read failed"
   },
   {
     "id": "web.avalon-flow-s-computer-status.pending",
@@ -2021,7 +2035,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Away row (profile): Something didn't load"
+    "label": "Away row (profile): The action or read failed"
   },
   {
     "id": "web.away-row-profile.dialog",
@@ -2866,7 +2880,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Chat list (Kin sidebar): Something didn't load"
+    "label": "Chat list (Kin sidebar): The action or read failed"
   },
   {
     "id": "web.chat-list-kin-sidebar.empty",
@@ -3202,7 +3216,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Client last contact: Something didn't load"
+    "label": "Client last contact: The action or read failed"
   },
   {
     "id": "web.client-last-contact.pending-kin-clients-touchsave",
@@ -4210,7 +4224,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Coding agent keys: Something didn't load"
+    "label": "Coding agent keys: The action or read failed"
   },
   {
     "id": "web.coding-agent-keys.banner-error-kin-tasks-keys-copy-addressunknown",
@@ -4308,7 +4322,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Coding agent keys: Something didn't load"
+    "label": "Coding agent keys: The action or read failed"
   },
   {
     "id": "web.coding-agent-keys.loading-guide-null",
@@ -4637,14 +4651,14 @@
     "surface": "web",
     "screen": "Company time zone",
     "reach": "/settings/company › Time zone",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner", "co-owner"],
     "source": "apps/web/src/kin/KinCompanyTimeZone.tsx:64",
     "cause": "Rendered when state === \"failed\".",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Company time zone: Shows span"
+    "label": "Company time zone: The action or read failed"
   },
   {
     "id": "web.company-time-zone.pending",
@@ -5008,7 +5022,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Connection sign-in window: Something didn't load"
+    "label": "Connection sign-in window: The action or read failed"
   },
   {
     "id": "web.connection-sign-in-window.banner-error-2",
@@ -5022,7 +5036,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Connection sign-in window: Something didn't load"
+    "label": "Connection sign-in window: The action or read failed"
   },
   {
     "id": "web.connection-sign-in-window.pending",
@@ -5304,7 +5318,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Credit note row: Something didn't load"
+    "label": "Credit note row: The action or read failed"
   },
   {
     "id": "web.credit-note-row.pending-kin-credit-notes-issue",
@@ -5395,14 +5409,14 @@
     "surface": "web",
     "screen": "Daily limit",
     "reach": "/settings/company › Daily limit",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner", "co-owner"],
     "source": "apps/web/src/kin/KinDailyLimit.tsx:63",
     "cause": "Rendered when failed.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Daily limit: Shows span"
+    "label": "Daily limit: The action or read failed"
   },
   {
     "id": "web.dates.badge-error-kin-dates-overdue",
@@ -5440,7 +5454,7 @@
     "state": "failed:no-answer",
     "roles": ["owner", "co-owner", "lead"],
     "source": "apps/web/src/kin/KinWorkDates.tsx:269",
-    "cause": "kin.work.confirm → The read returns no usable answer; show the connection advice and Retry.",
+    "cause": "Rendered when state._tag === \"failed\". The read returns no usable answer; show the connection advice and Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -5668,7 +5682,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Deal page: Something didn't load"
+    "label": "Deal page: The action or read failed"
   },
   {
     "id": "web.deal-page.empty-page-steps-length-0",
@@ -5934,7 +5948,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Deals: Something didn't load"
+    "label": "Deals: The action or read failed"
   },
   {
     "id": "web.deals.banner-error-2",
@@ -5948,7 +5962,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Deals: Something didn't load"
+    "label": "Deals: The action or read failed"
   },
   {
     "id": "web.deals.dialog",
@@ -6116,7 +6130,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Deals: Something didn't load"
+    "label": "Deals: The action or read failed"
   },
   {
     "id": "web.deals.failed-notread-null-state-tag-failed-2",
@@ -6130,7 +6144,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Deals: Something didn't load"
+    "label": "Deals: The action or read failed"
   },
   {
     "id": "web.deals.first-run-state-value-cancreate-props-closed-props-onnew-nul",
@@ -6452,21 +6466,21 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Developer feed rows: Something didn't load"
+    "label": "Developer feed rows: The action or read failed"
   },
   {
     "id": "web.developer-feed-rows.failed-more-failed-true",
     "surface": "web",
     "screen": "Developer feed rows",
     "reach": "Settings › Developer › feeds",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner", "co-owner"],
     "source": "apps/web/src/kin/KinDeveloperRows.tsx:97",
     "cause": "Rendered when more?.failed === true.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Developer feed rows: Shows p"
+    "label": "Developer feed rows: The action or read failed"
   },
   {
     "id": "web.developer-feed-rows.loading",
@@ -6578,7 +6592,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Developer panel: Something didn't load"
+    "label": "Developer panel: The action or read failed"
   },
   {
     "id": "web.developer-panel.loading-focus-null",
@@ -6788,7 +6802,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Doc file dialog: Something didn't load"
+    "label": "Doc file dialog: The action or read failed"
   },
   {
     "id": "web.doc-file-dialog.dialog",
@@ -6914,7 +6928,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Doc page: Something didn't load"
+    "label": "Doc page: The action or read failed"
   },
   {
     "id": "web.doc-page.banner-error-2",
@@ -6928,7 +6942,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Doc page: Something didn't load"
+    "label": "Doc page: The action or read failed"
   },
   {
     "id": "web.doc-page.banner-success-kin-docs-restored",
@@ -7176,7 +7190,7 @@
     "state": "loading",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinDocPage.tsx:768",
-    "cause": "kin.docs.label → Rendered when state.loading.",
+    "cause": "kin.docs.history → Rendered when state.loading.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -7474,7 +7488,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Doc reader: Something didn't load"
+    "label": "Doc reader: The action or read failed"
   },
   {
     "id": "web.doc-reader.banner-warning-kin-docs-oldversion",
@@ -7733,14 +7747,14 @@
     "surface": "web",
     "screen": "Docs list / search hits",
     "reach": "/kin/$environmentId/$orgId/docs",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinDocsList.tsx:218",
     "cause": "Rendered when failed.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Docs list / search hits: Shows p"
+    "label": "Docs list / search hits: The action or read failed"
   },
   {
     "id": "web.docs-list-search-hits.failed-kin-docs-loadfailed-2.busy",
@@ -7750,7 +7764,7 @@
     "state": "failed:busy",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinDocsList.tsx:598",
-    "cause": "kin.docs.label → The read returns unavailable or disabled; show the busy message and Retry.",
+    "cause": "kin.docs.list → The read returns unavailable or disabled; show the busy message and Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -7764,7 +7778,7 @@
     "state": "failed:conflict",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinDocsList.tsx:598",
-    "cause": "kin.docs.label → The read returns conflict; show that the item changed without Retry.",
+    "cause": "kin.docs.list → The read returns conflict; show that the item changed without Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -7778,7 +7792,7 @@
     "state": "failed:not-found",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinDocsList.tsx:598",
-    "cause": "kin.docs.label → The read returns not found; show that the item is gone without Retry.",
+    "cause": "kin.docs.list → The read returns not found; show that the item is gone without Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -7792,7 +7806,7 @@
     "state": "failed:invalid",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinDocsList.tsx:598",
-    "cause": "kin.docs.label → The read returns an invalid request reason; show the host's message without Retry.",
+    "cause": "kin.docs.list → The read returns an invalid request reason; show the host's message without Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -7806,7 +7820,7 @@
     "state": "failed:no-answer",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinDocsList.tsx:598",
-    "cause": "kin.docs.label → The read returns no usable answer; show the connection advice and Retry.",
+    "cause": "kin.docs.list → The read returns no usable answer; show the connection advice and Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -7820,7 +7834,7 @@
     "state": "refused:not-allowed",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinDocsList.tsx:598",
-    "cause": "kin.docs.label → The read returns not allowed; show the host's refusal without Retry.",
+    "cause": "kin.docs.list → The read returns not allowed; show the host's refusal without Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -7834,7 +7848,7 @@
     "state": "refused:device",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinDocsList.tsx:598",
-    "cause": "kin.docs.label → The read returns a device authorization error; no Retry.",
+    "cause": "kin.docs.list → The read returns a device authorization error; no Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -7848,7 +7862,7 @@
     "state": "failed:busy",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinDocsList.tsx:573",
-    "cause": "kin.docs.label → The read returns unavailable or disabled; show the busy message and Retry.",
+    "cause": "kin.docs.list → The read returns unavailable or disabled; show the busy message and Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -7862,7 +7876,7 @@
     "state": "failed:conflict",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinDocsList.tsx:573",
-    "cause": "kin.docs.label → The read returns conflict; show that the item changed without Retry.",
+    "cause": "kin.docs.list → The read returns conflict; show that the item changed without Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -7876,7 +7890,7 @@
     "state": "failed:not-found",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinDocsList.tsx:573",
-    "cause": "kin.docs.label → The read returns not found; show that the item is gone without Retry.",
+    "cause": "kin.docs.list → The read returns not found; show that the item is gone without Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -7890,7 +7904,7 @@
     "state": "failed:invalid",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinDocsList.tsx:573",
-    "cause": "kin.docs.label → The read returns an invalid request reason; show the host's message without Retry.",
+    "cause": "kin.docs.list → The read returns an invalid request reason; show the host's message without Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -7904,7 +7918,7 @@
     "state": "failed:no-answer",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinDocsList.tsx:573",
-    "cause": "kin.docs.label → The read returns no usable answer; show the connection advice and Retry.",
+    "cause": "kin.docs.list → The read returns no usable answer; show the connection advice and Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -7918,7 +7932,7 @@
     "state": "refused:not-allowed",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinDocsList.tsx:573",
-    "cause": "kin.docs.label → The read returns not allowed; show the host's refusal without Retry.",
+    "cause": "kin.docs.list → The read returns not allowed; show the host's refusal without Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -7932,7 +7946,7 @@
     "state": "refused:device",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinDocsList.tsx:573",
-    "cause": "kin.docs.label → The read returns a device authorization error; no Retry.",
+    "cause": "kin.docs.list → The read returns a device authorization error; no Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -7957,14 +7971,14 @@
     "surface": "web",
     "screen": "Docs list / search hits",
     "reach": "/kin/$environmentId/$orgId/docs",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinDocsList.tsx:257",
-    "cause": "Rendered when state.failed.",
+    "cause": "kin.search → Rendered when state.failed.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Docs list / search hits: Shows li"
+    "label": "Docs list / search hits: The action or read failed"
   },
   {
     "id": "web.docs-list-search-hits.loading",
@@ -8412,7 +8426,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Entry field edit: Something didn't load"
+    "label": "Entry field edit: The action or read failed"
   },
   {
     "id": "web.entry-field-edit.banner-error-kin-lists-entry-filesfailed",
@@ -8426,7 +8440,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Entry field edit: Something didn't load"
+    "label": "Entry field edit: The action or read failed"
   },
   {
     "id": "web.entry-field-edit.loading-state-tag-loading",
@@ -8524,7 +8538,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Files: Something didn't load"
+    "label": "Files: The action or read failed"
   },
   {
     "id": "web.files.banner-error-2",
@@ -8538,7 +8552,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Files: Something didn't load"
+    "label": "Files: The action or read failed"
   },
   {
     "id": "web.files.dialog-kin-files-pickercopytitle",
@@ -9196,7 +9210,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Group sheet: Something didn't load"
+    "label": "Group sheet: The action or read failed"
   },
   {
     "id": "web.group-sheet.dialog",
@@ -9504,7 +9518,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Invoice actions result: Something didn't load"
+    "label": "Invoice actions result: The action or read failed"
   },
   {
     "id": "web.invoice-actions-result.banner-error",
@@ -9518,7 +9532,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Invoice actions result: Something didn't load"
+    "label": "Invoice actions result: The action or read failed"
   },
   {
     "id": "web.invoice-actions-result.banner-error-kin-templates-loadfailed",
@@ -9546,7 +9560,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Invoice actions result: Something didn't load"
+    "label": "Invoice actions result: The action or read failed"
   },
   {
     "id": "web.invoice-actions-result.dialog-kin-invoices-voidtitle",
@@ -9616,7 +9630,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Invoice actions result: Something didn't load"
+    "label": "Invoice actions result: The action or read failed"
   },
   {
     "id": "web.invoice-actions-result.loading-kin-invoices-previewing",
@@ -10337,7 +10351,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Kin chat: Something didn't load"
+    "label": "Kin chat: The action or read failed"
   },
   {
     "id": "web.kin-chat.banner-error-2",
@@ -10351,7 +10365,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Kin chat: Something didn't load"
+    "label": "Kin chat: The action or read failed"
   },
   {
     "id": "web.kin-chat.banner-error-3",
@@ -10365,7 +10379,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Kin chat: Something didn't load"
+    "label": "Kin chat: The action or read failed"
   },
   {
     "id": "web.kin-chat.card.approval.approve-on-phone",
@@ -13431,7 +13445,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Kin settings controls: Something didn't load"
+    "label": "Kin settings controls: The action or read failed"
   },
   {
     "id": "web.kin-settings-controls.banner-error-2",
@@ -13445,7 +13459,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Kin settings controls: Something didn't load"
+    "label": "Kin settings controls: The action or read failed"
   },
   {
     "id": "web.kin-settings-controls.dialog",
@@ -13630,20 +13644,6 @@
     "label": "Kin settings view (narrow): Shows Sidebar Menu"
   },
   {
-    "id": "web.kin-settings-view-narrow.variant-search-null",
-    "surface": "web",
-    "screen": "Kin settings view (narrow)",
-    "reach": "/kin?settings=… on a narrow window / chat-only session",
-    "state": "variant",
-    "roles": ["owner", "co-owner", "lead", "teammate"],
-    "source": "apps/web/src/kin/KinSettingsView.tsx:179",
-    "cause": "Rendered when search !== null.",
-    "builds": ["web-kin-only", "web-full", "desktop"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Kin settings view (narrow): Shows Navigate"
-  },
-  {
     "id": "web.kin-settings-view-narrow.variant-target-null",
     "surface": "web",
     "screen": "Kin settings view (narrow)",
@@ -13781,7 +13781,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "List entry sheet: Something didn't load"
+    "label": "List entry sheet: The action or read failed"
   },
   {
     "id": "web.list-entry-sheet.banner-error-2",
@@ -13795,7 +13795,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "List entry sheet: Something didn't load"
+    "label": "List entry sheet: The action or read failed"
   },
   {
     "id": "web.list-entry-sheet.dialog",
@@ -14281,7 +14281,7 @@
     "state": "failed:no-answer",
     "roles": ["owner", "co-owner", "lead"],
     "source": "apps/web/src/kin/KinListSection.tsx:72",
-    "cause": "kin.work.summary → The read returns no usable answer; show the connection advice and Retry.",
+    "cause": "Rendered when state._tag === \"failed\". The read returns no usable answer; show the connection advice and Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -14369,7 +14369,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Mail rules: Something didn't load"
+    "label": "Mail rules: The action or read failed"
   },
   {
     "id": "web.mail-rules.loading-block-tag-loading",
@@ -14705,7 +14705,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Memory: Something didn't load"
+    "label": "Memory: The action or read failed"
   },
   {
     "id": "web.memory.loading-gate-null",
@@ -15100,34 +15100,6 @@
     "label": "Message someone: Action in progress"
   },
   {
-    "id": "web.money-add-bills.banner-error",
-    "surface": "web",
-    "screen": "Money › Add › Bills",
-    "reach": "/kin/$environmentId/$orgId/money › menu:Add › button:Scan bills / ?bills",
-    "state": "failed",
-    "roles": ["owner", "co-owner"],
-    "source": "apps/web/src/kin/KinBills.tsx:296",
-    "cause": "Rendered when not state.problem === null.",
-    "builds": ["web-kin-only", "web-full", "desktop"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money › Add › Bills: Something didn't load"
-  },
-  {
-    "id": "web.money-add-bills.dialog-kin-bills-title",
-    "surface": "web",
-    "screen": "Money › Add › Bills",
-    "reach": "/kin/$environmentId/$orgId/money › menu:Add › button:Scan bills / ?bills",
-    "state": "dialog",
-    "roles": ["owner", "co-owner"],
-    "source": "apps/web/src/kin/KinBills.tsx:197",
-    "cause": "Open this overlay from its screen.",
-    "builds": ["web-kin-only", "web-full", "desktop"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money › Add › Bills: Dialog"
-  },
-  {
     "id": "web.money-add-bills.failed-actions-problem-key-all",
     "surface": "web",
     "screen": "Money › Add › Bills",
@@ -15310,20 +15282,6 @@
     "label": "Money › Add › Bills: Action in progress"
   },
   {
-    "id": "web.money-add-bills.pending-kin-bills-choose",
-    "surface": "web",
-    "screen": "Money › Add › Bills",
-    "reach": "/kin/$environmentId/$orgId/money › menu:Add › button:Scan bills / ?bills",
-    "state": "pending",
-    "roles": ["owner", "co-owner"],
-    "source": "apps/web/src/kin/KinBills.tsx:221",
-    "cause": "Rendered when busy.",
-    "builds": ["web-kin-only", "web-full", "desktop"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money › Add › Bills: Action in progress"
-  },
-  {
     "id": "web.money-add-bills.pending-kin-bills-keepall",
     "surface": "web",
     "screen": "Money › Add › Bills",
@@ -15366,34 +15324,6 @@
     "label": "Money › Add › Bills: Shows Button"
   },
   {
-    "id": "web.money-add-bills.variant-outcome-review-null",
-    "surface": "web",
-    "screen": "Money › Add › Bills",
-    "reach": "/kin/$environmentId/$orgId/money › menu:Add › button:Scan bills / ?bills",
-    "state": "variant",
-    "roles": ["owner", "co-owner"],
-    "source": "apps/web/src/kin/KinBills.tsx:325",
-    "cause": "Rendered when outcome?.review == null.",
-    "builds": ["web-kin-only", "web-full", "desktop"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money › Add › Bills: Cancel"
-  },
-  {
-    "id": "web.money-add-bills.variant-removable",
-    "surface": "web",
-    "screen": "Money › Add › Bills",
-    "reach": "/kin/$environmentId/$orgId/money › menu:Add › button:Scan bills / ?bills",
-    "state": "variant",
-    "roles": ["owner", "co-owner"],
-    "source": "apps/web/src/kin/KinBills.tsx:280",
-    "cause": "Rendered when removable.",
-    "builds": ["web-kin-only", "web-full", "desktop"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money › Add › Bills: Shows Button"
-  },
-  {
     "id": "web.money-add-bills.variant-view-asfile",
     "surface": "web",
     "screen": "Money › Add › Bills",
@@ -15419,7 +15349,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money estimate: Something didn't load"
+    "label": "Money estimate: The action or read failed"
   },
   {
     "id": "web.money-estimate.dialog-kin-currency-rates",
@@ -15909,7 +15839,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money owed back: Something didn't load"
+    "label": "Money owed back: The action or read failed"
   },
   {
     "id": "web.money-owed-back.banner-error-2",
@@ -15923,7 +15853,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money owed back: Something didn't load"
+    "label": "Money owed back: The action or read failed"
   },
   {
     "id": "web.money-owed-back.dialog",
@@ -16889,7 +16819,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "New / edit agent dialog: Something didn't load"
+    "label": "New / edit agent dialog: The action or read failed"
   },
   {
     "id": "web.new-edit-agent-dialog.dialog",
@@ -16987,7 +16917,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "New group / add to group dialog: Something didn't load"
+    "label": "New group / add to group dialog: The action or read failed"
   },
   {
     "id": "web.new-group-add-to-group-dialog.dialog",
@@ -17085,7 +17015,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "New task dialog: Something didn't load"
+    "label": "New task dialog: The action or read failed"
   },
   {
     "id": "web.new-task-dialog.dialog",
@@ -17211,7 +17141,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "One list: Something didn't load"
+    "label": "One list: The action or read failed"
   },
   {
     "id": "web.one-list.banner-error-2",
@@ -17225,7 +17155,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "One list: Something didn't load"
+    "label": "One list: The action or read failed"
   },
   {
     "id": "web.one-list.dialog",
@@ -17743,7 +17673,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Pin to chat dialog: Something didn't load"
+    "label": "Pin to chat dialog: The action or read failed"
   },
   {
     "id": "web.pin-to-chat-dialog.dialog-kin-pins-copy-pintochat",
@@ -17823,7 +17753,7 @@
     "state": "failed:no-answer",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinPlaceView.tsx:1159",
-    "cause": "kin.work.summary → The read returns no usable answer; show the connection advice and Retry.",
+    "cause": "Rendered when state._tag === \"failed\". The read returns no usable answer; show the connection advice and Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -18093,7 +18023,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Profile sheet: Something didn't load"
+    "label": "Profile sheet: The action or read failed"
   },
   {
     "id": "web.profile-sheet.pending",
@@ -18891,7 +18821,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Receipts: Something didn't load"
+    "label": "Receipts: The action or read failed"
   },
   {
     "id": "web.receipts.banner-error-2",
@@ -18905,7 +18835,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Receipts: Something didn't load"
+    "label": "Receipts: The action or read failed"
   },
   {
     "id": "web.receipts.banner-error-kin-invoices-loadfailed",
@@ -18957,7 +18887,7 @@
     "state": "failed:busy",
     "roles": ["owner", "co-owner"],
     "source": "apps/web/src/kin/KinReceipts.tsx:123",
-    "cause": "kin.work.confirm → The read returns unavailable or disabled; show the busy message and Retry.",
+    "cause": "kin.work.receipts → The read returns unavailable or disabled; show the busy message and Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -18971,7 +18901,7 @@
     "state": "failed:conflict",
     "roles": ["owner", "co-owner"],
     "source": "apps/web/src/kin/KinReceipts.tsx:123",
-    "cause": "kin.work.confirm → The read returns conflict; show that the item changed without Retry.",
+    "cause": "kin.work.receipts → The read returns conflict; show that the item changed without Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -18985,7 +18915,7 @@
     "state": "failed:invalid",
     "roles": ["owner", "co-owner"],
     "source": "apps/web/src/kin/KinReceipts.tsx:123",
-    "cause": "kin.work.confirm → The read returns an invalid request reason; show the host's message without Retry.",
+    "cause": "kin.work.receipts → The read returns an invalid request reason; show the host's message without Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -18999,7 +18929,7 @@
     "state": "failed:no-answer",
     "roles": ["owner", "co-owner"],
     "source": "apps/web/src/kin/KinReceipts.tsx:123",
-    "cause": "kin.work.confirm → The read returns no usable answer; show the connection advice and Retry.",
+    "cause": "kin.work.receipts → The read returns no usable answer; show the connection advice and Retry.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -19241,7 +19171,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Recommendations: Something didn't load"
+    "label": "Recommendations: The action or read failed"
   },
   {
     "id": "web.recommendations.loading-rows-null",
@@ -19311,7 +19241,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Scheduled: Something didn't load"
+    "label": "Scheduled: The action or read failed"
   },
   {
     "id": "web.scheduled.empty",
@@ -19941,7 +19871,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Agents: Something didn't load"
+    "label": "Settings › Agents: The action or read failed"
   },
   {
     "id": "web.settings-agents.held-agent-paused-undefined",
@@ -20235,7 +20165,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Avalon Flow's computer: Something didn't load"
+    "label": "Settings › Avalon Flow's computer: The action or read failed"
   },
   {
     "id": "web.settings-avalon-flow-s-computer.loading-view-space-null",
@@ -20333,7 +20263,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Check-ins: Something didn't load"
+    "label": "Settings › Check-ins: The action or read failed"
   },
   {
     "id": "web.settings-check-ins.loading-checkin-runnowpending",
@@ -20641,7 +20571,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Connections › GitHub: Something didn't load"
+    "label": "Settings › Connections › GitHub: The action or read failed"
   },
   {
     "id": "web.settings-connections-github.banner-error-2",
@@ -20655,7 +20585,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Connections › GitHub: Something didn't load"
+    "label": "Settings › Connections › GitHub: The action or read failed"
   },
   {
     "id": "web.settings-connections-github.banner-error-4",
@@ -20669,7 +20599,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Connections › GitHub: Something didn't load"
+    "label": "Settings › Connections › GitHub: The action or read failed"
   },
   {
     "id": "web.settings-connections-github.banner-error-5",
@@ -20683,7 +20613,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Connections › GitHub: Something didn't load"
+    "label": "Settings › Connections › GitHub: The action or read failed"
   },
   {
     "id": "web.settings-connections-github.banner-warning",
@@ -20697,7 +20627,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Connections › GitHub: Something didn't load"
+    "label": "Settings › Connections › GitHub: The action or read failed"
   },
   {
     "id": "web.settings-connections-github.dialog",
@@ -20753,7 +20683,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Connections › GitHub: Something didn't load"
+    "label": "Settings › Connections › GitHub: The action or read failed"
   },
   {
     "id": "web.settings-connections-github.failed-asyncresult-isfailure-result-2",
@@ -20795,7 +20725,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Connections › GitHub: Something didn't load"
+    "label": "Settings › Connections › GitHub: The action or read failed"
   },
   {
     "id": "web.settings-connections-github.failed-step-step-start-step-failed-null-problem-null",
@@ -20809,7 +20739,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Connections › GitHub: Something didn't load"
+    "label": "Settings › Connections › GitHub: The action or read failed"
   },
   {
     "id": "web.settings-connections-github.loading-status-null-row-null",
@@ -21159,7 +21089,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Connections › Pictures: Something didn't load"
+    "label": "Settings › Connections › Pictures: The action or read failed"
   },
   {
     "id": "web.settings-connections-pictures.loading-rows-null",
@@ -21243,7 +21173,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Connections › Social accounts: Something didn't load"
+    "label": "Settings › Connections › Social accounts: The action or read failed"
   },
   {
     "id": "web.settings-connections-social-accounts.banner-error-2",
@@ -21257,7 +21187,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Connections › Social accounts: Something didn't load"
+    "label": "Settings › Connections › Social accounts: The action or read failed"
   },
   {
     "id": "web.settings-connections-social-accounts.dialog",
@@ -21341,7 +21271,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Connections › Social accounts: Something didn't load"
+    "label": "Settings › Connections › Social accounts: The action or read failed"
   },
   {
     "id": "web.settings-connections-social-accounts.loading-made-null",
@@ -21579,7 +21509,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Connections: Something didn't load"
+    "label": "Settings › Connections: The action or read failed"
   },
   {
     "id": "web.settings-connections.banner-outline",
@@ -21635,7 +21565,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Connections: Something didn't load"
+    "label": "Settings › Connections: The action or read failed"
   },
   {
     "id": "web.settings-connections.held-stopped-length-1",
@@ -22153,7 +22083,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Team: Something didn't load"
+    "label": "Settings › Team: The action or read failed"
   },
   {
     "id": "web.settings-team.failed-team-failed",
@@ -22167,7 +22097,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Settings › Team: Something didn't load"
+    "label": "Settings › Team: The action or read failed"
   },
   {
     "id": "web.settings-team.loading-gate-null",
@@ -22643,7 +22573,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Subscriptions: Something didn't load"
+    "label": "Subscriptions: The action or read failed"
   },
   {
     "id": "web.subscriptions.banner-success",
@@ -23070,14 +23000,14 @@
     "surface": "web",
     "screen": "Task / record sheet",
     "reach": "/kin/$environmentId/$orgId/tasks?task=…",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinWorkItemSheet.tsx:523",
     "cause": "Rendered when failed.",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Task / record sheet: Shows p"
+    "label": "Task / record sheet: The action or read failed"
   },
   {
     "id": "web.task-record-sheet.loading-saving",
@@ -23588,14 +23518,14 @@
     "surface": "web",
     "screen": "Tasks",
     "reach": "/kin/$environmentId/$orgId/tasks",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/web/src/kin/KinWorkTasks.tsx:798",
     "cause": "Rendered when status?.kind === \"failed\".",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Tasks: Shows p"
+    "label": "Tasks: The action or read failed"
   },
   {
     "id": "web.tasks.loading-item-project-null-props-onopenproject-undefined",
@@ -24368,7 +24298,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "What Avalon Flow checked: Something didn't load"
+    "label": "What Avalon Flow checked: The action or read failed"
   },
   {
     "id": "web.what-avalon-flow-checked.failed-read-failed-2",
@@ -24382,7 +24312,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "What Avalon Flow checked: Something didn't load"
+    "label": "What Avalon Flow checked: The action or read failed"
   },
   {
     "id": "web.what-avalon-flow-checked.pending-kin-follow-up-copy-stopfor",
@@ -24984,7 +24914,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Work shared parts (notices, load failed): Something didn't load"
+    "label": "Work shared parts (notices, load failed): The action or read failed"
   },
   {
     "id": "web.work-shared-parts-notices-load-failed.failed-props-gate-failed",
@@ -24998,7 +24928,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Work shared parts (notices, load failed): Something didn't load"
+    "label": "Work shared parts (notices, load failed): The action or read failed"
   },
   {
     "id": "web.work-shared-parts-notices-load-failed.loading",
@@ -25110,7 +25040,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Your devices: Something didn't load"
+    "label": "Your devices: The action or read failed"
   },
   {
     "id": "web.your-devices.banner-success",
@@ -25194,7 +25124,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Your devices: Something didn't load"
+    "label": "Your devices: The action or read failed"
   },
   {
     "id": "web.your-devices.loading-left-expired-props-joined-null",
@@ -25278,7 +25208,7 @@
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Your own mailbox: Something didn't load"
+    "label": "Your own mailbox: The action or read failed"
   },
   {
     "id": "web.your-own-mailbox.menu",

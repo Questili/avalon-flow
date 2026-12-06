@@ -57,7 +57,10 @@ export function visibility(
   methods: readonly string[],
 ) {
   const predicatesAt = node ? predicates(node) : [];
-  const kinWeb = sharedWeb.test(entry.source) && !alwaysFull.test(entry.source);
+  const updatedGate = predicatesAt.some(({ condition }) =>
+    /^kinShowsUpdatedPage\(/.test(textOf(condition)),
+  );
+  const kinWeb = (updatedGate || sharedWeb.test(entry.source)) && !alwaysFull.test(entry.source);
   const buildsAt = builds.filter((build) => {
     if (entry.surface === "phone" && build !== "phone-kin-only") return false;
     if (entry.surface === "desktop" && build !== "desktop") return false;
@@ -67,7 +70,10 @@ export function visibility(
     )
       return false;
     return enabled(predicatesAt, (condition) => {
+      if (/^kinShowsUpdatedPage\(/.test(textOf(condition))) return build === "web-kin-only";
       switch (textOf(condition)) {
+        case "isElectron":
+          return build === "desktop";
         case "KIN_WEB_ONLY":
           return build === "web-kin-only";
         case "KIN_ONLY":

@@ -16453,7 +16453,7 @@
   {
     "id": "phone.money.outlook.outlook-failed-busy",
     "surface": "phone",
-    "screen": "Money: Outlook section",
+    "screen": "Money: Next 30 days",
     "reach": "Money",
     "state": "failed:busy",
     "roles": ["owner", "co-owner"],
@@ -16462,12 +16462,12 @@
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money: Outlook section: Busy"
+    "label": "Money: Next 30 days: Busy"
   },
   {
     "id": "phone.money.outlook.outlook-failed-conflict",
     "surface": "phone",
-    "screen": "Money: Outlook section",
+    "screen": "Money: Next 30 days",
     "reach": "Money",
     "state": "failed:conflict",
     "roles": ["owner", "co-owner"],
@@ -16476,12 +16476,12 @@
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money: Outlook section: Conflict"
+    "label": "Money: Next 30 days: Conflict"
   },
   {
     "id": "phone.money.outlook.outlook-failed-invalid",
     "surface": "phone",
-    "screen": "Money: Outlook section",
+    "screen": "Money: Next 30 days",
     "reach": "Money",
     "state": "failed:invalid",
     "roles": ["owner", "co-owner"],
@@ -16490,12 +16490,12 @@
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money: Outlook section: Invalid"
+    "label": "Money: Next 30 days: Invalid"
   },
   {
     "id": "phone.money.outlook.outlook-failed-offline",
     "surface": "phone",
-    "screen": "Money: Outlook section",
+    "screen": "Money: Next 30 days",
     "reach": "Money",
     "state": "failed:no-answer",
     "roles": ["owner", "co-owner"],
@@ -16504,21 +16504,21 @@
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money: Outlook section: Read didn't answer; Retry"
+    "label": "Money: Next 30 days: Read didn't answer; Retry"
   },
   {
     "id": "phone.money.outlook.shown",
     "surface": "phone",
-    "screen": "Money: Outlook section",
+    "screen": "Money: Next 30 days",
     "reach": "Money",
     "state": "one",
     "roles": ["owner", "co-owner"],
     "source": "apps/mobile/src/features/chats/KinMoneyAnswers.tsx:311",
-    "cause": "outlook figures",
+    "cause": "incoming and outgoing cash figures",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money: Outlook section: Shown"
+    "label": "Money: Next 30 days: Shown"
   },
   {
     "id": "phone.money.owed-failed-busy",
@@ -17748,7 +17748,7 @@
     "state": "failed:no-answer",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
-    "cause": "kin.work.summary → The read returns no usable answer; show the connection advice and Retry.",
+    "cause": "kin.work.subscribe → The read returns no usable answer; show the connection advice and Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -17846,7 +17846,7 @@
     "state": "failed:no-answer",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
-    "cause": "kin.work.summary → The read returns no usable answer; show the connection advice and Retry.",
+    "cause": "kin.work.subscribe → The read returns no usable answer; show the connection advice and Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -17930,7 +17930,7 @@
     "state": "failed:no-answer",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
-    "cause": "kin.work.summary → The read returns no usable answer; show the connection advice and Retry.",
+    "cause": "kin.work.subscribe → The read returns no usable answer; show the connection advice and Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
@@ -18028,7 +18028,7 @@
     "state": "failed:no-answer",
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
-    "cause": "kin.work.summary → The read returns no usable answer; show the connection advice and Retry.",
+    "cause": "kin.work.subscribe → The read returns no usable answer; show the connection advice and Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",

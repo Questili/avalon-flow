@@ -1,3 +1,4 @@
+import { cashProjectionMethod } from "../causes.ts";
 import type { CatalogueEntry } from "../../types.ts";
 import { A, O, OL, LT, screen, loadFailedTable, gateTable, missingLinkTable } from "./states.ts";
 
@@ -95,7 +96,7 @@ export default function (out: CatalogueEntry[]) {
   pa("many", "many", 384, "partners to name / named");
   const fo = screen(out, "money.folds", "Money: month / next 30 days / to look at", "Money", A, MH);
   fo("month", "one", 448, "month row");
-  fo("next-loading", "loading", 456, 'kin.work.outlook loading: "Loading…" line');
+  fo("next-loading", "loading", 456, `${cashProjectionMethod} loading: "Loading…" line`);
   fo("next", "one", 451, "next 30 days row");
   fo("look", "one", 463, "To look at row");
   fo("setup", "one", 474, "Set-up row");
@@ -464,16 +465,17 @@ export default function (out: CatalogueEntry[]) {
   loadFailedTable(bs, "budgets", 567, "kin.work.budgets");
   bs("many", "many", 539, "budgets with progress");
   bs("read-only", "refused:read-only", 544, "kin.work.setBudget not permitted");
+  const projection = cashProjectionMethod.split(".").at(-1)!;
   const ol = screen(
     out,
-    "money.outlook",
-    "Money: Outlook section",
+    `money.${projection}`,
+    "Money: Next 30 days",
     "Money",
     O,
     "features/chats/KinMoneyAnswers.tsx",
   );
-  loadFailedTable(ol, "outlook", 339, "kin.work.outlook");
-  ol("shown", "one", 311, "outlook figures");
+  loadFailedTable(ol, projection, 339, cashProjectionMethod);
+  ol("shown", "one", 311, "incoming and outgoing cash figures");
   screen(
     out,
     "money.quotes",

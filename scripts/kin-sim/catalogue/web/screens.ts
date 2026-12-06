@@ -338,7 +338,7 @@ const T3: readonly (readonly [RegExp, string, string, (readonly Role[])?])[] = [
   [/^components\/chat\/(GuestShare|Share)/, "Thread sharing", "/$environmentId/$threadId › Share"],
   [/^components\/chat\//, "Thread view", "/$environmentId/$threadId"],
   [
-    /^components\/settings\/(Provider|AddProvider|Codex|ChatGpt|AddCodex|CustomModel|Acp|Usage|AddUsage|TextGenerators|LoadBalancing)/,
+    /^components\/settings\/(Provider|AddProvider|\w+SetupSection|Add\w+AccountDialog|CustomModel|Acp|Usage|AddUsage|TextGenerators|LoadBalancing)/,
     "Settings › Providers",
     "/settings/providers",
   ],

@@ -31,6 +31,7 @@ const semantic =
 export const visible = (n: Visible) =>
   !hidden(n) &&
   !/Tooltip/.test(tag(n)) &&
+  !/^(?:Navigate|ComposerAttachInput)$/.test(tag(n)) &&
   !(() => {
     for (let p = n.parent; p && !ts.isFunctionLike(p); p = p.parent)
       if (ts.isJsxElement(p) && hidden(p.openingElement)) return true;
@@ -318,7 +319,9 @@ export type SourceReader = ReturnType<typeof sourceReader>;
 export function localTargets(node: ts.Node) {
   const result = new Set<ts.Node>();
   if (jsx(node)) {
-    for (const key of ["cause", "disabled", "open"])
+    const suppliedCause = prop(node, "cause")?.initializer;
+    if (suppliedCause) return [suppliedCause];
+    for (const key of ["disabled", "open"])
       if (prop(node, key)?.initializer) result.add(prop(node, key)!.initializer!);
   } else result.add(node);
   const [closest] = predicates(node);

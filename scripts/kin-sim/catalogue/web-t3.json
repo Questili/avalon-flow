@@ -130,21 +130,21 @@
     "surface": "web",
     "screen": "App components",
     "reach": "global",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/onboarding/WelcomePage.tsx:1085",
     "cause": "Rendered when scan.error !== null.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "App components: Shows div"
+    "label": "App components: The action or read failed"
   },
   {
     "id": "web.app-components.failed-scan-error-null-candidates-length-0",
     "surface": "web",
     "screen": "App components",
     "reach": "global",
-    "state": "empty",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/onboarding/WelcomePage.tsx:952",
     "cause": "Rendered when scan.error !== null && candidates.length === 0.",
@@ -539,7 +539,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/onboarding/WelcomePage.tsx:587",
-    "cause": "Rendered when !isAtomCommandInterrupted(result).",
+    "cause": "Rendered when !isAtomCommandInterrupted(result) and result._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -567,7 +567,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/onboarding/WelcomePage.tsx:1287",
-    "cause": "Rendered when !isAtomCommandInterrupted(result).",
+    "cause": "Rendered when !isAtomCommandInterrupted(result) and result._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -1225,7 +1225,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/ConnectDeviceApprovalCoordinator.tsx:176",
-    "cause": "Rendered when !isAtomCommandInterrupted(result).",
+    "cause": "Rendered when !isAtomCommandInterrupted(result) and not (result._tag !== \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -1547,7 +1547,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/hooks/useNewProject.ts:51",
-    "cause": "Rendered when !isAtomCommandInterrupted(result).",
+    "cause": "Rendered when !isAtomCommandInterrupted(result) and result._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -1645,7 +1645,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/hooks/useNewProject.ts:87",
-    "cause": "Rendered when !isAtomCommandInterrupted(result).",
+    "cause": "Rendered when !isAtomCommandInterrupted(result) and result._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -1687,7 +1687,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/hooks/useNewProject.ts:140",
-    "cause": "Rendered when not project === null.",
+    "cause": "Rendered when not project === null and not (result._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -1799,7 +1799,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/hooks/useThreadActions.ts:726",
-    "cause": "Rendered when cleanupFailure.",
+    "cause": "Rendered when cleanupFailure and not (deleteResult._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -2107,7 +2107,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/ServerUpdateAction.tsx:163",
-    "cause": "Rendered when !quiet.",
+    "cause": "Rendered when !quiet and result._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -2121,7 +2121,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/ServerUpdateAction.tsx:456",
-    "cause": "Rendered when not isAtomCommandInterrupted(result).",
+    "cause": "Rendered when not isAtomCommandInterrupted(result) and result._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -2191,7 +2191,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/ServerUpdateAction.tsx:172",
-    "cause": "Rendered when !quiet.",
+    "cause": "Rendered when !quiet and not (result._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -2310,20 +2310,6 @@
     "label": "App routes: Nothing to show"
   },
   {
-    "id": "web.app-routes.failed-kinshowsupdatedpage-error",
-    "surface": "web",
-    "screen": "App routes",
-    "reach": "/",
-    "state": "variant",
-    "roles": ["owner"],
-    "source": "apps/web/src/routes/__root.tsx:274",
-    "cause": "Rendered when kinShowsUpdatedPage(error).",
-    "builds": ["web-full", "desktop"],
-    "product": "t3-coding",
-    "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "App routes: Shows Updated Page"
-  },
-  {
     "id": "web.app-routes.failed-startstate-failed",
     "surface": "web",
     "screen": "App routes",
@@ -2335,7 +2321,7 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "App routes: Something didn't load"
+    "label": "App routes: The action or read failed"
   },
   {
     "id": "web.app-routes.role-iskinteammategate-authgatestate",
@@ -2919,7 +2905,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/preview/PreviewView.tsx:304",
-    "cause": "Rendered when isBrowserSettingsReadError(error).",
+    "cause": "Rendered when isBrowserSettingsReadError(error) and result._tag === \"Failure\" && !isAtomCommandInterrupted(result).",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -2975,7 +2961,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/preview/PreviewView.tsx:507",
-    "cause": "Rendered when not isAtomCommandInterrupted(result).",
+    "cause": "Rendered when not isAtomCommandInterrupted(result) and result._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -3420,14 +3406,14 @@
     "surface": "web",
     "screen": "Command palette",
     "reach": "⌘K",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/CommandPalette.tsx:3436",
     "cause": "Rendered when browseAccessError.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Command palette: Shows div"
+    "label": "Command palette: The action or read failed"
   },
   {
     "id": "web.command-palette.many-newprojectpublishtargets-length-1",
@@ -3448,14 +3434,14 @@
     "surface": "web",
     "screen": "Command palette",
     "reach": "⌘K",
-    "state": "older-server",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/CommandPalette.tsx:3431",
     "cause": "Rendered when workspaceFolderError.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Command palette: Host too old"
+    "label": "Command palette: The action or read failed"
   },
   {
     "id": "web.command-palette.pending",
@@ -3563,7 +3549,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/CommandPalette.tsx:2444",
-    "cause": "Rendered when !isAtomCommandInterrupted(lookupResult).",
+    "cause": "Rendered when !isAtomCommandInterrupted(lookupResult) and lookupResult._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -3619,7 +3605,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/CommandPalette.tsx:2539",
-    "cause": "Rendered when !isAtomCommandInterrupted(startResult).",
+    "cause": "Rendered when !isAtomCommandInterrupted(startResult) and startResult._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -3633,7 +3619,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/CommandPalette.tsx:2577",
-    "cause": "Rendered when navigationResult._tag === \"Failure\".",
+    "cause": "Rendered when navigationResult._tag === \"Failure\" and not (startResult._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -3759,7 +3745,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/CommandPalette.tsx:2219",
-    "cause": "Rendered when !isAtomCommandInterrupted(createResult).",
+    "cause": "Rendered when !isAtomCommandInterrupted(createResult) and createResult._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -3773,7 +3759,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/CommandPalette.tsx:2239",
-    "cause": "Rendered when navigationResult._tag === \"Failure\".",
+    "cause": "Rendered when navigationResult._tag === \"Failure\" and not (createResult._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -3787,7 +3773,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/CommandPalette.tsx:2282",
-    "cause": "Rendered when not isCurrent().",
+    "cause": "Rendered when not isCurrent() and result._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -4288,7 +4274,7 @@
     "surface": "web",
     "screen": "Device panel",
     "reach": "/$environmentId/$threadId › Device panel",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/device/DeviceAndroidFoldControls.tsx:125",
     "cause": "Rendered when error.",
@@ -4379,7 +4365,7 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Device panel: Something didn't load"
+    "label": "Device panel: The action or read failed"
   },
   {
     "id": "web.device-panel.failed-props-error",
@@ -4400,7 +4386,7 @@
     "surface": "web",
     "screen": "Device panel",
     "reach": "/$environmentId/$threadId › Device panel",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/device/DeviceDuoControls.tsx:115",
     "cause": "Rendered when props.state.error.",
@@ -4414,28 +4400,28 @@
     "surface": "web",
     "screen": "Device panel",
     "reach": "/$environmentId/$threadId › Device panel",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/device/DeviceSetup.tsx:294",
     "cause": "Rendered when props.state.hostStatus === \"failed\" && props.state.hostStatusDetail.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Device panel: Shows p"
+    "label": "Device panel: The action or read failed"
   },
   {
     "id": "web.device-panel.failed-screenshoterror-controls-error-toolsopen",
     "surface": "web",
     "screen": "Device panel",
     "reach": "/$environmentId/$threadId › Device panel",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/device/DeviceWorkspace.tsx:84",
     "cause": "Rendered when screenshotError || (controls.error && !toolsOpen).",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Device panel: Shows p"
+    "label": "Device panel: The action or read failed"
   },
   {
     "id": "web.device-panel.failed-status-error",
@@ -4463,7 +4449,7 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Device panel: Something didn't load"
+    "label": "Device panel: The action or read failed"
   },
   {
     "id": "web.device-panel.loading",
@@ -5632,7 +5618,7 @@
     "surface": "web",
     "screen": "File preview panel",
     "reach": "/$environmentId/$threadId › Files panel / file preview",
-    "state": "variant",
+    "state": "empty",
     "roles": ["owner"],
     "source": "apps/web/src/components/files/OfficeViewer.tsx:387",
     "cause": "Rendered when sheet.rowCount === 0.",
@@ -5765,7 +5751,7 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "File preview panel: Something didn't load"
+    "label": "File preview panel: The action or read failed"
   },
   {
     "id": "web.file-preview-panel.failed-error-pathsearch-error",
@@ -7396,28 +7382,28 @@
     "surface": "web",
     "screen": "Guest view",
     "reach": "/guest",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/guest/GuestPage.tsx:386",
     "cause": "Rendered when error !== null.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Guest view: Shows p"
+    "label": "Guest view: The action or read failed"
   },
   {
     "id": "web.guest-view.failed-error-null-2",
     "surface": "web",
     "screen": "Guest view",
     "reach": "/guest",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/guest/GuestPage.tsx:724",
     "cause": "Rendered when error !== null.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Guest view: Shows p"
+    "label": "Guest view: The action or read failed"
   },
   {
     "id": "web.guest-view.failed-rejected",
@@ -7669,7 +7655,7 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Issues: Something didn't load"
+    "label": "Issues: The action or read failed"
   },
   {
     "id": "web.issues.failed-linkedthreads-length-0-relationsknown-relations-error",
@@ -8502,14 +8488,14 @@
     "surface": "web",
     "screen": "Media viewer",
     "reach": "thread › media",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/media/MediaVideoPlayer.tsx:136",
     "cause": "Rendered when failed && !onOpen.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Media viewer: Shows span"
+    "label": "Media viewer: The action or read failed"
   },
   {
     "id": "web.media-viewer.toast-loading-action",
@@ -8533,7 +8519,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/media/MediaActions.tsx:244",
-    "cause": "Rendered when not progressToast.",
+    "cause": "Rendered when not progressToast and AsyncResult.isFailure(result).",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -8631,7 +8617,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/promptLinks/NewThreadLinkView.tsx:239",
-    "cause": "Rendered when !isAtomCommandInterrupted(result).",
+    "cause": "Rendered when !isAtomCommandInterrupted(result) and result._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -8943,7 +8929,7 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Pull requests: Something didn't load"
+    "label": "Pull requests: The action or read failed"
   },
   {
     "id": "web.pull-requests.empty-3",
@@ -8985,7 +8971,7 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Pull requests: Something didn't load"
+    "label": "Pull requests: The action or read failed"
   },
   {
     "id": "web.pull-requests.empty-detail-labels-length-0",
@@ -9314,14 +9300,14 @@
     "surface": "web",
     "screen": "Pull requests",
     "reach": "/pull-requests",
-    "state": "variant",
+    "state": "loading",
     "roles": ["owner"],
     "source": "apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx:1275",
     "cause": "Rendered when activityPending.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Pull requests: Shows Pull Request Conversation Ghost"
+    "label": "Pull requests: Waiting for content"
   },
   {
     "id": "web.pull-requests.loading-actor-undefined",
@@ -9370,14 +9356,14 @@
     "surface": "web",
     "screen": "Pull requests",
     "reach": "/pull-requests",
-    "state": "variant",
+    "state": "loading",
     "roles": ["owner"],
     "source": "apps/web/src/components/pullRequest/PullRequestCandidatePicker.tsx:112",
     "cause": "Rendered when isPending.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Pull requests: Shows Pull Request People Ghost"
+    "label": "Pull requests: Waiting for content"
   },
   {
     "id": "web.pull-requests.loading-maintainereditssaving",
@@ -10665,7 +10651,7 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Pull requests: Something didn't load"
+    "label": "Pull requests: The action or read failed"
   },
   {
     "id": "web.pull-requests.toast-error",
@@ -10843,7 +10829,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/pullRequest/useThreadLinkedPullRequest.ts:92",
-    "cause": "Rendered when not isAtomCommandInterrupted(result).",
+    "cause": "Rendered when not isAtomCommandInterrupted(result) and not (result._tag !== \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -11165,7 +11151,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx:982",
-    "cause": "Rendered when action === \"revert\".",
+    "cause": "Rendered when action === \"revert\" and not (result._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -11249,7 +11235,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx:997",
-    "cause": "Rendered when action === \"delete-branch\".",
+    "cause": "Rendered when action === \"delete-branch\" and not (result._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -12338,14 +12324,14 @@
     "surface": "web",
     "screen": "Pull requests",
     "reach": "/pull-requests",
-    "state": "variant",
+    "state": "loading",
     "roles": ["owner"],
     "source": "apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx:2311",
     "cause": "Rendered when activityPending.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Pull requests: Shows Pull Request Timeline Ghost"
+    "label": "Pull requests: Waiting for content"
   },
   {
     "id": "web.pull-requests.variant-nativestack",
@@ -13451,7 +13437,7 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Appearance: Something didn't load"
+    "label": "Settings › Appearance: The action or read failed"
   },
   {
     "id": "web.settings-appearance.failed-error-3",
@@ -13465,7 +13451,7 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Appearance: Something didn't load"
+    "label": "Settings › Appearance: The action or read failed"
   },
   {
     "id": "web.settings-appearance.failed-extension-iconurl-failed",
@@ -13644,7 +13630,7 @@
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/SettingsPanels.tsx:1140",
     "cause": "Rendered when isElectron.",
-    "builds": ["web-full", "desktop"],
+    "builds": ["desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
     "label": "Settings › Appearance: Popover"
@@ -13882,7 +13868,7 @@
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/SettingsPanels.tsx:1114",
     "cause": "Rendered when settings.confirmQuit !== DEFAULT_UNIFIED_SETTINGS.confirmQuit.",
-    "builds": ["web-full", "desktop"],
+    "builds": ["desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
     "label": "Settings › Appearance: Status"
@@ -14204,7 +14190,7 @@
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/SettingsPanels.tsx:1140",
     "cause": "Rendered when isElectron.",
-    "builds": ["web-full", "desktop"],
+    "builds": ["desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
     "label": "Settings › Appearance: Shows Select"
@@ -15631,7 +15617,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/DiagnosticsSettings.tsx:908",
-    "cause": "Rendered when !isAtomCommandInterrupted(result).",
+    "cause": "Rendered when !isAtomCommandInterrupted(result) and result._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -15645,7 +15631,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/DiagnosticsSettings.tsx:931",
-    "cause": "Rendered when not isStaleProcessSignalMessage(message).",
+    "cause": "Rendered when not isStaleProcessSignalMessage(message) and not (result._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -15715,7 +15701,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/DiagnosticsSettings.tsx:923",
-    "cause": "Rendered when isStaleProcessSignalMessage(message).",
+    "cause": "Rendered when isStaleProcessSignalMessage(message) and not (result._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -16195,7 +16181,7 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Environments: Something didn't load"
+    "label": "Settings › Environments: The action or read failed"
   },
   {
     "id": "web.settings-environments.failed-error-p-classname-px-6-pb-4-text-sm-text-destructive-",
@@ -16905,7 +16891,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/AddEnvironmentDialog.tsx:273",
-    "cause": "Rendered when !isAtomCommandInterrupted(result).",
+    "cause": "Rendered when !isAtomCommandInterrupted(result) and result._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -17073,7 +17059,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/AddEnvironmentDialog.tsx:290",
-    "cause": "Rendered when not session !== savedBackendSessionRef.current.",
+    "cause": "Rendered when not session !== savedBackendSessionRef.current and not (result._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -17129,7 +17115,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/AddEnvironmentDialog.tsx:206",
-    "cause": "Rendered when not session !== savedBackendSessionRef.current.",
+    "cause": "Rendered when not session !== savedBackendSessionRef.current and not (result._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -18340,6 +18326,48 @@
     "label": "Settings › General: Dialog"
   },
   {
+    "id": "web.settings-general.dialog-reconnect-chatgpt",
+    "surface": "web",
+    "screen": "Settings › General",
+    "reach": "/settings/general",
+    "state": "dialog",
+    "roles": ["owner"],
+    "source": "apps/web/src/components/settings/ChatGptAccountPicker.tsx:51",
+    "cause": "Open this overlay from its screen.",
+    "builds": ["web-full", "desktop"],
+    "product": "t3-coding",
+    "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
+    "label": "Settings › General: Dialog"
+  },
+  {
+    "id": "web.settings-general.dialog-your-chatgpt-plan-is-connected",
+    "surface": "web",
+    "screen": "Settings › General",
+    "reach": "/settings/general",
+    "state": "dialog",
+    "roles": ["owner"],
+    "source": "apps/web/src/components/settings/ChatGptWelcomeCoordinator.tsx:65",
+    "cause": "Open this overlay from its screen.",
+    "builds": ["web-full", "desktop"],
+    "product": "t3-coding",
+    "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
+    "label": "Settings › General: Dialog"
+  },
+  {
+    "id": "web.settings-general.failed-error",
+    "surface": "web",
+    "screen": "Settings › General",
+    "reach": "/settings/general",
+    "state": "failed",
+    "roles": ["owner"],
+    "source": "apps/web/src/components/settings/ChatGptAccountPicker.tsx:85",
+    "cause": "Rendered when error.",
+    "builds": ["web-full", "desktop"],
+    "product": "t3-coding",
+    "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
+    "label": "Settings › General: The action or read failed"
+  },
+  {
     "id": "web.settings-general.first-run-state-pathsetup-state-pathsetup-added",
     "surface": "web",
     "screen": "Settings › General",
@@ -18592,6 +18620,20 @@
     "label": "Settings › General: Shows Duration Fields"
   },
   {
+    "id": "web.settings-general.variant-profiles-find-profile-profile-id-selectedmethodid-ca",
+    "surface": "web",
+    "screen": "Settings › General",
+    "reach": "/settings/general",
+    "state": "variant",
+    "roles": ["owner"],
+    "source": "apps/web/src/components/settings/ChatGptAccountPicker.tsx:91",
+    "cause": "Rendered when profiles.find((profile) => profile.id === selectedMethodId)?.canRemove.",
+    "builds": ["web-full", "desktop"],
+    "product": "t3-coding",
+    "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
+    "label": "Settings › General: Remove connection"
+  },
+  {
     "id": "web.settings-integrations.badge-default",
     "surface": "web",
     "screen": "Settings › Integrations",
@@ -18736,14 +18778,14 @@
     "surface": "web",
     "screen": "Settings › Integrations",
     "reach": "/settings/integrations",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/IntegrationsSettings.tsx:998",
     "cause": "Rendered when updateError?.tool === tool.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Integrations: Shows p"
+    "label": "Settings › Integrations: The action or read failed"
   },
   {
     "id": "web.settings-integrations.many-atprofilelimit",
@@ -19170,14 +19212,14 @@
     "surface": "web",
     "screen": "Settings › Keybindings",
     "reach": "/settings/keybindings",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/CaptureShortcutConfig.tsx:241",
     "cause": "Rendered when error.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Keybindings: Shows p"
+    "label": "Settings › Keybindings: The action or read failed"
   },
   {
     "id": "web.settings-keybindings.failed-error-detail-result-warning",
@@ -19996,28 +20038,28 @@
     "surface": "web",
     "screen": "Settings › Projects",
     "reach": "/settings/projects",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/ProjectRepositoriesSettings.tsx:356",
     "cause": "Rendered when browseQuery.error.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Projects: Shows p"
+    "label": "Settings › Projects: The action or read failed"
   },
   {
     "id": "web.settings-projects.failed-listquery-error",
     "surface": "web",
     "screen": "Settings › Projects",
     "reach": "/settings/projects",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/ProjectRepositoriesSettings.tsx:237",
     "cause": "Rendered when listQuery.error.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Projects: Shows p"
+    "label": "Settings › Projects: The action or read failed"
   },
   {
     "id": "web.settings-projects.failed-query-data-null-query-error-null",
@@ -20038,14 +20080,14 @@
     "surface": "web",
     "screen": "Settings › Projects",
     "reach": "/settings/projects",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/ProjectWorktreeLayoutSettings.tsx:188",
     "cause": "Rendered when query.error.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Projects: Shows p"
+    "label": "Settings › Projects: The action or read failed"
   },
   {
     "id": "web.settings-projects.failed-t3file-status-invalid",
@@ -20944,20 +20986,6 @@
     "label": "Settings › Providers: Dialog"
   },
   {
-    "id": "web.settings-providers.dialog-reconnect-chatgpt",
-    "surface": "web",
-    "screen": "Settings › Providers",
-    "reach": "/settings/providers",
-    "state": "dialog",
-    "roles": ["owner"],
-    "source": "apps/web/src/components/settings/ChatGptAccountPicker.tsx:51",
-    "cause": "Open this overlay from its screen.",
-    "builds": ["web-full", "desktop"],
-    "product": "t3-coding",
-    "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Providers: Dialog"
-  },
-  {
     "id": "web.settings-providers.dialog-remove",
     "surface": "web",
     "screen": "Settings › Providers",
@@ -20965,20 +20993,6 @@
     "state": "dialog",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/UsageProviderSettings.tsx:118",
-    "cause": "Open this overlay from its screen.",
-    "builds": ["web-full", "desktop"],
-    "product": "t3-coding",
-    "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Providers: Dialog"
-  },
-  {
-    "id": "web.settings-providers.dialog-your-chatgpt-plan-is-connected",
-    "surface": "web",
-    "screen": "Settings › Providers",
-    "reach": "/settings/providers",
-    "state": "dialog",
-    "roles": ["owner"],
-    "source": "apps/web/src/components/settings/ChatGptWelcomeCoordinator.tsx:65",
     "cause": "Open this overlay from its screen.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
@@ -21144,14 +21158,14 @@
     "surface": "web",
     "screen": "Settings › Providers",
     "reach": "/settings/providers",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/TextGeneratorsSettings.tsx:474",
     "cause": "Rendered when checkError.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Providers: Shows p"
+    "label": "Settings › Providers: The action or read failed"
   },
   {
     "id": "web.settings-providers.failed-driverkind-antigravity-error",
@@ -21168,35 +21182,21 @@
     "label": "Settings › Providers: Shows p"
   },
   {
-    "id": "web.settings-providers.failed-error",
+    "id": "web.settings-providers.failed-error-3",
     "surface": "web",
     "screen": "Settings › Providers",
     "reach": "/settings/providers",
-    "state": "variant",
-    "roles": ["owner"],
-    "source": "apps/web/src/components/settings/ChatGptAccountPicker.tsx:85",
-    "cause": "Rendered when error.",
-    "builds": ["web-full", "desktop"],
-    "product": "t3-coding",
-    "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Providers: Shows p"
-  },
-  {
-    "id": "web.settings-providers.failed-error-4",
-    "surface": "web",
-    "screen": "Settings › Providers",
-    "reach": "/settings/providers",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/ProviderAuthTerminal.tsx:76",
     "cause": "Rendered when error.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Providers: Shows p"
+    "label": "Settings › Providers: The action or read failed"
   },
   {
-    "id": "web.settings-providers.failed-error-5",
+    "id": "web.settings-providers.failed-error-4",
     "surface": "web",
     "screen": "Settings › Providers",
     "reach": "/settings/providers",
@@ -21210,32 +21210,32 @@
     "label": "Settings › Providers: Shows Expandable Text"
   },
   {
-    "id": "web.settings-providers.failed-error-6",
+    "id": "web.settings-providers.failed-error-5",
     "surface": "web",
     "screen": "Settings › Providers",
     "reach": "/settings/providers",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/TextGeneratorsSettings.tsx:792",
     "cause": "Rendered when error.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Providers: Shows p"
+    "label": "Settings › Providers: The action or read failed"
   },
   {
     "id": "web.settings-providers.failed-error-authquery-error-installquery-error-installation",
     "surface": "web",
     "screen": "Settings › Providers",
     "reach": "/settings/providers",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/CodexSetupSection.tsx:1105",
     "cause": "Rendered when error || authQuery.error || installQuery.error || installation?.phase === \"failed\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Providers: Shows p"
+    "label": "Settings › Providers: The action or read failed"
   },
   {
     "id": "web.settings-providers.failed-error-p-classname-text-xs-text-destructive-error-p-nu",
@@ -21256,28 +21256,28 @@
     "surface": "web",
     "screen": "Settings › Providers",
     "reach": "/settings/providers",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/ProviderAuthenticationSection.tsx:506",
     "cause": "Rendered when error || query.error.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Providers: Shows p"
+    "label": "Settings › Providers: The action or read failed"
   },
   {
     "id": "web.settings-providers.failed-error-queryerror",
     "surface": "web",
     "screen": "Settings › Providers",
     "reach": "/settings/providers",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/ProviderSetupSection.tsx:332",
     "cause": "Rendered when error || queryError.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Providers: Shows p"
+    "label": "Settings › Providers: The action or read failed"
   },
   {
     "id": "web.settings-providers.failed-isacpregistry-hasattemptedsubmit-acpselectionerror",
@@ -21361,49 +21361,49 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Providers: Something didn't load"
+    "label": "Settings › Providers: The action or read failed"
   },
   {
     "id": "web.settings-providers.failed-setuperror",
     "surface": "web",
     "screen": "Settings › Providers",
     "reach": "/settings/providers",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/CodexSetupSection.tsx:963",
     "cause": "Rendered when setupError.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Providers: Shows p"
+    "label": "Settings › Providers: The action or read failed"
   },
   {
     "id": "web.settings-providers.failed-showinstanceiderror",
     "surface": "web",
     "screen": "Settings › Providers",
     "reach": "/settings/providers",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/AddProviderInstanceDialog.tsx:688",
     "cause": "Rendered when showInstanceIdError.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Providers: Shows span"
+    "label": "Settings › Providers: The action or read failed"
   },
   {
     "id": "web.settings-providers.failed-shown-error",
     "surface": "web",
     "screen": "Settings › Providers",
     "reach": "/settings/providers",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/TextGeneratorsSettings.tsx:585",
     "cause": "Rendered when shown?.error.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Providers: Shows span"
+    "label": "Settings › Providers: The action or read failed"
   },
   {
     "id": "web.settings-providers.failed-source-null-status-failed",
@@ -22295,7 +22295,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/AddProviderInstanceDialog.tsx:432",
-    "cause": "Rendered when not isAcpRegistry && !isLocalAcp.",
+    "cause": "Rendered when not isAcpRegistry && !isLocalAcp and not (result._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -22351,7 +22351,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/ProviderSettingsPanel.tsx:908",
-    "cause": "Rendered when uninstallResult._tag === \"Failure\" && !isAtomCommandInterrupted(uninstallResult).",
+    "cause": "Rendered when uninstallResult._tag === \"Failure\" && !isAtomCommandInterrupted(uninstallResult) and not (updateResult._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -23268,20 +23268,6 @@
     "label": "Settings › Providers: Shows Badge"
   },
   {
-    "id": "web.settings-providers.variant-profiles-find-profile-profile-id-selectedmethodid-ca",
-    "surface": "web",
-    "screen": "Settings › Providers",
-    "reach": "/settings/providers",
-    "state": "variant",
-    "roles": ["owner"],
-    "source": "apps/web/src/components/settings/ChatGptAccountPicker.tsx:91",
-    "cause": "Rendered when profiles.find((profile) => profile.id === selectedMethodId)?.canRemove.",
-    "builds": ["web-full", "desktop"],
-    "product": "t3-coding",
-    "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Providers: Remove connection"
-  },
-  {
     "id": "web.settings-providers.variant-projectoverride-value-undefined",
     "surface": "web",
     "screen": "Settings › Providers",
@@ -23798,20 +23784,6 @@
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
     "label": "Settings › Providers: Shows Text Generator Models Dialog"
-  },
-  {
-    "id": "web.settings-routes.variant-enabled-allreported",
-    "surface": "web",
-    "screen": "Settings routes",
-    "reach": "/settings/*",
-    "state": "variant",
-    "roles": ["owner"],
-    "source": "apps/web/src/routes/_chat.settings.secrets.tsx:17",
-    "cause": "Rendered when !enabled && allReported.",
-    "builds": ["web-full", "desktop"],
-    "product": "t3-coding",
-    "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings routes: Shows Navigate"
   },
   {
     "id": "web.settings-scheduled-tasks.badge-deliveryoutcomevariant",
@@ -24602,28 +24574,28 @@
     "surface": "web",
     "screen": "Settings › Secrets",
     "reach": "/settings/secrets",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/SecretProviderDialog.tsx:135",
     "cause": "Rendered when accountError !== undefined.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Secrets: Shows p"
+    "label": "Settings › Secrets: The action or read failed"
   },
   {
     "id": "web.settings-secrets.failed-nameerror-undefined",
     "surface": "web",
     "screen": "Settings › Secrets",
     "reach": "/settings/secrets",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/SecretProviderDialog.tsx:109",
     "cause": "Rendered when nameError !== undefined.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Secrets: Shows p"
+    "label": "Settings › Secrets: The action or read failed"
   },
   {
     "id": "web.settings-secrets.failed-rejectedreference-null-2",
@@ -25260,7 +25232,7 @@
     "surface": "web",
     "screen": "Settings › SnapShots",
     "reach": "/settings/snap-shot",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/SnapShotSetupDialog.tsx:348",
     "cause": "Rendered when error.",
@@ -25652,14 +25624,14 @@
     "surface": "web",
     "screen": "Settings › Source control & issues",
     "reach": "/settings/source-control",
-    "state": "status",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/SourceControlAppSignInSettings.tsx:285",
     "cause": "Rendered when state.status === \"failed\" && !signedIn.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Source control & issues: Status"
+    "label": "Settings › Source control & issues: The action or read failed"
   },
   {
     "id": "web.settings-source-control-issues.loading",
@@ -26702,21 +26674,21 @@
     "surface": "web",
     "screen": "Settings › Voice",
     "reach": "/settings/voice",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/MicrophoneTest.tsx:223",
     "cause": "Rendered when error.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Settings › Voice: Shows p"
+    "label": "Settings › Voice: The action or read failed"
   },
   {
     "id": "web.settings-voice.failed-failed",
     "surface": "web",
     "screen": "Settings › Voice",
     "reach": "/settings/voice",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/settings/MicrophoneTest.tsx:328",
     "cause": "Rendered when failed.",
@@ -27423,7 +27395,7 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Sign-in / pairing: Something didn't load"
+    "label": "Sign-in / pairing: The action or read failed"
   },
   {
     "id": "web.sign-in-pairing.failed-errormessage-2",
@@ -27437,7 +27409,7 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Sign-in / pairing: Something didn't load"
+    "label": "Sign-in / pairing: The action or read failed"
   },
   {
     "id": "web.sign-in-pairing.failed-status-error",
@@ -27451,7 +27423,7 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Sign-in / pairing: Something didn't load"
+    "label": "Sign-in / pairing: The action or read failed"
   },
   {
     "id": "web.sign-in-pairing.loading",
@@ -27920,42 +27892,42 @@
     "surface": "web",
     "screen": "T3 Connect sign-in (Clerk)",
     "reach": "/settings/connections › T3 Connect sign-in",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/clerk/MobileClientsUserProfilePage.tsx:144",
     "cause": "Rendered when devicesState.error.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "T3 Connect sign-in (Clerk): Shows div"
+    "label": "T3 Connect sign-in (Clerk): The action or read failed"
   },
   {
     "id": "web.t3-connect-sign-in-clerk.failed-environmentsstate-error",
     "surface": "web",
     "screen": "T3 Connect sign-in (Clerk)",
     "reach": "/settings/connections › T3 Connect sign-in",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/clerk/T3ConnectUserProfilePage.tsx:294",
     "cause": "Rendered when environmentsState.error.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "T3 Connect sign-in (Clerk): Shows div"
+    "label": "T3 Connect sign-in (Clerk): The action or read failed"
   },
   {
     "id": "web.t3-connect-sign-in-clerk.failed-linkstate-error",
     "surface": "web",
     "screen": "T3 Connect sign-in (Clerk)",
     "reach": "/settings/connections › T3 Connect sign-in",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/clerk/T3ChatUserProfilePage.tsx:78",
     "cause": "Rendered when linkState.error.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "T3 Connect sign-in (Clerk): Shows div"
+    "label": "T3 Connect sign-in (Clerk): The action or read failed"
   },
   {
     "id": "web.t3-connect-sign-in-clerk.loading",
@@ -28676,14 +28648,14 @@
     "surface": "web",
     "screen": "Thread composer",
     "reach": "/$environmentId/$threadId › composer",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/VoiceInputSetup.tsx:241",
     "cause": "Rendered when microphoneError.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread composer: Shows p"
+    "label": "Thread composer: The action or read failed"
   },
   {
     "id": "web.thread-composer.failed-needsreattach-upload-status-failed",
@@ -28718,14 +28690,14 @@
     "surface": "web",
     "screen": "Thread composer",
     "reach": "/$environmentId/$threadId › composer",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/VoiceInputSetup.tsx:169",
     "cause": "Rendered when props.error.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread composer: Shows p"
+    "label": "Thread composer: The action or read failed"
   },
   {
     "id": "web.thread-composer.failed-props-erroraction",
@@ -30212,20 +30184,6 @@
     "label": "Thread composer: Action in progress"
   },
   {
-    "id": "web.thread-composer.variant-showcomposerattachaction",
-    "surface": "web",
-    "screen": "Thread composer",
-    "reach": "/$environmentId/$threadId › composer",
-    "state": "variant",
-    "roles": ["owner"],
-    "source": "apps/web/src/components/chat/ChatComposer.tsx:3990",
-    "cause": "Rendered when showComposerAttachAction.",
-    "builds": ["web-full", "desktop"],
-    "product": "t3-coding",
-    "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread composer: Shows Composer Attach Input"
-  },
-  {
     "id": "web.thread-composer.variant-showcomposertopdrawer",
     "surface": "web",
     "screen": "Thread composer",
@@ -30433,7 +30391,7 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread details: Something didn't load"
+    "label": "Thread details: The action or read failed"
   },
   {
     "id": "web.thread-details.banner-warning-workspace-folder-missing",
@@ -30538,14 +30496,14 @@
     "surface": "web",
     "screen": "Thread details",
     "reach": "/$environmentId/$threadId › details",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/ThreadWorkspaceDialog.tsx:215",
     "cause": "Rendered when error.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread details: Shows p"
+    "label": "Thread details: The action or read failed"
   },
   {
     "id": "web.thread-details.failed-failedcount-0",
@@ -30905,7 +30863,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/ThreadRepositorySections.tsx:272",
-    "cause": "Rendered when not isAtomCommandInterrupted(result).",
+    "cause": "Rendered when not isAtomCommandInterrupted(result) and result._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -31045,7 +31003,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/ThreadRelationshipsControl.tsx:478",
-    "cause": "Rendered when result.value[delegatedFrom.threadId] === undefined.",
+    "cause": "Rendered when result.value[delegatedFrom.threadId] === undefined and not (result._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -31162,20 +31120,6 @@
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
     "label": "Thread details: Shows Thread Details Control"
-  },
-  {
-    "id": "web.thread-details.variant-connected-includes-handoff-environmentid",
-    "surface": "web",
-    "screen": "Thread details",
-    "reach": "/$environmentId/$threadId › details",
-    "state": "variant",
-    "roles": ["owner"],
-    "source": "apps/web/src/components/chat/ThreadHandoffBanner.tsx:64",
-    "cause": "Rendered when connected.includes(handoff.environmentId).",
-    "builds": ["web-full", "desktop"],
-    "product": "t3-coding",
-    "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread details: Shows Navigate"
   },
   {
     "id": "web.thread-details.variant-const-relationshiptooltip-agent",
@@ -31980,14 +31924,14 @@
     "surface": "web",
     "screen": "Thread sharing",
     "reach": "/$environmentId/$threadId › Share",
-    "state": "status",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/GuestShareControls.tsx:153",
     "cause": "Rendered when state.status === \"failed\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread sharing: Status"
+    "label": "Thread sharing: The action or read failed"
   },
   {
     "id": "web.thread-sharing.pending-dismiss",
@@ -33842,14 +33786,14 @@
     "surface": "web",
     "screen": "Thread toolbar (git / branch / worktree)",
     "reach": "/$environmentId/$threadId › toolbar",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/GitActionsControl.tsx:886",
     "cause": "Rendered when publishError && !publishRepositoryAction.isPending.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread toolbar (git / branch / worktree): Shows div"
+    "label": "Thread toolbar (git / branch / worktree): The action or read failed"
   },
   {
     "id": "web.thread-toolbar-git-branch-worktree.loading",
@@ -34237,7 +34181,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/ProjectScriptsControl.tsx:173",
-    "cause": "Rendered when requestId !== editorRequestIdRef.current.",
+    "cause": "Rendered when requestId !== editorRequestIdRef.current and not (result._tag !== \"Failure\" || isAtomCommandInterrupted(result)).",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -34293,7 +34237,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/GitActionsControl.tsx:1287",
-    "cause": "Rendered when not isAtomCommandInterrupted(result).",
+    "cause": "Rendered when not isAtomCommandInterrupted(result) and result._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -34307,7 +34251,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/GitActionsControl.tsx:1377",
-    "cause": "Rendered when not isAtomCommandInterrupted(result).",
+    "cause": "Rendered when not isAtomCommandInterrupted(result) and result._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -34391,7 +34335,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/PullRequestThreadDialog.tsx:185",
-    "cause": "Rendered when !result.value.isOnPullRequestHead.",
+    "cause": "Rendered when !result.value.isOnPullRequestHead and not (result._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -34983,7 +34927,7 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread view: Something didn't load"
+    "label": "Thread view: The action or read failed"
   },
   {
     "id": "web.thread-view.banner-warning-showing-what-was-read-before",
@@ -34997,7 +34941,7 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread view: Something didn't load"
+    "label": "Thread view: The action or read failed"
   },
   {
     "id": "web.thread-view.dialog",
@@ -35193,91 +35137,91 @@
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread view: Something didn't load"
+    "label": "Thread view: The action or read failed"
   },
   {
     "id": "web.thread-view.failed-error-null",
     "surface": "web",
     "screen": "Thread view",
     "reach": "/$environmentId/$threadId",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/ChildThreadApprovals.tsx:89",
     "cause": "Rendered when error !== null.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread view: Shows p"
+    "label": "Thread view: The action or read failed"
   },
   {
     "id": "web.thread-view.failed-error-null-2",
     "surface": "web",
     "screen": "Thread view",
     "reach": "/$environmentId/$threadId",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/FeedbackRequestCard.tsx:155",
     "cause": "Rendered when error !== null.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread view: Shows p"
+    "label": "Thread view: The action or read failed"
   },
   {
     "id": "web.thread-view.failed-error-null-3",
     "surface": "web",
     "screen": "Thread view",
     "reach": "/$environmentId/$threadId",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/LinkRequestCard.tsx:140",
     "cause": "Rendered when error !== null.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread view: Shows p"
+    "label": "Thread view: The action or read failed"
   },
   {
     "id": "web.thread-view.failed-error-null-4",
     "surface": "web",
     "screen": "Thread view",
     "reach": "/$environmentId/$threadId",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/LinkRequestCard.tsx:450",
     "cause": "Rendered when error !== null.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread view: Shows p"
+    "label": "Thread view: The action or read failed"
   },
   {
     "id": "web.thread-view.failed-error-null-5",
     "surface": "web",
     "screen": "Thread view",
     "reach": "/$environmentId/$threadId",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/SecretRequestCard.tsx:278",
     "cause": "Rendered when error !== null.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread view: Shows p"
+    "label": "Thread view: The action or read failed"
   },
   {
     "id": "web.thread-view.failed-error-targets-error-null",
     "surface": "web",
     "screen": "Thread view",
     "reach": "/$environmentId/$threadId",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/HandoffRequestCard.tsx:259",
     "cause": "Rendered when (error ?? targets.error) !== null.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread view: Shows p"
+    "label": "Thread view: The action or read failed"
   },
   {
     "id": "web.thread-view.failed-failed",
@@ -35312,14 +35256,14 @@
     "surface": "web",
     "screen": "Thread view",
     "reach": "/$environmentId/$threadId",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/ImageAnnotationOverlay.tsx:675",
     "cause": "Rendered when failed.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread view: Shows p"
+    "label": "Thread view: The action or read failed"
   },
   {
     "id": "web.thread-view.failed-loadfailed",
@@ -35354,14 +35298,14 @@
     "surface": "web",
     "screen": "Thread view",
     "reach": "/$environmentId/$threadId",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/McpSignInAction.tsx:185",
     "cause": "Rendered when signIn?.phase === \"failed\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Thread view: Shows p"
+    "label": "Thread view: The action or read failed"
   },
   {
     "id": "web.thread-view.failed-url-null-signin-phase-failed",
@@ -36365,7 +36309,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/useThreadLifecycle.tsx:405",
-    "cause": "Rendered when !isAtomCommandInterrupted(updateResult).",
+    "cause": "Rendered when !isAtomCommandInterrupted(updateResult) and updateResult._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -36407,7 +36351,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/useSystemComposerBanners.tsx:127",
-    "cause": "Rendered when !isAtomCommandInterrupted(result).",
+    "cause": "Rendered when !isAtomCommandInterrupted(result) and result._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -36421,7 +36365,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/useForceStopThread.ts:39",
-    "cause": "Rendered when not isAtomCommandInterrupted(result).",
+    "cause": "Rendered when not isAtomCommandInterrupted(result) and result._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -36435,7 +36379,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/useChatTerminalActions.ts:313",
-    "cause": "Rendered when previewResult._tag === \"Failure\" && !isAtomCommandInterrupted(previewResult).",
+    "cause": "Rendered when previewResult._tag === \"Failure\" && !isAtomCommandInterrupted(previewResult) and not (writeResult._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -36547,7 +36491,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/useThreadLifecycle.tsx:381",
-    "cause": "Rendered when !isAtomCommandInterrupted(checkoutResult).",
+    "cause": "Rendered when !isAtomCommandInterrupted(checkoutResult) and checkoutResult._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -36603,7 +36547,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/useRightPanelActions.ts:126",
-    "cause": "Rendered when isBrowserSettingsReadError(error).",
+    "cause": "Rendered when isBrowserSettingsReadError(error) and not (result._tag !== \"Failure\" || isAtomCommandInterrupted(result)).",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -36701,7 +36645,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/useForceStopThread.ts:48",
-    "cause": "Rendered when result.value.outcome === \"releasing\".",
+    "cause": "Rendered when result.value.outcome === \"releasing\" and not (result._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -36883,7 +36827,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/chat/useComposerSend.ts:1722",
-    "cause": "Rendered when backgroundDraftOpened.",
+    "cause": "Rendered when backgroundDraftOpened and not (startResult._tag === \"Failure\").",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -37906,7 +37850,7 @@
     "roles": ["owner"],
     "source": "apps/web/src/components/NoActiveThreadState.tsx:14",
     "cause": "Rendered when isElectron.",
-    "builds": ["web-full", "desktop"],
+    "builds": ["desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
     "label": "Thread view: No active thread"
@@ -39445,7 +39389,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/Sidebar.tsx:3003",
-    "cause": "Rendered when result._tag === \"Failure\" && !isAtomCommandInterrupted(result).",
+    "cause": "Rendered when result._tag === \"Failure\" && !isAtomCommandInterrupted(result) and not (clicked._tag === \"Failure\" || clicked.value === null).",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -39515,7 +39459,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/Sidebar.tsx:2655",
-    "cause": "Rendered when firstFailure !== null.",
+    "cause": "Rendered when firstFailure !== null and not (clicked._tag === \"Failure\" || clicked.value === null).",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -39529,7 +39473,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/Sidebar.tsx:2873",
-    "cause": "Rendered when result._tag === \"Failure\".",
+    "cause": "Rendered when result._tag === \"Failure\" and not (clicked._tag === \"Failure\" || clicked.value === null).",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -39543,7 +39487,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/Sidebar.tsx:2908",
-    "cause": "Rendered when !isAtomCommandInterrupted(result).",
+    "cause": "Rendered when !isAtomCommandInterrupted(result) and not (clicked._tag === \"Failure\" || clicked.value === null).",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -39557,7 +39501,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/Sidebar.tsx:2926",
-    "cause": "Rendered when result._tag === \"Failure\" && !isAtomCommandInterrupted(result).",
+    "cause": "Rendered when result._tag === \"Failure\" && !isAtomCommandInterrupted(result) and not (clicked._tag === \"Failure\" || clicked.value === null).",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -39571,7 +39515,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/Sidebar.tsx:2964",
-    "cause": "Rendered when !threadWorkspacePath.",
+    "cause": "Rendered when !threadWorkspacePath and not (clicked._tag === \"Failure\" || clicked.value === null).",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -39585,7 +39529,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/Sidebar.tsx:3032",
-    "cause": "Rendered when result._tag === \"Failure\" && !isAtomCommandInterrupted(result).",
+    "cause": "Rendered when result._tag === \"Failure\" && !isAtomCommandInterrupted(result) and not (clicked._tag === \"Failure\" || clicked.value === null).",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -39753,7 +39697,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/Sidebar.tsx:1714",
-    "cause": "Rendered when !isAtomCommandInterrupted(result).",
+    "cause": "Rendered when !isAtomCommandInterrupted(result) and result._tag === \"Failure\".",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -39823,7 +39767,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/Sidebar.tsx:2557",
-    "cause": "Rendered when failures.length > 0.",
+    "cause": "Rendered when failures.length > 0 and not (clicked._tag === \"Failure\" || clicked.value === null).",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -39879,7 +39823,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/Sidebar.tsx:2596",
-    "cause": "Rendered when toast.",
+    "cause": "Rendered when toast and not (clicked._tag === \"Failure\" || clicked.value === null).",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -39893,7 +39837,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/Sidebar.tsx:2956",
-    "cause": "Rendered when toast.",
+    "cause": "Rendered when toast and not (clicked._tag === \"Failure\" || clicked.value === null).",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -39907,7 +39851,7 @@
     "state": "toast",
     "roles": ["owner"],
     "source": "apps/web/src/components/Sidebar.tsx:2901",
-    "cause": "Rendered when result._tag === \"Success\".",
+    "cause": "Rendered when result._tag === \"Success\" and not (clicked._tag === \"Failure\" || clicked.value === null).",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
@@ -40174,7 +40118,7 @@
     "roles": ["owner"],
     "source": "apps/web/src/components/sidebar/SidebarChrome.tsx:86",
     "cause": "Rendered when isElectron.",
-    "builds": ["web-full", "desktop"],
+    "builds": ["desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
     "label": "Threads sidebar: Shows History Navigation Button"
@@ -40800,14 +40744,14 @@
     "surface": "web",
     "screen": "Usage",
     "reach": "/usage",
-    "state": "variant",
+    "state": "failed",
     "roles": ["owner"],
     "source": "apps/web/src/components/usage/UsagePriceOverrides.tsx:472",
     "cause": "Rendered when error !== undefined.",
     "builds": ["web-full", "desktop"],
     "product": "t3-coding",
     "roleEvidence": "Full session only: KinChatOnlyRoot routes teammate sessions out of the coding client.",
-    "label": "Usage: Shows p"
+    "label": "Usage: The action or read failed"
   },
   {
     "id": "web.usage.first-run-row-isnew",

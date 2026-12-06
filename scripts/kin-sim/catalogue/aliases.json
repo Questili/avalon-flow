@@ -2711,6 +2711,9 @@
   "web.kin-settings-view-narrow.loading-target-null": {
     "excluded": "No visible render or verified failure consumer at this branch."
   },
+  "web.kin-settings-view-narrow.variant-search-null": {
+    "excluded": "No visible render or verified failure consumer at this branch."
+  },
   "web.list-entry-sheet.empty-entry-payments-length-0.huge": {
     "excluded": "The scanner cloned the empty branch; it does not render this list size."
   },
@@ -2939,6 +2942,12 @@
   "web.message-someone.loading-target-null": {
     "excluded": "No visible render or verified failure consumer at this branch."
   },
+  "web.money-add-bills.banner-error": {
+    "excluded": "This route or branch is not available in the shipped Avalon Flow build."
+  },
+  "web.money-add-bills.dialog-kin-bills-title": {
+    "excluded": "This route or branch is not available in the shipped Avalon Flow build."
+  },
   "web.money-add-bills.failed-kin-bills-loadfailed-2.busy": {
     "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
   },
@@ -2979,22 +2988,31 @@
     "excluded": "No visible render or verified failure consumer at this branch."
   },
   "web.money-add-bills.pending-cancel": {
-    "id": "web.money-add-bills.pending-kin-bills-choose"
+    "excluded": "This route or branch is not available in the shipped Avalon Flow build."
+  },
+  "web.money-add-bills.pending-kin-bills-choose": {
+    "excluded": "This route or branch is not available in the shipped Avalon Flow build."
   },
   "web.money-add-bills.pending-kin-bills-open": {
-    "id": "web.money-add-bills.pending-kin-bills-choose"
+    "excluded": "This route or branch is not available in the shipped Avalon Flow build."
   },
   "web.money-add-bills.pending-kin-bills-readunreadagain": {
     "id": "web.money-add-bills.pending-kin-bills-keepall"
   },
   "web.money-add-bills.pending-kin-bills-review": {
-    "id": "web.money-add-bills.pending-kin-bills-choose"
+    "excluded": "This route or branch is not available in the shipped Avalon Flow build."
   },
   "web.money-add-bills.pending-kin-bills-review-2": {
-    "id": "web.money-add-bills.pending-kin-bills-choose"
+    "excluded": "This route or branch is not available in the shipped Avalon Flow build."
   },
   "web.money-add-bills.variant-allowed-state-tag-ready": {
     "excluded": "No visible render or verified failure consumer at this branch."
+  },
+  "web.money-add-bills.variant-outcome-review-null": {
+    "excluded": "This route or branch is not available in the shipped Avalon Flow build."
+  },
+  "web.money-add-bills.variant-removable": {
+    "excluded": "This route or branch is not available in the shipped Avalon Flow build."
   },
   "web.money-add-bills.variant-usekincanscanbills-props-reader-null": {
     "excluded": "No visible render or verified failure consumer at this branch."
@@ -5570,10 +5588,10 @@
   "web.settings-providers.failed-const-queryerror-authquery-error-installquery-error": {
     "excluded": "No visible render or verified failure consumer at this branch."
   },
-  "web.settings-providers.failed-error-2": {
+  "web.settings-providers.failed-error": {
     "excluded": "No visible render or verified failure consumer at this branch."
   },
-  "web.settings-providers.failed-error-3": {
+  "web.settings-providers.failed-error-2": {
     "excluded": "No visible render or verified failure consumer at this branch."
   },
   "web.settings-providers.failed-error-query-error-2": {
@@ -5820,6 +5838,9 @@
     "excluded": "No visible render or verified failure consumer at this branch."
   },
   "web.settings-providers.variant-variable-sensitive": {
+    "excluded": "No visible render or verified failure consumer at this branch."
+  },
+  "web.settings-routes.variant-enabled-allreported": {
     "excluded": "No visible render or verified failure consumer at this branch."
   },
   "web.settings-scheduled-tasks.dialog-2": {
@@ -7103,6 +7124,9 @@
   "web.thread-composer.variant-selection-entry": {
     "excluded": "No visible render or verified failure consumer at this branch."
   },
+  "web.thread-composer.variant-showcomposerattachaction": {
+    "excluded": "No visible render or verified failure consumer at this branch."
+  },
   "web.thread-composer.variant-showinlinerestingcontrols": {
     "excluded": "No visible render or verified failure consumer at this branch."
   },
@@ -7345,6 +7369,9 @@
   },
   "web.thread-details.variant-canforward": {
     "id": "web.thread-details.variant-actioncount-0"
+  },
+  "web.thread-details.variant-connected-includes-handoff-environmentid": {
+    "excluded": "No visible render or verified failure consumer at this branch."
   },
   "web.thread-details.variant-const-icon-statepresentation": {
     "excluded": "No visible render or verified failure consumer at this branch."

@@ -1,6 +1,6 @@
 import ts from "typescript-legacy";
 import type { CatalogueEntry } from "../types.ts";
-import { explainBranch, causes } from "./causes.ts";
+import { explainBranch, causes, cashProjectionMethod } from "./causes.ts";
 import type { InventoryEntry, LegacyResolution } from "./model.ts";
 import { failureCause, visibility } from "./policy.ts";
 import {
@@ -56,7 +56,7 @@ const phoneFailure: Readonly<Record<string, keyof typeof failures>> = {
 const labels: Readonly<Record<string, string>> = {
   loading: "Waiting for content",
   empty: "Nothing to show",
-  failed: "Something didn't load",
+  failed: "The action or read failed",
   refused: "Access or action refused",
   offline: "Offline",
   reconnecting: "Reconnecting",
@@ -100,6 +100,9 @@ function inferKind(origin: string, oldKind: string, view: string, condition: str
   const pending = /(?:busy|pending|testing|saving|stopping|downloading)/i.test(condition);
   const skeleton = /Skeleton|Spinner|Loader|Loading/.test(view);
   const problem = /(?:Failure|failed|error|problem)/i.test(condition);
+  if (/Ghost$/.test(view) && /pending|loading|fetching/i.test(condition)) return "loading";
+  if (problem && !/\|\|/.test(condition) && (view === "Alert" || view === "ErrorBanner"))
+    return "failed";
   if (origin === "loading" || skeleton) return pending ? "pending" : "loading";
   if (origin === "older")
     return /older|unsupported|lacks|version/i.test(condition) ? "older-server" : "failed";
@@ -114,7 +117,7 @@ function inferKind(origin: string, oldKind: string, view: string, condition: str
     return "dialog";
   if (/(?:Dialog|Sheet|Menu|Tooltip|Popover|Combobox).*Popup/.test(view)) return "popover";
   if (/=== "?refused|Refused/.test(condition)) return "refused";
-  if (/(?:empty|length === 0)/i.test(condition)) return "empty";
+  if (/(?:empty|(?:length|rowCount) === 0)/i.test(condition)) return "empty";
   if (/(?:pageStale|offline|reconnecting)/i.test(condition)) return "offline";
   if (/(?:\.status|\.state) (?:===|!==)/.test(condition)) return "status";
   if (/(?:Notice|Alert|Error|Banner|Failed)/.test(view) && problem) return "failed";
@@ -127,8 +130,9 @@ const reviewedBranchMethods: Readonly<Record<string, string>> = {
   "apps/web/src/kin/KinDeals.tsx:412": "kin.work.deals",
   "apps/web/src/kin/KinScheduledPage.tsx:352": "kin.scheduled.get",
   "apps/web/src/kin/KinFilesPage.tsx:415": "kin.files.list",
-  "apps/web/src/kin/KinMoneyAnswers.tsx:441": "kin.work.outlook",
+  "apps/web/src/kin/KinMoneyAnswers.tsx:441": cashProjectionMethod,
   "apps/web/src/kin/KinRecommendations.tsx:69": "kin.recommendations.list",
+  "apps/web/src/kin/KinDocsList.tsx:257": "kin.search",
   "apps/web/src/kin/KinCountryCard.tsx:97": "kin.work.answerCountryCard",
   "apps/web/src/kin/KinCheckIns.tsx:105": "kin.checkIns.list",
   "apps/web/src/kin/KinChatList.tsx:118": "kin.chats.subscribe",
@@ -138,6 +142,10 @@ const reviewedBranchMethods: Readonly<Record<string, string>> = {
   "apps/web/src/kin/KinCountryCard.tsx:66": "kin.work.answerCountryCard",
   "apps/web/src/kin/KinCountryCard.tsx:94": "kin.work.answerCountryCard",
   "apps/web/src/kin/KinCountryCard.tsx:102": "kin.work.answerCountryCard",
+  "apps/web/src/kin/KinReceipts.tsx:123": "kin.work.receipts",
+  "apps/web/src/kin/KinDocsList.tsx:573": "kin.docs.list",
+  "apps/web/src/kin/KinDocsList.tsx:598": "kin.docs.list",
+  "apps/web/src/kin/KinDocPage.tsx:768": "kin.docs.history",
   "apps/web/src/kin/KinReceipts.tsx:512": "kin.work.makeReceipt",
   "apps/web/src/kin/KinReceipts.tsx:518": "kin.work.makeReceipt",
   "apps/web/src/kin/KinReach.tsx:308": "kin.reach.set",
@@ -203,7 +211,7 @@ export function normalize(reader: SourceReader, candidates: readonly Candidate[]
     if (
       entry.id === "phone.settings.appearance-hidden-coding" ||
       entry.id === "web.kin-chat.card.unknown.empty-text" ||
-      (/^web\.bills\./.test(entry.id) && path.endsWith("/KinBills.tsx") && lineNo < 340)
+      (/^web\.money-add-bills\./.test(entry.id) && path.endsWith("/KinBills.tsx") && lineNo < 340)
     ) {
       exclude(entry.id, "This route or branch is not available in the shipped Avalon Flow build.");
       continue;
@@ -285,7 +293,13 @@ export function normalize(reader: SourceReader, candidates: readonly Candidate[]
       } else if (!reviewed) {
         const stateKind = entry.state.split(":")[0];
         const predicate = predicates(view)[0]?.condition.getText() ?? "";
-        const kind = inferKind(origin, stateKind ?? "variant", visual, predicate, path);
+        const kind =
+          /failed|error/i.test(predicate) &&
+          jsx &&
+          ts.isJsxElement(view.parent) &&
+          /role="alert"/.test(view.parent.getText())
+            ? "failed"
+            : inferKind(origin, stateKind ?? "variant", visual, predicate, path);
         // A generic condition around a failure component is not an extra failure of its own.
         if (/^KinLoadFailed/.test(visual)) {
           exclude(
