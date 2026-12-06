@@ -175,7 +175,13 @@ export const webKitFile = (kit: WebKit, screen: Screen): ReviewedKit => {
     ...kit.reviewFindings,
     ...kit.findings
       .filter(
-        (f) => !["near-type-sizes", "button-heights", "multiple-primary-buttons"].includes(f.code),
+        (f) =>
+          ![
+            "near-type-sizes",
+            "button-heights",
+            "button-alignment",
+            "multiple-primary-buttons",
+          ].includes(f.code),
       )
       .map((f): KitFinding => ({
         severity: /clipped|overflow|contrast/.test(f.code)

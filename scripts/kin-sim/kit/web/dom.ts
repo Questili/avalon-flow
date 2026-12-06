@@ -279,6 +279,9 @@ export function browserReader() {
         opacity,
         stackReasons,
         topLayer,
+        modal: el.matches(
+          ':modal, [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [role="dialog"][data-slot="dialog-popup"]',
+        ),
         hidden: css.display === "none" || css.contentVisibility === "hidden" || opacity === 0,
         invisible:
           css.visibility !== "visible" ||

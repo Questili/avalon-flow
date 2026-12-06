@@ -458,6 +458,8 @@ def analyze(tree, ax, shot):
             return target_by_id[ident]
         if ident in text_by_id:
             return text_by_id[ident]
+        if n.get("disabled") and n.get("role") == "button":
+            return {**review_node(n, visible[ident]), "control": True}
         kids = [c for c in children[ident] if c["id"] in visible]
         if len(kids) == 1 and not color(n["style"].get("backgroundColor")):
             return representative(kids[0])

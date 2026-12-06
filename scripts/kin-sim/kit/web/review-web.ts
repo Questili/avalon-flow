@@ -28,7 +28,16 @@ const sameColor = (a: ScreenNode, b: ScreenNode) => a.bg.every((c, i) => c === b
 const normalName = (value: string) => value.split(/\s+/).slice(0, 12).join(" ");
 
 export function webReviewInputs(screen: Screen) {
-  const visible = screen.nodes.filter((n) => n.visibleRect !== null);
+  const allVisible = screen.nodes.filter((n) => n.visibleRect !== null);
+  const ancestor = (n: ScreenNode, matches: (one: ScreenNode) => boolean) => {
+    for (let a: ScreenNode | undefined = n; a; a = screen.nodes[a.parent]) if (matches(a)) return a;
+    return undefined;
+  };
+  const modal = allVisible.findLast((n) => n.modal);
+  const visible = modal
+    ? allVisible.filter((n) => ancestor(n, (p) => p.i === modal.i))
+    : allVisible;
+  const visibleIds = new Set(visible.map((n) => n.i));
   const runsByNode = new Map<number, Screen["runs"][number]>();
   const below = new Map<number, ScreenNode[]>();
   for (const run of screen.runs) if (!runsByNode.has(run.element)) runsByNode.set(run.element, run);
@@ -38,10 +47,6 @@ export function webReviewInputs(screen: Screen) {
       children.push(n);
       below.set(n.parent, children);
     }
-  const ancestor = (n: ScreenNode, matches: (one: ScreenNode) => boolean) => {
-    for (let a: ScreenNode | undefined = n; a; a = screen.nodes[a.parent]) if (matches(a)) return a;
-    return undefined;
-  };
   const only = (n: ScreenNode): ScreenNode => {
     const kids = below.get(n.i);
     if (
@@ -97,7 +102,7 @@ export function webReviewInputs(screen: Screen) {
         (n.text.length > 0 && n.text.length < 70)) &&
       !ancestor(screen.nodes[n.parent] ?? n, (a) => a !== n && a.button && a.control),
   );
-  const forGroup = (n: ScreenNode) => (n.button || n.primary || n.destructive) && n.control;
+  const forGroup = (n: ScreenNode) => n.button || (n.control && (n.primary || n.destructive));
   const sets = [...below].flatMap(([id, kids]) => {
     const n = screen.nodes[id];
     if (!n || kids.length < 2) return [];
@@ -107,6 +112,7 @@ export function webReviewInputs(screen: Screen) {
         (c) =>
           c.icon ||
           c.control ||
+          c.button ||
           runsByNode.has(c.i) ||
           c.heading ||
           (c.text && (c.role !== "region" || (/flex|grid/.test(n.display) && n.role !== "main"))),
@@ -116,7 +122,7 @@ export function webReviewInputs(screen: Screen) {
   const seenHeadings = new Set<number>();
   const text = screen.runs.flatMap((run) => {
     const n = screen.nodes[run.element]!;
-    if (n.icon || ancestor(n, (p) => p.tag === "svg")) return [];
+    if (!visibleIds.has(n.i) || n.icon || ancestor(n, (p) => p.tag === "svg")) return [];
     const heading = ancestor(n, (p) => !!p.heading);
     const scope = ancestor(n, (p) =>
       ["main", "dialog", "section", "navigation", "sidebar"].includes(p.role),
@@ -143,7 +149,7 @@ export function webReviewInputs(screen: Screen) {
       },
     ];
   });
-  const scrollers = visible.filter((n) => n.scrolls);
+  const scrollers = allVisible.filter((n) => n.scrolls);
   if (screen.nodes[0]!.scrollHeight > screen.viewport.height + 2) scrollers.push(screen.nodes[0]!);
   const fills: ReviewInput["fills"][number][] = [];
   for (const n of visible) {
@@ -210,7 +216,12 @@ export function webReviewInputs(screen: Screen) {
     })),
     groupSets: sets.map(({ n, members }) => ({
       parent: element(n),
-      members: members.filter(forGroup).map((c) => element(c, c.rect)),
+      members: members.filter(forGroup).map((c) => ({
+        ...element(c, c.rect),
+        control: true,
+        primary: c.primary,
+        destructive: c.destructive,
+      })),
     })),
     text,
     scale: [

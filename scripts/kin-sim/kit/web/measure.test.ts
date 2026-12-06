@@ -220,10 +220,10 @@ it("measures named rows, token scale, interaction states, opacity, stacking and 
  <input aria-label="Short field" id="zoom"><input aria-label="Large field" id="large-input">
  <p style="font-size:10px"><span data-slot="badge">8</span> <span>Footnote</span></p>
  <div class="row"><button data-variant="destructive">Delete</button><button data-variant="default">Confirm</button><button>Cancel</button></div>
- <div id="stack"><button data-variant="default" id="wide">Save</button><button>Dismiss</button></div>
- <div id="round-wrap"><div id="round" aria-label="Rounded panel"></div></div><div id="bare" aria-label="Rounded direct"></div>
+ <div id="stack"><button data-variant="default" id="wide" disabled>Save</button><button>Dismiss</button></div>
+ <div aria-label="Transparent tint" style="background:#fff8;height:6px"></div><div id="round-wrap"><div id="round" aria-label="Rounded panel"></div></div><div id="bare" aria-label="Rounded direct"></div>
  <div id="scroll"><article>Long content</article><footer id="solid" aria-label="Solid bar">Solid</footer></div>
- <footer id="glass" aria-label="Glass bar">Glass</footer><button id="hover-only">Only focus</button>
+ <footer id="glass" aria-label="Glass bar">Glass</footer><button id="hover-only" data-variant="default">Only focus</button>
 </main>`,
     async (page, out) => {
       await page.locator("#scroll").evaluate((el) => {
@@ -255,6 +255,8 @@ it("measures named rows, token scale, interaction states, opacity, stacking and 
       expect(flags("no-long-press-feedback")).toEqual([expect.stringContaining("Quiet action")]);
       expect(flags("no-press-feedback")).toContainEqual(expect.stringContaining("Only focus"));
       expect(flags("no-press-feedback").join()).not.toContain("With response");
+      expect(flags("redundant-fill").join()).not.toContain("Transparent tint");
+      expect(report.groups.find((g) => g.members[0]?.name === "Save")?.primaryOrder).toBe("first");
       expect(flags("square-corner-fill")).toEqual([expect.stringContaining("Rounded panel")]);
       expect(flags("opaque-scroll-fill")).toEqual([expect.stringContaining("Solid bar")]);
       expect(flags("group-destructive-gap")).toEqual([expect.stringContaining("only 4 px")]);
@@ -266,6 +268,20 @@ it("measures named rows, token scale, interaction states, opacity, stacking and 
       expect(flags("small-visible-control")).toEqual([expect.stringContaining("Quiet action")]);
       expect(file.scorecard?.groups.high).toBe(1);
       expect(kit.reviewFindings.length).toBeGreaterThan(10);
+    },
+  );
+});
+
+it("does not score the blurred page behind the front modal as active controls", async () => {
+  await withPage(
+    '<button>Behind</button><div role="dialog" data-slot="dialog-popup" aria-label="Rename">' +
+      '<h1>Rename</h1><button>Cancel</button><button disabled data-variant="default">Save</button></div>',
+    async (page, out) => {
+      const kit = await measure(page, out);
+      expect(kit.review.feedback.map((f) => f.element.name)).toEqual(["Cancel"]);
+      expect(kit.review.groups).toEqual([
+        expect.objectContaining({ primaryOrder: "last", axis: "horizontal" }),
+      ]);
     },
   );
 });

@@ -362,13 +362,21 @@ export function reviewScreen(input: ReviewInput) {
                 group,
                 `action heights spread ${heights} ${unit}`,
               );
-            if (axis === "vertical" && widths > 4 && spread(group.map(middleX)) <= 4)
+            if (
+              axis === "vertical" &&
+              widths > 4 &&
+              Math.min(
+                spread(group.map(middleX)),
+                spread(group.map((e) => e.box[0])),
+                spread(group.map((e) => e.box[0] + e.box[2])),
+              ) <= 4
+            )
               add(
                 "groups",
                 "group-stack-widths",
                 "low",
                 group,
-                `centred stacked actions differ in width by ${widths} ${unit}`,
+                `stacked actions differ in width by ${widths} ${unit}`,
               );
             for (let i = 1; i < group.length; i++) {
               const a = group[i - 1]!,
