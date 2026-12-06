@@ -39,7 +39,9 @@ export async function focusMeasures(
   reader: JSHandle<ReturnType<typeof browserReader>>,
   findings: Array<Finding>,
 ) {
-  const limit = 150;
+  const limit = 32;
+  const pixelSampleLimit = 6;
+  let pixelSamples = 0;
   const initial = await page.evaluateHandle(
     (r) => ({
       active: r.active(),
@@ -80,7 +82,9 @@ export async function focusMeasures(
       }
       visited.add(stop.element.selector);
       let pixels: number | null = null;
-      if (!stop.invisible && !stop.offscreen) {
+      const sampled = !stop.invisible && !stop.offscreen && pixelSamples < pixelSampleLimit;
+      if (sampled) {
+        pixelSamples++;
         const target = await page.evaluateHandle((r) => r.active(), reader);
         try {
           const focused = await page.screenshot(still);
@@ -130,7 +134,7 @@ export async function focusMeasures(
           elements: [stop.element],
           detail: pixels + " locally changed pixels between focused and unfocused states",
         });
-      if (visibleIndicator === null && !stop.invisible && !stop.offscreen)
+      if (visibleIndicator === null && sampled)
         findings.push({
           code: "focus-indicator-unmeasured",
           elements: [stop.element],
@@ -154,5 +158,5 @@ export async function focusMeasures(
       await initial.dispose();
     }
   }
-  return { order, end, limit };
+  return { order, end, limit, pixelSamples, pixelSampleLimit };
 }

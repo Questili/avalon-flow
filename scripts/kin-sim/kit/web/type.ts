@@ -101,16 +101,19 @@ export function typography(screen: Screen, backgroundPng: Buffer | null) {
     bucket.count++;
     bucket.characters += run.chars;
     faces.set(key, bucket);
-    const ofSize = sizes.get(run.face.size) ?? [];
-    ofSize.push(run.ref);
-    sizes.set(run.face.size, ofSize);
-    if (run.face.size < 12)
+    const avatar = screen.nodes[run.element]?.avatar;
+    if (!avatar) {
+      const ofSize = sizes.get(run.face.size) ?? [];
+      ofSize.push(run.ref);
+      sizes.set(run.face.size, ofSize);
+    }
+    if (!avatar && run.face.size < 12)
       findings.push({
         code: "small-text",
         elements: [run.ref],
         detail: run.face.size + " px; minimum 12 px",
       });
-    if (screen.viewport.width <= 390 && run.body && run.face.size < 14)
+    if (!avatar && screen.viewport.width <= 390 && run.body && run.face.size < 14)
       findings.push({
         code: "small-body-text",
         elements: [run.ref],
@@ -144,6 +147,7 @@ export function typography(screen: Screen, backgroundPng: Buffer | null) {
   }
   const weights = new Map<number, { element: ElementRef; score: number }>();
   for (const [i, run] of screen.runs.entries()) {
+    if (screen.nodes[run.element]?.avatar) continue;
     const heading = screen.nodes[run.element]?.heading ?? 0;
     const score =
       run.face.size *
