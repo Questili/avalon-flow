@@ -166,6 +166,23 @@ export async function rejectBaseWitness(page: Page, anchors: ReadonlyArray<WebAn
   });
 }
 
+export async function rulesOffWitnessPresent(page: Page, anchors: ReadonlyArray<WebAnchor>) {
+  try {
+    await checkWitness(page, anchors);
+    return true;
+  } catch (error) {
+    if (isWitnessMismatch(error)) return false;
+    if (!(error instanceof errors.TimeoutError)) throw error;
+    try {
+      await checkWitness(page, anchors, true);
+      return true;
+    } catch (sampleError) {
+      if (isWitnessMismatch(sampleError)) return false;
+      throw sampleError;
+    }
+  }
+}
+
 async function blankPdf(page: Page) {
   const pdfs = page
     .locator(
@@ -343,12 +360,7 @@ export async function runWebRulesOffControl(
         throw new Error("Rules-off route left the app");
       await page.setViewportSize({ width: pose.width, height: pose.height });
       await page.bringToFront();
-      try {
-        await checkWitness(page, anchors);
-      } catch (cause) {
-        if (isWitnessMismatch(cause)) return;
-        throw cause;
-      }
+      if (!(await rulesOffWitnessPresent(page, anchors))) return;
       const text = (await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 1200);
       throw new UnprovenWebCapture({
         message: `Witness not state-specific with scenario rules off; page shows: ${text}`,

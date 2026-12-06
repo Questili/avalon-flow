@@ -8,6 +8,7 @@ import {
   captureRuleHits,
   preflightWeb,
   rejectBaseWitness,
+  rulesOffWitnessPresent,
   runWeb,
   UnprovenWebCapture,
 } from "./web.ts";
@@ -132,7 +133,9 @@ describe("web proof", () => {
 
       const sheetWitness = [{ target: "role:button:Save draft", disabled: true }];
       await expect(rejectBaseWitness(page, sheetWitness)).resolves.toBeUndefined();
+      await expect(rulesOffWitnessPresent(page, sheetWitness)).resolves.toBe(false);
       await page.getByRole("button", { name: "Save draft" }).click();
+      await expect(rulesOffWitnessPresent(page, sheetWitness)).resolves.toBe(true);
       await expect(rejectBaseWitness(page, sheetWitness)).rejects.toBeInstanceOf(
         UnprovenWebCapture,
       );
