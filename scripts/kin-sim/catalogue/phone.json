@@ -708,5 +708,2465 @@
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/mobile/src/features/chats/components/KinChatRow.tsx:216",
     "cause": "first load: skeleton rows"
+  },
+  {
+    "id": "phone.chat.loading",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:921",
+    "cause": "kin.chat.subscribe has not emitted (Initial) while connected: loading strip under the bar, empty body"
+  },
+  {
+    "id": "phone.chat.offline",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "offline",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:948",
+    "cause": "kin.chat.subscribe Initial and host link offline (sim: offline ms before opening): \"This chat loads when…\" + Reconnect"
+  },
+  {
+    "id": "phone.chat.offline-reconnect-failed",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "offline:reconnect-failed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinScreenState.tsx:246",
+    "cause": "offline, Reconnect tapped, attempt ended without connecting"
+  },
+  {
+    "id": "phone.chat.no-host",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "refused:no-host",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:950",
+    "cause": "route environment has no Kin (host none): Kin-only copy with Connect, else dead end to Environments"
+  },
+  {
+    "id": "phone.chat.unpaired",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "refused:unpaired",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:965",
+    "cause": "chat link names an environment this phone never paired / removed (deep link from push or share)"
+  },
+  {
+    "id": "phone.chat.unauthorized",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "refused:unauthorized",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:991",
+    "cause": "kin.chat.subscribe fails with EnvironmentAuthorizationError on an owner device"
+  },
+  {
+    "id": "phone.chat.access-ended",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "refused:access-ended",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:982",
+    "cause": "teammate device, session rejected (EnvironmentAuthorizationError): access ended + Join again"
+  },
+  {
+    "id": "phone.chat.no-identity",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "refused:no-identity",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:997",
+    "cause": "kin.orgs.list answers with no person for this session"
+  },
+  {
+    "id": "phone.chat.gone-left",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "refused:removed-from-chat",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:998",
+    "cause": "kin.chat.subscribe state value.left = true: \"You were removed from this chat\" + Back"
+  },
+  {
+    "id": "phone.chat.gone-disabled",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "refused:kin-disabled",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:998",
+    "cause": "kin.chat.subscribe closes with reason \"disabled\": \"Avalon Flow is turned off on this server\""
+  },
+  {
+    "id": "phone.chat.gone-limit",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "refused:too-many-chats",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:998",
+    "cause": "kin.chat.subscribe closes with reason \"limit\": \"Too many chats are open\""
+  },
+  {
+    "id": "phone.chat.gone-not-found",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "refused:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:998",
+    "cause": "kin.chat.subscribe closes with reason \"not_found\" or \"not_allowed\": \"This chat isn't available\""
+  },
+  {
+    "id": "phone.chat.error-orgs",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "failed:orgs",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1011",
+    "cause": "kin.orgs.list fails non-transiently (probe error): ErrorBanner + Retry refreshes orgs"
+  },
+  {
+    "id": "phone.chat.error-chat",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "failed:stream",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1011",
+    "cause": "kin.chat.subscribe fails before any state loaded, connected: \"Avalon Flow didn't answer.\" + Retry"
+  },
+  {
+    "id": "phone.chat.error-after-load",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "failed:stream-after-load",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1902",
+    "cause": "kin.chat.subscribe fails after the feed loaded while connected: ErrorBanner + Retry above the cached feed"
+  },
+  {
+    "id": "phone.chat.stale-offline",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "offline:stale",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1936",
+    "cause": "feed loaded, then offline: floating \"Offline. Last updated <time>.\" notice above the composer with Reconnect"
+  },
+  {
+    "id": "phone.chat.stale-reconnecting",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "reconnecting:stale",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1936",
+    "cause": "feed loaded, socket dropped (sim: drop): stale notice without Reconnect while the supervisor reconnects"
+  },
+  {
+    "id": "phone.chat.stand-in",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "held:stand-in",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1996",
+    "cause": "another computer's Kin stands in: stand-in line at the top of the feed"
+  },
+  {
+    "id": "phone.chat.empty-say-hello",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "empty",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1953",
+    "cause": "kin.chat.subscribe with no messages, agent name known: \"Say hello to <agent>\" + about/emptyDirect"
+  },
+  {
+    "id": "phone.chat.empty-intro",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "empty:first-run",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1886",
+    "cause": "empty direct chat with a lead: KinIntro (charter, sample prompts, sets-up line) instead of the empty state"
+  },
+  {
+    "id": "phone.chat.empty-direct-unknown",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "empty",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1953",
+    "cause": "empty direct chat before the phone learns the agent's name: \"Say hello to get started\""
+  },
+  {
+    "id": "phone.chat.empty-group",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "empty",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1953",
+    "cause": "empty group / person chat: KIN_CHAT_COPY.none + KIN_CHAT_COPY.empty"
+  },
+  {
+    "id": "phone.chat.empty-retired",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "empty:retired",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1966",
+    "cause": "empty chat whose agent is retired (kin.lead.retire): \"No messages\" retired copy"
+  },
+  {
+    "id": "phone.chat.one",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1721",
+    "cause": "chat with one message"
+  },
+  {
+    "id": "phone.chat.many",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1721",
+    "cause": "chat with many messages across days"
+  },
+  {
+    "id": "phone.chat.huge",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "huge",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1721",
+    "cause": "chat with thousands of messages, very long markdown bodies, wide tables"
+  },
+  {
+    "id": "phone.chat.load-earlier",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "paging:available",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1908",
+    "cause": "kin.chat.subscribe hasMore and kin.chat.history readable: Load earlier button"
+  },
+  {
+    "id": "phone.chat.load-earlier-loading",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "paging:loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1916",
+    "cause": "kin.chat.history in flight: \"Loading earlier…\" disabled button"
+  },
+  {
+    "id": "phone.chat.load-earlier-failed",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "failed:paging",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1930",
+    "cause": "kin.chat.history fails: ErrorBanner + button reads Retry"
+  },
+  {
+    "id": "phone.chat.landing-on-message",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "one:landed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:2040",
+    "cause": "opened with a message param (push, discussion link): reads back pages to it and marks it"
+  },
+  {
+    "id": "phone.chat.scroll-to-end",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "scrolled:up",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:2134",
+    "cause": "person scrolled away from the end: scroll-to-end button"
+  },
+  {
+    "id": "phone.chat.new-messages-pill",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "streaming:unseen",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:2137",
+    "cause": "kin.chat.subscribe emits messages while scrolled up: \"New messages\" pill"
+  },
+  {
+    "id": "phone.chat.group-stop-notice",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "banner:group-stopped",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:2157",
+    "cause": "group whose answering agent is paused/stopped (kin.lead.pause / kin.org.pause) or retired silent answerer: notice above composer"
+  },
+  {
+    "id": "phone.chat.pins-strip",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "many:pinned",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:2001",
+    "cause": "kin.chat.pins returns pinned messages: pins strip under the bar"
+  },
+  {
+    "id": "phone.chat.file-preview",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "sheet:file",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:2167",
+    "cause": "tap on an attachment / pending file: FilePreviewModal full screen"
+  },
+  {
+    "id": "phone.chat.composer",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1854",
+    "cause": "chat open and writable: KinComposer"
+  },
+  {
+    "id": "phone.chat.composer-retired",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "refused:retired",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1832",
+    "cause": "agent retired (kin.lead.retire) and viewer cannot restore: retired line, no composer"
+  },
+  {
+    "id": "phone.chat.composer-retired-restore",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "refused:retired-restorable",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1837",
+    "cause": "agent retired and kin.lead.restore permitted: retired line + Restore"
+  },
+  {
+    "id": "phone.chat.composer-retired-restoring",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "pending:restoring",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1842",
+    "cause": "Restore tapped, kin.lead.restore in flight: \"Restoring…\" disabled"
+  },
+  {
+    "id": "phone.chat.composer-read-only-agent",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "refused:read-only",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1847",
+    "cause": "chat read-only for this viewer (agent's chat they may only read): kinChatReadOnlyLine agent"
+  },
+  {
+    "id": "phone.chat.composer-read-only-person",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "refused:read-only",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1847",
+    "cause": "read-only direct chat with a person (who-can-message rule, kin.reach.list): person line"
+  },
+  {
+    "id": "phone.chat.composer-notices-only",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "refused:notices-only",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1847",
+    "cause": "notices-only chat (screen.noticesOnly): KIN_NOTICES_ONLY_LINE"
+  },
+  {
+    "id": "phone.chat.bar-working",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "streaming:working",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:868",
+    "cause": "kin.chat.working / presence shows an agent turn running: bar face animates, presence line"
+  },
+  {
+    "id": "phone.chat.bar-face-failed",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "failed:last-turn",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:857",
+    "cause": "last agent turn failed (kinLastTurnFailed): face shows the failed state"
+  },
+  {
+    "id": "phone.chat.bar-task-line",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "many:tasks",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:842",
+    "cause": "chat has open task widgets: kinChatStatusLine under the title"
+  },
+  {
+    "id": "phone.chat.bar-privacy-line",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "one:private-pair",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:434",
+    "cause": "direct chat with a person: privacy line, or \"away\" hold line when they are away"
+  },
+  {
+    "id": "phone.chat.working-sheet",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "sheet:working",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:2168",
+    "cause": "tap on the working line: KinWorkingSheet with each running agent and Stop"
+  },
+  {
+    "id": "phone.chat.waiting-sheet",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "sheet:waiting",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:2178",
+    "cause": "messages held to send after the reply: KinWaitingSheet"
+  },
+  {
+    "id": "phone.chat.message-actions",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "sheet:message-actions",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:2188",
+    "cause": "long-press a message: KinMessageSheet (copy, react, pin, show what it said, developer row)"
+  },
+  {
+    "id": "phone.chat.receipt-sheet",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "sheet:receipt",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:2210",
+    "cause": "tap a reply footer's receipt: KinTurnReceiptSheet with what the turn changed"
+  },
+  {
+    "id": "phone.chat.stop-failed",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "failed:stop",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1302",
+    "cause": "kin.lead.interrupt fails: stop state failed, Stop button says Stop again"
+  },
+  {
+    "id": "phone.chat.mute",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "menu:mute",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:408",
+    "cause": "bar menu Mute / Unmute when kin.chats.mute permitted"
+  },
+  {
+    "id": "phone.chat.mute-failed",
+    "surface": "phone",
+    "screen": "Chat",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "failed:mute",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:409",
+    "cause": "kin.chats.mute fails: \"Muting this chat\" failure toast"
+  },
+  {
+    "id": "phone.chat.message.own-text",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:own",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:415",
+    "cause": "kin.chat.subscribe message authored by the viewer (row.own): own bubble colours"
+  },
+  {
+    "id": "phone.chat.message.agent-text",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:agent",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:415",
+    "cause": "message with author _tag agent: other bubble, author line"
+  },
+  {
+    "id": "phone.chat.message.person-text",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:person",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:498",
+    "cause": "message from another human in a group: author name, tap opens profile"
+  },
+  {
+    "id": "phone.chat.message.system-author",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:system",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:498",
+    "cause": "message author _tag system (kind system): no author line"
+  },
+  {
+    "id": "phone.chat.message.markdown-long",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "huge",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:417",
+    "cause": "message body at KinText maximum length with headings, lists, code"
+  },
+  {
+    "id": "phone.chat.message.wide-table",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:wide-table",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:443",
+    "cause": "markdown table wider than the bubble: scroll hint line"
+  },
+  {
+    "id": "phone.chat.message.page-layout",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:page",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:342",
+    "cause": "long agent reply drawn as a page (layout != bubble) with its card as the foot"
+  },
+  {
+    "id": "phone.chat.message.deleted",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:deleted",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:431",
+    "cause": "message status \"deleted\": \"Message deleted\""
+  },
+  {
+    "id": "phone.chat.message.suggested",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:suggested",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:451",
+    "cause": "message status \"suggested\": suggestion label under the body"
+  },
+  {
+    "id": "phone.chat.message.edited",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:edited",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:451",
+    "cause": "message with editedAt set: \"edited\" line"
+  },
+  {
+    "id": "phone.chat.message.withdrawn",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:withdrawn",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:196",
+    "cause": "message with withdrawn set (agent took it back): withdrawn line with why"
+  },
+  {
+    "id": "phone.chat.message.ask-status",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "card:ask-status",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:459",
+    "cause": "message with askRef and an ending (answered/withdrawn/replaced/expired/moot): status line"
+  },
+  {
+    "id": "phone.chat.message.ask-in-place",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "card:ask-pointer",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:285",
+    "cause": "group message with askRef pointing to a private card for the viewer: in-place card"
+  },
+  {
+    "id": "phone.chat.message.attachments-images",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "attachment:image",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:509",
+    "cause": "message with image attachments: gallery"
+  },
+  {
+    "id": "phone.chat.message.attachments-file",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "attachment:file",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:509",
+    "cause": "message with file attachments (PDF, doc): file rows"
+  },
+  {
+    "id": "phone.chat.message.attachments-only",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "attachment:only",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:294",
+    "cause": "message with attachments and no body: no text bubble"
+  },
+  {
+    "id": "phone.chat.message.refs",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:refs",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:291",
+    "cause": "message with refs (doc/task/project): reference chips (KinDocRefs)"
+  },
+  {
+    "id": "phone.chat.message.file-chips",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:file-chips",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:290",
+    "cause": "message with files (KinMessageFileChip): chips per file the reader may see, or not-shared chips"
+  },
+  {
+    "id": "phone.chat.message.visual-embed",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "visual:embed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:487",
+    "cause": "message with a visual embed: framed page-visual row"
+  },
+  {
+    "id": "phone.chat.message.chart-embed",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "visual:chart",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:487",
+    "cause": "message with a chart embed"
+  },
+  {
+    "id": "phone.chat.message.broken-embed",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "visual:broken",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:487",
+    "cause": "message with a broken embed (KinEmbed broken)"
+  },
+  {
+    "id": "phone.chat.message.brief-form",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:brief",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:415",
+    "cause": "message form \"brief\" (check-in / weekly brief)"
+  },
+  {
+    "id": "phone.chat.message.progress",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "streaming:progress",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:415",
+    "cause": "message progress true: agent progress update during a running turn"
+  },
+  {
+    "id": "phone.chat.message.relay",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:relay",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:764",
+    "cause": "message with relay set (agent passed words across chats): KinRelayBubble, open discussion link"
+  },
+  {
+    "id": "phone.chat.message.origin",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:origin",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:764",
+    "cause": "message with origin (person's words Kin passed on)"
+  },
+  {
+    "id": "phone.chat.message.when",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:when",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:415",
+    "cause": "message names a time (when set): time chip"
+  },
+  {
+    "id": "phone.chat.message.lapsed-question",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:lapsed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:415",
+    "cause": "message lapsedQuestion set: question nobody answered by its day"
+  },
+  {
+    "id": "phone.chat.message.reactions",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:reactions",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:298",
+    "cause": "kin.messages.react results: reaction chips; own reaction highlighted"
+  },
+  {
+    "id": "phone.chat.message.reply-footer",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "message:receipt",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:590",
+    "cause": "agent reply with turnChanges: footer line (what changed) opening the receipt"
+  },
+  {
+    "id": "phone.chat.message.draft",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "streaming:draft",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:630",
+    "cause": "agent reply still streaming (draft row from kin.chat.subscribe): KinDraftBubble"
+  },
+  {
+    "id": "phone.chat.message.day-line",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "system:day",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:1072",
+    "cause": "messages on different days: day separator"
+  },
+  {
+    "id": "phone.chat.message.fold-line",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "system:fold",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinFoldLine.tsx:1",
+    "cause": "a run of tool/progress rows folded: \"N more\" fold line, expand/collapse"
+  },
+  {
+    "id": "phone.chat.message.system-line",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "system:line",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:680",
+    "cause": "system row (kin itself): e.g. a reply that failed, agent paused, member added"
+  },
+  {
+    "id": "phone.chat.message.system-retry",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "failed:reply",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:747",
+    "cause": "system row with retry (reply failed) and no pending sends: Retry button resends last message"
+  },
+  {
+    "id": "phone.chat.message.system-open-chip",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "system:open",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:736",
+    "cause": "system row linking a task/project/deal: open chip"
+  },
+  {
+    "id": "phone.chat.message.system-agents-link",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "system:agents",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:680",
+    "cause": "system row about agents: opens KinAgents"
+  },
+  {
+    "id": "phone.chat.message.pending-sending",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "pending:sending",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:1015",
+    "cause": "kin.messages.send in flight from this phone's outbox: faded bubble, Sending…"
+  },
+  {
+    "id": "phone.chat.message.pending-waiting",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "pending:queued",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:958",
+    "cause": "outbox entry waiting for a connection (offline): \"Waiting for connection\" with Edit / Delete"
+  },
+  {
+    "id": "phone.chat.message.pending-stuck",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "pending:stuck",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:957",
+    "cause": "outbox entry not delivered after stuckInMs: stuck line with Edit / Delete"
+  },
+  {
+    "id": "phone.chat.message.pending-failed",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "failed:send",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:954",
+    "cause": "kin.messages.send refused (KinChatError): red line \"Not sent\" with Edit / Delete"
+  },
+  {
+    "id": "phone.chat.message.pending-with-files",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "pending:attachments",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:984",
+    "cause": "outbox entry with attachments: files faded, Delete only (no Edit)"
+  },
+  {
+    "id": "phone.chat.message.pending-delete-confirm",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMessageBubble.tsx:976",
+    "cause": "Delete on a pending message: \"Delete this message?\" confirm"
+  },
+  {
+    "id": "phone.chat.message.pending-already-sending",
+    "surface": "phone",
+    "screen": "Chat: message",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "failed:already-sending",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatScreen.tsx:1027",
+    "cause": "Edit/Delete after the outbox already handed it to the host: already-sending alert"
+  },
+  {
+    "id": "phone.chat.composer.empty",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "empty",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:586",
+    "cause": "nothing typed: placeholder naming the recipient"
+  },
+  {
+    "id": "phone.chat.composer.typing",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:586",
+    "cause": "text typed: Send enabled"
+  },
+  {
+    "id": "phone.chat.composer.long-text",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "huge",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:586",
+    "cause": "very long draft text: box grows to its cap and scrolls"
+  },
+  {
+    "id": "phone.chat.composer.mention-list",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "menu:mentions",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:465",
+    "cause": "typing @ in a group with mentionable leads: mention suggestions"
+  },
+  {
+    "id": "phone.chat.composer.attachments-draft",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "attachment:draft",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:278",
+    "cause": "photos/files attached to the draft: thumbnails row"
+  },
+  {
+    "id": "phone.chat.composer.attachments-offline",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "refused:offline-attachments",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:347",
+    "cause": "attachments in the draft while disconnected: Send disabled with \"Attachments send once the server is connected.\""
+  },
+  {
+    "id": "phone.chat.composer.attachments-too-large",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "failed:too-large",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:284",
+    "cause": "photos that cannot be fitted under the size limit (fitKinChatPhotos): too-large line"
+  },
+  {
+    "id": "phone.chat.composer.upload-failed",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "failed:upload",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:382",
+    "cause": "uploading attachments fails (kin.files.upload / attachment upload): Dialog.alert with failure title"
+  },
+  {
+    "id": "phone.chat.composer.sending",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "pending:sending",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:572",
+    "cause": "send in flight: attach disabled"
+  },
+  {
+    "id": "phone.chat.composer.send-disabled",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "disabled",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:631",
+    "cause": "nothing to send or voice blocking submission: Send disabled"
+  },
+  {
+    "id": "phone.chat.composer.stop-one",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "streaming:stop",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:689",
+    "cause": "empty composer while one agent the viewer may stop works: red Stop"
+  },
+  {
+    "id": "phone.chat.composer.stop-many",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "streaming:stop-menu",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:695",
+    "cause": "several agents working: Stop opens a menu with each and Stop all"
+  },
+  {
+    "id": "phone.chat.composer.stopping",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "pending:stopping",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:668",
+    "cause": "every run stopping (kin.lead.interrupt sent): greyed Stop"
+  },
+  {
+    "id": "phone.chat.composer.stop-again",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "failed:stop",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:683",
+    "cause": "last kin.lead.interrupt failed: Stop again label"
+  },
+  {
+    "id": "phone.chat.composer.wait-choice",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "menu:send-after",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:627",
+    "cause": "agent working and waiting offered: long-press Send offers \"Send after the reply\""
+  },
+  {
+    "id": "phone.chat.composer.dictation",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "recording",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:542",
+    "cause": "voice input active: dictation bar replaces the field"
+  },
+  {
+    "id": "phone.chat.composer.dictation-error",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "failed:dictation",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:514",
+    "cause": "voice input error: error with dismiss"
+  },
+  {
+    "id": "phone.chat.composer.offline",
+    "surface": "phone",
+    "screen": "Chat: composer",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
+    "state": "offline",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinComposer.tsx:304",
+    "cause": "composer while disconnected: text sends go to the outbox (queued)"
+  },
+  {
+    "id": "phone.chat.card.task.working",
+    "surface": "phone",
+    "screen": "Chat card: Task (coding task)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "streaming:working",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinTaskCard.tsx:63",
+    "cause": "task widget state.status \"working\" via kin.chat.subscribe widget revision"
+  },
+  {
+    "id": "phone.chat.card.task.waiting",
+    "surface": "phone",
+    "screen": "Chat card: Task (coding task)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "held:waiting",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinTaskCard.tsx:63",
+    "cause": "task widget state.status \"waiting\" via kin.chat.subscribe widget revision"
+  },
+  {
+    "id": "phone.chat.card.task.needs-decision",
+    "surface": "phone",
+    "screen": "Chat card: Task (coding task)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:needs-decision",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinTaskCard.tsx:63",
+    "cause": "task widget state.status \"needs_decision\" via kin.chat.subscribe widget revision"
+  },
+  {
+    "id": "phone.chat.card.task.blocked",
+    "surface": "phone",
+    "screen": "Chat card: Task (coding task)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:blocked",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinTaskCard.tsx:63",
+    "cause": "task widget state.status \"blocked\" via kin.chat.subscribe widget revision"
+  },
+  {
+    "id": "phone.chat.card.task.done",
+    "surface": "phone",
+    "screen": "Chat card: Task (coding task)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:done",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinTaskCard.tsx:63",
+    "cause": "task widget state.status \"done\" via kin.chat.subscribe widget revision"
+  },
+  {
+    "id": "phone.chat.card.task.cancelled",
+    "surface": "phone",
+    "screen": "Chat card: Task (coding task)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:cancelled",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinTaskCard.tsx:63",
+    "cause": "task widget state.status \"cancelled\" via kin.chat.subscribe widget revision"
+  },
+  {
+    "id": "phone.chat.card.task.failed-model-not-offered",
+    "surface": "phone",
+    "screen": "Chat card: Task (coding task)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:model_not_offered",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinTaskCard.tsx:72",
+    "cause": "task widget status \"failed\" with failure \"model_not_offered\": detail line naming the cause"
+  },
+  {
+    "id": "phone.chat.card.task.failed-signed-out",
+    "surface": "phone",
+    "screen": "Chat card: Task (coding task)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:signed_out",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinTaskCard.tsx:72",
+    "cause": "task widget status \"failed\" with failure \"signed_out\": detail line naming the cause"
+  },
+  {
+    "id": "phone.chat.card.task.failed-unreachable",
+    "surface": "phone",
+    "screen": "Chat card: Task (coding task)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:unreachable",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinTaskCard.tsx:72",
+    "cause": "task widget status \"failed\" with failure \"unreachable\": detail line naming the cause"
+  },
+  {
+    "id": "phone.chat.card.task.failed-usage-limit",
+    "surface": "phone",
+    "screen": "Chat card: Task (coding task)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:usage_limit",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinTaskCard.tsx:72",
+    "cause": "task widget status \"failed\" with failure \"usage_limit\": detail line naming the cause"
+  },
+  {
+    "id": "phone.chat.card.task.unknown-environment",
+    "surface": "phone",
+    "screen": "Chat card: Task (coding task)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "refused:unknown-environment",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinTaskCard.tsx:92",
+    "cause": "task's environment not in this phone's catalog: line saying it can't open here"
+  },
+  {
+    "id": "phone.chat.card.task.pr-chips",
+    "surface": "phone",
+    "screen": "Chat card: Task (coding task)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:pull-requests",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinTaskCard.tsx:104",
+    "cause": "task with pull requests: PR chips"
+  },
+  {
+    "id": "phone.chat.card.deferral.heads-up",
+    "surface": "phone",
+    "screen": "Chat card: Deferral (come back later)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:pending",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinDeferralCard.tsx:136",
+    "cause": "deferral phase heads_up: when Kin will act + actions"
+  },
+  {
+    "id": "phone.chat.card.deferral.asked",
+    "surface": "phone",
+    "screen": "Chat card: Deferral (come back later)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:pending",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinDeferralCard.tsx:136",
+    "cause": "deferral phase asked: waiting on the person"
+  },
+  {
+    "id": "phone.chat.card.deferral.started",
+    "surface": "phone",
+    "screen": "Chat card: Deferral (come back later)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:confirmed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinDeferralCard.tsx:136",
+    "cause": "deferral phase started"
+  },
+  {
+    "id": "phone.chat.card.deferral.closed",
+    "surface": "phone",
+    "screen": "Chat card: Deferral (come back later)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:closed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinDeferralCard.tsx:81",
+    "cause": "deferral closed or with a summary: two quiet lines"
+  },
+  {
+    "id": "phone.chat.card.deferral.pending-action",
+    "surface": "phone",
+    "screen": "Chat card: Deferral (come back later)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:action",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinDeferralCard.tsx:197",
+    "cause": "action tapped, kin.widgets.act in flight: spinner on that button, others disabled"
+  },
+  {
+    "id": "phone.chat.card.deferral.notice-sent",
+    "surface": "phone",
+    "screen": "Chat card: Deferral (come back later)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:sent",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinDeferralCard.tsx:155",
+    "cause": "kin.widgets.act succeeded: sent notice"
+  },
+  {
+    "id": "phone.chat.card.deferral.notice-stale",
+    "surface": "phone",
+    "screen": "Chat card: Deferral (come back later)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:stale",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinDeferralCard.tsx:155",
+    "cause": "kin.widgets.act answered with a stale revision: warning notice"
+  },
+  {
+    "id": "phone.chat.card.deferral.notice-error",
+    "surface": "phone",
+    "screen": "Chat card: Deferral (come back later)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:act",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinDeferralCard.tsx:155",
+    "cause": "kin.widgets.act fails: error notice (alert)"
+  },
+  {
+    "id": "phone.chat.card.deferral.holding",
+    "surface": "phone",
+    "screen": "Chat card: Deferral (come back later)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "held",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinDeferralCard.tsx:198",
+    "cause": "card status holding (newer revision pending): buttons disabled"
+  },
+  {
+    "id": "phone.chat.card.deferral.cant-act",
+    "surface": "phone",
+    "screen": "Chat card: Deferral (come back later)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinDeferralCard.tsx:165",
+    "cause": "kin.widgets.act not permitted on this device: \"answer on …\" line"
+  },
+  {
+    "id": "phone.chat.card.choice.open-options",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:pending",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:1055",
+    "cause": "choice widget open with options for the viewer"
+  },
+  {
+    "id": "phone.chat.card.choice.blocks-question",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:pending",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:945",
+    "cause": "ask with blocks (kin.asks.get): KinAskShows facts, inputs, buttons"
+  },
+  {
+    "id": "phone.chat.card.choice.send-email",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:pending",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:966",
+    "cause": "choice with send (Send this email): from / to / body detail"
+  },
+  {
+    "id": "phone.chat.card.choice.send-pick-account",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:pick-account",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:197",
+    "cause": "send card with several accounts to send from: account chooser"
+  },
+  {
+    "id": "phone.chat.card.choice.send-editing",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:editing",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:947",
+    "cause": "Edit tapped on a send card: SendEditor in place"
+  },
+  {
+    "id": "phone.chat.card.choice.send-edit-problem",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:edit",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:441",
+    "cause": "kin.connections.saveEdited / sendEdited fails while reviewing: problem line"
+  },
+  {
+    "id": "phone.chat.card.choice.send-folded",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:folded",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:986",
+    "cause": "long send body folded: Show all"
+  },
+  {
+    "id": "phone.chat.card.choice.send-may-have-gone",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:may-have-gone",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:992",
+    "cause": "send card whose earlier send may have gone (mayHaveGone): warning + action"
+  },
+  {
+    "id": "phone.chat.card.choice.draft",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:draft",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:968",
+    "cause": "choice with a draft (Draft card)"
+  },
+  {
+    "id": "phone.chat.card.choice.image",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "attachment:image",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:528",
+    "cause": "choice with an image option"
+  },
+  {
+    "id": "phone.chat.card.choice.image-loading",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:552",
+    "cause": "choice image uri not yet resolved"
+  },
+  {
+    "id": "phone.chat.card.choice.image-failed",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:image",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:548",
+    "cause": "choice image failed to load"
+  },
+  {
+    "id": "phone.chat.card.choice.pending-tap",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:answer",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:613",
+    "cause": "option tapped, kin.widgets.act / kin.choice in flight: tapped option reads chosen"
+  },
+  {
+    "id": "phone.chat.card.choice.answered",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:confirmed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:1002",
+    "cause": "card answered by the viewer or another: answer text"
+  },
+  {
+    "id": "phone.chat.card.choice.answered-notice",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:sent",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:1001",
+    "cause": "answered with notice from the act result"
+  },
+  {
+    "id": "phone.chat.card.choice.expired",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:expired",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:1025",
+    "cause": "choice past its expiry (phase expired, minute tick retires it)"
+  },
+  {
+    "id": "phone.chat.card.choice.ended",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:ended",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:858",
+    "cause": "ended ask (answered / expired): question + outcome lines"
+  },
+  {
+    "id": "phone.chat.card.choice.ended-withdrawn",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:withdrawn",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:858",
+    "cause": "askRef ended withdrawn / replaced / moot: outcome line"
+  },
+  {
+    "id": "phone.chat.card.choice.dismissed",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:declined",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:900",
+    "cause": "dismissed choice with Undo when permitted"
+  },
+  {
+    "id": "phone.chat.card.choice.dismissible",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:pending",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:1092",
+    "cause": "dismissible choice: Dismiss action"
+  },
+  {
+    "id": "phone.chat.card.choice.held",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "held",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:1036",
+    "cause": "card held for someone (heldFor): held line instead of buttons"
+  },
+  {
+    "id": "phone.chat.card.choice.cant-act",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:1032",
+    "cause": "kin.widgets.act not permitted on this device"
+  },
+  {
+    "id": "phone.chat.card.choice.notice-stale",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:stale",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:795",
+    "cause": "act result stale: warning colour notice"
+  },
+  {
+    "id": "phone.chat.card.choice.notice-error",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:act",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:795",
+    "cause": "act failed: danger notice"
+  },
+  {
+    "id": "phone.chat.card.choice.blocks-status",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:status",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:1107",
+    "cause": "ask blocks with a status line (behind, saved)"
+  },
+  {
+    "id": "phone.chat.card.choice.editable-answer",
+    "surface": "phone",
+    "screen": "Chat card: Choice / question / send-this-email",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:editable",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChoiceCard.tsx:1140",
+    "cause": "answered ask still editable: Change answer"
+  },
+  {
+    "id": "phone.chat.card.ask-blocks.for-owner-level",
+    "surface": "phone",
+    "screen": "Chat card: Question blocks (inputs)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:addressed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinAskBlocks.tsx:56",
+    "cause": "ask addressed to owner level: \"For the owner or a co-owner\" line"
+  },
+  {
+    "id": "phone.chat.card.ask-blocks.for-person",
+    "surface": "phone",
+    "screen": "Chat card: Question blocks (inputs)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:addressed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinAskBlocks.tsx:62",
+    "cause": "ask addressed to a person: their name"
+  },
+  {
+    "id": "phone.chat.card.ask-blocks.show-text",
+    "surface": "phone",
+    "screen": "Chat card: Question blocks (inputs)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:show-text",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinAskBlocks.tsx:111",
+    "cause": "ask show block of kind text"
+  },
+  {
+    "id": "phone.chat.card.ask-blocks.show-figure",
+    "surface": "phone",
+    "screen": "Chat card: Question blocks (inputs)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:show-figure",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinAskBlocks.tsx:124",
+    "cause": "ask show block of kind figure"
+  },
+  {
+    "id": "phone.chat.card.ask-blocks.show-table",
+    "surface": "phone",
+    "screen": "Chat card: Question blocks (inputs)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:show-table",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinAskBlocks.tsx:128",
+    "cause": "ask show block of kind table"
+  },
+  {
+    "id": "phone.chat.card.ask-blocks.show-file",
+    "surface": "phone",
+    "screen": "Chat card: Question blocks (inputs)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:show-file",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinAskBlocks.tsx:130",
+    "cause": "ask show block of kind file"
+  },
+  {
+    "id": "phone.chat.card.ask-blocks.show-fallback",
+    "surface": "phone",
+    "screen": "Chat card: Question blocks (inputs)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:show-fallback",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinAskBlocks.tsx:147",
+    "cause": "ask show block of kind fallback"
+  },
+  {
+    "id": "phone.chat.card.ask-blocks.input-words",
+    "surface": "phone",
+    "screen": "Chat card: Question blocks (inputs)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:input",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinAskBlocks.tsx:261",
+    "cause": "ask input kind words: multiline field"
+  },
+  {
+    "id": "phone.chat.card.ask-blocks.input-value",
+    "surface": "phone",
+    "screen": "Chat card: Question blocks (inputs)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:input",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinAskBlocks.tsx:251",
+    "cause": "ask input kind value with keyboard format and suggestion"
+  },
+  {
+    "id": "phone.chat.card.ask-blocks.input-attach",
+    "surface": "phone",
+    "screen": "Chat card: Question blocks (inputs)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "attachment:ask",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinAskBlocks.tsx:241",
+    "cause": "ask input kind attach: file picker"
+  },
+  {
+    "id": "phone.chat.card.ask-blocks.input-attach-uploading",
+    "surface": "phone",
+    "screen": "Chat card: Question blocks (inputs)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:upload",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinAskBlocks.tsx:361",
+    "cause": "attach input uploading the picked file"
+  },
+  {
+    "id": "phone.chat.card.ask-blocks.input-fallback",
+    "surface": "phone",
+    "screen": "Chat card: Question blocks (inputs)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:fallback",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinAskBlocks.tsx:231",
+    "cause": "ask input kind this app does not know: fallback line"
+  },
+  {
+    "id": "phone.chat.card.ask-blocks.buttons-pending",
+    "surface": "phone",
+    "screen": "Chat card: Question blocks (inputs)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:answer",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinAskBlocks.tsx:428",
+    "cause": "ask button tapped: loading on it"
+  },
+  {
+    "id": "phone.chat.card.country.open",
+    "surface": "phone",
+    "screen": "Chat card: Country question",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:pending",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinCountryCard.tsx:67",
+    "cause": "country card open: choose / offers / Not now"
+  },
+  {
+    "id": "phone.chat.card.country.picker",
+    "surface": "phone",
+    "screen": "Chat card: Country question",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "sheet:country",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinCountryCard.tsx:122",
+    "cause": "Choose tapped: country sheet"
+  },
+  {
+    "id": "phone.chat.card.country.saving",
+    "surface": "phone",
+    "screen": "Chat card: Country question",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:answer",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinCountryCard.tsx:107",
+    "cause": "kin.work.answerCountryCard in flight"
+  },
+  {
+    "id": "phone.chat.card.country.failed",
+    "surface": "phone",
+    "screen": "Chat card: Country question",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:answer",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinCountryCard.tsx:52",
+    "cause": "kin.work.answerCountryCard fails: problem line"
+  },
+  {
+    "id": "phone.chat.card.country.closed",
+    "surface": "phone",
+    "screen": "Chat card: Country question",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:confirmed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinCountryCard.tsx:67",
+    "cause": "country card no longer open"
+  },
+  {
+    "id": "phone.chat.card.country.cant-act",
+    "surface": "phone",
+    "screen": "Chat card: Country question",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinCountryCard.tsx:67",
+    "cause": "not permitted on this device"
+  },
+  {
+    "id": "phone.chat.card.chart.figure",
+    "surface": "phone",
+    "screen": "Chat card: Chart",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "visual:chart",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChart.tsx:238",
+    "cause": "chart widget with data: plot + legend"
+  },
+  {
+    "id": "phone.chat.card.chart.table",
+    "surface": "phone",
+    "screen": "Chat card: Chart",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "visual:chart-table",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChart.tsx:265",
+    "cause": "chart shown as table (accessible / narrow)"
+  },
+  {
+    "id": "phone.chat.card.chart.many-series",
+    "surface": "phone",
+    "screen": "Chat card: Chart",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "huge",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinChart.tsx:195",
+    "cause": "chart with many series: long legend"
+  },
+  {
+    "id": "phone.chat.card.visual.loading",
+    "surface": "phone",
+    "screen": "Chat card: Visual (HTML page)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinVisual.tsx:356",
+    "cause": "visual asset not yet fetched (kin.docs.render / asset url)"
+  },
+  {
+    "id": "phone.chat.card.visual.shown",
+    "surface": "phone",
+    "screen": "Chat card: Visual (HTML page)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "visual:shown",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinVisual.tsx:356",
+    "cause": "visual rendered in WebView"
+  },
+  {
+    "id": "phone.chat.card.visual.sensitive",
+    "surface": "phone",
+    "screen": "Chat card: Visual (HTML page)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "visual:private",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinVisual.tsx:404",
+    "cause": "visual marked sensitive: private mark"
+  },
+  {
+    "id": "phone.chat.card.visual.failed-once",
+    "surface": "phone",
+    "screen": "Chat card: Visual (HTML page)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:load",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinVisual.tsx:435",
+    "cause": "WebView load failed once, or asset read Failure: retry line"
+  },
+  {
+    "id": "phone.chat.card.visual.gone",
+    "surface": "phone",
+    "screen": "Chat card: Visual (HTML page)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinVisual.tsx:429",
+    "cause": "visual asset gone: gone line"
+  },
+  {
+    "id": "phone.chat.card.visual.blocked-host",
+    "surface": "phone",
+    "screen": "Chat card: Visual (HTML page)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "refused:blocked-host",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinVisual.tsx:452",
+    "cause": "page tried to load from a host not allowed (kin.visuals.hosts.list): Allow / Not now"
+  },
+  {
+    "id": "phone.chat.card.visual.allowing",
+    "surface": "phone",
+    "screen": "Chat card: Visual (HTML page)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:allow",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinVisual.tsx:475",
+    "cause": "kin.visuals.hosts.allow in flight: \"Allowing…\""
+  },
+  {
+    "id": "phone.chat.card.visual.full-screen",
+    "surface": "phone",
+    "screen": "Chat card: Visual (HTML page)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "sheet:visual",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinVisual.tsx:269",
+    "cause": "visual opened full screen with Share"
+  },
+  {
+    "id": "phone.chat.card.digest.rows",
+    "surface": "phone",
+    "screen": "Chat card: Digest",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:digest",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinDigestCard.tsx:41",
+    "cause": "digest widget: title, rows with link chips"
+  },
+  {
+    "id": "phone.chat.card.memory-changes.list",
+    "surface": "phone",
+    "screen": "Chat card: Memory changes",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:pending",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinMemoryChangesCard.tsx:51",
+    "cause": "memory_changes widget: items with Undo"
+  },
+  {
+    "id": "phone.chat.card.memory-changes.undone",
+    "surface": "phone",
+    "screen": "Chat card: Memory changes",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:confirmed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinMemoryChangesCard.tsx:67",
+    "cause": "item undone (kin.memory.undo succeeded)"
+  },
+  {
+    "id": "phone.chat.card.memory-changes.stale",
+    "surface": "phone",
+    "screen": "Chat card: Memory changes",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:expired",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinMemoryChangesCard.tsx:71",
+    "cause": "item undo stale"
+  },
+  {
+    "id": "phone.chat.card.memory-changes.pending",
+    "surface": "phone",
+    "screen": "Chat card: Memory changes",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:undo",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinMemoryChangesCard.tsx:81",
+    "cause": "kin.memory.undo in flight"
+  },
+  {
+    "id": "phone.chat.card.memory-changes.failed",
+    "surface": "phone",
+    "screen": "Chat card: Memory changes",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:undo",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinMemoryChangesCard.tsx:79",
+    "cause": "kin.memory.undo fails: button reads Try again with failure text"
+  },
+  {
+    "id": "phone.chat.card.approval.placeholder",
+    "surface": "phone",
+    "screen": "Chat card: Approval (legacy)",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:approval",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinApprovalCard.tsx:1",
+    "cause": "approval widget: points to the computer"
+  },
+  {
+    "id": "phone.chat.card.doc.shown",
+    "surface": "phone",
+    "screen": "Chat card: Doc / draft doc",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:doc",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinDocCard.tsx:48",
+    "cause": "doc widget: title, preview, Open / Changes"
+  },
+  {
+    "id": "phone.chat.card.doc.draft-owner",
+    "surface": "phone",
+    "screen": "Chat card: Doc / draft doc",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:draft",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinDocCard.tsx:48",
+    "cause": "doc draft for an owner-level viewer: Copy / Send up actions"
+  },
+  {
+    "id": "phone.chat.card.doc.read-only",
+    "surface": "phone",
+    "screen": "Chat card: Doc / draft doc",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "refused:read-only",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinDocCard.tsx:48",
+    "cause": "doc card in a read-only chat: actions hidden"
+  },
+  {
+    "id": "phone.chat.card.doc.copying",
+    "surface": "phone",
+    "screen": "Chat card: Doc / draft doc",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:copy",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinDocCard.tsx:165",
+    "cause": "Copy in flight"
+  },
+  {
+    "id": "phone.chat.card.doc.sending",
+    "surface": "phone",
+    "screen": "Chat card: Doc / draft doc",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:send",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinDocCard.tsx:173",
+    "cause": "kin.docs.sendUp in flight"
+  },
+  {
+    "id": "phone.chat.card.statement.open",
+    "surface": "phone",
+    "screen": "Chat card: Bank statement review / password",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:pending",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinStatementCards.tsx:204",
+    "cause": "statement_review status open: matched / choose / unmatched rows with Apply"
+  },
+  {
+    "id": "phone.chat.card.statement.matched-rows",
+    "surface": "phone",
+    "screen": "Chat card: Bank statement review / password",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "many",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinStatementCards.tsx:375",
+    "cause": "statement rows matched to entries"
+  },
+  {
+    "id": "phone.chat.card.statement.choose-rows",
+    "surface": "phone",
+    "screen": "Chat card: Bank statement review / password",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:choose",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinStatementCards.tsx:421",
+    "cause": "rows needing a choice of match"
+  },
+  {
+    "id": "phone.chat.card.statement.unmatched-rows",
+    "surface": "phone",
+    "screen": "Chat card: Bank statement review / password",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:unmatched",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinStatementCards.tsx:472",
+    "cause": "rows with no match"
+  },
+  {
+    "id": "phone.chat.card.statement.rereading",
+    "surface": "phone",
+    "screen": "Chat card: Bank statement review / password",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:reread",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinStatementCards.tsx:224",
+    "cause": "kin.work.statementReread in flight"
+  },
+  {
+    "id": "phone.chat.card.statement.applying",
+    "surface": "phone",
+    "screen": "Chat card: Bank statement review / password",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:apply",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinStatementCards.tsx:344",
+    "cause": "kin.work.statementApply in flight"
+  },
+  {
+    "id": "phone.chat.card.statement.applied",
+    "surface": "phone",
+    "screen": "Chat card: Bank statement review / password",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:confirmed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinStatementCards.tsx:326",
+    "cause": "statement applied: Undo"
+  },
+  {
+    "id": "phone.chat.card.statement.undoing",
+    "surface": "phone",
+    "screen": "Chat card: Bank statement review / password",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:undo",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinStatementCards.tsx:332",
+    "cause": "kin.work.statementUndo in flight"
+  },
+  {
+    "id": "phone.chat.card.statement.undone",
+    "surface": "phone",
+    "screen": "Chat card: Bank statement review / password",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:pending",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinStatementCards.tsx:204",
+    "cause": "statement undone: apply again offered"
+  },
+  {
+    "id": "phone.chat.card.statement.replaced",
+    "surface": "phone",
+    "screen": "Chat card: Bank statement review / password",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:expired",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinStatementCards.tsx:322",
+    "cause": "statement replaced by a newer one: no actions"
+  },
+  {
+    "id": "phone.chat.card.statement.cant-apply",
+    "surface": "phone",
+    "screen": "Chat card: Bank statement review / password",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinStatementCards.tsx:322",
+    "cause": "viewer cannot apply (no permission)"
+  },
+  {
+    "id": "phone.chat.card.statement.password-locked",
+    "surface": "phone",
+    "screen": "Chat card: Bank statement review / password",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:locked",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinStatementCards.tsx:520",
+    "cause": "statement_password: masked field to unlock (kin.work.statementUnlock)"
+  },
+  {
+    "id": "phone.chat.card.statement.password-wrong",
+    "surface": "phone",
+    "screen": "Chat card: Bank statement review / password",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:wrong-password",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinStatementCards.tsx:570",
+    "cause": "statement_password status wrong"
+  },
+  {
+    "id": "phone.chat.card.statement.password-sending",
+    "surface": "phone",
+    "screen": "Chat card: Bank statement review / password",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:unlock",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinStatementCards.tsx:616",
+    "cause": "unlock in flight"
+  },
+  {
+    "id": "phone.chat.card.statement.password-opened",
+    "surface": "phone",
+    "screen": "Chat card: Bank statement review / password",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:confirmed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinStatementCards.tsx:621",
+    "cause": "opened with password remembered: Forget"
+  },
+  {
+    "id": "phone.chat.card.bill-batch.batch",
+    "surface": "phone",
+    "screen": "Chat card: Bills added",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:pending",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinBillBatchCard.tsx:83",
+    "cause": "bill_batch widget: bills read from mail with Keep / Review"
+  },
+  {
+    "id": "phone.chat.card.bill-batch.stale-keep",
+    "surface": "phone",
+    "screen": "Chat card: Bills added",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "disabled",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinBillBatchCard.tsx:83",
+    "cause": "keep action stale: disabled"
+  },
+  {
+    "id": "phone.chat.card.bill-batch.review",
+    "surface": "phone",
+    "screen": "Chat card: Bills added",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:review",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinBillBatchCard.tsx:96",
+    "cause": "bills needing review: Review button to KinBills"
+  },
+  {
+    "id": "phone.chat.card.money-in.shown",
+    "surface": "phone",
+    "screen": "Chat card: Money in against the bank",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:check",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinMoneyInCheckCard.tsx:28",
+    "cause": "money_in_check widget: rows with Show more"
+  },
+  {
+    "id": "phone.chat.card.money-in.superseded",
+    "surface": "phone",
+    "screen": "Chat card: Money in against the bank",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:expired",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinMoneyInCheckCard.tsx:22",
+    "cause": "money_in_check superseded by a newer check"
+  },
+  {
+    "id": "phone.chat.card.social.week",
+    "surface": "phone",
+    "screen": "Chat card: Social week / social pack",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:pending",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinSocialCards.tsx:199",
+    "cause": "social_week widget: posts with Preview / Confirm"
+  },
+  {
+    "id": "phone.chat.card.social.week-preview",
+    "surface": "phone",
+    "screen": "Chat card: Social week / social pack",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:preview",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinSocialCards.tsx:263",
+    "cause": "preview in flight"
+  },
+  {
+    "id": "phone.chat.card.social.week-confirm",
+    "surface": "phone",
+    "screen": "Chat card: Social week / social pack",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinSocialCards.tsx:287",
+    "cause": "kin.widgets.act confirm in flight"
+  },
+  {
+    "id": "phone.chat.card.social.pack",
+    "surface": "phone",
+    "screen": "Chat card: Social week / social pack",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:pending",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinSocialCards.tsx:300",
+    "cause": "social_pack widget: posts with Mark posted"
+  },
+  {
+    "id": "phone.chat.card.social.pack-posted",
+    "surface": "phone",
+    "screen": "Chat card: Social week / social pack",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:posted",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinSocialCards.tsx:353",
+    "cause": "mark posted in flight"
+  },
+  {
+    "id": "phone.chat.card.social.media-missing",
+    "surface": "phone",
+    "screen": "Chat card: Social week / social pack",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:media",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinSocialCards.tsx:84",
+    "cause": "post media missing or failed to load: placeholder thumb"
+  },
+  {
+    "id": "phone.chat.card.social.notice-error",
+    "surface": "phone",
+    "screen": "Chat card: Social week / social pack",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:act",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinSocialCards.tsx:50",
+    "cause": "act failed: error notice"
+  },
+  {
+    "id": "phone.chat.card.social.notice-stale",
+    "surface": "phone",
+    "screen": "Chat card: Social week / social pack",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:stale",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinSocialCards.tsx:50",
+    "cause": "act stale: warning notice"
+  },
+  {
+    "id": "phone.chat.card.host-trouble.shown",
+    "surface": "phone",
+    "screen": "Chat card: Host trouble",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:trouble",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinHostTroubleCard.tsx:140",
+    "cause": "host_trouble widget: what went wrong with Free space / Retry / Back up / Open agent / Open connection / Copy details"
+  },
+  {
+    "id": "phone.chat.card.host-trouble.busy",
+    "surface": "phone",
+    "screen": "Chat card: Host trouble",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:action",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinHostTroubleCard.tsx:158",
+    "cause": "a host action in flight (kin.host.freeSpace / kin.host.retry / kin.host.backUpNow)"
+  },
+  {
+    "id": "phone.chat.card.host-trouble.done",
+    "surface": "phone",
+    "screen": "Chat card: Host trouble",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:confirmed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinHostTroubleCard.tsx:143",
+    "cause": "host action succeeded: muted result line"
+  },
+  {
+    "id": "phone.chat.card.host-trouble.failed",
+    "surface": "phone",
+    "screen": "Chat card: Host trouble",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:host-action",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinHostTroubleCard.tsx:143",
+    "cause": "host action failed: danger line"
+  },
+  {
+    "id": "phone.chat.card.host-trouble.copied",
+    "surface": "phone",
+    "screen": "Chat card: Host trouble",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:copied",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinHostTroubleCard.tsx:99",
+    "cause": "Copy details: copied line"
+  },
+  {
+    "id": "phone.chat.card.mail-rule.open",
+    "surface": "phone",
+    "screen": "Chat card: Mail rule proposal",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:pending",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinMailRuleCard.tsx:111",
+    "cause": "mail_rule widget with actions"
+  },
+  {
+    "id": "phone.chat.card.mail-rule.pending",
+    "surface": "phone",
+    "screen": "Chat card: Mail rule proposal",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "pending:action",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinMailRuleCard.tsx:137",
+    "cause": "action in flight"
+  },
+  {
+    "id": "phone.chat.card.mail-rule.notice",
+    "surface": "phone",
+    "screen": "Chat card: Mail rule proposal",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:sent",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinMailRuleCard.tsx:114",
+    "cause": "act notice sent / stale / error"
+  },
+  {
+    "id": "phone.chat.card.mail-rule.cant-act",
+    "surface": "phone",
+    "screen": "Chat card: Mail rule proposal",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinMailRuleCard.tsx:124",
+    "cause": "not permitted on this device"
+  },
+  {
+    "id": "phone.chat.card.mail-rule.read-only",
+    "surface": "phone",
+    "screen": "Chat card: Mail rule proposal",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "refused:read-only",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/widgets/KinMailRuleCard.tsx:54",
+    "cause": "read-only chat: no actions"
+  },
+  {
+    "id": "phone.chat.card.missing",
+    "surface": "phone",
+    "screen": "Chat card",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "failed:missing-card",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinWidgetView.tsx:161",
+    "cause": "message's widgetId not in the chat's widgets: KIN_MISSING_CARD_TEXT"
+  },
+  {
+    "id": "phone.chat.card.unknown",
+    "surface": "phone",
+    "screen": "Chat card",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:unknown",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinWidgetView.tsx:169",
+    "cause": "widget type this app does not know (newer host): fallback text, or nothing when no text"
+  },
+  {
+    "id": "phone.chat.card.group",
+    "surface": "phone",
+    "screen": "Chat card",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:group",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinCardGroup.tsx:50",
+    "cause": "several cards from one turn grouped: KinCardGroup with expand"
+  },
+  {
+    "id": "phone.chat.card.group-expanded",
+    "surface": "phone",
+    "screen": "Chat card",
+    "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
+    "state": "card:group-open",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinCardGroup.tsx:98",
+    "cause": "card group expanded: asked-by and detail lines"
   }
 ]
