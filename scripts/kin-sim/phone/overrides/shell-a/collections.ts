@@ -53,8 +53,8 @@ const billBatch =
       {
         name: "Ambermill card stock.pdf",
         state: "read",
-        read: { vendor: "Ambermill paper", amount: "42.00" },
-        expense: { key: "EXP-1", rev: 1, title: "Ambermill card stock", state: "suggested" },
+        read: { vendor: "Ambermill paper", amount: "42.00", currency: "INR", date: "2026-12-06" },
+        expense: { key: "EXP-1", rev: 1, title: "Ambermill card stock", state: "open" },
       },
     ].map((row, index) => ({
       ...row,

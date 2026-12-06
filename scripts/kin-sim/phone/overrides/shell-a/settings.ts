@@ -19,16 +19,18 @@ import {
   tap,
   tapLabel,
   tapBelow,
+  tapWithin,
   type,
   waitFor,
 } from "./recipe.ts";
 
 const sender = "print-billing@ambermill.example";
+const approvedSender = "bindery@ambermill.example";
 const newSender = "paper-billing@ambermill.example";
 const senderList = "kin.billSenders.list";
 const addSender = "kin.billSenders.add";
 const senders = ["waiting", "approved", "declined"].map((state, index) => ({
-  address: [sender, "bindery@ambermill.example", "samples@ambermill.example"][index],
+  address: [sender, approvedSender, "samples@ambermill.example"][index],
   name: ["Ambermill print desk", "Ambermill bindery", "Ambermill samples"][index],
   state,
   seenCount: 2,
@@ -219,7 +221,11 @@ export const settingsRecipes: Readonly<Record<string, PhoneOverride>> = {
     steps: approve,
   }),
   "bill-senders.loading": recipe(company, show("Loading billing senders")),
-  "bill-senders.many": recipe(company, show("Ambermill bindery"), { rules: senderRules }),
+  "bill-senders.many": recipe(
+    company,
+    { ...show(approvedSender), alongside: [{ text: sender, inViewport: true }] },
+    { rules: senderRules, ruleHits: [senderList + ":replace"] },
+  ),
   "bill-senders.confirm": recipe(company, `Decline ${sender}?`, {
     rules: senderRules,
     steps: decline,
@@ -241,11 +247,17 @@ export const settingsRecipes: Readonly<Record<string, PhoneOverride>> = {
     {
       rules: [
         ...senderRules,
-        replace(addSender, {
+        replace("kin.billSenders.approve", {
           message: "Avalon Flow will read bills from the Ambermill print desk.",
         }),
       ],
-      steps: approve,
+      steps: steps(
+        scrollTo(`Approve: ${sender}`),
+        tap(`Approve: ${sender}`),
+        waitFor(`Read bills from ${sender}?`),
+        tapWithin("Approve", `Read bills from ${sender}?`),
+      ),
+      ruleHits: ["kin.billSenders.approve:replace"],
     },
   ),
   "bills.empty-legacy": recipe(bills, "Couldn't load these bills", {
