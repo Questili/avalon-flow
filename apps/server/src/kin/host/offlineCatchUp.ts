@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import type { KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -154,6 +155,7 @@ export class InitialPass extends Context.Reference<
 export const layer = Layer.effect(
   InitialPass,
   Effect.gen(function* () {
+    if (yield* isSealed) return undefined;
     const care = yield* Effect.serviceOption(KinHostCare);
     if (Option.isNone(care)) return undefined;
 

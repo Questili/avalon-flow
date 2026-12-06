@@ -252,6 +252,7 @@ export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
     const prepared = yield* Effect.result(prepareAct(fire, itemId, dueAt, run, committed, now));
     return {
       act: prepared._tag === "Success" ? prepared.success : Effect.fail(prepared.failure),
+      chatId: committed?.head.chat,
       title: committed?.head.title ?? itemId,
     };
   });

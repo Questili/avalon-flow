@@ -7,7 +7,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { kinMigrations } from "../persistence/KinMigrations.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
-import { readHealth } from "./health.ts";
+import * as KinWhy from "./KinWhy.ts";
 import { whyHealthState } from "./healthState.ts";
 
 const database = makeMigratedSqliteLayer();
@@ -38,7 +38,8 @@ it.effect(
       probe.memory = new Set([orgId]);
       probe.guard = "unavailable";
       probe.handlerErrors.set(orgId, 3);
-      const { entries } = yield* readHealth({ orgId });
+      const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
+      const { entries } = yield* diagnostics.health({ orgId });
       assert.include(
         entries.find((one) => one.kind === "shared_memory_writes"),
         { used: 1, limit: 20, personName: "Pat" },

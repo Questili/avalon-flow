@@ -17,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as Sqlite from "../../persistence/Sqlite.ts";
+import { KinSealed } from "../replay/sealed.ts";
 import * as KinBlocks from "./KinBlocks.ts";
 
 it.effect("swallows an insert failure without changing the caller's refusal", () =>
@@ -76,6 +77,23 @@ const withTables = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     yield* tables;
     return yield* effect;
   });
+
+it.effect("leaves existing block history unchanged in sealed replay", () =>
+  withTables(
+    Effect.gen(function* () {
+      const blocks = yield* KinBlocks.KinBlocks;
+      const orgId = KinOrgId.make("fixture");
+      const hit = { orgId, rule: "hold.turn_hours", attempted: "turn", place: "chat" } as const;
+      const before = yield* blocks.top(orgId, 7);
+      const buffered: Array<KinBlocks.BlockHit> = [];
+      const sealed = Effect.provideService(KinSealed, { takenAt: NOW });
+      yield* blocks.record(hit).pipe(sealed);
+      yield* blocks.record(hit).pipe(Effect.provideService(KinBlocks.heldBlocks, buffered), sealed);
+      assert.deepStrictEqual(yield* blocks.top(orgId, 7), before);
+      assert.isEmpty(buffered);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
 
 it.effect(
   "groups a company's blocks by rule, attempt and place, most first, within the days asked",

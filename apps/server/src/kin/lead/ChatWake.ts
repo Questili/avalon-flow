@@ -1,4 +1,5 @@
 import * as KinBlocks from "../blocks/KinBlocks.ts";
+import { unlessSealed } from "../replay/sealed.ts";
 import {
   KinAgentId,
   type KinChatId,
@@ -629,7 +630,7 @@ const make = Effect.gen(function* () {
   const events = yield* hub.subscribeAll;
   const initialPass = yield* InitialPass;
   yield* (initialPass?.started ?? Effect.void).pipe(
-    Effect.andThen(catchUp()),
+    Effect.andThen(unlessSealed(catchUp())),
     Effect.ensuring(initialPass?.chatDone ?? Effect.void),
     Effect.andThen(
       Stream.runForEach(events, (event) =>

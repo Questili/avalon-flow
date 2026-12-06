@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import {
   type KinAgentId,
   KinChatId,
@@ -167,6 +168,7 @@ export const make = Effect.gen(function* () {
 
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
+    if (yield* isSealed) return;
     const wake = yield* make;
     const threads = yield* ThreadManagement.ThreadManagementService;
     const watch = threads.streamDomainEvents.pipe(

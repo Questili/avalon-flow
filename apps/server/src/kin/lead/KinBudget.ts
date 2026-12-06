@@ -212,7 +212,7 @@ export class KinBudget extends Context.Service<
     readonly get: (orgId: KinOrgId) => Effect.Effect<Budget, BudgetError>;
     readonly allowance: (orgId: KinOrgId) => Effect.Effect<
       {
-        readonly leadUnits: number;
+        readonly ownerUnits: number;
         readonly workerUnits: number;
         readonly teammates: number;
         readonly limits: KinBudgetLimits;
@@ -354,6 +354,8 @@ const make = Effect.gen(function* () {
     if (row === undefined) return yield* notFound;
     return { ...row, limits: yield* limitsOf(row.limits) };
   });
+  const ownerUnits = ({ leadUnits, teammates }: { leadUnits: number; teammates: number }) =>
+    Math.max(0, leadUnits - teammates);
   // `full` adds what only the owner's view needs: who spent it, and what waits.
   const snapshot = Effect.fn("KinBudget.snapshot")(function* (
     orgId: KinOrgId,
@@ -383,7 +385,7 @@ const make = Effect.gen(function* () {
       leads: yield* byLead(orgId, day),
       ...(full
         ? {
-            ownerUnits: Math.max(0, row.leadUnits - teammates),
+            ownerUnits: ownerUnits(row),
             inputTokens: input?.inputTokens ?? 0,
             cachedInputTokens: input?.cachedInputTokens ?? 0,
             teammateUnits: teammates,
@@ -409,7 +411,7 @@ const make = Effect.gen(function* () {
     limit === null ? 1 : limit === 0 ? 0 : Math.max(0, limit - spent) / limit;
   /** What is left for the owner's own work: teammates' spending never takes from it. */
   const ownerShare = (budget: { leadUnits: number; teammates: number; limits: KinBudgetLimits }) =>
-    left(budget.limits.leadUnits, Math.max(0, budget.leadUnits - budget.teammates));
+    left(budget.limits.leadUnits, ownerUnits(budget));
   /** "7:00 am" on the reader's clock: a teammate's profile zone, else the owner's. */
   const clock = Effect.fn("KinBudget.clock")(function* (
     orgId: KinOrgId,
@@ -661,7 +663,14 @@ const make = Effect.gen(function* () {
     get,
     allowance: Effect.fn("KinBudget.allowance")(function* (orgId) {
       const { day, nextReset } = yield* period(orgId);
-      return { ...(yield* totals(orgId, day)), nextReset };
+      const budget = yield* totals(orgId, day);
+      return {
+        ownerUnits: ownerUnits(budget),
+        workerUnits: budget.workerUnits,
+        teammates: budget.teammates,
+        limits: budget.limits,
+        nextReset,
+      };
     }, Effect.mapError(mapError)),
     view: Effect.fn("KinBudget.view")(function* (people, orgId) {
       return yield* sql.withTransaction(
@@ -889,8 +898,7 @@ const make = Effect.gen(function* () {
           const teammate = charged?.teammate === 1 ? 1 : 0;
           yield* sql`UPDATE kin_budget SET lead_units = lead_units + ${delta} WHERE org_id = ${input.orgId} AND day = ${day}`;
           const limit = before.limits.leadUnits;
-          const ownerSpent =
-            Math.max(0, before.leadUnits - before.teammates) + delta * (1 - teammate);
+          const ownerSpent = ownerUnits(before) + delta * (1 - teammate);
           if (teammate === 0) yield* dailyWarning(input.orgId, ownerSpent, limit);
           // Upkeep keeps its raw SDK price sample; this charge owns the accounting ledger.
           yield* sql`UPDATE kin_wakeups SET tokens_json = ${tokensJson} WHERE org_id = ${input.orgId}
@@ -932,7 +940,7 @@ const make = Effect.gen(function* () {
               tokens_json = excluded.tokens_json`;
           yield* sql`UPDATE kin_budget SET lead_units = lead_units + ${delta} WHERE org_id = ${input.orgId} AND day = ${charged}`;
           const limit = before.limits.leadUnits;
-          const ownerSpent = Math.max(0, before.leadUnits - before.teammates) + delta;
+          const ownerSpent = ownerUnits(before) + delta;
           yield* dailyWarning(input.orgId, ownerSpent, limit);
           return { day: charged, units };
         }),

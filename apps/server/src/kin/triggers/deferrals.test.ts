@@ -1,3 +1,4 @@
+import * as KinWhy from "../why/KinWhy.ts";
 import * as Handler from "../handler/KinHandler.ts";
 import { KinDeferralSweep } from "../handler/kinds/deferral.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1573,6 +1574,13 @@ it.effect(
         FROM kin_trigger_inbox WHERE org_id = ${orgId}
           AND fire_id = ${`deferral:${agent.id}:due:${dueAt}`}`;
       assert.equal(fire?.consumedAt, dueAt);
+      const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
+      assert.deepStrictEqual(
+        (yield* diagnostics.triggers({ orgId, chatId: KinChatId.make("chat-a") })).entries.map(
+          ({ subject, code }) => [subject, code],
+        ),
+        [["deferral", "record_set_aside"]],
+      );
       assert.isEmpty(
         yield* sql`SELECT message_id FROM kin_messages WHERE org_id = ${orgId} ORDER BY message_id`,
       );
@@ -3017,7 +3025,7 @@ it.effect(
       assert.deepStrictEqual(yield* decisionRetry(), {
         attempts: 3,
         retryAt: null,
-        outcome: '{"outcome":"failed","reason":"time passed"}',
+        outcome: '{"outcome":"failed","reason":"time passed","chatId":"chat-a"}',
       });
       assert.equal((yield* runOf(failingAsk.id))?.state, "armed");
       yield* tick(lastTry + 60_000);

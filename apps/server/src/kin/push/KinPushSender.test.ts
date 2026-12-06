@@ -52,6 +52,7 @@ import { tellOnTasks } from "../work/assignNotices.ts";
 import { byId } from "../work/recordRows.ts";
 import * as KinWhy from "../why/KinWhy.ts";
 import * as Sender from "./KinPushSender.ts";
+import { KinSealed } from "../replay/sealed.ts";
 import { kinTopicCollapseId, prunePushSent } from "./KinPushTopics.ts";
 
 const NOW = Date.parse("2026-11-08T00:00:00Z");
@@ -2945,6 +2946,61 @@ describe("KinPushSender to Android phones", () => {
     return { iphone, ios: iphone?.payload as Banner | undefined, android };
   };
 
+  it.effect("a sealed replay sends neither a new banner nor a pending withdrawal", () => {
+    const apns = makeApns();
+    const fcm = makeFcm("ready");
+    return Effect.gen(function* () {
+      const { notify, sql, devices, sender } = yield* seedAndroid;
+      yield* devices.register(caller("sess-owner-phone", owner), {
+        orgId,
+        token: ownerPhone,
+        platform: "ios",
+        apsEnvironment: "development",
+        withdraws: true,
+      });
+      yield* devices.register(caller("sess-owner-android", owner), {
+        orgId,
+        token: androidPhone,
+        platform: "android",
+        apsEnvironment: "production",
+        withdraws: true,
+      });
+      const old = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
+        chatId: "chat_dm",
+      });
+      yield* sql`INSERT INTO kin_push_sent (org_id, person_id, topic, chat_id, message_id, seq, sent_at)
+        VALUES (${orgId}, ${owner}, 'c:chat_dm', 'chat_dm', ${old}, 1, ${NOW})`;
+      yield* sql`INSERT INTO kin_read_state (org_id, chat_id, member_id, last_read_seq, updated_at)
+        VALUES (${orgId}, 'chat_dm', 'm_owner_dm', 1, ${T})`;
+      yield* Layer.build(Sender.recoverLayer);
+      const fresh = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
+        chatId: "chat_dm",
+      });
+      assert.deepStrictEqual(yield* notify({ _tag: "message", orgId, messageId: fresh }), {
+        status: "ready",
+        sent: 0,
+        suppressed: 0,
+        failed: 0,
+      });
+      yield* sender.noteDecision({
+        orgId,
+        personId: owner,
+        chatId: KinChatId.make("chat_dm"),
+        messageId: fresh,
+        outcome: "suppressed",
+        reason: "watching_chat",
+      });
+      yield* sender.drainDecisions;
+      assert.isEmpty(yield* sql`SELECT seq FROM kin_push_outcomes WHERE org_id = ${orgId}`);
+      yield* TestClock.adjust("8 days");
+      assert.deepStrictEqual(apns.sent, []);
+      assert.deepStrictEqual(fcm.sent, []);
+      const [pending] =
+        yield* sql`SELECT withdrawn_at FROM kin_push_sent WHERE topic = 'c:chat_dm'`;
+      assert.isNull(pending?.withdrawn_at);
+    }).pipe(Effect.provide(build(apns, fcm)), Effect.provideService(KinSealed, { takenAt: NOW }));
+  });
+
   it.effect("an Android phone gets each banner the iPhone gets, in its kind's channel", () => {
     const apns = makeApns();
     const fcm = makeFcm("ready");
@@ -3977,7 +4033,8 @@ it.effect(
       const result = yield* notify({ _tag: "message", orgId, messageId });
       assert.strictEqual(result.failed, 1);
       yield* sender.drainDecisions;
-      const page = yield* KinWhy.read({ orgId, personId: member }, "push");
+      const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
+      const page = yield* diagnostics.push({ orgId, personId: member });
       assert.lengthOf(page.entries, 1);
       assert.include(page.entries.at(0), {
         kind: "push",

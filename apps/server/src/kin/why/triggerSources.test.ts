@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
-import { read } from "./KinWhy.ts";
+import * as KinWhy from "./KinWhy.ts";
 
 const database = makeMigratedSqliteLayer();
 
@@ -33,7 +33,8 @@ it.effect("shows why a company mail rule did not start without revealing a perso
         VALUES (${orgId}, ${rowId}, ${box}, 'raw-provider-id', 'sender@example.test', 0, 'new',
         ${box}, 'held_cap', 0)`;
     }
-    const page = yield* read({ orgId, chatId }, "triggers");
+    const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
+    const page = yield* diagnostics.triggers({ orgId, chatId });
     assert.deepStrictEqual(
       page.entries.map(({ id, code }) => [id, code]),
       [["arr_company", "mail_rule_limit"]],

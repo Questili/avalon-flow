@@ -5,21 +5,55 @@ import {
   KinWhyCode,
   KinWhyEntry,
   KinWhySubject,
+  type KinWhyChatInput,
+  type KinWhyHealthInput,
+  type KinWhyHeldInput,
+  type KinWhyTriggersInput,
   type KinWhyTurnsInput,
   type KinWhyPushInput,
 } from "@t3tools/contracts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { Fragment } from "effect/sql/Statement";
 
+import { ServerSettingsService } from "../../serverSettings.ts";
+import { KinBudget } from "../lead/KinBudget.ts";
+import { KinPictures } from "../pictures/KinPictures.ts";
+import { KinPushSender } from "../push/KinPushSenderService.ts";
 import { MINUTE_MS, WEEK_MS } from "../durations.ts";
 import { iso } from "../dayText.ts";
+import { readHealth } from "./health.ts";
 import { heldSources } from "./heldSources.ts";
 import { pushSources } from "./pushSources.ts";
 import { triggerSources } from "./triggerSources.ts";
+
+type Feed<Input> = (
+  input: Input,
+) => Effect.Effect<Effect.Success<ReturnType<typeof read>>, Effect.Error<ReturnType<typeof read>>>;
+
+export class KinWhy extends Context.Service<
+  KinWhy,
+  {
+    readonly turns: Feed<KinWhyTurnsInput>;
+    readonly held: Feed<KinWhyHeldInput>;
+    readonly triggers: Feed<KinWhyTriggersInput>;
+    readonly push: Feed<KinWhyPushInput>;
+    readonly chat: Feed<KinWhyChatInput>;
+    readonly health: (
+      input: KinWhyHealthInput,
+    ) => Effect.Effect<
+      Effect.Success<ReturnType<typeof readHealth>>,
+      Effect.Error<ReturnType<typeof readHealth>>
+    >;
+  }
+>()("t3/kin/why/KinWhy") {}
 
 type Kind = KinWhyEntry["kind"];
 export type WhyFilter = KinWhyTurnsInput & Pick<KinWhyPushInput, "personId">;
@@ -208,6 +242,10 @@ const turnSources = (
         WHEN e.state = 'queued' THEN 'queued'
         WHEN e.state = 'claimed' AND r.status IN ('queued', 'waiting') THEN r.status
         WHEN e.state = 'claimed' THEN 'working'
+        WHEN e.state = 'expired' AND e.tag = 'chat.message'
+          AND m.why_no_turn IN ('reach_restricted', 'person_turn_limit')
+          AND json_type(CASE WHEN json_valid(e.json) THEN e.json END, '$._admissionRefusal') = 'text'
+          THEN m.why_no_turn
         WHEN e.state = 'expired' THEN 'expired'
         WHEN w.aborted_at IS NOT NULL THEN 'aborted'
         WHEN w.why_code IS NOT NULL THEN w.why_code
@@ -241,7 +279,8 @@ const turnSources = (
       }`,
   );
   if (heldOnly) return [event];
-  if (chatId === undefined || wakeupId !== undefined) return [turn, event];
+  if ((chatId === undefined && messageId === undefined) || wakeupId !== undefined)
+    return [turn, event];
   const message = source(
     "message",
     {
@@ -253,7 +292,7 @@ const turnSources = (
       code: sql`COALESCE(m.why_no_turn, 'no_turn')`,
     },
     sql`kin_messages m`,
-    sql`AND m.org_id = ${orgId} AND m.chat_id = ${chatId}
+    sql`AND m.org_id = ${orgId} ${match(sql`m.chat_id`, chatId)}
     AND m.author_kind = 'human' AND m.status = 'posted' AND (m.kind = 'text' OR m.why_no_turn IS NOT NULL)
     ${match(sql`m.message_id`, messageId)}
     AND EXISTS (SELECT 1 FROM kin_chat_members c
@@ -270,7 +309,7 @@ const turnSources = (
 
 const when = (at: number | null) => (at === null ? null : DateTime.makeUnsafe(at));
 const decodeEntry = Schema.decodeUnknownEffect(Schema.toType(KinWhyEntry));
-export type WhySection = "turns" | "triggers" | "chat" | "push" | "held";
+type WhySection = "turns" | "triggers" | "chat" | "push" | "held";
 
 // The block record can add a source here once it has stable chat and turn links.
 const timelineSources = (window: WhyWindow) => [
@@ -280,10 +319,7 @@ const timelineSources = (window: WhyWindow) => [
   ...heldSources(window),
 ];
 
-export const read = Effect.fn("KinWhy.read")(function* (
-  input: WhyFilter,
-  section: WhySection = "turns",
-) {
+const read = Effect.fnUntraced(function* (input: WhyFilter, section: WhySection = "turns") {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
   const window = windowFor(sql, input, now);
@@ -329,3 +365,30 @@ export const read = Effect.fn("KinWhy.read")(function* (
         : null,
   };
 });
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const settings = yield* Effect.serviceOption(ServerSettingsService);
+  const health = {
+    budget: yield* Effect.serviceOption(KinBudget),
+    pictures: yield* Effect.serviceOption(KinPictures),
+    sender: yield* Effect.serviceOption(KinPushSender),
+  };
+  const onReader = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+    effect.pipe(Effect.provideService(SqlClient.SqlClient, sql), NodeSqliteClient.readOnly);
+  return KinWhy.of({
+    turns: Effect.fn("KinWhy.turns")((input) => onReader(read(input, "turns"))),
+    held: Effect.fn("KinWhy.held")((input) => onReader(read(input, "held"))),
+    triggers: Effect.fn("KinWhy.triggers")((input) => onReader(read(input, "triggers"))),
+    chat: Effect.fn("KinWhy.chat")((input) => onReader(read(input, "chat"))),
+    push: Effect.fn("KinWhy.push")((input) => onReader(read(input, "push"))),
+    health: Effect.fn("KinWhy.health")(function* (input) {
+      const current = Option.isNone(settings)
+        ? undefined
+        : yield* settings.value.getSettings.pipe(Effect.orElseSucceed(() => undefined));
+      return yield* onReader(readHealth(input, current, health));
+    }),
+  });
+});
+
+export const layer = Layer.effect(KinWhy, make);

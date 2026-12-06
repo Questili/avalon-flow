@@ -57,6 +57,7 @@ import * as Web from "./kin-verify/web.ts";
 import { Probe } from "./kin-bench/web.ts";
 
 const HELP = `kin-verify [--instance <name>] <command>
+  replay <command>                        sealed developer replay (replay help lists commands)
   up [--seed lifecycle|empty|bench|lookbook] [--fresh] start (or reuse) an isolated Kin, seeded; prints when ready
   journeys                                run ten offline journeys through Kin's rules
   doctor                                  is this instance ours, on this commit, healthy?
@@ -756,6 +757,10 @@ async function main() {
   // node:sqlite is still flagged experimental; its one-line warning is noise in terse output.
   process.removeAllListeners("warning");
   const argv = process.argv.slice(2);
+  if (argv[0] === "replay") {
+    const { replayCommand } = await import("./kin-verify/replay.ts");
+    return replayCommand(argv.slice(1));
+  }
   if (argv[0] === "journeys") {
     const run = NodeChildProcess.spawnSync(
       "vp",
