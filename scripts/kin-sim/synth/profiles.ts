@@ -26,6 +26,8 @@ export function count(profile: Profile): number {
 }
 
 export interface Field {
+  readonly method: string;
+  readonly fanout: number;
   readonly name: string;
   readonly index: number;
   readonly depth: number;
@@ -60,7 +62,7 @@ function pick<T>(values: readonly T[], field: Field): T {
   return values[(field.index + (field.seed ? hash(field.seed) : 0)) % values.length]!;
 }
 
-function date(field: Field, dayOnly: boolean): string {
+export function date(field: Field, dayOnly: boolean): string {
   const day = String(6 + (field.index % 14)).padStart(2, "0");
   const base = `2026-12-${day}T09:30:00.000Z`;
   const early = /^(since|from|created|start|earliest|first)/i.test(field.name);
@@ -68,7 +70,7 @@ function date(field: Field, dayOnly: boolean): string {
   return (field.profile === "boundaries" ? edge : base).slice(0, dayOnly ? 10 : undefined);
 }
 
-const nameField = /(?:^|display|full|first|last|person|client|company|label)name$|^label$/i;
+const nameField = /(?:name|label)$/i;
 const textField = /(?:text|message|body|description|notes?|summary|detail|reason|content)$/i;
 const titleField = /(?:title|subject|headline)$/i;
 const dateField =
@@ -78,12 +80,29 @@ const urlField = /(?:url|uri|href|origin|endpoint)$/i;
 
 export function stringCandidates(field: Field): ReadonlyArray<string> {
   const { name, index, profile, ids } = field;
-  if (Object.hasOwn(ids, name)) return [ids[name]!];
+  if ((field.depth === 0 || name === "orgId") && Object.hasOwn(ids, name)) {
+    return [ids[name]!, `sim-${index + 1}`];
+  }
+  if (name === "joined") return [`sim-person-${index + 1}`];
+  if (name === "handle" || name.endsWith("Login")) {
+    const handle = pick(people, field).toLowerCase().replaceAll(" ", "-");
+    return [`${handle}-${index + 1}`];
+  }
   if (name === "key") return [`TASK-${index + 1}`, `field-${index + 1}`];
   if (name === "id" || name.endsWith("Id")) {
     const entity = name === "id" ? "item" : name.slice(0, -2).toLowerCase();
     return [`sim-${entity}-${index + 1}`];
   }
+  if (name === "relativeUrl") {
+    return ["/api/assets/sim-assets/launch-brief.md", "/api/attachments/upload/sim-upload"];
+  }
+  if (name === "deepLink") return ["/kin/work"];
+  if (name === "timeOfDay") return ["09:30"];
+  if (name === "provider") return ["sim-provider"];
+  if (name === "list") return ["work"];
+  if (/digest$|^sha256$|^idempotencyKey$/i.test(name)) return ["0".repeat(64)];
+  if (/^(?:headSha|sha|commitSha)$/.test(name)) return ["0".repeat(40)];
+  if (/thumbprint$|^kid$|^[xy]$/i.test(name)) return ["A".repeat(43)];
   if (/currency/i.test(name)) return ["INR"];
   if (/email/i.test(name)) return [`lina.alder.${index + 1}@example.test`];
   if (urlField.test(name)) return [`https://example.test/briefs/${index + 1}`];
@@ -91,11 +110,12 @@ export function stringCandidates(field: Field): ReadonlyArray<string> {
   if (name === "month") return [date(field, true).slice(0, 7)];
   if (dayField.test(name)) return [date(field, true)];
   if (/fileName$/i.test(name)) return [`launch-brief-${index + 1}.md`];
-  if (/(?:path|directory|cwd)$/i.test(name)) return ["/sim/blue-lantern/launch-brief.md"];
+  if (/(?:path|directory|cwd)$/i.test(name))
+    return ["/sim/blue-lantern/launch-brief.md", "docs/launch-brief.md"];
   if (/timeZone$/i.test(name)) return ["Asia/Kolkata"];
   if (/color|colour/i.test(name)) return ["#375a7f"];
-  if (name === "repo") return ["blue-lantern/workshop"];
-  if (name === "branch") return ["main"];
+  if (/^(?:repo|repository)$/.test(name)) return ["blue-lantern/workshop"];
+  if (/^(?:branch|ref|base|head)$/.test(name)) return ["main"];
 
   const title = titleField.test(name);
   const readable = title || nameField.test(name) || textField.test(name);
@@ -109,13 +129,14 @@ export function stringCandidates(field: Field): ReadonlyArray<string> {
       ? `${ordinary} https://example.test/briefs/${"longunbrokenword".repeat(12)} `
       : `${ordinary} `;
     const length = textField.test(name) ? 4_000 : 80;
-    return [segment.repeat(Math.ceil(length / segment.length)).slice(0, length), ordinary];
+    const extended = segment.repeat(Math.ceil(length / segment.length)).slice(0, length);
+    return [extended.trimEnd().padEnd(length, "x"), ordinary];
   }
   if (profile === "rtl" && readable) {
     return [pick(["مراجعة موجز الإطلاق", "בדיקת מסמך ההשקה"], field), ordinary];
   }
   if (profile === "emoji" && readable) return [`${ordinary} 👩🏽‍💻 🧪 👨‍👩‍👧‍👦 🚀`, ordinary];
-  return [ordinary, `sample-${index + 1}`];
+  return [ordinary, `sample-${index + 1}`, date(field, false)];
 }
 
 export function numberCandidates(field: Field, integer: boolean): ReadonlyArray<number> {

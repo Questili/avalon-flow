@@ -1,9 +1,10 @@
 import * as Arbitrary from "effect/Arbitrary";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as AST from "effect/SchemaAST";
 
-import { count, type Field, numberCandidates, stringCandidates } from "./profiles.ts";
+import { count, date, type Field, numberCandidates, stringCandidates } from "./profiles.ts";
 
 const unavailable = Symbol("no synthetic candidate");
 const predicates = new WeakMap<AST.AST, (value: unknown) => boolean>();
@@ -83,6 +84,7 @@ const preferredOptionals = new Set([
   "displayName",
   "email",
   "label",
+  "instanceId",
   "notes",
   "owner",
   "subtitle",
@@ -109,7 +111,7 @@ function object(ast: AST.Objects, field: Field, fuel: number): unknown {
     const { minProperties = 0, maxProperties = Infinity } = constraints(ast);
     const length = Math.max(minProperties, Math.min(maxProperties, collectionCount(field)));
     for (let index = 0; index < length; index++) {
-      const child = { ...field, index, depth: field.depth + 1 };
+      const child = { ...field, index, depth: field.depth + 1, fanout: field.fanout * length };
       const name = `field-${index + 1}`;
       const key = accepts(signature.parameter, name)
         ? name
@@ -120,14 +122,31 @@ function object(ast: AST.Objects, field: Field, fuel: number): unknown {
       }
     }
   }
-  const value = Object.fromEntries(entries);
+  const value = shapeObject(field, Object.fromEntries(entries));
   return !ast.checks || accepts(ast, value) ? value : unavailable;
 }
 
+function shapeObject(field: Field, value: Record<PropertyKey, unknown>) {
+  if (field.method !== "kin.approvals.challenge" || field.profile === "each-error") return value;
+  if (field.profile === "empty") {
+    if (field.name === "payload") {
+      return {
+        ...value,
+        kind: "set_level",
+        target: { _tag: "level", agentId: "sim-agent-1", level: "L0" },
+      };
+    }
+    if (field.name === "resolved") return { _tag: "none" };
+  } else if (field.name === "payload") {
+    // The contract requires these three keys together for a merge approval.
+    return { ...value, headSha: "0".repeat(40), base: "main", mergeMethod: "merge" };
+  }
+  return value;
+}
+
 function collectionCount(field: Field): number {
-  const size = count(field.profile);
-  // Large outer collections can contain more collections of their own.
-  return field.depth === 0 ? size : Math.min(size, 3);
+  // Bound multiplication when each row contains another collection.
+  return Math.min(count(field.profile), Math.max(3, Math.floor(6_000 / field.fanout)));
 }
 
 function array(ast: AST.Arrays, field: Field, fuel: number): unknown {
@@ -144,7 +163,11 @@ function array(ast: AST.Arrays, field: Field, fuel: number): unknown {
   const length = Math.max(minLength, Math.min(maxLength, collectionCount(field)));
   const repeated: unknown[] = [];
   for (let index = fixed.length; index < length - tail.length; index++) {
-    const value = make(item, { ...field, index, depth: field.depth + 1 }, fuel);
+    const value = make(
+      item,
+      { ...field, index, depth: field.depth + 1, fanout: field.fanout * length },
+      fuel,
+    );
     if (value === unavailable) return unavailable;
     repeated.push(value);
   }
@@ -155,6 +178,13 @@ function array(ast: AST.Arrays, field: Field, fuel: number): unknown {
   }
   const value = [...fixed, ...repeated];
   return !ast.checks || accepts(ast, value) ? value : unavailable;
+}
+
+function rotateVariants(members: ReadonlyArray<AST.AST>, index: number) {
+  const first = members[0];
+  if (!first || !members.every((member) => member._tag === first._tag)) return members;
+  const start = index % members.length;
+  return [...members.slice(start), ...members.slice(0, start)];
 }
 
 function union(ast: AST.Union, field: Field, fuel: number): unknown {
@@ -170,8 +200,7 @@ function union(ast: AST.Union, field: Field, fuel: number): unknown {
   ) {
     return null;
   }
-  const rotate = nullMember ? 0 : field.index % Math.max(nonNull.length, 1);
-  for (const member of [...nonNull.slice(rotate), ...nonNull.slice(0, rotate)]) {
+  for (const member of rotateVariants(nonNull, nullMember ? 0 : field.index)) {
     const value = make(member, field, fuel);
     if (value !== unavailable && (!ast.checks || accepts(ast, value))) return value;
   }
@@ -215,6 +244,10 @@ function primitive(ast: AST.AST, field: Field): unknown {
         if (accepts(ast, candidate)) return candidate;
       }
       return unavailable;
+    }
+    case "Declaration": {
+      const instant = DateTime.makeUnsafe(date(field, false));
+      return accepts(ast, instant) ? instant : unavailable;
     }
     case "Boolean":
       return (
@@ -260,16 +293,24 @@ function make(ast: AST.AST, field: Field, fuel: number): unknown {
 
 export function generate(schema: Schema.Top, field: Field): unknown {
   const codec = Schema.toCodecJson(schema as Schema.Codec<unknown>);
-  const ast = Schema.toEncoded(codec).ast;
-  const candidate = make(ast, field, 2);
-  const decoded =
-    candidate === unavailable ? undefined : Schema.decodeUnknownOption(codec)(candidate);
-  if (decoded?._tag === "Some") {
-    // Re-encode to canonicalize defaults, transformations and optional keys.
-    return Schema.encodeSync(codec)(decoded.value);
+  const decode = Schema.decodeUnknownOption(codec);
+  const encode = Schema.encodeUnknownOption(codec);
+  const wire = make(Schema.toEncoded(codec).ast, field, 2);
+  if (wire !== unavailable) {
+    const decoded = decode(wire);
+    if (decoded._tag === "Some" && encode(decoded.value)._tag === "Some") return wire;
   }
 
-  const fallback = sample(Schema.toType(schema).ast, field);
-  if (fallback !== unavailable) return Schema.encodeSync(codec)(fallback);
+  // The encoded AST can omit decoder-side checks or hide a structural value behind a transform.
+  const type = Schema.toType(codec).ast;
+  const branches =
+    type._tag === "Union" && !type.checks ? rotateVariants(type.types, field.index) : [type];
+  for (const branch of branches) {
+    const candidate = make(branch, field, 2);
+    if (candidate === unavailable) continue;
+    const encoded = encode(candidate);
+    if (encoded._tag === "Some" && decode(encoded.value)._tag === "Some") return encoded.value;
+  }
+
   throw new Error(`No schema-valid candidate for ${field.profile}`);
 }

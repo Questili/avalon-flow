@@ -1,4 +1,4 @@
-import { WsRpcGroup } from "@t3tools/contracts";
+import { kinCompactWorkList, KinWorkListResult, WsRpcGroup } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as AST from "effect/SchemaAST";
 import * as Rpc from "effect/rpc/Rpc";
@@ -39,7 +39,7 @@ function fields(method: string, payload: unknown, profile: Profile, seed: string
       if (ids.taskId && !ids.recordId) ids.recordId = ids.taskId;
     }
   }
-  return { name: "", index, depth: 0, profile, seed, ids };
+  return { method, name: "", index, depth: 0, fanout: 1, profile, seed, ids };
 }
 
 function getIds(payload: unknown): Record<string, string> {
@@ -69,7 +69,21 @@ export function synth(
   const rpc = lookup(method);
   const field = fields(method, payload, getProfile(profile), String(options.seed ?? ""));
   const exit = Rpc.exitSchema(rpc);
-  if (field.profile !== "each-error") return answer(method, exit.value, field);
+  if (field.profile !== "each-error") {
+    const reply = answer(method, exit.value, field);
+    if (
+      method === "kin.work.list" &&
+      field.profile !== "empty" &&
+      typeof payload === "object" &&
+      payload !== null &&
+      "acceptCompactRows" in payload &&
+      payload.acceptCompactRows === true
+    ) {
+      const codec = Schema.toCodecJson(KinWorkListResult);
+      return Schema.encodeSync(codec)(kinCompactWorkList(Schema.decodeUnknownSync(codec)(reply)));
+    }
+    return reply;
+  }
   const errors = [...new Set(variants(exit.error.ast))];
   if (errors.length === 0) throw new RangeError(`${method} has no declared errors`);
   const index = options.errorIndex ?? 0;
@@ -87,7 +101,8 @@ export function synthItems(
   const stream = lookup(method).successSchema;
   if (!RpcSchema.isStreamSchema(stream)) throw new RangeError(`${method} is a unary RPC method`);
   const field = fields(method, payload, getProfile(profile), String(options.seed ?? ""));
-  return Array.from({ length: count(field.profile) }, (_, index) =>
-    answer(method, stream.success, { ...field, index, depth: index === 0 ? 0 : 1 }),
+  const length = count(field.profile);
+  return Array.from({ length }, (_, index) =>
+    answer(method, stream.success, { ...field, index, fanout: index === 0 ? 1 : length }),
   );
 }
