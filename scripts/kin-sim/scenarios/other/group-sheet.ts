@@ -64,6 +64,7 @@ export const groupReady = {
   title: "Group details: people, agents and the default answerer",
   covers: [
     "web.group-sheet.sheet",
+    "web.group-sheet.loading-name-null",
     "web.group-sheet.role-canchange",
     "web.group-sheet.role-canchange-kingrouptakesadds-group-chat",
     "web.group-sheet.role-canchange-member-kind-owner-member-you",
@@ -141,7 +142,11 @@ export const groupMutePending = {
   id: "other.group-sheet.mute-pending",
   title: "Group details: saving notification preference",
   covers: [
+    "web.group-sheet.pending",
+    "web.group-sheet.pending-2",
+    "web.group-sheet.pending-3",
     "web.group-sheet.pending-4",
+    "web.group-sheet.pending-5",
     "web.group-sheet.pending-rename-group",
     "web.group-sheet.pending-delete-group",
   ],
