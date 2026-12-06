@@ -14,11 +14,34 @@ type RenderedNode = {
   readonly component?: string;
   readonly hidden?: boolean;
   readonly rect?: Frame | null;
+  readonly id?: number;
+  readonly parent?: number | null;
+  readonly role?: string;
 };
 
 export type RenderedPhoneWitness =
   | { readonly host: string; readonly component?: string }
   | { readonly host?: string; readonly component: string };
+
+function androidComposeSpinners(nodes: readonly RenderedNode[]) {
+  const byId = new Map(nodes.flatMap((node) => (node.id === undefined ? [] : [[node.id, node]])));
+  const spinners = new Set<RenderedNode>();
+  for (const node of nodes) {
+    if (node.hidden || node.host !== "ViewManagerAdapter_ExpoUI_LoadingIndicatorView") continue;
+    // The native Compose drawable has no Fabric rectangle. Its progressbar wrapper does.
+    let parent = node.parent;
+    while (parent != null) {
+      const ancestor = byId.get(parent);
+      if (!ancestor || ancestor.hidden) break;
+      if (ancestor.role === "progressbar") {
+        spinners.add(ancestor);
+        break;
+      }
+      parent = ancestor.parent;
+    }
+  }
+  return spinners;
+}
 
 export function requirePhoneAppearance(
   tree: { readonly theme?: string; readonly screen?: { readonly fontScale?: number } },
@@ -50,24 +73,27 @@ export function requireRenderedWitness(
 ) {
   const frame = tree.safeAreaFrame;
   const inset = tree.safeArea;
-  const expectedHost =
-    platform === "android" && witness.host === "ActivityIndicatorView"
-      ? "AndroidProgressBar"
-      : witness.host;
-  const match = tree.nodes?.find(
-    ({ host, component, rect, hidden }) =>
+  const androidSpinner = platform === "android" && witness.host === "ActivityIndicatorView";
+  const composeSpinners = androidSpinner ? androidComposeSpinners(tree.nodes ?? []) : undefined;
+  const match = tree.nodes?.find((node) => {
+    const { host, component, rect, hidden } = node;
+    const matchesHost = androidSpinner
+      ? host === "AndroidProgressBar" || composeSpinners?.has(node)
+      : witness.host === undefined || host === witness.host;
+    return (
+      matchesHost &&
       frame &&
       rect &&
       !hidden &&
       rect.width > 0 &&
       rect.height > 0 &&
-      (expectedHost === undefined || host === expectedHost) &&
       (witness.component === undefined || component === witness.component) &&
       rect.x >= frame.x + (inset?.left ?? 0) &&
       rect.y >= frame.y + (inset?.top ?? 0) &&
       rect.x + rect.width <= frame.x + frame.width - (inset?.right ?? 0) + 1 &&
-      rect.y + rect.height <= frame.y + frame.height - (inset?.bottom ?? 0) + 1,
-  );
+      rect.y + rect.height <= frame.y + frame.height - (inset?.bottom ?? 0) + 1
+    );
+  });
   if (!match)
     throw new Error(`No visible rendered phone witness: ${witness.component ?? witness.host}`);
   return match.rect;

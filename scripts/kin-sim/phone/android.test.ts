@@ -191,6 +191,33 @@ it("checks the Android Fabric spinner at its actual rendered bounds", () => {
   ).toThrow("No visible");
 });
 
+it("checks a visible Expo Compose spinner through its measured progressbar wrapper", () => {
+  const progressbar = { id: 1, host: "RCTView", role: "progressbar", rect: rect(4, 50, 25, 25) };
+  const composeHost = { id: 2, parent: 1, host: "ViewManagerAdapter_ExpoUI_HostView" };
+  const spinnerHost = {
+    parent: 2,
+    host: "ViewManagerAdapter_ExpoUI_LoadingIndicatorView",
+    rect: null,
+  };
+  const tree = {
+    safeAreaFrame: rect(0, 0, 400, 800),
+    safeArea: { top: 40, left: 0, right: 0, bottom: 24 },
+    nodes: [progressbar, composeHost, spinnerHost],
+  };
+  const witness = { host: "ActivityIndicatorView" };
+  expect(requireRenderedWitness(tree, witness, "android")).toEqual(progressbar.rect);
+  expect(() =>
+    requireRenderedWitness({ ...tree, nodes: [progressbar, composeHost] }, witness, "android"),
+  ).toThrow("No visible");
+  expect(() =>
+    requireRenderedWitness(
+      { ...tree, nodes: [progressbar, composeHost, { ...spinnerHost, hidden: true }] },
+      witness,
+      "android",
+    ),
+  ).toThrow("No visible");
+});
+
 it("keeps separate phone platform and renderer evidence when resuming", () => {
   const clean = {
     surface: "phone",
