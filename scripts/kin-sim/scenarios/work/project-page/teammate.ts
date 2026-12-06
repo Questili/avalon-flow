@@ -9,7 +9,7 @@ export default fixture({
   open: projectPage.open,
   steps: [
     { do: "tap", target: "More" },
-    { do: "scroll", target: "Milestones" },
+    { do: "scroll", target: "To put a task under a milestone, open the task." },
   ],
   marker: { button: "Add milestone", hidden: true },
 });

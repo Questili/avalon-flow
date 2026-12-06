@@ -9,7 +9,7 @@ export default fixture({
   open: projectPage.open,
   steps: [
     { do: "tap", target: "role:button:Take Zoya Sheikh off" },
-    { do: "scroll", target: "Take Zoya Sheikh off this project?" },
+    { do: "scroll", target: "role:button:Take Zoya Sheikh off" },
   ],
   marker: { text: "Take Zoya Sheikh off this project?" },
 });

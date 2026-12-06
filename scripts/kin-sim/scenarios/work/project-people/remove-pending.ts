@@ -11,7 +11,7 @@ export default fixture({
   steps: [
     { do: "tap", target: "role:button:Take Zoya Sheikh off" },
     { do: "tap", target: "role:button:Take Zoya Sheikh off" },
-    { do: "scroll", target: "Take Zoya Sheikh off this project?" },
+    { do: "scroll", target: "role:button:Take Zoya Sheikh off" },
   ],
   marker: { button: "Take Zoya Sheikh off", disabled: true },
 });

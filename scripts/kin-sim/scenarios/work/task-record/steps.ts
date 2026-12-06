@@ -8,7 +8,6 @@ export default fixture({
   as: "owner",
   covers: [
     "web.task-record-sheet.variant-view-urgent-view-closed",
-    "web.task-record-sheet.variant-brief-words",
     "phone.task.urgent",
     "phone.task.steps",
     "phone.task.brief",

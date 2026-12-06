@@ -43,6 +43,7 @@ export function projectNote(state: "read" | "editing" | "long" | "saving" | "fai
     return fixture({
       ...base,
       covers: ["phone.project-note.editing"],
+      steps: [...steps, { do: "scroll", target: "role:button:Save" }],
       marker: { button: "Save", disabled: false },
     });
   const longer = "Review every open task with the clinic before marking anything done. ".repeat(66);
@@ -55,6 +56,7 @@ export function projectNote(state: "read" | "editing" | "long" | "saving" | "fai
     return fixture({
       ...base,
       covers: ["web.project-note.failed-toolong-problem-null", "phone.project-note.too-long"],
+      steps: [...steps, { do: "scroll", target: "Keep a note under 4,000 characters." }],
       marker: { text: "Keep a note under 4,000 characters." },
     });
   steps.push({ do: "tap", target: "role:button:Save" });
@@ -63,6 +65,7 @@ export function projectNote(state: "read" | "editing" | "long" | "saving" | "fai
       ...base,
       covers: ["web.project-note.pending-kin-project-note-save", "web.project-note.pending"],
       rules: [rule("kin.work.projectNote", { kind: "hang" }, key)],
+      steps: [...steps, { do: "scroll", target: "role:button:Save" }],
       marker: { button: "Save", disabled: true },
     });
   return fixture({

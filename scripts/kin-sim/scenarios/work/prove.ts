@@ -81,7 +81,24 @@ async function walk(page: Page, steps: Fixture["steps"]) {
     const visible = locator.filter({ visible: true }).first();
     if (step.do === "tap") await visible.click({ timeout });
     else if (step.do === "type") await visible.fill(step.value ?? "", { timeout });
-    else await visible.scrollIntoViewIfNeeded({ timeout });
+    else if (step.value === "end") {
+      await visible.evaluate((element) => {
+        for (
+          let container = element.parentElement;
+          container !== null;
+          container = container.parentElement
+        ) {
+          if (
+            container.scrollHeight > container.clientHeight &&
+            /auto|scroll/.test(getComputedStyle(container).overflowY)
+          ) {
+            container.scrollTop = container.scrollHeight;
+            return;
+          }
+        }
+        throw new Error("Could not find the work list's scroll container");
+      });
+    } else await visible.scrollIntoViewIfNeeded({ timeout });
   }
 }
 
@@ -142,8 +159,10 @@ async function main() {
         });
         await session.page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
         await session.page.addInitScript((origin) => {
-          if (location.origin === origin)
+          if (location.origin === origin) {
             localStorage.setItem("t3code:theme-appearance-mode", "light");
+            localStorage.removeItem("kin:tasks:groupBy");
+          }
         }, new URL(web!).origin);
         sessions.set(person, session);
       }
@@ -152,6 +171,7 @@ async function main() {
       const url = routeUrl(session, open.web);
       NodeAssert.equal(new URL(url).origin, new URL(sim.web).origin);
       if (beforeApply === undefined) await applyScenario(sim, module);
+      else if (beforeApply.rules !== undefined) await sim.setRules(beforeApply.rules);
       let intendedRules = (await sim.state()).rules;
       for (const [i, { width, height }] of SIZES.entries()) {
         await page.setViewportSize({ width, height });
@@ -159,13 +179,13 @@ async function main() {
         if (i === 0) await page.goto(url, { waitUntil: "domcontentloaded" });
         try {
           if (i === 0 && beforeApply !== undefined) {
-            await checkMarker(page, beforeApply);
+            await checkMarker(page, beforeApply.marker);
             await applyScenario(sim, module);
             intendedRules = (await sim.state()).rules;
           }
           await walk(page, i === 0 ? steps : steps?.filter((step) => step.do === "scroll"));
           await checkMarker(page, marker);
-          if (beforeApply !== undefined) await checkMarker(page, beforeApply);
+          if (beforeApply?.retain) await checkMarker(page, beforeApply.marker);
         } catch (cause) {
           const snapshot = await page
             .locator("main")
@@ -188,7 +208,7 @@ async function main() {
               `Rule ${rule.id} was never exercised`,
             );
         }
-        const shot = await page.screenshot({ scale: "css", caret: "hide" });
+        const shot = await page.screenshot({ scale: "css", caret: "hide", animations: "disabled" });
         await NodeFSP.writeFile(NodePath.join(out, `${id}-${width}.png`), shot);
         if (values.kit) {
           const { measure } = await import("../../kit/web/measure.ts");

@@ -16,7 +16,11 @@ export type Marker =
 
 export type Fixture = SimScenario & {
   readonly marker?: Marker;
-  readonly beforeApply?: Marker;
+  readonly beforeApply?: {
+    readonly marker: Marker;
+    readonly retain?: true;
+    readonly rules?: ReadonlyArray<SimRule>;
+  };
   readonly proofRules?: ReadonlyArray<string>;
 };
 

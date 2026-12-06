@@ -9,6 +9,24 @@ export default fixture({
   open: { ...tasks.open, phone: `${tasks.open.phone} (Tasks → Team / Everyone)` },
   steps: [{ do: "tap", target: 'css:button[aria-label^="Team,"]' }],
   rules: [
+    rule("kin.work.subscribe", {
+      kind: "replace",
+      value: {
+        _tag: "counts",
+        seq: 0,
+        asOf: "2026-12-06T09:00:00.000Z",
+        whole: true,
+        open: 0,
+        doing: 0,
+        waiting: 0,
+        closed: 0,
+        late: 0,
+        dueThisWeek: 0,
+        owners: [],
+        parties: [],
+        projects: [],
+      },
+    }),
     rule(
       tasks.method,
       {

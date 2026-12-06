@@ -13,7 +13,7 @@ export function staleAfterDisconnect(
     covers,
     as: "owner",
     open: surface.open,
-    beforeApply: { text: visibleRow },
+    beforeApply: { marker: { text: visibleRow }, retain: true },
     setup: (sim) => sim.offline(60_000),
     marker: exact
       ? { text: `${offline} Showing the last update.` }
