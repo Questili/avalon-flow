@@ -1485,7 +1485,7 @@ const withLegacyHost = <A, E, R>(
     return yield* Effect.gen(function* () {
       const service = yield* setup();
       const sql = yield* SqlClient.SqlClient;
-      // K264 is data-only; with no rows on first boot, dropping its journal entry is a K262 host.
+      // K264 is data-only; with no rows on first boot, dropping its journal entry models a pre-K264 host.
       yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 264`;
       yield* sql`INSERT INTO kin_memory_heads (org_id, branch, head) VALUES (${orgId}, 'main', ${stdout.trim()})`;
       const wake = "legacy-member-wake";
@@ -1609,6 +1609,49 @@ it.effect(
         assert.deepEqual(yield* calls(), bindings);
       }),
       [sharedLegacy, ownerLegacy],
+    ),
+);
+
+it.effect.each(["missing", "not human", "from another person", "without a wake-up"] as const)(
+  "K264 leaves a pre-change schedule stopped when its source event is %s",
+  (provenance) =>
+    withLegacyHost(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const source = KinEventId.make("legacy-unverified-request");
+        if (provenance !== "missing")
+          yield* sql`INSERT INTO kin_events (org_id, event_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+            VALUES (${orgId}, ${source}, 'lead-a', 'chat.message', 'P0', ${JSON.stringify({
+              provenance: {
+                _tag: provenance === "not human" ? "system" : "human",
+                personId: provenance === "from another person" ? owner.personId : member.personId,
+              },
+              chatId: office,
+            })}, ${at}, ${at}, 'done', ${provenance === "without a wake-up" ? null : "legacy-member-wake"})`;
+        yield* (yield* Native.KinSchedules).save({
+          orgId,
+          agentId: KinAgentId.make("lead-a"),
+          scheduleId: KinMemoryItemId.make("sch-legacy"),
+          existing: false,
+          chatId: office,
+          sourceEvent: source,
+          saidBy: member.personId,
+          title: "Count the samples",
+          prompt: "Count the samples.",
+          every: hostTime(ownerTime),
+          ownerTime,
+          now: at,
+        });
+
+        yield* runKinMigrations();
+        assert.isEmpty(
+          yield* sql`SELECT wakeup_id FROM kin_lead_tool_calls
+          WHERE org_id = ${orgId} AND call_key = ${`personal-schedule:sch-legacy:${source}`}`,
+        );
+        const { item } = yield* (yield* Scheduled.KinScheduled).get(member, key(legacyScheduleId));
+        assert.strictEqual(item.pause?.note, LOST_SETUP);
+        assert.isFalse(item.can.runNow);
+      }),
     ),
 );
 

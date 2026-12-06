@@ -89,25 +89,30 @@ const committedSource = Effect.fn("K264.committedReminderSource")(function* (
   if (sources.size === 1) return sources.values().next().value;
 });
 
+const humanSource = (sql: SqlClient.SqlClient, row: Candidate, source: string) =>
+  sql<{ wakeupId: string | null }>`SELECT e.wakeup_id AS "wakeupId" FROM kin_events e
+    WHERE e.org_id = ${row.orgId} AND e.event_id = ${source} AND e.agent_id = ${row.agentId}
+      AND json_valid(e.json) AND json_extract(e.json, '$.provenance._tag') = 'human'
+      AND json_extract(e.json, '$.provenance.personId') = ${row.personId}`;
+
 const bind = Effect.fn("K264.bind")(function* (
   sql: SqlClient.SqlClient,
   row: Candidate,
   kind: "schedule" | "deferral",
   source: string,
+  sourceWakeupId: string | null,
 ) {
   if ((yield* personalSetter(sql, row.orgId, row.itemId, kind, source)) !== undefined) return;
-  const [wake] = yield* sql<{ id: string | null }>`SELECT COALESCE(
-    (SELECT c.wakeup_id FROM kin_lead_tool_calls c
-      JOIN kin_wakeups w ON w.org_id = c.org_id AND w.wakeup_id = c.wakeup_id
-      WHERE c.org_id = ${row.orgId} AND c.call_key = ${`setup:${row.itemId}`} AND c.request_hash = ${kind}
-        AND w.agent_id = ${row.agentId} ORDER BY w.started_at DESC, w.wakeup_id LIMIT 1),
-    (SELECT e.wakeup_id FROM kin_events e WHERE e.org_id = ${row.orgId} AND e.event_id = ${source}),
-    (SELECT w.wakeup_id FROM kin_wakeups w WHERE w.org_id = ${row.orgId} AND w.agent_id = ${row.agentId}
-      ORDER BY w.started_at DESC, w.wakeup_id LIMIT 1)) AS id`;
-  if (wake?.id != null)
+  const [setup] = yield* sql<{ wakeupId: string }>`SELECT c.wakeup_id AS "wakeupId"
+    FROM kin_lead_tool_calls c
+    JOIN kin_wakeups w ON w.org_id = c.org_id AND w.wakeup_id = c.wakeup_id
+    WHERE c.org_id = ${row.orgId} AND c.call_key = ${`setup:${row.itemId}`} AND c.request_hash = ${kind}
+      AND w.agent_id = ${row.agentId} ORDER BY w.started_at DESC, w.wakeup_id LIMIT 1`;
+  const wakeupId = setup?.wakeupId ?? sourceWakeupId;
+  if (wakeupId !== null)
     yield* recordPersonalSetup(
       sql,
-      { orgId: KinOrgId.make(row.orgId), wakeupId: wake.id },
+      { orgId: KinOrgId.make(row.orgId), wakeupId },
       row.itemId,
       kind,
       source,
@@ -128,8 +133,11 @@ export default Effect.gen(function* () {
         AND ${sql.literal(accessSql("setter"))} = 'member'
         AND NOT (json_extract(t.schedule_json, '$.type') = 'once' AND t.next_run_at IS NULL AND t.last_run_at IS NOT NULL)
         AND ${privateDirectChatSql(sql, sql`s.org_id`, sql`s.chat_id`, sql`s.said_by`, sql`s.agent_id`)}`;
-    for (const row of schedules)
-      if (row.sourceEvent !== null) yield* bind(sql, row, "schedule", row.sourceEvent);
+    for (const row of schedules) {
+      if (row.sourceEvent === null) continue;
+      const [event] = yield* humanSource(sql, row, row.sourceEvent);
+      if (event !== undefined) yield* bind(sql, row, "schedule", row.sourceEvent, event.wakeupId);
+    }
   }
   const reminders = yield* sql<Reminder>`WITH candidates AS (
     SELECT m.org_id AS "orgId", m.item_id AS "itemId", m.owner_person_id AS "personId",
@@ -160,12 +168,11 @@ export default Effect.gen(function* () {
           )
         : undefined);
     if (source === undefined) continue;
-    const [event] = yield* sql`SELECT 1 FROM kin_events e WHERE e.org_id = ${row.orgId}
-      AND e.event_id = ${source} AND e.agent_id = ${row.agentId} AND json_valid(e.json)
-      AND json_extract(e.json, '$.provenance._tag') = 'human'
-      AND json_extract(e.json, '$.provenance.personId') = ${row.personId}`;
+    // Legacy group requests were allowed when set. Keep them only when delivery is
+    // to the setter's private direct chat, as required by the candidate query above.
+    const [event] = yield* humanSource(sql, row, source);
     if (event === undefined) continue;
-    yield* bind(sql, row, "deferral", source);
+    yield* bind(sql, row, "deferral", source, event.wakeupId);
     yield* sql`UPDATE kin_deferral_runs SET snapshot_json = json_set(snapshot_json, '$.source',
         json_object('chat', ${row.chatId}, 'sourceEvent', ${source}))
       WHERE org_id = ${row.orgId} AND item_id = ${row.itemId}
