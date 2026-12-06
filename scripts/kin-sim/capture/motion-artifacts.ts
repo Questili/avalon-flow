@@ -159,13 +159,16 @@ export async function summarizeMotion(
         }
       : track?.quality === "sampled"
         ? (() => {
-            const start = track.samples[0]!.box;
-            const travel = track.samples.some(({ pxPerSec }) => (pxPerSec ?? 0) >= 5);
+            const firstMotion = track.samples.findIndex(({ moving }) => moving);
+            const lastMotion = track.samples.findLastIndex(({ moving }) => moving);
+            const samples = track.samples.slice(Math.max(0, firstMotion - 2), lastMotion + 4);
+            const start = samples[0]!.box;
+            const travel = samples.some(({ pxPerSec }) => (pxPerSec ?? 0) >= 5);
             return {
               title: track.label,
               position: travel ? "Box displacement from first sample (CSS px)" : "Opacity",
               speed: travel ? "Box speed (CSS px/s)" : "Opacity change/s",
-              points: track.samples.map(({ atMs, box, opacity, pxPerSec, opacityPerSec }) => ({
+              points: samples.map(({ atMs, box, opacity, pxPerSec, opacityPerSec }) => ({
                 atMs,
                 value: travel ? Math.hypot(...box.map((p, i) => p - start[i]!)) : opacity,
                 speed: travel ? pxPerSec : opacityPerSec,
@@ -176,7 +179,7 @@ export async function summarizeMotion(
         : undefined;
   if (series) {
     const { points } = series;
-    const first = Math.min(0, points[0]!.atMs);
+    const first = action.action === "scroll" ? Math.min(0, points[0]!.atMs) : points[0]!.atMs;
     const duration = Math.max(1, points.at(-1)!.atMs - first);
     const x = (ms: number) => 24 + ((ms - first) / duration) * 592;
     const line = (
@@ -218,7 +221,7 @@ export async function summarizeMotion(
             text(
               24,
               155,
-              `${first.toFixed(0)} to ${Math.round(first + duration)} ms${release ? " · dashed = release" : ""}`,
+              `${first.toFixed(0)} to ${Math.round(first + duration)} ms${release ? " · dashed = release" : action.activation === "pointerup" ? " from release" : " from input"}`,
             ),
         ),
       )
