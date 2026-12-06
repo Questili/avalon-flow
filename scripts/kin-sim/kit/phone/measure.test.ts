@@ -115,12 +115,13 @@ it("publishes native review findings and severity counts in the shared wire shap
     },
   });
   expect(result.surface).toBe("phone");
+  expect(result.review?.feedback[0]?.evidence).toMatch(/^Inferred from source/);
   expect(result.findings).toContainEqual({
     check: "feedback",
     kind: "no-interaction-feedback",
     severity: "medium",
     message:
-      "“Silent toggle” switch: no visible feedback in tested states; Static fixture Pressable",
+      "“Silent toggle” switch: no visible feedback indicated; Inferred from source (not observed): Static fixture Pressable",
     boxes: [[12, 24, 26, 26]],
   });
   expect(result.scorecard?.feedback).toEqual({ high: 0, medium: 1, low: 1 });

@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- writes verified browser captures.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import { webPoseDevice } from "../kit/web/pose.ts";
 import type { BrowserContext, Page } from "playwright-core";
 import { TIME_ZONE } from "../../kin-lookbook/capture.ts";
 import { SIZES } from "../../kin-lookbook/manifest.ts";
@@ -116,7 +117,7 @@ export async function runWeb(
     viewport: { width: pose.width, height: pose.height },
     colorScheme: pose.theme,
     reducedMotion: scenario.motion ? "no-preference" : "reduce",
-    hasTouch: pose.width === 390,
+    ...webPoseDevice(pose.width),
     locale: "en-US",
     timezoneId: TIME_ZONE,
   });
