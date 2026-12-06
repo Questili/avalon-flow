@@ -6,6 +6,7 @@ import re
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
+from functools import lru_cache
 
 import numpy as np
 from PIL import Image, ImageColor, ImageDraw, ImageFont
@@ -162,6 +163,17 @@ def perimeter_background(pixels, rect, sx, sy):
     return np.median(border[np.all(border // 8 == bins[winner], axis=1)], axis=0)
 
 
+def painted_ink(pixels, rect, sx, sy, ink, background):
+    left, top, right, bottom = rect
+    crop = pixels[max(0, round(top*sy)):round(bottom*sy), max(0, round(left*sx)):round(right*sx)]
+    if min(crop.shape[:2], default=0) < 4 or np.max(np.abs(ink-background)) < 8:
+        return False
+    distance_to_ink = np.max(np.abs(crop-ink), axis=2)
+    distance_to_background = np.max(np.abs(crop-background), axis=2)
+    return np.count_nonzero((distance_to_ink <= 18) & (distance_to_background >= 5)
+                            & (distance_to_ink < distance_to_background)) >= 3
+
+
 def front_sheet(nodes, ax_nodes):
     modal_hosts = {"RNSSheetHost", "RCTModalHostView", "RNSModalScreen"}
     grabber = next((a for a in ax_nodes if a.get("role") == "_UIGrabber" and box(a.get("rect"))), None)
@@ -211,6 +223,40 @@ def front_sheet(nodes, ax_nodes):
     return root, offset, floor
 
 
+REPO = Path(__file__).resolve().parents[4]
+MOBILE = REPO / "apps/mobile"
+
+
+@lru_cache(maxsize=1)
+def token_reference():
+    css = (MOBILE / "global.css").read_text()
+    tailwind_theme = MOBILE / "node_modules/tailwindcss/theme.css"
+    tailwind = tailwind_theme.read_text() if tailwind_theme.is_file() else ""
+    metro = (MOBILE / "metro.config.js").read_text()
+    rem = re.search(r"polyfills:\s*\{\s*rem:\s*([.0-9]+)", metro)
+    rem = float(rem[1]) if rem else None
+    def sizes(source, name, unit):
+        return {float(n) for n in re.findall(r"^\s*--" + name + r":\s*([.0-9]+)" + unit + r"\s*;", source, re.M)}
+    spacing = sizes(tailwind, "spacing", "rem")
+    rhythm = sorted({rem * step * index / 2 for step in spacing for index in range(1, 97)}) if rem else []
+    radii = sorted({rem * step for step in sizes(tailwind, "radius-[a-z0-9]+", "rem")}) if rem else []
+    return {"spacing": rhythm, "gap": rhythm, "radius": [*radii, "pill"],
+            "type": sorted(sizes(css, "text-[a-z0-9]+", "px")),
+            "weight": sorted({400, *map(int, re.findall(r"font-weight:\s*(\d+);", css))})}
+
+
+@lru_cache(maxsize=1)
+def initials_tones():
+    faces = (REPO / "packages/client-runtime/src/kin/kinFaces.ts").read_text()
+    tones = faces.split("export const KIN_INITIALS_TONES = [", 1)[-1].split("] as const", 1)[0]
+    return set(re.findall(r'"(#[0-9a-f]{6})"', tones))
+
+
+def rgb(value):
+    c = color(value)
+    return "#%02x%02x%02x" % tuple(c[:3]) if c and c[3] == 255 else None
+
+
 def analyze(tree, ax, shot):
     w, h = (ax["viewport"][key] for key in ("width", "height"))
     screen = (0, 0, w, h)
@@ -239,6 +285,20 @@ def analyze(tree, ax, shot):
         return False
 
     ax_nodes = [n for n in ax["nodes"] if not system_keyboard_node(n)]
+    alert = next((n for n in reversed(ax_nodes)
+                  if str(n.get("role")).startswith("_UIAlertController") and box(n.get("rect"))), None)
+    if alert is not None:
+        # UIKit alerts own the front plane. Dimmed React content is not a text sample.
+        def alert_branch(n):
+            index = n.get("index")
+            seen = set()
+            while index in ax_tree and index not in seen:
+                if index == alert.get("index"):
+                    return True
+                seen.add(index)
+                index = ax_tree[index].get("parentIndex")
+            return False
+        ax_nodes = [n for n in ax_nodes if alert_branch(n)]
     findings = []
     nodes = {n["id"]: n for n in tree["nodes"]}
     source = tree.get("reviewSource", {})
@@ -247,7 +307,24 @@ def analyze(tree, ax, shot):
     children = defaultdict(list)
     for n in nodes.values():
         children[n["parent"]].append(n)
-    front, modal_offset, modal_floor = front_sheet(nodes, ax_nodes)
+    tones = initials_tones()
+    def avatar_initial(n):
+        if n.get("allowFontScaling") is not False or n.get("numberOfLines") != 1:
+            return False
+        if not 1 <= len(n.get("text", "").strip()) <= 3:
+            return False
+        p = nodes.get(n["parent"])
+        if not p or not (r := box(p.get("rect"))) or len(children[p["id"]]) != 1:
+            return False
+        style = p["style"]
+        w0, h0 = r[2] - r[0], r[3] - r[1]
+        return (abs(w0 - h0) <= 1 and abs((style.get("borderRadius") or 0) * 2 - w0) <= 1
+                and rgb(style.get("backgroundColor")) in tones)
+
+    avatar_text = {n["id"] for n in nodes.values() if avatar_initial(n)}
+    avatar_shells = {nodes[ident]["parent"] for ident in avatar_text}
+
+    front, modal_offset, modal_floor = front_sheet(nodes, ax_nodes) if alert is None else (None, None, None)
     if front is not None:
         def front_branch(n):
             while n:
@@ -343,7 +420,8 @@ def analyze(tree, ax, shot):
             visit(ident, intersect(clip, r) if r and (scroll_clip or s.get("overflow") in {"hidden", "scroll"}) else clip,
                   blocked or s.get("pointerEvents") in {"none", "box-only"}, alpha)
 
-    visit(None, screen, False, 1)
+    if alert is None:
+        visit(None, screen, False, 1)
     if front is not None and modal_offset is None:
         # Local sheet frames cannot be joined to screen-space AX targets.
         targets.clear()
@@ -421,6 +499,14 @@ def analyze(tree, ax, shot):
                 "box": bounds((r[0], r[1], r[2]-r[0], r[3]-r[1])),
                 "primary": facts.get("primary", False), "destructive": facts.get("destructive", False)}
 
+    def ancestors(n):
+        while n:
+            yield n
+            n = nodes.get(n.get("parent"))
+
+    def is_scroll_content(n):
+        return any("ScrollView" in p["host"] for p in ancestors(nodes.get(n.get("parent"))))
+
     contrasts = {}
 
     def text_metrics(n, r, shown, alpha, measured=True):
@@ -438,7 +524,7 @@ def analyze(tree, ax, shot):
                  "fontWeight": style.get("fontWeight") or "normal", "fontFamily": style.get("fontFamily") or "platform-default"}
         census[json.dumps(entry, sort_keys=True)] += 1
         details = {"id": n["id"], "text": text[:100]}
-        if size_known:
+        if size_known and n["id"] not in avatar_text:
             role = source.get(str(n.get("nativeTag")), {}).get("textRole")
             heading = {"display": 1, "largeTitle": 1, "title": 2, "headline": 3}.get(role)
             if not heading and n.get("role") in {"header", "heading"}:
@@ -457,15 +543,17 @@ def analyze(tree, ax, shot):
                 **({"heading": heading} if heading else {}),
                 "badge": role == "micro" and bool((n.get("testID") or "").lower().find("badge") >= 0)}))
 
-        if size_known and effective < 12:
+        if size_known and effective < 12 and n["id"] not in avatar_text:
             find("small-text", shown, **details, sizePtEstimate=effective)
         if not measured:
             return
-        if area(shown) < area(r) - 2:
+        scroll_content = is_scroll_content(n)
+        # Content clipped by an ordinary scrolling edge is not a text-size break.
+        if not scroll_content and area(shown) < area(r) - 2:
             find("text-frame-clipped", shown, **details, originalBox=bounds(r))
         if n.get("numberOfLines") and needed_lines(text, r[2]-r[0], effective) > n["numberOfLines"]:
             find("truncation-candidate", shown, **details, numberOfLines=n["numberOfLines"], evidence="estimated glyph widths")
-        if safe and area(intersect(shown, body)) < area(shown) - 2:
+        if safe and not scroll_content and area(intersect(shown, body)) < area(shown) - 2:
             find("text-in-unsafe-band", shown, **details)
         if key_box and (front is None or modal_offset is not None) and intersect(shown, key_box):
             find("text-behind-keyboard", shown, **details)
@@ -473,12 +561,14 @@ def analyze(tree, ax, shot):
         bg = perimeter_background(pixels, shown, sx, sy) if fg and (front is None or modal_offset is not None) else None
         if bg is not None:
             blend = np.array(fg[:3]) * (alpha*fg[3]/255) + bg * (1-alpha*fg[3]/255)
+            if not painted_ink(pixels, shown, sx, sy, blend, bg):
+                return
             ratio = contrast(blend, bg)
             threshold = 3 if effective >= 24 or (effective >= 18.66 and str(style.get("fontWeight")) in {"bold","700","800","900"}) else 4.5
             contrasts[n["id"]] = {"ratio": ratio, "minimum": threshold}
-            if ratio < threshold:
+            if ratio < threshold and not any(p.get("disabled") for p in ancestors(n)):
                 find("low-contrast-candidate", shown, **details, ratio=ratio, threshold=threshold,
-                     evidence="declared foreground vs dominant screenshot perimeter outside central glyph ink")
+                     evidence="declared foreground corroborated by local raster ink; background from the perimeter")
 
     census = Counter()
     for n, r, shown, alpha in texts:
@@ -498,7 +588,10 @@ def analyze(tree, ax, shot):
         if not hit or min(t["hitSizePt"]) < 44:
             if min(t["visibleSizePt"]) < 44 or hit:
                 find("small-hit-area" if hit else "small-ax-frame-hit-unknown", hit or r, target=t["label"], id=t["id"])
-        if safe and area(intersect(r, body)) < area(r) - 2:
+        native_control = t["source"] == "accessibility-frame-only"
+        fabric = nodes.get(t["id"])
+        if (safe and (native_control or (fabric and not is_scroll_content(fabric))) and
+                area(intersect(r, body)) < area(r) - 2):
             find("target-in-unsafe-band", r, target=t["label"], id=t["id"])
         if key_box and (front is None or modal_offset is not None) and intersect(r, key_box):
             find("target-behind-keyboard", r, target=t["label"], id=t["id"])
@@ -515,8 +608,9 @@ def analyze(tree, ax, shot):
                     if gap(ar, br) < 8:
                         find("crowded-targets", ar, targets=[a["label"], b["label"]], gapPt=round(gap(ar, br), 2))
 
-    for i, (n, _, shown, _) in enumerate(texts):
-        for m, _, other, _ in texts[i+1:]:
+    body_texts = [item for item in texts if item[0]["id"] not in avatar_text]
+    for i, (n, _, shown, _) in enumerate(body_texts):
+        for m, _, other, _ in body_texts[i+1:]:
             overlap = intersect(shown, other)
             if overlap and area(overlap) > min(area(shown), area(other))*0.18:
                 find("text-frame-overlap-candidate", overlap, ids=[n["id"],m["id"]], texts=[n["text"][:50],m["text"][:50]])
@@ -562,7 +656,8 @@ def analyze(tree, ax, shot):
     review_rows, review_groups, icons, fills = [], [], [], []
     for ident, r in visible.items():
         n = nodes[ident]
-        kids = [c for c in children[ident] if c["id"] in visible and c["style"].get("position") != "absolute"]
+        kids = [c for c in children[ident] if c["id"] in visible and c["style"].get("position") != "absolute"
+                and c["id"] not in avatar_text | avatar_shells]
         members = [representative(c) for c in kids]
         if len(members) > 1:
             parent = review_node(n, r)
@@ -615,10 +710,6 @@ def analyze(tree, ax, shot):
         key = f"{role}:{ident}" if ident else f"frame:{n.get('id', role)}"
         return {"key": key, "name": str(ident or role)[:100], "box": to_box(r)}
 
-    def rgb(value):
-        c = color(value)
-        return "#%02x%02x%02x" % tuple(c[:3]) if c and c[3] == 255 else None
-
     scales, design_text, design_controls, design_regions, skeleton, colour_uses = [], [], [], [], [], []
     def use(element, scale, value, inventory_only=False):
         if value not in (0, None, "", "none"):
@@ -626,21 +717,12 @@ def analyze(tree, ax, shot):
 
     token_names = defaultdict(list)
     appearance = tree.get("theme")
-    repo = Path(__file__).resolve().parents[4]
-    defaults = repo / "apps/mobile/generated-uniwind-default-theme-variables.json"
-    faces = (repo / "packages/client-runtime/src/kin/kinFaces.ts").read_text()
-    tones = faces.split("export const KIN_INITIALS_TONES = [", 1)[-1].split("] as const", 1)[0]
-    for c in re.findall(r'"(#[0-9a-f]{6})"', tones):
-        token_names[c].append("avatar-initials")
-    palette = json.loads(defaults.read_text()).get(appearance, {})
+    for tone in tones:
+        token_names[tone].append("avatar-initials")
+    palette = json.loads((MOBILE / "generated-uniwind-default-theme-variables.json").read_text()).get(appearance, {})
     for token, value in palette.items():
         if c := rgb(value):
             token_names[c].append(token)
-
-    def ancestors(n):
-        while n:
-            yield n
-            n = nodes.get(n.get("parent"))
 
     def design_facts(n):
         return source.get(str(n.get("nativeTag")), {})
@@ -665,9 +747,14 @@ def analyze(tree, ax, shot):
                      text.strip() == (disabled_notice.get("label") or "").strip()))
         t = {**element, "full": text, "disabledExplanation": desc,
              "evidence": "native-estimate", "prose": False}
+        if ident in avatar_text:
+            use(element, "palette", rgb(s.get("color")))
+            continue
         if effective:
             t["font"] = effective
             use(element, "type", size)
+            weight = str(face.get("weight", "normal"))
+            use(element, "weight", int(weight) if weight.isdigit() else {"normal": 400, "bold": 700}.get(weight))
         if ident in contrasts:
             t["contrast"] = contrasts[ident]
         use(element, "palette", rgb(s.get("color")))
@@ -735,6 +822,10 @@ def analyze(tree, ax, shot):
             shadow = layers_by_id.get(ident, {}).get("shadow") or {}
             if shadow:
                 use(element, "elevation", json.dumps(shadow, sort_keys=True, separators=(",", ":")))
+        if len(children[ident]) > 1:
+            for value in {s.get("gap"), s.get("rowGap"), s.get("columnGap")}:
+                if isinstance(value, (int, float)) and value > 0:
+                    use(element, "gap", value)
         if "Symbol" in n["host"] or "SvgView" in n["host"]:
             size = round(max(r[2]-r[0], r[3]-r[1]), 1)
             use(element, "icon-size", size, size > 48 and not any(p.get("action") for p in ancestors(n)))
@@ -777,15 +868,15 @@ def analyze(tree, ax, shot):
               "scales": scales, "text": design_text, "controls": design_controls, "colour": colour_uses,
               "regions": design_regions, "skeleton": skeleton,
               "geometryUnknown": front is not None and modal_offset is None,
-              "tokens": {"spacing": sorted({i*1.75 for i in range(1, 97)} | {i*4 for i in range(1, 49)}),
-                         "radius": [3.5, 4, 5.25, 6, 7, 8, 10.5, 12, 14, 16, 17.5, 20, 21, 24, 28, 32, "pill"],
-                         "type": [11, 12, 13, 14, 16, 18, 21, 26, 30],
-                         "icon-size": [10, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 40, 48], "icon-stroke": [1.5, 2],
-                         "palette": list(token_names)},
+              "tokens": {**token_reference(), "palette": list(token_names) if appearance else []},
               "tokenNames": dict(token_names),
               "unavailable": ["Native font layout, symbol weight and hit dispatch are not exposed by Fabric",
                               "Palette reference is the bundled default; custom themes need a separately supplied reference",
-                              "Native elevations are inventoried without an approved scale"] +
+                              "Native elevations and icon measurements are inventories without an approved scale",
+                              "Avatar initials with matching circular source tones are not body text",
+                              "Native contrast needs local raster ink near the declared foreground; rejection is unknown, not a pass",
+                              "Clipping against an ordinary scroll boundary is not a text-size break"] +
+                             (["UIKit alert: AX positions only; background Fabric layout not used"] if alert is not None else []) +
                              (["No absolute front-sheet AX anchor"] if front is not None and modal_offset is None else []) +
                              (["Keyboard bounds not supplied"] if not key_box else [])}
     if safe:

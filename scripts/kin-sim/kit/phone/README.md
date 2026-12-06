@@ -91,3 +91,26 @@ offset are explicitly unavailable for absolute comparisons. No keyboard frame me
 not verified. Palette comparison uses the bundled default-theme reference; SF Symbol strokes,
 arbitrary custom colour themes, and native elevation references are not claimed. Phone press and
 long-press feedback is **inferred from source, not observed**.
+
+## Reviewer output and calibration
+
+Pass `--overlays` to save one numbered picture for each pose with a screenshot. The Markdown
+`design-review.md` links the pictures, lists up to ten findings per pose in reading order, and
+shows the scale census and where to find the outliers. The JSON keeps every candidate, including
+comparisons and opt-in heuristics. Use `--all-checks` for a calibration pass; it does not remove
+the ten-finding limit from the reviewer view. A check is shown by default on a surface only
+after at least ten judged product flags and at least 70% useful. A blank reviewer list is not a
+pass. No observed flags, unknown accuracy, and opt-in checks are distinct.
+
+Web elevation compares painted shadow geometry in the stylesheet's scale, not the browser's
+colour serialization or focus rings. Padding and actual layout gaps are distinct; a verified
+control border can explain a padding seam. The focus walk inspects at most 32 Tab stops and
+samples up to six of them for a visible indicator (up to twelve pictures); unsampled indicators
+are unknown. This is not a keyboard accessibility certification.
+
+The offline phone analysis compares with the checked-out typography and default theme sources.
+It excludes structurally recognizable avatar initials from text-size and alignment judgments.
+It only estimates contrast when the raster contains ink consistent with the decoded foreground
+near the recorded frame; a lack of corroboration means unknown. Clipping at an ordinary scroll
+viewport does not indicate a text-size layout break. Archived simulator poses do not prove
+native hit dispatch, font layout, keyboard behavior, or a complete dynamic-type ladder.

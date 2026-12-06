@@ -1,5 +1,6 @@
 import { parseLadderArgs } from "./design-ladder.ts";
 import { describe, expect, it } from "vite-plus/test";
+import { calibrationFor, reviewerFindings } from "./design-policy.ts";
 import type { Box } from "../../types.ts";
 import { compareDesign, screenDesign, textSizeLadder, type DesignFrame } from "./design.ts";
 
@@ -251,4 +252,38 @@ it("accepts only an isolated route alias and an explicit visible witness for the
     /seeded page alias/,
   );
   expect(() => parseLadderArgs(["tasks", ...options.slice(0, 4)])).toThrow(/exact visible text/);
+});
+
+it("ranks at most ten different review candidates; unknown calibration is never default", () => {
+  const flags = Array.from({ length: 20 }, (_, i) => ({
+    kind: "off-scale-unmeasured",
+    grade: "review-candidate" as const,
+    detail: String(i),
+    elements: [{ ...element, box: [i, 10, 50, 30] as Box }],
+  }));
+  const keyboard = { ...flags[0]!, kind: "keyboard-obscured-control" };
+  expect(calibrationFor("web", flags[0]!.kind)).toEqual({
+    useful: 0,
+    noise: 0,
+    sample: 0,
+    rate: null,
+    byDefault: false,
+  });
+  expect(reviewerFindings("web", flags)).toEqual([]);
+  const result = reviewerFindings("web", [...flags, ...flags, keyboard], true);
+  expect(result).toHaveLength(10);
+  expect(result[0]).toMatchObject({ number: 1, kind: keyboard.kind });
+  expect(result.at(-1)?.number).toBe(10);
+  expect(new Set(result.map((f) => JSON.stringify(f.elements[0]?.box))).size).toBe(9);
+});
+
+it("theme contrast is a parity check, not a duplicate of an equally weak colour", () => {
+  const light = (ratio: number) =>
+    frame({ text: [{ ...text, contrast: { ratio, minimum: 4.5 } }] });
+  const dark = (ratio: number) => ({ ...light(ratio), theme: "dark" as const });
+  expect(compareDesign("theme", light(3), dark(3.4)).findings).toEqual([]);
+  expect(compareDesign("theme", light(4.49), dark(4.51)).findings).toEqual([]);
+  expect(compareDesign("theme", light(4.03), dark(7.38)).findings.map((f) => f.kind)).toEqual([
+    "theme-contrast",
+  ]);
 });

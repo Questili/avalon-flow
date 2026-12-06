@@ -2,6 +2,8 @@ import type { Box } from "../../types.ts";
 
 export type Scale =
   | "spacing"
+  | "gap"
+  | "weight"
   | "radius"
   | "elevation"
   | "type"
@@ -86,6 +88,7 @@ export interface DesignFinding {
   readonly grade: "measured-fact" | "review-candidate";
   readonly detail: string;
   readonly elements: readonly DesignElement[];
+  readonly weakerPose?: "before" | "after";
 }
 const round = (value: number) => Math.round(value * 100) / 100;
 const units = (frame: DesignFrame) => (frame.surface === "web" ? "px" : "pt");
@@ -402,14 +405,18 @@ export function compareDesign(
       if (mode === "theme" && a.contrast && b.contrast) {
         contrastComparisons.push({ key: a.key, light: a.contrast, dark: b.contrast });
         const low = (t: typeof a.contrast) => t.ratio < t.minimum;
-        if (low(a.contrast) || low(b.contrast))
-          findings.push(
-            emit(
+        if (
+          low(a.contrast) !== low(b.contrast) &&
+          Math.abs(a.contrast.ratio - b.contrast.ratio) >= 0.5
+        )
+          findings.push({
+            ...emit(
               "theme-contrast",
               `Light ${round(a.contrast.ratio)}:1 (min ${a.contrast.minimum}); dark ${round(b.contrast.ratio)}:1 (min ${b.contrast.minimum})`,
               [a, b],
             ),
-          );
+            weakerPose: low(a.contrast) ? "before" : "after",
+          });
       }
       if (mode === "text-size" && b.clip && !a.clip)
         findings.push(

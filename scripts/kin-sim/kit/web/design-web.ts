@@ -9,16 +9,28 @@ import type { Screen } from "./dom.ts";
 import { sample, type typography } from "./type.ts";
 import type { DesignFrame, ScaleUse, DesignElement, DesignText } from "./design.ts";
 
-const shadowReference = [
+const themeSources = [
   "../../../../apps/web/node_modules/tailwindcss/theme.css",
   "../../../../apps/web/src/index.css",
-].flatMap((path) =>
-  [
-    ...NodeFS.readFileSync(new URL(path, import.meta.url), "utf8").matchAll(
-      /^\s*--(?:inset-)?shadow-[\w-]+:\s*([^;\n]+);/gm,
-    ),
-  ].map((match) => match[1]!),
+].map((path) => NodeFS.readFileSync(new URL(path, import.meta.url), "utf8"));
+const themeReference = themeSources.flatMap((css) =>
+  [...css.matchAll(/^\s*(--(?:text|font-weight|(?:inset-)?shadow|spacing)-[\w-]+):\s*([^;]+);/gm)]
+    .filter(([, name]) => !name!.includes("--", 2))
+    .map(([, name, value]) => [name!, value!] as const),
 );
+const lucideStroke = Number(
+  themeSources[1]?.match(/svg\.lucide\[stroke-width="2"\][^{]*\{\s*stroke-width:\s*([.\d]+)/)?.[1],
+);
+
+const authoredShadows = [
+  ...(themeSources[1] ?? "").matchAll(/^[ \t]*box-shadow:\s*([^;]+);/gm),
+].map((match) => match[1]!);
+const emptyType = [
+  ...NodeFS.readFileSync(
+    new URL("../../../../apps/web/src/components/ui/empty.tsx", import.meta.url),
+    "utf8",
+  ).matchAll(/data-slot=(empty-(?:title|description))\]\]:text-\[([\d.]+)(rem|px)\]/g),
+].map((match) => [match[1]!, Number(match[2]), match[3]!] as const);
 
 const initialsTones = [
   ...(
@@ -42,7 +54,10 @@ type WebSample = {
     icon: boolean;
   }[];
   text: readonly DesignText[];
-  shadowReference: readonly string[];
+  themeReference: readonly (readonly [string, string])[];
+  lucideStroke: number;
+  authoredShadows: readonly string[];
+  emptyType: readonly (readonly [string, number, string])[];
   initialsTones: readonly string[];
 };
 
@@ -54,12 +69,15 @@ export function readWebDesign(sample: WebSample): DesignFrame {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-  const normalizeColour = (value: string) => {
+  const channels = (value: string) => {
     ctx.clearRect(0, 0, 1, 1);
     ctx.fillStyle = "transparent";
     ctx.fillStyle = value;
     ctx.fillRect(0, 0, 1, 1);
-    const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+    return ctx.getImageData(0, 0, 1, 1).data;
+  };
+  const normalizeColour = (value: string) => {
+    const [r, g, b, a] = channels(value);
     return a === 255
       ? "#" + [r, g, b].map((n) => n!.toString(16).padStart(2, "0")).join("")
       : undefined;
@@ -84,13 +102,9 @@ export function readWebDesign(sample: WebSample): DesignFrame {
   const tokenNames: Record<string, string[]> = {};
   for (const tone of sample.initialsTones) tokenNames[tone] = ["avatar-initials"];
   const themes = new Map<string, string>();
-  const propertyNames = new Set(
-    [...rootStyle].filter((key) =>
-      /^--(?:color-|app-theme-|background$|foreground$|primary|secondary|muted|accent|destructive|error|warning|success|card|popover|border|ring|input)/.test(
-        key,
-      ),
-    ),
-  );
+  const paletteProperty =
+    /^--(?:color-|app-theme-|sidebar|background$|foreground$|primary|secondary|muted|accent|destructive|error|warning|success|info|card|popover|border|ring|input|placeholder)/;
+  const propertyNames = new Set([...rootStyle].filter((key) => paletteProperty.test(key)));
   // Resolve custom colours through a real CSS property (including color-mix and aliases).
   for (const name of propertyNames) {
     probe.style.color = "var(" + name + ", transparent)";
@@ -99,35 +113,53 @@ export function readWebDesign(sample: WebSample): DesignFrame {
     (tokenNames[rgb] ??= []).push(name);
     themes.set(name, rgb);
   }
-  const pxTokens = (pattern: RegExp, property: "width" | "fontSize") => [
+  const tokenValues = (pattern: RegExp) => [
+    ...new Set([
+      ...[...rootStyle].filter((key) => pattern.test(key)).map((key) => `var(${key})`),
+      ...sample.themeReference.filter(([key]) => pattern.test(key)).map(([, value]) => value),
+    ]),
+  ];
+  const pxTokens = (pattern: RegExp, property: "width" | "fontSize" | "fontWeight") => [
     ...new Set(
-      [...rootStyle]
-        .filter((key) => pattern.test(key))
-        .flatMap((name) => {
-          probe.style[property] = "var(" + name + ")";
-          const size = Number.parseFloat(getComputedStyle(probe)[property]);
-          return size > 0 ? [size] : [];
-        }),
+      tokenValues(pattern).flatMap((value) => {
+        // An unresolved variable must not fall back to the probe's own width or font.
+        if (
+          value
+            .replace(/var\((--[\w-]+)[^)]*\)/g, (_, key: string) =>
+              rootStyle.getPropertyValue(key) ? "" : "?",
+            )
+            .includes("?")
+        )
+          return [];
+        probe.style[property] = "initial";
+        probe.style[property] = value;
+        const size = Number.parseFloat(getComputedStyle(probe)[property]);
+        return size > 0 ? [size] : [];
+      }),
     ),
   ];
-  const sizes = pxTokens(
-    /^--text-.+(?<!--line-height|--font-weight|--letter-spacing)$/,
-    "fontSize",
-  );
+  const sizes = pxTokens(/^--text-(?!.*--).+$/, "fontSize");
+  const weights = pxTokens(/^--font-weight-.+$/, "fontWeight");
   const radius = pxTokens(/^--(?:radius(?:-.+)?|control-radius)$/, "width");
   const shadowLayers = (value: string) =>
-    value
-      .split(/,(?![^()]*\))/)
-      .map((part) => part.trim())
-      .filter((part) => part !== "none" && !/rgba\(0, 0, 0, 0\)|transparent/.test(part));
+    (value.match(/(?:[^,()]|\([^()]*\))+/g) ?? []).flatMap((raw) => {
+      const words: readonly string[] = raw.trim().match(/(?:[^\s()]|\([^()]*\))+/g) ?? [];
+      const dimensions = words
+        .filter((word) => /^-?(?:\d*\.)?\d+px$/.test(word))
+        .map(Number.parseFloat);
+      if (dimensions.length < 2 || dimensions.length > 4) return [];
+      const colour = words.find((word) => word !== "inset" && !word.endsWith("px"));
+      const rgba = colour ? [...channels(colour)] : [0, 0, 0, 255];
+      if (!rgba[3]) return [];
+      const [x, y, blur = 0, spread = 0] = dimensions as [number, number, number?, number?];
+      // A zero-offset unblurred outline/ring is not elevation.
+      if (x === 0 && y === 0 && blur === 0) return [];
+      const shape = [x, y, blur, spread].map((n) => Math.round(n * 100) / 100).join("/");
+      return [`${words.includes("inset") ? "Inset" : "Drop"} ${shape} px`];
+    });
   const elevations = [
     ...new Set(
-      [
-        ...[...rootStyle]
-          .filter((key) => /^--(?:inset-)?shadow-/.test(key))
-          .map((name) => "var(" + name + ")"),
-        ...sample.shadowReference,
-      ].flatMap((value) => {
+      [...tokenValues(/^--(?:inset-)?shadow-/), ...sample.authoredShadows].flatMap((value) => {
         probe.style.boxShadow = "none";
         probe.style.boxShadow = value;
         return shadowLayers(getComputedStyle(probe).boxShadow);
@@ -135,7 +167,15 @@ export function readWebDesign(sample: WebSample): DesignFrame {
     ),
   ];
   probe.style.width = "var(--spacing)";
-  const spacing = Number.parseFloat(getComputedStyle(probe).width);
+  const spacing = rootStyle.getPropertyValue("--spacing")
+    ? Number.parseFloat(getComputedStyle(probe).width)
+    : 0;
+  const spacingScale = [
+    ...pxTokens(/^--spacing-.+$/, "width"),
+    ...(spacing > 0 ? Array.from({ length: 96 }, (_, i) => (spacing * (i + 1)) / 2) : []),
+  ];
+  const productAvatar =
+    '[data-kin-avatar], [data-kin-initials], [data-slot="avatar"], [data-kin-face]';
   const safeProbe = (["top", "right", "bottom", "left"] as const).map((side) => {
     probe.style.width = `env(safe-area-inset-${side}, 0px)`;
     return Number.parseFloat(getComputedStyle(probe).width) || 0;
@@ -152,8 +192,28 @@ export function readWebDesign(sample: WebSample): DesignFrame {
   const colour: Array<DesignFrame["colour"][number]> = [];
   const regions: DesignElement[] = [];
   const skeleton: DesignElement[] = [];
-  const add = (element: DesignElement, scale: ScaleUse["scale"], value: ScaleUse["value"]) =>
-    scales.push({ ...element, scale, value });
+  const add = (
+    element: DesignElement,
+    scale: ScaleUse["scale"],
+    value: ScaleUse["value"],
+    inventoryOnly = false,
+  ) => scales.push({ ...element, scale, value, ...(inventoryOnly ? { inventoryOnly } : {}) });
+  const localPalettes = new Map<Element, ReadonlySet<string>>();
+  const paletteUse = (element: DesignElement, el: Element, colour: string) => {
+    const scope = el.closest("[data-app-sidebar]");
+    if (!scope || tokenNames[colour]) return add(element, "palette", colour);
+    let accepted = localPalettes.get(scope);
+    if (!accepted) {
+      const style = getComputedStyle(scope);
+      accepted = new Set(
+        [...style]
+          .filter((key) => paletteProperty.test(key))
+          .flatMap((key) => normalizeColour(style.getPropertyValue(key)) ?? []),
+      );
+      localPalettes.set(scope, accepted);
+    }
+    return add(element, "palette", colour, accepted.has(colour));
+  };
   const appearance = new Map<string, (typeof elements)[number]>();
   const stableKey = (el: Element, fallback: string) =>
     el.getAttribute("data-design-key") ?? el.getAttribute("data-testid") ?? (el.id || fallback);
@@ -189,6 +249,12 @@ export function readWebDesign(sample: WebSample): DesignFrame {
         Number.parseFloat(css.borderTopLeftRadius) > 0 &&
         (css.borderTopStyle !== "none" || css.backgroundColor !== "rgba(0, 0, 0, 0)"));
     if (occupied) skeleton.push(element);
+    if (el.matches("[data-kin-avatar]")) {
+      const row = el.closest("li, [role=row], a[href], button");
+      const rowLabel = row?.getAttribute("aria-label") ?? row?.textContent?.trim();
+      if (rowLabel)
+        regions.push({ ...element, key: "avatar:" + rowLabel, name: "Avatar in " + rowLabel });
+    }
     if (isRegion) {
       const fills = [css.backgroundColor];
       if (css.borderTopStyle !== "none" && Number.parseFloat(css.borderTopWidth) > 0)
@@ -234,7 +300,7 @@ export function readWebDesign(sample: WebSample): DesignFrame {
         });
     }
     const bg = normalizeColour(css.backgroundColor);
-    if (bg) add(element, "palette", bg);
+    if (bg) paletteUse(element, el, bg);
     const meaningful = bg || css.boxShadow !== "none" || control || isRegion;
     if (meaningful) {
       const distinct = new Set([
@@ -249,21 +315,43 @@ export function readWebDesign(sample: WebSample): DesignFrame {
         if (n > 0)
           add(element, "radius", r.endsWith("%") || n >= Math.min(box[2], box[3]) / 2 ? "pill" : n);
       }
-      for (const value of new Set([
-        css.paddingBlockStart,
-        css.paddingBlockEnd,
-        css.paddingInlineStart,
-        css.paddingInlineEnd,
-        css.rowGap,
-        css.columnGap,
-      ])) {
+      const wrapper =
+        el.matches('[data-slot="input"], [data-slot="textarea"]') &&
+        el.parentElement?.matches('[data-slot="input-control"], [data-slot="textarea-control"]')
+          ? getComputedStyle(el.parentElement)
+          : undefined;
+      const sides = ["Top", "Right", "Bottom", "Left"] as const;
+      for (const [n, b] of new Map(
+        sides.map((side) => [
+          Number.parseFloat(css[`padding${side}`]),
+          Number.parseFloat(css[`border${side}Width`]) +
+            (wrapper ? Number.parseFloat(wrapper[`border${side}Width`]) : 0),
+        ]),
+      )) {
+        if (n >= 1)
+          add(
+            element,
+            "spacing",
+            n,
+            b > 0 && spacingScale.some((step) => Math.abs(n + b - step) <= 0.1),
+          );
+      }
+    }
+    if (/(flex|grid)/.test(css.display) && el.children.length > 1) {
+      for (const value of new Set([css.rowGap, css.columnGap])) {
         const n = Number.parseFloat(value);
-        if (n >= 2 && value.endsWith("px")) add(element, "spacing", n);
+        if (n > 0 && value.endsWith("px")) add(element, "gap", n);
       }
     }
     for (const shadow of shadowLayers(css.boxShadow)) add(element, "elevation", shadow);
-    if (icon && el instanceof SVGSVGElement && !el.closest('[data-slot="avatar"], [role=img]')) {
-      add(element, "icon-size", Math.round(Math.max(box[2], box[3]) * 10) / 10);
+    if (
+      icon &&
+      el instanceof SVGSVGElement &&
+      el.matches(".lucide, [data-icon]") &&
+      !el.closest(productAvatar)
+    ) {
+      const { width, height } = el.getBoundingClientRect();
+      add(element, "icon-size", Math.round(Math.max(width, height) * 10) / 10);
       const viewbox = el.viewBox.baseVal;
       if (viewbox.width > 0) {
         const strokes = new Set(
@@ -326,8 +414,24 @@ export function readWebDesign(sample: WebSample): DesignFrame {
     const el = item.el;
     const css = getComputedStyle(el);
     const fg = normalizeColour(css.getPropertyValue("-webkit-text-fill-color") || css.color);
-    if (fg) add(text, "palette", fg);
-    if (text.font) add(text, "type", text.font);
+    if (fg) paletteUse(text, el, fg);
+    if (el.closest(productAvatar)) continue;
+    if (text.font) {
+      const rootSize = Number.parseFloat(rootStyle.fontSize);
+      const empty = el.closest('[data-slot="empty-title"], [data-slot="empty-description"]');
+      add(
+        text,
+        "type",
+        text.font,
+        sample.emptyType.some(
+          ([slot, size, unit]) =>
+            slot === empty?.getAttribute("data-slot") &&
+            Math.abs((unit === "rem" ? size * rootSize : size) - text.font!) < 0.1,
+        ),
+      );
+    }
+    const weight = Number.parseFloat(css.fontWeight);
+    if (weight > 0) add(text, "weight", weight);
     const paragraph = el.closest("p, blockquote, [role=paragraph]");
     if (paragraph && !paragraph.closest("button, label, [role=button], nav, [role=menu]"))
       paragraphs.add(paragraph);
@@ -487,15 +591,19 @@ export function readWebDesign(sample: WebSample): DesignFrame {
       type: sizes,
       elevation: elevations,
       radius: [...radius, "pill"],
-      spacing: spacing > 0 ? Array.from({ length: 96 }, (_, i) => (spacing * (i + 1)) / 2) : [],
+      weight: weights,
+      spacing: spacingScale,
+      gap: spacingScale,
       "icon-size": [12, 14, 16, 18, 20, 24, 28, 32, 40, 48],
-      "icon-stroke": [1.5, 2],
+      "icon-stroke": [1.5, sample.lucideStroke, 2].filter(Number.isFinite),
     },
     tokenNames,
     safe: [left, top, innerWidth - left - right, innerHeight - top - bottom],
     keyboard,
     unavailable: [
       ...(!keyboard ? ["No virtual keyboard or unzoomed visual viewport keyboard evidence"] : []),
+      "Avatar initials are inventoried as colour only; non-icon SVG marks are not icon samples",
+      "Elevation tiers compare nontransparent layer geometry, not shadow tint or focus rings",
       "SVG images, shadow roots, generated content and complex or translucent palette colours are not inventoried",
       "Headless zero CSS safe insets do not prove notch avoidance",
     ],
@@ -530,7 +638,10 @@ export function webDesignFrame(page: Page, screen: Screen, type: ReturnType<type
   });
   return page.evaluate(readWebDesign, {
     nodes,
-    shadowReference,
+    themeReference,
+    lucideStroke,
+    authoredShadows,
+    emptyType,
     initialsTones,
     text: screen.runs.flatMap((run, i) => {
       if (!shown.has(run.element)) return [];

@@ -31,8 +31,29 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(r["barsHeightPct"], 12.5)
         self.assertEqual(r["typeCensus"][0]["fontSize"], 10)
         for kind in ["target-in-unsafe-band", "target-behind-keyboard", "identical-ancestor-fill",
-                     "truncation-candidate", "low-contrast-candidate", "small-ax-frame-hit-unknown"]:
+                     "truncation-candidate", "small-ax-frame-hit-unknown"]:
             self.assertIn(kind, r["findingCounts"])
+        self.assertNotIn("low-contrast-candidate", r["findingCounts"])  # Blank raster; no corroborating ink.
+
+    def test_recorded_avatar_shape_and_tone_are_not_small_body_copy(self):
+        avatar = {"id": 1, "parent": None, "host": "RCTView",
+                  "rect": {"x": 8, "y": 10, "width": 18, "height": 18},
+                  "style": {"borderRadius": 9, "backgroundColor": "#1d4ed8"}}
+        initials = {"id": 2, "parent": 1, "host": "RCTText", "text": "MI",
+                    "rect": {"x": 10, "y": 12, "width": 14, "height": 12},
+                    "allowFontScaling": False, "numberOfLines": 1,
+                    "style": {"fontSize": 8, "color": "#ffffff"}}
+        caption = {**initials, "id": 3, "parent": None, "text": "MI",
+                   "rect": {"x": 10, "y": 40, "width": 20, "height": 12}}
+        ax = {"viewport": {"width": 100, "height": 100}, "nodes": []}
+        shot = Image.new("RGB", (100, 100), "white")
+        result = analyze({"nodes": [avatar, initials, caption]}, ax, shot)
+        self.assertEqual([f["id"] for f in result["findings"] if f["kind"] == "small-text"], [3])
+        self.assertEqual(len(result["reviewInput"]["text"]), 1)
+        # Same letters and size on a square badge are not an avatar.
+        avatar["style"]["borderRadius"] = 0
+        result = analyze({"nodes": [avatar, initials, caption]}, ax, shot)
+        self.assertEqual([f["id"] for f in result["findings"] if f["kind"] == "small-text"], [2, 3])
 
     def test_top_native_stack_screen_owns_visible_content(self):
         r = {"x": 0, "y": 0, "width": 100, "height": 200}
@@ -100,6 +121,15 @@ class ScreenTest(unittest.TestCase):
         r = analyze(tree, {"viewport": {"width": 100, "height": 100}, "nodes": []}, Image.fromarray(pixels))
         item = next(f for f in r["findings"] if f["kind"] == "low-contrast-candidate")
         self.assertEqual(item["ratio"], 2.61)
+        # Identical Fabric coordinates but no painted glyph at that location.
+        blank = analyze(tree, {"viewport": {"width": 100, "height": 100}, "nodes": []},
+                        Image.new("RGB", (100, 100), "white"))
+        self.assertNotIn("low-contrast-candidate", blank["findingCounts"])
+        tree["nodes"][0]["disabled"] = True
+        disabled = analyze(tree, {"viewport": {"width": 100, "height": 100}, "nodes": []},
+                           Image.fromarray(pixels))
+        self.assertNotIn("low-contrast-candidate", disabled["findingCounts"])
+        self.assertEqual(disabled["design"]["text"][0]["contrast"]["ratio"], 2.61)
 
     def test_sheet_excludes_dimmed_background_and_offsets_front_frame(self):
         def r(x, y, width, height):
@@ -130,6 +160,23 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual([t["label"] for t in unanchored["targets"]], ["Sheet Grabber", "Front"])
         self.assertTrue(all(t["hitBox"] is None for t in unanchored["targets"]))
 
+
+    def test_native_alert_owns_focus_and_excludes_dimmed_fabric(self):
+        tree = {"nodes": [{"id": 1, "parent": None, "host": "RCTView", "label": "Background",
+                           "action": True, "rect": {"x": 8, "y": 8, "width": 44, "height": 44},
+                           "style": {}}]}
+        ax = {"viewport": {"width": 100, "height": 200}, "nodes": [
+            {"index": 1, "kind": "button", "label": "Background", "ref": "bg",
+             "rect": {"x": 8, "y": 8, "width": 44, "height": 44}},
+            {"index": 2, "kind": "group", "role": "_UIAlertControllerPhoneTVMacView",
+             "rect": {"x": 8, "y": 65, "width": 84, "height": 70}},
+            {"index": 3, "parentIndex": 2, "kind": "button", "label": "Cancel", "ref": "cancel",
+             "rect": {"x": 18, "y": 90, "width": 60, "height": 44}},
+        ]}
+        shot = Image.new("RGB", (100, 200), "white")
+        self.assertEqual([t["label"] for t in analyze(tree, ax, shot)["targets"]], ["Cancel"])
+        ax["nodes"][1]["role"] = "ordinary group"
+        self.assertEqual([t["label"] for t in analyze(tree, ax, shot)["targets"]], ["Background", "Cancel"])
 
     def test_empty_rectangle_excludes_occupancy(self):
         self.assertEqual(empty_rectangles((0, 0, 40, 40), [(0, 0, 40, 20)], 1),
