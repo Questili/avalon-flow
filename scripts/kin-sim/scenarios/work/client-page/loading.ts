@@ -1,0 +1,3 @@
+import { clientRead } from "../fixtures.ts";
+
+export default clientRead("loading");

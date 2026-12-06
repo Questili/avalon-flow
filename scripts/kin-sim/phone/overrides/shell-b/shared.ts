@@ -31,10 +31,10 @@ export const shot = (
   extras: Partial<Omit<Recipe, "route">> = {},
 ): Recipe => ({
   route,
-  witness: { text },
   steps: [],
   settle: { ms: 0 },
   ...extras,
+  witness: { inViewport: true, ...(extras.witness ?? { text }) },
 });
 
 export const unavailable = (reason: string): PhoneOverride => ({ unavailable: reason });

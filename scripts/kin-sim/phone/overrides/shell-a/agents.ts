@@ -1,0 +1,374 @@
+import { KinAgentPage, KinLeadsListResult } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { delay, hang, reject, replace, seedFor } from "../../../scenarios/chat-shell/fixture.ts";
+import type { SimRule, SimScenario } from "../../../types.ts";
+import type { PhoneOverride } from "../chat-shell.ts";
+import {
+  agent,
+  agents,
+  failures,
+  finance,
+  recipe,
+  scrollTo,
+  steps,
+  tap,
+  type,
+  waitFor,
+} from "./recipe.ts";
+
+const leads = "kin.leads.list";
+const pageMethod = "kin.lead.page";
+const decodePage = Schema.decodeUnknownSync(KinAgentPage);
+const demoChanges = [
+  {
+    seq: 1,
+    at: "2026-12-05T09:00:00.000Z",
+    key: "W-1",
+    title: "Check the print proofs",
+    registerId: "tasks",
+    kind: "created",
+    fields: [],
+    undo: true,
+    since: false,
+  },
+  {
+    seq: 2,
+    at: "2026-12-05T09:10:00.000Z",
+    key: "W-2",
+    title: "Review the bindery samples",
+    registerId: "tasks",
+    kind: "created",
+    fields: [],
+    undo: false,
+    since: true,
+  },
+] as const;
+const shapePage =
+  (kind: "changes" | "sections", ...extra: ReadonlyArray<SimRule>) =>
+  async (sim: Parameters<NonNullable<SimScenario["setup"]>>[0]) => {
+    const seed = await seedFor(sim);
+    const agentId = seed.agents.chief!.agentId;
+    const page = decodePage(await sim.rpc("owner", pageMethod, { agentId }));
+    await sim.setRules([
+      replace(
+        pageMethod,
+        kind === "changes"
+          ? { ...page, changed: demoChanges }
+          : {
+              ...page,
+              connections: [{ label: "Ambermill order mailbox", account: null, paused: false }],
+              playbooks: [{ key: "D-1", title: "How we check print proofs" }],
+            },
+      ),
+      ...extra,
+    ]);
+  };
+const decodeLeads = Schema.decodeUnknownSync(KinLeadsListResult);
+const list =
+  (
+    kind: "one" | "two" | "retired" | "contact" | "single-team" | "tracking",
+  ): NonNullable<SimScenario["setup"]> =>
+  async (sim) => {
+    const seed = await seedFor(sim);
+    const data = decodeLeads(
+      await sim.rpc("owner", leads, { orgId: "kin-default", includeRetired: true }),
+    );
+    const chief = data.leads.find(({ agentId }) => agentId === seed.agents.chief?.agentId);
+    const finance = data.leads.find(({ agentId }) => agentId === seed.agents.finance?.agentId);
+    if (!chief || !finance)
+      throw new Error("The lifecycle seed did not return Chief of staff and Finance");
+    const left =
+      kind === "retired"
+        ? { ...finance, retired: { at: "2026-12-05T09:00:00.000Z", byPersonId: null } }
+        : kind === "tracking"
+          ? {
+              ...finance,
+              tracking: [
+                { kind: "work", title: "Check the print proofs", chatId: null },
+                { kind: "follow_up", title: "Follow up with the bindery", chatId: null },
+              ],
+            }
+          : finance;
+    const shaped =
+      kind === "contact"
+        ? {
+            ...data,
+            leads: [chief],
+            contacts: [
+              {
+                agentId: finance.agentId,
+                orgId: finance.orgId,
+                name: finance.name,
+                chatId: finance.ownerChatId,
+                intro: "Ask Finance about invoices for Ambermill.",
+                ownerName: "Meera Iyer",
+              },
+            ],
+          }
+        : {
+            ...data,
+            leads: kind === "one" || kind === "single-team" ? [chief] : [chief, left],
+            teamAgentId: kind === "single-team" || kind === "two" ? chief.agentId : null,
+          };
+    await sim.setRules([replace(leads, shaped)]);
+  };
+
+const editRead =
+  (failed: boolean): NonNullable<SimScenario["setup"]> =>
+  async (sim) => {
+    const data = decodeLeads(await sim.rpc("owner", leads, { includeRetired: true }));
+    await sim.setRules([
+      {
+        ...replace(leads, data),
+        id: "phone-agent-edit-list",
+        match: { method: leads, payloadContains: { includeRetired: true } },
+      },
+      failed ? reject(leads, "unavailable", "The host is busy.") : hang(leads),
+    ]);
+  };
+const create = steps(waitFor("New agent"), tap("New agent"));
+const edit = steps(waitFor("Edit Chief of staff"), tap("Edit Chief of staff"));
+const make = steps(...create, type("Name", "Print desk"), tap("Create"));
+const clear = steps(scrollTo("Clear chat"), tap("Clear chat"));
+const pause = steps(scrollTo("Pause Chief of staff"), tap("Pause Chief of staff"));
+const reveal = (label: string) => steps(scrollTo(label), tap(label));
+const retired = "Finance";
+
+export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
+  "agent.bad-link": recipe("kin/%20/{orgId}/leads/{chiefAgent}", "This link doesn't name an agent"),
+  "agent.loading": recipe(agent, "Loading agent", { rules: [hang(leads)] }),
+  "agent.failed": recipe(agent, "Couldn't load this agent", {
+    rules: [reject(leads, "unavailable", "The host is busy.")],
+  }),
+  "agent.not-yours": recipe(finance, "Not one of your agents"),
+  "agent.contact": recipe(finance, "Ask Finance about invoices for Ambermill.", {
+    setup: list("contact"),
+  }),
+  "agent.own": recipe(agent, "Responsible for"),
+  "agent.editable": recipe(agent, { text: "Edit Chief of staff", type: "Button" }),
+  "agent.retired-restore": recipe(finance, "Restore agent", { setup: list("retired") }),
+  "agent.restoring": recipe(
+    finance,
+    { text: "Restore agent", enabled: false },
+    {
+      setup: list("retired"),
+      ruleHits: ["kin.lead.restore:delay"],
+      steps: reveal("Restore agent"),
+    },
+  ),
+  "agent.retire-no-choices": recipe(
+    agent,
+    { text: "is your only active agent, so it can't be retired.", scroll: "down" },
+    { setup: list("single-team") },
+  ),
+  "agent.retire-offer": recipe(finance, "Retire agent", { steps: steps(scrollTo("Retire agent")) }),
+  "agent.retire-next-team-agent": recipe(agent, "Who should the team talk to instead?", {
+    setup: list("two"),
+    steps: reveal("Retire agent"),
+  }),
+  "agent.responsible-empty": recipe(finance, "Nothing right now. Reminders"),
+  "agent.responsible-many": recipe(
+    finance,
+    { text: "Follow up with the bindery", scroll: "down" },
+    { setup: list("tracking") },
+  ),
+  "agent.mute": recipe(agent, "Mute notifications", {
+    steps: steps(scrollTo("Mute notifications")),
+  }),
+  "agent.clear-confirm": recipe(finance, "Clear this chat?", { steps: clear }),
+  "agent.clear-done": recipe(
+    finance,
+    { text: "1 file stays because a document uses it.", alongside: [{ text: "Chat cleared" }] },
+    {
+      rules: [replace("kin.chats.clear", { keptFiles: 1 })],
+      steps: steps(
+        ...clear,
+        waitFor("Clear this chat?"),
+        tap("Clear chat"),
+        waitFor("Chat cleared"),
+      ),
+    },
+  ),
+  "agent.clear-failed": recipe(finance, "Clearing this chat", {
+    rules: [
+      {
+        ...replace("kin.chats.clear", { keptFiles: 1 }),
+        id: "clear-preview",
+        match: { method: "kin.chats.clear", payloadContains: { preview: true } },
+      },
+      reject("kin.chats.clear", "unavailable", "The host is busy."),
+    ],
+    steps: steps(...clear, waitFor("Clear this chat?"), tap("Clear chat")),
+    ruleHits: ["kin.chats.clear:unavailable"],
+  }),
+  "agent.sections.loading": recipe(agent, "Loading this agent", {
+    steps: steps(scrollTo("Loading this agent")),
+  }),
+  ...failures("agent.sections.sections-failed-", agent),
+  "agent.sections.check-ins-empty": recipe(finance, "No check-ins.", {
+    steps: reveal("Check-ins"),
+  }),
+  "agent.sections.connections-empty": recipe(agent, "No outside accounts are connected.", {
+    steps: reveal("What it can reach"),
+  }),
+  "agent.sections.playbooks-empty": recipe(finance, "No playbooks yet.", {
+    steps: reveal("Playbooks it follows"),
+  }),
+  "agent.sections.pause": recipe(agent, "Pause Chief of staff", {
+    steps: steps(scrollTo("Pause Chief of staff")),
+  }),
+  "agent.sections.pausing": recipe(
+    agent,
+    { text: "Pause Chief of staff", type: "Button", enabled: false },
+    { steps: pause, ruleHits: ["kin.lead.pause:delay"] },
+  ),
+  "agent.sections.many": recipe(
+    agent,
+    { text: "Ambermill order mailbox", scroll: "down" },
+    {
+      setup: shapePage("sections"),
+      steps: reveal("What it can reach, 1 connection"),
+    },
+  ),
+  "agent.sections.pause-failed": recipe(agent, "Check the details and try again.", {
+    steps: pause,
+  }),
+  "agent.changed.many": recipe(
+    agent,
+    { text: "Review the bindery samples", scroll: "down" },
+    {
+      setup: shapePage("changes"),
+      steps: reveal("Changed lately, 2 changes"),
+    },
+  ),
+  "agent.changed.undoing": recipe(agent, "Undoing…", {
+    setup: shapePage("changes", delay("kin.lead.undoChange")),
+    rules: null,
+    steps: steps(...reveal("Changed lately, 2 changes"), ...reveal("Undo")),
+    ruleHits: ["kin.lead.undoChange:delay"],
+  }),
+  "agent.changed.undo-failed": recipe(agent, "Check the details and try again.", {
+    setup: shapePage(
+      "changes",
+      reject("kin.lead.undoChange", "invalid_state", "Check the details and try again."),
+    ),
+    rules: null,
+    steps: steps(...reveal("Changed lately, 2 changes"), ...reveal("Undo")),
+  }),
+  "agent.changed.empty": recipe(
+    finance,
+    { text: "It hasn't changed anything yet.", scroll: "down" },
+    { steps: reveal("Changed lately, None") },
+  ),
+  "agent-form.create": recipe(agents, "What it's responsible for", { steps: create }),
+  "agent-form.discard": recipe(agents, "Discard this agent?", {
+    steps: steps(...create, type("Name", "Print desk"), tap("Close")),
+  }),
+  "agent-form.edit": recipe(agent, "The area is what it looks after", { steps: edit }),
+  "agent-form.edit-failed": recipe(agent, "Close this and open the agent again.", {
+    setup: editRead(true),
+    rules: null,
+    steps: edit,
+    ruleHits: [leads + ":unavailable"],
+  }),
+  "agent-form.edit-loading": recipe(
+    agent,
+    {
+      text: "Edit agent",
+      exact: true,
+      inViewport: false,
+      rendered: { host: "ActivityIndicatorView" },
+    },
+    { setup: editRead(false), rules: null, steps: edit, ruleHits: [leads + ":hang"] },
+  ),
+  "agent-form.field-error": recipe(agents, "Give the agent a name.", {
+    steps: steps(...create, tap("Create")),
+  }),
+  "agent-form.first-agent": recipe(agents, "What does your company sell, and to whom?", {
+    rules: [replace(leads, { leads: [] })],
+    steps: create,
+  }),
+  "agent-form.models": recipe(
+    agents,
+    {
+      text: "Your agents think with this. Agents you add later use the same one.",
+      scroll: "down",
+    },
+    { rules: [replace(leads, { leads: [] })], steps: create },
+  ),
+  "agent.model.model": recipe(
+    agents,
+    { text: "Model:", type: "Button", scroll: "down" },
+    {
+      rules: [replace(leads, { leads: [] })],
+      steps: create,
+    },
+  ),
+  "agent.model.effort": recipe(
+    agents,
+    { text: "Effort:", type: "Button", scroll: "down" },
+    {
+      rules: [replace(leads, { leads: [] })],
+      steps: create,
+    },
+  ),
+  "agent.model.effort-advice": recipe(
+    agents,
+    {
+      text: "Medium or High is recommended.",
+      scroll: "down",
+    },
+    { rules: [replace(leads, { leads: [] })], steps: create },
+  ),
+  "agent.model.model-disabled": recipe(
+    agents,
+    { text: "Model:", type: "Button", enabled: false, scroll: "down" },
+    {
+      rules: [replace(leads, { leads: [] }), delay("kin.lead.create")],
+      steps: make,
+      ruleHits: ["kin.lead.create:delay"],
+    },
+  ),
+  "agent-form.saving": recipe(
+    agents,
+    { text: "Create", type: "Button", enabled: false },
+    {
+      steps: make,
+      ruleHits: ["kin.lead.create:delay"],
+    },
+  ),
+  "agent-form.problem": recipe(agents, "Check the details and try again.", { steps: make }),
+  "agents.add": recipe(agents, { text: "New agent", type: "Button" }),
+  "agents.bad-link": recipe("kin/%20/{orgId}/agents", "This link doesn't open anything"),
+  "agents.empty": recipe(agents, "No agents yet", { rules: [replace(leads, { leads: [] })] }),
+  "agents.loading": recipe(agents, "Loading agents"),
+  ...failures("agents.list-failed-", agents),
+  "agents.many": recipe(agents, "Finance", { setup: list("two") }),
+  "agents.one": recipe(agents, "Chief of staff", { setup: list("one") }),
+  "agents.retired": recipe(agents, retired, { setup: list("retired"), steps: reveal("Retired") }),
+  "agents.restoring": recipe(agents, "Restoring…", {
+    setup: list("retired"),
+    steps: steps(...reveal("Retired"), tap(retired)),
+  }),
+  "agents.team-agent": recipe(
+    agents,
+    { text: "Off", exact: true, type: "Button" },
+    {
+      setup: list("two"),
+      steps: steps(waitFor("Team agent"), tap("Team agent, Chief of staff")),
+    },
+  ),
+  "agents.team-agent-disabled": recipe(
+    agents,
+    {
+      text: "Team agent, …",
+      exact: true,
+      alongside: [{ text: "Loading agents" }],
+    },
+    { rules: [hang(leads)] },
+  ),
+  "agents.team-agent-failed": recipe(agents, "Check the details and try again.", {
+    setup: list("two"),
+    steps: steps(waitFor("Team agent"), tap("Team agent, Chief of staff"), tap("Off")),
+  }),
+};

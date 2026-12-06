@@ -41,7 +41,14 @@ export const deviceRecipes = area("devices", {
   ...failureFamily("list", (text, kind) =>
     shot(route, kind === "offline" || kind === "busy" ? "Couldn't load devices. Try again" : text),
   ),
-  loading: shot(route, "Activity indicator"),
+  loading: shot(route, "Link a device", {
+    ruleHits: [method + ":hang"],
+    witness: {
+      text: "Link a device",
+      inViewport: true,
+      rendered: { host: "ActivityIndicatorView" },
+    },
+  }),
   many: shot(route, "Ambermill fixture laptop", { rules: [deviceList] }),
   "revoke-confirm": shot(route, "Remove Ambermill fixture tablet?", {
     steps: [tap("Remove Ambermill fixture tablet")],

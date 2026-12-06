@@ -1,7 +1,26 @@
-import type { SimHandle, SimScenario } from "../types.ts";
-import { overrides } from "./overrides/chat-shell.ts";
+import type { SimScenario } from "../types.ts";
+import { overrides as shared, type PhoneOverride, type PhoneStep } from "./overrides/chat-shell.ts";
+import { overrides as shellA } from "./overrides/shell-a.ts";
 import { shellBOverrides } from "./overrides/shell-b.ts";
 import type { PhoneWitness } from "./witness.ts";
+
+const overrides = {
+  ...shared,
+  ...shellA,
+  ...shellBOverrides,
+};
+
+const getOverride = (scenario: SimScenario) =>
+  scenario.covers.length === 1
+    ? overrides[scenario.covers[0] as keyof typeof overrides]
+    : undefined;
+
+export function phoneRole(scenario: SimScenario) {
+  const override = getOverride(scenario);
+  return (override && "route" in override ? override.as : undefined) ?? scenario.as;
+}
+
+type Recipe = Extract<PhoneOverride, { route: string }>;
 
 export function planPhone(
   scenario: SimScenario,
@@ -11,41 +30,14 @@ export function planPhone(
   readonly witness: PhoneWitness;
   readonly link: string;
   readonly startWithShelfClosed: boolean;
-  readonly resolveLink?: (sim: SimHandle) => Promise<string>;
+  readonly steps: ReadonlyArray<PhoneStep>;
+  readonly resolveRoute: Recipe["resolveRoute"];
+  readonly afterSteps: Recipe["afterSteps"];
+  readonly ruleHits: Recipe["ruleHits"];
 } {
-  const override =
-    scenario.covers.length === 1
-      ? (shellBOverrides[scenario.covers[0]!] ?? overrides[scenario.covers[0]!])
-      : undefined;
+  const override = getOverride(scenario);
   if (override && "unavailable" in override) throw new Error(`Cannot run: ${override.unavailable}`);
-  const link = phoneLink(scheme, override?.route ?? scenario.open.phone);
-  const settle = override?.settle ?? scenario.settle;
-  const witness =
-    override?.witness ??
-    (typeof settle === "object" && "text" in settle ? { text: settle.text } : null);
-  if (!witness) throw new Error("No scenario-specific on-screen witness");
-  return {
-    scenario: {
-      ...scenario,
-      ...(override?.setup === undefined ? {} : { setup: override.setup }),
-      ...(override?.steps === undefined ? {} : { steps: override.steps }),
-      ...(override?.rules === undefined ? {} : { rules: override.rules }),
-      ...(override?.motion === undefined ? {} : { motion: override.motion }),
-      settle,
-    },
-    witness,
-    link,
-    ...(override?.resolveRoute === undefined
-      ? {}
-      : {
-          resolveLink: async (sim: SimHandle) =>
-            phoneLink(scheme, await override.resolveRoute!(sim)),
-        }),
-    startWithShelfClosed: override?.startWithShelfClosed === true,
-  };
-}
-
-function phoneLink(scheme: string, raw: string | undefined) {
+  const raw = override?.route ?? scenario.open.phone;
   const prefix = `${scheme}://`;
   const route = raw?.startsWith(prefix) ? raw.slice(prefix.length) : raw;
   if (!route) throw new Error("No phone route");
@@ -58,5 +50,30 @@ function phoneLink(scheme: string, raw: string | undefined) {
       "No executable native deep link or approved route override; scenario provides prose instructions",
     );
   }
-  return prefix + route;
+  const settle = override?.settle ?? scenario.settle;
+  const witness =
+    override?.witness ??
+    (typeof settle === "object" && "text" in settle ? { text: settle.text } : null);
+  if (!witness) throw new Error("No scenario-specific on-screen witness");
+  const link = prefix + route;
+  const { setup: authoredSetup, rules: authoredRules, ...authored } = scenario;
+  const setup = override?.setup === undefined ? authoredSetup : override.setup;
+  const rules = override?.rules === undefined ? authoredRules : override.rules;
+  return {
+    scenario: {
+      ...authored,
+      as: phoneRole(scenario),
+      ...(setup ? { setup } : {}),
+      ...(rules ? { rules } : {}),
+      ...(override?.motion === undefined ? {} : { motion: override.motion }),
+      settle,
+    },
+    witness,
+    link,
+    steps: override?.steps ?? scenario.steps ?? [],
+    resolveRoute: override?.resolveRoute,
+    afterSteps: override?.afterSteps,
+    ruleHits: override?.ruleHits,
+    startWithShelfClosed: override?.startWithShelfClosed === true,
+  };
 }

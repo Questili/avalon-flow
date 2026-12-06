@@ -45,14 +45,13 @@ const note = async (sim: SimHandle) => {
   });
   return decodeKey(result).key;
 };
-const workLink = (key: string) => company + "/work/" + encodeURIComponent(key);
 const atRecord = (
   key: (sim: SimHandle) => Promise<string>,
   text: string,
   extras: Partial<Omit<Recipe, "route">> = {},
 ) =>
   shot(company + "/work", text, {
-    resolveRoute: async (sim) => workLink(await key(sim)),
+    resolveRoute: async (sim, base) => base + "/" + encodeURIComponent(await key(sim)),
     ...extras,
   });
 
@@ -82,7 +81,7 @@ export const moneyRecipes = {
         ? shot(dates, "Check your connection to the server", {
             witness: {
               text: "Check your connection to the server",
-              alsoText: ["Couldn't load your dates"],
+              alongside: [{ text: "Couldn't load your dates", inViewport: true }],
             },
           })
         : unavailable(
@@ -93,7 +92,10 @@ export const moneyRecipes = {
       rules: [replace(datesRead, { rows: [], total: 0, nextCursor: null, asOf: fakeAt })],
     }),
     many: shot(dates, "Booking flow ready", {
-      witness: { text: "Booking flow ready", alsoText: ["Design the booking flow screens"] },
+      witness: {
+        text: "Booking flow ready",
+        alongside: [{ text: "Design the booking flow screens", inViewport: true }],
+      },
     }),
     problem: unavailable(
       "All dates has no date mutation. The cited Notice belongs to KinListWatchControls, on a list's watch settings, not this screen.",
@@ -102,11 +104,15 @@ export const moneyRecipes = {
   ...area("credit-note", {
     actions: atRecord(note, "Issue", {
       steps: [scrollTo("Issue")],
-      witness: { text: "Issue", type: "Button", alsoText: ["Credit note"] },
+      witness: {
+        text: "Issue",
+        type: "Button",
+        alongside: [{ text: "Credit note", inViewport: true }],
+      },
     }),
     confirm: atRecord(note, "Still owed", {
       steps: [scrollTo("Issue"), tap("Issue")],
-      witness: { text: "It takes", alsoText: ["owes on"] },
+      witness: { text: "It takes", alongside: [{ text: "owes on", inViewport: true }] },
     }),
     "draft-form": atRecord(invoice, "Save draft", { steps: addNote }),
     problem: atRecord(invoice, "The fixture could not draft this credit note", {
@@ -134,13 +140,13 @@ export const moneyRecipes = {
     }),
     "month-grid": shot(company + "/work", "Next month", {
       steps: [...task, tap("Due, No date")],
-      witness: { text: "Next month", alsoText: ["Previous month"] },
+      witness: { text: "Next month", alongside: [{ text: "Previous month", inViewport: true }] },
     }),
   }),
   ...area("goal-form", {
     ready: shot("kin", "Money received", {
       steps: goal,
-      witness: { text: "Money received", alsoText: ["Tasks done"] },
+      witness: { text: "Money received", alongside: [{ text: "Tasks done", inViewport: true }] },
     }),
   }),
   ...area("country-first", {
@@ -152,7 +158,10 @@ export const moneyRecipes = {
     field: shot("kin", "Choose your company's country first", {
       setup: unsetCountry,
       steps: [...goal, scrollTo("Target")],
-      witness: { text: "Choose your company's country first", alsoText: ["Target"] },
+      witness: {
+        text: "Choose your company's country first",
+        alongside: [{ text: "Target", inViewport: true }],
+      },
     }),
   }),
   ...area("entry-edit", {
@@ -175,7 +184,9 @@ export const moneyRecipes = {
     "files-loading": file("Loading files"),
     ...failureFamily("files", (text, kind) =>
       kind === "offline"
-        ? file(text, { witness: { text, alsoText: ["Couldn't load your files"] } })
+        ? file(text, {
+            witness: { text, alongside: [{ text: "Couldn't load your files", inViewport: true }] },
+          })
         : unavailable(
             "useKinWorkFiles stores only nullable files, not the failure cause; the editor renders the same connection text and retry for this outcome.",
           ),

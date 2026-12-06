@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- enumerates the authored native slice.
 import * as NodeFSP from "node:fs/promises";
 import { describe, expect, it } from "vite-plus/test";
-import { capture } from "../../../capture/run.ts";
+import { capture, parsePhonePoses } from "../../../capture/run.ts";
 import type { SimScenario } from "../../../types.ts";
 import { planPhone } from "../../plan.ts";
 import { requireWitness } from "../../witness.ts";
@@ -53,12 +53,12 @@ describe("shell-b native recipes", () => {
     expect(new Set(withoutRecipe)).toEqual(blocked);
   });
 
-  it("does not accept a mere row label for a loading value or an off-dock companion", () => {
-    const node = (label: string, y: number, value?: string) => ({
+  it("does not accept a mere row label for a disabled control or an off-dock companion", () => {
+    const node = (label: string, y: number, enabled?: boolean) => ({
       ref: label,
       type: "Button",
       label,
-      value,
+      enabled,
       rect: { x: 20, y, width: 130, height: 24 },
     });
     const dock = {
@@ -68,18 +68,18 @@ describe("shell-b native recipes", () => {
     };
     const witness = {
       text: "Company chat",
-      value: "…",
-      alsoText: ["Teammates"],
+      enabled: false,
+      alongside: [{ text: "Teammates", aboveDock: true }],
       absentText: ["Retry"],
       aboveDock: true,
     } as const;
-    const ready = node("Company chat", 340, "Off");
-    const loading = node("Company chat", 340, "…");
+    const ready = node("Company chat", 340, true);
+    const loading = node("Company chat", 340, false);
     const section = node("Teammates", 303);
     expect(() => requireWitness({ nodes: [ready, section, dock] }, witness)).toThrow("No visible");
     expect(() =>
       requireWitness({ nodes: [loading, node("Teammates", 798), dock] }, witness),
-    ).toThrow("No visible supporting");
+    ).toThrow("No visible phone witness");
     expect(() =>
       requireWitness({ nodes: [loading, section, node("Retry", 500), dock] }, witness),
     ).toThrow("Unexpected phone control");
@@ -90,8 +90,6 @@ describe("shell-b native recipes", () => {
     await expect(capture({ surface: "web", poses: new Set(["light-normal"]) })).rejects.toThrow(
       "--poses requires --surface phone",
     );
-    await expect(capture({ surface: "phone", poses: new Set(["light-small"]) })).rejects.toThrow(
-      "--poses must be a comma-separated list",
-    );
+    expect(() => parsePhonePoses("light-small")).toThrow("Unknown phone pose");
   });
 });

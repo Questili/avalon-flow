@@ -28,19 +28,19 @@ const setupGroup = async (sim: SimHandle) => {
 const group = (text: string, extras: Partial<Omit<Recipe, "route">> = {}) =>
   shot(company + "/chats", text, {
     setup: setupGroup,
-    resolveRoute: async (sim) => {
+    resolveRoute: async (sim, base) => {
       const id = (await inboxRows(sim)).find((row) => row.title === title)?.chatId;
       if (!id) throw new Error("No seeded print planning group");
-      return groupLink + encodeURIComponent(id);
+      return new URL("groups/" + encodeURIComponent(id), base).href;
     },
     ...extras,
   });
 const team = (text: string, extras: Partial<Omit<Recipe, "route">> = {}) =>
   group(text, {
-    resolveRoute: async (sim) => {
+    resolveRoute: async (sim, base) => {
       const id = (await inboxRows(sim)).find((row) => row.teamId === KIN_TEAM_ROOM_TEAM_ID)?.chatId;
       if (!id) throw new Error("No seeded Team room");
-      return groupLink + encodeURIComponent(id);
+      return new URL("groups/" + encodeURIComponent(id), base).href;
     },
     ...extras,
   });
@@ -73,10 +73,10 @@ export const groupRecipes = {
       setup: async (sim) => {
         await printableGroup(sim, withoutAgent, { agents: false });
       },
-      resolveRoute: async (sim) => {
+      resolveRoute: async (sim, base) => {
         const id = (await inboxRows(sim)).find((row) => row.title === withoutAgent)?.chatId;
         if (!id) throw new Error("No seeded agent-free planning group");
-        return groupLink + encodeURIComponent(id);
+        return new URL("groups/" + encodeURIComponent(id), base).href;
       },
     }),
     manage: group("Deleting closes the group for everyone", { steps: [scrollTo("Rename group")] }),
@@ -88,6 +88,7 @@ export const groupRecipes = {
       steps: [scrollTo("Answers when no one is named")],
     }),
     busy: group("Removing…", {
+      ruleHits: ["hold-removing-member"],
       steps: [tap("Remove Dev Malhotra"), wait("Remove Dev Malhotra?"), tap("Remove")],
       rules: [
         {
@@ -124,7 +125,7 @@ export const groupRecipes = {
     "company-room": team("On, Finance answers", {
       setup: companyAnswerer,
       steps: [scrollTo(answererRow), tap(answererRow)],
-      witness: { text: "On, Finance answers", alsoText: ["Off"] },
+      witness: { text: "On, Finance answers", alongside: [{ text: "Off", inViewport: true }] },
     }),
     "company-room-failed": team("Company answering change was refused", {
       setup: companyAnswerer,
@@ -148,7 +149,7 @@ export const groupRecipes = {
     empty: form("No one to add yet"),
     "agents-and-people": form("Dev Malhotra", {
       steps: [tap("New"), tap("New group"), scrollTo("Dev Malhotra")],
-      witness: { text: "Dev Malhotra", alsoText: ["Chief of staff"] },
+      witness: { text: "Dev Malhotra", alongside: [{ text: "Chief of staff", inViewport: true }] },
     }),
     "not-permitted": unavailable(
       "The New group and Add members controls are both removed before the screen can be opened with denied grants; testing the live permission transition needs a post-navigation grant mutation.",
@@ -158,9 +159,14 @@ export const groupRecipes = {
       steps: [tap("New"), tap("New group"), tap("Create")],
     }),
     problem: form("Check the details and try again", { steps: formSave }),
-    saving: form("Create", {
+    saving: form("New group", {
       steps: formSave,
-      witness: { text: "Create", type: "Other", alsoText: ["Group name"] },
+      ruleHits: ["kin.groups.create:delay"],
+      witness: {
+        text: "New group",
+        rendered: { host: "ActivityIndicatorView" },
+        alongside: [{ text: "Group name", inViewport: true }],
+      },
     }),
     discard: form("Discard this group?", { steps: [...formEdit, tap("Close")] }),
   }),

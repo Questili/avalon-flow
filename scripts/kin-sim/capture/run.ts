@@ -16,10 +16,11 @@ import { listScenarios as authoredScenarios } from "../core/scenarios.ts";
 import { gitHead } from "../../kin-verify/instance.ts";
 import { capturePhonePose } from "../phone/capture.ts";
 import { phoneSession } from "../phone/connection.ts";
+import { phoneRole } from "../phone/plan.ts";
 import examples from "./examples/index.ts";
 import { readHost, usingHost } from "./host.ts";
 import { withCleanup } from "./lifecycle.ts";
-import { phoneSizes } from "./phone.ts";
+import { phoneSizes, type TextSize } from "./phone.ts";
 import {
   type CaptureEntry,
   type CaptureIdentity,
@@ -38,6 +39,22 @@ const authoredSetup = (scenario: SimScenario) =>
   scenario.setup !== undefined || scenario.rules !== undefined;
 
 const themes: ReadonlyArray<Theme> = ["light", "dark"];
+type PhonePose = `${Theme}-${TextSize}`;
+const phonePoses = themes.flatMap((theme) =>
+  phoneSizes.map((size) => ({ surface: "phone", theme, size }) as const),
+);
+
+export function parsePhonePoses(input: string): ReadonlySet<PhonePose> {
+  const known = new Set(phonePoses.map(({ theme, size }): PhonePose => `${theme}-${size}`));
+  const selected = new Set<PhonePose>();
+  for (const value of input.split(",")) {
+    const pose = [...known].find((candidate) => candidate === value.trim());
+    if (!pose) throw new Error(`Unknown phone pose "${value}"; use ${[...known].join(", ")}`);
+    selected.add(pose);
+  }
+  return selected;
+}
+
 const idPattern = /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/;
 type Source = { readonly scenario: SimScenario; readonly source: string };
 
@@ -66,10 +83,10 @@ export interface CaptureOptions {
   readonly only?: ReadonlySet<string>;
   readonly out?: string;
   readonly surface?: CaptureSurface;
-  readonly poses?: ReadonlySet<string>;
   readonly jobs?: number;
   readonly reuseInstance?: string;
   readonly resume?: boolean;
+  readonly poses?: ReadonlySet<PhonePose>;
   readonly signal?: AbortSignal;
   readonly log?: (message: string) => void;
 }
@@ -78,15 +95,11 @@ const defaultOut = (commit: string) =>
   NodePath.join(NodeOS.homedir(), ".kin-sim", "runs", commit.slice(0, 10));
 
 export async function capture(options: CaptureOptions): Promise<CaptureManifest> {
+  if (options.poses && options.surface !== "phone")
+    throw new Error("--poses requires --surface phone");
   process.env.KIN_VERIFY_HEADLESS ??= "1";
   const jobs = options.jobs ?? 4;
   if (!Number.isSafeInteger(jobs) || jobs < 1) throw new Error("--jobs must be a positive integer");
-  if (options.poses !== undefined) {
-    if (options.surface !== "phone") throw new Error("--poses requires --surface phone");
-    const valid = themes.flatMap((theme) => phoneSizes.map((size) => `${theme}-${size}`));
-    if (options.poses.size === 0 || [...options.poses].some((pose) => !valid.includes(pose)))
-      throw new Error(`--poses must be a comma-separated list of ${valid.join(", ")}`);
-  }
   const commit = gitHead();
   const out = await ensureOutsideProtected(options.out ?? defaultOut(commit));
   const all = await listScenarios();
@@ -174,11 +187,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     }
     if (scenario.open.phone !== undefined && options.surface !== "web") {
       groups.push(
-        ...themes.flatMap((theme) =>
-          phoneSizes
-            .filter((size) => options.poses?.has(`${theme}-${size}`) ?? true)
-            .map((size) => [{ surface: "phone", theme, size } as const]),
-        ),
+        ...phonePoses
+          .filter(({ theme, size }) => !options.poses || options.poses.has(`${theme}-${size}`))
+          .map((pose) => [pose]),
       );
     }
     for (const group of groups) {
@@ -188,7 +199,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         ...pose,
         scenario: scenario.id,
         title: scenario.title,
-        as: scenario.as,
+        as: pose.surface === "phone" ? phoneRole(scenario) : scenario.as,
         covers: scenario.covers,
       });
       if (group.every((pose) => entries.has(capturePath(identity(pose))))) continue;
@@ -345,7 +356,9 @@ async function captureCli(options: CaptureOptions) {
       (failure) =>
         (!options.surface || failure.surface === options.surface) &&
         (!options.only || options.only.has(failure.scenario)) &&
-        (!options.poses || options.poses.has(`${failure.theme}-${failure.size}`)),
+        (!options.poses ||
+          (typeof failure.size !== "number" &&
+            options.poses.has(`${failure.theme}-${failure.size}`))),
     );
     if (selectedFailures.length)
       throw new Error(`${selectedFailures.length} requested captures failed; see manifest.json`);
@@ -373,7 +386,7 @@ const command = Command.make(
     poses: Flag.String("poses").pipe(Flag.optional),
     resume: Flag.Boolean("resume").pipe(Flag.withDefault(false)),
   },
-  ({ only, surface, out, jobs, reuseInstance, poses, resume }) =>
+  ({ only, surface, out, jobs, reuseInstance, resume, poses }) =>
     Effect.tryPromise({
       try: () =>
         captureCli({
@@ -383,10 +396,8 @@ const command = Command.make(
           ...(Option.isSome(surface) ? { surface: surface.value } : {}),
           ...(Option.isSome(out) ? { out: out.value } : {}),
           jobs,
-          ...(Option.isSome(poses)
-            ? { poses: new Set(poses.value.split(",").map((pose) => pose.trim())) }
-            : {}),
           resume,
+          ...(Option.isSome(poses) ? { poses: parsePhonePoses(poses.value) } : {}),
           ...(Option.isSome(reuseInstance) ? { reuseInstance: reuseInstance.value } : {}),
           log: console.log,
         }),

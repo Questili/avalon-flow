@@ -51,7 +51,7 @@ const quietPin = transform(
   true,
 );
 const pinHold = {
-  do: "tap" as const,
+  do: "longpress" as const,
   target: 'label="Fixture paper planning, group. No messages yet."',
   ms: 800,
 };
@@ -85,7 +85,11 @@ const ensureCompany = async (sim: SimHandle) => {
 };
 const roomLine = row("You,", {
   setup: ensureCompany,
-  witness: { text: "Company chat", alsoText: ["You,"], aboveDock: true },
+  witness: {
+    text: "Company chat",
+    alongside: [{ text: "You,", inViewport: true }],
+    aboveDock: true,
+  },
 });
 
 export const chatRecipes = area("chats", {
@@ -116,7 +120,7 @@ export const chatRecipes = area("chats", {
   "empty-with-agent-rows": row("Agents you can message", {
     witness: {
       text: "Message Chief of staff",
-      alsoText: ["Agents you can message"],
+      alongside: [{ text: "Agents you can message", inViewport: true }],
       aboveDock: true,
     },
   }),
@@ -124,7 +128,11 @@ export const chatRecipes = area("chats", {
   "waiting-banner": row("Waiting on you", { setup: (sim) => waiting(sim, true) }),
   "waiting-banner-in-list": row("Waiting on you", {
     setup: (sim) => waiting(sim, false),
-    witness: { text: "Waiting on you", alsoText: ["Chief of staff, agent"], aboveDock: true },
+    witness: {
+      text: "Waiting on you",
+      alongside: [{ text: "Chief of staff, inViewport: true }, { text: agent", inViewport: true }],
+      aboveDock: true,
+    },
   }),
   "out-of-dock": row("Clients", {
     setup: async (sim) => {
@@ -146,7 +154,7 @@ export const chatRecipes = area("chats", {
     witness: { text: "Clients", type: "Button", aboveDock: true },
   }),
   "entry-rows-coding-home": row("Team", {
-    witness: { text: "Team", alsoText: ["Memory"] },
+    witness: { text: "Team", alongside: [{ text: "Memory", inViewport: true }] },
   }),
   "open-agent-failed": home("Opening an agent was refused", {
     steps: [tap("Message Chief of staff")],
@@ -155,7 +163,15 @@ export const chatRecipes = area("chats", {
       reject("kin.chats.createDirect", "invalid_state", "Opening an agent was refused."),
     ],
   }),
-  "pin-failed": home("Pinning this chat", { setup: quietPin, steps: [pinHold, tap("Pin")] }),
+  "pin-failed": home("Pinning this chat", {
+    setup: async (sim) => {
+      await quietPin(sim);
+      await sim.addRule(reject("kin.chats.pin", "invalid_state", "Fixture pin refused."));
+    },
+    rules: null,
+    ruleHits: ["kin.chats.pin:invalid_state"],
+    steps: [pinHold, tap("Pin")],
+  }),
   "new-menu-person-only": home("Message someone", {
     steps: [tap("New")],
     witness: { text: "Message someone", absentText: ["New group", "New agent", "Add teammate"] },
@@ -164,7 +180,10 @@ export const chatRecipes = area("chats", {
     steps: [tap("New")],
     witness: {
       text: "New group",
-      alsoText: ["New agent", "Add teammate"],
+      alongside: [
+        { text: "New agent", inViewport: true },
+        { text: "Add teammate", inViewport: true },
+      ],
     },
   }),
   "row.untitled": row("Print planning group", {
