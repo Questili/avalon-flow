@@ -9,7 +9,7 @@ import { at, backlogScene, phone } from "./fixtures.ts";
 
 const question = "When should the workshop collect the cover proofs?";
 const detail = "Rhea asked the printer to hold the window through Thursday.";
-const task = (
+export const task = (
   taskId: string,
   title: string,
   status: KinTaskCardState["status"],

@@ -81,6 +81,7 @@ async function perform(
         .getByRole("button", { name: step.target, exact: true })
         .or(page.getByRole("link", { name: step.target, exact: true }))
         .or(page.getByRole("option", { name: step.target, exact: true }))
+        .or(page.getByRole("switch", { name: step.target, exact: true }))
         .or(page.getByRole("menuitemradio", { name: step.target, exact: true }))
         .or(page.getByRole("menuitem", { name: step.target, exact: true }))
         .filter({ visible: true })
