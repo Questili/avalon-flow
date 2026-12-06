@@ -627,6 +627,28 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "scheduled",
+    "name": "See the reminders and repeating agent runs set in chat, and pause, resume, run, edit or delete one",
+    "synonyms": [
+      "Reminders",
+      "Recurring runs",
+      "Pause a reminder"
+    ],
+    "web": [
+      "scheduled",
+      "button:Pause"
+    ],
+    "phone": [],
+    "roles": {
+      "owner": "web",
+      "co_owner": "web",
+      "lead": "web",
+      "member": "web"
+    },
+    "note": "The sidebar's Scheduled lists Mine, and Everyone's for the owner and co-owners, with today's agent runs used of the cap. An item opens in a sheet with its words and last five runs; its actions are the host's `can`. Items are still made by asking an agent in chat. No phone screen yet.",
+    "form": false
+  },
+  {
     "id": "standing-rules",
     "name": "Standing rules, the text every agent follows",
     "synonyms": [

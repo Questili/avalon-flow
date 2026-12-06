@@ -1,6 +1,12 @@
-import { KinScheduledId, type KinTriggerFired } from "@t3tools/contracts";
+import { KinScheduledId, type KinOrgId, type KinTriggerFired } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
+import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
+
+/** Open Scheduled screens read again once the caller's transaction commits. */
+export const scheduledMoved = Effect.fn("KinScheduled.moved")(function* (orgId: KinOrgId) {
+  yield* (yield* KinRefreshObserver).touch(orgId, "scheduled");
+});
 
 export const scheduledId = (kind: "native" | "memory" | "once", itemId: string) =>
   KinScheduledId.make(
@@ -37,6 +43,9 @@ export const clearWait = Effect.fn("KinScheduled.clearWait")(function* (
 ) {
   const target = targetOf(fire);
   if (target === undefined) return;
-  yield* sql`UPDATE kin_scheduled_control SET waiting_until = NULL, waiting_fire = NULL
-    WHERE org_id = ${fire.orgId} AND id = ${target.id} AND waiting_fire = ${fire.fireId}`;
+  const cleared =
+    yield* sql`UPDATE kin_scheduled_control SET waiting_until = NULL, waiting_fire = NULL
+    WHERE org_id = ${fire.orgId} AND id = ${target.id} AND waiting_fire = ${fire.fireId}
+    RETURNING id`;
+  if (cleared.length > 0) yield* scheduledMoved(fire.orgId);
 });
