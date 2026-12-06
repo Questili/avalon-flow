@@ -1,31 +1,63 @@
+import type { RenderedPhoneWitness } from "./rendered-witness.ts";
 import type { PhoneSession } from "./connection.ts";
 
-export type PhoneWitness = ({ readonly text: string } | { readonly id: string }) & {
+export type PhoneWitness = (
+  | { readonly text: string }
+  | { readonly id: string }
+  | { readonly type: string }
+) & {
   readonly type?: string;
   readonly aboveDock?: true;
   readonly expanded?: boolean;
+  readonly exact?: boolean;
+  readonly enabled?: boolean;
+  readonly alongside?: ReadonlyArray<PhoneWitness>;
+  readonly rendered?: RenderedPhoneWitness;
+  readonly scroll?: "up" | "down";
+  readonly inViewport?: boolean;
 };
 
 export function requireWitness(
   snapshot: Awaited<ReturnType<PhoneSession["snapshot"]>>,
   witness: PhoneWitness,
 ) {
-  const target = "text" in witness ? witness.text : witness.id;
+  const target = "text" in witness ? witness.text : "id" in witness ? witness.id : witness.type!;
+  const viewport = snapshot.nodes.find((node) => node.type === "Application")?.rect;
+  const nav = snapshot.nodes.find((node) => node.type === "NavigationBar")?.rect;
+  const keyboard = snapshot.nodes.find((node) => node.type === "Keyboard")?.rect;
+  const isInViewport = (rect: NonNullable<(typeof snapshot.nodes)[number]["rect"]>) =>
+    viewport !== undefined &&
+    rect.x >= viewport.x &&
+    rect.y >= viewport.y + 44 &&
+    rect.x + rect.width <= viewport.x + viewport.width + 1 &&
+    rect.y + rect.height <= Math.min(viewport.y + viewport.height - 10, keyboard?.y ?? Infinity);
+
   const dock = snapshot.nodes.find(
     (node) => node.type === "TabBar" && node.rect !== undefined,
   )?.rect;
-  const match = snapshot.nodes.some(
+  const match = snapshot.nodes.find(
     (node) =>
       node.type !== "Application" &&
       (witness.type === undefined || witness.type === node.type) &&
       node.rect !== undefined &&
       node.rect.width > 0 &&
       node.rect.height > 0 &&
+      (!witness.inViewport ||
+        (isInViewport(node.rect) &&
+          (!dock || node.type === "TabBar" || node.rect.y + node.rect.height <= dock.y) &&
+          (!nav || node.type === "Button" || node.rect.y >= nav.y + nav.height))) &&
+      (witness.enabled === undefined || node.enabled === witness.enabled) &&
       (witness.expanded === undefined || (node.value === "expanded") === witness.expanded) &&
       (!witness.aboveDock || (dock !== undefined && node.rect.y + node.rect.height <= dock.y)) &&
       ("text" in witness
-        ? node.label?.toLowerCase().includes(target.toLowerCase())
-        : node.identifier === target),
+        ? witness.exact
+          ? node.label === target
+          : node.label?.toLowerCase().includes(target.toLowerCase())
+        : "id" in witness
+          ? node.identifier === target
+          : true),
   );
   if (!match) throw new Error(`No visible phone witness: ${target}`);
+  for (const other of witness.alongside ?? []) requireWitness(snapshot, other);
+  return match;
 }

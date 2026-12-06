@@ -5,12 +5,14 @@ import * as NodePerfHooks from "node:perf_hooks";
 import * as NodeTimersPromises from "node:timers/promises";
 import { withCleanup } from "./lifecycle.ts";
 import { writeJson } from "./manifest.ts";
-import type { KitFile, Settle, SimScenario, Step, Theme } from "../types.ts";
+import type { PhoneStep } from "../phone/overrides/chat-shell.ts";
+import type { KitFile, Settle, SimScenario, Theme } from "../types.ts";
 
 export type TextSize = "normal" | "largest";
 
 export interface CaptureDevice {
   readonly open: (link: string) => Promise<void>;
+  readonly longpress?: (target: string, ms?: number) => Promise<void>;
   readonly tap: (target: string) => Promise<void>;
   readonly type: (value: string, target?: string) => Promise<void>;
   readonly screenshot: (path: string) => Promise<void>;
@@ -29,14 +31,16 @@ export async function runPhone(input: {
   readonly theme: Theme;
   readonly size: TextSize;
   readonly out: string;
-  readonly link?: string;
+  readonly link?: string | (() => Promise<string>);
+  readonly steps?: ReadonlyArray<PhoneStep>;
+  readonly afterSteps?: () => Promise<void>;
   readonly prepare?: () => Promise<void>;
   readonly beforeSteps?: () => Promise<void>;
   readonly verify?: () => Promise<void>;
   readonly analyzeMotion?: (
     dir: string,
     telemetry: string | void,
-    inputs: ReadonlyArray<{ readonly action: Step["do"]; readonly atMs: number }>,
+    inputs: ReadonlyArray<{ readonly action: PhoneStep["do"]; readonly atMs: number }>,
   ) => Promise<void>;
   readonly measure?: (device: CaptureDevice, dir: string) => Promise<KitFile>;
 }) {
@@ -47,7 +51,7 @@ export async function runPhone(input: {
   await device.setAppearance(input.theme);
   await device.setTextSize(input.size);
   await input.prepare?.();
-  await device.open(link);
+  await device.open(typeof link === "string" ? link : await link());
   await input.beforeSteps?.();
   const motion = NodePath.join(out, "motion");
   if (scenario.motion) await NodeFSP.mkdir(motion, { recursive: true });
@@ -57,13 +61,13 @@ export async function runPhone(input: {
   const recordedAt = NodePerfHooks.performance.now();
   const inputs: Array<{
     index: number;
-    action: Step["do"];
+    action: PhoneStep["do"];
     atMs: number;
     target: string | undefined;
   }> = [];
   await withCleanup(
     async () => {
-      for (const [index, step] of (scenario.steps ?? []).entries()) {
+      for (const [index, step] of (input.steps ?? scenario.steps ?? []).entries()) {
         if (step.do !== "wait")
           inputs.push({
             index,
@@ -75,6 +79,10 @@ export async function runPhone(input: {
           case "tap":
             if (!step.target) throw new Error("tap requires a target");
             await device.tap(step.target);
+            break;
+          case "longpress":
+            if (!device.longpress) throw new Error("This device cannot long-press");
+            await device.longpress(step.target, step.ms);
             break;
           case "type":
             if (step.value === undefined) throw new Error("type requires a value");
@@ -94,6 +102,7 @@ export async function runPhone(input: {
           }
         }
       }
+      await input.afterSteps?.();
       await device.settle(scenario.settle);
       await input.verify?.();
       await device.screenshot(NodePath.join(out, "shot.png"));

@@ -65,18 +65,24 @@ export async function readHost(name: string, env: NodeJS.ProcessEnv = process.en
     },
     verify: (args: ReadonlyArray<string>) => verifyCommand(name, args, env),
     route: (route: string) =>
-      route.replaceAll(/\{(environmentId|orgId|chiefChat|financeChat)\}/g, (_, key: string) => {
-        const value = (
-          {
-            environmentId: seed.environmentId,
-            orgId: ORG,
-            chiefChat: seed.agents.chief?.ownerChatId,
-            financeChat: seed.agents.finance?.ownerChatId,
-          } as Record<string, string | undefined>
-        )[key];
-        if (!value) throw new Error(`Route requires missing seed value ${key}`);
-        return encodeURIComponent(value);
-      }),
+      route.replaceAll(
+        /\{(environmentId|orgId|chiefChat|financeChat|chiefAgent|financeAgent|ownerPerson)\}/g,
+        (_, key: string) => {
+          const value = (
+            {
+              environmentId: seed.environmentId,
+              orgId: ORG,
+              chiefChat: seed.agents.chief?.ownerChatId,
+              financeChat: seed.agents.finance?.ownerChatId,
+              chiefAgent: seed.agents.chief?.agentId,
+              financeAgent: seed.agents.finance?.agentId,
+              ownerPerson: seed.people.owner?.personId,
+            } as Record<string, string | undefined>
+          )[key];
+          if (!value) throw new Error(`Route requires missing seed value ${key}`);
+          return encodeURIComponent(value);
+        },
+      ),
   };
 }
 
