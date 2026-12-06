@@ -104,7 +104,7 @@ export async function capturePhonePose(input: {
           }
         },
         verify: async () => {
-          const snapshot = await visibleWitness(phone, device, witness);
+          const snapshot = await visibleWitness(phone, device, witness, size);
           if (
             snapshot.nodes.some((node) => /^Showing .+ can't be reached\./.test(node.label ?? ""))
           )
@@ -199,10 +199,16 @@ async function requireClosedShelf(phone: PhoneSession) {
   requireWitness(await phone.snapshot(), { text: "2 settled threads", expanded: false });
 }
 
-async function visibleWitness(phone: PhoneSession, device: CaptureDevice, witness: PhoneWitness) {
+async function visibleWitness(
+  phone: PhoneSession,
+  device: CaptureDevice,
+  witness: PhoneWitness,
+  size: TextSize = "normal",
+) {
   let snapshot = await phone.snapshot();
   if (witness.aboveDock || witness.scroll) {
-    for (let attempt = 0; attempt < (witness.scroll ? 5 : 2); attempt++) {
+    const passes = witness.scroll ? (size === "largest" ? 12 : 5) : 2;
+    for (let attempt = 0; attempt < passes; attempt++) {
       try {
         requireWitness(snapshot, witness);
         return snapshot;
