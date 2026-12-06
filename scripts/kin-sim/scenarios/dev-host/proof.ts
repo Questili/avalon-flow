@@ -28,7 +28,7 @@ function locate(page: Page, target: string) {
   const role = /^role=([^:]+):(.*)$/.exec(target);
   if (role !== null) {
     return page
-      .getByRole(role[1] as Parameters<Page["getByRole"]>[0], { name: role[2], exact: true })
+      .getByRole(role[1] as Parameters<Page["getByRole"]>[0], { name: role[2]!, exact: true })
       .first();
   }
   return page.getByText(target, { exact: true }).filter({ visible: true }).first();

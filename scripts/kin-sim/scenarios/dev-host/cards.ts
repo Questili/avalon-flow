@@ -4,7 +4,6 @@ import { as, at, button, css, fail, hang, older, replace, scenario, tap } from "
 
 const open = { web: chatRoute, phone: phoneChatRoute };
 const retry = "kin.host.retry";
-const undo = "kin.memory.undo";
 const trouble = {
   cause: "memory",
   agents: [{ agentId: "studio-helper", name: "Studio helper" }],
@@ -14,7 +13,7 @@ const trouble = {
   closed: null,
 };
 const itemTitle = "Studio colours for the winter catalogue";
-const memory = (status: null | "undone" | "stale") => ({
+const memory = {
   agentId: "studio-helper",
   wakeupId: "studio-turn-1",
   branch: "fixture-memory",
@@ -26,12 +25,11 @@ const memory = (status: null | "undone" | "stale") => ({
       path: "decisions/winter.md",
       title: itemTitle,
       change: "created",
-      undo: status,
+      undo: null,
     },
   ],
   more: 0,
-});
-const undoLabel = button(`Undo: Remembered: ${itemTitle}`);
+};
 const card = (
   name: string,
   title: string,
@@ -123,52 +121,12 @@ export const cards = {
     [tap(button("Copy details"))],
   ),
   memory: card(
-    "memory-changes",
-    "A memory change lists what was remembered and offers Undo",
-    [
-      "web.kin-chat.card.memory_changes.shown",
-      "web.kin-chat.card.memory_changes.undo",
-      "phone.chat.card.memory-changes.list",
-    ],
+    "memory-bookkeeping-hidden",
+    "The legacy memory bookkeeping card is hidden from the feed",
+    [],
     "memory_changes",
-    memory(null),
-    undoLabel,
-  ),
-  memoryUndone: card(
-    "memory-undone",
-    "The memory change was undone",
-    ["phone.chat.card.memory-changes.undone"],
-    "memory_changes",
-    memory("undone"),
-    "Undone",
-  ),
-  memoryStale: card(
-    "memory-stale",
-    "The memory changed again and cannot be undone here",
-    ["phone.chat.card.memory-changes.stale"],
-    "memory_changes",
-    memory("stale"),
-    "Changed since",
-  ),
-  memoryPending: card(
-    "memory-undo-pending",
-    "Memory Undo is pending",
-    ["phone.chat.card.memory-changes.pending"],
-    "memory_changes",
-    memory(null),
-    css('button[aria-busy="true"][aria-label^="Undo: Remembered:"]'),
-    [hang(undo)],
-    [tap(undoLabel)],
-  ),
-  memoryFailed: card(
-    "memory-undo-failed",
-    "A failed memory Undo offers Try again",
-    ["phone.chat.card.memory-changes.failed"],
-    "memory_changes",
-    memory(null),
-    "The studio's memory change could not be undone.",
-    [fail(undo, "invalid_state", "The studio's memory change could not be undone.")],
-    [tap(undoLabel)],
+    memory,
+    css('main:not(:has([aria-label="Memory changes"])) :is(textarea, [contenteditable="true"])'),
   ),
 } satisfies Record<string, SimScenario>;
 

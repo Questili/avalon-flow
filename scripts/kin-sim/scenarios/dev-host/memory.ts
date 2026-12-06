@@ -1,4 +1,4 @@
-import { chiefChat } from "./chat-fixture.ts";
+import { chatHintRules, chiefChat } from "./chat-fixture.ts";
 import type { SimScenario } from "../../types.ts";
 import {
   as,
@@ -184,31 +184,6 @@ export const memories = {
     "A memory links to the chat where it was said",
     ["phone.memory.item-origin-opens"],
     {
-      setup: async (sim) => {
-        const { chatId } = await chiefChat(sim, "owner");
-        const response = (await sim.rpc("owner", "kin.chat.subscribe", {
-          chatId,
-        })) as ReadonlyArray<{
-          readonly _tag: string;
-          readonly messages?: ReadonlyArray<{ readonly messageId: string }>;
-        }>;
-        const messageId = response[0]?.messages?.[0]?.messageId;
-        if (messageId === undefined)
-          throw new Error("The seeded chat needs a message for the memory origin.");
-        const one = item(1);
-        await sim.setRules([
-          forgotten(0),
-          items([
-            {
-              ...one,
-              provenance: {
-                ...one.provenance,
-                message: { chatId, messageId },
-              },
-            },
-          ]),
-        ]);
-      },
       steps: [openItem],
       expect: css('a[href*="message="]'),
     },
@@ -336,5 +311,26 @@ export const memories = {
   ),
 } satisfies Record<string, SimScenario>;
 
-export const memoryAs = (name: keyof typeof memories, person: SimScenario["as"]) =>
-  as(memories[name], person);
+export function memoryAs(name: keyof typeof memories, person: SimScenario["as"]) {
+  const scene = as(memories[name], person);
+  if (name !== "originLink") return scene;
+  return {
+    ...scene,
+    setup: async (sim: Parameters<NonNullable<SimScenario["setup"]>>[0]) => {
+      const { chatId } = await chiefChat(sim, person);
+      const one = item(1);
+      await chatHintRules("reply", [
+        forgotten(0),
+        items([
+          {
+            ...one,
+            provenance: {
+              ...one.provenance,
+              message: { chatId, messageId: "studio-sample-question" },
+            },
+          },
+        ]),
+      ])(sim);
+    },
+  };
+}

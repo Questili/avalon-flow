@@ -1,3 +1,10 @@
+import {
+  chatHintRules,
+  chatRoute,
+  developerQuestionText,
+  developerReplyText,
+  phoneChatRoute,
+} from "./chat-fixture.ts";
 import type { SimRule, SimScenario } from "../../types.ts";
 import {
   as,
@@ -31,9 +38,7 @@ const panel = { web: hostRoute, phone: phoneDeveloper };
 const marker = css('button[title="Open developer panel"], button[title$="in the last 24 hours"]');
 const enable = [tap(role("switch", "Developer mode")), tap(button("Close"))];
 const open = [...enable, tap(marker)];
-const chatPath = "/kin/:environmentId/:orgId/:chiefChatId";
-const phoneChat = "kin/:environmentId/:orgId/chats/:chiefChatId";
-const openChat = { web: chatPath, phone: phoneChat };
+const openChat = { web: chatRoute, phone: phoneChatRoute };
 
 const feed = (ids: ReadonlyArray<string>) => ids.map((id) => `web.developer-feed-rows.${id}`);
 const sheet = (ids: ReadonlyArray<string>) => ids.map((id) => `web.developer-panel.${id}`);
@@ -414,27 +419,15 @@ export const developers = {
     [...sheet(["variant-narrowed"]), ...feed(["variant-props-showrule", "badge-outline-2"])],
     openChat,
     {
-      setup: async (sim) => {
-        await sim.agentSay({
-          agent: "chief",
-          person: "owner",
-          say: "How are the paper samples?",
-          reply: "The samples are dry and sorted.",
-        });
-        await sim.agentSay({
-          agent: "chief",
-          person: "co-owner",
-          say: "How are the paper samples?",
-          reply: "The samples are dry and sorted.",
-        });
-      },
-      rules: [
-        read(whyChat, [oneTurn]),
+      setup: chatHintRules("reply", [
+        read(whyChat, [
+          why("studio-retry", "turn", "turn_retried", { agentName: "Studio helper" }),
+        ]),
         emptyBlocks,
         replace(recent, { blocks: [note], next: null }),
-      ],
+      ]),
       steps: [
-        wait("The samples are dry and sorted."),
+        wait(css(`main :text-is("${developerReplyText}")`)),
         tap("key=Control+Alt+Shift+d"),
         tap(button("Close")),
         tap(button("What happened in this reply")),
@@ -448,26 +441,17 @@ export const developers = {
     [...sheet(["variant-narrowed"])],
     openChat,
     {
-      setup: async (sim) => {
-        await sim.agentSay({
-          agent: "chief",
-          person: "owner",
-          say: "Did the studio check run?",
-          fail: true,
-        });
-        await sim.agentSay({
-          agent: "chief",
-          person: "co-owner",
-          say: "Did the studio check run?",
-          fail: true,
-        });
-      },
-      rules: [
+      setup: chatHintRules("message", [
         read(whyChat, [oneMessage]),
         emptyBlocks,
         replace(recent, { blocks: [], next: null }),
+      ]),
+      steps: [
+        wait(css(`main :text-is("${developerQuestionText}")`)),
+        tap("key=Control+Alt+Shift+d"),
+        tap(button("Close")),
+        tap(button("Why no reply")),
       ],
-      steps: [tap("key=Control+Alt+Shift+d"), tap(button("Close")), tap(button("Why no reply"))],
       expect: button("This message"),
     },
   ),

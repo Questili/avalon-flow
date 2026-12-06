@@ -67,7 +67,7 @@ export function scenario(
     readonly rules?: ReadonlyArray<SimRule>;
     readonly steps?: Steps;
     readonly expect?: string;
-    readonly setup?: SimScenario["setup"];
+    readonly setup?: NonNullable<SimScenario["setup"]>;
     readonly motion?: boolean;
   } = {},
 ): SimScenario {

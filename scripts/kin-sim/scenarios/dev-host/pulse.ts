@@ -1,5 +1,5 @@
 import type { SimScenario } from "../../types.ts";
-import { as, at, button, defect, hang, replace, scenario, tap } from "./fixtures.ts";
+import { as, at, button, css, defect, hang, replace, scenario, tap } from "./fixtures.ts";
 
 const project = "P-1";
 const open = {
@@ -23,26 +23,55 @@ const fact = {
 };
 const pulseRead = (facts: ReadonlyArray<typeof fact>) => {
   const read = { asOf: at, total: facts.length, facts };
+  const openRead = {
+    asOf: at,
+    counts: { needsYou: facts.length, waiting: 0, tasks: 0 },
+    rows: facts.map((fact) => ({
+      id: `fact:${fact.key}`,
+      late: true,
+      item: { _tag: "fact", fact },
+    })),
+  };
   return [
     replace("kin.pulse.read", read, match),
     replace("kin.pulse.subscribe", { _tag: "snapshot", read, hash: "studio-pulse-proof" }, match),
+    replace("kin.open.read", openRead),
+    replace("kin.open.subscribe", { _tag: "snapshot", read: openRead, hash: "studio-pulse-open" }),
   ];
 };
 const change = "kin.pulse.handle";
 const pulse = {
   urgent: scenario("pulse-project", "A late task needs attention on its project", [], open, {
     rules: pulseRead([fact]),
-    expect: consequence,
+    expect: "Check the paper swatches",
   }),
   pending: scenario(
     "pulse-handle-pending",
-    "The project fact waits for I've got it to save",
+    "The answered fact leaves while I've got it is pending",
     [],
     open,
     {
-      rules: [...pulseRead([fact]), hang(change)],
-      steps: [tap(button("I've got it"))],
-      expect: 'css=button:disabled:text-is("I\'ve got it")',
+      rules: [
+        ...pulseRead([
+          fact,
+          {
+            ...fact,
+            key: "task_late:W-2:studio-proof",
+            subject: { ...fact.subject, key: "W-2", title: "Review the studio swatch index" },
+          },
+        ]),
+        hang(change),
+      ],
+      steps: [
+        tap(
+          css(
+            `li:has(button[aria-label^="Check the paper swatches,"]) button:text-is("I've got it")`,
+          ),
+        ),
+      ],
+      expect: css(
+        'main:not(:has(button[aria-label^="Check the paper swatches,"])) :text-is("Review the studio swatch index")',
+      ),
     },
   ),
   failed: scenario(

@@ -1,4 +1,4 @@
-import { KinChat, KinOrgsListResult } from "@t3tools/contracts";
+import { KinAccessMeResult, KinChat, KinOrgsListResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import type { SimHandle, SimRule } from "../../types.ts";
 import { at, replace } from "./fixtures.ts";
@@ -7,6 +7,7 @@ export const chatRoute = "/kin/:environmentId/:orgId/:chiefChatId";
 export const phoneChatRoute = "kin/:environmentId/:orgId/chats/:chiefChatId";
 const decodeOrgs = Schema.decodeUnknownSync(KinOrgsListResult);
 const decodeChat = Schema.decodeUnknownSync(KinChat);
+const decodeAccess = Schema.decodeUnknownSync(KinAccessMeResult);
 
 export async function chiefChat(sim: SimHandle, person: string) {
   const { orgs } = decodeOrgs(await sim.rpc(person, "kin.orgs.list"));
@@ -19,6 +20,45 @@ export async function chiefChat(sim: SimHandle, person: string) {
   );
 }
 
+function message(chat: KinChat, messageId: string, body: string) {
+  const { orgId, chatId } = chat;
+  return {
+    orgId,
+    chatId,
+    messageId,
+    seq: 100,
+    body,
+    author: { _tag: "system" },
+    authorRole: "owner",
+    kind: "system",
+    widgetId: null,
+    intent: null,
+    mentions: [],
+    replyTo: null,
+    floorRunId: null,
+    status: "posted",
+    sentBy: null,
+    createdAt: at,
+    editedAt: null,
+  };
+}
+
+function pageRules(chat: KinChat, messages: ReadonlyArray<object>, widgets: ReadonlyArray<object>) {
+  const match = { chatId: chat.chatId };
+  const cursor = { lastSeq: 100, lastChangeSeq: 100 };
+  return [
+    replace(
+      "kin.chat.subscribe",
+      [
+        { _tag: "reset", ...cursor, presence: [] },
+        { _tag: "backlog", ...cursor, messages, widgets, presence: [] },
+      ],
+      match,
+    ),
+    replace("kin.chat.history", { messages, widgets, hasMore: false }, match),
+  ];
+}
+
 export function chatWidgetRules(
   type: string,
   state: unknown,
@@ -28,28 +68,10 @@ export function chatWidgetRules(
   return async (sim: SimHandle) => {
     const subscriptions = [];
     for (const person of ["owner", "co-owner"]) {
-      const { orgId, chatId } = await chiefChat(sim, person);
+      const chat = await chiefChat(sim, person);
+      const { orgId, chatId } = chat;
       const messageId = `dev-host-${type}-message`;
       const widgetId = `dev-host-${type}-widget`;
-      const message = {
-        orgId,
-        chatId,
-        widgetId,
-        messageId,
-        seq: 100,
-        author: { _tag: "system" },
-        authorRole: "owner",
-        kind: "system",
-        body,
-        intent: null,
-        mentions: [],
-        replyTo: null,
-        floorRunId: null,
-        status: "posted",
-        sentBy: null,
-        createdAt: at,
-        editedAt: null,
-      };
       const widget = {
         orgId,
         chatId,
@@ -67,16 +89,42 @@ export function chatWidgetRules(
         updatedAt: at,
       };
       subscriptions.push(
-        replace(
-          "kin.chat.subscribe",
-          { _tag: "reset", lastSeq: 100, lastChangeSeq: 100 },
-          { chatId },
-        ),
-        replace(
-          "kin.chat.history",
-          { messages: [message], widgets: [widget], hasMore: false },
-          { chatId },
-        ),
+        ...pageRules(chat, [{ ...message(chat, messageId, body), widgetId }], [widget]),
+      );
+    }
+    await sim.setRules([...rules, ...subscriptions]);
+  };
+}
+
+export const developerReplyText = "The samples are dry and sorted.";
+export const developerQuestionText = "Did the studio check run?";
+
+export function chatHintRules(focus: "reply" | "message", rules: ReadonlyArray<SimRule>) {
+  return async (sim: SimHandle) => {
+    const subscriptions = [];
+    for (const person of ["owner", "co-owner"]) {
+      const chat = await chiefChat(sim, person);
+      const { personId } = decodeAccess(await sim.rpc(person, "kin.access.me"));
+      const human = {
+        ...message(chat, "studio-sample-question", developerQuestionText),
+        author: { _tag: "human", personId, memberId: "studio-member" },
+        sentBy: personId,
+        kind: "text",
+      };
+      const reply = {
+        ...message(chat, "studio-sample-reply", developerReplyText),
+        author: {
+          _tag: "agent",
+          agentId: "studio-helper",
+          memberId: "studio-agent-member",
+          ownerPersonId: personId,
+          threadId: "studio-helper-thread",
+        },
+        kind: "text",
+        sourceWakeupId: "studio-sample-turn",
+      };
+      subscriptions.push(
+        ...pageRules(chat, focus === "reply" ? [{ ...human, seq: 99 }, reply] : [human], []),
       );
     }
     await sim.setRules([...rules, ...subscriptions]);
