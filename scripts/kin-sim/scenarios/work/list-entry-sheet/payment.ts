@@ -4,7 +4,7 @@ import invoice from "./invoice.ts";
 
 const partial = formatKinMoney(125_000, KIN_DEFAULT_HOME_CURRENCY, { cents: "always" });
 const recordPartial = `Record ${partial} received`;
-const decline = "This invoice changed before the payment could be recorded.";
+const decline = "Avalon Flow is unavailable.";
 
 export function payment(state: "form" | "invalid" | "saving" | "failed") {
   const steps: NonNullable<Fixture["steps"]>[number][] = [
@@ -56,7 +56,7 @@ export function payment(state: "form" | "invalid" | "saving" | "failed") {
                 ? { kind: "hang" }
                 : {
                     kind: "fail",
-                    error: { _tag: "KinChatError", reason: "invalid_state", message: decline },
+                    error: { _tag: "KinChatError", reason: "unavailable", message: decline },
                   },
               { key: "INV-1" },
             ),

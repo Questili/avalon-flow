@@ -135,9 +135,9 @@ export const agentPauseFailure = {
     "pause-refused",
     "pausing is refused",
     ["failed-asyncresult-isfailure-outcome"],
-    "You cannot read this part of the studio.",
+    "Avalon Flow is unavailable.",
   ),
-  rules: [readFault("kin.lead.pause", "refused")],
+  rules: [readFault("kin.lead.pause", "busy")],
   steps: [{ do: "tap", target: "Pause Finance" }],
 } satisfies SimScenario;
 
@@ -231,9 +231,9 @@ export const agentUndoRefused = {
       "failed-const-ok-asyncresult-isfailure-outcome",
       "status-said-seq-change-seq-offer-kind-undone",
     ],
-    "You cannot read this part of the studio.",
+    "Avalon Flow is unavailable.",
   ),
-  setup: withPage(changedRows(1), [readFault(undoMethod, "refused")]),
+  setup: withPage(changedRows(1), [readFault(undoMethod, "busy")]),
   steps: [{ do: "tap", target: "Undo" }],
 } satisfies SimScenario;
 export const agentChangeHistoryHuge = {
@@ -291,8 +291,8 @@ export const agentModelRefused = {
     "model-refused",
     "an effort change is refused",
     ["failed-asyncresult-isfailure-outcome-2"],
-    "You cannot read this part of the studio.",
+    "Avalon Flow is unavailable.",
   ),
-  setup: effortFixture(readFault(update, "refused")),
+  setup: effortFixture(readFault(update, "busy")),
   steps: effortSteps,
 } satisfies SimScenario;

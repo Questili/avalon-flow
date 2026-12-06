@@ -2,7 +2,7 @@ import { otherWebProof } from "./proof-expectations.ts";
 import { KinPulseEvent } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { replace } from "./list-variants.ts";
-import { hang, readFault } from "./read-faults.ts";
+import { hang } from "./read-faults.ts";
 import type { SimScenario } from "./types.local.ts";
 
 const title = "Winter catalogue deposit";
@@ -10,7 +10,9 @@ const open = {
   web: "/kin/$environmentId/$orgId/money?money=look",
   phone: "Open Money, then To look at",
 };
-const decode = Schema.decodeUnknownSync(Schema.toCodecJson(KinPulseEvent));
+const wire = Schema.toCodecJson(KinPulseEvent);
+const decode = Schema.decodeUnknownSync(wire);
+const encode = Schema.encodeSync(wire);
 const method = "kin.pulse.subscribe";
 const at = "2026-12-06T09:00:00.000Z";
 const moneyFact = (index: number) =>
@@ -45,7 +47,7 @@ function pulse(
   return [
     replace("kin.refreshes.subscribe", { streams: ["pulse", "money"] }),
     {
-      ...replace(method, read),
+      ...replace(method, encode(read)),
       match: {
         method,
         ...(options.scope === undefined ? {} : { payloadContains: { scope: options.scope } }),
@@ -208,16 +210,6 @@ export const attentionRecordAside = {
     phone: "Open Money, Invoices, then INV-1",
   },
   steps: [{ do: "tap", target: "Undo" }],
-} satisfies SimScenario;
-
-export const attentionGotItRefused = {
-  ...attentionCount(1),
-  id: "other.attention.got-it-refused",
-  title: "Needs attention: the row returns when Got it is refused",
-  covers: ["web.needs-attention-rows.variant-opens"],
-  rules: [...forMoney(1), readFault("kin.pulse.handle", "refused")],
-  steps: [{ do: "tap", target: "I've got it" }],
-  settle: { text: "You cannot read this part of the studio." },
 } satisfies SimScenario;
 
 export const attentionOverflow = {

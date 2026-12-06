@@ -1,7 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off - checks authored fixture copy against the server source.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import { KinChatError } from "@t3tools/contracts";
+import {
+  authScopeRequiredResponse,
+  CLIENT_GUARDED_RPC_SCOPES,
+  type KinChatError,
+} from "@t3tools/contracts";
 import ts from "typescript-legacy";
 import { ROOT } from "../../kin-verify/instance.ts";
 import type { SimRule } from "../types.ts";
@@ -36,6 +40,25 @@ const text = (value: ts.Node | undefined) =>
     ? value.text
     : undefined;
 
+const refusalWord = (name: string) => {
+  const source = read("kin/refusalWords.ts");
+  for (const statement of source.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const { name: id, initializer } of statement.declarationList.declarations) {
+      if (
+        ts.isIdentifier(id) &&
+        id.text === "REFUSAL_WORDS" &&
+        initializer &&
+        ts.isAsExpression(initializer) &&
+        ts.isObjectLiteralExpression(initializer.expression)
+      )
+        return text(property(initializer.expression, name));
+    }
+  }
+};
+const ownerOnlyWork = refusalWord("ownerOnlyWork");
+if (ownerOnlyWork === undefined) throw new Error("Missing Work refusal provenance");
+
 type SourceMessage = {
   readonly tag: string;
   readonly reason?: string;
@@ -48,7 +71,31 @@ function messagesWithin(root: ts.Node) {
     if (ts.isNewExpression(node) && ts.isIdentifier(node.expression)) {
       const input = node.arguments?.[0];
       if (input !== undefined && ts.isObjectLiteralExpression(input)) {
-        const message = text(property(input, "message"));
+        const messageNode = property(input, "message");
+        const sourceFile = node.getSourceFile();
+        const constant =
+          messageNode !== undefined && ts.isIdentifier(messageNode)
+            ? sourceFile.statements
+                .flatMap((statement) =>
+                  ts.isVariableStatement(statement)
+                    ? statement.declarationList.declarations.filter(
+                        (declaration) =>
+                          ts.isIdentifier(declaration.name) &&
+                          declaration.name.text === messageNode.text,
+                      )
+                    : [],
+                )
+                .at(0)?.initializer
+            : undefined;
+        const message =
+          text(messageNode) ??
+          text(constant) ??
+          (messageNode !== undefined &&
+          ts.isPropertyAccessExpression(messageNode) &&
+          ts.isIdentifier(messageNode.expression) &&
+          messageNode.expression.text === "REFUSAL_WORDS"
+            ? refusalWord(messageNode.name.text)
+            : undefined);
         const reason = text(property(input, "reason"));
         if (message !== undefined) {
           const file = node.getSourceFile();
@@ -81,17 +128,172 @@ const reasons = {
   conflict: ["kin/work/billMail/billSenders.ts", "This billing address has already changed."],
 } satisfies Record<Exclude<Reason, "no_models">, readonly [string, string]>;
 
-const specific: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> = {
+const unavailableCopy = "Avalon Flow is unavailable.";
+const chatService = "kin/chat/KinChatService.ts";
+const recordRows = "kin/work/recordRows.ts";
+const workUnavailable = [recordRows, "Work is unavailable right now. Try again."] as const;
+const connectionService = "kin/connections/ConnectionsService.ts";
+const connectionUnavailable = [connectionService, "Avalon Flow is unavailable.", "fail"] as const;
+const watchMissing = ["kin/watches/readRpcs.ts", "No such company here."] as const;
+const chatMissing = [chatService, "Avalon Flow record not found."] as const;
+const chatRefused = [chatService, "Chat operation not allowed."] as const;
+const specific: Readonly<Record<string, ReadonlyArray<readonly [string, string, string?]>>> = {
+  "kin.org.setTeamAgent": [["kin/people/rpcHandlers.ts", unavailableCopy]],
+  "kin.billSenders.list": [["kin/work/billMail/rpcHandlers.ts", "No such org here."]],
+  "kin.work.matchPartner": [
+    [
+      "kin/work/partnersOwed.ts",
+      "New expenses arrived since you opened this. Nothing was changed; look again.",
+    ],
+  ],
+  "kin.memory.saveRules": [
+    [
+      "kin/memory/MemoryWriter.ts",
+      "Standing rules changed since you opened them.",
+      "@KinMemoryRulesChanged",
+    ],
+  ],
+  "kin.widgets.act": [
+    ["kin/questions/KinAsks.ts", "This card changed or was answered. Look at it again."],
+  ],
+  "kin.asks.get": [["kin/questions/KinAsks.ts", "Avalon Flow record not found."]],
+  "kin.people.linkDevice": [
+    ["kin/people/KinPeople.ts", "The owner links devices from Settings, Sharing & access."],
+  ],
+  "kin.budget.set": [["kin/lead/KinBudget.ts", "Avalon Flow budget operation not allowed."]],
+  "kin.work.lists": [[recordRows, ownerOnlyWork]],
+  "kin.work.cash": [[recordRows, ownerOnlyWork]],
+  "kin.work.companyProfile": [[recordRows, ownerOnlyWork]],
+  "kin.money.subscribe": [[recordRows, ownerOnlyWork]],
+  "kin.work.dates": [[recordRows, ownerOnlyWork]],
+  "kin.work.list": [[recordRows, ownerOnlyWork]],
+  "kin.work.files": [[recordRows, ownerOnlyWork]],
+  "kin.work.deals": [
+    ["kin/work/ownerClients.ts", "Only the owner or a co-owner can open Clients for you."],
+  ],
+  "kin.work.parties": [
+    workUnavailable,
+    ["kin/work/ownerClients.ts", "Only the owner or a co-owner can open Clients for you."],
+  ],
+  "kin.work.projects": [
+    workUnavailable,
+    ["kin/work/ownerClients.ts", "Only the owner or a co-owner can open Clients for you."],
+  ],
+  "kin.work.project": [workUnavailable, [recordRows, ownerOnlyWork]],
+  "kin.chat.subscribe": [chatMissing],
+  "kin.chats.subscribe": [chatMissing],
+  "kin.chat.history": [chatMissing],
+  "kin.messages.send": [chatRefused, chatMissing],
+  "kin.chats.createDirect": [chatRefused, chatMissing],
+  "kin.groups.rename": [["kin/chat/KinGroups.ts", "A group needs a name.", "invalid"]],
+  "kin.groups.create": [
+    ["kin/chat/KinGroups.ts", "A group needs a name.", "invalid"],
+    ["kin/chat/KinGroups.ts", "Only the owner or a co-owner can make a group."],
+  ],
+  "kin.chat.pin": [["kin/chat/pins.ts", "This chat has three pins. Unpin one first."]],
+  "kin.connections.get": [
+    [connectionService, "Avalon Flow couldn't find that connection.", "fail"],
+    connectionUnavailable,
+  ],
+  "kin.connections.list": [connectionUnavailable],
+  "kin.connections.add": [connectionUnavailable],
+  "kin.connections.calls": [connectionUnavailable],
+  "kin.connections.mine": [connectionUnavailable],
+  "kin.connections.mineSignInStart": [connectionUnavailable],
+  "kin.connections.signInStart": [connectionUnavailable],
+  "kin.connections.signInFinish": [connectionUnavailable],
+  "kin.connections.setSignInClient": [connectionUnavailable],
+  "kin.connections.remove": [connectionUnavailable],
+  "kin.connections.update": [connectionUnavailable],
+  "kin.connections.setKey": [connectionUnavailable],
+  "kin.connections.acceptToolChanges": [connectionUnavailable],
+  "kin.connections.mineRemove": [connectionUnavailable],
+  "kin.watches.list": [watchMissing],
+  "kin.watches.log": [watchMissing],
+  "kin.watches.look": [watchMissing],
+  "kin.bills.list": [
+    [recordRows, ownerOnlyWork],
+    ["kin/work/bills.ts", "No such bill."],
+  ],
+  "kin.work.party": [workUnavailable],
   "kin.work.subscribe": [
     ["kin/streamBehind.ts", "Too many changes waiting. Resume from the last received number."],
   ],
 };
 
-function fromSource(file: string, message: string, reason?: string) {
+const disabledCopy = "Avalon Flow is not running on this host.";
+// A wrapper is only evidence for handlers that actually call it, not for the entire error union.
+const wrappers = [
+  [
+    "kin/chat/rpcHandlers.ts",
+    /\b(?:services|viewer)\b|\b(?:group|pins|visualHosts|setLeadPaused)\(/,
+    [disabledCopy, unavailableCopy],
+  ],
+  ["kin/people/rpcHandlers.ts", /\brun\(/, [unavailableCopy]],
+  ["kin/watches/rpcHandlers.ts", /\brun\(/, [unavailableCopy]],
+  ["kin/work/billMail/rpcHandlers.ts", /\brun\(/, [unavailableCopy]],
+  ["kin/work/statements/bankSenderRpcHandlers.ts", /\brun\(/, [unavailableCopy]],
+  ["kin/memory/rpcHandlers.ts", /Effect.catchDefect\(defect\)/, [unavailableCopy]],
+  ["kin/recommend/rpcHandlers.ts", /\brun\(/, [unavailableCopy]],
+  ["kin/tasksKey/rpcHandlers.ts", /\brun\(/, [unavailableCopy]],
+  ["kin/shell/rpcHandlers.ts", /yield\* unavailable/, [unavailableCopy]],
+  ["kin/social/rpcHandlers.ts", /\bcall\(/, [disabledCopy]],
+  ["kin/pictures/rpcHandlers.ts", /\bcall\(/, [disabledCopy]],
+  ["kin/arrivals/rpcHandlers.ts", /\bcall\(/, [disabledCopy]],
+  [
+    "kin/connections/rpcHandlers.ts",
+    /\b(?:call|github|watching)\(|yield\* disabled/,
+    [disabledCopy],
+  ],
+  ["kin/appRequirement.ts", /Effect.fail\(unavailable\)/, [unavailableCopy]],
+] as const;
+
+export function deviceScopeError(method: string) {
+  if (!Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method))
+    throw new Error(`No guarded RPC scope evidence for ${method}`);
+  const scope = CLIENT_GUARDED_RPC_SCOPES[method as keyof typeof CLIENT_GUARDED_RPC_SCOPES];
+  const auth = read("auth/RpcAuthorization.ts").text;
+  const template = "The authenticated token is missing required scope: ${requiredScope}.";
+  if (!auth.includes("`" + template + "`"))
+    throw new Error("Refresh the simulator's scope refusal from RpcAuthorization.ts");
+  return {
+    _tag: "EnvironmentAuthorizationError",
+    message: template.replace("${requiredScope}", scope),
+    ...authScopeRequiredResponse(scope),
+  } as const;
+}
+
+function fromCall(file: string, helper: string, message: string): SourceMessage {
+  const source = read(file);
+  let hit: SourceMessage | undefined;
+  function visit(node: ts.Node) {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === helper &&
+      text(node.arguments[helper === "fail" ? 1 : 0]) === message
+    ) {
+      const reason = helper === "invalid" ? "invalid_state" : text(node.arguments[0]);
+      if (reason !== undefined)
+        hit = {
+          tag: "KinChatError",
+          reason,
+          message,
+          source: `${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`,
+        };
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  if (hit === undefined) throw new Error(`Refresh server message provenance: ${file}: ${message}`);
+  return hit;
+}
+
+function fromSource(file: string, message: string, reason?: string, tag = "KinChatError") {
   const source = read(file);
   const hit = messagesWithin(source).find(
     (entry) =>
-      entry.tag === "KinChatError" &&
+      entry.tag === tag &&
       entry.message === message &&
       (reason === undefined || entry.reason === reason),
   );
@@ -106,7 +308,15 @@ function handlerMessages() {
   const work = "kin/work/rpcHandlers.ts";
   const disabled = fromSource(...reasons.disabled);
   const unavailable = fromSource(...reasons.unavailable);
-  for (const file of NodeFS.globSync(["kin/**/rpcHandlers.ts", "ws.ts"], { cwd: server })) {
+  for (const file of NodeFS.globSync(
+    [
+      "kin/**/rpcHandlers.ts",
+      "kin/work/statements/bankSenderRpcHandlers.ts",
+      "kin/appRequirement.ts",
+      "ws.ts",
+    ],
+    { cwd: server },
+  )) {
     const source = read(file);
     function visit(node: ts.Node) {
       if (
@@ -123,8 +333,20 @@ function handlerMessages() {
             if (/\bcall\(/.test(handler)) examples.push(unavailable);
           }
         }
-        for (const [path, message] of specific[method] ?? [])
-          examples.push(fromSource(path, message));
+        const handler = node.initializer.getText();
+        for (const [path, call, copies] of wrappers) {
+          if (file === path && call.test(handler)) {
+            for (const message of copies) examples.push(fromSource(path, message));
+          }
+        }
+        for (const [path, message, helper] of specific[method] ?? [])
+          examples.push(
+            helper === undefined
+              ? fromSource(path, message)
+              : helper.startsWith("@")
+                ? fromSource(path, message, undefined, helper.slice(1))
+                : fromCall(path, helper, message),
+          );
         if (examples.length > 0) methods.set(method, [...(methods.get(method) ?? []), ...examples]);
       }
       ts.forEachChild(node, visit);
@@ -179,6 +401,36 @@ export function lintRuleMessage(rule: SimRule, methods: ReadonlyArray<string>) {
   const reason = "reason" in action.error ? action.error.reason : undefined;
   const match = methodMatches(rule.match.method);
   for (const method of methods.filter((method) => match.test(method))) {
+    if (
+      _tag === "KinMemoryRulesTooLarge" &&
+      (method === "kin.memory.readRules" || method === "kin.memory.saveRules") &&
+      "sizeBytes" in action.error &&
+      typeof action.error.sizeBytes === "number" &&
+      "maxBytes" in action.error &&
+      action.error.maxBytes === 262_144 &&
+      action.error.sizeBytes > action.error.maxBytes &&
+      read("kin/memory/Memory.ts").text.includes("maxBlobBytes = 256 * 1024;") &&
+      read("kin/memory/MemoryWriter.ts").text.includes(
+        "`The saved standing rules are ${sizeBytes} bytes, above the ${maxBlobBytes}-byte limit; replace them with a shorter rulebook.`",
+      ) &&
+      message ===
+        `The saved standing rules are ${action.error.sizeBytes} bytes, above the ${action.error.maxBytes}-byte limit; replace them with a shorter rulebook.`
+    )
+      continue;
+    if (
+      _tag === "EnvironmentAuthorizationError" &&
+      Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
+    ) {
+      const real = deviceScopeError(method);
+      if (
+        message === real.message &&
+        "requiredScope" in action.error &&
+        action.error.requiredScope === real.requiredScope &&
+        "requiredPermission" in action.error &&
+        action.error.requiredPermission === real.requiredPermission
+      )
+        continue;
+    }
     if (
       !messageExamples(method).some(
         (entry) =>

@@ -13,14 +13,14 @@ export const budgetRead = replace("kin.budget.get", {
 
 export default {
   id: "other.daily-limit.refused",
-  title: "Company details: the host refuses a daily limit change",
+  title: "Company details: the host cannot save a daily limit change",
   covers: [
     "web.daily-limit.failed-failed",
     "web.daily-limit.failed-setfailed-asyncresult-isfailure-outcome",
   ],
   as: "owner",
   open: { web: "/kin?settings=company&at=kin-daily-limit" },
-  rules: [budgetRead, readFault("kin.budget.set", "refused")],
+  rules: [budgetRead, readFault("kin.budget.set", "busy")],
   steps: [
     { do: "tap", target: "Daily limit" },
     { do: "tap", target: "No limit" },

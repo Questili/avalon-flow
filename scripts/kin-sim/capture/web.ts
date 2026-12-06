@@ -14,6 +14,7 @@ import { startMotion } from "./motion.ts";
 import { motionBrowser } from "./motion-browser.ts";
 import type { SimScenario, Theme, WebAction, WebAnchor } from "../types.ts";
 import { checkAnchor, inViewport, settleWeb, webAction, webTimeout } from "./web-actions.ts";
+import { applyDeviceNetwork, setHttpFaults } from "../faults/web-network.ts";
 import { webUrl } from "./web-route.ts";
 
 export const webSizes = SIZES.map(({ width, height }) => ({ width, height }));
@@ -39,6 +40,7 @@ export async function signInWeb(host: Host, scenario: SimScenario) {
 async function reset(host: Host) {
   await Promise.all([
     host.sim.setRules([]),
+    setHttpFaults(host.sim, []),
     host.sim.online(),
     host.sim.unloadTape(),
     host.sim.clock(1),
@@ -155,7 +157,9 @@ export async function runWeb(
     });
     if (!proof?.setupAfter) await applyControls(host.sim, scenario, source);
     else if (proof.setupAfter.rules) await host.sim.setRules(proof.setupAfter.rules);
-    const before = (await host.sim.state()).ruleHits ?? {};
+    const initial = await host.sim.state();
+    await applyDeviceNetwork(context, initial);
+    const before = initial.ruleHits ?? {};
     const motion = scenario.motion
       ? await startMotion(page, NodePath.join(dir, "motion"), audit)
       : undefined;
@@ -183,6 +187,7 @@ export async function runWeb(
           }
         }
       };
+      proof?.beforeNavigation?.(page);
       await page.goto(url.href, { waitUntil: "domcontentloaded" });
       let initialHits: Readonly<Record<string, number>> = {};
       if (proof?.setupAfter) {
@@ -192,7 +197,9 @@ export async function runWeb(
         await scenario.setup?.(host.sim);
         await applyControls(host.sim, scenario, source);
       }
-      const armed = (await host.sim.state()).ruleHits ?? {};
+      const armedState = await host.sim.state();
+      if (proof?.setupAfter) await applyDeviceNetwork(context, armedState);
+      const armed = armedState.ruleHits ?? {};
       await walk(proof?.before);
       await proof?.preparePage?.(page);
       if (proof?.afterPaint) {
@@ -203,9 +210,13 @@ export async function runWeb(
             ),
         );
         await proof.afterPaint(host.sim);
+        await applyDeviceNetwork(context, await host.sim.state());
       }
       await walk(poseSteps);
-      await proof?.afterSteps?.(host.sim);
+      if (proof?.afterSteps) {
+        await proof.afterSteps(host.sim);
+        await applyDeviceNetwork(context, await host.sim.state());
+      }
       await walk(proof?.after);
       await proof?.check?.(page);
       await page.bringToFront();

@@ -105,7 +105,7 @@ export const receiptUndoRefused = {
     "web.turn-receipt.failed-asyncresult-isfailure-outcome",
     "web.turn-receipt.failed-refused-id-row-id",
   ],
-  setup: reply([readFault(action, "refused")]),
+  setup: reply([readFault(action, "busy")]),
   steps: undoSteps,
   settle: { text: "You cannot read this part of the studio." },
 } satisfies SimScenario;

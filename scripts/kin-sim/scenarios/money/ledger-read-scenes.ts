@@ -1,36 +1,25 @@
 import { KIN_MONEY_PARTS } from "@t3tools/contracts";
 
-import { busy, disconnectedRead, failure, plainMoney, scene, tap } from "./fixtures.ts";
+import { busy, disconnectedRead, plainMoney, scene, tap } from "./fixtures.ts";
 import { invoice, phoneInvoice } from "./invoice-fixtures.ts";
 import { budgetRead, morePage, receiptsRead } from "./ledger-fixtures.ts";
 
-const changed =
-  "This changed while you were looking at it. Here is the latest, so check it and try again.";
-const invalid = "This money request did not complete.";
-
-const fault = {
-  offline: disconnectedRead,
-  busy,
-  conflict: (method: string) => failure(method, "conflict"),
-  invalid: (method: string) => failure(method, "invalid_state"),
-};
-
+const fault = { offline: disconnectedRead, busy };
 type Fault = keyof typeof fault;
 
-const receiptText = (kind: Exclude<Fault, "busy">) =>
-  kind === "offline"
-    ? "Couldn't load receipts. Check your connection to the server and try again."
-    : kind === "conflict"
-      ? changed
-      : invalid;
-
 export function receiptReadFailure(kind: Exclude<Fault, "busy">) {
-  return scene(`receipts.read-${kind}`, `Receipt list: ${kind}`, morePage, receiptText(kind), {
-    rules: [plainMoney, fault[kind](receiptsRead)],
-    phone: "Money → More in Money → Receipts",
-    steps: [tap("Receipts")],
-    covers: [`phone.receipts.receipts-failed-${kind}`],
-  });
+  return scene(
+    `receipts.read-${kind}`,
+    `Receipt list: ${kind}`,
+    morePage,
+    "Couldn't load receipts. Check your connection to the server and try again.",
+    {
+      rules: [plainMoney, fault[kind](receiptsRead)],
+      phone: "Money → More in Money → Receipts",
+      steps: [tap("Receipts")],
+      covers: [`phone.receipts.receipts-failed-${kind}`],
+    },
+  );
 }
 
 export function budgetReadFailure(kind: Exclude<Fault, "busy">) {

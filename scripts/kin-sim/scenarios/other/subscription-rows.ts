@@ -125,7 +125,7 @@ export const subscriptionCancelRefused = {
   id: "other.subscriptions.cancel-refused",
   title: "Subscriptions: cancelling an entry is refused",
   covers: ["web.subscriptions.banner-error"],
-  setup: fixtureRows(1, false, [readFault("kin.work.update", "refused")]),
+  setup: fixtureRows(1, false, [readFault("kin.work.update", "busy")]),
   steps: [{ do: "tap", target: `Mark cancelled: ${name}` }],
   settle: { text: "You cannot read this part of the studio." },
 } satisfies SimScenario;

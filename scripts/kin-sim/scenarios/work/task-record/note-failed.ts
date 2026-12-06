@@ -1,7 +1,7 @@
 import { fixture, rule } from "../read-states.ts";
 import { taskRecord } from "../surfaces.ts";
 
-const problem = "The clinic's decision needs to be recorded first.";
+const problem = "Avalon Flow is unavailable.";
 export default fixture({
   id: "work.task-record.note-failed",
   title: "A task note fails without losing the person's text",
@@ -23,7 +23,7 @@ export default fixture({
   rules: [
     rule(
       "kin.work.comment",
-      { kind: "fail", error: { _tag: "KinChatError", reason: "invalid_state", message: problem } },
+      { kind: "fail", error: { _tag: "KinChatError", reason: "unavailable", message: problem } },
       taskRecord.match,
     ),
   ],

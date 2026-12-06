@@ -1,3 +1,4 @@
+import { serverFailureRule } from "../../faults/scenario-rules.ts";
 import { otherWebProof } from "./proof-expectations.ts";
 import {
   KinAsksGetRpc,
@@ -184,19 +185,13 @@ export const waitingFailure = {
   id: "other.waiting.answer-failed",
   title: "Waiting on you: the answer fails without disappearing",
   covers: ["web.waiting-on-you-question.failed-asyncresult-isfailure-result"],
-  setup: seededQuestion([readFault(method, "invalid")]),
+  setup: seededQuestion([readFault(method, "busy")]),
   steps: [...question.steps, { do: "tap", target: reply }],
-  settle: { text: "This card can't take that answer any more." },
+  settle: { text: "Avalon Flow is unavailable." },
 } satisfies SimScenario;
 
 const recheck = "Checking where this question stands…";
-const error = {
-  ...readFault(method, "changed"),
-  action: {
-    kind: "fail",
-    error: { _tag: "KinChatError", reason: "widget_changed", message: "The print date changed." },
-  },
-} satisfies SimRule;
+const error = serverFailureRule(method, "widget_changed");
 
 export const waitingLegacyReread = {
   ...waitingQuestion,
@@ -261,8 +256,8 @@ export const waitingCardFailed = {
   id: "other.waiting.card-failed",
   title: "Waiting on you: the one-tap answer is refused",
   covers: ["web.waiting-on-you-question.failed-asyncresult-isfailure-posted"],
-  setup: seededQuestion([readFault(method, "invalid")], { card: "blocks" }),
-  settle: { text: "This card can't take that answer any more." },
+  setup: seededQuestion([readFault(method, "busy")], { card: "blocks" }),
+  settle: { text: "Avalon Flow is unavailable." },
 } satisfies SimScenario;
 
 export const waitingCardReread = {

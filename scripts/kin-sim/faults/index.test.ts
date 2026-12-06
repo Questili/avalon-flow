@@ -184,3 +184,59 @@ it("accepts copy evidenced for a specific server method, rejecting invented or b
     "kin.work.list",
   );
 });
+
+it("keeps the owned web, phone and derived scenario rules source-backed", async () => {
+  const { listScenarios } = await import("../core/scenarios.ts");
+  const { checkScenarioFaults } = await import("./lint.ts");
+  const owned = new Set([
+    "chat-shell",
+    "chat-messages",
+    "other",
+    "money",
+    "settings",
+    "work",
+    "_faults",
+  ]);
+  const scenarios = (await listScenarios()).filter(({ path }) =>
+    owned.has(path.split("/scenarios/")[1]?.split("/")[0] ?? ""),
+  );
+  const result = checkScenarioFaults(scenarios);
+  expect(result.count).toBeGreaterThan(700);
+  expect(result.failures).toEqual([]);
+});
+
+it("rejects both invented refusal copy and a refusal with the wrong wire permission", async () => {
+  const { deviceRefusalRule } = await import("./scenario-rules.ts");
+  const method = "kin.chat.history";
+  const rule = deviceRefusalRule(method);
+  expect(() => lintRuleMessage(rule, [method])).not.toThrow();
+  if (rule.action.kind !== "fail") throw new Error("Expected a refusal fixture");
+  const wire = rule.action.error as Record<string, unknown>;
+  for (const error of [
+    { ...wire, message: "This device no longer has access." },
+    { ...wire, requiredPermission: "kin:work" },
+  ]) {
+    expect(() => lintRuleMessage({ ...rule, action: { kind: "fail", error } }, [method])).toThrow(
+      /no matching server message/,
+    );
+  }
+});
+
+it("rejects the old decoded Pulse fixture, then accepts its encoded wire payload", async () => {
+  const { KinPulseEvent } = await import("@t3tools/contracts");
+  const { assertWireRule } = await import("../core/rules.ts");
+  const codec = Schema.toCodecJson(KinPulseEvent);
+  const input = {
+    _tag: "snapshot",
+    hash: "negative-control",
+    read: { asOf: "2026-12-06T09:00:00.000Z", total: 0, facts: [] },
+  } as const;
+  const make = (value: unknown) => ({
+    id: "pulse-wire-control",
+    match: { method: "kin.pulse.subscribe" },
+    action: { kind: "replace" as const, value },
+  });
+  const decoded = Schema.decodeSync(codec)(input);
+  expect(() => assertWireRule(make(decoded))).toThrow(/invalid encoded replace/);
+  expect(() => assertWireRule(make(Schema.encodeSync(codec)(decoded)))).not.toThrow();
+});

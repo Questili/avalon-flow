@@ -20,7 +20,7 @@ export function assignment(state: "pick" | "holding" | "refused") {
       marker: { text: "Dev Malhotra" },
     });
   const pending = state === "holding";
-  const problem = "This task can only be reassigned by the project lead.";
+  const problem = "Avalon Flow is unavailable.";
   return fixture({
     ...base,
     covers: pending ? ["phone.task-assign.saving"] : ["phone.task-assign.problem"],
@@ -32,7 +32,7 @@ export function assignment(state: "pick" | "holding" | "refused") {
           ? { kind: "hang" }
           : {
               kind: "fail",
-              error: { _tag: "KinChatError", reason: "not_allowed", message: problem },
+              error: { _tag: "KinChatError", reason: "unavailable", message: problem },
             },
         taskRecord.match,
       ),

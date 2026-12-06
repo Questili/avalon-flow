@@ -5,9 +5,9 @@ export default scene(
   "bank-senders.add-failed",
   "Bank alert addresses: the host refuses the submission",
   alertsPage,
-  "This money request did not complete.",
+  "Avalon Flow is unavailable.",
   {
-    rules: [replace(bankSenders, { rows: [] }), failure("kin.bankSenders.add", "invalid_state")],
+    rules: [replace(bankSenders, { rows: [] }), failure("kin.bankSenders.add", "unavailable")],
     phone: phoneCompany + " → Add address → fill the three invented fields → Add address",
     steps: [...newSenderFields, tap("Add address")],
     covers: ["phone.bank-sender-add.problem"],

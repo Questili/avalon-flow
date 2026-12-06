@@ -10,7 +10,7 @@ export default nativeOnly(
         "sim-refused-before-delete",
         "kin.messages.send",
         "not_allowed",
-        "This chat is read-only.",
+        "Chat operation not allowed.",
       ),
     ],
     steps: [...sendSteps(message), { do: "tap", target: "Delete" }],

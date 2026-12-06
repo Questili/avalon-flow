@@ -5,9 +5,9 @@ export default scene(
   "payment.refused",
   "A partial payment is refused by the host",
   invoice,
-  "This money request did not complete.",
+  "Avalon Flow is unavailable.",
   {
-    rules: [failure("kin.work.recordPayment", "invalid_state")],
+    rules: [failure("kin.work.recordPayment", "unavailable")],
     phone: phoneInvoice + " → Record payment → enter 1200 → Record",
     steps: [
       tap("Record payment"),

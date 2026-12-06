@@ -27,7 +27,7 @@ export const staleRules: SimRule = {
     kind: "fail",
     error: {
       _tag: "KinMemoryRulesChanged",
-      message: "The paper catalogue rules changed while the form was open.",
+      message: "Standing rules changed since you opened them.",
       current: {
         text: "",
         revision: "1".repeat(40),
@@ -46,10 +46,11 @@ export const oversizeRules: SimRule = {
     kind: "fail",
     error: {
       _tag: "KinMemoryRulesTooLarge",
-      message: "The fixture's standing rules are too large.",
+      message:
+        "The saved standing rules are 270000 bytes, above the 262144-byte limit; replace them with a shorter rulebook.",
       revision: "2".repeat(40),
-      sizeBytes: 24_000,
-      maxBytes: 16_000,
+      sizeBytes: 270_000,
+      maxBytes: 262_144,
     },
   },
 };

@@ -4,9 +4,9 @@ export default scene(
   "expense.save-refused",
   "The host refused a new expense",
   "money",
-  "This money request did not complete.",
+  "Avalon Flow is unavailable.",
   {
-    rules: [failure("kin.work.newExpense", "invalid_state")],
+    rules: [failure("kin.work.newExpense", "unavailable")],
     phone: "Money → Add → Expense → fill the title and amount → Save expense",
     steps: [
       tap("Add"),

@@ -1,6 +1,6 @@
 import { otherWebProof } from "./proof-expectations.ts";
 import { newMenu, phoneNew } from "./new-menu.ts";
-import { hang, readFault } from "./read-faults.ts";
+import { hang } from "./read-faults.ts";
 import type { SimScenario } from "./types.local.ts";
 
 const open = { web: "/kin", phone: `${phoneNew}, then New group` };
@@ -8,12 +8,6 @@ const entrySteps = [
   { do: "tap", target: newMenu },
   { do: "tap", target: "New group" },
 ] as const;
-const submitSteps = [
-  ...entrySteps,
-  { do: "type", target: "Name", value: "Winter catalogue handoff" },
-  { do: "tap", target: "Create group" },
-] as const;
-
 export const groupDialog = {
   id: "other.new-group.dialog",
   title: "New group: seeded agents and people available",
@@ -40,17 +34,6 @@ export const groupLoading = {
   rules: [hang("kin.people.list")],
   steps: entrySteps,
   settle: { text: "Loading your agents and people…" },
-} satisfies SimScenario;
-
-export const groupFailure = {
-  id: "other.new-group.refused",
-  title: "New group: create is refused after naming it",
-  covers: ["web.new-group-add-to-group-dialog.banner-error"],
-  as: "owner",
-  open,
-  rules: [readFault("kin.groups.create", "refused")],
-  steps: submitSteps,
-  settle: { text: "You cannot read this part of the studio." },
 } satisfies SimScenario;
 
 export const groupPending = {
