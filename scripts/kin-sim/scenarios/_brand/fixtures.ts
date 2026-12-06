@@ -5,7 +5,14 @@ import { controlRequest } from "../../core/instance.ts";
 import * as NodeURL from "node:url";
 import { BRAND_CACHE, brandCacheKey } from "../../brand/copy.ts";
 import * as NodePath from "node:path";
-import { ServerConfig } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  defaultInstanceIdForDriver,
+  isUnconfiguredDefaultInstanceEnabled,
+  PROVIDER_DISPLAY_NAMES,
+  ProviderDriverKind,
+  ServerConfig,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 type Setup = (page: Page, host: Host) => Promise<(() => Promise<void>) | void>;
@@ -229,11 +236,38 @@ function configFixture(id: string, change: (config: WireConfig) => WireConfig): 
   };
 }
 type ProviderPose = "disabled" | "welcome" | "multiple" | "managed";
+function fixtureDriver(pose: ProviderPose) {
+  const primary = ProviderDriverKind.make(
+    DEFAULT_SERVER_SETTINGS.textGenerationModelSelection.instanceId,
+  );
+  if (pose === "managed" || pose === "welcome") return primary;
+  const alternatives = Object.keys(PROVIDER_DISPLAY_NAMES)
+    .map((driver) => ProviderDriverKind.make(driver))
+    .filter(
+      (driver) =>
+        driver !== primary &&
+        isUnconfiguredDefaultInstanceEnabled(defaultInstanceIdForDriver(driver)),
+    );
+  const [alternate] = alternatives;
+  if (alternatives.length !== 1 || alternate === undefined)
+    throw new Error("Provider brand fixtures expect exactly one other built-in default");
+  return alternate;
+}
+
+export function providerFixtureLabel(pose: ProviderPose) {
+  const label = PROVIDER_DISPLAY_NAMES[fixtureDriver(pose)];
+  if (!label) throw new Error(`No display label for provider fixture ${pose}`);
+  return label;
+}
+
 export function providerConfig(pose: ProviderPose): Setup {
   return configFixture(`brand-provider-${pose}`, (config) => {
-    const driver = pose === "multiple" || pose === "disabled" ? "claudeAgent" : "codex";
-    const provider = config.providers.find((one) => one.driver === driver);
-    if (!provider) throw new Error(`The isolated host has no ${driver} provider descriptor`);
+    const driver = fixtureDriver(pose);
+    const provider = config.providers.find(
+      (one) => one.instanceId === defaultInstanceIdForDriver(driver),
+    );
+    if (!provider)
+      throw new Error(`The isolated host has no default ${driver} provider descriptor`);
     const { message: _message, ...base } = provider;
     const settings =
       pose === "managed"

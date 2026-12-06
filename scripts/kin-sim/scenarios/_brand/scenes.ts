@@ -8,6 +8,7 @@ import {
   diskPressure,
   pairingReply,
   providerConfig,
+  providerFixtureLabel,
   providerCallback,
   storedDeviceLabels,
 } from "./fixtures.ts";
@@ -134,7 +135,7 @@ export const deepScenes: ReadonlyArray<BrandScene> = [
     },
     witness: { target: "text:Ambermill demo device", scroll: true },
   }),
-  settings("providers", "Providers and models", "Codex"),
+  settings("providers", "Providers and models", providerFixtureLabel("managed")),
   settings(
     "provider-disabled",
     "Providers and models",
@@ -143,7 +144,7 @@ export const deepScenes: ReadonlyArray<BrandScene> = [
       probe: true,
       setup: providerConfig("disabled"),
       async act(page) {
-        await text(page, "Claude").click();
+        await text(page, providerFixtureLabel("disabled")).click();
       },
     },
   ),
@@ -158,7 +159,11 @@ export const deepScenes: ReadonlyArray<BrandScene> = [
     setup: providerConfig("multiple"),
     async act(page) {
       await button(page, "Add provider").click();
-      await page.getByRole("radio", { name: /^Claude/ }).click();
+      await page
+        .getByRole("radio", {
+          name: new RegExp(`^${RegExp.escape(providerFixtureLabel("multiple"))}`),
+        })
+        .click();
     },
     witness: { target: "link:More info", scroll: true },
   }),
