@@ -1,0 +1,93 @@
+import { moreMoney, plainMoney } from "./money-plain.ts";
+import { hang } from "./read-faults.ts";
+import type { SimScenario, SimRule } from "./types.local.ts";
+
+const open = { ...moreMoney, phone: "Open Money, then More, then Goals" };
+const title = "Bind the winter catalogue";
+const fold = "Goals 1 behind";
+
+const goal = (index: number) =>
+  ({
+    recordId: `sim-goal-${index}`,
+    key: `G-${index}`,
+    title:
+      index === 1
+        ? title
+        : `Prepare the winter catalogue review packet for partner studio ${index}`,
+    rev: 1,
+    state: "open",
+    measure: "manual",
+    unit: "copies",
+    target: 100,
+    current: 15,
+    expected: 59,
+    startsOn: "2026-11-01",
+    dueOn: "2027-01-31",
+    behind: true,
+  }) as const;
+
+const goalRead = (count: number): SimRule => ({
+  id: "other.goal-fixture",
+  match: { method: "kin.goals.list" },
+  action: {
+    kind: "replace",
+    value: {
+      asOf: "2026-12-06T09:00:00.000Z",
+      goals: Array.from({ length: count }, (_, i) => goal(i + 1)),
+    },
+  },
+});
+
+export function goalsCount(count: 0 | 1 | 150): SimScenario {
+  const kind = count === 0 ? "empty" : count === 1 ? "one" : "huge";
+  return {
+    id: `other.goals.${kind}`,
+    title: `Goals: ${count} on record`,
+    covers: [
+      `web.goals.empty-list-length-0${count === 0 ? "" : "." + kind}`,
+      ...(count === 1
+        ? [
+            "web.goals.variant-goals-cansave",
+            "web.goals.variant-goals-cansave-2",
+            "web.goals.variant-props-pace-0-props-pace-1",
+          ]
+        : []),
+    ],
+    as: "owner",
+    open,
+    rules: [plainMoney, goalRead(count)],
+    steps: count === 0 ? [] : [{ do: "tap", target: `Goals ${count} behind` }],
+    settle: { text: count === 0 ? "Set-up" : title },
+  };
+}
+
+const editSteps = [
+  { do: "tap", target: fold },
+  { do: "tap", target: title },
+] as const;
+
+export const goalEditing = {
+  id: "other.goals.edit-manual",
+  title: "Goals: edit a manual goal",
+  covers: [
+    "web.goals.variant-goal-state-open",
+    "web.goals.variant-manual",
+    "web.goals.variant-manual-2",
+  ],
+  as: "owner",
+  open,
+  rules: [plainMoney, goalRead(1)],
+  steps: editSteps,
+  settle: { text: "Now at" },
+} satisfies SimScenario;
+
+export const goalPending = {
+  id: "other.goals.mark-reached-pending",
+  title: "Goals: reached write remains pending",
+  covers: ["web.goals.pending-kin-goals-reached", "web.goals.pending-kin-goals-remove"],
+  as: "owner",
+  open,
+  rules: [plainMoney, goalRead(1), hang("kin.goals.save")],
+  steps: [...editSteps, { do: "tap", target: "Mark reached" }],
+  settle: { text: "Mark reached" },
+} satisfies SimScenario;

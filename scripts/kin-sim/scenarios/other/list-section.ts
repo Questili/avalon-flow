@@ -33,7 +33,7 @@ export const listSectionFailed = {
 export const listSectionRefused = {
   id: "other.list-section.refused",
   title: "List place: work subscription is refused",
-  covers: ["web.list-section-page.failed-state-tag-refused"],
+  covers: ["web.list-section-page.failed-state-tag-refused", "web.list-section-page.notice-notice"],
   as: "owner",
   open,
   rules: [readFault(method, "refused")],

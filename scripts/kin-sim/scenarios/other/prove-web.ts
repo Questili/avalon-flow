@@ -24,7 +24,8 @@ import type { SimScenario } from "./types.local.ts";
 const people = { owner: "owner", "co-owner": "meera", lead: "dev", teammate: "zoya" } as const;
 
 export function substituteRoute(route: string, values: Readonly<Record<string, string>>) {
-  if (!/^\/kin(?:\/|\?|$)/.test(route)) throw new Error(`Expected an isolated Kin route: ${route}`);
+  if (route !== "/usage" && !/^\/kin(?:\/|\?|$)/.test(route))
+    throw new Error(`Expected an isolated Kin route: ${route}`);
   return route.replace(/\$([A-Za-z][A-Za-z0-9]*)/g, (_token, name: string) => {
     if (!Object.hasOwn(values, name) || !values[name])
       throw new Error(`Unknown route value ${name}`);
@@ -85,12 +86,12 @@ async function drive(page: Page, scenario: SimScenario) {
   }
 }
 
-async function settle(page: Page, scenario: SimScenario) {
+async function settle(page: Page, scenario: SimScenario, timeout = 25_000) {
   if (scenario.settle === "idle") await page.waitForLoadState("networkidle");
   else if ("ms" in scenario.settle) await page.waitForTimeout(scenario.settle.ms);
   else {
     const marker = named(page, scenario.settle.text);
-    await marker.waitFor({ timeout: 25_000 });
+    await marker.waitFor({ timeout });
     await marker.scrollIntoViewIfNeeded();
   }
 }
@@ -169,6 +170,12 @@ async function prove(name: string, out: string, ids: ReadonlyArray<string>) {
           try {
             await page.setViewportSize({ width: size.width, height: size.height });
             await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: size.width === 390 });
+            if (opened && scenario.settle !== "idle" && "text" in scenario.settle) {
+              opened = await settle(page, scenario, 2_000).then(
+                () => true,
+                () => false,
+              );
+            }
             if (!opened) {
               await page.goto("about:blank");
               apply(scenario.id);
@@ -184,7 +191,7 @@ async function prove(name: string, out: string, ids: ReadonlyArray<string>) {
               await document.fonts.ready;
             });
             const observations = await sim.state();
-            for (const rule of scenario.rules ?? []) {
+            for (const rule of scenario.rules ?? observations.rules) {
               if (!observations.rules.some((seen) => seen.id === rule.id && seen.hits > 0))
                 throw new Error(`Rule did not hit: ${rule.id}`);
             }

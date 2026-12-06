@@ -10,7 +10,7 @@ describe("other screen scenarios", () => {
     expect(scenarios.length).toBeGreaterThan(0);
     for (const { scenario } of scenarios) {
       expect(scenario.id).toMatch(/^other\.[a-z.-]+$/);
-      expect(scenario.open.web).toMatch(/^\/kin(?:\/|\?|$)/);
+      expect(scenario.open.web).toMatch(/^\/(?:usage$|kin(?:\/|\?|$))/);
       expect(scenario.covers.length).toBeGreaterThan(0);
       expect(scenario.covers.every((id) => id.startsWith("web."))).toBe(true);
       for (const rule of scenario.rules ?? []) {

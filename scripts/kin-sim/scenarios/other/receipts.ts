@@ -70,7 +70,9 @@ export function receiptsCount(count: 0 | 1 | 160): SimScenario {
       ...(count === 1
         ? ["web.receipts.variant-receipt-advance", "web.receipts.variant-canmake"]
         : []),
-      ...(count > 1 ? ["web.receipts.many-receipts-length-shown-all"] : []),
+      ...(count > 1
+        ? ["web.receipts.many-receipts-length-shown-all", "web.receipts.variant-receipt-void"]
+        : []),
     ],
     as: "owner",
     open,

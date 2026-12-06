@@ -20,4 +20,19 @@ export async function assertWebState(page: Page, id: string) {
       throw new Error("Cancel should be disabled while Create group is in flight");
     }
   }
+  const pendingButtons: Readonly<Record<string, ReadonlyArray<string>>> = {
+    "other.agent-page.pause-pending": ["Pause Finance"],
+    "other.goals.mark-reached-pending": ["Mark reached", "Remove goal"],
+    "other.company-time-zone.pending": ["Use UTC"],
+    "other.company-brand.saving": ["Saving…"],
+    "other.devices.link-pending": ["Link a device"],
+  };
+  for (const label of pendingButtons[id] ?? []) {
+    if (!(await page.getByRole("button", { name: label, exact: true }).isDisabled())) {
+      throw new Error(`${label} should be disabled while its write is in flight`);
+    }
+  }
+  if (id === "other.goals.empty") {
+    await page.getByRole("button", { name: /^Goals/ }).waitFor({ state: "hidden" });
+  }
 }
