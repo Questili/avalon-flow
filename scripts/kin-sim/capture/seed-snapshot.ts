@@ -33,6 +33,55 @@ async function copyPath(source: string, target: string) {
   });
 }
 
+async function relocateMemory(source: string, target: string) {
+  const memory = NodePath.join(target, "userdata", "kin");
+  const orgs = await NodeFSP.readdir(memory, { withFileTypes: true }).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  });
+  const oldRemote = NodePath.join(source, "userdata", "kin-dev-memory.git");
+  const newRemote = NodePath.join(target, "userdata", "kin-dev-memory.git");
+  await Promise.all(
+    orgs
+      .filter((org) => org.isDirectory())
+      .map(async (org) => {
+        const config = NodePath.join(memory, org.name, "memory", ".git", "config");
+        const before = await NodeFSP.readFile(config, "utf8").catch((error: unknown) => {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+          throw error;
+        });
+        if (before.includes(oldRemote))
+          await NodeFSP.writeFile(config, before.replaceAll(oldRemote, newRemote));
+      }),
+  );
+}
+
+function relocateDatabase(source: string, target: string, database: string) {
+  const { DatabaseSync } = sqlite();
+  const db = new DatabaseSync(NodePath.join(target, database));
+  const from = source + NodePath.sep;
+  const to = target + NodePath.sep;
+  const jsonPath = (path: string) => JSON.stringify(path).slice(1, -1);
+  try {
+    db.exec("BEGIN");
+    db.prepare(
+      "UPDATE projection_projects SET workspace_root = ? || substr(workspace_root, length(?) + 1) WHERE substr(workspace_root, 1, length(?)) = ?",
+    ).run(to, from, from, from);
+    for (const table of [
+      "orchestration_events",
+      "orchestration_v2_projection_provider_sessions",
+      "orchestration_v2_projection_checkpoint_scopes",
+    ]) {
+      db.prepare(
+        `UPDATE ${table} SET payload_json = replace(payload_json, ?, ?) WHERE instr(payload_json, ?) > 0`,
+      ).run(jsonPath(from), jsonPath(to), jsonPath(from));
+    }
+    db.exec("COMMIT");
+  } finally {
+    db.close();
+  }
+}
+
 export async function copySeed(source: string, target: string, snapshot: boolean) {
   await NodeFSP.mkdir(NodePath.join(target, "userdata"), { recursive: true, mode: 0o700 });
   await NodeFSP.mkdir(NodePath.join(target, "verify"), { recursive: true, mode: 0o700 });
@@ -61,4 +110,6 @@ export async function copySeed(source: string, target: string, snapshot: boolean
   } else {
     await copyPath(NodePath.join(source, database), NodePath.join(target, database));
   }
+  relocateDatabase(source, target, database);
+  await relocateMemory(source, target);
 }
