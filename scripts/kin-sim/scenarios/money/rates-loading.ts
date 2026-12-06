@@ -13,7 +13,6 @@ export default scene(
       "web.money-estimate.dialog-kin-currency-rates",
       "web.money-estimate.loading-state-tag-loading",
       "web.money-estimate.loading",
-      "web.money-estimate.loading-kin-currency-ratesfailed",
       "phone.rates.loading",
     ],
   },
