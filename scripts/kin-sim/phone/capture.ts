@@ -6,14 +6,14 @@ import { agentDevice } from "../capture/agent-device.ts";
 import { type Host } from "../capture/host.ts";
 import { withCleanup } from "../capture/lifecycle.ts";
 import { writeJson } from "../capture/manifest.ts";
-import { runPhone, type TextSize } from "../capture/phone.ts";
+import { runPhone, type CaptureDevice, type TextSize } from "../capture/phone.ts";
 import { applyScenario } from "../core/scenarios.ts";
 import { device as measuringDevice } from "../kit/phone/device.ts";
 import { measurePhoneFrame } from "../kit/phone/measure.ts";
 import type { SimScenario, Theme } from "../types.ts";
 import { connectPhone, phoneConnection, type PhoneSession } from "./connection.ts";
 import { planPhone } from "./plan.ts";
-import { requireWitness } from "./witness.ts";
+import { requireWitness, type PhoneWitness } from "./witness.ts";
 
 const analyzer = NodePath.resolve(import.meta.dirname, "../kit/phone/motion.py");
 
@@ -59,7 +59,10 @@ export async function capturePhonePose(input: {
           if (!startWithShelfClosed) return;
           const selector = 'label="2 settled threads"';
           await phone.run("scroll", "down", "--until", selector, "--max-passes", "6");
-          const screen = await phone.snapshot();
+          const screen = await visibleWitness(phone, device, {
+            text: "2 settled threads",
+            aboveDock: true,
+          });
           const shelf = screen.nodes.find(
             (node) => node.label === "2 settled threads" && node.rect && node.rect.height > 0,
           );
@@ -73,17 +76,7 @@ export async function capturePhonePose(input: {
           if ("text" in witness && !witness.aboveDock)
             await phone.run("wait", "text", witness.text, "12000");
           else await device.settle("idle");
-          let snapshot = await phone.snapshot();
-          if (witness.aboveDock) {
-            try {
-              requireWitness(snapshot, witness);
-            } catch {
-              await device.scroll(450);
-              await device.settle("idle");
-              snapshot = await phone.snapshot();
-            }
-          }
-          requireWitness(snapshot, witness);
+          const snapshot = await visibleWitness(phone, device, witness);
           if (
             snapshot.nodes.some((node) => /^Showing .+ can't be reached\./.test(node.label ?? ""))
           )
@@ -157,4 +150,22 @@ export async function capturePhonePose(input: {
 async function requireClosedShelf(phone: PhoneSession) {
   await phone.run("wait", "stable", "300", "5000");
   requireWitness(await phone.snapshot(), { text: "2 settled threads", expanded: false });
+}
+
+async function visibleWitness(phone: PhoneSession, device: CaptureDevice, witness: PhoneWitness) {
+  let snapshot = await phone.snapshot();
+  if (witness.aboveDock) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        requireWitness(snapshot, witness);
+        return snapshot;
+      } catch {
+        await device.scroll(450);
+        await device.settle("idle");
+        snapshot = await phone.snapshot();
+      }
+    }
+  }
+  requireWitness(snapshot, witness);
+  return snapshot;
 }
