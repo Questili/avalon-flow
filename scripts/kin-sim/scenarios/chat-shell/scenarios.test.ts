@@ -1,6 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import { listScenarios } from "../../core/scenarios.ts";
 import phoneCatalogue from "../../catalogue/phone.json" with { type: "json" };
+import webCatalogue from "../../catalogue/web.json" with { type: "json" };
 import { phoneCase, problemRule } from "./phone.ts";
 import { webCases } from "./web-cases.ts";
 import { detailCases } from "./web-detail-cases.ts";
@@ -63,7 +64,8 @@ it("keeps each web fixture individually discoverable with its assigned catalogue
   expect(web.map(({ scenario }) => scenario.id).toSorted()).toEqual(
     fixtures.map((scenario) => scenario.id).toSorted(),
   );
+  const known = new Set(webCatalogue.map((entry) => entry.id));
   for (const { scenario } of web) {
-    expect(scenario.covers.every((id) => id.startsWith("web."))).toBe(true);
+    expect(scenario.covers.every((id) => known.has(id))).toBe(true);
   }
 });

@@ -243,6 +243,8 @@ export const webCases = {
       screen("intro:first-message"),
       view("variant-intro"),
       view("empty-kin-chat-copy-sayhello"),
+      view("variant-prompt-send"),
+      view("variant-files-canattach"),
     ],
     { text: "Say hello to Chief of staff" },
     { setup: toMainChat, rules: [emptyFeed] },

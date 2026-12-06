@@ -138,6 +138,40 @@ const group = (
   );
 
 export const detailCases = {
+  "pairing-dialog": webCase(
+    "pairing-dialog",
+    "The no-host connection action opens Pairing",
+    [],
+    { label: "Pairing code" },
+    {
+      steps: [tap("Connect a server")],
+      rules: [reject("kin.orgs.list", "disabled", "No Kin on this host.")],
+    },
+  ),
+  "invite-spent": webCase(
+    "invite-spent",
+    "A well-formed join credential rejected by the local invite endpoint",
+    [],
+    { text: "This invite link no longer works" },
+    { route: "/kin/invite#invalid-simulator-invite" },
+  ),
+  "group-header-loading": webCase(
+    "group-header-loading",
+    "Group name is readable while its details are still loading",
+    [view("loading-props-onopenprofile-null")],
+    { css: "main h1:has-text('Print planning desk')" },
+    { setup: namedGroup, rules: [hang("kin.chat.members")] },
+  ),
+  "pin-strip-empty": webCase(
+    "pin-strip-empty",
+    "No pinned strip on a chat without pins",
+    [pin("empty-supported-strip-count-0-strip-first-null")],
+    { text: "No messages yet" },
+    {
+      setup: emptyGroup,
+      rules: [replace("kin.chat.pins", { pins: [] })],
+    },
+  ),
   "chat-removed": webCase(
     "chat-removed",
     "Viewer receives their own departure from a group",
