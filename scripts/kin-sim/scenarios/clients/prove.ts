@@ -5,7 +5,13 @@ import * as NodePath from "node:path";
 import type { Locator, Page } from "playwright-core";
 import { SIZES } from "../../../kin-lookbook/manifest.ts";
 import { deviceInvite } from "../../../kin-verify/actors.ts";
-import { instanceOf, mintPairing, readState, ROOT } from "../../../kin-verify/instance.ts";
+import {
+  instanceOf,
+  mintPairing,
+  readState,
+  ROOT,
+  stopTree,
+} from "../../../kin-verify/instance.ts";
 import * as Web from "../../../kin-verify/web.ts";
 import { listScenarios } from "../../core/scenarios.ts";
 import type { SimScenario } from "../../types.ts";
@@ -77,32 +83,28 @@ async function prove(out: string, filters: ReadonlyArray<string>) {
     ({ scenario }) => scenario.open.web !== undefined && match(scenario.id),
   );
   if (selected.length === 0) throw new Error("No matching web scenarios");
-  const sessions = new Map<string, Web.WebSession>();
   await NodeFSP.mkdir(out, { recursive: true });
 
   for (const { scenario } of selected) {
     const person = actors[scenario.as];
     const route = scenario.open.web;
     if (route === undefined) continue;
-    let session = sessions.get(person);
-    if (session === undefined) {
-      session = await Web.openWeb(instance, person, {
+    const previousPid = readState(instance)?.chrome?.[person];
+    try {
+      const session = await Web.openWeb(instance, person, {
         pairingUrl: () =>
           web + "/pair#token=" + mintPairing(instance, "clients simulator proof").token,
         inviteSecret: () => deviceInvite(instance, person),
       });
-      session.page.setDefaultTimeout(15_000);
-      session.page.setDefaultNavigationTimeout(20_000);
-      await session.page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-      await session.page.addInitScript((origin) => {
+      const { page } = session;
+      page.setDefaultTimeout(15_000);
+      page.setDefaultNavigationTimeout(20_000);
+      await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+      await page.addInitScript((origin) => {
         if (location.origin === origin)
           localStorage.setItem("t3code:theme-appearance-mode", "light");
       }, web);
-      sessions.set(person, session);
-    }
-    const { page } = session;
-    const cdp = await page.context().newCDPSession(page);
-    try {
+      const cdp = await page.context().newCDPSession(page);
       for (const { width, height } of SIZES) {
         try {
           NodeChildProcess.execFileSync(
@@ -141,7 +143,8 @@ async function prove(out: string, filters: ReadonlyArray<string>) {
         }
       }
     } finally {
-      await cdp.detach();
+      const browserPid = readState(instance)?.chrome?.[person];
+      if (browserPid !== previousPid) await stopTree(browserPid);
     }
   }
 }

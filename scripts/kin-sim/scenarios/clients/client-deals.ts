@@ -31,7 +31,7 @@ export const one = scene("client-deals-one", {
   covers: [...section(`${rows}.one`), "phone.client.deals"],
   open,
   rules: [listReply(concerned.slice(0, 1), scope)],
-  steps: [showDeals],
+  steps: [showDeals, scrollTo("role=button[name=/^Clinic welcome packs[.]/]")],
   settle: dealTitle,
 });
 
@@ -49,6 +49,6 @@ export const huge = scene("client-deals-huge", {
       scope,
     ),
   ],
-  steps: [showDeals],
-  settle: "New deal",
+  steps: [showDeals, scrollTo("175 more")],
+  settle: "175 more",
 });

@@ -63,7 +63,7 @@ export const refused = readState(
   "A private client read is refused",
   "refused",
   fail(work, "not_allowed", "This client is private.", scope),
-  "This client isn't yours to see",
+  "This client doesn't exist or isn't shared with you.",
 );
 
 export const ownerActions = scene("client-owner-actions", {
@@ -157,7 +157,7 @@ export const tags = scene("client-tags", {
     ...page,
     party: { ...page.party, tags: ["Embossed cover", "Printed samples"] },
   })),
-  steps: [scrollTo("Printed samples")],
+  steps: [tap("role=button[name=/^Details Address/]"), scrollTo("Printed samples")],
   settle: "Printed samples",
 });
 

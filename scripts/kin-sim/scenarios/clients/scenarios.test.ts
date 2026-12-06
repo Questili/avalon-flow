@@ -1,6 +1,8 @@
+/// <reference types="vite-plus/client" />
+
 import { WsRpcGroup } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import { listScenarios } from "../../core/scenarios.ts";
 import type { SimScenario } from "../../types.ts";
 

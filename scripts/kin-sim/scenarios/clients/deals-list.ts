@@ -39,7 +39,10 @@ export const one = scene("deals-one", {
 export const many = scene("deals-huge", {
   title: "A full pipeline with long deal titles in two currencies",
   covers: [...list("empty-empty.huge", "variant-board"), "phone.deals.many", "phone.deals.pinned"],
-  open,
+  open: {
+    web: dealsRoute,
+    phone: `${phoneDeals} → scroll the deal rows with Mine / Everyone in view`,
+  },
   rules: [reply("kin.work.deals", dealList(manyRows, { more: 250 }))],
   settle: "250 more not shown; narrow the filters to see them.",
 });

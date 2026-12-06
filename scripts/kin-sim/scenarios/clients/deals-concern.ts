@@ -27,7 +27,10 @@ export const summary = scene("deals-concerns", {
 
 export const loading = scene("deals-concern-loading", {
   title: "Loading the deals that raised a concern",
-  covers: list("dialog-kin-deals-raisedby", "loading-kin-deals-refused"),
+  covers: [
+    ...list("dialog-kin-deals-raisedby", "loading-kin-deals-refused"),
+    "phone.deals-concern.loading",
+  ],
   open,
   steps,
   rules: [hold("kin.work.deals", { concern }), listReply(concerned)],
