@@ -1,4 +1,4 @@
-import type { KinFacePose } from "@t3tools/client-runtime/kin/kinFaceMotion";
+import type { KinFacePose } from "../../../packages/client-runtime/src/kin/kinFaceMotion.ts";
 
 type Frame = {
   readonly x: number;

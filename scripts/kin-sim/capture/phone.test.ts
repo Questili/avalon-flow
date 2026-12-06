@@ -35,6 +35,7 @@ function fakeDevice(log: unknown[][], failTap?: Error): CaptureDevice {
   };
   return {
     open: (link) => record("open", link),
+    findText: (target) => record("find-text", target),
     longpress: (target, ms) => record("longpress", target, ms),
     tap: async (target) => {
       await record("tap", target);
@@ -176,7 +177,10 @@ it("resolves a scenario link after setup and runs live control after native step
       calls.push(["resolve"]);
       return "kin-test://kin/fixture";
     },
-    steps: [{ do: "longpress", target: 'label="Message"', ms: 700 }],
+    steps: [
+      { do: "longpress", target: 'label="Message"', ms: 700 },
+      { do: "find-text", target: "Paper proof" },
+    ],
     afterSteps: async () => {
       calls.push(["fault"]);
     },
@@ -191,6 +195,7 @@ it("resolves a scenario link after setup and runs live control after native step
     ["resolve"],
     ["open", "kin-test://kin/fixture"],
     ["longpress", 'label="Message"', 700],
+    ["find-text", "Paper proof"],
     ["fault"],
     ["settle", { ms: 0 }],
     ["verify"],

@@ -23,11 +23,12 @@ export const recipe = (
 });
 export const tap = (label: string) =>
   ({ do: "tap", target: `label=${JSON.stringify(label)}` }) as const;
+export const findText = (target: string) => ({ do: "find-text", target }) as const;
 export const waitFor = (target: string) => ({ do: "wait", target }) as const;
 export const scrollTo = (label: string, direction = 1) =>
   ({ do: "scroll", target: tap(label).target, value: String(direction) }) as const;
 export const type = (label: string, value: string) =>
-  ({ do: "type", target: tap(label).target, value }) as const;
+  ({ do: "type", target: `editable=true ${tap(label).target}`, value }) as const;
 export const steps = (...items: ReadonlyArray<PhoneStep>) => items;
 export const failureWords = {
   offline: "Check your connection to the server and try again.",

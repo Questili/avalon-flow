@@ -177,8 +177,19 @@ const failedFaceRecipe = recipe(chief, actualFace("failed"), {
 
 export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
   "agent-face.idle": recipe(chief, actualFace("idle"), {
-    rules: [replace(chat, blankChat)],
-    ruleHits: held,
+    resolveRoute: async (sim, link) => {
+      const seed = await seedFor(sim);
+      const rows = await inboxRows(sim);
+      const main = rows.find((row) => row.chatId === seed.agents.chief?.ownerChatId);
+      if (!main) throw new Error("No seeded Chief of staff chat to copy");
+      const chatId = "sim-shell-a-quiet-face";
+      await sim.setRules([
+        replace(inbox, snapshot([{ ...main, chatId, unread: 0 }])),
+        replace(chat, blankChat),
+      ]);
+      return nativeChatLink(link, await toChat(sim, chatId));
+    },
+    ruleHits: [inbox + ":replace", ...held],
   }),
   "agent-face.working": recipe(chief, actualFace("reading"), {
     ...(waitFixture.setup ? { setup: waitFixture.setup } : {}),

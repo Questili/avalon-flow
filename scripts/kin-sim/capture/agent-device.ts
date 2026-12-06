@@ -54,6 +54,7 @@ export function agentDevice(
   };
   return {
     open: (link) => run("open", app, link),
+    findText: (name) => run("find", "text", name, "click"),
     longpress: (name, ms = 650) => run("longpress", name, String(ms)),
     tap: (name) => run("press", name),
     type: async (value, name) => {

@@ -10,6 +10,7 @@ import {
   chief,
   company,
   failureWords,
+  findText,
   org,
   recipe,
   scrollTo,
@@ -74,7 +75,10 @@ const askErrorTypes = {
   conflict: "failed:conflict",
   invalid: "failed:invalid",
 } as const;
-const openAsk = steps(waitFor("I asked you a question about the proofs."), tap("Open"));
+const openAsk = steps(
+  waitFor("I asked you a question about the proofs."),
+  findText("I asked you a question about the proofs."),
+);
 const askSetup =
   (key: keyof typeof askErrorTypes | "loading") =>
   async (sim: Parameters<NonNullable<typeof askFixture.setup>>[0]) => {
