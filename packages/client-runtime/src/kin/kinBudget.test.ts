@@ -1,5 +1,5 @@
 import { KinAgentId, KinOrgId, type KinBudget } from "@t3tools/contracts";
-import { mFallback } from "gt-i18n";
+import { mFallback, type M } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -45,7 +45,7 @@ describe("the daily limit", () => {
   });
 
   it("words every choice and today's use through the resolver it is given", () => {
-    const loud = (message: Parameters<typeof mFallback>[0]) => mFallback(message).toUpperCase();
+    const loud = ((message, options) => String(mFallback(message, options)).toUpperCase()) as M;
     const scaled = {
       ...budget(1_000_000, null),
       leadUnits: 250_000,
