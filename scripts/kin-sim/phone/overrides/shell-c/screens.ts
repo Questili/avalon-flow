@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { blankChat } from "../../../scenarios/chat-shell/fixture.ts";
 import type { SimHandle } from "../../../types.ts";
 import type { PhoneOverride } from "../chat-shell.ts";
+import { disconnect } from "./transitions.ts";
 import {
   at,
   chief,
@@ -49,6 +50,13 @@ const inviteName = (value: string) => ({
   target: 'editable=true label="Their name"',
 });
 const sendInvite = [...invite, inviteName(name), tap("Make link")];
+const fakeInvite = returnValue(inviteMethod, {
+  inviteId: "phone-sim-proof",
+  secret: "invalid-fixture-proof-only",
+  displayName: name,
+  handle: "piper-vale",
+  expiresAt: "2030-12-06T09:00:00.000Z",
+});
 const firstChat = returnValue(chatMethod, blankChat);
 const profile = org + "/people/kin-default-owner";
 const bank = returnValue("kin.bankSenders.list", {
@@ -230,18 +238,16 @@ export const screenRecipes: Readonly<Record<string, PhoneOverride>> = {
     rules: [reject(inviteMethod, "invalid_state", "The print team's join link couldn't be made.")],
   }),
   "invite.refused": at(team, "This team has reached its invite limit.", { steps: sendInvite }),
-  "invite-link.ready": at(team, "Share link", {
-    steps: sendInvite,
-    rules: [
-      returnValue(inviteMethod, {
-        inviteId: "phone-sim-proof",
-        secret: "invalid-fixture-proof-only",
-        displayName: name,
-        handle: "piper-vale",
-        expiresAt: "2030-12-06T09:00:00.000Z",
-      }),
-    ],
-  }),
+  "invite-link.ready": at(team, "Share link", { steps: sendInvite, rules: [fakeInvite] }),
+  "invite-link.dropped": at(
+    team,
+    `The connection dropped before the link could be shown. Make a new link for ${name} from Team once you're back online.`,
+    {
+      steps: [...sendInvite, wait("Share link")],
+      rules: [fakeInvite],
+      afterSteps: disconnect,
+    },
+  ),
   "qr-code.shown": at(
     profile + "/devices",
     "Scan this with the new phone, or open the link in the new browser.",
@@ -267,7 +273,10 @@ export const screenRecipes: Readonly<Record<string, PhoneOverride>> = {
   "this-phone.about": phone("About"),
   "this-phone.your-kin": phone("The computer your Avalon Flow runs on."),
   "this-phone.devices-row": phone("Your devices"),
-  "this-phone.other-teams": { ...phone("Other teams on this phone"), as: "teammate" },
+  "this-phone.other-teams": {
+    unavailable:
+      "Other teams shows a joined team other than the selected host. The assigned fixture has only one saved team; proof requires a second isolated host.",
+  },
   "this-phone.connected": phone(" · Connected"),
   "this-phone.sign-out": phone("Sign out of Ambermill Studio"),
   "this-phone.forget": at(
@@ -285,6 +294,28 @@ export const screenRecipes: Readonly<Record<string, PhoneOverride>> = {
     ],
   }),
   "this-phone.offline": at("settings/kin", "Reconnect", { steps: thisPhone }),
+  "this-phone.reconnecting": at(
+    "settings/kin",
+    "Reconnecting…",
+    {
+      setup: disconnect,
+      steps: [...thisPhone, wait("Reconnect"), tap("Reconnect")],
+      settle: { ms: 0 },
+    },
+    { type: "Button", enabled: false },
+  ),
+  "this-phone.notice": at("settings/kin", "Ambermill Studio may still notify this phone", {
+    setup: disconnect,
+    steps: [
+      ...thisPhone,
+      wait("Ambermill Shell C"),
+      tap("Sign out of Ambermill Studio"),
+      wait(
+        "This phone signs out of Ambermill Studio on Ambermill Shell C and removes the chats it holds.",
+      ),
+      tap("Sign out"),
+    ],
+  }),
   "this-phone.reconnect-failed": at("settings/kin", "Couldn't reconnect", {
     steps: [...thisPhone, tap("Reconnect")],
   }),
