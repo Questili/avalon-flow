@@ -187,3 +187,17 @@ it("refuses a clipped text sliver when a readable height is required", () => {
   const readable = { ...clipped, rect: { ...clipped.rect, height: 24 } };
   expect(() => requireWitness({ nodes: [readable] }, { text, minimumHeight: 12 })).not.toThrow();
 });
+
+it("an omitted row needs a positive page witness and rejects a present row", () => {
+  const rect = { x: 0, y: 100, width: 200, height: 40 };
+  const more = { ref: "more", type: "StaticText", label: "More", rect };
+  const receipts = { ref: "fold", type: "Button", label: "Receipts. 1 receipt", rect };
+  const witness = { text: "More", withoutText: ["Receipts"] };
+  expect(() => requireWitness({ nodes: [more] }, witness)).not.toThrow();
+  expect(() => requireWitness({ nodes: [receipts] }, witness)).toThrow(
+    "No visible phone witness: More",
+  );
+  expect(() => requireWitness({ nodes: [more, receipts] }, witness)).toThrow(
+    "Unexpected phone witness: Receipts",
+  );
+});
