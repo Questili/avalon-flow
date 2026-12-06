@@ -199,6 +199,15 @@ async function requireClosedShelf(phone: PhoneSession) {
   requireWitness(await phone.snapshot(), { text: "2 settled threads", expanded: false });
 }
 
+const scrollFrame = (snapshot: Awaited<ReturnType<PhoneSession["snapshot"]>>) =>
+  JSON.stringify(
+    snapshot.nodes.flatMap(({ label, rect }) =>
+      label === undefined || rect === undefined
+        ? []
+        : [[label, Math.round(rect.x), Math.round(rect.y), Math.round(rect.height)]],
+    ),
+  );
+
 async function visibleWitness(
   phone: PhoneSession,
   device: CaptureDevice,
@@ -212,10 +221,14 @@ async function visibleWitness(
       try {
         requireWitness(snapshot, witness);
         return snapshot;
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("Development error overlay"))
+          throw error;
+        const prior = scrollFrame(snapshot);
         await device.scroll(witness.scroll === "up" ? -340 : 340);
         await device.settle("idle");
         snapshot = await phone.snapshot();
+        if (scrollFrame(snapshot) === prior) break;
       }
     }
   } else if ("text" in witness) {
