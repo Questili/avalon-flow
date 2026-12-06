@@ -78,6 +78,7 @@ const reactTests = [
   "src/features/chats/widgets/KinChoiceCard.test.tsx",
   "src/features/chats/widgets/KinDeferralCard.test.tsx",
   "src/features/chats/components/KinWorkingSheet.test.tsx",
+  "src/features/chats/KinScheduledScreen.test.tsx",
   "src/features/voice-input/useVoiceInputController.test.tsx",
 ];
 

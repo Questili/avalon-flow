@@ -258,6 +258,29 @@ describe("Scheduled, an item", () => {
     await expect.element(sheet.getByText(/^Couldn't run/)).not.toBeInTheDocument();
   });
 
+  it("offers a co-owner Resume on a company item the owner paused, and resumes it", async () => {
+    const item = row("s-1", {
+      pause: { by: { personId: KinPersonId.make("p-rhea"), name: "Rhea Kapoor" }, note: null },
+      nextAt: null,
+      can: { pause: false, resume: true, delete: true, runNow: false, edit: false },
+    });
+    setup({
+      list: { items: [item], canListEveryone: true, allowance },
+      detail: { item, words: "w", runs: [] },
+    });
+    state.answer = (name) => {
+      if (name === "resume") state.detail = { item: row("s-1"), words: "w", runs: [] };
+      return undefined;
+    };
+    await using _screen = await render(scheduledPage({ scope: "everyone", item: "s-1" }));
+    const sheet = page.getByRole("dialog");
+    await expect.element(sheet.getByText("Paused by Rhea Kapoor")).toBeVisible();
+    await expect.element(sheet.getByRole("button", { name: "Run now" })).not.toBeInTheDocument();
+    await userEvent.click(sheet.getByRole("button", { name: "Resume" }));
+    await expect.element(sheet.getByText("Resumed")).toBeVisible();
+    expect(state.calls.map(({ name }) => name)).toEqual(["resume"]);
+  });
+
   it("says the host's refusal in the sheet and keeps the item open", async () => {
     const item = row("s-1");
     setup({

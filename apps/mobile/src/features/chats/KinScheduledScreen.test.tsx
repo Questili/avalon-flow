@@ -1,0 +1,274 @@
+import {
+  KinAgentId,
+  KinChatError,
+  KinChatId,
+  KinPersonId,
+  KinScheduledId,
+  type KinScheduledDetail,
+  type KinScheduledList,
+  type KinScheduledRow,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+type Props = { readonly children?: ReactNode } & Record<string, unknown>;
+
+const { state } = vi.hoisted(() => ({
+  state: {
+    list: null as unknown,
+    detail: null as unknown,
+    host: { _tag: "host", connected: true } as Record<string, unknown>,
+    resume: (async () => null) as () => Promise<unknown>,
+    pushed: [] as Array<unknown>,
+  },
+}));
+
+vi.mock("react-native", () => ({ View: ({ children }: Props) => <div>{children}</div> }));
+vi.mock("@react-navigation/native", () => ({
+  StackActions: { push: (name: string, params: unknown) => ({ name, params }) },
+  useNavigation: () => ({
+    goBack: () => {},
+    dispatch: (action: unknown) => state.pushed.push(action),
+  }),
+}));
+vi.mock("@effect/atom-react", async () => {
+  const { AsyncResult: Result } = await import("effect/reactivity");
+  return {
+    useAtomValue: (atom: { readonly read: string }) =>
+      atom.read === "list"
+        ? state.list === null
+          ? Result.initial()
+          : Result.success(state.list)
+        : atom.read === "get"
+          ? Result.success(state.detail)
+          : true,
+  };
+});
+vi.mock("./state/useKinScheduled", () => ({
+  kinScheduled: {
+    list: () => ({ read: "list" }),
+    get: () => ({ read: "get" }),
+    listRead: { permissionAtom: () => ({ read: "allowed" }) },
+    pause: "pause",
+    resume: "resume",
+    delete: "delete",
+  },
+}));
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: (command: string) => (command === "resume" ? () => state.resume() : () => null),
+}));
+vi.mock("./state/useKinHost", () => ({ useKinHostAt: () => state.host }));
+vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: { refresh: () => {} } }));
+vi.mock("../../lib/clock", () => ({
+  useNowMinuteMs: () => Date.parse("2026-12-07T07:00:00.000Z"),
+}));
+vi.mock("../../components/ui/AppBar", () => ({ AppBar: () => null }));
+vi.mock("../../components/ui/AppText", () => ({
+  AppText: ({ children }: Props) => <span>{children}</span>,
+}));
+vi.mock("../../components/ui/Button", () => ({
+  Button: ({ label, onPress }: Props) => (
+    <button type="button" onClick={onPress as () => void}>
+      {String(label)}
+    </button>
+  ),
+}));
+vi.mock("../../components/ui/Dialog", () => ({ confirm: () => {}, prompt: () => {} }));
+vi.mock("../../components/ui/EmptyState", () => ({
+  EmptyState: ({ title, detail }: Props) => (
+    <p data-empty="">
+      {String(title)}: {String(detail)}
+    </p>
+  ),
+}));
+vi.mock("../../components/ui/ListRow", () => ({
+  ListRow: ({ label }: Props) => <p data-row="">{String(label)}</p>,
+}));
+vi.mock("../../components/ui/ListSection", () => ({
+  ListSection: ({ title, children }: Props) => (
+    <section data-title={title === undefined ? "" : String(title)}>{children}</section>
+  ),
+}));
+vi.mock("../../components/ui/Notice", () => ({
+  Notice: ({ message }: Props) => <p role="alert">{String(message)}</p>,
+}));
+vi.mock("../../components/ui/RefreshControl", () => ({ RefreshControl: () => null }));
+vi.mock("../../components/ui/ScreenContent", () => ({
+  ScreenContent: ({ children }: Props) => <div>{children}</div>,
+}));
+vi.mock("../../components/ui/ScreenScrollView", () => ({
+  ScreenScrollView: ({ children }: Props) => <div>{children}</div>,
+}));
+vi.mock("../../components/ui/SegmentedControl", () => ({
+  SegmentedControl: ({ options }: Props) => (
+    <div data-switch="">
+      {(options as ReadonlyArray<{ readonly label: string }>).map((one) => one.label).join("|")}
+    </div>
+  ),
+}));
+vi.mock("./components/KinListBanner", () => ({
+  KinListBanner: ({ title }: Props) => <p>{String(title)}</p>,
+}));
+vi.mock("./components/KinLoadFailed", () => ({ KinLoadFailed: () => <p>failed</p> }));
+vi.mock("./components/KinWorkPieces", () => ({ KinWorkLoading: () => <p>loading</p> }));
+
+import { KinScheduledItemScreen, KinScheduledScreen } from "./KinScheduledScreen";
+
+const none = { pause: false, resume: false, delete: false, runNow: false, edit: false };
+const row = (id: string, patch: Partial<KinScheduledRow> = {}): KinScheduledRow => ({
+  id: KinScheduledId.make(id),
+  owner: { personId: KinPersonId.make("p-rhea"), name: "Rhea Kapoor" },
+  title: id,
+  agentRuns: true,
+  completed: false,
+  agent: { agentId: KinAgentId.make("a-fin"), name: "Finance" },
+  destination: { chatId: KinChatId.make("c-1"), name: "Release group" },
+  createdAt: "2026-12-01T09:00:00.000Z",
+  schedule: { type: "fixed_time", timeOfDay: "9:30", weekdays: [1, 2, 3, 4, 5] },
+  timeZone: "Europe/London",
+  nextAt: "2026-12-07T09:30:00.000Z",
+  waitsUntil: null,
+  pause: null,
+  lastRun: null,
+  can: { ...none, pause: true, delete: true },
+  ...patch,
+});
+const finished = (id: string, at: string) =>
+  row(id, {
+    completed: true,
+    nextAt: null,
+    lastRun: { at, outcome: "posted" },
+    can: { ...none, delete: true },
+  });
+const listOf = (
+  items: ReadonlyArray<KinScheduledRow>,
+  canListEveryone = true,
+): KinScheduledList => ({
+  items: [...items],
+  canListEveryone,
+  allowance: { usedToday: 1, cap: 60, resetsAt: "2026-12-07T18:30:00.000Z" },
+});
+const paused = { by: { personId: KinPersonId.make("p-meera"), name: "Meera Iyer" }, note: null };
+
+let unmount: (() => Promise<void>) | null = null;
+afterEach(async () => {
+  await unmount?.();
+  unmount = null;
+  state.host = { _tag: "host", connected: true };
+});
+
+async function render(node: ReactNode) {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () => root.render(node));
+  unmount = () => act(async () => root.unmount());
+  return container;
+}
+
+const listScreen = () =>
+  render(
+    <KinScheduledScreen route={{ params: { environmentId: "env-1", orgId: "org-1" } } as never} />,
+  );
+const itemScreen = (item: KinScheduledRow) => {
+  state.detail = { item, words: "Read the list.", runs: [] } satisfies KinScheduledDetail;
+  return render(
+    <KinScheduledItemScreen
+      route={{ params: { environmentId: "env-1", orgId: "org-1", id: item.id } } as never}
+    />,
+  );
+};
+const rows = (container: HTMLElement) =>
+  [...container.querySelectorAll("[data-row]")].map((one) => one.textContent);
+const buttons = (container: HTMLElement) =>
+  [...container.querySelectorAll("button")].map((one) => one.textContent);
+
+describe("Scheduled on the phone", () => {
+  it("lists upcoming soonest first, undated after, then Finished newest first", async () => {
+    state.list = listOf([
+      row("undated", { nextAt: null }),
+      finished("old reminder", "2026-12-02T10:00:00.000Z"),
+      row("later", { nextAt: "2026-12-09T09:30:00.000Z" }),
+      row("soon"),
+      finished("new reminder", "2026-12-05T10:00:00.000Z"),
+    ]);
+    const screen = await listScreen();
+    expect(rows(screen)).toEqual(["soon", "later", "undated", "new reminder", "old reminder"]);
+    const sections = [...screen.querySelectorAll("section")].map((one) => one.dataset.title);
+    expect(sections).toEqual(["", "Finished"]);
+    expect(screen.querySelector("[data-switch]")?.textContent).toBe("Mine|Everyone's");
+    expect(screen.textContent).toContain("1 of 60 agent runs used today");
+  });
+
+  it("shows every finished item the host sends, which it caps at 50, with no switch for a teammate", async () => {
+    state.list = listOf(
+      Array.from({ length: 50 }, (_, at) =>
+        finished(`done ${at}`, new Date(Date.UTC(2026, 10, 1, 0, at)).toISOString()),
+      ),
+      false,
+    );
+    const screen = await listScreen();
+    expect(rows(screen)).toHaveLength(50);
+    expect(rows(screen)[0]).toBe("done 49");
+    expect(screen.querySelector("[data-switch]")).toBeNull();
+  });
+
+  it("says how items get made when there are none, and reconnecting instead of stale rows", async () => {
+    state.list = listOf([], false);
+    const empty = await listScreen();
+    expect(empty.querySelector("[data-empty]")?.textContent).toContain("Nothing scheduled yet");
+    await unmount?.();
+    state.list = listOf([row("soon")]);
+    state.host = { _tag: "host", connected: false, connecting: false };
+    const offline = await listScreen();
+    expect(rows(offline)).toEqual([]);
+    expect(offline.querySelector("[data-empty]")?.textContent).toContain("Reconnecting");
+  });
+
+  it("offers only the controls the host allows each viewer", async () => {
+    const cells: ReadonlyArray<readonly [string, KinScheduledRow, ReadonlyArray<string>]> = [
+      ["setter or owner level, active", row("a"), ["Pause", "Delete"]],
+      [
+        "co-owner on a company item the owner paused",
+        row("b", { pause: paused, nextAt: null, can: { ...none, resume: true, delete: true } }),
+        ["Resume", "Delete"],
+      ],
+      [
+        "co-owner on the owner's private item",
+        row("c", { pause: paused, nextAt: null, can: { ...none, delete: true } }),
+        ["Delete"],
+      ],
+      [
+        "teammate on their own item under an owner-level pause",
+        row("d", { pause: paused, nextAt: null, can: { ...none, delete: true } }),
+        ["Delete"],
+      ],
+      ["anyone on a finished reminder", finished("e", "2026-12-05T10:00:00.000Z"), ["Delete"]],
+      ["a viewer the host allows nothing", row("f", { can: none }), []],
+    ];
+    for (const [, item, expected] of cells) {
+      const screen = await itemScreen(item);
+      expect(buttons(screen)).toEqual(expected);
+      await unmount?.();
+      unmount = null;
+    }
+  });
+
+  it("shows the host's own sentence when it refuses a tap", async () => {
+    const words =
+      "This is the owner's own, in their private chat or just for them. Only they can resume it.";
+    state.resume = async () =>
+      AsyncResult.failure(Cause.fail(new KinChatError({ reason: "not_allowed", message: words })));
+    const screen = await itemScreen(
+      row("g", { pause: paused, nextAt: null, can: { ...none, resume: true } }),
+    );
+    const resume = [...screen.querySelectorAll("button")].find(
+      (one) => one.textContent === "Resume",
+    );
+    await act(async () => resume?.click());
+    expect(screen.querySelector("[role=alert]")?.textContent).toBe(words);
+  });
+});

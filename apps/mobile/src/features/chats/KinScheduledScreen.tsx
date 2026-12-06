@@ -1,0 +1,583 @@
+import { useAtomValue } from "@effect/atom-react";
+import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { kinHostLacksCall, kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
+import {
+  KIN_SCHEDULED,
+  kinScheduledAllowance,
+  kinScheduledEmpty,
+  kinScheduledLine,
+  kinScheduledOffersEveryone,
+  kinScheduledPauseNote,
+  kinScheduledPauseNoteShown,
+  kinScheduledRefusal,
+  kinScheduledRepeat,
+  kinScheduledSaid,
+  kinScheduledSaidShown,
+  kinScheduledSorted,
+  kinScheduledStatus,
+  kinScheduledWhen,
+  type KinScheduledSaid,
+  type KinScheduledScope,
+  type KinScheduledStatus,
+} from "@t3tools/client-runtime/kin/kinScheduled";
+import { scheduledBehavior, scheduledOutcome } from "@t3tools/client-runtime/kin/scheduledText";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  EnvironmentId,
+  formatKinWhen,
+  KinOrgId,
+  KinScheduledId,
+  type KinScheduledDetail,
+  type KinScheduledRow,
+} from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
+import * as Schema from "effect/Schema";
+import { useMessages } from "gt-react-native";
+import { useState, type ReactNode } from "react";
+import { View } from "react-native";
+
+import { AppBar } from "../../components/ui/AppBar";
+import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { ListRow } from "../../components/ui/ListRow";
+import { ListSection } from "../../components/ui/ListSection";
+import { Notice } from "../../components/ui/Notice";
+import { RefreshControl } from "../../components/ui/RefreshControl";
+import { ScreenContent } from "../../components/ui/ScreenContent";
+import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { useNowMinuteMs } from "../../lib/clock";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { KinListBanner } from "./components/KinListBanner";
+import { KinLoadFailed } from "./components/KinLoadFailed";
+import { KinWorkLoading } from "./components/KinWorkPieces";
+import { useKinHostAt } from "./state/useKinHost";
+import { kinScheduled } from "./state/useKinScheduled";
+import type { KinWorkTarget } from "./state/useKinWork";
+
+export type KinScheduledParams = {
+  readonly environmentId: string;
+  readonly orgId: string;
+  /** "everyone" opens Everyone's; Mine when unset. */
+  readonly scope?: string;
+};
+
+export type KinScheduledItemParams = {
+  readonly environmentId: string;
+  readonly orgId: string;
+  readonly id: string;
+};
+
+const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
+const decodeOrgId = Schema.decodeUnknownOption(KinOrgId);
+const decodeId = Schema.decodeUnknownOption(KinScheduledId);
+const quiet = { reportFailure: false } as const;
+const PAUSE_NOTE_MAX = 240;
+
+const STATUS_CLASS: Record<NonNullable<KinScheduledStatus>["tone"], string> = {
+  paused: "text-warning-foreground",
+  waits: "text-foreground-muted",
+  failed: "text-danger-foreground",
+};
+
+/** The way into Scheduled beside the other places, for anyone whose session may read it. */
+export function KinScheduledEntry(props: KinWorkTarget) {
+  const navigation = useNavigation();
+  const m = useMessages();
+  const allowed = useAtomValue(kinScheduled.listRead.permissionAtom(props.environmentId));
+  if (!allowed) return null;
+  const title = m(KIN_SCHEDULED.title);
+  const summary = m(KIN_SCHEDULED.entryLine);
+  return (
+    <>
+      <KinListBanner
+        title={title}
+        summary={summary}
+        symbol="calendar.badge.clock"
+        accessibilityLabel={`${title}. ${summary}`}
+        accessibilityHint={summary}
+        onPress={() =>
+          navigation.dispatch(
+            StackActions.push("KinScheduled", {
+              environmentId: String(props.environmentId),
+              orgId: String(props.orgId),
+            }),
+          )
+        }
+      />
+      <View className="ml-5 h-px bg-border-subtle" />
+    </>
+  );
+}
+
+/** Scheduled on the phone: the same list as the web's, each item opening as a page of its own. */
+export function KinScheduledScreen({ route }: StaticScreenProps<KinScheduledParams>) {
+  const navigation = useNavigation();
+  const m = useMessages();
+  const [scope, setScope] = useState<KinScheduledScope>(
+    route.params.scope === "everyone" ? "everyone" : "mine",
+  );
+  const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
+  const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
+  if (environmentId === null || orgId === null)
+    return (
+      <KinScheduledFrame title={m(KIN_SCHEDULED.title)} onBack={() => navigation.goBack()}>
+        <EmptyState
+          variant="plain"
+          title={m(KIN_SCHEDULED.loadFailed)}
+          detail={m(KIN_SCHEDULED.badLink)}
+        />
+      </KinScheduledFrame>
+    );
+  return (
+    <KinScheduledList
+      environmentId={environmentId}
+      orgId={orgId}
+      scope={scope}
+      onScope={setScope}
+    />
+  );
+}
+
+function KinScheduledFrame(props: {
+  readonly title: string;
+  readonly onBack: () => void;
+  readonly onRefresh?: () => void;
+  readonly refreshing?: boolean;
+  readonly children: ReactNode;
+}) {
+  const { onRefresh } = props;
+  return (
+    <View collapsable={false} className="flex-1 bg-screen">
+      <AppBar
+        title={props.title}
+        onBack={props.onBack}
+        {...(onRefresh === undefined
+          ? {}
+          : { refresh: { accessibilityLabel: "Refresh", onPress: onRefresh } })}
+      />
+      <ScreenContent surface="screen">
+        <ScreenScrollView
+          className="flex-1"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 16 }}
+          {...(onRefresh === undefined
+            ? {}
+            : {
+                refreshControl: (
+                  <RefreshControl refreshing={props.refreshing === true} onRefresh={onRefresh} />
+                ),
+              })}
+        >
+          {props.children}
+        </ScreenScrollView>
+      </ScreenContent>
+    </View>
+  );
+}
+
+function KinScheduledList(
+  props: KinWorkTarget & {
+    readonly scope: KinScheduledScope;
+    readonly onScope: (scope: KinScheduledScope) => void;
+  },
+) {
+  const { environmentId, orgId, scope } = props;
+  const navigation = useNavigation();
+  const m = useMessages();
+  const listAtom = kinScheduled.list({ environmentId, input: { orgId, scope } });
+  const result = useAtomValue(listAtom);
+  const listed = Option.getOrNull(AsyncResult.value(result));
+  const link = kinHostLink(useKinHostAt(environmentId));
+  const now = useNowMinuteMs();
+  const refresh = () => appAtomRegistry.refresh(listAtom);
+  const open = (row: KinScheduledRow) =>
+    navigation.dispatch(
+      StackActions.push("KinScheduledItem", {
+        environmentId: String(environmentId),
+        orgId: String(orgId),
+        id: String(row.id),
+      }),
+    );
+
+  let body: ReactNode;
+  if (link === "offline") {
+    // Rows read before the drop would offer Pause and Resume the host can't answer.
+    const empty = {
+      title: KIN_SCHEDULED.reconnectingTitle,
+      detail: KIN_SCHEDULED.reconnectingDetail,
+    };
+    body = <EmptyState variant="plain" title={m(empty.title)} detail={m(empty.detail)} />;
+  } else if (AsyncResult.isFailure(result) && listed === null) {
+    body = kinHostLacksCall(result.cause) ? (
+      <EmptyState
+        variant="plain"
+        title={m(KIN_SCHEDULED.loadFailed)}
+        detail={m(KIN_SCHEDULED.older)}
+      />
+    ) : (
+      <KinLoadFailed title={m(KIN_SCHEDULED.loadFailed)} cause={result.cause} onRetry={refresh} />
+    );
+  } else if (listed === null) {
+    body = <KinWorkLoading label={m(KIN_SCHEDULED.title)} />;
+  } else if (listed.items.length === 0) {
+    const empty = kinScheduledEmpty(scope);
+    body = <EmptyState variant="plain" title={m(empty.title)} detail={m(empty.detail)} />;
+  } else {
+    const { upcoming, finished } = kinScheduledSorted(listed.items);
+    const rows = (items: ReadonlyArray<KinScheduledRow>) =>
+      items.map((row) => (
+        <KinScheduledRowView
+          key={row.id}
+          row={row}
+          now={now}
+          withOwner={scope === "everyone"}
+          onOpen={() => open(row)}
+        />
+      ));
+    body = (
+      <>
+        {upcoming.length === 0 ? null : <ListSection>{rows(upcoming)}</ListSection>}
+        {finished.length === 0 ? null : (
+          <ListSection title={m(KIN_SCHEDULED.finished)}>{rows(finished)}</ListSection>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <KinScheduledFrame
+      title={m(KIN_SCHEDULED.title)}
+      onBack={() => navigation.goBack()}
+      onRefresh={refresh}
+      refreshing={result.waiting && listed !== null}
+    >
+      {kinScheduledOffersEveryone(listed, scope) ? (
+        <SegmentedControl
+          options={[
+            { value: "mine" as const, label: m(KIN_SCHEDULED.mine) },
+            { value: "everyone" as const, label: m(KIN_SCHEDULED.everyone) },
+          ]}
+          selected={scope}
+          onSelect={(picked) => {
+            if (picked !== scope) props.onScope(picked);
+          }}
+        />
+      ) : null}
+      {listed === null || link === "offline" ? null : (
+        <Text textRole="footnote" className="px-1 text-foreground-muted">
+          {kinScheduledAllowance(listed.allowance, now, m)}
+        </Text>
+      )}
+      {body}
+    </KinScheduledFrame>
+  );
+}
+
+function KinScheduledRowView(props: {
+  readonly row: KinScheduledRow;
+  readonly now: number;
+  readonly withOwner: boolean;
+  readonly onOpen: () => void;
+}) {
+  const m = useMessages();
+  const { row } = props;
+  const status = kinScheduledStatus(row);
+  const when = kinScheduledWhen(row, props.now, m);
+  return (
+    <ListRow
+      label={row.title}
+      description={kinScheduledLine(row, props.withOwner)}
+      detail={when.text}
+      meta={
+        <View className="flex-row flex-wrap gap-x-2">
+          {status === null ? null : (
+            <Text textRole="footnote" className={`font-t3-medium ${STATUS_CLASS[status.tone]}`}>
+              {status.text}
+            </Text>
+          )}
+          <Text textRole="footnote" className="text-foreground-muted">
+            {kinScheduledRepeat(row.schedule, m)}
+          </Text>
+        </View>
+      }
+      onPress={props.onOpen}
+    />
+  );
+}
+
+/** One scheduled item: its state, the actions the host allows this person, what it says and its runs. */
+export function KinScheduledItemScreen({ route }: StaticScreenProps<KinScheduledItemParams>) {
+  const navigation = useNavigation();
+  const m = useMessages();
+  const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
+  const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
+  const id = Option.getOrNull(decodeId(route.params.id));
+  if (environmentId === null || orgId === null || id === null)
+    return (
+      <KinScheduledFrame title={m(KIN_SCHEDULED.title)} onBack={() => navigation.goBack()}>
+        <EmptyState
+          variant="plain"
+          title={m(KIN_SCHEDULED.itemFailed)}
+          detail={m(KIN_SCHEDULED.badLink)}
+        />
+      </KinScheduledFrame>
+    );
+  return <KinScheduledItem environmentId={environmentId} orgId={orgId} id={id} />;
+}
+
+function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }) {
+  const { environmentId, orgId, id } = props;
+  const navigation = useNavigation();
+  const m = useMessages();
+  const itemAtom = kinScheduled.get({ environmentId, input: { orgId, id } });
+  const result = useAtomValue(itemAtom);
+  const detail = Option.getOrNull(AsyncResult.value(result));
+  const link = kinHostLink(useKinHostAt(environmentId));
+  const now = useNowMinuteMs();
+  const run = {
+    pause: useAtomCommand(kinScheduled.pause, quiet),
+    resume: useAtomCommand(kinScheduled.resume, quiet),
+    delete: useAtomCommand(kinScheduled.delete, quiet),
+  };
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [said, setSaid] = useState<KinScheduledSaid | null>(null);
+  const refresh = () => appAtomRegistry.refresh(itemAtom);
+
+  /** One change: a fresh read and a line saying so, or the host's refusal in its own words. */
+  const act = async (
+    send: () => ReturnType<typeof run.resume>,
+    done: string,
+    paused: boolean | null,
+    gone = false,
+  ) => {
+    setBusy(true);
+    setProblem(null);
+    setSaid(null);
+    const answer = await send();
+    setBusy(false);
+    refresh();
+    if (!AsyncResult.isSuccess(answer))
+      return setProblem(kinScheduledRefusal(squashAtomCommandFailure(answer), m));
+    if (gone) return navigation.goBack();
+    setSaid(kinScheduledSaid(done, detail?.item ?? null, paused));
+  };
+  const key = { environmentId, input: { orgId, id } };
+
+  let content: ReactNode;
+  if (link === "offline") {
+    content = (
+      <EmptyState
+        variant="plain"
+        title={m(KIN_SCHEDULED.reconnectingTitle)}
+        detail={m(KIN_SCHEDULED.reconnectingDetail)}
+      />
+    );
+  } else if (detail === null && AsyncResult.isFailure(result)) {
+    content = (
+      <KinLoadFailed title={m(KIN_SCHEDULED.itemFailed)} cause={result.cause} onRetry={refresh} />
+    );
+  } else if (detail === null) {
+    content = <KinWorkLoading label={m(KIN_SCHEDULED.title)} />;
+  } else {
+    content = (
+      <KinScheduledItemView
+        detail={detail}
+        now={now}
+        busy={busy}
+        problem={problem}
+        said={kinScheduledSaidShown(said, detail.item)}
+        onDismissProblem={() => setProblem(null)}
+        onResume={() => void act(() => run.resume(key), m(KIN_SCHEDULED.resumed), false)}
+        onPause={() =>
+          Dialog.prompt({
+            title: m(KIN_SCHEDULED.pauseTitle),
+            message: `${m(KIN_SCHEDULED.pauseDetail)} ${m(KIN_SCHEDULED.pauseNoteHelp)}`,
+            placeholder: m(KIN_SCHEDULED.pauseNoteLabel),
+            initialValue: "",
+            cancelText: m(KIN_SCHEDULED.cancel),
+            confirmText: m(KIN_SCHEDULED.pause),
+            onConfirm: (note) =>
+              void act(
+                () =>
+                  run.pause({
+                    environmentId,
+                    input: { orgId, id, ...kinScheduledPauseNote(note.slice(0, PAUSE_NOTE_MAX)) },
+                  }),
+                m(KIN_SCHEDULED.paused),
+                true,
+              ),
+          })
+        }
+        onDelete={() =>
+          Dialog.confirm({
+            title: m(KIN_SCHEDULED.deleteTitle),
+            message: m(KIN_SCHEDULED.deleteDetail),
+            cancelText: m(KIN_SCHEDULED.cancel),
+            confirmText: m(KIN_SCHEDULED.delete),
+            destructive: true,
+            onConfirm: () => void act(() => run.delete(key), m(KIN_SCHEDULED.deleted), null, true),
+          })
+        }
+      />
+    );
+  }
+
+  return (
+    <KinScheduledFrame
+      title={detail?.item.title ?? m(KIN_SCHEDULED.title)}
+      onBack={() => navigation.goBack()}
+      onRefresh={refresh}
+      refreshing={result.waiting && detail !== null}
+    >
+      {content}
+    </KinScheduledFrame>
+  );
+}
+
+/** An item as read, with only the buttons its `can` allows. */
+export function KinScheduledItemView(props: {
+  readonly detail: KinScheduledDetail;
+  readonly now: number;
+  readonly busy: boolean;
+  readonly problem: string | null;
+  readonly said: string | null;
+  readonly onDismissProblem: () => void;
+  readonly onPause: () => void;
+  readonly onResume: () => void;
+  readonly onDelete: () => void;
+}) {
+  const m = useMessages();
+  const { item, words, runs } = props.detail;
+  const status = kinScheduledStatus(item);
+  const when = kinScheduledWhen(item, props.now, m);
+  const pauseNote = kinScheduledPauseNoteShown(item.pause);
+  const { can } = item;
+  const facts: ReadonlyArray<readonly [string, string, string | null]> = [
+    [m(KIN_SCHEDULED.when), kinScheduledRepeat(item.schedule, m), null],
+    [m(KIN_SCHEDULED.next), when.text, when.full],
+    [m(KIN_SCHEDULED.setBy), item.owner.name, null],
+    ...(item.agent === null ? [] : [[m(KIN_SCHEDULED.agent), item.agent.name, null] as const]),
+    ...(item.destination === null
+      ? []
+      : [[m(KIN_SCHEDULED.chat), item.destination.name, null] as const]),
+  ];
+  return (
+    <>
+      <View className="gap-1.5 px-1">
+        <Text textRole="footnote" className="text-foreground-muted">
+          {scheduledBehavior(item.agentRuns)}
+        </Text>
+        {status === null ? null : (
+          <Text textRole="body" className={`font-t3-medium ${STATUS_CLASS[status.tone]}`}>
+            {status.text}
+          </Text>
+        )}
+        {status?.tone === "paused" && pauseNote !== null ? (
+          <Text textRole="body" className="text-foreground-secondary">
+            “{pauseNote}”
+          </Text>
+        ) : null}
+        {status?.tone === "failed" && item.lastRun?.outcome === "could_not_run" ? (
+          <Text textRole="body" className="text-foreground-secondary">
+            {item.lastRun.reason}
+          </Text>
+        ) : null}
+      </View>
+      {can.resume || can.pause || can.delete ? (
+        <View className="flex-row flex-wrap gap-2">
+          {can.resume ? (
+            <Button
+              tone="primary"
+              label={m(KIN_SCHEDULED.resume)}
+              disabled={props.busy}
+              onPress={props.onResume}
+            />
+          ) : null}
+          {can.pause ? (
+            <Button
+              tone="secondary"
+              label={m(KIN_SCHEDULED.pause)}
+              disabled={props.busy}
+              onPress={props.onPause}
+            />
+          ) : null}
+          {can.delete ? (
+            <Button
+              tone="danger"
+              label={m(KIN_SCHEDULED.delete)}
+              disabled={props.busy}
+              onPress={props.onDelete}
+            />
+          ) : null}
+        </View>
+      ) : null}
+      {props.said === null ? null : (
+        <Text
+          textRole="footnote"
+          accessibilityLiveRegion="polite"
+          className="px-1 text-foreground-muted"
+        >
+          {props.said}
+        </Text>
+      )}
+      {props.problem === null ? null : (
+        <Notice tone="danger" message={props.problem} onDismiss={props.onDismissProblem} />
+      )}
+      <ListSection>
+        {facts.map(([label, value, full]) => (
+          <View key={label} className="gap-0.5 bg-grouped-card px-4 py-3">
+            <Text textRole="footnote" className="text-foreground-muted">
+              {label}
+            </Text>
+            <Text textRole="body" className="text-foreground">
+              {value}
+            </Text>
+            {full === null ? null : (
+              <Text textRole="footnote" className="text-foreground-muted">
+                {full}
+              </Text>
+            )}
+          </View>
+        ))}
+      </ListSection>
+      <ListSection title={m(KIN_SCHEDULED.words)}>
+        <View className="bg-grouped-card px-4 py-3">
+          <Text textRole="body" selectable className="text-foreground">
+            {words}
+          </Text>
+        </View>
+      </ListSection>
+      <ListSection title={m(KIN_SCHEDULED.runs)}>
+        {runs.length === 0 ? (
+          <View className="bg-grouped-card px-4 py-3">
+            <Text textRole="body" className="text-foreground-muted">
+              {m(KIN_SCHEDULED.noRuns)}
+            </Text>
+          </View>
+        ) : (
+          runs.map((one) => (
+            <View key={one.at} className="flex-row gap-3 bg-grouped-card px-4 py-3">
+              <Text textRole="footnote" className="w-28 text-foreground-muted">
+                {formatKinWhen(Date.parse(one.at), "dayTime", { zone: item.timeZone })}
+              </Text>
+              <Text
+                textRole="body"
+                className={`min-w-0 flex-1 ${
+                  one.outcome === "could_not_run" ? "text-danger-foreground" : "text-foreground"
+                }`}
+              >
+                {scheduledOutcome(one)}
+              </Text>
+            </View>
+          ))
+        )}
+      </ListSection>
+    </>
+  );
+}
