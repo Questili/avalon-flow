@@ -11,7 +11,7 @@ export type TextSize = "normal" | "largest";
 
 export interface CaptureDevice {
   readonly open: (link: string) => Promise<void>;
-  readonly tap: (target: string) => Promise<void>;
+  readonly tap: (target: string, holdMs?: number) => Promise<void>;
   readonly type: (value: string, target?: string) => Promise<void>;
   readonly screenshot: (path: string) => Promise<void>;
   readonly record: (path: string) => Promise<() => Promise<void | string>>;
@@ -30,6 +30,7 @@ export async function runPhone(input: {
   readonly size: TextSize;
   readonly out: string;
   readonly link?: string;
+  readonly resolveLink?: () => Promise<string>;
   readonly prepare?: () => Promise<void>;
   readonly beforeSteps?: () => Promise<void>;
   readonly verify?: () => Promise<void>;
@@ -47,7 +48,7 @@ export async function runPhone(input: {
   await device.setAppearance(input.theme);
   await device.setTextSize(input.size);
   await input.prepare?.();
-  await device.open(link);
+  await device.open((await input.resolveLink?.()) ?? link);
   await input.beforeSteps?.();
   const motion = NodePath.join(out, "motion");
   if (scenario.motion) await NodeFSP.mkdir(motion, { recursive: true });
@@ -74,7 +75,7 @@ export async function runPhone(input: {
         switch (step.do) {
           case "tap":
             if (!step.target) throw new Error("tap requires a target");
-            await device.tap(step.target);
+            await device.tap(step.target, step.ms);
             break;
           case "type":
             if (step.value === undefined) throw new Error("type requires a value");

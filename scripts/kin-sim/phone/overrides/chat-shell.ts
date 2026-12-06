@@ -1,10 +1,11 @@
-import type { SimScenario } from "../../types.ts";
+import type { SimHandle, SimScenario } from "../../types.ts";
 import type { PhoneWitness } from "../witness.ts";
 
 export type PhoneOverride =
   | {
       readonly route: string;
       readonly witness: PhoneWitness;
+      readonly resolveRoute?: (sim: SimHandle) => Promise<string>;
       readonly setup?: SimScenario["setup"];
       readonly steps?: SimScenario["steps"];
       readonly settle?: SimScenario["settle"];

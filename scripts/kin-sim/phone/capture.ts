@@ -27,7 +27,10 @@ export async function capturePhonePose(input: {
   readonly dir: string;
 }) {
   const { host, phone, source, theme, size, dir } = input;
-  const { scenario, witness, link, startWithShelfClosed } = planPhone(input.scenario, phone.scheme);
+  const { scenario, witness, link, resolveLink, startWithShelfClosed } = planPhone(
+    input.scenario,
+    phone.scheme,
+  );
   const device = agentDevice(phone.argv, phone.app);
   const parent = NodePath.dirname(dir);
   await NodeFSP.mkdir(parent, { recursive: true });
@@ -49,6 +52,9 @@ export async function capturePhonePose(input: {
         size,
         out: staged.path,
         link: host.route(link),
+        ...(resolveLink === undefined
+          ? {}
+          : { resolveLink: async () => host.route(await resolveLink(host.sim)) }),
         prepare: async () => {
           await applyScenario(host.sim, { path: NodePath.join(source, "scenario.ts"), scenario });
           await phone.launch();
