@@ -5,7 +5,7 @@ export default settings({
   name: "pictures-key-failed",
   title: "Pictures: replacing a key failed",
   page: "connections",
-  covers: [],
+  covers: ["phone.pictures.problem"],
   rules: [pictureService, failed("kin.pictures.set")],
   steps: [
     openPictureKey,
@@ -13,4 +13,5 @@ export default settings({
     tap("Save key"),
     scroll('css=[role=dialog] [data-slot="alert-description"]'),
   ],
+  phone: "Old Connections link → Pictures → Ambermill Print Lab → New key → Save key",
 });

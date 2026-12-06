@@ -5,8 +5,9 @@ export default settings({
   name: "pictures-disconnect",
   title: "Pictures: confirm before forgetting the key",
   page: "connections",
-  covers: [],
+  covers: ["phone.pictures.disconnect"],
   rules: [pictureService],
   steps: [openPictureKey, tap('css=[role=dialog] button:text-is("Disconnect")')],
   text: "Disconnect the picture service?",
+  phone: "Old Connections link → Pictures → Ambermill Print Lab → Disconnect",
 });
