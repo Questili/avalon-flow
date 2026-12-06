@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { PNG } from "pngjs";
 import { diffPixels } from "../../kin-lookbook/compare.ts";
+import { SIZES } from "../../kin-lookbook/manifest.ts";
 import { isInside, LIVE_T3, ROOT } from "../../kin-verify/instance.ts";
 import type { CaptureEntry, CaptureIdentity, CaptureManifest, Variant } from "../types.ts";
 
@@ -161,6 +162,8 @@ export async function validatedResumeEntries(out: string, manifest: CaptureManif
 }
 
 export async function hasMeasuredWebArtifacts(dir: string, item: CaptureEntry) {
+  const pose = SIZES.find(({ width }) => item.size === width);
+  if (!pose) return false;
   try {
     const [shot, bytes] = await Promise.all([
       artifact(dir, item, "shot"),
@@ -182,9 +185,10 @@ export async function hasMeasuredWebArtifacts(dir: string, item: CaptureEntry) {
       kit.version === 1 &&
       kit.surface === "web" &&
       !kit.pending &&
-      kit.viewport?.width === item.size &&
-      kit.viewport.width === shot.readUInt32BE(16) &&
-      kit.viewport.height === shot.readUInt32BE(20) &&
+      kit.viewport?.width === pose.width &&
+      kit.viewport.height === pose.height &&
+      pose.width === shot.readUInt32BE(16) &&
+      pose.height === shot.readUInt32BE(20) &&
       Array.isArray(kit.targets) &&
       Array.isArray(kit.findings) &&
       kit.designChecks?.version === 1 &&
