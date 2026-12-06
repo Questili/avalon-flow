@@ -57,3 +57,52 @@ it("keeps Metro bundle parameters except bytecode and rejects non-local assets",
   expect(manifest.launchAsset.url).toContain("transform.bytecode=1");
   expect(() => useJavaScriptBundle(manifest, 18177)).toThrow("not on the requested loopback");
 });
+
+it("requires the native control state and typed value when specified", () => {
+  const send = {
+    ref: "send",
+    type: "Button",
+    label: "Send",
+    enabled: false,
+    rect: { x: 340, y: 660, width: 44, height: 44 },
+  };
+  const editor = {
+    ...send,
+    ref: "editor",
+    type: "TextView",
+    label: "Message",
+    enabled: true,
+    value: "First line\nSecond line",
+  };
+  const snapshot = { nodes: [send, editor] };
+  expect(() => requireWitness(snapshot, { text: "Send", enabled: false })).not.toThrow();
+  expect(() => requireWitness(snapshot, { text: "Send", enabled: true })).toThrow(
+    "No visible phone witness",
+  );
+  expect(() =>
+    requireWitness(snapshot, { text: "Message", valueIncludes: "Second line" }),
+  ).not.toThrow();
+  expect(() => requireWitness(snapshot, { text: "Message", valueIncludes: "Third line" })).toThrow(
+    "No visible phone witness",
+  );
+});
+
+it("rejects a dev error overlay even when the expected card is in the AX tree", () => {
+  const rect = { x: 32, y: 200, width: 140, height: 20 };
+  expect(() =>
+    requireWitness(
+      {
+        nodes: [
+          { ref: "card", type: "StaticText", label: "A card", rect },
+          {
+            ref: "error",
+            type: "Button",
+            label: "4, [legend-list] Error: Detected overlapping key",
+            rect,
+          },
+        ],
+      },
+      { text: "A card" },
+    ),
+  ).toThrow("Development error overlay");
+});

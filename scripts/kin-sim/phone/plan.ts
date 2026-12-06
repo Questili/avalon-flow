@@ -1,3 +1,4 @@
+import type { PhoneStep } from "../capture/phone.ts";
 import type { SimScenario } from "../types.ts";
 import { overrides } from "./overrides/chat-shell.ts";
 import type { PhoneWitness } from "./witness.ts";
@@ -8,6 +9,7 @@ export function planPhone(
 ): {
   readonly scenario: SimScenario;
   readonly witness: PhoneWitness;
+  readonly steps: ReadonlyArray<PhoneStep>;
   readonly link: string;
   readonly startWithShelfClosed: boolean;
 } {
@@ -35,12 +37,13 @@ export function planPhone(
   return {
     scenario: {
       ...scenario,
-      ...(override?.steps === undefined ? {} : { steps: override.steps }),
+      ...(override?.setup === undefined ? {} : { setup: override.setup }),
       ...(override?.rules === undefined ? {} : { rules: override.rules }),
       ...(override?.motion === undefined ? {} : { motion: override.motion }),
       settle,
     },
     witness,
+    steps: override?.steps ?? scenario.steps ?? [],
     link,
     startWithShelfClosed: override?.startWithShelfClosed === true,
   };

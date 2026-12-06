@@ -9,8 +9,11 @@ import type { KitFile, Settle, SimScenario, Step, Theme } from "../types.ts";
 
 export type TextSize = "normal" | "largest";
 
+export type PhoneStep = Step | { readonly do: "longpress"; readonly target: string };
+
 export interface CaptureDevice {
   readonly open: (link: string) => Promise<void>;
+  readonly longPress?: (target: string) => Promise<void>;
   readonly tap: (target: string) => Promise<void>;
   readonly type: (value: string, target?: string) => Promise<void>;
   readonly screenshot: (path: string) => Promise<void>;
@@ -26,6 +29,7 @@ export const phoneSizes = ["normal", "largest"] as const;
 export async function runPhone(input: {
   readonly device: CaptureDevice;
   readonly scenario: SimScenario;
+  readonly steps?: ReadonlyArray<PhoneStep>;
   readonly theme: Theme;
   readonly size: TextSize;
   readonly out: string;
@@ -36,7 +40,7 @@ export async function runPhone(input: {
   readonly analyzeMotion?: (
     dir: string,
     telemetry: string | void,
-    inputs: ReadonlyArray<{ readonly action: Step["do"]; readonly atMs: number }>,
+    inputs: ReadonlyArray<{ readonly action: PhoneStep["do"]; readonly atMs: number }>,
   ) => Promise<void>;
   readonly measure?: (device: CaptureDevice, dir: string) => Promise<KitFile>;
 }) {
@@ -57,13 +61,13 @@ export async function runPhone(input: {
   const recordedAt = NodePerfHooks.performance.now();
   const inputs: Array<{
     index: number;
-    action: Step["do"];
+    action: PhoneStep["do"];
     atMs: number;
     target: string | undefined;
   }> = [];
   await withCleanup(
     async () => {
-      for (const [index, step] of (scenario.steps ?? []).entries()) {
+      for (const [index, step] of (input.steps ?? scenario.steps ?? []).entries()) {
         if (step.do !== "wait")
           inputs.push({
             index,
@@ -72,6 +76,10 @@ export async function runPhone(input: {
             target: step.target,
           });
         switch (step.do) {
+          case "longpress":
+            if (!device.longPress) throw new Error("Device cannot long-press");
+            await device.longPress(step.target);
+            break;
           case "tap":
             if (!step.target) throw new Error("tap requires a target");
             await device.tap(step.target);

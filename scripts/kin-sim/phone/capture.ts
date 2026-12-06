@@ -27,7 +27,10 @@ export async function capturePhonePose(input: {
   readonly dir: string;
 }) {
   const { host, phone, source, theme, size, dir } = input;
-  const { scenario, witness, link, startWithShelfClosed } = planPhone(input.scenario, phone.scheme);
+  const { scenario, steps, witness, link, startWithShelfClosed } = planPhone(
+    input.scenario,
+    phone.scheme,
+  );
   const device = agentDevice(phone.argv, phone.app);
   const parent = NodePath.dirname(dir);
   await NodeFSP.mkdir(parent, { recursive: true });
@@ -45,6 +48,7 @@ export async function capturePhonePose(input: {
       return runPhone({
         device,
         scenario,
+        steps,
         theme,
         size,
         out: staged.path,

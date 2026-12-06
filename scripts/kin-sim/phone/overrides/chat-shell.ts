@@ -1,3 +1,4 @@
+import type { PhoneStep } from "../../capture/phone.ts";
 import type { SimScenario } from "../../types.ts";
 import type { PhoneWitness } from "../witness.ts";
 
@@ -5,7 +6,8 @@ export type PhoneOverride =
   | {
       readonly route: string;
       readonly witness: PhoneWitness;
-      readonly steps?: SimScenario["steps"];
+      readonly setup?: SimScenario["setup"];
+      readonly steps?: ReadonlyArray<PhoneStep>;
       readonly settle?: SimScenario["settle"];
       readonly rules?: SimScenario["rules"];
       readonly motion?: boolean;
