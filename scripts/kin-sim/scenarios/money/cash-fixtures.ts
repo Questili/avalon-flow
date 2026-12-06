@@ -1,4 +1,9 @@
-import { KIN_DEFAULT_HOME_CURRENCY, KinCash, type KinNamedFigure } from "@t3tools/contracts";
+import {
+  KIN_DEFAULT_HOME_CURRENCY,
+  KinCash,
+  type KinFigureEntry,
+  type KinNamedFigure,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import type { SimHandle } from "../../types.ts";
@@ -26,7 +31,7 @@ export const partner = {
   values: [amount(191_200)],
   asOf,
   line: "2 reimbursements confirmed; no open entries from this statement",
-  behind: { _tag: "entries", keys: [], rows: [], more: 0 },
+  behind: { _tag: "entries", keys: [], rows: [], more: 0 } as const,
 } satisfies typeof KinNamedFigure.Encoded;
 
 const cash: Omit<typeof KinCash.Encoded, "timeZone"> = {
@@ -82,18 +87,80 @@ const estimate = {
 
 const decodeCash = Schema.decodeUnknownSync(KinCash);
 
-export function cashRules(figures: "exact" | "estimated" | "partner") {
+export const partnerRoute = `money?money=entries&figure=${encodeURIComponent(
+  JSON.stringify([partner.name, "person", partner.partnerPersonId]) + "\n" + partner.label,
+)}`;
+export const partnerPhone = "Money → Partners → Rhea Kapoor is owed";
+
+const partnerEntry = (index: number): typeof KinFigureEntry.Encoded => ({
+  key: `E-${200 + index}`,
+  title: `Paper swatches – order ${index + 1}`,
+  day,
+  money: amount(95_600),
+});
+
+export function cashRules(
+  figures: "exact" | "estimated" | "partner" | "recent" | "entries-one" | "entries-many",
+) {
   return async (sim: SimHandle) => {
     const { timeZone } = decodeCash(await sim.rpc("owner", "kin.work.cash"));
+    const rowCount = figures === "entries-one" ? 1 : figures === "entries-many" ? 160 : 0;
+    const rows = Array.from({ length: rowCount }, (_, index) => partnerEntry(index));
+    const reimbursements =
+      rowCount === 0
+        ? partner
+        : {
+            ...partner,
+            values: [amount(95_600 * rowCount)],
+            line: `${rowCount} expense${rowCount === 1 ? "" : "s"} they paid`,
+            behind: { _tag: "entries", keys: rows.map((row) => row.key), rows, more: 0 } as const,
+          };
     await sim.setRules([
       plainMoney,
       replace("kin.work.cash", {
         ...cash,
         timeZone,
+        ...(figures === "recent"
+          ? {
+              recent: [
+                {
+                  key: "B-71",
+                  title: "North Orchard sample deposit",
+                  line: "Client payment",
+                  money: amount(85_000),
+                  day,
+                  state: "unexplained",
+                  direction: "credit",
+                },
+                {
+                  key: "B-70",
+                  title: "Workshop envelopes",
+                  line: "Expense",
+                  money: amount(-19_700),
+                  day: "2026-11-30",
+                  state: "explained",
+                  direction: "debit",
+                },
+              ],
+            }
+          : {}),
         figures: [
           balance,
           ...(figures === "estimated" ? [movement, estimate] : []),
-          ...(figures === "partner" ? [partner] : []),
+          ...(figures === "partner" || rowCount > 0 ? [reimbursements] : []),
+          ...(figures === "entries-many"
+            ? [
+                {
+                  ...partner,
+                  name: "partners.holds",
+                  partnerPersonId: "person-money-sim-meera",
+                  label: "Meera Iyer",
+                  values: [amount(38_200)],
+                  line: "One customer refund",
+                  behind: { _tag: "entries", keys: [], rows: [], more: 0 } as const,
+                },
+              ]
+            : []),
         ],
       } satisfies typeof KinCash.Encoded),
     ]);
