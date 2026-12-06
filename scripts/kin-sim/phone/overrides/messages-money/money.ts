@@ -281,7 +281,7 @@ function sharedView(name: string): RecipeView | undefined {
   if (name.startsWith("subscriptions.")) return on(`${root}/subscriptions`, []);
   switch (name) {
     case "statement.applying":
-      return on(finance, [tap("Confirm all 1")], held("Confirm all 1"));
+      return on(finance, [tap("Scroll to end"), tap("Confirm all 1")], held("Confirm all 1"));
     case "statement.password-sending":
       return on(
         finance,
@@ -290,6 +290,11 @@ function sharedView(name: string): RecipeView | undefined {
       );
     case "statement.rereading":
       return on(finance, [tap("Read again")], held("Read again"));
+    case "statement.undone":
+      return on(finance, [tap("Scroll to end")], {
+        text: "Undone: nothing from this statement is recorded. Confirm again when it's right.",
+        minimumHeight: 12,
+      });
     case "statement.undoing":
       return on(finance, [tap("Undo this statement")], held("Undo this statement"));
     default:
