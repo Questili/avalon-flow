@@ -6,6 +6,7 @@ import { TIME_ZONE } from "../../kin-lookbook/capture.ts";
 import { SIZES } from "../../kin-lookbook/manifest.ts";
 import { ROOT } from "../../kin-verify/instance.ts";
 import { openWeb, routeUrl } from "../../kin-verify/web.ts";
+import { fixBrowserDate } from "./browser-clock.ts";
 import { applyControls, exists, type Host, personFor } from "./host.ts";
 import { writeJson } from "./manifest.ts";
 import { startMotion } from "./motion.ts";
@@ -140,7 +141,8 @@ export async function runWeb(
   });
   try {
     context.setDefaultTimeout(timeout);
-    await context.clock.setFixedTime(host.screenAt);
+    // Screencast and browser performance entries must keep the same real time origin.
+    await context.addInitScript(fixBrowserDate(host.screenAt));
     await context.addInitScript(
       ({ key, theme, origin }) => {
         const browser = globalThis as unknown as {

@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeVM from "node:vm";
 import { PNG } from "pngjs";
 import { expect, it } from "vite-plus/test";
 import {
@@ -12,6 +13,7 @@ import {
   writeManifest,
 } from "./manifest.ts";
 import { motionNumbers } from "./motion.ts";
+import { fixBrowserDate } from "./browser-clock.ts";
 import { listScenarios } from "./run.ts";
 
 it("discovers the ten runnable web examples with independent role and screen declarations", async () => {
@@ -122,4 +124,19 @@ it("separates first response, settling, a stalled gap, late layout and other lon
       longTasks: [{ atMs: 5, duration: 60 }],
     },
   ]);
+});
+
+it("fixes only the display clock, preserving performance and native event timestamps", () => {
+  const context = NodeVM.createContext({
+    performance: { timeOrigin: 5000, now: () => 42 },
+    Event: class Event {
+      readonly timeStamp = 30;
+    },
+  });
+  NodeVM.runInContext(fixBrowserDate(2000), context);
+  const proof: unknown = NodeVM.runInContext(
+    "[Date.now(), +new Date(), +new Date(1000), Date.parse('1970-01-01'), performance.timeOrigin, performance.now(), new Event().timeStamp]",
+    context,
+  );
+  expect(proof).toEqual([2000, 2000, 1000, 0, 5000, 42, 30]);
 });
