@@ -1,3 +1,4 @@
+import { fixtureCurrency } from "./fixture-currency.ts";
 import { moreMoney, plainMoney } from "./money-plain.ts";
 import { failedRead, hang, type FaultKind } from "./read-faults.ts";
 import type { SimScenario } from "./types.local.ts";
@@ -39,13 +40,13 @@ export const receiptsLoading = {
   settle: { text: "Loading receipts" },
 } satisfies SimScenario;
 
-const receipt = (n: number, long: boolean) =>
+const receipt = (currency: string, n: number, long: boolean) =>
   ({
     key: `RCPT-${n}`,
     number: `RC-SIM-${String(n).padStart(3, "0")}`,
     state: n === 2 ? "dropped" : "done",
     receivedOn: "2026-12-02",
-    amount: { minor: 490000 + 10000 * n, currency: "INR" },
+    amount: { minor: 490000 + 10000 * n, currency },
     receivedFrom: null,
     towards: long
       ? "Workshop materials and delivery, including the extra archival paper, book cloth, and specialist inks for the winter catalogue"
@@ -73,19 +74,24 @@ export function receiptsCount(count: 0 | 1 | 160): SimScenario {
     ],
     as: "owner",
     open,
-    rules: [
-      plainMoney,
-      {
-        id: "other.receipts-fixture",
-        match: { method },
-        action: {
-          kind: "replace",
-          value: {
-            receipts: Array.from({ length: count }, (_, index) => receipt(index + 1, count > 1)),
+    setup: async (sim) => {
+      const currency = await fixtureCurrency(sim);
+      await sim.setRules([
+        plainMoney,
+        {
+          id: "other.receipts-fixture",
+          match: { method },
+          action: {
+            kind: "replace",
+            value: {
+              receipts: Array.from({ length: count }, (_, index) =>
+                receipt(currency, index + 1, count > 1),
+              ),
+            },
           },
         },
-      },
-    ],
+      ]);
+    },
     steps:
       count === 0
         ? []
