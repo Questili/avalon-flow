@@ -31,8 +31,29 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(r["barsHeightPct"], 12.5)
         self.assertEqual(r["typeCensus"][0]["fontSize"], 10)
         for kind in ["target-in-unsafe-band", "target-behind-keyboard", "identical-ancestor-fill",
-                     "truncation-candidate", "low-contrast-candidate", "small-ax-frame-hit-unknown"]:
+                     "truncation-candidate", "small-ax-frame-hit-unknown"]:
             self.assertIn(kind, r["findingCounts"])
+        self.assertNotIn("low-contrast-candidate", r["findingCounts"])  # Blank raster; no corroborating ink.
+
+    def test_recorded_avatar_shape_and_tone_are_not_small_body_copy(self):
+        avatar = {"id": 1, "parent": None, "host": "RCTView",
+                  "rect": {"x": 8, "y": 10, "width": 18, "height": 18},
+                  "style": {"borderRadius": 9, "backgroundColor": "#1d4ed8"}}
+        initials = {"id": 2, "parent": 1, "host": "RCTText", "text": "MI",
+                    "rect": {"x": 10, "y": 12, "width": 14, "height": 12},
+                    "allowFontScaling": False, "numberOfLines": 1,
+                    "style": {"fontSize": 8, "color": "#ffffff"}}
+        caption = {**initials, "id": 3, "parent": None, "text": "MI",
+                   "rect": {"x": 10, "y": 40, "width": 20, "height": 12}}
+        ax = {"viewport": {"width": 100, "height": 100}, "nodes": []}
+        shot = Image.new("RGB", (100, 100), "white")
+        result = analyze({"nodes": [avatar, initials, caption]}, ax, shot)
+        self.assertEqual([f["id"] for f in result["findings"] if f["kind"] == "small-text"], [3])
+        self.assertEqual(len(result["reviewInput"]["text"]), 1)
+        # Same letters and size on a square badge are not an avatar.
+        avatar["style"]["borderRadius"] = 0
+        result = analyze({"nodes": [avatar, initials, caption]}, ax, shot)
+        self.assertEqual([f["id"] for f in result["findings"] if f["kind"] == "small-text"], [2, 3])
 
     def test_top_native_stack_screen_owns_visible_content(self):
         r = {"x": 0, "y": 0, "width": 100, "height": 200}
@@ -100,6 +121,15 @@ class ScreenTest(unittest.TestCase):
         r = analyze(tree, {"viewport": {"width": 100, "height": 100}, "nodes": []}, Image.fromarray(pixels))
         item = next(f for f in r["findings"] if f["kind"] == "low-contrast-candidate")
         self.assertEqual(item["ratio"], 2.61)
+        # Identical Fabric coordinates but no painted glyph at that location.
+        blank = analyze(tree, {"viewport": {"width": 100, "height": 100}, "nodes": []},
+                        Image.new("RGB", (100, 100), "white"))
+        self.assertNotIn("low-contrast-candidate", blank["findingCounts"])
+        tree["nodes"][0]["disabled"] = True
+        disabled = analyze(tree, {"viewport": {"width": 100, "height": 100}, "nodes": []},
+                           Image.fromarray(pixels))
+        self.assertNotIn("low-contrast-candidate", disabled["findingCounts"])
+        self.assertEqual(disabled["design"]["text"][0]["contrast"]["ratio"], 2.61)
 
     def test_sheet_excludes_dimmed_background_and_offsets_front_frame(self):
         def r(x, y, width, height):
@@ -131,6 +161,37 @@ class ScreenTest(unittest.TestCase):
         self.assertTrue(all(t["hitBox"] is None for t in unanchored["targets"]))
 
 
+    def test_native_alert_owns_focus_and_excludes_dimmed_fabric(self):
+        tree = {"nodes": [{"id": 1, "parent": None, "host": "RCTView", "label": "Background",
+                           "action": True, "rect": {"x": 8, "y": 8, "width": 44, "height": 44},
+                           "style": {}}]}
+        ax = {"viewport": {"width": 100, "height": 200}, "nodes": [
+            {"index": 1, "kind": "button", "label": "Background", "ref": "bg",
+             "rect": {"x": 8, "y": 8, "width": 44, "height": 44}},
+            {"index": 2, "kind": "group", "role": "_UIAlertControllerPhoneTVMacView",
+             "rect": {"x": 8, "y": 65, "width": 84, "height": 70}},
+            {"index": 3, "parentIndex": 2, "kind": "button", "label": "Cancel", "ref": "cancel",
+             "rect": {"x": 18, "y": 90, "width": 60, "height": 44}},
+        ]}
+        shot = Image.new("RGB", (100, 200), "white")
+        self.assertEqual([t["label"] for t in analyze(tree, ax, shot)["targets"]], ["Cancel"])
+        ax["nodes"][1]["role"] = "ordinary group"
+        self.assertEqual([t["label"] for t in analyze(tree, ax, shot)["targets"]], ["Background", "Cancel"])
+
+    def test_reference_includes_authored_card_and_form_scales_not_adjacent_values(self):
+        def layer(ident, y, radius):
+            return {"id": ident, "parent": None, "host": "RCTView",
+                    "rect": {"x": 10, "y": y, "width": 80, "height": 60},
+                    "style": {"borderRadius": radius, "backgroundColor": "#eee"}}
+        tree = {"nodes": [layer(1, 10, 20), layer(2, 75, 19)]}
+        ax = {"viewport": {"width": 100, "height": 200}, "nodes": []}
+        design = analyze(tree, ax, Image.new("RGB", (100, 200), "white"))["design"]
+        self.assertEqual({item["value"] for item in design["scales"] if item["scale"] == "radius"}, {19, 20})
+        self.assertIn(20, design["tokens"]["radius"])
+        self.assertNotIn(19, design["tokens"]["radius"])
+        self.assertIn(20, design["tokens"]["gap"])
+        self.assertNotIn(19, design["tokens"]["gap"])
+
     def test_empty_rectangle_excludes_occupancy(self):
         self.assertEqual(empty_rectangles((0, 0, 40, 40), [(0, 0, 40, 20)], 1),
                          [{"box": [0, 20, 40, 40], "areaPt2": 800}])
@@ -146,15 +207,29 @@ class MotionTest(unittest.TestCase):
         frames[23:, 22:] = 180
         times = np.arange(30, dtype=float)*20
         times[12:] += 40
-        report, *_ = motion(frames, times, [{"kind": "back", "tMs": 35}])
+        event = {"kind": "back", "tMs": 35}
+        report, *_ = motion(frames, times, [event])
         json.dumps(report)
         action = report["actions"][0]
-        self.assertEqual(action["firstResponseMs"], 25)
+        self.assertIsNone(action["firstResponseMs"])
+        self.assertIsNone(action["latencyIntervalMs"])
+        self.assertEqual(action["latencyStatus"], "unknown, no device-to-video clock calibration")
+        self.assertEqual(action["firstVisualVideoOffsetMs"], 25)
         self.assertEqual(action["settledMs"], 145)
         self.assertTrue(action["blankFrameCandidates"])
-        self.assertTrue(action["stalledFramesAtMs"])
-        self.assertEqual(len(action["lateChanges"]), 1)
+        self.assertEqual(action["repeatedVisualFramesAtMs"], [45, 105, 125])
+        self.assertEqual(action["stalledFramesAtMs"], [])
+        self.assertIsNone(action["nativePresentationFrames"])
+        self.assertEqual([change["fromMs"] for change in action["lateChanges"]], [465])
         self.assertEqual(report["timestampGaps"], [{"atMs": 280, "intervalMs": 60}])
+
+        # The later recorder gap is outside the calibrated onset interval.
+        calibrated = {**event, "timingSource": "device-uptime-aligned-to-video",
+                      "calibration": {"overheadMs": 2, "errorMs": 3}}
+        measured = motion(frames, times, [calibrated])[0]["actions"][0]
+        self.assertEqual(measured["firstResponseMs"], 23)
+        self.assertEqual(measured["latencyIntervalMs"], [0, 26])
+        self.assertEqual(measured["latencyStatus"], "device clock, sampled visual onset")
 
     def test_translation_and_real_recorded_fixture(self):
         rng = np.random.default_rng(18)
@@ -166,7 +241,10 @@ class MotionTest(unittest.TestCase):
         self.assertGreater(report["frames"], 70)
         self.assertAlmostEqual(report["effectiveFps"], 30, places=1)
         action = report["actions"][0]
-        self.assertIsNotNone(action["firstResponseMs"])
+        self.assertIsNone(action["firstResponseMs"])
+        self.assertIsNone(action["latencyIntervalMs"])
+        self.assertEqual(action["latencyStatus"], "unknown, no device-to-video clock calibration")
+        self.assertEqual(action["firstVisualVideoOffsetMs"], 716.7)
         self.assertTrue(action["settleConfirmed"])
         self.assertGreater(action["peakChangePct"], 4)
 

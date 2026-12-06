@@ -1,4 +1,4 @@
-import { fixtureTools } from "./prompts.ts";
+import { chartTool, fixtureTools } from "./prompts.ts";
 import type { Generation, ModelCall } from "./provider.ts";
 import type { Timeline } from "./bridge.ts";
 
@@ -35,7 +35,7 @@ export function plan(generation: Generation) {
   const rejected: Array<{ call: ModelCall; reason: string }> = [];
   const calls = generation.calls.flatMap((call) => {
     const args = record(parseCall(call));
-    const schema = fixtureTools.find((tool) => tool.name === call.name)?.parameters;
+    const schema = [...fixtureTools, chartTool].find((tool) => tool.name === call.name)?.parameters;
     let reason: string | undefined;
     if (schema === undefined) reason = "unknown/disallowed tool";
     else if (args === undefined) reason = "malformed arguments";

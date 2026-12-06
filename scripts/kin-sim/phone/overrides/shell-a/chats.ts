@@ -1,3 +1,5 @@
+import { KinChatId, KinMessageId } from "@t3tools/contracts";
+import { backlogRule, backlogScene } from "../../../scenarios/chat-messages/fixtures.ts";
 import waitFixture from "../../../scenarios/chat-messages/wait-choice-menu.ts";
 import {
   postAttachments,
@@ -34,7 +36,19 @@ import { pinCases } from "../../../scenarios/chat-shell/web-pin-cases.ts";
 import type { SimHandle } from "../../../types.ts";
 import type { PhoneOverride } from "../chat-shell.ts";
 import { overrides as shared } from "../chat-shell.ts";
-import { chief, org, recipe, scrollTo, steps, tap, type, waitFor } from "./recipe.ts";
+import {
+  chief,
+  nativeChatLink,
+  org,
+  recipe,
+  scrollTo,
+  steps,
+  tap,
+  tapLabel,
+  tapWithin,
+  type,
+  waitFor,
+} from "./recipe.ts";
 
 const finance = org + "/chats/{financeChat}";
 const held = [chat + ":replace"];
@@ -42,7 +56,7 @@ const decodeEvent = Schema.decodeUnknownSync(KinChatStreamEvent);
 const decodeLeads = Schema.decodeUnknownSync(KinLeadsListResult);
 const decodeOrgs = Schema.decodeUnknownSync(KinOrgsListResult);
 const decodeChat = Schema.decodeUnknownSync(KinChat);
-const pathFrom = (link: string, path: string) => link.split("://")[0] + ":/" + path;
+
 const fromWeb = (web: {
   readonly prepare?: ((sim: SimHandle) => Promise<string>) | undefined;
   readonly hits: ReadonlyArray<string>;
@@ -50,7 +64,7 @@ const fromWeb = (web: {
   setup: null,
   resolveRoute: async (sim: SimHandle, link: string) => {
     if (!web.prepare) throw new Error("The reusable web fixture doesn't define a seed route");
-    return pathFrom(link, await web.prepare(sim));
+    return nativeChatLink(link, await web.prepare(sim));
   },
   ruleHits: web.hits,
 });
@@ -58,6 +72,35 @@ const fromWeb = (web: {
 const receipt = "Wrote the brief.";
 const earlier = "Load earlier messages";
 const paging = fromWeb(detailCases["chat-earlier-available"]);
+const earlierMessage = "The approved cover stock is in the bindery.";
+const earlierMessageId = KinMessageId.make("sim-shell-a-earlier-proof");
+const landOnEarlier = async (sim: SimHandle, link: string) => {
+  const route = await paging.resolveRoute(sim, link);
+  const original = (await sim.state()).rules.find((rule) => rule.match.method === chat);
+  if (original?.action.kind !== "replace") throw new Error("Expected a seeded short backlog");
+  const event = decodeEvent(original.action.value);
+  if (event._tag !== "backlog" || event.messages[0] === undefined)
+    throw new Error("No later message to anchor the fixture history");
+  const first = event.messages[0];
+  await sim.addRule(
+    replace("kin.chat.history", {
+      messages: [
+        {
+          ...first,
+          messageId: earlierMessageId,
+          seq: first.seq - 1,
+          body: earlierMessage,
+          createdAt: "2026-11-29T09:05:00.000Z",
+        },
+      ],
+      widgets: [],
+      hasMore: false,
+    }),
+  );
+  const to = new URL(route);
+  to.searchParams.set("message", earlierMessageId);
+  return to.toString();
+};
 const working = fromWeb(feedCases["chat-stop-one"]);
 const retired = fromWeb(feedCases["chat-retired-composer"]);
 const live = fromWeb(liveFeedCases["chat-unseen-messages"]);
@@ -69,16 +112,16 @@ const preparePair = async (sim: SimHandle) => {
 };
 const pair = {
   resolveRoute: async (sim: SimHandle, link: string) =>
-    pathFrom(link, await toChat(sim, await preparePair(sim))),
+    nativeChatLink(link, await toChat(sim, await preparePair(sim))),
 };
 const goOffline = async (sim: SimHandle) => {
   await sim.offline(90_000);
   await sim.drop();
 };
 const plainMessage = "The cotton-paper samples are ready to compare.";
-const moreFeed = (count: number) => ({
+const moreFeed = (count: number, title = `Ambermill paper samples (${count} proofs)`) => ({
   resolveRoute: async (sim: SimHandle, link: string) => {
-    const chatId = await printableGroup(sim, "Ambermill paper samples");
+    const chatId = await printableGroup(sim, title);
     const seed = await seedFor(sim);
     const row = (await inboxRows(sim)).find((one) => one.chatId === chatId);
     const personId = seed.people.owner!.personId;
@@ -111,10 +154,22 @@ const moreFeed = (count: number) => ({
       };
     });
     await sim.addRule(replace(chat, decodeEvent({ ...blankChat, messages, lastSeq: count })));
-    return pathFrom(link, await toChat(sim, chatId));
+    return nativeChatLink(link, await toChat(sim, chatId));
   },
   ruleHits: held,
 });
+
+type InboxRow = Awaited<ReturnType<typeof inboxRows>>[number];
+function guestRow(row: InboxRow, owner: string): InboxRow {
+  return {
+    ...row,
+    members: row.members.map((member) =>
+      member.principal._tag === "person" && member.principal.personId === owner
+        ? { ...member, role: "guest" }
+        : member,
+    ),
+  };
+}
 
 const readOnly = async (sim: SimHandle, chatId: string) => {
   const rows = await inboxRows(sim);
@@ -122,63 +177,131 @@ const readOnly = async (sim: SimHandle, chatId: string) => {
   await sim.addRule(
     replace(
       inbox,
-      snapshot(
-        rows.map((row) =>
-          row.chatId !== chatId
-            ? row
-            : {
-                ...row,
-                members: row.members.map((member) =>
-                  member.principal._tag === "person" && member.principal.personId === owner
-                    ? { ...member, role: "guest" }
-                    : member,
-                ),
-              },
-        ),
-      ),
+      snapshot(rows.map((row) => (row.chatId === chatId ? guestRow(row, owner) : row))),
     ),
   );
 };
 
+const failedPrint = backlogScene("sim-phone-failed-face", "The print check could not start", {
+  covers: [],
+  messages: [
+    { by: "viewer", body: "Check the paper proofs." },
+    {
+      by: "system",
+      messageId: KinMessageId.make("kin-failed:sim-phone-print"),
+      body: "Couldn't start checking the paper proofs.",
+    },
+  ],
+  settle: "idle",
+});
+const actualFace = (pose: "idle" | "reading" | "failed") => ({
+  text: "Chief of staff.",
+  exact: true,
+  type: "Button",
+  rendered: { facePose: pose },
+});
+const freshAgentChat =
+  (agentKey: "chief" | "finance", key: string, from?: string, readOnly = false) =>
+  async (sim: SimHandle, link: string) => {
+    const seed = await seedFor(sim);
+    const rows = await inboxRows(sim);
+    const main = rows.find((row) => row.chatId === seed.agents[agentKey]?.ownerChatId);
+    if (!main) throw new Error(`No seeded ${agentKey} chat to copy`);
+    const chatId = KinChatId.make(`sim-shell-a-${key}`);
+    if (from !== undefined) {
+      const original = (await sim.state()).rules.find((rule) => rule.id === from);
+      if (original?.action.kind !== "replace") throw new Error("Expected a synthetic chat backlog");
+      const event = decodeEvent(original.action.value);
+      if (event._tag !== "backlog") throw new Error("Expected a backlog event");
+      await sim.removeRule(original.id);
+      await sim.addRule(
+        backlogRule(from, chatId, {
+          ...event,
+          messages: event.messages.map((message) => ({ ...message, chatId })),
+        }),
+      );
+    }
+    const summary = { ...main, chatId, unread: 0 };
+    await sim.addRule(
+      replace(
+        inbox,
+        snapshot([readOnly ? guestRow(summary, seed.people.owner!.personId) : summary]),
+      ),
+    );
+    return nativeChatLink(link, await toChat(sim, chatId));
+  };
+export const freshChief = (key: string, from?: string, readOnly = false) =>
+  freshAgentChat("chief", key, from, readOnly);
+const readingFace = {
+  ...(waitFixture.setup ? { setup: waitFixture.setup } : {}),
+  resolveRoute: freshChief("reading-face", "wait-choice-menu"),
+  ruleHits: ["wait-choice-menu", inbox + ":replace"],
+};
+const failedFaceRecipe = recipe(chief, actualFace("failed"), {
+  ...(failedPrint.setup ? { setup: failedPrint.setup } : {}),
+  resolveRoute: freshChief("failed-face", "sim-phone-failed-face"),
+  ruleHits: ["sim-phone-failed-face", inbox + ":replace"],
+});
+
 export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
+  "agent-face.idle": recipe(chief, actualFace("idle"), {
+    resolveRoute: freshChief("quiet-face"),
+    rules: [replace(chat, blankChat)],
+    ruleHits: [inbox + ":replace", ...held],
+  }),
+  "agent-face.working": recipe(chief, actualFace("reading"), readingFace),
+  "agent-face.failed": failedFaceRecipe,
+  "chat.bar-face-failed": failedFaceRecipe,
   "chat.access-ended": recipe(chief, "Join again", {
     as: "teammate",
     rules: [unauthorized(chat)],
     resolveRoute: async (sim, link) =>
-      pathFrom(link, await toChat(sim, await mainChat(sim, "teammate"))),
+      nativeChatLink(link, await toChat(sim, await mainChat(sim, "teammate"))),
   }),
   "chat.bar-privacy-line": recipe(chief, "Only you two can read this.", pair),
   "chat.bar-task-line": recipe(chief, "Working on 1 task", fromWeb(feedCases["chat-cards-group"])),
   "chat.bar-working": recipe(
     chief,
     { text: "Reading the print notes", rendered: { component: "KinFitted" } },
+    readingFace,
+  ),
+  "chat.composer": recipe(
+    chief,
+    { text: "Message Chief of staff", exact: true, minimumHeight: 30 },
     {
-      ...(waitFixture.setup ? { setup: waitFixture.setup } : {}),
-      ruleHits: ["wait-choice-menu"],
+      resolveRoute: freshChief("open-composer"),
+      rules: [replace(chat, blankChat)],
+      ruleHits: [inbox + ":replace", ...held],
     },
   ),
-  "chat.composer": shared["phone.chat.composer"]!,
   "chat.composer-notices-only": recipe(
     chief,
-    "Avalon Flow posts notices here. To ask for something, message an agent.",
+    {
+      text: "Avalon Flow posts notices here. To ask for something, message an agent.",
+      unobscured: true,
+    },
     fromWeb(webCases["chat-router"]),
   ),
   "chat.composer-read-only-agent": recipe(
     chief,
     "You can read this chat, but you can no longer message Chief of staff.",
     {
-      setup: async (sim) => readOnly(sim, await mainChat(sim)),
-      ruleHits: [inbox + ":replace"],
+      resolveRoute: freshChief("read-only-agent", undefined, true),
+      rules: [replace(chat, blankChat)],
+      ruleHits: [inbox + ":replace", ...held],
     },
   ),
   "chat.composer-read-only-person": recipe(
     chief,
-    "You can read this chat, but you and Zoya Sheikh can no longer message each other.",
+    {
+      text: "You can read this chat, but you and Zoya Sheikh can no longer message each other.",
+      unobscured: true,
+    },
     {
       resolveRoute: async (sim, link) => {
         const id = await preparePair(sim);
         await readOnly(sim, id);
-        return pathFrom(link, await toChat(sim, id));
+        return nativeChatLink(link, await toChat(sim, id));
       },
       ruleHits: [inbox + ":replace"],
     },
@@ -204,7 +327,7 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
             leads: value.leads.filter((row) => row.agentId !== agentId),
           }),
         );
-        return pathFrom(link, path);
+        return nativeChatLink(link, path);
       },
     },
   ),
@@ -218,64 +341,128 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
     },
     retired,
   ),
-  "chat.composer-retired-restoring": recipe(finance, "Restoring…", {
-    ...retired,
-    steps: steps(waitFor("Restore"), tap("Restore")),
-  }),
+  "chat.composer-retired-restoring": recipe(
+    finance,
+    {
+      text: "Restoring…",
+      exact: true,
+      type: "Button",
+      enabled: false,
+    },
+    {
+      ...retired,
+      rules: null,
+      resolveRoute: async (sim, link) => {
+        const route = await retired.resolveRoute(sim, link);
+        await sim.addRule(hang("kin.lead.restore"));
+        return route;
+      },
+      steps: steps(
+        waitFor("Restore"),
+        tap("Restore"),
+        waitFor("Restore Finance?"),
+        tapWithin("Restore", "Restore Finance?"),
+      ),
+      ruleHits: [...(retired.ruleHits ?? []), "kin.lead.restore:hang"],
+    },
+  ),
   "chat.empty-direct-unknown": recipe(chief, "Say hello to get started", {
     setup: async (sim) => {
       const directory = decodeOrgs(await sim.rpc("owner", "kin.orgs.list"));
-      await sim.setRules([
+      await sim.addRule(
         replace("kin.orgs.list", {
           ...directory,
           orgs: directory.orgs.map((row) => ({ ...row, agents: [] })),
         }),
-        replace(chat, blankChat),
-      ]);
+      );
+      await sim.addRule(replace(chat, blankChat));
     },
+    resolveRoute: freshChief("unknown-direct"),
     rules: null,
-    ruleHits: ["kin.orgs.list:replace", ...held],
+    ruleHits: ["kin.orgs.list:replace", inbox + ":replace", ...held],
   }),
   "chat.empty-group": recipe(chief, "Everyone in this chat reads what you write here.", {
-    ...fromWeb(detailCases["chat-empty-group"]),
+    resolveRoute: async (sim, link) =>
+      nativeChatLink(
+        link,
+        await toChat(sim, await printableGroup(sim, "Ambermill empty proof room")),
+      ),
     rules: [replace(chat, blankChat)],
+    ruleHits: held,
   }),
-  "chat.empty-intro": recipe(chief, { text: "What can you do?", scroll: "down" }),
-  "chat.empty-retired": recipe(finance, "There's nothing here from you or Finance.", retired),
+  "chat.empty-intro": recipe(
+    chief,
+    { text: "What can you do?", scroll: "down" },
+    {
+      rules: [replace(chat, blankChat)],
+      ruleHits: held,
+    },
+  ),
+  "chat.empty-retired": recipe(
+    finance,
+    { text: "There's nothing here from you or Finance.", unobscured: true },
+    {
+      ...retired,
+      resolveRoute: async (sim, link) => {
+        await retired.resolveRoute(sim, link);
+        return freshAgentChat("finance", "empty-retired")(sim, link);
+      },
+      ruleHits: [...retired.ruleHits, inbox + ":replace"],
+    },
+  ),
   "chat.empty-say-hello": recipe(chief, "Say hello to Chief of staff", {
     as: "teammate",
     rules: [replace(chat, blankChat)],
     resolveRoute: async (sim, link) =>
-      pathFrom(link, await toChat(sim, await mainChat(sim, "teammate"))),
+      nativeChatLink(link, await toChat(sim, await mainChat(sim, "teammate"))),
   }),
   "chat.error-after-load": recipe(
     chief,
     {
       text: "Avalon Flow didn't answer.",
-      alongside: [{ text: receipt, inViewport: true }],
+      alongside: [{ text: plainMessage, inViewport: true }],
       scroll: "up",
     },
     {
+      ...moreFeed(1, "Ambermill reconnect proofs"),
       rules: [],
-      steps: steps(waitFor(receipt)),
+      steps: steps(waitFor(plainMessage)),
       afterSteps: async (sim) => {
+        await sim.removeRule(chat + ":replace");
         await sim.addRule(defect(chat, "Updates to this chat couldn't load."));
         await sim.drop();
       },
       ruleHits: [chat + ":defect"],
     },
   ),
-  "chat.error-chat": recipe(chief, "Could not read the paper proofs chat.", {
-    rules: [defect(chat, "Could not read the paper proofs chat.")],
-    ruleHits: [chat + ":defect"],
-  }),
-  "chat.error-orgs": recipe(chief, "Couldn't reach Avalon Flow.", {
-    rules: [defect("kin.orgs.list", "Could not read the Ambermill directory.")],
-    ruleHits: ["kin.orgs.list:defect"],
-  }),
+  "chat.error-chat": recipe(
+    chief,
+    { text: "Retry", exact: true, type: "Button" },
+    {
+      resolveRoute: freshChief("cold-chat-error"),
+      rules: [defect(chat, "Could not read the paper proofs chat.")],
+      ruleHits: [chat + ":defect", inbox + ":replace"],
+    },
+  ),
+  "chat.error-orgs": recipe(
+    chief,
+    {
+      text: "Could not read the Ambermill directory.",
+      alongside: [{ text: "Retry", type: "Button" }],
+    },
+    {
+      rules: [defect("kin.orgs.list", "Could not read the Ambermill directory.")],
+      ruleHits: ["kin.orgs.list:defect"],
+    },
+  ),
   "chat.file-preview": recipe(
     finance,
-    { text: "Ambermill print collection.pdf", alongside: [{ text: "Done", type: "Button" }] },
+    {
+      text: "Ambermill print collection.pdf",
+      exact: true,
+      type: "StaticText",
+      absentLabels: ["Open Ambermill print collection.pdf"],
+    },
     {
       setup: async (sim) => {
         const row = await postAttachments(sim, ["Ambermill print collection.pdf"], "");
@@ -290,7 +477,10 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
   ),
   "chat.group-stop-notice": recipe(
     chief,
-    "All agents are stopped. Messages wait until you resume them in Settings.",
+    {
+      text: "All agents are stopped. Messages wait until you resume them in Settings.",
+      unobscured: true,
+    },
     {
       resolveRoute: async (sim, link) => {
         const id = await printableGroup(sim, "Ambermill stop notice", { agents: true });
@@ -304,19 +494,22 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
             reason: null,
           }),
         );
-        return pathFrom(link, await toChat(sim, id));
+        return nativeChatLink(link, await toChat(sim, id));
       },
       ruleHits: ["kin.org.get:replace"],
     },
   ),
-  "chat.gone-disabled": shared["phone.chat.gone-disabled"]!,
+  "chat.gone-disabled": recipe(chief, {
+    text: "Avalon Flow is turned off on this server",
+    unobscured: true,
+  }),
   "chat.gone-left": recipe(
     chief,
     "You were removed from this chat",
     fromWeb(detailCases["chat-removed"]),
   ),
-  "chat.gone-limit": shared["phone.chat.gone-limit"]!,
-  "chat.gone-not-found": shared["phone.chat.gone-not-found"]!,
+  "chat.gone-limit": recipe(chief, { text: "Too many chats are open", unobscured: true }),
+  "chat.gone-not-found": recipe(chief, { text: "This chat isn't available", unobscured: true }),
   "chat.huge": recipe(chief, "Ambermill proof 1000:", moreFeed(1000)),
   "chat.loading": recipe(
     chief,
@@ -326,7 +519,16 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
       exact: true,
       rendered: { component: "LoadingStrip" },
     },
-    { ruleHits: [chat + ":hang"] },
+    { resolveRoute: freshChief("cold-loading"), ruleHits: [chat + ":hang", inbox + ":replace"] },
+  ),
+  "chat.landing-on-message": recipe(
+    chief,
+    { text: earlierMessage, minimumHeight: 16 },
+    {
+      rules: null,
+      resolveRoute: landOnEarlier,
+      ruleHits: [...held, "kin.chat.history:replace"],
+    },
   ),
   "chat.load-earlier": recipe(chief, { text: earlier, exact: true, scroll: "up" }, paging),
   "chat.load-earlier-failed": recipe(chief, "Couldn't load earlier messages.", {
@@ -345,16 +547,27 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
   ),
   "chat.many": recipe(chief, "Ambermill proof 18:", moreFeed(18)),
   "chat.message-actions": recipe(chief, "Select text", {
-    ...fromWeb(detailCases["chat-one-message"]),
-    steps: steps(waitFor(plainMessage), { do: "longpress", target: tap(plainMessage).target }),
+    ...moreFeed(1),
+    steps: steps(waitFor("Ambermill proof 1:"), {
+      do: "longpress",
+      target: tapLabel("Ambermill proof 1:").target,
+    }),
   }),
-  "chat.mute": recipe(chief, "You get a notification for each new message in this chat.", {
-    ...fromWeb(webCases["chat-router"]),
-    steps: steps(tap("Avalon Flow notices.")),
-  }),
+  "chat.mute": recipe(
+    chief,
+    { text: "Mute notifications", exact: true, type: "Switch", scroll: "down" },
+    {
+      ...fromWeb(webCases["chat-router"]),
+      steps: steps(tap("Avalon Flow notices."), scrollTo("Mute notifications")),
+    },
+  ),
   "chat.mute-failed": recipe(chief, "Muting this chat", {
     ...fromWeb(webCases["chat-router"]),
-    steps: steps(tap("Avalon Flow notices."), tap("Mute notifications")),
+    steps: steps(tap("Avalon Flow notices."), scrollTo("Mute notifications"), {
+      do: "tap",
+      target: 'role=switch label="Mute notifications"',
+    }),
+    ruleHits: ["kin.chats.mute:invalid_state"],
   }),
   "chat.new-messages-pill": recipe(chief, "1 new message. Scroll to the latest.", {
     ...live,
@@ -374,8 +587,16 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
       resolveRoute: async (_sim, link) => link.replace(/[^/]+$/, "sim-reconnect-never-seen"),
     }),
   },
-  "chat.one": recipe(chief, plainMessage, fromWeb(detailCases["chat-one-message"])),
-  "chat.pins-strip": recipe(chief, "Show all 2 pinned items", fromWeb(pinCases["pin-strip-menu"])),
+  "chat.one": recipe(chief, plainMessage, moreFeed(1, "Ambermill single proof")),
+  "chat.pins-strip": recipe(
+    chief,
+    {
+      text: "Printer proofs and two pins.",
+      type: "Button",
+      rendered: { component: "KinChatPinsStrip" },
+    },
+    fromWeb(pinCases["pin-strip-menu"]),
+  ),
   "chat.receipt-sheet": recipe(
     chief,
     {
@@ -389,7 +610,20 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
       ),
     },
   ),
-  "chat.title.plain": recipe(chief, { text: "Chief of staff.", type: "Button", exact: true }),
+  "chat.title.plain": recipe(
+    chief,
+    {
+      text: "Chief of staff.",
+      type: "Button",
+      exact: true,
+      alongside: [{ text: "Message Chief of staff", inViewport: true }],
+    },
+    {
+      resolveRoute: freshChief("plain-title"),
+      rules: [replace(chat, blankChat)],
+      ruleHits: [inbox + ":replace", ...held],
+    },
+  ),
   "chat.scroll-to-end": recipe(chief, "Scroll to end", {
     ...live,
     steps: steps({ do: "scroll", value: "-700" }),
@@ -425,11 +659,18 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
     unavailable:
       "Requires a second isolated host paired to this simulator; this slice is fenced to one named instance.",
   },
-  "chat.stop-failed": recipe(chief, "Try stopping again", {
-    ...working,
-    steps: steps(waitFor("Stop Chief of staff"), tap("Stop Chief of staff")),
+  "chat.stop-failed": recipe(
+    chief,
+    { text: "Couldn't stop", exact: true, unobscured: true },
+    {
+      ...working,
+      steps: steps(waitFor("Stop Chief of staff"), tap("Stop Chief of staff")),
+    },
+  ),
+  "chat.unauthorized": recipe(chief, {
+    text: "This phone can't read your chats",
+    unobscured: true,
   }),
-  "chat.unauthorized": shared["phone.chat.unauthorized"]!,
   "chat.unpaired": shared["phone.chat.unpaired"]!,
   "chat.waiting-sheet": recipe(
     chief,

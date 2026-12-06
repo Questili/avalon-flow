@@ -320,6 +320,12 @@ export function browserReader() {
         ),
         fontSize: Number.parseFloat(css.fontSize),
         icon: el.matches('svg:not(svg svg), [role="img"][data-icon]'),
+        uiIcon: el.matches("svg.lucide, [data-icon]"),
+        avatar:
+          el.closest(
+            '[data-kin-avatar], [data-kin-initials], [data-slot="avatar"], [data-kin-face]',
+          ) !== null,
+        flexDirection: css.flexDirection,
         badge: el.matches('[data-slot="badge"], [data-badge], [class~="badge"]'),
         destructive:
           /^(destructive|danger|critical)$/.test(primaryHint) ||

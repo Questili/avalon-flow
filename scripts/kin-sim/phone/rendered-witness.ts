@@ -1,3 +1,5 @@
+import type { MeasuredFacePose } from "../kit/phone/collect.ts";
+
 type Frame = {
   readonly x: number;
   readonly y: number;
@@ -8,13 +10,20 @@ type Frame = {
 type RenderedNode = {
   readonly host: string;
   readonly component?: string;
+  readonly facePose?: MeasuredFacePose;
   readonly hidden?: boolean;
   readonly rect?: Frame | null;
 };
 
-export type RenderedPhoneWitness =
-  | { readonly host: string; readonly component?: string }
-  | { readonly host?: string; readonly component: string };
+export type RenderedPhoneWitness = (
+  | { readonly host: string }
+  | { readonly component: string }
+  | { readonly facePose: MeasuredFacePose }
+) & {
+  readonly host?: string;
+  readonly component?: string;
+  readonly facePose?: MeasuredFacePose;
+};
 
 export function requireRenderedWitness(
   tree: {
@@ -34,7 +43,7 @@ export function requireRenderedWitness(
   const frame = tree.safeAreaFrame;
   const inset = tree.safeArea;
   const match = tree.nodes?.find(
-    ({ host, component, rect, hidden }) =>
+    ({ host, component, facePose, rect, hidden }) =>
       frame &&
       rect &&
       !hidden &&
@@ -42,12 +51,15 @@ export function requireRenderedWitness(
       rect.height > 0 &&
       (witness.host === undefined || host === witness.host) &&
       (witness.component === undefined || component === witness.component) &&
+      (witness.facePose === undefined || facePose === witness.facePose) &&
       rect.x >= frame.x + (inset?.left ?? 0) &&
       rect.y >= frame.y + (inset?.top ?? 0) &&
       rect.x + rect.width <= frame.x + frame.width - (inset?.right ?? 0) + 1 &&
       rect.y + rect.height <= frame.y + frame.height - (inset?.bottom ?? 0) + 1,
   );
   if (!match)
-    throw new Error(`No visible rendered phone witness: ${witness.component ?? witness.host}`);
+    throw new Error(
+      `No visible rendered phone witness: ${witness.facePose ?? witness.component ?? witness.host}`,
+    );
   return match.rect;
 }

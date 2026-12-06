@@ -4,7 +4,12 @@ import { KinOrgsListResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { ORG, readSeed, readState } from "../../kin-verify/instance.ts";
 import { captureHostLabel } from "../core/instance.ts";
-import { invokeAgentDevice, parseDeviceArgv } from "../capture/agent-device.ts";
+import {
+  agentDevice,
+  cachePoseSettings,
+  invokeAgentDevice,
+  parseDeviceArgv,
+} from "../capture/agent-device.ts";
 import { personFor, type Host } from "../capture/host.ts";
 import { withCleanup } from "../capture/lifecycle.ts";
 import { safePort } from "../kit/phone/device.ts";
@@ -13,6 +18,8 @@ import type { Role, SimConnection } from "../types.ts";
 const decodeDirectory = Schema.decodeUnknownSync(KinOrgsListResult);
 
 type AxNode = {
+  readonly index?: number;
+  readonly parentIndex?: number;
   readonly ref: string;
   readonly type: string;
   readonly label?: string;
@@ -65,6 +72,7 @@ export function phoneSession(env = process.env) {
   return {
     argv,
     app,
+    captureDevice: cachePoseSettings(agentDevice(argv, app)),
     port,
     android,
     scheme,
@@ -107,9 +115,11 @@ export async function connectPhone(host: Host, session: PhoneSession, role: Role
   const person = readSeed(host.instance)?.people[personFor(role)]?.personId;
   if (!person) throw new Error(`Unavailable seed role: ${role}`);
   const current = (await host.sim.state()).connections.filter((one) => one.surface === "phone");
-  if (current.some((one) => one.person !== undefined && one.person !== person))
+  if (current.some((one) => one.person !== undefined && one.person !== person)) {
+    // Find the isolated sign-out row before the next capture applies its requested text size.
+    await session.captureDevice.device.setTextSize("normal");
     await disconnectPhone(host, session);
-  else if (current.some((one) => one.person === person)) return phoneConnection(host, role);
+  } else if (current.some((one) => one.person === person)) return phoneConnection(host, role);
   const link = (
     await host.verify([
       "phone",

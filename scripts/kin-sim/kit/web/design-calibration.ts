@@ -10,6 +10,9 @@ import { compareDesign, screenDesign } from "./design.ts";
 import { webDesignFrame } from "./design-web.ts";
 import { runDesignReport } from "./design-run.ts";
 import { browserReader } from "./dom.ts";
+import { focusMeasures } from "./focus.ts";
+import { surfaceMeasures } from "./surfaces.ts";
+import { webReviewInputs } from "./review-web.ts";
 import { typography } from "./type.ts";
 
 export async function calibratePaintedLayout() {
@@ -61,9 +64,9 @@ export async function calibratePaintedLayout() {
           <button style="background:var(--destructive)">${bad ? "Review order" : "Delete order"}</button>
           <button disabled aria-describedby="explanation">Send</button>
           <p id="explanation" style="--ink:${bad ? "#a0a0a0" : "#202024"}">Waiting for approval to send.</p>
-          <button style="min-height:72px;border-radius:${bad ? 13 + i * 2 : 8}px; padding:${bad ? 5 + i * 2 : 8}px;
+          <button style="min-height:72px;border-radius:${bad ? 13 + i * 2 : 8}px; padding:${bad ? 17 + i * 2 : 8}px;
             box-shadow:${bad ? "0 12px 14px #0006" : "var(--shadow-card)"}; color:${bad ? "#7e1d7e" : "#202024"};">
-            <svg width="${bad ? 21 : 20}" height="${bad ? 21 : 20}" viewBox="0 0 24 24" stroke="#202024" stroke-width="${bad ? 3 : 2}"><path d="M3 12H21"/></svg>
+            <svg data-icon width="${bad ? 21 : 20}" height="${bad ? 21 : 20}" viewBox="0 0 24 24" stroke="#202024" stroke-width="${bad ? 3 : 2}"><path d="M3 12H21"/></svg>
             Confirm
           </button>
           <p style="font-size:${bad ? 27 : 16}px;color:#202024">Scale example</p>
@@ -176,6 +179,86 @@ export async function calibratePaintedLayout() {
           compareDesign("text-size", before, larger).findings.map((f) => f.kind),
         );
       }
+    }
+    await page.setContent(`
+      <style>
+        :root { --spacing: 4px; --primary: #143fbe; --shadow-sm: 0px 2px 4px rgb(0 0 0 / .25); }
+        body { display: flex; flex-direction: column; height: 100dvh; margin: 0; }
+        header, footer { flex: none; height: 36px; }
+        main { overflow-y: auto; flex: 1; }
+        svg.lucide[stroke-width="2"] { stroke-width: 1.75; }
+        button { display:inline-block; }
+      </style>
+      <header id="pinned">Team area</header>
+      <main>
+        <header id="scrolling">In-flow heading</header>
+        <span data-kin-initials id="avatar" style="font-size:7px">MI</span>
+        <span id="copy" style="font-size:7px">MI</span>
+        <button id="correct"><svg class="lucide" width="20" height="20"
+          stroke="black" stroke-width="2" viewBox="0 0 24 24"><path d="M1 2H10"/></svg></button>
+        <svg id="mark" width="20" height="20" stroke="black" stroke-width=".92"
+            viewBox="0 0 24 24"><path d="M1 2H10"/></svg>
+        <button id="off"><svg class="lucide" width="20" height="20"
+          stroke="black" stroke-width="3" viewBox="0 0 24 24"><path d="M1 2H10"/></svg></button>
+        <button id="seam" style="border:1px solid black;padding: 3px;box-shadow:
+            oklab(0 0 0 / .25) 0px 2px 4px, oklab(.99 0 0 / .96) 0px 0px 0px .96px inset">Seam</button>
+        <button id="odd" style="border:none;padding:3px;box-shadow: 0 12px 29px #0005">Odd</button>
+        <button role="switch" aria-checked="true" id="on-switch" style="background:var(--primary)">On</button>
+        <button role="switch" aria-checked="false" id="off-switch" style="background:var(--primary)">Off</button>
+        <div data-app-sidebar style="--foreground:#f1f3f7;color:var(--foreground);background:black"><p id="local-palette">Sidebar ink</p></div>
+        <p id="stray-palette" style="color:#f1f3f7">Stray ink</p>
+        <span data-slot="input-control" style="border:1px solid black"><input data-slot="input" id="inset-input" style="padding:11px;border:none"></span>
+        ${"<button>Focus</button>".repeat(40)}
+        <div style="height:600px"></div>
+      </main><footer id="bottom">Dock</footer>
+    `);
+    const reader = await page.evaluateHandle(browserReader);
+    try {
+      const screen = await page.evaluate((r) => r.screen(), reader);
+      const type = typography(screen, null);
+      const design = await webDesignFrame(page, screen, type);
+      const flags = screenDesign(design).findings;
+      const attributed = (kind: string, selector: string) =>
+        flags.some((f) => f.kind === kind && f.elements.some((el) => el.key === selector));
+      expect(attributed("off-scale-elevation", "seam")).toBe(false);
+      expect(attributed("off-scale-elevation", "odd")).toBe(true);
+      expect(attributed("off-scale-spacing", "seam")).toBe(false);
+      expect(attributed("off-scale-spacing", "odd")).toBe(true);
+      expect(attributed("off-scale-spacing", "inset-input")).toBe(false);
+      expect(attributed("semantic-colour", "on-switch")).toBe(false);
+      expect(attributed("semantic-colour", "off-switch")).toBe(true);
+      expect(
+        flags.find((f) => f.kind === "off-scale-palette" && f.detail.startsWith("#f1f3f7"))
+          ?.elements[0]?.key,
+      ).toBe("#stray-palette");
+      expect(design.scales.filter((s) => s.scale === "icon-stroke").map((s) => s.value)).toEqual([
+        1.75, 3,
+      ]);
+      expect(flags.filter((f) => f.kind === "off-scale-icon-stroke")).toHaveLength(1);
+      expect(
+        type.findings.filter((f) => f.code === "small-text").map((f) => f.elements[0]?.selector),
+      ).toContain("#copy");
+      expect(
+        type.findings.some((f) => f.code === "small-text" && f.elements[0]?.selector === "#avatar"),
+      ).toBe(false);
+      expect(webReviewInputs(screen).text.filter((t) => t.size === 7)).toHaveLength(1);
+      expect(
+        surfaceMeasures(screen, null, []).bars.bars.map(({ element, edge }) => [
+          element.selector,
+          edge,
+        ]),
+      ).toEqual([
+        ["#pinned", "top"],
+        ["#bottom", "bottom"],
+      ]);
+      const measuredFocus = await focusMeasures(page, reader, []);
+      expect(measuredFocus).toMatchObject({ end: "limit", pixelSamples: 6, limit: 32 });
+      expect(measuredFocus.order).toHaveLength(32);
+      expect(measuredFocus.order.slice(6).every((stop) => stop.visibleIndicator === null)).toBe(
+        true,
+      );
+    } finally {
+      await reader.dispose();
     }
     if (art)
       await NodeFSP.writeFile(

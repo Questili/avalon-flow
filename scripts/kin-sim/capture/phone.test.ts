@@ -3,7 +3,12 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { agentDevice, invokeAgentDevice, parseDeviceArgv } from "./agent-device.ts";
+import {
+  agentDevice,
+  cachePoseSettings,
+  invokeAgentDevice,
+  parseDeviceArgv,
+} from "./agent-device.ts";
 import { type CaptureDevice, phoneSizes, runPhone } from "./phone.ts";
 import type { SimScenario } from "../types.ts";
 
@@ -30,6 +35,7 @@ function fakeDevice(log: unknown[][], failTap?: Error): CaptureDevice {
   };
   return {
     open: (link) => record("open", link),
+    findText: (target) => record("find-text", target),
     longpress: (target, ms) => record("longpress", target, ms),
     tap: async (target) => {
       await record("tap", target);
@@ -170,7 +176,10 @@ it("resolves a scenario link after setup and runs live control after native step
       calls.push(["resolve"]);
       return "kin-test://kin/fixture";
     },
-    steps: [{ do: "longpress", target: 'label="Message"', ms: 700 }],
+    steps: [
+      { do: "longpress", target: 'label="Message"', ms: 700 },
+      { do: "find-text", target: "Paper proof" },
+    ],
     afterSteps: async () => {
       calls.push(["fault"]);
     },
@@ -185,12 +194,34 @@ it("resolves a scenario link after setup and runs live control after native step
     ["resolve"],
     ["open", "kin-test://kin/fixture"],
     ["longpress", 'label="Message"', 700],
+    ["find-text", "Paper proof"],
     ["fault"],
     ["settle", { ms: 0 }],
     ["verify"],
     ["shot", "shot.png"],
   ]);
 });
+
+it("reapplies the measured pose after invalidation but does not repeat unchanged device settings", async () => {
+  const calls: unknown[][] = [];
+  const { device, reset } = cachePoseSettings(fakeDevice(calls));
+  await device.setAppearance("light");
+  await device.setTextSize("normal");
+  await device.setAppearance("light");
+  await device.setTextSize("normal");
+  await device.setAppearance("dark");
+  reset();
+  await device.setAppearance("dark");
+  await device.setTextSize("normal");
+  expect(calls).toEqual([
+    ["appearance", "light"],
+    ["text-size", "normal"],
+    ["appearance", "dark"],
+    ["appearance", "dark"],
+    ["text-size", "normal"],
+  ]);
+});
+
 it("uses a fresh pinned AX reference for a unique partial label", async () => {
   const calls: unknown[][] = [];
   const rect = { x: 30, y: 250, width: 180, height: 34 };
@@ -211,4 +242,94 @@ it("uses a fresh pinned AX reference for a unique partial label", async () => {
     ["longpress", "@e7~s2", "650", "--json"],
   ]);
   await expect(device.tap("ax-contains:Not present")).rejects.toThrow("No actionable phone label");
+});
+
+it("scrolls past an AX label that is present but cannot be tapped", async () => {
+  const calls: string[] = [];
+  let scrolled = false;
+  const row = {
+    type: "Button",
+    label: "Arjun Rao",
+    rect: { x: 30, y: 250, width: 180, height: 34 },
+    ref: "e7",
+  };
+  const device = agentDevice(["agent-device"], "com.example.dev", async (_, args) => {
+    calls.push(args[0]!);
+    if (args[0] === "scroll") scrolled = true;
+    if (args[0] === "snapshot") return { nodes: [{ ...row, hittable: scrolled }] };
+  });
+  await device.scroll(340, "ax-contains:Arjun Rao");
+  expect(calls).toEqual(["snapshot", "scroll", "snapshot"]);
+});
+
+it("chooses the duplicate row below its own section title, not the preceding section", async () => {
+  const calls: unknown[][] = [];
+  const rect = (y: number) => ({ x: 30, y, width: 180, height: 34 });
+  const wrong = { type: "Button", label: "Add address", rect: rect(220), ref: "e3" };
+  const heading = { type: "StaticText", label: "Billing senders", rect: rect(400), ref: "e6" };
+  const right = { ...wrong, rect: rect(444), ref: "e7" };
+  const device = agentDevice(["agent-device"], "com.example.dev", async (_, args) => {
+    calls.push([...args]);
+    if (args[0] === "snapshot") return { refsGeneration: 2, nodes: [wrong, heading, right] };
+  });
+  await device.tap('ax-below:["Add address","Billing senders"]');
+  expect(calls).toEqual([
+    ["snapshot", "--json"],
+    ["press", "@e7~s2", "--json"],
+  ]);
+  await expect(device.tap('ax-below:["Add address","Unknown section"]')).rejects.toThrow(
+    "No unique visible phone section",
+  );
+});
+
+it("uses the action descended from the alert and leaves the duplicate background row alone", async () => {
+  const calls: unknown[][] = [];
+  const rect = { x: 30, y: 250, width: 180, height: 34 };
+  const action = { type: "Button", label: "Clear chat", rect };
+  const nodes = [
+    { ...action, index: 4, parentIndex: 2, ref: "e5" },
+    { type: "Group", label: "Clear this chat?", rect, index: 6, parentIndex: 0, ref: "e7" },
+    { type: "StaticText", label: "Clear this chat?", rect, index: 7, parentIndex: 6, ref: "e8" },
+    { type: "Other", rect, index: 8, parentIndex: 6, ref: "e9" },
+    { ...action, index: 9, parentIndex: 8, ref: "e10" },
+  ];
+  const device = agentDevice(["agent-device"], "com.example.dev", async (_, args) => {
+    calls.push([...args]);
+    if (args[0] === "snapshot") return { refsGeneration: 2, nodes };
+  });
+  await device.tap('ax-within:["Clear chat","Clear this chat?"]');
+  expect(calls).toEqual([
+    ["snapshot", "--json"],
+    ["press", "@e10~s2", "--json"],
+  ]);
+});
+
+it("targets the header action rather than the matching empty-state action", async () => {
+  const calls: unknown[][] = [];
+  const rect = { x: 0, y: 62, width: 402, height: 54 };
+  const action = { type: "Button", label: "New agent", rect };
+  const device = agentDevice(["agent-device"], "com.example.dev", async (_, args) => {
+    calls.push([...args]);
+    if (args[0] === "snapshot")
+      return {
+        refsGeneration: 2,
+        nodes: [
+          {
+            type: "NavigationBar",
+            identifier: "Agents",
+            rect,
+            index: 1,
+            parentIndex: 0,
+            ref: "e2",
+          },
+          { ...action, index: 2, parentIndex: 1, ref: "e3" },
+          { ...action, index: 10, parentIndex: 5, ref: "e11" },
+        ],
+      };
+  });
+  await device.tap('ax-within:["New agent","Agents"]');
+  expect(calls).toEqual([
+    ["snapshot", "--json"],
+    ["press", "@e3~s2", "--json"],
+  ]);
 });

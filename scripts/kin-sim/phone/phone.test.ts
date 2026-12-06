@@ -2,7 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { useJavaScriptBundle } from "./metro-manifest.ts";
 import { planPhone, phoneRole } from "./plan.ts";
 import { requireRenderedWitness } from "./rendered-witness.ts";
-import { requireWitness } from "./witness.ts";
+import { requireUnobscuredPhoneWitness, requireWitness } from "./witness.ts";
 import type { SimScenario } from "../types.ts";
 
 const scenario: SimScenario = {
@@ -125,6 +125,19 @@ it("applies the phone's recipe without changing the authored scenario", () => {
   );
 });
 
+it("does not count the same visible avatar when its actual rendered face pose differs", () => {
+  const host = "RNSVGPath";
+  const rect = { x: 80, y: 74, width: 12, height: 8 };
+  const tree = {
+    safeAreaFrame: { x: 0, y: 0, width: 402, height: 874 },
+    nodes: [{ host, rect, facePose: "reading" as const }],
+  };
+  expect(requireRenderedWitness(tree, { facePose: "reading" })).toEqual(rect);
+  expect(() => requireRenderedWitness(tree, { facePose: "idle" })).toThrow(
+    "No visible rendered phone witness: idle",
+  );
+});
+
 it("requires both the expected control value and disappearance of a second state", () => {
   const rect = { x: 30, y: 200, width: 140, height: 20 };
   const toggle = { type: "Switch", label: "Deals", value: "0", ref: "e1", rect };
@@ -202,4 +215,39 @@ it("refuses a clipped text sliver when a readable height is required", () => {
   );
   const readable = { ...clipped, rect: { ...clipped.rect, height: 24 } };
   expect(() => requireWitness({ nodes: [readable] }, { text, minimumHeight: 12 })).not.toThrow();
+});
+
+it("distinguishes a missing Undo button from help text that mentions Undo", () => {
+  const rect = { x: 30, y: 200, width: 140, height: 20 };
+  const nodes = [
+    { type: "StaticText", label: "Check the print proofs", ref: "record", rect },
+    { type: "StaticText", label: "Undo puts back what it replaced.", ref: "help", rect },
+  ];
+  const witness = { text: "Check the print proofs", absentLabels: ["Undo"] };
+  expect(() => requireWitness({ nodes }, witness)).not.toThrow();
+  expect(() =>
+    requireWitness(
+      { nodes: [...nodes, { type: "Button", label: "Undo", ref: "undo", rect }] },
+      witness,
+    ),
+  ).toThrow("Unexpected phone control or text: Undo");
+});
+
+it("rejects a known clipped painted witness even when its full accessibility label exists", () => {
+  const witness = { text: "Too many chats are open", unobscured: true } as const;
+  const clipped = { kind: "text-frame-clipped", text: witness.text, box: [0, 0, 20, 10] } as const;
+  expect(() => requireUnobscuredPhoneWitness(witness, [clipped])).toThrow(
+    "Phone witness was obscured in the rendered frame",
+  );
+  expect(() =>
+    requireUnobscuredPhoneWitness(witness, [
+      { kind: "text-frame-overlap-candidate", texts: [witness.text, "other"], box: clipped.box },
+    ]),
+  ).toThrow("Phone witness was obscured");
+  expect(() =>
+    requireUnobscuredPhoneWitness(witness, [
+      { ...clipped, text: "unrelated text" },
+      { ...clipped, kind: "truncation-candidate" },
+    ]),
+  ).not.toThrow();
 });

@@ -1,103 +1,99 @@
 # Agent tapes
 
-A recording saves what the host actually sent over the chat RPC, not a script that
-asks a model to make the same answer again. Replays never call a model. This
-directory changes neither the application nor the simulator's tape format.
+Agent tapes save what the isolated host actually sent over the chat RPC. Opening
+a tape or running a scenario never calls a model. The simulator itself keeps its
+no-model guard; only the separate, operator-invoked recorder can spend.
 
-**Current limitation:** Avalon Flow's agent model allowlist excludes the native
-OpenCode driver. The external recorder uses the OpenCode Zen streaming endpoints,
-with an explicit free model and public access only. The initial live probe was
-refused before generation and asked for a subscription. No hosted generations or
-benchmark measurements are included. The offline proof uses explicitly authored
-inputs, not model output. Do not retry a payment refusal through a paid account
-or another endpoint.
+The checked-in `hosted/` tapes use Particle-1. The older `examples/` tapes are
+labelled `offline-fixture`, not hosted output.
 
-## Run the offline proof
+## Record
 
-From the checkout, use Node as selected by this repo's Vite+ setup:
+Recording is a paid operation. Use it only with approval for the signed-in
+account and a single scratch directory for the entire recording batch.
 
 ```sh
-node scripts/kin-sim/agent-tapes/cli.ts list
-node scripts/kin-sim/agent-tapes/cli.ts offline-proof agent-proof ~/tmp/tapes ~/tmp/art
+export KIN_VERIFY_HEADLESS=1
+sim() { node scripts/kin-sim.ts --instance agent-rec "$@"; }
+out="$TMPDIR/agent-tapes"
+sim agent-tapes benchmark "$out"                  # ten comparable prompts
+sim agent-tapes collect "$out"                    # collect the 43 core prompts
+sim agent-tapes spend "$out"                      # include failed reservations
+sim up --seed lifecycle
+sim agent-tapes record agent-rec "$out"           # this step spends nothing
+sim agent-tapes verify-wire agent-rec "$out"       # two actual WebSocket replays per tape
+sim down
 ```
 
-Use a new instance name and an empty tape directory. This starts and stops its
-own isolated lifecycle simulator and headless Chromium. It records five authored
-turns, compares the entire captured chat stream and the final accessibility tree
-at 1× and 0.1×, and saves mid-turn and final pictures. On this checkout the live
-chat shows **Writing a reply** while the agent sends text chunks; the chat stream
-does not receive partial text. The mid-turn proof captures the real writing
-state, not an injected draft. The checker starts both speeds with the same
-browser storage and follows the latest message if a New messages button is shown.
+The only allowed hosted model is `openrouter/particle-ai/particle-1`. The
+recorder starts a private loopback OpenCode server and drives it with the
+installed signed-in OpenCode CLI, using a new empty directory, denied native
+tool permissions, no project config, no sharing, no warm-up or compaction, and
+one allowed model step. The private sandbox configuration is not the user's
+credentials or config; their normal authentication data stays in place.
 
-## Record a hosted turn, once free access is available
+A durable ledger reserves each generation before invoking the CLI. It limits a
+batch to 200 generations with at most two attempts per prompt and role. The
+first failure stops the batch; a fresh invocation reuses successes. Do not
+change the scratch directory to reset a budget. Use `collect "$out" id,id` to
+select specific prompts. The eight additional stress IDs appear in `list`;
+collect and record them explicitly.
+
+The benchmark records native text arrival time, the realized output token
+count and the cost OpenCode reports. The token rate over the first-to-last text
+window is null for a single text event; end-to-end tokens/s is separate. These
+are observed CLI/server-stream timings, not provider-internal token latency.
+Saved generations are keyed by prompt and role. A model never sees the
+simulator DB, credentials, or products of proposed tool calls.
+
+The model may propose a tool by writing a compact `@kin-tools` line. It does
+not execute tools in OpenCode. The local ACP bridge then executes only
+fixture-safe proposals via the real Avalon Flow MCP endpoint, letting product
+permissions and tool validation decide the outcome. Wrong/unsafe calls remain
+in metadata, malformed directives stay in the text, and no second paid
+generation is used to smooth over errors. The bridge gives the final text
+segment a short fixed hold so the product's writing state can be sampled;
+provider timings are recorded separately. Particle-1 accepts text and image
+input but returns text, not generated images. An allowed chart proposal can
+still produce a real product chart.
+
+## Replay and reference a tape
+
+Use a clean branded instance for browser proofs so a recorded answer is not
+already live in the base chat:
 
 ```sh
-node scripts/kin-sim/agent-tapes/cli.ts benchmark ~/tmp/agent-tapes
-node scripts/kin-sim.ts --instance agent-rec up --seed lifecycle
-node scripts/kin-sim/agent-tapes/cli.ts record agent-rec opencode/seaglass-alpha-free ~/tmp/agent-tapes one-line,launch-choice
-KIN_VERIFY_HEADLESS=1 node scripts/kin-sim/agent-tapes/cli.ts verify agent-rec ~/tmp/agent-tapes/launch-choice.ndjson ~/tmp/art 390
-node scripts/kin-sim.ts --instance agent-rec down
+node scripts/kin-sim.ts --instance agent-view up --seed lifecycle
+node scripts/kin-sim.ts agent-tapes web-batch agent-view "$out" "$TMPDIR/agent-art"
+node scripts/kin-sim.ts --instance agent-view down
 ```
 
-Stop the instance even if a command fails. The commands accept only
-`opencode/seaglass-alpha-free`, `opencode/subq-savant-1.4-free`, and
-`opencode/tinsel-alpha-free`. There is no automatic default or fallback. The
-benchmark runs the same ten prompts, reports first visible text, elapsed time,
-provider-reported output tokens, and tokens per second over the first-to-last
-output window. A tool-only response has no time to first **text**; when no token
-usage or nonzero output window is reported, throughput is null. Benchmark
-outputs include calls and finish reason for manual grading. A rate-limited
-model gets no more benchmark requests; billing, cost or subscription responses
-stop the entire run. No credentials are needed or read.
+The batch takes 1× and 0.1× mid/final poses and inspects real chat events. For
+selected poses it uses the capture runner's differential witness and records
+Chromium reply-arrival motion packets, anchored to the incoming durable
+message rather than a click. A mismatch remains a failure in the output
+ledger. Photos require the default invented host label and OCR. The real chat
+shows activity, then posts completed text, rather than publishing tokens.
+Legacy fixtures can still be exercised with `offline-proof`.
 
-A successful answer is cached by model, prompt and role under `generations/`.
-Use the same output directory for benchmarking and recording to reuse shared
-prompts without another model call. There is exactly one hosted request for a
-single-agent prompt, or one per role in a two-agent prompt. Tools do **not**
-trigger follow-up model requests. The replay bridge uses verify-kin's scripted
-ACP agent to issue allowlisted MCP calls to the real isolated server and release
-the recorded text chunks. An unsupported tool, unparseable argument, or
-non-fixture mail draft is retained in the header as rejected and not executed.
-A valid fixture call can still fail on the actual MCP endpoint. Send/confirm
-prompts stage cards only. No model gets the fixture's database, the real host's
-agent instructions, or the result of a tool call.
-
-Inspect a tape's first line for the model, prompt, recording date, chat ID,
-measured generation and rejected calls. The outcomes and concurrent-writers
-fields distinguish requested shapes from what the host actually did. In
-particular, requesting concurrent replies does not bypass the host's floor.
-Review the invented-data contents before sharing any new tape.
-
-## Add a prompt or reference a tape
-
-Add a unique row to `prompts.ts` using fictional fixture data and an observable
-expectation. The mode is `direct`, `group`, `interrupt` (stop at the first writing
-state), or `overlap` (send the second mentioned turn once the first is writing).
-An unmet expectation is useful evidence; don't replace it with a scripted
-success. Append to the benchmark only if all three models will be compared on
-the same set.
-
-A scenario uses the regular `SimScenario.tape` field. Resolve the tape relative
-to the **scenario module**, read the captured `agentTape.chatId` from the header,
-and open that chat for the recorded role:
+An ordinary owner-web scenario can use the helper. It fills the existing
+`SimScenario.tape` field relative to the declaring module, opens the captured
+chat and sets rules for its readonly replay. Viewers, native routes, and
+actions require their own proof; neither captured agent IDs nor card IDs
+necessarily exist in a new fixture. Any true card mutation must be separately
+seeded. Additional fault rules can shape tap states without reconfirming a card.
 
 ```ts
-{
-  // id, title and covers supplied by the scenario
-  as: "owner",
-  tape: "../../agent-tapes/examples/one-line.ndjson",
-  rules: playbackRules(capturedChatId),
-  open: { web: capturedChatId },
-  settle: { text: "The proof is ready." },
-}
+import { hostedScenario } from "../../agent-tapes/scenario.ts";
+
+export default hostedScenario(import.meta.url, "launch-choice", {
+  id: "chat-messages.choice-open",
+  title: "Question card with choices left open",
+  covers: ["web.kin-chat.card.choice.open"],
+  witness: "button:Keep Friday",
+});
 ```
 
-Import `playbackRules` from this directory's `record.ts`. Only the captured
-owner's chat-list, chat and member requests are taped. The read-mark write is
-acknowledged without mutating live state. Other requests still use the isolated
-fixture. Capture the conversation as the same person and use its captured chat
-ID, not the ID of a newly seeded direct chat. Tapes are wire snapshots: a changed
-contract or seeded environment may require a new recording. Browser reloads
-start new subscriptions; reload the tape for each pass to reset the core match
-cursor. The core clock, seek, and socket controls work without a model.
+Add a prompt in `prompts.ts` with invented fixture data and an observable
+expectation. Preserve an unmet expectation as evidence; do not rewrite a model
+miss into a scripted success.

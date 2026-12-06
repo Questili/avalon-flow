@@ -1,12 +1,15 @@
-import { choiceOptions, choiceQuestion, choiceScene } from "./choice-fixtures.ts";
+import { hostedScenario } from "../../agent-tapes/scenario.ts";
 import { hold, web } from "./fixtures.ts";
 
-export default choiceScene("choice-pending", "Question card while its first tap is pending", {
+export default hostedScenario(import.meta.url, "launch-choice", {
+  id: "chat-messages.choice-pending",
+  title: "Question card while its first tap is pending",
   covers: [...web("card", "choice.tap-pending"), "web.chat-cards.pending-2"],
   rules: [hold("choice-tap-pending", "kin.widgets.act")],
   steps: [
-    { do: "tap", target: choiceOptions[0].label },
-    { do: "wait", target: `busy:${choiceOptions[0].label}` },
+    { do: "tap", target: "button:Monday" },
+    { do: "wait", target: "busy:Monday" },
   ],
-  settle: { text: choiceQuestion },
+  witness: "busy:Monday",
+  expectedRules: ["choice-tap-pending"],
 });
