@@ -116,7 +116,24 @@ export const screenRecipes: Readonly<Record<string, PhoneOverride>> = {
       "Secure-storage catalog hydration renders a bare View with no visible state-specific witness and no server-controlled wait.",
   },
   "home.docked": at("kin", "Tasks", {}, { type: "Button" }),
-  "home.dock-badge-chats": at("kin", "Chats, 8"),
+
+  "home.dock-badge-chats": { route: "kin", witness: { id: "workspace-tab-threads", value: "8" } },
+  "home.dock-badge-tasks": {
+    route: "kin",
+    witness: { id: "workspace-tab-tasks", value: "7" },
+    rules: [
+      returnValue("kin.open.subscribe", {
+        _tag: "snapshot",
+        hash: "shell-c-task-count",
+        read: {
+          asOf: "2026-12-06T09:00:00.000Z",
+          counts: { needsYou: 7, waiting: 0, tasks: 7 },
+          rows: [],
+        },
+      }),
+    ],
+  },
+
   "home.host-older-notice": at("kin", "This company's Avalon Flow is older than this app."),
   "home.host-older-dismissed": at(
     "kin",
@@ -132,15 +149,19 @@ export const screenRecipes: Readonly<Record<string, PhoneOverride>> = {
     { rules: [rule("kin.orgs.list", { kind: "hang" })] },
     { absentText: "Tasks" },
   ),
-  "section-switch.on": at(org + "/settings/deals", "Deals", section(true), {
-    type: "Switch",
-    value: "1",
-  }),
-  "section-switch.off": at(
+  "section-switch.on": at(
     org + "/settings/deals",
-    "Deals is off, so these settings aren't used",
-    section(false),
+    "Deals",
+    { ...section(true), steps: [scroll(1200)] },
+    {
+      type: "Switch",
+      value: "1",
+    },
   ),
+  "section-switch.off": at(org + "/settings/deals", "Deals is off, so these settings aren't used", {
+    ...section(false),
+    steps: [scroll(1200)],
+  }),
   "intro.country-needed": at(chief, "Choose your company's country", {
     setup: async (sim: SimHandle) => {
       const access = readAccess(await sim.rpc("owner", accessMethod));

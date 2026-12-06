@@ -131,6 +131,29 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
     steps: pinPicker,
   }),
   "pin-to-chat.many": at(task, "Finance", { steps: pinPicker }, { type: "Button" }),
+  "pin-to-chat.pinning": at(
+    task,
+    "Chief of staff",
+    {
+      rules: [hold(pinTask)],
+      steps: [...pinPicker, wait("Chief of staff"), tap("Chief of staff")],
+    },
+    { type: "Button", enabled: false },
+  ),
+  "next-step.default": at(task, "Finished this", {
+    setup: async (sim) => {
+      const item = decodeItem(await sim.rpc("owner", itemMethod, { key: "W-1" }));
+      await sim.setRules([
+        returnValue(itemMethod, {
+          ...item,
+          state: "done",
+          dueAt: null,
+          closedAt: date,
+          changes: [],
+        }),
+      ]);
+    },
+  }),
   "pin-to-chat.failed": at(task, "That print proof can't be pinned to this chat.", {
     rules: [reject(pinTask, "not_allowed", "That print proof can't be pinned to this chat.")],
     steps: [...pinPicker, wait("Chief of staff"), tap("Chief of staff")],

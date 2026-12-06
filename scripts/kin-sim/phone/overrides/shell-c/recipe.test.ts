@@ -28,3 +28,8 @@ it("a busy Rules save holds the mutating call on the seeded Rules route", () => 
   expect(output.scenario.steps?.at(-1)).toEqual({ do: "tap", target: 'label="Save rules"' });
   expect(output.witness).toEqual({ text: "Saving…" });
 });
+
+it("requires the pending pin target to be visibly disabled", () => {
+  const { witness } = planPhone(phoneCase("phone.pin-to-chat.pinning"), "test-dev");
+  expect(witness).toEqual({ text: "Chief of staff", type: "Button", enabled: false });
+});
