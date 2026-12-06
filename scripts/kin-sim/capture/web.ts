@@ -140,6 +140,9 @@ export class UnprovenWebCapture extends Schema.TaggedError<UnprovenWebCapture>()
   { message: Schema.String, cause: Schema.optionalKey(Schema.Unknown) },
 ) {}
 
+const isWitnessMismatch = Schema.is(WitnessMismatch);
+export const isUnprovenWebCapture = Schema.is(UnprovenWebCapture);
+
 async function checkWitness(page: Page, anchors: ReadonlyArray<WebAnchor>, sample = false) {
   for (const anchor of anchors)
     if (anchor.scroll && !anchor.hidden) {
@@ -152,7 +155,7 @@ export async function rejectBaseWitness(page: Page, anchors: ReadonlyArray<WebAn
   try {
     await checkWitness(page, anchors, true);
   } catch (error) {
-    if (error instanceof WitnessMismatch) return;
+    if (isWitnessMismatch(error)) return;
     throw error;
   }
   throw new UnprovenWebCapture({
@@ -273,7 +276,7 @@ export async function runWebBaseControl(
       await base.close();
     }
   } catch (error) {
-    if (error instanceof UnprovenWebCapture) throw error;
+    if (isUnprovenWebCapture(error)) throw error;
     throw new UnprovenWebCapture({
       message: `Base control inconclusive: ${String(error).split("\n")[0]}`,
       cause: error,
@@ -450,7 +453,7 @@ export async function runWeb(
         ...(note ? { note } : {}),
       };
     } catch (cause) {
-      if (cause instanceof UnprovenWebCapture) throw cause;
+      if (isUnprovenWebCapture(cause)) throw cause;
       const text = await page
         .locator("body")
         .innerText({ timeout: 3000 })

@@ -42,7 +42,7 @@ import {
   preflightWeb,
   runWeb,
   signInWeb,
-  UnprovenWebCapture,
+  isUnprovenWebCapture,
   webSizes,
 } from "./web.ts";
 import { hostAudit, requireFreeDisk } from "./host-audit.ts";
@@ -476,7 +476,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                   options.log?.(path);
                 } catch (error) {
                   const message = String(error).replace(/#(?:token=)?[\w-]{8,}/g, "#[redacted]");
-                  const status = error instanceof UnprovenWebCapture ? "unproven" : "failed";
+                  const status = isUnprovenWebCapture(error) ? "unproven" : "failed";
                   failed.set(path, { ...item, error: message, status });
                   options.log?.(`${path} ${status.toUpperCase()}: ${message}`);
                 }
