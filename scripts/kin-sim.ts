@@ -19,6 +19,7 @@ const HELP = `kin-sim [--instance name] <command>
   faults matrix <method>       show encoded fault examples for one RPC
   prove-packed-seam            build and exercise the production seam
   scenario list | scenario apply <id>
+  prove-time <scenario> <out> [390|1440] [--with-negative]
   panel [--file new.html]        print the control panel URL or write a local panel
   capture [--only ids] [--surface web|phone] [--out dir] [--reuse-instance name]
   capture --surface desktop --plan
@@ -115,6 +116,10 @@ export async function main(argv: ReadonlyArray<string>) {
   if (command === "prove-synth" && action !== undefined) {
     const { proveSynth } = await import("./kin-sim/core/prove-synth.ts");
     return proveSynth(instance, NodePath.resolve(action));
+  }
+  if (command === "prove-time") {
+    const { proveTime } = await import("./kin-sim/time/prove.ts");
+    return proveTime(name, args.slice(1));
   }
   if (command === "capture") {
     if (args[args.indexOf("--surface") + 1] === "desktop" && args.includes("--surface")) {

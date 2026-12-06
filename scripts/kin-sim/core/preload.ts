@@ -26,7 +26,7 @@ if (
     NodePath.join(process.env.KIN_SIM_APP_ROOT ?? ROOT, "apps/server/src/bin.ts") &&
   process.env.T3CODE_DEV_INSTANCE === `kin-verify-${name}`
 ) {
-  const instance = instanceOf(name);
+  const instance = instanceOf(name, process.env.KIN_SIM_CHECKOUT_ROOT);
   if (process.env.T3CODE_HOME !== instance.home || process.env.KIN_VERIFY_DIR !== instance.meta) {
     throw new Error("Simulator needs an isolated kin-verify home");
   }

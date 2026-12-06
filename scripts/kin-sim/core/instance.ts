@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalFetch:off - isolated simulator launcher.
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import {
   ROOT,
   type Instance,
@@ -94,12 +95,16 @@ export function up(instance: Instance, seed: string, unbranded = false) {
     return { web, server, control };
   }
   const { root, brand } = brandCopy("web", unbranded);
-  const preload = import.meta.resolve("./preload.ts");
+  // The source seam only accepts an installer from the same tree as the running server.
+  const preload = NodeURL.pathToFileURL(
+    NodePath.join(root, "scripts/kin-sim/core/preload.ts"),
+  ).href;
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ...brand.switches,
     KIN_SIM_INSTANCE: instance.name,
     KIN_SIM_APP_ROOT: root,
+    KIN_SIM_CHECKOUT_ROOT: ROOT,
     T3CODE_ENVIRONMENT_LABEL: simulatorHostLabel(process.env.T3CODE_ENVIRONMENT_LABEL),
     KIN_VERIFY_REAL_MODELS: "0",
     T3CODE_TELEMETRY_ENABLED: "false",
@@ -135,7 +140,8 @@ export function down(instance: Instance) {
       });
       if (
         !child.stdout?.includes(`KIN_SIM_INSTANCE=${instance.name} `) ||
-        !child.stdout.includes(import.meta.resolve("./preload.ts"))
+        !child.stdout.includes(`KIN_SIM_CHECKOUT_ROOT=${ROOT} `) ||
+        !child.stdout.includes("/scripts/kin-sim/core/preload.ts")
       ) {
         throw new VerifyError(`Instance ${instance.name} is not a simulator; refusing to stop it`);
       }

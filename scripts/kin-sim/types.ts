@@ -107,6 +107,9 @@ export interface ScenarioPreparation {
 }
 
 export interface SimScenario {
+  readonly at?: string;
+  readonly timeZone?: string;
+  readonly locale?: string;
   readonly id: string;
   readonly title: string;
   readonly covers: ReadonlyArray<string>;
