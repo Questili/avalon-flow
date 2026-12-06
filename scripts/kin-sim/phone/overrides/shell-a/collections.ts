@@ -11,7 +11,7 @@ import {
   snapshot,
 } from "../../../scenarios/chat-shell/fixture.ts";
 import { attentionCount, attentionRecordAside } from "../../../scenarios/other/attention.ts";
-import type { SimHandle, SimRule } from "../../../types.ts";
+import type { SimHandle } from "../../../types.ts";
 import type { PhoneOverride } from "../chat-shell.ts";
 import {
   bills,
@@ -137,11 +137,7 @@ const pulseMethod = "kin.pulse.subscribe";
 const pulseCodec = Schema.toCodecJson(KinPulseEvent);
 const encodePulse = Schema.encodeUnknownSync(pulseCodec);
 const decodePulse = Schema.decodeUnknownSync(pulseCodec);
-const wirePulse = (rule: SimRule): SimRule =>
-  rule.match.method === pulseMethod && rule.action.kind === "replace"
-    ? { ...rule, action: { ...rule.action, value: encodePulse(rule.action.value) } }
-    : rule;
-const moneyRules = (attentionCount(1).rules ?? []).map(wirePulse);
+const moneyRules = attentionCount(1).rules ?? [];
 const moneySnapshot = moneyRules.find((rule) => rule.match.method === pulseMethod)?.action;
 if (moneySnapshot?.kind !== "replace") throw new Error("No seeded attention snapshot");
 const money = decodePulse(moneySnapshot.value);
@@ -152,9 +148,7 @@ const showAlongside = (text: string, alongside: string) => ({
   text,
   alongside: [{ text: alongside, inViewport: true as const }],
 });
-const asideRules = attentionRecordAside.rules
-  .filter((rule) => rule.match.method === pulseMethod)
-  .map(wirePulse);
+const asideRules = attentionRecordAside.rules.filter((rule) => rule.match.method === pulseMethod);
 const readOnlyFact = replace(
   pulseMethod,
   encodePulse({
