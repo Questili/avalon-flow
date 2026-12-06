@@ -76,6 +76,10 @@ export async function main(argv: ReadonlyArray<string>) {
     console.log(JSON.stringify(await applyScenario(simHandle(instance), found), null, 2));
     return;
   }
+  if (command === "prove-synth" && action !== undefined) {
+    const { proveSynth } = await import("./kin-sim/core/prove-synth.ts");
+    return proveSynth(instance, NodePath.resolve(action));
+  }
   const { control } = addresses(instance);
   if (command === "tape") {
     if (action === "record" || action === "stop") {
