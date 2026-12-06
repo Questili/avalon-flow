@@ -201,3 +201,17 @@ it("an omitted row needs a positive page witness and rejects a present row", () 
     "Unexpected phone witness: Receipts",
   );
 });
+
+it("can require a readable rendered label hidden by accessibility grouping", () => {
+  const text = "For the intended reader";
+  const rect = { x: 20, y: 160, width: 250, height: 19 };
+  const area = { safeAreaFrame: { x: 0, y: 0, width: 402, height: 874 } };
+  const tree = { ...area, nodes: [{ host: "RCTText", text, rect }] };
+  expect(requireRenderedWitness(tree, { text, minimumHeight: 14 })).toEqual(rect);
+  expect(() => requireRenderedWitness(tree, { text, minimumHeight: 20 })).toThrow(
+    "No visible rendered phone witness",
+  );
+  expect(() => requireRenderedWitness(tree, { text: "For a different reader" })).toThrow(
+    "No visible rendered phone witness",
+  );
+});
