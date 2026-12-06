@@ -80,7 +80,8 @@ const seed = Effect.gen(function* () {
         provenance: { _tag: "system" },
       })},
       ${now - 1000}, ${now - 1000})`;
-  yield* sql`INSERT INTO kin_gate_hits VALUES (${old}, 'fixture', 'fixture', 'fixture', ${org}, NULL, NULL, NULL)`;
+  yield* sql`INSERT INTO kin_gate_hits (at, rule, attempted, place, org_id)
+    VALUES (${old}, 'fixture', 'fixture', 'fixture', ${org})`;
   yield* sql`INSERT INTO kin_org_state (org_id,last_alive_at) VALUES (${org}, ${old})`;
   yield* sql`INSERT INTO kin_deferral_runs VALUES (${org}, 'due-deferral', 'pending', ${now - 1}, 'remind', '{}', ${now})`;
   yield* sql`INSERT INTO kin_triggers (trigger_id,org_id,subject_json,schedule_json,time_zone,enabled,next_run_at,created_at,updated_at)
