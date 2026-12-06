@@ -198,7 +198,8 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     options.reuseInstance === undefined
       ? undefined
       : await readHost(options.reuseInstance, process.env, true);
-  if (reused) assertReusableWebBrand(reused.brand, options.unbranded);
+  if (reused && options.surface !== "phone")
+    assertReusableWebBrand(reused.brand, options.unbranded);
   const expectedWebBrand = reused
     ? reused.brand
     : options.surface === "phone"
