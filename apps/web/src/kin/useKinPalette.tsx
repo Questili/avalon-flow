@@ -21,8 +21,9 @@ import {
 } from "../components/CommandPalette.logic";
 import { useOpenKinAgentPage, useKinPaletteAgents } from "./kinAgentPageLink";
 import { KIN_DEVELOPER_COPY } from "@t3tools/client-runtime/kin/kinBlocks";
+import { KIN_DEVELOPER_PANEL_COPY } from "@t3tools/client-runtime/kin/kinDeveloper";
 import { kinClient } from "./kinClient";
-import { kinDeveloperOnAtom, setKinDeveloperOn } from "./kinDeveloperState";
+import { kinDeveloperOnAtom, openKinDeveloperPanel, setKinDeveloperOn } from "./kinDeveloperState";
 import { kinListShownAt, kinReturnHref } from "./kinListSwitch";
 import { kinSearchHitPlace } from "./kinPlaces";
 import { kinNewLeadTarget, noKinLeadPermissionAtom, openKinLeadForm } from "./KinNewLeadButton";
@@ -209,6 +210,27 @@ export function useKinPalette(input: {
   }
 
   if (kinNewLead !== null && canDevelop) {
+    actionItems.push({
+      kind: "action",
+      value: "action:kin-developer-panel",
+      searchTerms: [
+        "kin",
+        "developer",
+        "panel",
+        "debug",
+        "blocked",
+        "why",
+        "overlay",
+        "notifications",
+      ],
+      title: KIN_DEVELOPER_PANEL_COPY.open,
+      icon: <CodeXmlIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "kin.developer",
+      run: async () => {
+        if (!developerOn) setKinDeveloperOn(true);
+        openKinDeveloperPanel();
+      },
+    });
     actionItems.push({
       kind: "action",
       value: "action:kin-developer",

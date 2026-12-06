@@ -96,12 +96,23 @@ it.effect("leaves existing block history unchanged in sealed replay", () =>
 );
 
 it.effect(
-  "groups a company's blocks by rule, attempt and place, most first, within the days asked",
+  "groups a company's blocks by rule, attempt and place, most first, within the days asked, leaving out claims",
   () =>
     withTables(
       Effect.gen(function* () {
         const blocks = yield* KinBlocks.KinBlocks;
         const orgId = KinOrgId.make("fixture");
+        for (const _ of [1, 2, 3])
+          yield* blocks.record({
+            orgId,
+            rule: "memory.claim",
+            attempted: "memory_write",
+            place: "shared",
+          });
+        assert.lengthOf(
+          (yield* blocks.recent(orgId, { days: 7, limit: 50, rule: "memory.claim" })).rows,
+          3,
+        );
         assert.deepStrictEqual(yield* blocks.top(orgId, 7), [
           { rule: "session.outside", attempted: "shell", place: "shared", detail: null, count: 2 },
           {

@@ -409,9 +409,13 @@ features:
     phone: [tab:chats, KinChat, KinGroup]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
-      Anyone in the group reads it. The host lets an owner or co-owner who belongs to the
-      group manage it; the web and phone controls still show only for the group creator.
-    proof: [apps/server/src/kin/chat/KinGroups.test.ts]
+      Anyone in the group reads it. An owner or co-owner who belongs to the group manages it:
+      rename, who answers, add, remove, clear and delete. A two-person chat has none of these.
+    proof:
+      - apps/server/src/kin/chat/KinGroups.test.ts
+      - packages/client-runtime/src/kin/kinGroups.test.ts
+      - apps/web/src/kin/KinGroupSheet.browser.test.tsx
+      - apps/mobile/src/features/chats/KinGroupScreen.test.tsx
 
   - id: agent-details
     name: An agent's page, who may message it, retire and restore

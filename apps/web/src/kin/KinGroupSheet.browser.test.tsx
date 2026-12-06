@@ -1,0 +1,226 @@
+import {
+  EnvironmentId,
+  KIN_PEOPLE_CHAT_TEAM_PREFIX,
+  KinAgentId,
+  KinChatId,
+  KinMemberId,
+  KinOrgId,
+  KinPersonId,
+  type KinChatMembersResult,
+} from "@t3tools/contracts";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+import "~/index.css";
+
+import { render } from "../../test/render";
+import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { KinGroupSheet } from "./KinGroupSheet";
+
+const state = vi.hoisted(() => ({
+  /** Whether the viewer is the owner or a co-owner. */
+  ownerLevel: true,
+  /** How the host answers a rename. */
+  rename: "saved" as "saved" | "refused",
+  renamed: [] as Array<string>,
+}));
+
+vi.mock("./useKinOwnerLevel", () => ({ useKinOwnerLevel: () => state.ownerLevel }));
+vi.mock("./KinAvatar", () => ({ KinAvatar: () => null }));
+vi.mock("./KinPinSwitch", () => ({ KinPinSwitch: () => null }));
+vi.mock("./useKinClearPreview", () => ({
+  useKinClearPreview: () => ({ kept: undefined, ask: () => undefined }),
+  announceKinClearKept: () => undefined,
+}));
+vi.mock("./kinClient", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./kinClient")>();
+  const { Atom } = await import("effect/reactivity");
+  const allowed = Atom.make(true);
+  const granted = <A extends object>(command: A) => ({ ...command, permissionAtom: () => allowed });
+  return {
+    ...original,
+    kinClient: {
+      ...original.kinClient,
+      groupRename: granted(original.kinClient.groupRename),
+      clear: granted(original.kinClient.clear),
+      mute: granted(original.kinClient.mute),
+    },
+  };
+});
+vi.mock("../state/use-atom-command", async () => {
+  const { Cause } = await import("effect");
+  const { AsyncResult } = await import("effect/reactivity");
+  const { KinChatError } = await import("@t3tools/contracts");
+  return {
+    useAtomCommand:
+      (command: { readonly label: string }) =>
+      async (value: { readonly input: { readonly title?: string } }) => {
+        if (command.label !== "kin:group:rename") return AsyncResult.success({});
+        if (state.rename === "refused")
+          return AsyncResult.failure(
+            Cause.fail(
+              new KinChatError({
+                reason: "not_allowed",
+                message: "Only the owner or a co-owner can change this group.",
+              }),
+            ),
+          );
+        state.renamed.push(value.input.title ?? "");
+        return AsyncResult.success({});
+      },
+  };
+});
+
+const environmentId = EnvironmentId.make("env-1");
+const orgId = KinOrgId.make("org-1");
+const person = (id: string, name: string, role: "owner" | "member" = "member") => ({
+  memberId: KinMemberId.make(`m-${id}`),
+  principal: { _tag: "person" as const, personId: KinPersonId.make(id) },
+  role,
+  leftAt: null as string | null,
+  displayName: name,
+});
+const agent = (id: string, name: string) => ({
+  memberId: KinMemberId.make(`m-${id}`),
+  principal: { _tag: "agent" as const, agentId: KinAgentId.make(id) },
+  role: "member",
+  leftAt: null,
+  displayName: name,
+});
+
+const group = (
+  options: {
+    readonly canManage?: boolean;
+    readonly teamId?: string;
+    readonly coleLeft?: boolean;
+  } = {},
+) =>
+  ({
+    chat: {
+      chatId: KinChatId.make("chat-launch"),
+      orgId,
+      kind: "team_group",
+      teamId: options.teamId ?? null,
+      title: "Launch",
+      leadAgentId: KinAgentId.make("tech"),
+    },
+    ...(options.canManage === undefined ? {} : { canManage: options.canManage }),
+    members: [
+      person("ana", "Ana Ruiz", "owner"),
+      agent("tech", "Tech lead"),
+      agent("growth", "Growth"),
+      { ...person("cole", "Cole Park"), leftAt: options.coleLeft ? "2026-12-06T00:00:00Z" : null },
+      person("tess", "Tess Lin"),
+    ],
+  }) as unknown as KinChatMembersResult;
+
+const sheet = (of: KinChatMembersResult, personId: string) => (
+  <AppAtomRegistryProvider>
+    <KinGroupSheet
+      open
+      onOpenChange={() => undefined}
+      group={of}
+      environmentId={environmentId}
+      orgId={orgId}
+      personId={personId}
+      muted={false}
+      retiredAgents={new Set()}
+    />
+  </AppAtomRegistryProvider>
+);
+
+const setup = (ownerLevel: boolean, rename: "saved" | "refused" = "saved") => {
+  state.ownerLevel = ownerLevel;
+  state.rename = rename;
+  state.renamed = [];
+};
+
+const controls = ["Rename group", "Clear chat", "Delete group", "Remove Tess Lin"];
+
+describe("a group's controls", () => {
+  it("shows a co-owner in the group every change the host allows, but no Remove on their own row", async () => {
+    setup(true);
+    await using _screen = await render(sheet(group({ canManage: true }), "cole"), {
+      router: "/kin",
+    });
+    for (const name of controls)
+      await expect.element(page.getByRole("button", { name })).toBeVisible();
+    await expect.element(page.getByRole("radio", { name: "Growth" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Add agents or people" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Remove Cole Park" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Remove Ana Ruiz" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("shows the owner the same, and a teammate none", async () => {
+    setup(true);
+    await using screen = await render(sheet(group({ canManage: true }), "ana"), {
+      router: "/kin",
+    });
+    await expect.element(page.getByRole("button", { name: "Rename group" })).toBeVisible();
+    setup(false);
+    await screen.rerender(sheet(group({ canManage: false }), "tess"));
+    for (const name of controls)
+      await expect.element(page.getByRole("button", { name })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("radio", { name: "Growth" })).not.toBeInTheDocument();
+    await expect.element(page.getByText("Tess Lin")).toBeVisible();
+  });
+
+  it("follows the host: none where it refuses, the maker only on a host that doesn't say", async () => {
+    setup(true);
+    await using screen = await render(sheet(group({ canManage: false }), "cole"), {
+      router: "/kin",
+    });
+    await expect.element(page.getByText("Cole Park")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Rename group" }))
+      .not.toBeInTheDocument();
+    await screen.rerender(sheet(group(), "cole"));
+    await expect
+      .element(page.getByRole("button", { name: "Rename group" }))
+      .not.toBeInTheDocument();
+    await screen.rerender(sheet(group(), "ana"));
+    await expect.element(page.getByRole("button", { name: "Rename group" })).toBeVisible();
+    await screen.rerender(
+      sheet(group({ canManage: true, teamId: `${KIN_PEOPLE_CHAT_TEAM_PREFIX}x` }), "ana"),
+    );
+    await expect
+      .element(page.getByRole("button", { name: "Rename group" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("takes the controls away as soon as the viewer leaves the group or the owner level", async () => {
+    setup(true);
+    await using screen = await render(sheet(group({ canManage: true }), "cole"), {
+      router: "/kin",
+    });
+    await expect.element(page.getByRole("button", { name: "Rename group" })).toBeVisible();
+    await screen.rerender(sheet(group({ canManage: true, coleLeft: true }), "cole"));
+    await expect
+      .element(page.getByRole("button", { name: "Rename group" }))
+      .not.toBeInTheDocument();
+    await screen.rerender(sheet(group({ canManage: true }), "cole"));
+    await expect.element(page.getByRole("button", { name: "Rename group" })).toBeVisible();
+    state.ownerLevel = false;
+    await screen.rerender(sheet(group({ canManage: true }), "cole"));
+    await expect
+      .element(page.getByRole("button", { name: "Rename group" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("says the host's own words when it refuses a change", async () => {
+    setup(true, "refused");
+    await using _screen = await render(sheet(group({ canManage: true }), "cole"), {
+      router: "/kin",
+    });
+    await page.getByRole("button", { name: "Rename group" }).click();
+    await page.getByRole("textbox", { name: "Name" }).fill("Dispatch");
+    await page.getByRole("button", { name: "Save name" }).click();
+    await expect
+      .element(page.getByText("Only the owner or a co-owner can change this group."))
+      .toBeVisible();
+    expect(state.renamed).toEqual([]);
+  });
+});

@@ -1704,6 +1704,7 @@ it.effect("owner-level group management keeps membership and private-chat bounda
         (row) => row.principal._tag === "agent" && row.principal.agentId === tech,
       )!.memberId;
       results.push({
+        canManage: (yield* groups.members([actor], { chatId })).canManage,
         rename: yield* probe(groups.rename([actor], { chatId, title: "Dispatch" })),
         setLead: yield* probe(groups.setLead([actor], { chatId, agentId: growth })),
         removeMember: yield* probe(groups.removeMember([actor], { chatId, memberId })),
@@ -1719,6 +1720,7 @@ it.effect("owner-level group management keeps membership and private-chat bounda
     }
     const pair = yield* groups.withPerson([owner], { orgId, personId: priya.personId });
     for (const actor of [owner, priya]) {
+      assert.equal((yield* groups.members([actor], { chatId: pair.chatId })).canManage, false);
       assert.equal(
         yield* probe(groups.rename([actor], { chatId: pair.chatId, title: "Not a company group" })),
         "A direct chat stays between the two of you. Make a group instead.",
@@ -1726,11 +1728,12 @@ it.effect("owner-level group management keeps membership and private-chat bounda
       assert.equal(
         yield* probe(chats.clear([actor], { chatId: pair.chatId, preview: true })),
         // Neither of the two holds the chat's owner role, so neither clears it for the other.
-        "Only the owner can clear this chat.",
+        "A chat between two people can't be cleared.",
       );
     }
     const groupRefusal = "Only the owner or a co-owner can change this group.";
     const opened = {
+      canManage: true,
       rename: "allowed",
       setLead: "allowed",
       removeMember: "allowed",
@@ -1739,6 +1742,7 @@ it.effect("owner-level group management keeps membership and private-chat bounda
       delete: "allowed",
     };
     const closed = {
+      canManage: false,
       rename: groupRefusal,
       setLead: groupRefusal,
       removeMember: groupRefusal,

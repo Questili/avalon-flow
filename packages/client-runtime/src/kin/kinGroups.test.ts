@@ -1,13 +1,18 @@
 import {
+  KIN_PEOPLE_CHAT_TEAM_PREFIX,
   KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
+  KinChatError,
   KinMemberId,
+  KinPersonId,
   type KinChatMembersResult,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   kinApplyMention,
+  kinGroupManaged,
+  kinGroupProblem,
   kinGroupTakesAdds,
   kinGroupMemberViews,
   kinGroupNameCheck,
@@ -104,5 +109,65 @@ describe("kinGroupTakesAdds", () => {
     expect(kinGroupTakesAdds({ teamId: null })).toBe(true);
     expect(kinGroupTakesAdds({ teamId: "launch" })).toBe(true);
     expect(kinGroupTakesAdds({ teamId: KIN_TEAM_ROOM_TEAM_ID })).toBe(false);
+  });
+});
+
+describe("kinGroupManaged", () => {
+  const person = (id: string, role: "owner" | "member", leftAt: string | null = null) => ({
+    memberId: KinMemberId.make(`m-${id}`),
+    principal: { _tag: "person" as const, personId: KinPersonId.make(id) },
+    role,
+    leftAt,
+  });
+  const group = (
+    chat: { readonly kind: string; readonly teamId: string | null },
+    canManage: boolean | undefined,
+  ) =>
+    ({
+      chat,
+      canManage,
+      members: [person("ana", "owner"), person("cole", "member"), person("tess", "member")],
+    }) as unknown as KinChatMembersResult;
+  const company = group({ kind: "team_group", teamId: null }, true);
+  const managed = (of: KinChatMembersResult, personId: string, ownerLevel: boolean): boolean =>
+    kinGroupManaged(of, { personId, ownerLevel });
+
+  it("offers the owner and a co-owner in the group what the host allows them", () => {
+    expect(managed(company, "ana", true)).toBe(true);
+    expect(managed(company, "cole", true)).toBe(true);
+  });
+
+  it("offers nothing to a co-owner outside the group, a teammate, or anyone the host refuses", () => {
+    expect(managed(company, "nell", true)).toBe(false);
+    expect(managed(company, "tess", false)).toBe(false);
+    expect(managed(group({ kind: "team_group", teamId: null }, false), "cole", true)).toBe(false);
+    const left = {
+      ...company,
+      members: [person("ana", "owner"), person("cole", "member", "2026-12-01T00:00:00.000Z")],
+    } as unknown as KinChatMembersResult;
+    expect(managed(left, "cole", true)).toBe(false);
+    expect(kinGroupManaged(company, { personId: null, ownerLevel: true })).toBe(false);
+  });
+
+  it("never offers changes in a direct or two-person chat", () => {
+    expect(managed(group({ kind: "direct", teamId: null }, true), "ana", true)).toBe(false);
+    const pair = group({ kind: "team_group", teamId: `${KIN_PEOPLE_CHAT_TEAM_PREFIX}x` }, true);
+    expect(managed(pair, "ana", true)).toBe(false);
+  });
+
+  it("falls back to the group's maker on a host that doesn't say", () => {
+    const older = group({ kind: "team_group", teamId: null }, undefined);
+    expect(managed(older, "ana", true)).toBe(true);
+    expect(managed(older, "cole", true)).toBe(false);
+  });
+
+  it("says a refusal in the host's words", () => {
+    const refused = new KinChatError({
+      reason: "not_allowed",
+      message: "Only the owner or a co-owner can change this group.",
+    });
+    expect(kinGroupProblem(refused, "rename this group")).toBe(
+      "Only the owner or a co-owner can change this group.",
+    );
   });
 });
