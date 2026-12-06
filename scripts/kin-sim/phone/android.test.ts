@@ -147,6 +147,19 @@ it("refuses Android-only gaps during planning without restricting the iOS plan",
     planPhone({ ...recipe, steps: [{ do: "tap", target: "css:button" }] }, "kin-dev", "android"),
   ).toThrow("no Android device equivalent");
   expect(planPhone({ ...recipe, timeZone: "UTC" }, "kin-dev").scenario.timeZone).toBe("UTC");
+  for (const [open, settle, reason] of [
+    [{}, recipe.settle, "No phone route"],
+    [{ phone: "Open the Tasks list" }, recipe.settle, "No executable native deep link"],
+    [recipe.open, { ms: 0 }, "No scenario-specific on-screen witness"],
+  ] as const) {
+    expect(() => planPhone({ ...recipe, open, settle }, "kin-dev", "android")).toThrow(
+      expect.objectContaining({
+        _tag: "PhoneRecipeRefusal",
+        message: expect.stringContaining(reason),
+      }),
+    );
+    expect(() => planPhone({ ...recipe, open, settle }, "kin-dev")).toThrow(reason);
+  }
 });
 
 it("checks the requested Android theme and font multiplier on the rendered tree", () => {

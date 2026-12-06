@@ -67,13 +67,17 @@ export function planPhone(
   const raw = override?.route ?? scenario.open.phone;
   const prefix = `${scheme}://`;
   const route = raw?.startsWith(prefix) ? raw.slice(prefix.length) : raw;
-  if (!route) throw new Error("No phone route");
+  const unavailable = (reason: string): never => {
+    if (platform === "android") refuse(reason);
+    throw new Error(reason);
+  };
+  if (!route) return unavailable("No phone route");
   if (
     !/^(?:kin(?:[/?]|$)|settings[/?]|connections\/new(?:[/?]|$))/.test(route) ||
     /\s|·|→|:\/\//.test(route) ||
     /^(?:kin\/join|connections\/new)\?/.test(route)
   ) {
-    throw new Error(
+    return unavailable(
       "No executable native deep link or approved route override; scenario provides prose instructions",
     );
   }
@@ -81,7 +85,7 @@ export function planPhone(
   const witness =
     override?.witness ??
     (typeof settle === "object" && "text" in settle ? { text: settle.text } : null);
-  if (!witness) throw new Error("No scenario-specific on-screen witness");
+  if (!witness) return unavailable("No scenario-specific on-screen witness");
   const steps = override?.steps ?? scenario.steps ?? [];
   if (platform === "android") {
     if (scenario.at || scenario.timeZone || scenario.locale)
