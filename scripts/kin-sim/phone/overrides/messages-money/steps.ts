@@ -17,7 +17,7 @@ export const reveal = (label: string): readonly PhoneStep[] => [
 ];
 export const type = (label: string, value: string): PhoneStep => ({
   do: "type",
-  target: exact(label),
+  target: `${exact(label)} editable=true`,
   value,
 });
 
@@ -73,6 +73,8 @@ export function authoredRecipe(scenario: SimScenario, page: RecipeView): PhoneOv
 export const authoredSteps = (scenario: SimScenario): readonly PhoneStep[] =>
   (scenario.steps ?? []).map((step) =>
     (step.do === "tap" || step.do === "type") && step.target !== undefined
-      ? { ...step, target: exact(step.target) }
+      ? step.do === "type"
+        ? { ...step, target: `${exact(step.target)} editable=true` }
+        : { ...step, target: exact(step.target) }
       : step,
   );

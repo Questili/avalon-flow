@@ -24,7 +24,8 @@ const pending = (button: string, steps: readonly PhoneStep[] = [tap(button)], ro
 
 const fixtureChat = `${root}/chats/{fixtureChat}`;
 const composer = "Message Chief of staff";
-const send = (value: string) => [type(composer, value), tap("Send")];
+const prepareComposer: readonly PhoneStep[] = [textWait(composer), { do: "wait" }];
+const send = (value: string) => [...prepareComposer, type(composer, value), tap("Send")];
 
 export const chat: Readonly<Record<string, PhoneOverride>> = {
   "phone-empty-composer": pending("Send", []),
@@ -44,16 +45,17 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   "phone-country-picker": scene("Find a country", [tap("Choose a country")]),
   "phone-delete-outbox": scene("Delete this message?", [
     ...send("Please move the blue sample pickup to four."),
+    textWait("Not sent: you can't post here"),
     hold("Please move the blue sample pickup to four."),
   ]),
   "send-pending": scene("Sending…", send("The signed cover proof is on the table.")),
   "send-offline": scene("Waiting for connection", [
-    textWait("Wrote the brief."),
+    textWait(composer),
     { do: "offline", ms: 60_000 },
     ...send("The printer has moved the pickup window."),
   ]),
   "send-stuck": scene("Not sent yet", [
-    textWait("Wrote the brief."),
+    textWait(composer),
     { do: "offline", ms: 240_000 },
     ...send("Leave the sample book at the front desk."),
     textWait("Waiting for connection"),
