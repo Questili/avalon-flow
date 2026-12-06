@@ -17,7 +17,7 @@ export function projectHistory(state: "loading" | "empty" | "more") {
     title: `Project history: ${state}`,
     as: "owner",
     open: { ...projectPage.open, phone: `${projectPage.open.phone} (Since you looked → History)` },
-    steps: [tap],
+    steps: state === "more" ? [tap, { do: "scroll", target: "role:button:Show earlier" }] : [tap],
     covers: {
       loading: [
         "web.project-page.role-ownerlevel-historyopen",
@@ -47,6 +47,21 @@ export function projectHistory(state: "loading" | "empty" | "more") {
           },
           { key },
         ),
+        ...(state === "more"
+          ? [
+              {
+                ...rule(
+                  historyMethod,
+                  {
+                    kind: "replace",
+                    value: { items: [{ ...first, seq: 0 }], nextCursor: null, seq: page.seq },
+                  },
+                  { key, cursor: "project-history-older" },
+                ),
+                id: "work.project.history.older",
+              },
+            ]
+          : []),
         rule(
           historyMethod,
           state === "loading"
@@ -54,7 +69,10 @@ export function projectHistory(state: "loading" | "empty" | "more") {
             : {
                 kind: "replace",
                 value: {
-                  items: state === "empty" ? [] : [first],
+                  items:
+                    state === "empty"
+                      ? []
+                      : Array.from({ length: 50 }, (_, i) => ({ ...first, seq: 50 - i })),
                   nextCursor: state === "empty" ? null : "project-history-older",
                   seq: page.seq,
                 },
@@ -63,6 +81,11 @@ export function projectHistory(state: "loading" | "empty" | "more") {
         ),
       ]);
     },
+    ...(state === "more"
+      ? {
+          proofRules: ["work.kin.work.project.replace", "work.kin.work.history.replace"],
+        }
+      : {}),
     marker: marker[state],
   });
 }

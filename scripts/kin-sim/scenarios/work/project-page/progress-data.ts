@@ -68,48 +68,90 @@ export function projectProgress(
       ? { rules: [rule("kin.work.updateProject", { kind: "hang" }, { key })] }
       : state === "edit"
         ? {}
-        : {
-            setup: shapedAnswer("owner", projectPage.method, { key }, { key }, (page) => {
-              if (state === "closed")
-                return {
-                  ...page,
-                  project: {
-                    ...object(page.project),
-                    state: "done",
-                    closedAt: "2026-12-06T09:00:00.000Z",
-                  },
-                };
-              if (state.startsWith("week-")) {
-                const first = rows(object(page.changedThisWeek).items)[0];
-                if (first === undefined) throw new Error("Expected a project change in lifecycle");
-                const n = state === "week-empty" ? 0 : state === "week-one" ? 1 : 120;
-                const items = Array.from({ length: n }, (_, i) => ({
+        : state === "closed"
+          ? {
+              setup: async (sim) => {
+                const page = object(await sim.rpc("owner", projectPage.method, { key }));
+                const project = object(page.project);
+                const counts = object(page.counts);
+                await sim.setRules([
+                  rule(
+                    projectPage.method,
+                    {
+                      kind: "replace",
+                      value: {
+                        ...page,
+                        project: {
+                          ...project,
+                          state: "done",
+                          health: "on_track",
+                          open: 0,
+                          late: 0,
+                          closedAt: "2026-12-06T09:00:00.000Z",
+                        },
+                        counts: { ...counts, open: 0, doing: 0, waiting: 0, done: 6, late: 0 },
+                        blocked: [],
+                        milestones: [],
+                        nextDue: null,
+                      },
+                    },
+                    { key },
+                  ),
+                  rule(
+                    "kin.work.list",
+                    {
+                      kind: "replace",
+                      value: {
+                        records: [],
+                        total: 0,
+                        nextCursor: null,
+                        seq: page.seq,
+                        asOf: page.asOf,
+                      },
+                    },
+                    { project: key, open: true },
+                  ),
+                ]);
+              },
+              proofRules: ["work.kin.work.project.replace"],
+            }
+          : {
+              setup: shapedAnswer("owner", projectPage.method, { key }, { key }, (page) => {
+                if (state.startsWith("week-")) {
+                  const first = rows(object(page.changedThisWeek).items)[0];
+                  if (first === undefined)
+                    throw new Error("Expected a project change in lifecycle");
+                  const n = state === "week-empty" ? 0 : state === "week-one" ? 1 : 120;
+                  const items = Array.from({ length: n }, (_, i) => ({
+                    ...first,
+                    seq: 120 - i,
+                    record: {
+                      ...object(first.record),
+                      key: `W-${i + 801}`,
+                      recordId: `rec_sim_week_task_${i + 1}`,
+                      title:
+                        n === 1
+                          ? markers["week-one"]
+                          : `Pilot desk ${i + 1} opens the clinic proof`,
+                      list: "work",
+                    },
+                  }));
+                  return { ...page, changedThisWeek: { items, total: n } };
+                }
+                const first = rows(page.milestones)[0];
+                if (first === undefined)
+                  throw new Error("Expected a project milestone in lifecycle");
+                const milestones = Array.from({ length: 120 }, (_, i) => ({
                   ...first,
-                  seq: 120 - i,
-                  record: {
-                    ...object(first.record),
-                    key: `W-${i + 801}`,
-                    recordId: `rec_sim_week_task_${i + 1}`,
-                    title:
-                      n === 1 ? markers["week-one"] : `Pilot desk ${i + 1} opens the clinic proof`,
-                    list: "work",
-                  },
+                  key: `M-${i + 801}`,
+                  recordId: `rec_sim_project_milestone_${i + 1}`,
+                  title: `Pilot ${i + 1} sends intake cards for review`,
+                  total: 4,
+                  done: i % 4,
                 }));
-                return { ...page, changedThisWeek: { items, total: n } };
-              }
-              const first = rows(page.milestones)[0];
-              if (first === undefined) throw new Error("Expected a project milestone in lifecycle");
-              const milestones = Array.from({ length: 120 }, (_, i) => ({
-                ...first,
-                key: `M-${i + 801}`,
-                recordId: `rec_sim_project_milestone_${i + 1}`,
-                title: `Pilot ${i + 1} sends intake cards for review`,
-                total: 4,
-                done: i % 4,
-              }));
-              return { ...page, milestones };
+                return { ...page, milestones };
+              }),
             }),
-          }),
     marker: state === "closing" ? { button: text, disabled: true } : { text },
   });
 }
