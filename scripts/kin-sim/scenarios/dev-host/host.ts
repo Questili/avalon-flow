@@ -148,22 +148,17 @@ export const hosts = {
   statusOlder: host(
     "status-older",
     "An older computer does not have the status list call",
-    rows(["failed-asyncresult-isfailure-result", "failed-failure-retry"]),
+    rows(["failed-failure-retry"]),
     {
       rules: [older(statusList)],
       expect:
         "Couldn't read the status of Avalon Flow's computer. Check your connection to the server and try again.",
     },
   ),
-  statusDenied: host(
-    "status-refused",
-    "The computer refuses to share its status",
-    rows(["failed-asyncresult-isfailure-result"]),
-    {
-      rules: [fail(statusList, "owner-level", "Only the owner or a co-owner can do that.")],
-      expect: "Only the owner or a co-owner can see this status.",
-    },
-  ),
+  statusDenied: host("status-refused", "The computer refuses to share its status", [], {
+    rules: [fail(statusList, "owner-level", "Only the owner or a co-owner can do that.")],
+    expect: "Only the owner or a co-owner can see this status.",
+  }),
   statusDisconnected: host(
     "status-reconnecting",
     "The last computer status stays visible while reconnecting",

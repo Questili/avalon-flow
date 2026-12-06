@@ -136,12 +136,13 @@ export function assertReusableWebBrand(brand: SimBrand | undefined, unbranded = 
 }
 
 export function preflightPhone(scenario: SimScenario, scheme: string) {
+  const plan = planPhone(scenario, scheme);
   if (scenario.at || scenario.timeZone || scenario.locale) {
     throw new Error(
       "Phone timing recipes need the Hermes clock adapter; see scripts/kin-sim/time/README.md",
     );
   }
-  return planPhone(scenario, scheme);
+  return plan;
 }
 
 const idPattern = /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/;
@@ -298,7 +299,12 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   const nonce = NodeCrypto.randomBytes(4).toString("hex");
   let index = 0;
   type Job = (host?: Host) => Promise<void>;
-  const web = new Map(webTiers.map((tier) => [tier, { owned: [] as Job[], shared: [] as Job[] }]));
+  const web = new Map(
+    webTiers.map((tier) => [
+      tier,
+      { owned: [] as Job[], shared: new Map<SimScenario["as"], Job[]>() },
+    ]),
+  );
   let lastDiskCheck = -Infinity;
   let diskError: unknown;
   async function checkDisk() {
@@ -478,8 +484,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         }
       });
       if (!ready.length) continue;
-      const queue = tier ? web.get(tier)![freshPerPose ? "owned" : "shared"] : phone;
-      queue.push(async (lane?: Host) => {
+      const captureJob: Job = async (lane) => {
         const complete = new Set<string>();
         let operationError: unknown;
         try {
@@ -621,10 +626,18 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
           )
             throw error;
         }
-      });
+      };
+      if (tier === undefined) phone.push(captureJob);
+      else if (freshPerPose) web.get(tier)!.owned.push(captureJob);
+      else {
+        const shared = web.get(tier)!.shared;
+        const queue = shared.get(scenario.as) ?? [];
+        queue.push(captureJob);
+        shared.set(scenario.as, queue);
+      }
     }
   }
-  const hasWeb = [...web.values()].some(({ shared, owned }) => shared.length || owned.length);
+  const hasWeb = [...web.values()].some(({ shared, owned }) => shared.size || owned.length);
   if (!hasWeb && !phone.length && !failed.size && !prior)
     throw new Error("No scenarios name a requested surface");
   await NodeFSP.mkdir(out, { recursive: true });
@@ -662,7 +675,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     };
     const results = await Promise.allSettled(
       Array.from({ length: Math.min(concurrency, queue.length) }, (_, lane) =>
-        share && !reused ? useHost(`webrun-${nonce}-lane${lane + 1}`, worker) : worker(reused),
+        share && !reused && !options.signal?.aborted && !diskError
+          ? useHost(`webrun-${nonce}-lane${lane + 1}`, worker)
+          : worker(reused),
       ),
     );
     for (const result of results)
@@ -675,7 +690,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       const captureWeb = async () => {
         for (const { shared, owned } of web.values()) {
           if (options.signal?.aborted || diskError) break;
-          await runQueue(shared, reused === undefined ? jobs : 1, true);
+          // Verify-kin owns one Chrome per person until the host is stopped.
+          for (const queue of shared.values())
+            await runQueue(queue, reused === undefined ? jobs : 1, true);
           await runQueue(owned, reused === undefined ? jobs : 1);
         }
       };

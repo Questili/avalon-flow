@@ -36,9 +36,9 @@ export const webCases = {
   "list-failed": webCase(
     "list-failed",
     "Chat list stream fails before the first inbox item",
-    [connection("error"), list("banner-error")],
-    { text: "Avalon Flow is unavailable." },
-    { rules: [reject(inbox, "unavailable", "Avalon Flow is unavailable.")] },
+    [list("banner-error")],
+    { text: "Avalon Flow record not found." },
+    { rules: [reject(inbox, "not_found", "Avalon Flow record not found.")] },
   ),
   "list-no-host": webCase(
     "list-no-host",

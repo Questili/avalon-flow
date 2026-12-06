@@ -120,14 +120,19 @@ export async function coverage(
     preflight: () => unknown,
   ) {
     const keys = claims(covers, surface, role).map(({ id }) => roleKey(id, role));
-    for (const key of keys) authored.add(key);
     if (!keys.length) return;
     try {
       preflight();
-    } catch {
-      return;
+      for (const key of keys) executable.add(key);
+    } catch (error) {
+      if (
+        surface === "phone" &&
+        error instanceof Error &&
+        error.message.endsWith("scenario provides prose instructions")
+      )
+        return;
     }
-    for (const key of keys) executable.add(key);
+    for (const key of keys) authored.add(key);
   }
 
   for (const { scenario } of await listScenarios()) {

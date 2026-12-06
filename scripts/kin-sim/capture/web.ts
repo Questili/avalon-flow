@@ -504,15 +504,18 @@ export async function runWeb(
         throw new Error(`Unexpected route: ${new URL(page.url()).pathname}`);
       await checkWitness(page, anchors);
       const last = (await host.sim.state()).ruleHits ?? {};
-      const expected = [
-        ...new Set([
-          ...(scenario.rules ?? []).map(({ id }) => id),
-          ...(proof?.expectedRules ?? []),
-          ...(proof?.setupAfter ? Object.keys(before) : []),
-          ...Object.keys(armed),
-          ...Object.keys(last),
-        ]),
-      ];
+      const expected = proof?.expectedRules?.length
+        ? proof.expectedRules
+        : [
+            ...new Set([
+              ...(scenario.rules ?? []).map(({ id }) => id),
+              ...(proof?.setupAfter ? Object.keys(before) : []),
+              ...Object.keys(armed),
+              ...Object.keys(last),
+            ]),
+          ];
+      if (scenario.rules?.length && !expected.length)
+        throw new Error("Scenario rules have no expected browser receipt");
       const ruleHits = captureRuleHits(
         expected,
         last,
