@@ -11,6 +11,66 @@ An Avalon Flow release is a commit on `main` that runs on the host. The release 
 3. Deploy the commit you checked: `ssh` to the host, then `sudo -iu kin ~/t3code/ops/kin/host/update.sh <commit>`; `summary.md` ends with the line when the check passed. It builds that commit even if `main` has moved on, so a merge after the check doesn't ship unchecked. It backs up the database, switches, checks health, and rolls back by itself. A non-zero exit means the host is on the previous build again. Its last lines say why. The first deploy that brings the Avalon Flow name and its check needs the host's clone fast-forwarded first: see [Update](../../ops/kin/host/README.md#update).
 4. Mark it: `node scripts/kin-release-check.ts --mark-released <commit>`, then commit `ops/kin/releases.json` to `main`.
 
+## Publishing phone updates
+
+iOS and Android builds stay local. Our update feed serves static files from our domain; the installed app verifies each manifest against the certificate baked into that build. No Expo project or token is needed for this feed. The first update-capable build, a feed URL, channel or certificate change, or a different native fingerprint still needs a new phone install.
+
+### Set up once
+
+The release lead generates the key pair and certificate outside any checkout. Run this from an installed `apps/mobile`, using fresh private directories:
+
+```sh
+umask 077
+./node_modules/.bin/expo-updates codesigning:generate \
+  --key-output-directory "$HOME/.config/kin-build/phone-update/keys" \
+  --certificate-output-directory "$HOME/.config/kin-build/phone-update/cert" \
+  --certificate-validity-duration-years 10 --certificate-common-name "Avalon Flow"
+```
+
+Create a dedicated Vercel project in the hosted-app scope and attach the update domain. It must serve public files without a Vercel login. Add the DNS records Vercel gives you and wait for HTTPS to work. Keep these settings in the build Mac's local configuration, not in Git:
+
+- Both shells: `KIN_UPDATES_URL` (the HTTPS URL ending in `/manifest`), `KIN_UPDATES_CODE_SIGNING_CERT` (absolute path to the public certificate), and optional `KIN_UPDATES_CHANNEL` (default `production`). Leave `T3CODE_MOBILE_UPDATES_ENABLED` unset or set it to `1`. Leave `T3CODE_MOBILE_OTLP_TRACES_TOKEN` and `EXPO_PUBLIC_OTLP_TRACES_TOKEN` unset; Expo's public config can include the ingest token.
+- Publishing only: `KIN_UPDATES_PRIVATE_KEY` (path outside Git) and `KIN_UPDATES_VERCEL_PROJECT` (the dedicated feed project's name). Keep the key out of build directories and the native build shell. Vercel deploy never needs the key.
+
+Before running the local native build, go to the branded copy's `apps/mobile` and stage the public certificate. Expo's native plugin needs a project-relative path:
+
+```sh
+cp "$KIN_UPDATES_CODE_SIGNING_CERT" phone-update-certificate.cer
+export KIN_UPDATES_CODE_SIGNING_CERT=phone-update-certificate.cer
+```
+
+If your local build archives its inputs, make sure it includes the copied certificate. If the wrapper sets a build-profile channel, match it. Use the same native settings in build and publish, including any Apple team, Expo project, production version, or platform overrides the build uses. Record each installed build's runtime fingerprint and open a fresh publishing shell with the original absolute certificate path.
+
+### Build and publish
+
+Use a clean checkout of the release commit. Compare one platform at a time with the installed build. Start with iOS, for example:
+
+```sh
+sha=$(git rev-parse HEAD)
+KIN_LAST_BUILD_FINGERPRINT="$IOS_BUILD_FINGERPRINT" ops/kin/phone-update/publish.sh "$sha" --platform ios --print-only
+KIN_LAST_BUILD_FINGERPRINT="$IOS_BUILD_FINGERPRINT" ops/kin/phone-update/publish.sh "$sha" --platform ios --build-only --first
+ops/kin/phone-update/publish.sh --deploy "$FEED_DIR"
+```
+
+`FEED_DIR` is the path printed after **Prebuilt output**. Check the channel and fingerprint before building; inspect `$FEED_DIR/.vercel/output/static/index.json` for the update ID before deploying. `--build-only` exports, signs and stages the files; it does not deploy. Supplying no platform exports both, but cannot compare two installed fingerprints in one run.
+
+Use `--first` only on an empty feed. For Android, substitute its fingerprint and `--platform android`. For Android after the first publish, and for every later publish, replace `--first` with `--previous "$LAST_FEED_DIR"` (the latest deployed prebuilt directory) or `--previous "${KIN_UPDATES_URL%/manifest}"` (the live feed origin). Save the latest deployed directory and publish one at a time: deploying from an older snapshot can undo another release. The feed keeps each channel, runtime and platform's latest manifest as well as previously served assets, so older installs and downloads still have their files.
+
+### Confirm or roll back
+
+Open the app online on a phone with the matching build, let it download the update, then fully close and reopen it. In **This phone → About → Running update**, compare the displayed first eight characters with that platform's update ID in the deployed `index.json`. **Built-in** means the app is running the bundle shipped in the install.
+
+After the first deploy, also ask the feed for a native version it does not have. It must answer an empty 204, not a 404 (the app logs a 404 as an error at every launch):
+
+```sh
+curl -i -H 'expo-protocol-version: 1' -H 'expo-platform: ios' -H 'expo-channel-name: production' \
+  -H 'expo-runtime-version: none' "$KIN_UPDATES_URL"
+```
+
+To roll back, check out the earlier good commit with the same native fingerprint and use the same build and deploy steps, passing the **current** feed to `--previous`. This signs a new update ID with a new timestamp and the old code. Re-deploying an older directory is not a rollback for a phone that already downloaded the bad update; the app prefers the newer timestamp. Confirm the new rollback ID on the phone.
+
+**Expo-hosted alternative.** Expo's [code signing documentation](https://docs.expo.dev/eas-update/code-signing/) requires a paid Production or Enterprise plan. With `KIN_UPDATES_URL` unset in the native build, set `KIN_EAS_PROJECT_ID` and the signing certificate instead. Set up the Expo channel to point to the same-named branch. Publish with `--feed expo`, an exported `EXPO_TOKEN`, and the same certificate and key checks. Run with `--print-only` first; removing that flag publishes through EAS rather than staging a Vercel directory.
+
 ## The release check
 
 | Stage        | Runs                                                                                                | Mode  |

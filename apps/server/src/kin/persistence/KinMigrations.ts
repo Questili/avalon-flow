@@ -181,6 +181,7 @@ import CompanySettings from "./migrations/K257_CompanySettings.ts";
 import OutsideReads from "./migrations/K258_OutsideReads.ts";
 import Scheduled from "./migrations/K259_Scheduled.ts";
 import GithubLoginConfirmed from "./migrations/K260_GithubLoginConfirmed.ts";
+import PushOutcomes from "./migrations/K261_PushOutcomes.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -443,8 +444,9 @@ const migrations = {
   "258_OutsideReads": OutsideReads,
   "259_Scheduled": Scheduled,
   "260_GithubLoginConfirmed": GithubLoginConfirmed,
+  "261_PushOutcomes": PushOutcomes,
 };
-const loader = Migrator.fromRecord(migrations);
+export const kinMigrationLoader = Migrator.fromRecord(migrations);
 
 /** Every Kin migration as `[id, name]`, in the order they run. */
 export const kinMigrations = Object.keys(migrations)
@@ -467,7 +469,7 @@ const refuseSkippedMigrations = Effect.fn("KinMigrations.refuseSkipped")(functio
     }>`SELECT migration_id, name FROM ${sql(table)}`).map((row) => [row.migration_id, row.name]),
   );
   const latest = Math.max(0, ...applied.keys());
-  const registered = yield* loader;
+  const registered = yield* kinMigrationLoader;
   const newest = registered.at(-1)?.[0] ?? 0;
   if (latest > newest) {
     return yield* new Migrator.MigrationError({
@@ -491,5 +493,5 @@ const refuseSkippedMigrations = Effect.fn("KinMigrations.refuseSkipped")(functio
 
 export const runKinMigrations = Effect.fn("KinMigrations.run")(function* () {
   yield* refuseSkippedMigrations();
-  return yield* run({ table, loader });
+  return yield* run({ table, loader: kinMigrationLoader });
 });

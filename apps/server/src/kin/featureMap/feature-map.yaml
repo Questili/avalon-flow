@@ -1405,6 +1405,8 @@ features:
       itself when the cause clears. A server that is not an Avalon Flow host hides Free up space now and
       Backups.
     proof:
+      - apps/server/src/kin/readRpcs.test.ts
+      - apps/server/src/kin/lead/KinEventQueue.test.ts
       - packages/client-runtime/src/kin/kinHostCare.test.ts
       - apps/server/src/kin/hostBackup.test.ts
       - apps/server/src/kin/lead/WakeupRunner.test.ts

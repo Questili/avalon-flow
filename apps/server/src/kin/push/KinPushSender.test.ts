@@ -50,6 +50,7 @@ import { layerTrusting, watcher } from "./KinPushPresence.testkit.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
 import { tellOnTasks } from "../work/assignNotices.ts";
 import { byId } from "../work/recordRows.ts";
+import * as KinWhy from "../why/KinWhy.ts";
 import * as Sender from "./KinPushSender.ts";
 import { KinSealed } from "../replay/sealed.ts";
 import { kinTopicCollapseId, prunePushSent } from "./KinPushTopics.ts";
@@ -2949,7 +2950,7 @@ describe("KinPushSender to Android phones", () => {
     const apns = makeApns();
     const fcm = makeFcm("ready");
     return Effect.gen(function* () {
-      const { notify, sql, devices } = yield* seedAndroid;
+      const { notify, sql, devices, sender } = yield* seedAndroid;
       yield* devices.register(caller("sess-owner-phone", owner), {
         orgId,
         token: ownerPhone,
@@ -2981,6 +2982,16 @@ describe("KinPushSender to Android phones", () => {
         suppressed: 0,
         failed: 0,
       });
+      yield* sender.noteDecision({
+        orgId,
+        personId: owner,
+        chatId: KinChatId.make("chat_dm"),
+        messageId: fresh,
+        outcome: "suppressed",
+        reason: "watching_chat",
+      });
+      yield* sender.drainDecisions;
+      assert.isEmpty(yield* sql`SELECT seq FROM kin_push_outcomes WHERE org_id = ${orgId}`);
       yield* TestClock.adjust("8 days");
       assert.deepStrictEqual(apns.sent, []);
       assert.deepStrictEqual(fcm.sent, []);
@@ -4002,3 +4013,45 @@ describe("KinPushSender withdrawals", () => {
     }).pipe(Effect.provide(build(apns)));
   });
 });
+
+it.effect(
+  "records a throttled push without keeping its payload or changing the send result",
+  () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sql, notify } = yield* seed;
+      const sender = yield* Sender.KinPushSender;
+      apns.answers.set(memberPhone, { status: 429, reason: "Invented private gateway details" });
+      const messageId = yield* postMessage(
+        sql,
+        { personId: owner, memberId: "m_owner" },
+        "posted",
+        {
+          mentions: ["m_priya"],
+        },
+      );
+      const result = yield* notify({ _tag: "message", orgId, messageId });
+      assert.strictEqual(result.failed, 1);
+      yield* sender.drainDecisions;
+      const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
+      const page = yield* diagnostics.push({ orgId, personId: member });
+      assert.lengthOf(page.entries, 1);
+      assert.include(page.entries.at(0), {
+        kind: "push",
+        code: "gateway_rate_limited",
+        pushOutcome: "dropped",
+        httpStatus: 429,
+        platform: "ios",
+        messageId,
+        personId: member,
+      });
+      assert.notInclude(JSON.stringify(page), "Invented private gateway details");
+      yield* sql`DROP TABLE kin_push_outcomes`;
+      apns.answers.clear();
+      const next = yield* notify({ _tag: "message", orgId, messageId });
+      assert.strictEqual(next.sent, 1);
+      yield* sender.drainDecisions;
+      assert.strictEqual(yield* sender.lostDecisions, 1);
+    }).pipe(Effect.provide(build(apns)));
+  },
+);
