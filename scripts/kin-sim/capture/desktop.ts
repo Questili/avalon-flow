@@ -254,11 +254,19 @@ async function captureDesktopPose(input: {
           const witness = await checkDesktopWitness(scenario.anchors, (anchor) =>
             checkAnchor(session.page, anchor),
           );
-          await session.page.evaluate(
+          const actualPose = await session.page.evaluate(() => ({
+            width: window.innerWidth,
+            dark: matchMedia("(prefers-color-scheme: dark)").matches,
+          }));
+          if (actualPose.width !== pose.width || actualPose.dark !== (pose.theme === "dark"))
+            throw new Error("Electron renderer did not enter the requested width and theme");
+          await session.page.waitForFunction(
             () =>
-              new Promise<void>((resolve) =>
-                requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+              new Promise<boolean>((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))),
               ),
+            undefined,
+            { timeout: 5_000 },
           );
           const shot = await session.page.screenshot({ scale: "css", caret: "hide" });
           await audit(shot, (ink) => assertDesktopInk(ink, scenario.ink));

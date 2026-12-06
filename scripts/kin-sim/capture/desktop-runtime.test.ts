@@ -112,7 +112,9 @@ describe("desktop capture runtime", () => {
   });
 
   it("launches only a branded build through the stub and tears down on witness failure", async () => {
-    const scratch = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "test-desktop-"));
+    const scratch = await NodeFSP.realpath(
+      await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "test-desktop-")),
+    );
     const brandCopy = NodePath.join(scratch, "branded");
     const root = NodePath.join(brandCopy, "apps/desktop");
     try {
