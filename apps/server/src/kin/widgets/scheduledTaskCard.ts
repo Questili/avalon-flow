@@ -22,6 +22,7 @@ import { type KinSchedule, listScheduleStates, readSchedule } from "../triggers/
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
 import { canResume, paused, resumeSchedule, resumedCard } from "../scheduled/controls.ts";
 import { personAccess, scheduleRows, scheduledId } from "../scheduled/rows.ts";
+import { scheduledMoved } from "../scheduled/wait.ts";
 import { iso } from "../dayText.ts";
 
 export const scheduledTaskTriggerId = (itemId: string) => KinTriggerId.make(`schedule:${itemId}`);
@@ -99,6 +100,7 @@ export const applyScheduledTaskTap = Effect.fn("KinScheduledTasks.applyTap")(fun
   const orgId = widget.orgId;
   const { card, action } = tap;
   if (action === "edit") return null;
+  yield* scheduledMoved(orgId);
   const schedule = yield* readSchedule(sql, orgId, card.itemId);
   const [listed] = yield* scheduleRows(sql, orgId, {
     id: scheduledId(schedule === undefined ? "memory" : "native", card.itemId),

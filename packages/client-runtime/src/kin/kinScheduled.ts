@@ -1,0 +1,235 @@
+/**
+ * Scheduled, one model for web and phone: how a row reads, which come first, and what an edit
+ * sends. The host decides who may do what (`can`); this only words what it answered.
+ */
+
+import { formatKinWhen, type KinScheduledEdit, type KinScheduledRow } from "@t3tools/contracts";
+import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
+
+import { kinCheckInDays } from "./kinCheckIns.ts";
+import { kinClockText, kinZoneLabel } from "./kinTimeZone.ts";
+import {
+  scheduledAllowance,
+  scheduledBehavior,
+  scheduledPauseLabel,
+  scheduledRelativeTime,
+  scheduledText,
+} from "./scheduledText.ts";
+
+export const KIN_SCHEDULED = {
+  title: msg("Scheduled"),
+  mine: msg({ context: "the viewer's own scheduled items" })`Mine`,
+  everyone: msg("Everyone's"),
+  finished: msg("Finished"),
+  emptyTitle: msg("Nothing scheduled yet"),
+  emptyDetail: msg(
+    "Ask an agent in a chat to remind you of something, or to do something on a schedule. It shows up here.",
+  ),
+  emptyEveryoneTitle: msg("Nobody has anything scheduled"),
+  emptyEveryoneDetail: msg("What anyone asks an agent to do on a schedule shows up here."),
+  loadFailed: msg("Couldn't open Scheduled"),
+  itemFailed: msg("Couldn't open this item"),
+  changeFailed: msg("That didn't change."),
+  words: msg("What it says"),
+  agent: msg("Agent"),
+  chat: msg("Lands in"),
+  setBy: msg("Set by"),
+  when: msg("When"),
+  next: msg("Next"),
+  runs: msg("Last runs"),
+  noRuns: msg("No runs yet."),
+  pause: msg("Pause"),
+  resume: msg("Resume"),
+  runNow: msg("Run now"),
+  edit: msg("Edit"),
+  delete: msg("Delete"),
+  save: msg("Save"),
+  paused: msg("Paused"),
+  resumed: msg("Resumed"),
+  running: msg("It runs in a moment"),
+  saved: msg("Saved"),
+  deleted: msg("Deleted"),
+  pauseTitle: msg("Pause it?"),
+  pauseDetail: msg("It won't run until someone resumes it."),
+  pauseNoteLabel: msg("Note (optional)"),
+  pauseNoteHelp: msg("Shown to anyone who looks at it, so they know why."),
+  deleteTitle: msg("Delete it?"),
+  deleteDetail: msg("It stops for good. To have it again, ask an agent in chat."),
+  editTitle: msg("Edit"),
+  editTitleField: msg("Title"),
+  editWords: msg("Words"),
+  editTime: msg("Time"),
+  editDays: msg("Days"),
+  editNoDays: msg("Pick at least one day."),
+  editNoTitle: msg("Give it a title."),
+  editNoWords: msg("Say what it should say or do."),
+  once: msg("Once"),
+  noDueTime: msg("No due time"),
+  notWhilePaused: msg("Not while paused"),
+  done: msg("Done"),
+  older: msg("This host's Avalon Flow is older than Scheduled. Update it to see what's set."),
+} as const;
+
+/** "3 of 20 agent runs used today, resets in 9 h": relative, so no clock needs naming. */
+export const kinScheduledAllowance = (
+  allowance: { readonly usedToday: number; readonly cap: number; readonly resetsAt: string },
+  now: number,
+  resolve: M = mFallback,
+) =>
+  resolve(
+    msg`${{ used: scheduledAllowance(allowance) }}, resets ${{ when: scheduledRelativeTime(allowance.resetsAt, now) }}`,
+  );
+
+/** The edit form's note on whose clock its time is. */
+export const kinScheduledZoneNote = (zone: string, resolve: M = mFallback, locale?: string) =>
+  resolve(msg`Times are in ${{ zone: kinZoneLabel(zone, locale) }}.`);
+
+/** A pause's own note, when someone wrote one; an automatic pause's reason is already its label. */
+export const kinScheduledPauseNoteShown = (pause: KinScheduledRow["pause"]) =>
+  pause === null || pause.note === null || pause.note === scheduledText.pausedAfterFailures
+    ? null
+    : pause.note;
+
+/** The list's two scopes; Everyone's only when the host says this person may see it. */
+export type KinScheduledScope = "mine" | "everyone";
+
+/** Upcoming first, soonest first, undated after; settled one-offs apart, newest first. */
+export function kinScheduledSorted(items: ReadonlyArray<KinScheduledRow>) {
+  const upcoming = items
+    .filter((item) => !item.completed)
+    .sort((a, b) => {
+      if (a.nextAt === b.nextAt) return a.title.localeCompare(b.title);
+      if (a.nextAt === null) return 1;
+      if (b.nextAt === null) return -1;
+      return Date.parse(a.nextAt) - Date.parse(b.nextAt);
+    });
+  const finished = items
+    .filter((item) => item.completed)
+    .sort(
+      (a, b) => Date.parse(b.lastRun?.at ?? b.createdAt) - Date.parse(a.lastRun?.at ?? a.createdAt),
+    );
+  return { upcoming, finished };
+}
+
+/** "Weekdays at 09:30", "Every 2 h", "Once": how often, in the item's own clock. */
+export function kinScheduledRepeat(
+  schedule: KinScheduledRow["schedule"],
+  resolve: M = mFallback,
+  locale?: string,
+): string {
+  switch (schedule.type) {
+    case "once":
+      return resolve(KIN_SCHEDULED.once);
+    case "fixed_time": {
+      const days = kinCheckInDays(schedule.weekdays ?? [0, 1, 2, 3, 4, 5, 6]);
+      return resolve(
+        msg`${{ days }} at ${{ time: kinClockText(schedule.timeOfDay.padStart(5, "0"), locale) }}`,
+      );
+    }
+    case "interval": {
+      const minutes = Math.round(schedule.everyMs / 60_000);
+      if (minutes % (24 * 60) === 0) return resolve(msg`Every ${{ count: minutes / (24 * 60) }} d`);
+      if (minutes % 60 === 0) return resolve(msg`Every ${{ count: minutes / 60 }} h`);
+      return resolve(msg`Every ${{ count: minutes }} min`);
+    }
+  }
+}
+
+/** The state that matters most: a pause before a wait for the allowance, both before a failure. */
+export type KinScheduledStatus =
+  | { readonly tone: "paused"; readonly text: string }
+  | { readonly tone: "waits"; readonly text: string }
+  | { readonly tone: "failed"; readonly text: string }
+  | null;
+
+export function kinScheduledStatus(row: KinScheduledRow): KinScheduledStatus {
+  if (row.pause !== null) return { tone: "paused", text: scheduledPauseLabel(row.pause) };
+  if (row.waitsUntil !== null) return { tone: "waits", text: scheduledText.waits };
+  if (row.lastRun?.outcome === "could_not_run")
+    return { tone: "failed", text: scheduledText.failed };
+  return null;
+}
+
+/** The time on a row's right: relative, with the absolute time in the item's own zone. */
+export function kinScheduledWhen(
+  row: KinScheduledRow,
+  now: number,
+  resolve: M = mFallback,
+  locale?: string,
+): { readonly text: string; readonly full: string | null } {
+  if (row.completed) return { text: resolve(KIN_SCHEDULED.done), full: null };
+  if (row.pause !== null) return { text: resolve(KIN_SCHEDULED.notWhilePaused), full: null };
+  if (row.nextAt === null) return { text: resolve(KIN_SCHEDULED.noDueTime), full: null };
+  return {
+    text: scheduledRelativeTime(row.nextAt, now),
+    full: kinScheduledAt(row.nextAt, row.timeZone, locale),
+  };
+}
+
+/** "Tue 8 Dec, 09:30, Greenwich Mean Time": an instant on the item's own clock, saying which. */
+const kinScheduledAt = (at: string, zone: string, locale?: string) =>
+  `${formatKinWhen(Date.parse(at), "dayTime", { zone, locale })}, ${kinZoneLabel(zone, locale, Date.parse(at))}`;
+
+/**
+ * "Agent runs · Finance → Release group": the row's quiet second line. A chat named as its agent
+ * is that agent's own chat, so it isn't named twice.
+ */
+export function kinScheduledLine(row: KinScheduledRow, withOwner: boolean): string {
+  const agent = row.agent?.name;
+  const chat = row.destination?.name === agent ? undefined : row.destination?.name;
+  const where = [agent, chat].filter((part): part is string => part !== undefined && part !== "");
+  return [
+    withOwner ? row.owner.name : null,
+    scheduledBehavior(row.agentRuns),
+    where.length === 0 ? null : where.join(" → "),
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
+}
+
+export interface KinScheduledDraft {
+  readonly title: string;
+  readonly words: string;
+  readonly at: string;
+  readonly days: ReadonlyArray<number>;
+}
+
+/** The edit form's start, for a fixed-time row the host lets this person edit; else null. */
+export function kinScheduledDraft(row: KinScheduledRow, words: string): KinScheduledDraft | null {
+  if (!row.can.edit || row.schedule.type !== "fixed_time") return null;
+  return {
+    title: row.title,
+    words,
+    at: row.schedule.timeOfDay.padStart(5, "0"),
+    days: row.schedule.weekdays ?? [0, 1, 2, 3, 4, 5, 6],
+  };
+}
+
+/** Why the draft can't be saved yet, or null. */
+export function kinScheduledDraftProblem(
+  draft: KinScheduledDraft,
+  resolve: M = mFallback,
+): string | null {
+  if (draft.title.trim() === "") return resolve(KIN_SCHEDULED.editNoTitle);
+  if (draft.words.trim() === "") return resolve(KIN_SCHEDULED.editNoWords);
+  if (draft.days.length === 0) return resolve(KIN_SCHEDULED.editNoDays);
+  return null;
+}
+
+/** What Save sends: `around` is left out, so the host keeps the item's own setting. */
+export const kinScheduledEditInput = (
+  key: Pick<KinScheduledEdit, "orgId" | "id">,
+  draft: KinScheduledDraft,
+): KinScheduledEdit => ({
+  ...key,
+  title: draft.title.trim(),
+  words: draft.words.trim(),
+  every: { at: draft.at, days: [...draft.days].sort((a, b) => a - b) },
+});
+
+/** The pause note as the host takes it: left out when blank. */
+export const kinScheduledPauseNote = (note: string) => {
+  const trimmed = note.trim();
+  return trimmed === "" ? {} : { note: trimmed };
+};
