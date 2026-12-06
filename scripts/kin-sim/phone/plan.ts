@@ -3,12 +3,14 @@ import { overrides as shared, type PhoneOverride, type PhoneStep } from "./overr
 import { messagesMoneyOverride } from "./overrides/messages-money.ts";
 import { overrides as shellA } from "./overrides/shell-a.ts";
 import { shellBOverrides } from "./overrides/shell-b.ts";
+import { shellCOverrides } from "./overrides/shell-c.ts";
 import type { PhoneWitness } from "./witness.ts";
 
 const overrides = {
   ...shared,
   ...shellA,
   ...shellBOverrides,
+  ...shellCOverrides,
 };
 
 const getOverride = (scenario: SimScenario) =>
@@ -34,6 +36,7 @@ export function planPhone(
   readonly startWithShelfClosed: boolean;
   readonly freshJoin: boolean;
   readonly steps: ReadonlyArray<PhoneStep>;
+  readonly withoutPairing: boolean;
   readonly resolveRoute: Recipe["resolveRoute"];
   readonly afterSteps: Recipe["afterSteps"];
   readonly ruleHits: Recipe["ruleHits"];
@@ -78,6 +81,7 @@ export function planPhone(
     witness,
     link,
     freshJoin,
+    withoutPairing: override?.withoutPairing === true,
     steps: override?.steps ?? scenario.steps ?? [],
     resolveRoute: override?.resolveRoute,
     afterSteps: override?.afterSteps,
