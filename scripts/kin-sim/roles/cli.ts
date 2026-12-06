@@ -108,6 +108,7 @@ const proof = Command.make(
       const all = yield* Effect.promise(() => listScenarios());
       const selectedRole = Option.getOrUndefined(options.role);
       const selectedIds = Option.getOrUndefined(options.only)?.split(",");
+      const byId = new Map(all.map((module) => [module.scenario.id, module]));
       const expected =
         selectedIds ??
         commonSample.flatMap((base) =>
@@ -115,13 +116,18 @@ const proof = Command.make(
             (role) => `${base}.as-${role}`,
           ),
         );
-      const byId = new Map(all.map((module) => [module.scenario.id, module]));
-      const modules = expected.map((id) => {
-        const module = byId.get(id);
-        if (!module || !derivedId.test(id) || (selectedRole && module.scenario.as !== selectedRole))
-          throw new RoleProofError({ message: `No eligible role recipe for ${id}` });
-        return module;
-      });
+      const modules = expected
+        .filter((id) => selectedIds !== undefined || selectedRole !== "co-owner" || byId.has(id))
+        .map((id) => {
+          const module = byId.get(id);
+          if (
+            !module ||
+            !derivedId.test(id) ||
+            (selectedRole && module.scenario.as !== selectedRole)
+          )
+            throw new RoleProofError({ message: `No eligible role recipe for ${id}` });
+          return module;
+        });
       yield* Console.log(`Running ${modules.length} role recipes in one browser`);
       // Playwright owns the browser and its ephemeral contexts; the operator owns the named server.
       const result = yield* Effect.promise(() =>

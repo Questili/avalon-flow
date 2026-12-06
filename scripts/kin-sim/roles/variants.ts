@@ -190,11 +190,7 @@ function webRecipe(
   const roleClientsEmpty = scenario.id === "work.clients.empty" && role !== "co-owner";
   const after = actions(
     roleClientsEmpty
-      ? [
-          ...(proof?.after ?? []),
-          { do: "tap", target: "Looked after by me" },
-          { do: "tap", target: "Anyone" },
-        ]
+      ? [...(proof?.after ?? []), { do: "tap", target: "Looked after by me" }]
       : proof?.after,
   );
   const main = actions(proof?.steps ?? scenario.steps);

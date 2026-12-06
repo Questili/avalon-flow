@@ -21,14 +21,14 @@ async function signedIn(browser: Browser, host: Host, role: Role): Promise<Stora
   try {
     const page = await context.newPage();
     const signIn = await host.signIn(personas[role]);
-    if (role === "owner") {
-      await page.goto(signIn.pairingUrl(), { waitUntil: "domcontentloaded" });
-    } else {
-      await page.goto(`${host.sim.web}/kin/invite#${await signIn.inviteSecret()}`, {
-        waitUntil: "domcontentloaded",
-      });
-    }
     try {
+      if (role === "owner") {
+        await page.goto(signIn.pairingUrl(), { waitUntil: "domcontentloaded" });
+      } else {
+        await page.goto(`${host.sim.web}/kin/invite#${await signIn.inviteSecret()}`, {
+          waitUntil: "domcontentloaded",
+        });
+      }
       await page
         .getByText("Chats", { exact: true })
         .filter({ visible: true })
@@ -122,7 +122,10 @@ async function proveOne(
       throw new Error("Witness appeared on the wrong route");
     const state = await host.sim.state();
     const actor = (await lifecycle(host.sim)).people[personas[scenario.as]]?.personId;
-    if (!state.connections.some((conn) => conn.person === actor && conn.surface === "web")) {
+    if (
+      !actor ||
+      !state.connections.some((conn) => conn.person === actor && conn.surface === "web")
+    ) {
       throw new Error(`No live web socket attributed to the intended actor ${scenario.as}`);
     }
     const expected = proof.expectedRules ?? armed;
