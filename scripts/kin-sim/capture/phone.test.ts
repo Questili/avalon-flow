@@ -5,7 +5,7 @@ import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { agentDevice, invokeAgentDevice, parseDeviceArgv } from "./agent-device.ts";
 import { type CaptureDevice, phoneSizes, runPhone } from "./phone.ts";
-import type { SimScenario } from "./types.local.ts";
+import type { SimScenario } from "../types.ts";
 
 const scenario: SimScenario = {
   id: "fake-phone",

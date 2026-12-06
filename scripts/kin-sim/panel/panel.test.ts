@@ -22,13 +22,7 @@ import {
   ruleDraftFromEvent,
 } from "./static/logic.js";
 import { globMatches, payloadMatches, startStub } from "./stub-server.ts";
-import type {
-  CatalogueEntry,
-  ScenarioSummary,
-  SimEvent,
-  SimMethod,
-  SimState,
-} from "./types.local.ts";
+import type { CatalogueEntry, ScenarioSummary, SimEvent, SimMethod, SimState } from "../types.ts";
 
 const methods: Array<SimMethod> = JSON.parse(NodeFS.readFileSync(METHODS_FIXTURE, "utf8"));
 

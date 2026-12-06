@@ -1,5 +1,5 @@
 import { contractMethods } from "./contracts.ts";
-import type { SimRule } from "./types.local.ts";
+import type { SimRule } from "../types.ts";
 
 type DropFault = Omit<SimRule, "action"> & {
   readonly action: { readonly kind: "drop"; readonly afterItems: number };

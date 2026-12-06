@@ -5,7 +5,7 @@ import * as NodeURL from "node:url";
 
 import { WsRpcGroup } from "@t3tools/contracts";
 
-import type { SimMethod } from "./types.local.ts";
+import type { SimMethod } from "../types.ts";
 
 interface SchemaLike {
   readonly ast: {

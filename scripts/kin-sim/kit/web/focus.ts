@@ -2,7 +2,7 @@ import { PNG } from "pngjs";
 import type { JSHandle, Page } from "playwright-core";
 import type { browserReader } from "./dom.ts";
 import { bottom, right } from "./space.ts";
-import type { Finding, Rect } from "./types.local.ts";
+import type { Finding, Rect } from "../../types.ts";
 
 const still = {
   caret: "hide",

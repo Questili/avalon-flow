@@ -1,7 +1,7 @@
 import * as Path from "effect/Path";
 import ts from "typescript-legacy";
 
-import type { ClientCallSite } from "./types.local.ts";
+import type { ClientCallSite } from "../types.ts";
 
 const sourceRoots = {
   "apps/web": "web",

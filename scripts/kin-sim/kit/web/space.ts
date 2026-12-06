@@ -1,4 +1,4 @@
-import type { Rect } from "./types.local.ts";
+import type { Rect } from "../../types.ts";
 
 export const area = (r: Rect) => r.width * r.height;
 export const right = (r: Rect) => r.x + r.width;

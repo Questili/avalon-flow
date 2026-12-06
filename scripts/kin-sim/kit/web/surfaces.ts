@@ -2,7 +2,7 @@ import type { Screen } from "./dom.ts";
 import { ref, type ScreenNode } from "./geometry.ts";
 import { area, bottom, emptySpace, right, round } from "./space.ts";
 import { solidBackground } from "./type.ts";
-import type { ElementRef, Finding, Rect } from "./types.local.ts";
+import type { ElementRef, Finding, Rect } from "../../types.ts";
 
 type Paint = ReadonlyMap<number, { readonly paint: number; readonly context: boolean }>;
 const effect = (value: string) => value !== "none" && value !== "";

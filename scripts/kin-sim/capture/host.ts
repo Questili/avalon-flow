@@ -17,7 +17,7 @@ import {
 } from "../../kin-verify/instance.ts";
 import { withCleanup } from "./lifecycle.ts";
 import { capturePreload } from "./preload.ts";
-import type { Role, SimHandle, SimScenario } from "./types.local.ts";
+import type { Role, SimHandle, SimScenario } from "../types.ts";
 
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
 const core = NodePath.join(ROOT, "scripts/kin-sim.ts");

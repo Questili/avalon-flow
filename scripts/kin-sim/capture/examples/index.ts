@@ -1,4 +1,4 @@
-import type { SimScenario } from "../types.local.ts";
+import type { SimScenario } from "../../types.ts";
 
 const example = (
   id: string,

@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 import type { Page } from "playwright-core";
 import sharp from "sharp";
 import { writeJson } from "./manifest.ts";
-import type { Step } from "./types.local.ts";
+import type { Step } from "../types.ts";
 
 interface Input {
   readonly index: number;

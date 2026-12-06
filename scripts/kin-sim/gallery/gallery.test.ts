@@ -19,7 +19,7 @@ import {
   readManifest,
   readRun,
 } from "./run.ts";
-import type { CatalogueEntry } from "./types.local.ts";
+import type { CatalogueEntry } from "../types.ts";
 
 const temp = () => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-sim-gallery-"));
 

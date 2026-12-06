@@ -1,4 +1,4 @@
-import type { ElementRef, Rect } from "./types.local.ts";
+import type { ElementRef, Rect } from "../../types.ts";
 
 export function sampleHitAreas(refs: ReadonlyArray<ElementRef>) {
   const targets = refs.map((ref) => document.querySelector(ref.selector));

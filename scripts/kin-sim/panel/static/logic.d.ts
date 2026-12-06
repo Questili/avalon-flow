@@ -1,10 +1,4 @@
-import type {
-  CatalogueEntry,
-  ScenarioSummary,
-  SimEvent,
-  SimMethod,
-  SimRule,
-} from "../types.local.ts";
+import type { CatalogueEntry, ScenarioSummary, SimEvent, SimMethod, SimRule } from "../../types.ts";
 
 type Action = SimRule["action"];
 type RankedMethod = SimMethod & {

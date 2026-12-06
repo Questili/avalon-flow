@@ -11,12 +11,12 @@ import type {
   CatalogueEntry,
   KitFile,
   MotionFile,
-  Rect,
+  Box,
   Role,
   RunCapture,
   RunManifest,
   Surface,
-} from "./types.local.ts";
+} from "../types.ts";
 
 interface FixtureScenario {
   readonly id: string;
@@ -143,8 +143,8 @@ const escapeXml = (value: string) =>
 
 interface Drawn {
   readonly svg: string;
-  readonly texts: ReadonlyArray<Rect>;
-  readonly targets: ReadonlyArray<{ label: string; box: Rect }>;
+  readonly texts: ReadonlyArray<Box>;
+  readonly targets: ReadonlyArray<{ label: string; box: Box }>;
 }
 
 function draw(scenario: FixtureScenario, capture: RunCapture, variant: string): Drawn {
@@ -163,8 +163,8 @@ function draw(scenario: FixtureScenario, capture: RunCapture, variant: string): 
   const top = capture.surface === "phone" ? 54 : 0;
   const shift = variant === "b" && rnd() < 0.4 ? 12 : 0;
   const parts: Array<string> = [`<rect width="${width}" height="${height}" fill="${bg}"/>`];
-  const texts: Array<Rect> = [];
-  const targets: Array<{ label: string; box: Rect }> = [];
+  const texts: Array<Box> = [];
+  const targets: Array<{ label: string; box: Box }> = [];
   const text = (x: number, y: number, w: number, h: number, fill = bar) => {
     parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="${fill}"/>`);
     texts.push([x, y, w, h]);
@@ -296,7 +296,7 @@ function kitOf(capture: RunCapture, drawn: Drawn): KitFile {
   }));
   const gapPool = [2, 4, 6, 8, 10, 12, 15, 16, 20, 24, 32];
   const targets = drawn.targets.map((one) => {
-    const hit: Rect | undefined =
+    const hit: Box | undefined =
       one.label === "Send" && rnd() < 0.6 ? [one.box[0] + 4, one.box[1] + 4, 24, 24] : undefined;
     return {
       label: one.label,
@@ -328,7 +328,7 @@ function kitOf(capture: RunCapture, drawn: Drawn): KitFile {
         fill: capture.theme === "dark" ? "#000" : "#fafafa",
       },
       ...(viewport.width > 800
-        ? [{ name: "sidebar", box: [0, 0, 260, viewport.height] as Rect, fill: "#fff" }]
+        ? [{ name: "sidebar", box: [0, 0, 260, viewport.height] as Box, fill: "#fff" }]
         : []),
       {
         name: "header",
@@ -340,7 +340,7 @@ function kitOf(capture: RunCapture, drawn: Drawn): KitFile {
         ? [
             {
               name: "tab bar",
-              box: [0, viewport.height - 84, viewport.width, 50] as Rect,
+              box: [0, viewport.height - 84, viewport.width, 50] as Box,
               opacity: 0.94,
             },
           ]

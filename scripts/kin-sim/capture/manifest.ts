@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 import { PNG } from "pngjs";
 import { diffPixels } from "../../kin-lookbook/compare.ts";
 import { isInside, LIVE_T3, ROOT } from "../../kin-verify/instance.ts";
-import type { Role, Variant } from "./types.local.ts";
+import type { Role, Variant } from "../types.ts";
 
 export interface CaptureIdentity extends Variant {
   readonly scenario: string;

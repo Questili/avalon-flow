@@ -5,7 +5,7 @@ import * as NodePerfHooks from "node:perf_hooks";
 import * as NodeTimersPromises from "node:timers/promises";
 import { withCleanup } from "./lifecycle.ts";
 import { writeJson } from "./manifest.ts";
-import type { Settle, SimScenario, Step, Theme } from "./types.local.ts";
+import type { Settle, SimScenario, Step, Theme } from "../types.ts";
 
 export type TextSize = "normal" | "largest";
 

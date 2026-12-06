@@ -12,7 +12,7 @@ import { Command, Flag } from "effect/cli";
 import { scanClientSites } from "./client-sites.ts";
 import { rpcContracts } from "./contracts.ts";
 import { faultMatrix } from "./matrix.ts";
-import type { ClientCallSite } from "./types.local.ts";
+import type { ClientCallSite } from "../types.ts";
 
 class FaultArtifactsStale extends Schema.TaggedError<
   FaultArtifactsStale,

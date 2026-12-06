@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
-import type { ElementRef, Rect, Rgba, Typeface } from "./types.local.ts";
+import type { ElementRef, Rect, Rgba, Typeface } from "../../types.ts";
 
 export function browserReader() {
   const selectors = new Map<Element, string>();

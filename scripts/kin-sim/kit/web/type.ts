@@ -1,7 +1,7 @@
 import { PNG } from "pngjs";
 import type { Screen } from "./dom.ts";
 import { area } from "./space.ts";
-import type { ElementRef, Finding, Rgba, Typeface } from "./types.local.ts";
+import type { ElementRef, Finding, Rgba, Typeface } from "../../types.ts";
 
 const over = (fg: Rgba, bg: Rgba): Rgba => {
   const alpha = fg[3] + bg[3] * (1 - fg[3]);

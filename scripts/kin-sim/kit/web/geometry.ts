@@ -1,7 +1,7 @@
 import type { Screen } from "./dom.ts";
 import type { HitSample } from "./hit.ts";
 import { area, bottom, right, round } from "./space.ts";
-import type { ElementRef, Finding, Rect } from "./types.local.ts";
+import type { ElementRef, Finding, Rect } from "../../types.ts";
 
 export type ScreenNode = Screen["nodes"][number];
 export const ref = (n: ScreenNode, rect = n.visibleRect ?? n.rect): ElementRef => ({

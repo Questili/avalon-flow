@@ -11,7 +11,7 @@ import { applyControls, exists, type Host, personFor } from "./host.ts";
 import { writeJson } from "./manifest.ts";
 import { startMotion } from "./motion.ts";
 import { motionBrowser } from "./motion-browser.ts";
-import type { Settle, SimScenario, Step, Theme } from "./types.local.ts";
+import type { Settle, SimScenario, Step, Theme } from "../types.ts";
 
 export const webSizes = SIZES.map(({ width, height }) => ({ width, height }));
 const timeout = 30_000;

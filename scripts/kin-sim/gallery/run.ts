@@ -7,27 +7,27 @@ import type {
   KitFile,
   KitFinding,
   MotionFile,
-  Rect,
+  Box,
   Role,
   RunCapture,
   RunFailure,
   RunManifest,
   Severity,
   Surface,
-} from "./types.local.ts";
+} from "../types.ts";
 
 export interface Overlays {
   readonly targets: ReadonlyArray<{
-    readonly box: Rect;
-    readonly hit?: Rect;
+    readonly box: Box;
+    readonly hit?: Box;
     readonly bad: boolean;
     readonly label: string;
   }>;
-  readonly layers: ReadonlyArray<{ readonly box: Rect; readonly label: string }>;
-  readonly type: ReadonlyArray<{ readonly box: Rect; readonly label: string }>;
+  readonly layers: ReadonlyArray<{ readonly box: Box; readonly label: string }>;
+  readonly type: ReadonlyArray<{ readonly box: Box; readonly label: string }>;
   readonly spacing: ReadonlyArray<number>;
-  readonly empty: ReadonlyArray<Rect>;
-  readonly findings: ReadonlyArray<{ readonly box: Rect; readonly severity: Severity }>;
+  readonly empty: ReadonlyArray<Box>;
+  readonly findings: ReadonlyArray<{ readonly box: Box; readonly severity: Severity }>;
 }
 
 export interface Capture {
@@ -161,7 +161,7 @@ const describePairs = (pairs: ReadonlyArray<[number, number]>) =>
         .map(([a, b]) => `${a} and ${b}`)
         .join(", ")}`;
 
-const smallTarget = (box: Rect) => box[2] < 44 || box[3] < 44;
+const smallTarget = (box: Box) => box[2] < 44 || box[3] < 44;
 
 /** What the kit measured, as sentences a person reads without the numbers' legend. */
 export function describeKit(kit: KitFile): ReadonlyArray<string> {

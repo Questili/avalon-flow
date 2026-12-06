@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { bottom, right } from "./space.ts";
-import type { Rect } from "./types.local.ts";
+import type { Rect } from "../../types.ts";
 
 export interface Mark {
   readonly rect: Rect;

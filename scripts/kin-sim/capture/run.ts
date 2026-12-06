@@ -26,7 +26,7 @@ import {
   ensureOutsideProtected,
   writeManifest,
 } from "./manifest.ts";
-import type { SimScenario, Surface, Theme, Variant } from "./types.local.ts";
+import type { SimScenario, CaptureSurface, Theme, Variant } from "../types.ts";
 import { runWeb, signInWeb, webSizes } from "./web.ts";
 
 const themes: ReadonlyArray<Theme> = ["light", "dark"];
@@ -69,7 +69,7 @@ export async function listScenarios(): Promise<ReadonlyArray<Source>> {
 export interface CaptureOptions {
   readonly only?: ReadonlySet<string>;
   readonly out?: string;
-  readonly surface?: Surface;
+  readonly surface?: CaptureSurface;
   readonly jobs?: number;
   readonly signal?: AbortSignal;
   readonly log?: (message: string) => void;

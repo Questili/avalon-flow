@@ -15,7 +15,7 @@ import type {
   SimRule,
   SimState,
   TapeEntry,
-} from "./types.local.ts";
+} from "../types.ts";
 
 const HERE = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
 const FIXTURES = NodePath.join(HERE, "fixtures");
