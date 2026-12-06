@@ -13728,5 +13728,2595 @@
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/mobile/src/features/chats/KinFileSheets.tsx:353",
     "cause": "folders loading"
+  },
+  {
+    "id": "phone.settings.no-host",
+    "surface": "phone",
+    "screen": "Avalon Flow settings",
+    "reach": "Home → Chats → gear (settings/kin)",
+    "state": "empty",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinSettings.tsx:166",
+    "cause": "no host / no org yet: You section without the profile row"
+  },
+  {
+    "id": "phone.settings.you",
+    "surface": "phone",
+    "screen": "Avalon Flow settings",
+    "reach": "Home → Chats → gear (settings/kin)",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinSettings.tsx:162",
+    "cause": "You: profile, notifications (opens OS settings), mailbox, appearance"
+  },
+  {
+    "id": "phone.settings.profile-row",
+    "surface": "phone",
+    "screen": "Avalon Flow settings",
+    "reach": "Home → Chats → gear (settings/kin)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinSettings.tsx:171",
+    "cause": "kin.people.profiles answered: own name row"
+  },
+  {
+    "id": "phone.settings.mailbox-row",
+    "surface": "phone",
+    "screen": "Avalon Flow settings",
+    "reach": "Home → Chats → gear (settings/kin)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinSettings.tsx:200",
+    "cause": "own mailbox row"
+  },
+  {
+    "id": "phone.settings.appearance-hidden-coding",
+    "surface": "phone",
+    "screen": "Avalon Flow settings",
+    "reach": "Home → Chats → gear (settings/kin)",
+    "state": "refused:coding-app",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinSettings.tsx:210",
+    "cause": "inside the coding app: Appearance row hidden (T3 settings own it)"
+  },
+  {
+    "id": "phone.settings.company-owner",
+    "surface": "phone",
+    "screen": "Avalon Flow settings",
+    "reach": "Home → Chats → gear (settings/kin)",
+    "state": "many",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinSettings.tsx:225",
+    "cause": "owner level: Company section (details, team, agents, connections note, mail rules, rules, sections, host, watches, developer)"
+  },
+  {
+    "id": "phone.settings.company-hidden",
+    "surface": "phone",
+    "screen": "Avalon Flow settings",
+    "reach": "Home → Chats → gear (settings/kin)",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinSettings.tsx:224",
+    "cause": "not owner level: no Company section"
+  },
+  {
+    "id": "phone.settings.stop-rows",
+    "surface": "phone",
+    "screen": "Avalon Flow settings",
+    "reach": "Home → Chats → gear (settings/kin)",
+    "state": "ready:stop",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinSettings.tsx:245",
+    "cause": "Stop all agents rows (kin.org.pause / resume)"
+  },
+  {
+    "id": "phone.settings.quiet-hours",
+    "surface": "phone",
+    "screen": "Avalon Flow settings",
+    "reach": "Home → Chats → gear (settings/kin)",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinSettings.tsx:256",
+    "cause": "quiet hours rows"
+  },
+  {
+    "id": "phone.settings.settle-rows",
+    "surface": "phone",
+    "screen": "Avalon Flow settings",
+    "reach": "Home → Chats → gear (settings/kin)",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinSettings.tsx:262",
+    "cause": "chats settle-after rows"
+  },
+  {
+    "id": "phone.settings.briefs",
+    "surface": "phone",
+    "screen": "Avalon Flow settings",
+    "reach": "Home → Chats → gear (settings/kin)",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinSettings.tsx:271",
+    "cause": "briefs and check-ins section"
+  },
+  {
+    "id": "phone.settings.developer",
+    "surface": "phone",
+    "screen": "Avalon Flow settings",
+    "reach": "Home → Chats → gear (settings/kin)",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinSettings.tsx:277",
+    "cause": "Developer settings row (kin.blocks.top permitted)"
+  },
+  {
+    "id": "phone.settings.this-phone",
+    "surface": "phone",
+    "screen": "Avalon Flow settings",
+    "reach": "Home → Chats → gear (settings/kin)",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinSettings.tsx:282",
+    "cause": "This phone row"
+  },
+  {
+    "id": "phone.settings.stop.running",
+    "surface": "phone",
+    "screen": "Settings: Stop all agents",
+    "reach": "Settings",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinStopRows.tsx:12",
+    "cause": "agents running: Stop all"
+  },
+  {
+    "id": "phone.settings.stop.stopped",
+    "surface": "phone",
+    "screen": "Settings: Stop all agents",
+    "reach": "Settings",
+    "state": "held:stopped",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinStopRows.tsx:12",
+    "cause": "company paused (kin.org.get paused): Resume"
+  },
+  {
+    "id": "phone.settings.stop.problem",
+    "surface": "phone",
+    "screen": "Settings: Stop all agents",
+    "reach": "Settings",
+    "state": "failed:stop",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinStopRows.tsx:57",
+    "cause": "kin.org.pause / resume fails"
+  },
+  {
+    "id": "phone.settings.quiet.rows",
+    "surface": "phone",
+    "screen": "Settings: Quiet hours",
+    "reach": "Settings",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinQuietHoursRows.tsx:29",
+    "cause": "kin.quiet answered: quiet hours on/off and times"
+  },
+  {
+    "id": "phone.settings.settle.menu",
+    "surface": "phone",
+    "screen": "Settings: Settle chats after",
+    "reach": "Settings",
+    "state": "menu:settle",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatsSettleRows.tsx:64",
+    "cause": "settle-after options"
+  },
+  {
+    "id": "phone.settings.settle.problem",
+    "surface": "phone",
+    "screen": "Settings: Settle chats after",
+    "reach": "Settings",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinChatsSettleRows.tsx:100",
+    "cause": "saving settle-after fails"
+  },
+  {
+    "id": "phone.briefs.section",
+    "surface": "phone",
+    "screen": "Briefs section",
+    "reach": "Settings → Briefs",
+    "state": "many",
+    "roles": ["owner"],
+    "source": "apps/mobile/src/features/chats/KinBriefs.tsx:54",
+    "cause": "kin.briefs.list: weekly brief rows and check-ins"
+  },
+  {
+    "id": "phone.brief-form.loading",
+    "surface": "phone",
+    "screen": "Brief (sheet)",
+    "reach": "Settings → Briefs → a brief",
+    "state": "loading",
+    "roles": ["owner"],
+    "source": "apps/mobile/src/features/chats/KinBriefs.tsx:142",
+    "cause": "kin.briefs.list loading"
+  },
+  {
+    "id": "phone.brief-form.ready",
+    "surface": "phone",
+    "screen": "Brief (sheet)",
+    "reach": "Settings → Briefs → a brief",
+    "state": "ready",
+    "roles": ["owner"],
+    "source": "apps/mobile/src/features/chats/KinBriefs.tsx:131",
+    "cause": "brief form (kin.briefs.save)"
+  },
+  {
+    "id": "phone.check-ins.rows",
+    "surface": "phone",
+    "screen": "Check-ins rows",
+    "reach": "Settings → Briefs",
+    "state": "many",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCheckIns.tsx:63",
+    "cause": "check-in rows"
+  },
+  {
+    "id": "phone.check-ins.act-failed",
+    "surface": "phone",
+    "screen": "Check-ins rows",
+    "reach": "Settings → Briefs",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCheckIns.tsx:80",
+    "cause": "kin.checkIns.act fails: alert"
+  },
+  {
+    "id": "phone.check-ins.clock",
+    "surface": "phone",
+    "screen": "Check-ins rows",
+    "reach": "Settings → Briefs",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCheckIns.tsx:135",
+    "cause": "clock row"
+  },
+  {
+    "id": "phone.check-in-form.loading",
+    "surface": "phone",
+    "screen": "Check-in (sheet)",
+    "reach": "Settings → Briefs → a check-in",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCheckIns.tsx:181",
+    "cause": "kin.checkIns.list loading"
+  },
+  {
+    "id": "phone.check-in-form.ready",
+    "surface": "phone",
+    "screen": "Check-in (sheet)",
+    "reach": "Settings → Briefs → a check-in",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCheckIns.tsx:165",
+    "cause": "check-in form (kin.checkIns.save)"
+  },
+  {
+    "id": "phone.company.no-kin",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "refused:no-host",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:59",
+    "cause": "no Kin on this route: KIN_COMPANY.noKin"
+  },
+  {
+    "id": "phone.company.gate-loading",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "loading:gate",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1066",
+    "cause": "kin.access.me (session grants) not yet answered: spinner"
+  },
+  {
+    "id": "phone.company.gate-offline",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "offline",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1064",
+    "cause": "permission unknown and host link offline: offline page copy"
+  },
+  {
+    "id": "phone.company.gate-failed",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "failed:gate",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1065",
+    "cause": "kin.access.me / session read failed by transport: \"Couldn't load this page\" + Retry"
+  },
+  {
+    "id": "phone.company.gate-refused",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:78",
+    "cause": "session lacks the scope this page needs: the page's own refusal copy"
+  },
+  {
+    "id": "phone.company.loading",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:90",
+    "cause": "kin.work.companyProfile loading"
+  },
+  {
+    "id": "phone.company.profile-failed-offline",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:92",
+    "cause": "kin.work.companyProfile fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.company.profile-failed-busy",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:92",
+    "cause": "kin.work.companyProfile fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.company.profile-failed-device-refused",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:92",
+    "cause": "kin.work.companyProfile fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.company.profile-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:92",
+    "cause": "kin.work.companyProfile fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.company.profile-failed-gone",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:92",
+    "cause": "kin.work.companyProfile fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.company.profile-failed-conflict",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:92",
+    "cause": "kin.work.companyProfile fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.company.profile-failed-invalid",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:92",
+    "cause": "kin.work.companyProfile fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.company.empty",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "empty",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:193",
+    "cause": "company details not filled in"
+  },
+  {
+    "id": "phone.company.ready",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:109",
+    "cause": "details with edit when kin.work.setCompanyProfile permitted"
+  },
+  {
+    "id": "phone.company.read-only",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "refused:read-only",
+    "roles": ["co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:109",
+    "cause": "co-owner without edit: read only"
+  },
+  {
+    "id": "phone.company.country-problem",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:177",
+    "cause": "country change fails"
+  },
+  {
+    "id": "phone.company.timezone-failed-offline",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:251",
+    "cause": "kin.triggers.getTimeZone fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.company.timezone-failed-busy",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:251",
+    "cause": "kin.triggers.getTimeZone fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.company.timezone-failed-device-refused",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:251",
+    "cause": "kin.triggers.getTimeZone fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.company.timezone-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:251",
+    "cause": "kin.triggers.getTimeZone fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.company.timezone-failed-gone",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:251",
+    "cause": "kin.triggers.getTimeZone fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.company.timezone-failed-conflict",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:251",
+    "cause": "kin.triggers.getTimeZone fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.company.timezone-failed-invalid",
+    "surface": "phone",
+    "screen": "Company details",
+    "reach": "Settings → Company details (kin/:env/:org/company)",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:251",
+    "cause": "kin.triggers.getTimeZone fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.bank-senders.list-failed-offline",
+    "surface": "phone",
+    "screen": "Company: bank alert addresses",
+    "reach": "Company details",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBankSenders.tsx:94",
+    "cause": "kin.bankSenders.list fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.bank-senders.list-failed-busy",
+    "surface": "phone",
+    "screen": "Company: bank alert addresses",
+    "reach": "Company details",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBankSenders.tsx:94",
+    "cause": "kin.bankSenders.list fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.bank-senders.list-failed-device-refused",
+    "surface": "phone",
+    "screen": "Company: bank alert addresses",
+    "reach": "Company details",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBankSenders.tsx:94",
+    "cause": "kin.bankSenders.list fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.bank-senders.list-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Company: bank alert addresses",
+    "reach": "Company details",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBankSenders.tsx:94",
+    "cause": "kin.bankSenders.list fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.bank-senders.list-failed-gone",
+    "surface": "phone",
+    "screen": "Company: bank alert addresses",
+    "reach": "Company details",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBankSenders.tsx:94",
+    "cause": "kin.bankSenders.list fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.bank-senders.list-failed-conflict",
+    "surface": "phone",
+    "screen": "Company: bank alert addresses",
+    "reach": "Company details",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBankSenders.tsx:94",
+    "cause": "kin.bankSenders.list fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.bank-senders.list-failed-invalid",
+    "surface": "phone",
+    "screen": "Company: bank alert addresses",
+    "reach": "Company details",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBankSenders.tsx:94",
+    "cause": "kin.bankSenders.list fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.bank-senders.loading",
+    "surface": "phone",
+    "screen": "Company: bank alert addresses",
+    "reach": "Company details",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBankSenders.tsx:105",
+    "cause": "loading"
+  },
+  {
+    "id": "phone.bank-senders.many",
+    "surface": "phone",
+    "screen": "Company: bank alert addresses",
+    "reach": "Company details",
+    "state": "many",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBankSenders.tsx:56",
+    "cause": "addresses with Remove"
+  },
+  {
+    "id": "phone.bank-senders.remove-confirm",
+    "surface": "phone",
+    "screen": "Company: bank alert addresses",
+    "reach": "Company details",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBankSenders.tsx:133",
+    "cause": "remove confirm"
+  },
+  {
+    "id": "phone.bank-senders.problem",
+    "surface": "phone",
+    "screen": "Company: bank alert addresses",
+    "reach": "Company details",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBankSenders.tsx:158",
+    "cause": "remove fails"
+  },
+  {
+    "id": "phone.bank-sender-add.gate-loading",
+    "surface": "phone",
+    "screen": "Add bank alert address (sheet)",
+    "reach": "Company → Add",
+    "state": "loading:gate",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1066",
+    "cause": "kin.access.me (session grants) not yet answered: spinner"
+  },
+  {
+    "id": "phone.bank-sender-add.gate-offline",
+    "surface": "phone",
+    "screen": "Add bank alert address (sheet)",
+    "reach": "Company → Add",
+    "state": "offline",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1064",
+    "cause": "permission unknown and host link offline: offline page copy"
+  },
+  {
+    "id": "phone.bank-sender-add.gate-failed",
+    "surface": "phone",
+    "screen": "Add bank alert address (sheet)",
+    "reach": "Company → Add",
+    "state": "failed:gate",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1065",
+    "cause": "kin.access.me / session read failed by transport: \"Couldn't load this page\" + Retry"
+  },
+  {
+    "id": "phone.bank-sender-add.gate-refused",
+    "surface": "phone",
+    "screen": "Add bank alert address (sheet)",
+    "reach": "Company → Add",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinBankSenders.tsx:307",
+    "cause": "session lacks the scope this page needs: the page's own refusal copy"
+  },
+  {
+    "id": "phone.bank-sender-add.ready",
+    "surface": "phone",
+    "screen": "Add bank alert address (sheet)",
+    "reach": "Company → Add",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBankSenders.tsx:274",
+    "cause": "address field"
+  },
+  {
+    "id": "phone.bank-sender-add.problem",
+    "surface": "phone",
+    "screen": "Add bank alert address (sheet)",
+    "reach": "Company → Add",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBankSenders.tsx:406",
+    "cause": "kin.bankSenders.add fails"
+  },
+  {
+    "id": "phone.bill-senders.list-failed-offline",
+    "surface": "phone",
+    "screen": "Company: billing senders",
+    "reach": "Company details",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBillSenders.tsx:115",
+    "cause": "kin.billSenders.list fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.bill-senders.list-failed-busy",
+    "surface": "phone",
+    "screen": "Company: billing senders",
+    "reach": "Company details",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBillSenders.tsx:115",
+    "cause": "kin.billSenders.list fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.bill-senders.list-failed-device-refused",
+    "surface": "phone",
+    "screen": "Company: billing senders",
+    "reach": "Company details",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBillSenders.tsx:115",
+    "cause": "kin.billSenders.list fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.bill-senders.list-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Company: billing senders",
+    "reach": "Company details",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBillSenders.tsx:115",
+    "cause": "kin.billSenders.list fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.bill-senders.list-failed-gone",
+    "surface": "phone",
+    "screen": "Company: billing senders",
+    "reach": "Company details",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBillSenders.tsx:115",
+    "cause": "kin.billSenders.list fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.bill-senders.list-failed-conflict",
+    "surface": "phone",
+    "screen": "Company: billing senders",
+    "reach": "Company details",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBillSenders.tsx:115",
+    "cause": "kin.billSenders.list fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.bill-senders.list-failed-invalid",
+    "surface": "phone",
+    "screen": "Company: billing senders",
+    "reach": "Company details",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBillSenders.tsx:115",
+    "cause": "kin.billSenders.list fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.bill-senders.loading",
+    "surface": "phone",
+    "screen": "Company: billing senders",
+    "reach": "Company details",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBillSenders.tsx:122",
+    "cause": "loading"
+  },
+  {
+    "id": "phone.bill-senders.many",
+    "surface": "phone",
+    "screen": "Company: billing senders",
+    "reach": "Company details",
+    "state": "many",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBillSenders.tsx:66",
+    "cause": "senders pending approval and approved"
+  },
+  {
+    "id": "phone.bill-senders.confirm",
+    "surface": "phone",
+    "screen": "Company: billing senders",
+    "reach": "Company details",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBillSenders.tsx:159",
+    "cause": "decline / remove confirm"
+  },
+  {
+    "id": "phone.bill-senders.problem",
+    "surface": "phone",
+    "screen": "Company: billing senders",
+    "reach": "Company details",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBillSenders.tsx:185",
+    "cause": "approve / decline / remove fails"
+  },
+  {
+    "id": "phone.bill-senders.said",
+    "surface": "phone",
+    "screen": "Company: billing senders",
+    "reach": "Company details",
+    "state": "banner:changed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBillSenders.tsx:187",
+    "cause": "after an action: notice"
+  },
+  {
+    "id": "phone.bill-sender-add.gate-loading",
+    "surface": "phone",
+    "screen": "Add billing sender (sheet)",
+    "reach": "Company → Add sender",
+    "state": "loading:gate",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1066",
+    "cause": "kin.access.me (session grants) not yet answered: spinner"
+  },
+  {
+    "id": "phone.bill-sender-add.gate-offline",
+    "surface": "phone",
+    "screen": "Add billing sender (sheet)",
+    "reach": "Company → Add sender",
+    "state": "offline",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1064",
+    "cause": "permission unknown and host link offline: offline page copy"
+  },
+  {
+    "id": "phone.bill-sender-add.gate-failed",
+    "surface": "phone",
+    "screen": "Add billing sender (sheet)",
+    "reach": "Company → Add sender",
+    "state": "failed:gate",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1065",
+    "cause": "kin.access.me / session read failed by transport: \"Couldn't load this page\" + Retry"
+  },
+  {
+    "id": "phone.bill-sender-add.gate-refused",
+    "surface": "phone",
+    "screen": "Add billing sender (sheet)",
+    "reach": "Company → Add sender",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinBillSenders.tsx:434",
+    "cause": "session lacks the scope this page needs: the page's own refusal copy"
+  },
+  {
+    "id": "phone.bill-sender-add.ready",
+    "surface": "phone",
+    "screen": "Add billing sender (sheet)",
+    "reach": "Company → Add sender",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBillSenders.tsx:412",
+    "cause": "sender field"
+  },
+  {
+    "id": "phone.bill-sender-add.added",
+    "surface": "phone",
+    "screen": "Add billing sender (sheet)",
+    "reach": "Company → Add sender",
+    "state": "dialog:done",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBillSenders.tsx:464",
+    "cause": "added: alert"
+  },
+  {
+    "id": "phone.bill-sender-add.confirm",
+    "surface": "phone",
+    "screen": "Add billing sender (sheet)",
+    "reach": "Company → Add sender",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBillSenders.tsx:473",
+    "cause": "read since confirm"
+  },
+  {
+    "id": "phone.bill-sender-add.problem",
+    "surface": "phone",
+    "screen": "Add billing sender (sheet)",
+    "reach": "Company → Add sender",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinBillSenders.tsx:501",
+    "cause": "kin.billSenders.add fails"
+  },
+  {
+    "id": "phone.team.entry",
+    "surface": "phone",
+    "screen": "Team entry row",
+    "reach": "Settings → Team (kin/:env/:org/team)",
+    "state": "one",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeamScreen.tsx:49",
+    "cause": "Team entry row"
+  },
+  {
+    "id": "phone.team.bad-link",
+    "surface": "phone",
+    "screen": "Team",
+    "reach": "Settings → Team (kin/:env/:org/team)",
+    "state": "refused:bad-link",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeamScreen.tsx:85",
+    "cause": "route without company"
+  },
+  {
+    "id": "phone.team.gate-loading",
+    "surface": "phone",
+    "screen": "Team",
+    "reach": "Settings → Team (kin/:env/:org/team)",
+    "state": "loading:gate",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1066",
+    "cause": "kin.access.me (session grants) not yet answered: spinner"
+  },
+  {
+    "id": "phone.team.gate-offline",
+    "surface": "phone",
+    "screen": "Team",
+    "reach": "Settings → Team (kin/:env/:org/team)",
+    "state": "offline",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1064",
+    "cause": "permission unknown and host link offline: offline page copy"
+  },
+  {
+    "id": "phone.team.gate-failed",
+    "surface": "phone",
+    "screen": "Team",
+    "reach": "Settings → Team (kin/:env/:org/team)",
+    "state": "failed:gate",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1065",
+    "cause": "kin.access.me / session read failed by transport: \"Couldn't load this page\" + Retry"
+  },
+  {
+    "id": "phone.team.gate-refused",
+    "surface": "phone",
+    "screen": "Team",
+    "reach": "Settings → Team (kin/:env/:org/team)",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTeamScreen.tsx:162",
+    "cause": "session lacks the scope this page needs: the page's own refusal copy"
+  },
+  {
+    "id": "phone.team.people-failed-offline",
+    "surface": "phone",
+    "screen": "Team",
+    "reach": "Settings → Team (kin/:env/:org/team)",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeamScreen.tsx:165",
+    "cause": "kin.people.list fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.team.people-failed-busy",
+    "surface": "phone",
+    "screen": "Team",
+    "reach": "Settings → Team (kin/:env/:org/team)",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeamScreen.tsx:165",
+    "cause": "kin.people.list fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.team.people-failed-device-refused",
+    "surface": "phone",
+    "screen": "Team",
+    "reach": "Settings → Team (kin/:env/:org/team)",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeamScreen.tsx:165",
+    "cause": "kin.people.list fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.team.people-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Team",
+    "reach": "Settings → Team (kin/:env/:org/team)",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeamScreen.tsx:165",
+    "cause": "kin.people.list fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.team.people-failed-gone",
+    "surface": "phone",
+    "screen": "Team",
+    "reach": "Settings → Team (kin/:env/:org/team)",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeamScreen.tsx:165",
+    "cause": "kin.people.list fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.team.people-failed-conflict",
+    "surface": "phone",
+    "screen": "Team",
+    "reach": "Settings → Team (kin/:env/:org/team)",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeamScreen.tsx:165",
+    "cause": "kin.people.list fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.team.people-failed-invalid",
+    "surface": "phone",
+    "screen": "Team",
+    "reach": "Settings → Team (kin/:env/:org/team)",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeamScreen.tsx:165",
+    "cause": "kin.people.list fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.team.loading",
+    "surface": "phone",
+    "screen": "Team",
+    "reach": "Settings → Team (kin/:env/:org/team)",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeamScreen.tsx:173",
+    "cause": "kin.people.list loading"
+  },
+  {
+    "id": "phone.team.only-owner",
+    "surface": "phone",
+    "screen": "Team",
+    "reach": "Settings → Team (kin/:env/:org/team)",
+    "state": "empty",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeamScreen.tsx:177",
+    "cause": "only the owner: invite pitch"
+  },
+  {
+    "id": "phone.team.many",
+    "surface": "phone",
+    "screen": "Team",
+    "reach": "Settings → Team (kin/:env/:org/team)",
+    "state": "many",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeamScreen.tsx:195",
+    "cause": "people with roles and invites"
+  },
+  {
+    "id": "phone.team.problem",
+    "surface": "phone",
+    "screen": "Team",
+    "reach": "Settings → Team (kin/:env/:org/team)",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeamScreen.tsx:192",
+    "cause": "a team change fails: ErrorBanner"
+  },
+  {
+    "id": "phone.reach.people",
+    "surface": "phone",
+    "screen": "Who can message whom",
+    "reach": "Team / Teammate / Agent details",
+    "state": "many",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinReachSections.tsx:233",
+    "cause": "people section"
+  },
+  {
+    "id": "phone.reach.agents",
+    "surface": "phone",
+    "screen": "Who can message whom",
+    "reach": "Team / Teammate / Agent details",
+    "state": "many",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinReachSections.tsx:255",
+    "cause": "agents section"
+  },
+  {
+    "id": "phone.reach.note",
+    "surface": "phone",
+    "screen": "Who can message whom",
+    "reach": "Team / Teammate / Agent details",
+    "state": "banner:info",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinReachSections.tsx:308",
+    "cause": "people with a note footer"
+  },
+  {
+    "id": "phone.reach.confirm",
+    "surface": "phone",
+    "screen": "Who can message whom",
+    "reach": "Team / Teammate / Agent details",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinReachSections.tsx:54",
+    "cause": "widening reach confirm"
+  },
+  {
+    "id": "phone.reach.agent-section",
+    "surface": "phone",
+    "screen": "Who can message whom",
+    "reach": "Team / Teammate / Agent details",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinReachSections.tsx:123",
+    "cause": "agent reach"
+  },
+  {
+    "id": "phone.reach.list",
+    "surface": "phone",
+    "screen": "Who can message whom",
+    "reach": "Team / Teammate / Agent details",
+    "state": "many",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinReachSections.tsx:356",
+    "cause": "reach list (kin.reach.list)"
+  },
+  {
+    "id": "phone.invite.bad-link",
+    "surface": "phone",
+    "screen": "Invite (sheet)",
+    "reach": "Team → Add teammate",
+    "state": "refused:bad-link",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinInviteScreen.tsx:63",
+    "cause": "route without company"
+  },
+  {
+    "id": "phone.invite.gate-loading",
+    "surface": "phone",
+    "screen": "Invite (sheet)",
+    "reach": "Team → Add teammate",
+    "state": "loading:gate",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1066",
+    "cause": "kin.access.me (session grants) not yet answered: spinner"
+  },
+  {
+    "id": "phone.invite.gate-offline",
+    "surface": "phone",
+    "screen": "Invite (sheet)",
+    "reach": "Team → Add teammate",
+    "state": "offline",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1064",
+    "cause": "permission unknown and host link offline: offline page copy"
+  },
+  {
+    "id": "phone.invite.gate-failed",
+    "surface": "phone",
+    "screen": "Invite (sheet)",
+    "reach": "Team → Add teammate",
+    "state": "failed:gate",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1065",
+    "cause": "kin.access.me / session read failed by transport: \"Couldn't load this page\" + Retry"
+  },
+  {
+    "id": "phone.invite.gate-refused",
+    "surface": "phone",
+    "screen": "Invite (sheet)",
+    "reach": "Team → Add teammate",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinInviteScreen.tsx:146",
+    "cause": "session lacks the scope this page needs: the page's own refusal copy"
+  },
+  {
+    "id": "phone.invite.ready",
+    "surface": "phone",
+    "screen": "Invite (sheet)",
+    "reach": "Team → Add teammate",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinInviteScreen.tsx:158",
+    "cause": "name / role / places"
+  },
+  {
+    "id": "phone.invite.match",
+    "surface": "phone",
+    "screen": "Invite (sheet)",
+    "reach": "Team → Add teammate",
+    "state": "banner:info",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinInviteScreen.tsx:184",
+    "cause": "name matches someone already: notice"
+  },
+  {
+    "id": "phone.invite.problem",
+    "surface": "phone",
+    "screen": "Invite (sheet)",
+    "reach": "Team → Add teammate",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinInviteScreen.tsx:158",
+    "cause": "kin.people.createInvite fails"
+  },
+  {
+    "id": "phone.invite.refused",
+    "surface": "phone",
+    "screen": "Invite (sheet)",
+    "reach": "Team → Add teammate",
+    "state": "dialog:refused",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinInviteScreen.tsx:114",
+    "cause": "invite refused (limit / role): alert"
+  },
+  {
+    "id": "phone.teammate.bad-link",
+    "surface": "phone",
+    "screen": "Teammate (sheet)",
+    "reach": "Team → a person",
+    "state": "refused:bad-link",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeammateScreen.tsx:97",
+    "cause": "route without person"
+  },
+  {
+    "id": "phone.teammate.invite-link",
+    "surface": "phone",
+    "screen": "Teammate (sheet)",
+    "reach": "Team → a person",
+    "state": "one:invite",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeammateScreen.tsx:139",
+    "cause": "a pending invite: Invite link frame"
+  },
+  {
+    "id": "phone.teammate.loading",
+    "surface": "phone",
+    "screen": "Teammate (sheet)",
+    "reach": "Team → a person",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeammateScreen.tsx:155",
+    "cause": "kin.people.list loading"
+  },
+  {
+    "id": "phone.teammate.gone",
+    "surface": "phone",
+    "screen": "Teammate (sheet)",
+    "reach": "Team → a person",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeammateScreen.tsx:158",
+    "cause": "\"This person isn't here any more\""
+  },
+  {
+    "id": "phone.teammate.ready",
+    "surface": "phone",
+    "screen": "Teammate (sheet)",
+    "reach": "Team → a person",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeammateScreen.tsx:168",
+    "cause": "role, places, agents, devices, remove"
+  },
+  {
+    "id": "phone.teammate.invite-section",
+    "surface": "phone",
+    "screen": "Teammate (sheet)",
+    "reach": "Team → a person",
+    "state": "one:invite",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeammateScreen.tsx:255",
+    "cause": "invite link with hint and Revoke"
+  },
+  {
+    "id": "phone.teammate.revoke-confirm",
+    "surface": "phone",
+    "screen": "Teammate (sheet)",
+    "reach": "Team → a person",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeammateScreen.tsx:275",
+    "cause": "revoke invite confirm"
+  },
+  {
+    "id": "phone.teammate.remove-confirm",
+    "surface": "phone",
+    "screen": "Teammate (sheet)",
+    "reach": "Team → a person",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeammateScreen.tsx:223",
+    "cause": "remove access confirm"
+  },
+  {
+    "id": "phone.teammate.role-confirm",
+    "surface": "phone",
+    "screen": "Teammate (sheet)",
+    "reach": "Team → a person",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeammateScreen.tsx:239",
+    "cause": "change role confirm"
+  },
+  {
+    "id": "phone.teammate.problem",
+    "surface": "phone",
+    "screen": "Teammate (sheet)",
+    "reach": "Team → a person",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeammateScreen.tsx:317",
+    "cause": "kin.people.setAccess / setPlaces / removeAccess fails"
+  },
+  {
+    "id": "phone.teammate.agents",
+    "surface": "phone",
+    "screen": "Teammate (sheet)",
+    "reach": "Team → a person",
+    "state": "many",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeammateScreen.tsx:339",
+    "cause": "their agents"
+  },
+  {
+    "id": "phone.teammate.projects-loading",
+    "surface": "phone",
+    "screen": "Teammate (sheet)",
+    "reach": "Team → a person",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeammateScreen.tsx:607",
+    "cause": "project people loading"
+  },
+  {
+    "id": "phone.teammate.projects-read-only",
+    "surface": "phone",
+    "screen": "Teammate (sheet)",
+    "reach": "Team → a person",
+    "state": "refused:read-only",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTeammateScreen.tsx:581",
+    "cause": "kin.work.projectPeople not permitted"
+  },
+  {
+    "id": "phone.profile.loading",
+    "surface": "phone",
+    "screen": "Profile (sheet)",
+    "reach": "Settings → your name, or a person's name in chat (kin/:env/:org/people/:personId)",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinProfileScreen.tsx:140",
+    "cause": "kin.people.profiles loading"
+  },
+  {
+    "id": "phone.profile.failed",
+    "surface": "phone",
+    "screen": "Profile (sheet)",
+    "reach": "Settings → your name, or a person's name in chat (kin/:env/:org/people/:personId)",
+    "state": "failed:load",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinProfileScreen.tsx:143",
+    "cause": "profiles read failed"
+  },
+  {
+    "id": "phone.profile.ready",
+    "surface": "phone",
+    "screen": "Profile (sheet)",
+    "reach": "Settings → your name, or a person's name in chat (kin/:env/:org/people/:personId)",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinProfileScreen.tsx:180",
+    "cause": "profile: name, about, GitHub username, away"
+  },
+  {
+    "id": "phone.profile.problem",
+    "surface": "phone",
+    "screen": "Profile (sheet)",
+    "reach": "Settings → your name, or a person's name in chat (kin/:env/:org/people/:personId)",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinProfileScreen.tsx:174",
+    "cause": "a profile change fails"
+  },
+  {
+    "id": "phone.profile.github",
+    "surface": "phone",
+    "screen": "Profile (sheet)",
+    "reach": "Settings → your name, or a person's name in chat (kin/:env/:org/people/:personId)",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinProfileScreen.tsx:301",
+    "cause": "kin.people.setGithubLogin permitted: GitHub username row"
+  },
+  {
+    "id": "phone.profile.github-problem",
+    "surface": "phone",
+    "screen": "Profile (sheet)",
+    "reach": "Settings → your name, or a person's name in chat (kin/:env/:org/people/:personId)",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinProfileScreen.tsx:342",
+    "cause": "GitHub username save fails"
+  },
+  {
+    "id": "phone.profile.github-remove",
+    "surface": "phone",
+    "screen": "Profile (sheet)",
+    "reach": "Settings → your name, or a person's name in chat (kin/:env/:org/people/:personId)",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinProfileScreen.tsx:369",
+    "cause": "remove GitHub username confirm"
+  },
+  {
+    "id": "phone.profile-edit.ready",
+    "surface": "phone",
+    "screen": "Edit profile (sheet)",
+    "reach": "Profile → Edit",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinProfileScreen.tsx:467",
+    "cause": "edit form (kin.people.updateProfile)"
+  },
+  {
+    "id": "phone.profile-edit.discard",
+    "surface": "phone",
+    "screen": "Edit profile (sheet)",
+    "reach": "Profile → Edit",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinProfileScreen.tsx:514",
+    "cause": "\"Discard changes?\""
+  },
+  {
+    "id": "phone.profile-edit.problem",
+    "surface": "phone",
+    "screen": "Edit profile (sheet)",
+    "reach": "Profile → Edit",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinProfileScreen.tsx:575",
+    "cause": "save fails"
+  },
+  {
+    "id": "phone.profile-edit.teammate",
+    "surface": "phone",
+    "screen": "Edit profile (sheet)",
+    "reach": "Profile → Edit",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinProfileScreen.tsx:467",
+    "cause": "owner editing a teammate's profile"
+  },
+  {
+    "id": "phone.away.section",
+    "surface": "phone",
+    "screen": "Away and hand-over",
+    "reach": "Profile",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinAway.tsx:45",
+    "cause": "away section"
+  },
+  {
+    "id": "phone.away.problem",
+    "surface": "phone",
+    "screen": "Away and hand-over",
+    "reach": "Profile",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinAway.tsx:159",
+    "cause": "setting away fails"
+  },
+  {
+    "id": "phone.away.hand-over",
+    "surface": "phone",
+    "screen": "Away and hand-over",
+    "reach": "Profile",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinAway.tsx:178",
+    "cause": "hand over row"
+  },
+  {
+    "id": "phone.away.notice",
+    "surface": "phone",
+    "screen": "Away and hand-over",
+    "reach": "Profile",
+    "state": "banner:info",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinAway.tsx:231",
+    "cause": "hand-over notice"
+  },
+  {
+    "id": "phone.away.said",
+    "surface": "phone",
+    "screen": "Away and hand-over",
+    "reach": "Profile",
+    "state": "banner:changed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinAway.tsx:240",
+    "cause": "after hand-over"
+  },
+  {
+    "id": "phone.away.loading",
+    "surface": "phone",
+    "screen": "Away and hand-over",
+    "reach": "Profile",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinAway.tsx:323",
+    "cause": "loading tasks to hand over"
+  },
+  {
+    "id": "phone.away.hand-problem",
+    "surface": "phone",
+    "screen": "Away and hand-over",
+    "reach": "Profile",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinAway.tsx:320",
+    "cause": "kin.work.handOver fails"
+  },
+  {
+    "id": "phone.away.confirm",
+    "surface": "phone",
+    "screen": "Away and hand-over",
+    "reach": "Profile",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinAway.tsx:337",
+    "cause": "hand over confirm"
+  },
+  {
+    "id": "phone.devices.bad-link",
+    "surface": "phone",
+    "screen": "Your devices",
+    "reach": "Settings → This phone → Your devices (kin/:env/:org/people/:personId/devices)",
+    "state": "refused:bad-link",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDevicesScreen.tsx:111",
+    "cause": "route without person"
+  },
+  {
+    "id": "phone.devices.problem",
+    "surface": "phone",
+    "screen": "Your devices",
+    "reach": "Settings → This phone → Your devices (kin/:env/:org/people/:personId/devices)",
+    "state": "failed:action",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDevicesScreen.tsx:127",
+    "cause": "link / revoke fails"
+  },
+  {
+    "id": "phone.devices.list-failed-offline",
+    "surface": "phone",
+    "screen": "Your devices",
+    "reach": "Settings → This phone → Your devices (kin/:env/:org/people/:personId/devices)",
+    "state": "failed:no-answer",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDevicesScreen.tsx:199",
+    "cause": "kin.people.listDevices fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.devices.list-failed-busy",
+    "surface": "phone",
+    "screen": "Your devices",
+    "reach": "Settings → This phone → Your devices (kin/:env/:org/people/:personId/devices)",
+    "state": "failed:busy",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDevicesScreen.tsx:199",
+    "cause": "kin.people.listDevices fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.devices.list-failed-device-refused",
+    "surface": "phone",
+    "screen": "Your devices",
+    "reach": "Settings → This phone → Your devices (kin/:env/:org/people/:personId/devices)",
+    "state": "refused:device",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDevicesScreen.tsx:199",
+    "cause": "kin.people.listDevices fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.devices.list-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Your devices",
+    "reach": "Settings → This phone → Your devices (kin/:env/:org/people/:personId/devices)",
+    "state": "refused:not-allowed",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDevicesScreen.tsx:199",
+    "cause": "kin.people.listDevices fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.devices.list-failed-gone",
+    "surface": "phone",
+    "screen": "Your devices",
+    "reach": "Settings → This phone → Your devices (kin/:env/:org/people/:personId/devices)",
+    "state": "failed:not-found",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDevicesScreen.tsx:199",
+    "cause": "kin.people.listDevices fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.devices.list-failed-conflict",
+    "surface": "phone",
+    "screen": "Your devices",
+    "reach": "Settings → This phone → Your devices (kin/:env/:org/people/:personId/devices)",
+    "state": "failed:conflict",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDevicesScreen.tsx:199",
+    "cause": "kin.people.listDevices fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.devices.list-failed-invalid",
+    "surface": "phone",
+    "screen": "Your devices",
+    "reach": "Settings → This phone → Your devices (kin/:env/:org/people/:personId/devices)",
+    "state": "failed:invalid",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDevicesScreen.tsx:199",
+    "cause": "kin.people.listDevices fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.devices.loading",
+    "surface": "phone",
+    "screen": "Your devices",
+    "reach": "Settings → This phone → Your devices (kin/:env/:org/people/:personId/devices)",
+    "state": "loading",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDevicesScreen.tsx:206",
+    "cause": "loading"
+  },
+  {
+    "id": "phone.devices.many",
+    "surface": "phone",
+    "screen": "Your devices",
+    "reach": "Settings → This phone → Your devices (kin/:env/:org/people/:personId/devices)",
+    "state": "many",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDevicesScreen.tsx:149",
+    "cause": "linked devices with Revoke"
+  },
+  {
+    "id": "phone.devices.revoke-confirm",
+    "surface": "phone",
+    "screen": "Your devices",
+    "reach": "Settings → This phone → Your devices (kin/:env/:org/people/:personId/devices)",
+    "state": "dialog:confirm",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDevicesScreen.tsx:165",
+    "cause": "revoke confirm"
+  },
+  {
+    "id": "phone.devices.dropped",
+    "surface": "phone",
+    "screen": "Your devices",
+    "reach": "Settings → This phone → Your devices (kin/:env/:org/people/:personId/devices)",
+    "state": "failed:dropped",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDevicesScreen.tsx:271",
+    "cause": "this device's own link dropped: KIN_DEVICES_COPY.dropped"
+  },
+  {
+    "id": "phone.devices.none",
+    "surface": "phone",
+    "screen": "Your devices",
+    "reach": "Settings → This phone → Your devices (kin/:env/:org/people/:personId/devices)",
+    "state": "empty",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDevicesScreen.tsx:284",
+    "cause": "no other devices"
+  },
+  {
+    "id": "phone.devices.link-new",
+    "surface": "phone",
+    "screen": "Your devices",
+    "reach": "Settings → This phone → Your devices (kin/:env/:org/people/:personId/devices)",
+    "state": "ready:link",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDevicesScreen.tsx:294",
+    "cause": "link a new device (kin.people.linkDevice): QR / code"
+  },
+  {
+    "id": "phone.this-phone.devices-row",
+    "surface": "phone",
+    "screen": "This phone",
+    "reach": "Settings → This phone",
+    "state": "one",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinThisPhoneScreen.tsx:201",
+    "cause": "teammate session on this host: Your devices row"
+  },
+  {
+    "id": "phone.this-phone.your-kin",
+    "surface": "phone",
+    "screen": "This phone",
+    "reach": "Settings → This phone",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinThisPhoneScreen.tsx:218",
+    "cause": "saved Kin computers this phone owns"
+  },
+  {
+    "id": "phone.this-phone.other-teams",
+    "surface": "phone",
+    "screen": "This phone",
+    "reach": "Settings → This phone",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinThisPhoneScreen.tsx:226",
+    "cause": "other teams this phone joined"
+  },
+  {
+    "id": "phone.this-phone.about",
+    "surface": "phone",
+    "screen": "This phone",
+    "reach": "Settings → This phone",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinThisPhoneScreen.tsx:231",
+    "cause": "About row (not in coding app)"
+  },
+  {
+    "id": "phone.this-phone.sign-out",
+    "surface": "phone",
+    "screen": "This phone",
+    "reach": "Settings → This phone",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinThisPhoneScreen.tsx:246",
+    "cause": "Sign out of a team"
+  },
+  {
+    "id": "phone.this-phone.connected",
+    "surface": "phone",
+    "screen": "This phone",
+    "reach": "Settings → This phone",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinThisPhoneScreen.tsx:273",
+    "cause": "an environment connected"
+  },
+  {
+    "id": "phone.this-phone.connecting",
+    "surface": "phone",
+    "screen": "This phone",
+    "reach": "Settings → This phone",
+    "state": "reconnecting",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinThisPhoneScreen.tsx:273",
+    "cause": "an environment connecting (KIN_CONNECTION_LABEL)"
+  },
+  {
+    "id": "phone.this-phone.offline",
+    "surface": "phone",
+    "screen": "This phone",
+    "reach": "Settings → This phone",
+    "state": "offline",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinThisPhoneScreen.tsx:273",
+    "cause": "an environment offline: Reconnect"
+  },
+  {
+    "id": "phone.this-phone.reconnecting",
+    "surface": "phone",
+    "screen": "This phone",
+    "reach": "Settings → This phone",
+    "state": "reconnecting",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinThisPhoneScreen.tsx:278",
+    "cause": "Reconnect tapped: Reconnecting… disabled"
+  },
+  {
+    "id": "phone.this-phone.reconnect-failed",
+    "surface": "phone",
+    "screen": "This phone",
+    "reach": "Settings → This phone",
+    "state": "offline:reconnect-failed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinThisPhoneScreen.tsx:273",
+    "cause": "reconnect failed: \"Couldn't reconnect\""
+  },
+  {
+    "id": "phone.this-phone.forget",
+    "surface": "phone",
+    "screen": "This phone",
+    "reach": "Settings → This phone",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinThisPhoneScreen.tsx:142",
+    "cause": "forget a computer confirm"
+  },
+  {
+    "id": "phone.this-phone.sign-out-confirm",
+    "surface": "phone",
+    "screen": "This phone",
+    "reach": "Settings → This phone",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinThisPhoneScreen.tsx:160",
+    "cause": "sign out confirm"
+  },
+  {
+    "id": "phone.this-phone.notice",
+    "surface": "phone",
+    "screen": "This phone",
+    "reach": "Settings → This phone",
+    "state": "dialog:done",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinThisPhoneScreen.tsx:138",
+    "cause": "after forget / sign out: notice alert"
+  },
+  {
+    "id": "phone.appearance.ready",
+    "surface": "phone",
+    "screen": "Appearance",
+    "reach": "Settings → Appearance",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinAppearanceScreen.tsx:13",
+    "cause": "theme and text size (wraps T3 appearance rows, Kin-only themes)"
+  },
+  {
+    "id": "phone.host.unreadable",
+    "surface": "phone",
+    "screen": "Avalon Flow's computer",
+    "reach": "Settings → Avalon Flow's computer (kin/:env/:org/host)",
+    "state": "refused:no-host",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinHostScreen.tsx:49",
+    "cause": "no host: KIN_HOST_COPY.unreadable"
+  },
+  {
+    "id": "phone.host.gate-loading",
+    "surface": "phone",
+    "screen": "Avalon Flow's computer",
+    "reach": "Settings → Avalon Flow's computer (kin/:env/:org/host)",
+    "state": "loading:gate",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1066",
+    "cause": "kin.access.me (session grants) not yet answered: spinner"
+  },
+  {
+    "id": "phone.host.gate-offline",
+    "surface": "phone",
+    "screen": "Avalon Flow's computer",
+    "reach": "Settings → Avalon Flow's computer (kin/:env/:org/host)",
+    "state": "offline",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1064",
+    "cause": "permission unknown and host link offline: offline page copy"
+  },
+  {
+    "id": "phone.host.gate-failed",
+    "surface": "phone",
+    "screen": "Avalon Flow's computer",
+    "reach": "Settings → Avalon Flow's computer (kin/:env/:org/host)",
+    "state": "failed:gate",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1065",
+    "cause": "kin.access.me / session read failed by transport: \"Couldn't load this page\" + Retry"
+  },
+  {
+    "id": "phone.host.gate-refused",
+    "surface": "phone",
+    "screen": "Avalon Flow's computer",
+    "reach": "Settings → Avalon Flow's computer (kin/:env/:org/host)",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinHostScreen.tsx:82",
+    "cause": "session lacks the scope this page needs: the page's own refusal copy"
+  },
+  {
+    "id": "phone.host.status-failed-offline",
+    "surface": "phone",
+    "screen": "Avalon Flow's computer",
+    "reach": "Settings → Avalon Flow's computer (kin/:env/:org/host)",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinHostScreen.tsx:91",
+    "cause": "kin.host.statusList fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.host.status-failed-busy",
+    "surface": "phone",
+    "screen": "Avalon Flow's computer",
+    "reach": "Settings → Avalon Flow's computer (kin/:env/:org/host)",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinHostScreen.tsx:91",
+    "cause": "kin.host.statusList fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.host.status-failed-device-refused",
+    "surface": "phone",
+    "screen": "Avalon Flow's computer",
+    "reach": "Settings → Avalon Flow's computer (kin/:env/:org/host)",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinHostScreen.tsx:91",
+    "cause": "kin.host.statusList fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.host.status-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Avalon Flow's computer",
+    "reach": "Settings → Avalon Flow's computer (kin/:env/:org/host)",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinHostScreen.tsx:91",
+    "cause": "kin.host.statusList fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.host.status-failed-gone",
+    "surface": "phone",
+    "screen": "Avalon Flow's computer",
+    "reach": "Settings → Avalon Flow's computer (kin/:env/:org/host)",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinHostScreen.tsx:91",
+    "cause": "kin.host.statusList fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.host.status-failed-conflict",
+    "surface": "phone",
+    "screen": "Avalon Flow's computer",
+    "reach": "Settings → Avalon Flow's computer (kin/:env/:org/host)",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinHostScreen.tsx:91",
+    "cause": "kin.host.statusList fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.host.status-failed-invalid",
+    "surface": "phone",
+    "screen": "Avalon Flow's computer",
+    "reach": "Settings → Avalon Flow's computer (kin/:env/:org/host)",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinHostScreen.tsx:91",
+    "cause": "kin.host.statusList fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.host.loading",
+    "surface": "phone",
+    "screen": "Avalon Flow's computer",
+    "reach": "Settings → Avalon Flow's computer (kin/:env/:org/host)",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinHostScreen.tsx:93",
+    "cause": "kin.host.statusList loading"
+  },
+  {
+    "id": "phone.host.status.healthy",
+    "surface": "phone",
+    "screen": "Host status rows",
+    "reach": "Avalon Flow's computer",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinHostStatus.tsx:44",
+    "cause": "all checks fine"
+  },
+  {
+    "id": "phone.host.status.trouble",
+    "surface": "phone",
+    "screen": "Host status rows",
+    "reach": "Avalon Flow's computer",
+    "state": "card:trouble",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinHostStatus.tsx:84",
+    "cause": "a check needs attention: Open connections / Mark handled"
+  },
+  {
+    "id": "phone.host.status.mark-handled",
+    "surface": "phone",
+    "screen": "Host status rows",
+    "reach": "Avalon Flow's computer",
+    "state": "pending:action",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinHostStatus.tsx:93",
+    "cause": "kin.host.restartHandled"
+  },
+  {
+    "id": "phone.host.status.disconnected",
+    "surface": "phone",
+    "screen": "Host status rows",
+    "reach": "Avalon Flow's computer",
+    "state": "offline",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinHostStatus.tsx:54",
+    "cause": "host not connected: rows muted"
+  },
+  {
+    "id": "phone.host.status.failed-retry",
+    "surface": "phone",
+    "screen": "Host status rows",
+    "reach": "Avalon Flow's computer",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinHostStatus.tsx:144",
+    "cause": "a host action failed and can retry"
+  },
+  {
+    "id": "phone.host.status.row-mark-handled",
+    "surface": "phone",
+    "screen": "Host status rows",
+    "reach": "Avalon Flow's computer",
+    "state": "row:control",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinHostStatus.tsx:198",
+    "cause": "row with Mark handled control"
+  },
+  {
+    "id": "phone.watches.log-failed-offline",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:125",
+    "cause": "kin.watches.log fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.watches.log-failed-busy",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:125",
+    "cause": "kin.watches.log fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.watches.log-failed-device-refused",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:125",
+    "cause": "kin.watches.log fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.watches.log-failed-not-allowed",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:125",
+    "cause": "kin.watches.log fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.watches.log-failed-gone",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:125",
+    "cause": "kin.watches.log fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.watches.log-failed-conflict",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:125",
+    "cause": "kin.watches.log fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.watches.log-failed-invalid",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:125",
+    "cause": "kin.watches.log fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.watches.list-failed-offline",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:265",
+    "cause": "kin.watches.list fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.watches.list-failed-busy",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:265",
+    "cause": "kin.watches.list fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.watches.list-failed-device-refused",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:265",
+    "cause": "kin.watches.list fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.watches.list-failed-not-allowed",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:265",
+    "cause": "kin.watches.list fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.watches.list-failed-gone",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:265",
+    "cause": "kin.watches.list fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.watches.list-failed-conflict",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:265",
+    "cause": "kin.watches.list fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.watches.list-failed-invalid",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:265",
+    "cause": "kin.watches.list fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.watches.loading",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:272",
+    "cause": "kin.watches.list loading"
+  },
+  {
+    "id": "phone.watches.detail-loading",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:312",
+    "cause": "a watch's log loading"
+  },
+  {
+    "id": "phone.watches.detail-failed-offline",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:305",
+    "cause": "kin.watches.look fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.watches.detail-failed-busy",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:305",
+    "cause": "kin.watches.look fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.watches.detail-failed-device-refused",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:305",
+    "cause": "kin.watches.look fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.watches.detail-failed-not-allowed",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:305",
+    "cause": "kin.watches.look fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.watches.detail-failed-gone",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:305",
+    "cause": "kin.watches.look fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.watches.detail-failed-conflict",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:305",
+    "cause": "kin.watches.look fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.watches.detail-failed-invalid",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:305",
+    "cause": "kin.watches.look fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.watches.stop",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:116",
+    "cause": "kin.watches.stopFollowUp permitted: Stop following"
+  },
+  {
+    "id": "phone.watches.many",
+    "surface": "phone",
+    "screen": "What Avalon Flow checked",
+    "reach": "Settings → What Avalon Flow checked (kin/:env/:org/watches)",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLogScreen.tsx:64",
+    "cause": "watches and their checks"
+  },
+  {
+    "id": "phone.watch-line.shown",
+    "surface": "phone",
+    "screen": "Watch line on a record",
+    "reach": "Task / Client / List",
+    "state": "row:watch",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWatchLine.tsx:34",
+    "cause": "a watch on this record (kin.watches.look)"
+  },
+  {
+    "id": "phone.developer.page",
+    "surface": "phone",
+    "screen": "Developer",
+    "reach": "Settings → Developer (kin/:env/:org/developer)",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinDeveloperScreen.tsx:135",
+    "cause": "developer panel: blocks, turns, held, push, triggers"
+  },
+  {
+    "id": "phone.developer.not-permitted",
+    "surface": "phone",
+    "screen": "Developer",
+    "reach": "Settings → Developer (kin/:env/:org/developer)",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDeveloperScreen.tsx:143",
+    "cause": "kin.blocks.top not permitted"
+  },
+  {
+    "id": "phone.developer.reconnecting",
+    "surface": "phone",
+    "screen": "Developer",
+    "reach": "Settings → Developer (kin/:env/:org/developer)",
+    "state": "reconnecting",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinDeveloperScreen.tsx:198",
+    "cause": "not connected: reconnecting notice"
+  },
+  {
+    "id": "phone.developer.panel-failed-offline",
+    "surface": "phone",
+    "screen": "Developer",
+    "reach": "Settings → Developer (kin/:env/:org/developer)",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinDeveloperScreen.tsx:542",
+    "cause": "kin.why.* / kin.blocks.top fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.developer.panel-failed-busy",
+    "surface": "phone",
+    "screen": "Developer",
+    "reach": "Settings → Developer (kin/:env/:org/developer)",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinDeveloperScreen.tsx:542",
+    "cause": "kin.why.* / kin.blocks.top fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.developer.panel-failed-device-refused",
+    "surface": "phone",
+    "screen": "Developer",
+    "reach": "Settings → Developer (kin/:env/:org/developer)",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinDeveloperScreen.tsx:542",
+    "cause": "kin.why.* / kin.blocks.top fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.developer.panel-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Developer",
+    "reach": "Settings → Developer (kin/:env/:org/developer)",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinDeveloperScreen.tsx:542",
+    "cause": "kin.why.* / kin.blocks.top fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.developer.panel-failed-gone",
+    "surface": "phone",
+    "screen": "Developer",
+    "reach": "Settings → Developer (kin/:env/:org/developer)",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinDeveloperScreen.tsx:542",
+    "cause": "kin.why.* / kin.blocks.top fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.developer.panel-failed-conflict",
+    "surface": "phone",
+    "screen": "Developer",
+    "reach": "Settings → Developer (kin/:env/:org/developer)",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinDeveloperScreen.tsx:542",
+    "cause": "kin.why.* / kin.blocks.top fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.developer.panel-failed-invalid",
+    "surface": "phone",
+    "screen": "Developer",
+    "reach": "Settings → Developer (kin/:env/:org/developer)",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinDeveloperScreen.tsx:542",
+    "cause": "kin.why.* / kin.blocks.top fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.developer.loading",
+    "surface": "phone",
+    "screen": "Developer",
+    "reach": "Settings → Developer (kin/:env/:org/developer)",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinDeveloperScreen.tsx:549",
+    "cause": "panel loading"
+  },
+  {
+    "id": "phone.developer.settings-row",
+    "surface": "phone",
+    "screen": "Developer",
+    "reach": "Settings → Developer (kin/:env/:org/developer)",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinDeveloperScreen.tsx:226",
+    "cause": "Developer settings row"
+  },
+  {
+    "id": "phone.developer.rows.rows",
+    "surface": "phone",
+    "screen": "Developer rows / message sheet row",
+    "reach": "Developer, message actions",
+    "state": "many",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinDeveloperRows.tsx:42",
+    "cause": "why rows (turns, held, push)"
+  },
+  {
+    "id": "phone.sections.gate-loading",
+    "surface": "phone",
+    "screen": "Sections",
+    "reach": "Settings → Sections (kin/:env/:org/settings/sections)",
+    "state": "loading:gate",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1066",
+    "cause": "kin.access.me (session grants) not yet answered: spinner"
+  },
+  {
+    "id": "phone.sections.gate-offline",
+    "surface": "phone",
+    "screen": "Sections",
+    "reach": "Settings → Sections (kin/:env/:org/settings/sections)",
+    "state": "offline",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1064",
+    "cause": "permission unknown and host link offline: offline page copy"
+  },
+  {
+    "id": "phone.sections.gate-failed",
+    "surface": "phone",
+    "screen": "Sections",
+    "reach": "Settings → Sections (kin/:env/:org/settings/sections)",
+    "state": "failed:gate",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1065",
+    "cause": "kin.access.me / session read failed by transport: \"Couldn't load this page\" + Retry"
+  },
+  {
+    "id": "phone.sections.gate-refused",
+    "surface": "phone",
+    "screen": "Sections",
+    "reach": "Settings → Sections (kin/:env/:org/settings/sections)",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinSectionsScreen.tsx:36",
+    "cause": "session lacks the scope this page needs: the page's own refusal copy"
+  },
+  {
+    "id": "phone.sections.ready",
+    "surface": "phone",
+    "screen": "Sections",
+    "reach": "Settings → Sections (kin/:env/:org/settings/sections)",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinSectionsScreen.tsx:17",
+    "cause": "sections switches (KinSectionSwitch, kin.shell.set)"
+  },
+  {
+    "id": "phone.section-switch.on",
+    "surface": "phone",
+    "screen": "Section switch",
+    "reach": "Sections",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinSectionSwitch.tsx:162",
+    "cause": "section on"
+  },
+  {
+    "id": "phone.section-switch.off",
+    "surface": "phone",
+    "screen": "Section switch",
+    "reach": "Sections",
+    "state": "held:off",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinSectionSwitch.tsx:162",
+    "cause": "section off"
+  },
+  {
+    "id": "phone.join.empty",
+    "surface": "phone",
+    "screen": "Join your team (sheet)",
+    "reach": "Welcome → I have a join link, or kin/join?link=",
+    "state": "empty:first-run",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinJoinScreen.tsx:209",
+    "cause": "nothing pasted: Paste / Scan"
+  },
+  {
+    "id": "phone.join.typed",
+    "surface": "phone",
+    "screen": "Join your team (sheet)",
+    "reach": "Welcome → I have a join link, or kin/join?link=",
+    "state": "ready",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinJoinScreen.tsx:229",
+    "cause": "link pasted in the field"
+  },
+  {
+    "id": "phone.join.joining",
+    "surface": "phone",
+    "screen": "Join your team (sheet)",
+    "reach": "Welcome → I have a join link, or kin/join?link=",
+    "state": "pending:join",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinJoinScreen.tsx:207",
+    "cause": "joining (pairing with the host, kin.access.me)"
+  },
+  {
+    "id": "phone.join.bad-read",
+    "surface": "phone",
+    "screen": "Join your team (sheet)",
+    "reach": "Welcome → I have a join link, or kin/join?link=",
+    "state": "failed:invalid-link",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinJoinScreen.tsx:62",
+    "cause": "pasted text / scanned code isn't a join link: kinJoinReadProblem"
+  },
+  {
+    "id": "phone.join.problem",
+    "surface": "phone",
+    "screen": "Join your team (sheet)",
+    "reach": "Welcome → I have a join link, or kin/join?link=",
+    "state": "failed:join",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinJoinScreen.tsx:211",
+    "cause": "join fails: ErrorBanner (KIN_JOIN_FAILED)"
+  },
+  {
+    "id": "phone.join.problem-update-app",
+    "surface": "phone",
+    "screen": "Join your team (sheet)",
+    "reach": "Welcome → I have a join link, or kin/join?link=",
+    "state": "refused:app-too-old",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinJoinScreen.tsx:211",
+    "cause": "host refuses with ConnectionBlockedError reason unsupported: KIN_JOIN_UPDATE_APP"
+  },
+  {
+    "id": "phone.join.problem-used-expired",
+    "surface": "phone",
+    "screen": "Join your team (sheet)",
+    "reach": "Welcome → I have a join link, or kin/join?link=",
+    "state": "refused:link-used",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinJoinScreen.tsx:213",
+    "cause": "link used or expired (authentication): New link offered"
+  },
+  {
+    "id": "phone.join.standing-member",
+    "surface": "phone",
+    "screen": "Join your team (sheet)",
+    "reach": "Welcome → I have a join link, or kin/join?link=",
+    "state": "one:already-member",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinJoinScreen.tsx:174",
+    "cause": "this phone already belongs to this team: Open chats / Sign in with this link instead"
+  },
+  {
+    "id": "phone.join.standing-other",
+    "surface": "phone",
+    "screen": "Join your team (sheet)",
+    "reach": "Welcome → I have a join link, or kin/join?link=",
+    "state": "one:already-joined",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinJoinScreen.tsx:174",
+    "cause": "this phone already joined another way"
+  },
+  {
+    "id": "phone.join.scan",
+    "surface": "phone",
+    "screen": "Join your team (sheet)",
+    "reach": "Welcome → I have a join link, or kin/join?link=",
+    "state": "recording:camera",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinJoinScreen.tsx:258",
+    "cause": "Scan tapped with camera permission: camera live"
+  },
+  {
+    "id": "phone.join.camera-denied",
+    "surface": "phone",
+    "screen": "Join your team (sheet)",
+    "reach": "Welcome → I have a join link, or kin/join?link=",
+    "state": "refused:camera",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinJoinScreen.tsx:102",
+    "cause": "camera permission denied: alert to open settings"
+  },
+  {
+    "id": "phone.join.scan-not-link",
+    "surface": "phone",
+    "screen": "Join your team (sheet)",
+    "reach": "Welcome → I have a join link, or kin/join?link=",
+    "state": "failed:invalid-link",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinJoinScreen.tsx:132",
+    "cause": "scanned a code that is not a join link: alert"
+  },
+  {
+    "id": "phone.join.target",
+    "surface": "phone",
+    "screen": "Join your team (sheet)",
+    "reach": "Welcome → I have a join link, or kin/join?link=",
+    "state": "one:target",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinJoinScreen.tsx:252",
+    "cause": "link names a team: target line"
   }
 ]
