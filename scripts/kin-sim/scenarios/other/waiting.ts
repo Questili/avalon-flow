@@ -29,7 +29,11 @@ const detail = "The print workshop is holding a slot for the winter catalogue.";
 type CardRead = "blocks" | "legacy" | "failed" | "gone";
 function seededQuestion(
   extra: ReadonlyArray<SimRule> = [],
-  optionsFor: { readonly forTeammate?: boolean; readonly card?: CardRead } = {},
+  optionsFor: {
+    readonly forTeammate?: boolean;
+    readonly card?: CardRead;
+    readonly outsideChat?: boolean;
+  } = {},
 ) {
   return async (sim: SimHandle) => {
     const { leads } = decodeLeads(await sim.rpc("owner", "kin.leads.list"));
@@ -59,7 +63,7 @@ function seededQuestion(
                 waitingId: "sim-print-date",
                 orgId: finance.orgId,
                 personId: owner,
-                chatId: finance.ownerChatId,
+                chatId: optionsFor.outsideChat ? "sim-unshared-print-chat" : finance.ownerChatId,
                 messageId: null,
                 widgetId,
                 reason: "question",
@@ -280,4 +284,20 @@ export const waitsForTeammate = {
     { do: "tap", target: label },
   ],
   settle: { text: "Only Dev Malhotra can answer this. You can look at it here." },
+} satisfies SimScenario;
+
+export const waitingDialogRetry = {
+  ...waitingQuestion,
+  id: "other.waiting.dialog-retry",
+  title: "Needs attention: the full question read failed and can be retried",
+  covers: [
+    "web.waiting-on-you-question.failed-const-failure-asyncresult-isfailure-result",
+    "web.waiting-on-you-question.failed-failure-retry",
+  ],
+  open: {
+    web: "/kin",
+  },
+  setup: seededQuestion([], { card: "failed", outsideChat: true }),
+  steps: [{ do: "tap", target: label }],
+  settle: { text: "Try again" },
 } satisfies SimScenario;

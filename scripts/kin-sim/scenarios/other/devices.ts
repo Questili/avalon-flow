@@ -110,3 +110,38 @@ export const devicesLinked = {
   ],
   settle: { text: `${linked} is linked and signed in as you.` },
 } satisfies SimScenario;
+
+const reviewBrowser = {
+  sessionId: "sim-ambermill-review-browser",
+  label: linked,
+  deviceType: "browser",
+  boundAt: "2026-12-01T10:00:00.000Z",
+  expiresAt: "2029-01-06T10:00:00.000Z",
+  revokedAt: null,
+} as const;
+
+export const devicesRemovable = {
+  ...devicesEmpty,
+  id: "other.devices.removable",
+  title: "Your devices: a signed-in browser can be removed",
+  covers: ["web.your-devices.variant-kindeviceremovable-device"],
+  rules: [replace(method, decodeDevices({ devices: [reviewBrowser] }))],
+  settle: { text: `Remove ${linked}` },
+} satisfies SimScenario;
+
+export const devicesLinkLocalWarning = {
+  ...devicesExpired,
+  id: "other.devices.link-local-warning",
+  title: "Your devices: an unused link warns that a loopback address is local",
+  covers: ["web.your-devices.banner-warning"],
+  rules: [
+    replace(link, {
+      linkId: "sim-local-link",
+      secret: "not-a-real-invite",
+      expiresAt: "2029-01-06T10:00:00.000Z",
+    }),
+  ],
+  settle: {
+    text: "This link uses an address that only works on this device, so it won't open on anyone else's. Open Avalon Flow at the address your team can reach, then make the link there.",
+  },
+} satisfies SimScenario;

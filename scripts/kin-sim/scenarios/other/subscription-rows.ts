@@ -147,3 +147,40 @@ export const subscriptionUndoPending = {
   setup: fixtureRows(1, true, [hang("kin.work.update")]),
   steps: [{ do: "tap", target: "Not cancelled" }],
 } satisfies SimScenario;
+
+export const subscriptionCancelSucceeded = {
+  ...subscriptionRows(1),
+  id: "other.subscriptions.cancelled-notice",
+  title: "Subscriptions: a completed cancellation offers Undo",
+  covers: ["web.subscriptions.banner-success"],
+  async setup(sim) {
+    const currency = await fixtureCurrency(sim);
+    const [definition, before] = rowsFixture(currency, 1);
+    const [, after] = rowsFixture(currency, 1, true);
+    const [cancelled] = decodeRows(
+      after.action.kind === "replace" ? after.action.value : null,
+    ).records;
+    if (cancelled === undefined) throw new Error("Expected a cancelled subscription fixture");
+    const update = "kin.work.update";
+    await sim.setRules([
+      definition,
+      { ...before, id: "other.subscription-before-cancel", times: 2 },
+      after,
+      {
+        ...replace(update, {
+          ...cancelled,
+          notes: "",
+          source: { chatId: null, messageId: null },
+          assignedBy: null,
+          assignedAt: null,
+          createdBy: { _tag: "system" },
+          links: [],
+          changes: [],
+        }),
+        match: { method: update, payloadContains: { key: cancelled.key, state: "dropped" } },
+      },
+    ]);
+  },
+  steps: [{ do: "tap", target: `Mark cancelled: ${name}` }],
+  settle: { text: `Marked ${name} cancelled.` },
+} satisfies SimScenario;

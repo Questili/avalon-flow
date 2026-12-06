@@ -65,6 +65,29 @@ export async function assertWebState(page: Page, id: string) {
       .getByRole("alertdialog", { name: "Undo this template's last change?" })
       .waitFor({ state: "hidden" });
   }
+  if (id === "other.agent-face.live") {
+    await page.locator("[data-kin-face]").filter({ visible: true }).first().waitFor();
+  }
+  if (id === "other.goals.edit-pin-pending") {
+    await page
+      .getByRole("dialog", { name: "Edit goal", exact: true })
+      .getByRole("button", { name: "Pin to a chat", exact: true })
+      .and(page.locator(":disabled"))
+      .waitFor();
+  }
+  if (id === "other.confirm.restore-notes-pending") {
+    await page.getByRole("alertdialog").waitFor({ state: "hidden" });
+    await page
+      .getByRole("button", { name: "Restore", exact: true })
+      .and(page.locator(":disabled"))
+      .waitFor();
+  }
+  if (id === "other.waiting.dialog-retry") {
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Try again", exact: true })
+      .waitFor();
+  }
   const pendingButtons: Readonly<Record<string, ReadonlyArray<string>>> = {
     "other.agent-page.pause-pending": ["Pause Finance"],
     "other.goals.mark-reached-pending": ["Mark reached", "Remove goal"],

@@ -111,3 +111,34 @@ export const goalPinPicker = {
   steps: [...goalEditing.steps, { do: "tap", target: "Pin to a chat" }],
   settle: { text: "Pin to a chat › Bind the winter catalogue" },
 } satisfies SimScenario;
+
+const pinRules = [
+  replace("kin.refreshes.subscribe", { streams: ["open", "pulse"], pins: 0 }),
+  goalRead(1),
+];
+export const goalRowPin = {
+  ...goalsCount(1),
+  id: "other.goals.row-pin",
+  title: "Goals: a row offers to pin the goal in a chat",
+  covers: ["web.goals.variant-canpingoal"],
+  rules: pinRules,
+  settle: { text: "Pin to a chat" },
+} satisfies SimScenario;
+
+export const goalEditPin = {
+  ...goalEditing,
+  id: "other.goals.edit-pin",
+  title: "Goals: the editor also offers to pin the goal",
+  covers: ["web.goals.variant-canpinhere"],
+  rules: pinRules,
+  settle: { text: "Edit goal › Pin to a chat" },
+} satisfies SimScenario;
+
+export const goalEditPinPending = {
+  ...goalPending,
+  id: "other.goals.edit-pin-pending",
+  title: "Goals: Pin to a chat is disabled until the current edit saves",
+  covers: ["web.goals.pending-kin-pins-copy-pintochat"],
+  rules: [...pinRules, hang("kin.goals.save")],
+  settle: { text: "Edit goal › Pin to a chat" },
+} satisfies SimScenario;
