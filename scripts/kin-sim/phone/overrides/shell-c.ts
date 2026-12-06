@@ -1,36 +1,23 @@
 import type { PhoneOverride } from "./chat-shell.ts";
-import {
-  at,
-  badOrg,
-  chief,
-  failures,
-  hold,
-  noAnswer,
-  org,
-  returnValue,
-  waiting,
-} from "./shell-c/recipe.ts";
+import { chatRecipes } from "./shell-c/chat-scenes.ts";
+import { at, badOrg, chief, hold, noAnswer, org, returnValue, waiting } from "./shell-c/recipe.ts";
+import { marketingRecipes } from "./shell-c/marketing.ts";
 import { ruleRecipes } from "./shell-c/rules.ts";
+import { subscriptionRecipes } from "./shell-c/subscriptions.ts";
+import { screenRecipes } from "./shell-c/screens.ts";
+import { waitingRecipes } from "./shell-c/waiting.ts";
+import { watchRecipes } from "./shell-c/watches.ts";
 
-const watches = org + "/watches";
-const watchLog = "kin.watches.log";
-const watchFailures = Object.fromEntries(
-  Object.entries(failures).map(([name, [rule, witness]]) => [
-    "watches.log-failed-" + name,
-    at(watches, witness, { rules: [rule(watchLog)] }),
-  ]),
-);
 const subscriptions = org + "/subscriptions";
 
 const recipes: Readonly<Record<string, PhoneOverride>> = {
+  ...chatRecipes,
+  ...marketingRecipes,
   ...ruleRecipes,
-  ...watchFailures,
-  "watches.detail-loading": at(
-    watches,
-    "What Avalon Flow checked",
-    { rules: [hold(watchLog)] },
-    { type: "ProgressIndicator" },
-  ),
+  ...screenRecipes,
+  ...subscriptionRecipes,
+  ...waitingRecipes,
+  ...watchRecipes,
   "subscriptions.bad-link": at(badOrg + "/subscriptions", "This link doesn't open Subscriptions"),
   "subscriptions.only-owner": at(subscriptions, "Money isn't open to you"),
   "subscriptions.failed": at(subscriptions, "Couldn't load subscriptions", {
@@ -52,7 +39,7 @@ const recipes: Readonly<Record<string, PhoneOverride>> = {
     rules: [hold("kin.chats.subscribe")],
     settle: { text: "This is taking longer than usual." },
   }),
-  "waiting.no-identity": at(waiting, "You're not on this team"),
+  "waiting.no-identity": at(waiting, "You're not in Avalon Flow on this server yet"),
   "waiting.no-identity-teammate": at(waiting, "You're not on this team yet"),
   "waiting.unauthorized": at(waiting, "This phone can't read your chats"),
   "waiting.unauthorized-teammate": at(waiting, "Join with a new link"),

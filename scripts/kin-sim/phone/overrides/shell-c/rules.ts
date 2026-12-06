@@ -33,15 +33,13 @@ const over = fail(read, {
 });
 const draftSteps = [tap("Add rule"), fill("Rule", "Leave two working days for proofs.")];
 const saveSteps = [...draftSteps, tap("Save rules")];
-const changed = (current: typeof blank) =>
+const changed = (current: typeof blank | typeof written) =>
   fail(save, { _tag: "KinMemoryRulesChanged", message: "The rules changed.", current });
-const section = (text: string, ...rules: Parameters<typeof fail>[0][]) =>
-  at(route, text, { rules: rules.map(hold) });
 
 export const ruleRecipes = {
   "rules.bad-link": at(badOrg + "/rules", "Open Standing rules from Settings."),
   "rules.owner-only": at(route, "Standing rules are shown to the company's owner and co-owners."),
-  "rules.loading": section("Loading your standing rules", read),
+  "rules.loading": at(route, "Loading your standing rules", { rules: [hold(read)] }),
   "rules.load-failed-retry": at(route, "Check your connection to the server and try again.", {
     rules: [noAnswer(read)],
   }),
