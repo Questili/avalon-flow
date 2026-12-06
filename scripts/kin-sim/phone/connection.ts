@@ -72,7 +72,7 @@ export function phoneSession(env = process.env) {
     open,
     launch: async () => {
       await open(link(`expo-development-client/?${metro}`), true);
-      await run("wait", "text", "Settings", "90000");
+      await run("wait", "text", "Avalon Flow", "90000");
     },
   };
 }

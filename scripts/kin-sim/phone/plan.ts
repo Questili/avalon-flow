@@ -37,6 +37,7 @@ export function planPhone(
   return {
     scenario: {
       ...scenario,
+      ...(override?.setup === undefined ? {} : { setup: override.setup }),
       ...(override?.steps === undefined ? {} : { steps: override.steps }),
       ...(override?.rules === undefined ? {} : { rules: override.rules }),
       ...(override?.motion === undefined ? {} : { motion: override.motion }),
