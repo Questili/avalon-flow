@@ -77,6 +77,11 @@ const fixture = Effect.fn("ArrivalFeedTest.fixture")(function* () {
     json_extract(w.state_json, '$.connection.more') AS more,
     json_extract(w.state_json, '$.connection.since') AS since
     FROM kin_widgets w WHERE w.org_id = ${orgId} AND w.type = 'host_trouble' AND w.closed_at IS NULL`;
+  const care = yield* KinHostCare.KinHostCare;
+  const status = care
+    .statusList(orgId)
+    .pipe(Effect.map((rows) => rows.find((row) => row.area === "connections")));
+  const notices = sql`SELECT message_id FROM kin_messages WHERE org_id = ${orgId}`;
   const calls: string[] = [];
   const failing = new Set<string>();
   const connections = Layer.mock(KinConnections)({
@@ -118,7 +123,7 @@ const fixture = Effect.fn("ArrivalFeedTest.fixture")(function* () {
     );
     return tick;
   });
-  return { sql, add, start, lastOk, open, failing, calls };
+  return { sql, add, start, lastOk, open, status, notices, failing, calls };
 });
 
 it.effect("a successful read records the last good read, and a restart doesn't reset it", () =>
@@ -149,22 +154,26 @@ it.effect("a company mailbox needing sign-in opens one trouble", () =>
   }).pipe(Effect.provide(services)),
 );
 
-it.effect("an active mailbox failing for the longest wait since its last good read opens it", () =>
-  Effect.gen(function* () {
-    const { add, start, open, failing } = yield* fixture();
-    yield* add("Dispatch", "active", { lastOk: NOW - longWait + 1 });
-    failing.add("Dispatch");
-    const tick = yield* start();
-    yield* tick;
-    assert.deepStrictEqual(yield* open, []);
-    yield* TestClock.adjust(2 * MINUTE_MS);
-    yield* tick;
-    const stopped = [{ connection: "Dispatch", more: 0, since: iso(NOW - longWait + 1) }];
-    assert.deepStrictEqual(yield* open, stopped);
-    yield* TestClock.adjust(MINUTE_MS);
-    yield* tick;
-    assert.deepStrictEqual(yield* open, stopped, "back-off isn't a good read");
-  }).pipe(Effect.provide(services)),
+it.effect(
+  "a mailbox retry outage appears in status after the longest wait and stays out of chat",
+  () =>
+    Effect.gen(function* () {
+      const { add, start, open, status, notices, failing } = yield* fixture();
+      yield* add("Dispatch", "active", { lastOk: NOW - longWait + 1 });
+      failing.add("Dispatch");
+      const tick = yield* start();
+      yield* tick;
+      assert.propertyVal(yield* status, "state", "ok");
+      yield* TestClock.adjust(2 * MINUTE_MS);
+      yield* tick;
+      const stopped = yield* status;
+      assert.deepInclude(stopped, { state: "failing", action: null });
+      yield* TestClock.adjust(MINUTE_MS);
+      yield* tick;
+      assert.deepStrictEqual(yield* status, stopped, "back-off isn't a good read");
+      assert.isEmpty(yield* open);
+      assert.isEmpty(yield* notices);
+    }).pipe(Effect.provide(services)),
 );
 
 it.effect("a person's own mailbox opens none", () =>
@@ -180,23 +189,30 @@ it.effect("a person's own mailbox opens none", () =>
   }).pipe(Effect.provide(services)),
 );
 
-it.effect("the next good read of every stopped mailbox closes it", () =>
+it.effect("a signed-out mailbox has one card while a retrying mailbox keeps its own status", () =>
   Effect.gen(function* () {
-    const { sql, add, start, open, failing } = yield* fixture();
+    const { sql, add, start, open, status, notices, failing } = yield* fixture();
     yield* add("Dispatch", "active");
     yield* add("Shipping", "needs_sign_in");
     failing.add("Dispatch");
     const tick = yield* start();
     yield* tick;
-    assert.strictEqual((yield* open)[0]?.more, 1);
+    assert.deepStrictEqual(yield* open, [{ connection: "Shipping", more: 0, since: at }]);
+    assert.lengthOf(yield* notices, 1);
+    assert.deepInclude(yield* status, {
+      state: "failing",
+      action: "Sign in again in Settings › Connections.",
+    });
     yield* sql`UPDATE kin_connections SET state = 'active' WHERE connection_id = 'Shipping'`;
     yield* tick;
-    assert.strictEqual((yield* open)[0]?.connection, "Dispatch");
-    assert.strictEqual((yield* open)[0]?.more, 0);
+    assert.isEmpty(yield* open);
+    assert.deepInclude(yield* status, { state: "failing", action: null });
     failing.clear();
     yield* TestClock.adjust(2 * MINUTE_MS);
     yield* tick;
-    assert.deepStrictEqual(yield* open, []);
+    assert.isEmpty(yield* open);
+    assert.propertyVal(yield* status, "state", "ok");
+    assert.lengthOf(yield* notices, 1);
     assert.deepStrictEqual(
       yield* sql`SELECT closed_at IS NOT NULL AS closed FROM kin_troubles WHERE cause = 'connection'`,
       [{ closed: 1 }],

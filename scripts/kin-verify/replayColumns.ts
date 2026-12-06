@@ -153,6 +153,10 @@ export const replayColumns = new Map([
     "decline_json for_person_id hold_id lifted_at lifted_by_id lifted_by_kind note on_word_of org_id record_id set_at set_by_id set_by_kind until_at",
   ],
   [
+    "kin_host_status",
+    "action area checked_at episode expires_at org_id sentence since_at source state told_at",
+  ],
+  [
     "kin_import_runs",
     "action batch finished_at lists_json org_id person_id seq started_at summary_json",
   ],

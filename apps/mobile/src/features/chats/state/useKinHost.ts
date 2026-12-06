@@ -53,7 +53,7 @@ const kinHostAtoms = makeKinHostAtoms({
   markKnown: markKinHostKnown,
 });
 export const kinHostAtom = kinHostAtoms.hostAtom;
-const kinHostAtAtom = kinHostAtoms.hostAtAtom;
+export const kinHostAtAtom = kinHostAtoms.hostAtAtom;
 
 /** Whether the host a route names is reachable right now, asked at the moment of a change. */
 export function kinHostConnected(environmentId: EnvironmentId): boolean {

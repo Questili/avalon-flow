@@ -12,6 +12,7 @@ export const emptyKinTables = new Set([
   "kin_connection_turn_spend",
   "kin_connections",
   "kin_floor_grants",
+  "kin_host_status",
   "kin_key_pushes",
   "kin_people_invites",
   "kin_push_devices",

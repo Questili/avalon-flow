@@ -559,10 +559,13 @@ const runtimeLayer = Layer.effectDiscard(
             UNION ALL
             SELECT org_id, NULL, '', '', 0, 0 FROM kin_troubles
               WHERE cause = 'connection' AND closed_at IS NULL
+            UNION ALL
+            SELECT org_id, NULL, '', '', 0, 0 FROM kin_host_status
+              WHERE area = 'connections' AND state = 'failing'
             ORDER BY "orgId", created_at, "connectionId"`.pipe(NodeSqliteClient.readOnly);
           const stopped = new Map<
             KinOrgId,
-            Array<{ connectionId: string; name: string; since: number }>
+            Array<{ connectionId: string; name: string; since: number; needsSignIn: boolean }>
           >();
           for (const { orgId, connectionId, name, state, since } of health) {
             if (connectionId === null) {
@@ -574,7 +577,7 @@ const runtimeLayer = Layer.effectDiscard(
             if (signedOut) active.delete(key);
             const stoppedSince = signedOut ? since : due.get(key)?.stoppedSince;
             if (stoppedSince === undefined) continue;
-            const mailbox = { connectionId, name, since: stoppedSince };
+            const mailbox = { connectionId, name, since: stoppedSince, needsSignIn: signedOut };
             const mailboxes = stopped.get(orgId);
             if (mailboxes === undefined) stopped.set(orgId, [mailbox]);
             else mailboxes.push(mailbox);

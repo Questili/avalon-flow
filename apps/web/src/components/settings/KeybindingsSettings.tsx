@@ -99,7 +99,7 @@ import {
   whenNodeRemoveLabel,
 } from "./KeybindingsSettings.logic";
 import { SettingsGroup } from "./SettingsGroup";
-import { kinKeyShown } from "~/kin/kinNoCode";
+import { useKinKeyListed } from "~/kin/KinDeveloper";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { keybindingSearchAnchorId, useSearchableSetting } from "./settingsSearch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -1511,6 +1511,7 @@ function useKeybindingCatalog() {
   const serverKeybindings = useSettingsScope().environment?.serverConfig?.keybindings;
   const merged = mergeWithDefaultKeybindings(serverKeybindings ?? []);
   const m = useMessages();
+  const kinKeyShown = useKinKeyListed();
   return {
     commandOptions: buildKeybindingCommandOptions(merged, m).filter((c) => kinKeyShown(c)),
     allRows: buildKeybindingRows(merged, navigator.platform, sendShortcut, m).filter((r) =>

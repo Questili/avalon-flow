@@ -10,9 +10,16 @@ import {
   KIN_DEVELOPER_PANEL_COPY as PANEL,
   KIN_DEVELOPER_SECTION_COPY,
   KIN_DEVELOPER_SECTIONS,
+  kinDeveloperChatBlocksInput,
+  kinDeveloperChatFocus,
+  kinDeveloperChatWhyInput,
   kinDeveloperSection,
+  kinDeveloperServer,
+  kinDeveloperTurnsInput,
   kinWhySectionRows,
+  type KinDeveloperChatFocus,
   type KinDeveloperSection,
+  type KinDeveloperTarget,
 } from "@t3tools/client-runtime/kin/kinDeveloper";
 import type {
   EnvironmentId,
@@ -20,8 +27,6 @@ import type {
   KinBlockGroup,
   KinBlocksCursor,
   KinBlocksRecentInput,
-  KinChatId,
-  KinOrgId,
   KinWhyEntry,
   KinWhyHealthEntry,
 } from "@t3tools/contracts";
@@ -58,7 +63,6 @@ import {
   kinDeveloperEnvironmentAtom,
   openKinDeveloperPanel,
   setKinDeveloperOn,
-  type KinDeveloperFocus,
   type KinDeveloperPanel,
 } from "./kinDeveloperState";
 import {
@@ -72,74 +76,8 @@ import {
 } from "./KinDeveloperRows";
 import { kinRouteHostAtom } from "./useKinHost";
 
-/** The server and company the panel reads, and whether its connection is live right now. */
-export interface KinDeveloperTarget {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: KinOrgId;
-  readonly connected: boolean;
-  /** The chat open on this server, for "This chat". */
-  readonly chatId: KinChatId | null;
-}
-
 const whyKey = (entry: { readonly kind: string; readonly id: string }) =>
   `${entry.kind}:${entry.id}`;
-
-/** Everything a section shows, so Refresh and coming back to the window read the same atoms. */
-export function kinDeveloperAtoms(
-  target: KinDeveloperTarget,
-  panel: KinDeveloperPanel,
-  days: KinBlockDays,
-): ReadonlyArray<Atom.Atom<unknown>> {
-  const { environmentId, orgId } = target;
-  const focus = chatFocus(target, panel.focus);
-  switch (panel.section) {
-    case "chat":
-      return focus === null
-        ? []
-        : [
-            kinClient.whyChat({ environmentId, input: chatWhyInput(orgId, focus) }),
-            kinClient.blocksRecent({ environmentId, input: chatBlocksInput(orgId, focus) }),
-          ];
-    case "blocks":
-      return [kinClient.blocksTop({ environmentId, input: { orgId, days } })];
-    case "turns":
-    case "messages":
-      return [kinClient.whyTurns({ environmentId, input: turnsInput(orgId, panel.section) })];
-    case "notifications":
-      return [kinClient.whyPush({ environmentId, input: { orgId } })];
-    case "scheduled":
-      return [kinClient.whyTriggers({ environmentId, input: { orgId } })];
-    case "held":
-      return [kinClient.whyHeld({ environmentId, input: { orgId } })];
-    case "allowances":
-      return [kinClient.whyHealth({ environmentId, input: { orgId } })];
-  }
-}
-
-type ChatFocus = Pick<KinDeveloperFocus, "chatId" | "wakeupId" | "messageId">;
-
-/** A hint's reply or message on this server, else the chat open here; null with neither. */
-function chatFocus(target: KinDeveloperTarget, focus: KinDeveloperFocus | null): ChatFocus | null {
-  if (focus !== null && focus.environmentId === target.environmentId) return focus;
-  return target.chatId === null ? null : { chatId: target.chatId, wakeupId: null, messageId: null };
-}
-
-/** No turn reads only its own rows, so a busy page of turns can't hide a refused message. */
-const turnsInput = (orgId: KinOrgId, section: "turns" | "messages") =>
-  section === "messages" ? { orgId, noTurn: true } : { orgId };
-
-const chatWhyInput = (orgId: KinOrgId, focus: ChatFocus) => ({
-  orgId,
-  chatId: focus.chatId,
-  ...(focus.wakeupId === null ? {} : { wakeupId: focus.wakeupId }),
-  ...(focus.messageId === null ? {} : { messageId: focus.messageId }),
-});
-
-/** One reply's blocks wherever its turn reached (a held relay lands in another chat); else the chat's. */
-const chatBlocksInput = (orgId: KinOrgId, focus: ChatFocus): KinBlocksRecentInput =>
-  focus.wakeupId === null
-    ? { orgId, days: 7, chatId: focus.chatId }
-    : { orgId, days: 7, wakeupId: focus.wakeupId };
 
 export function KinDeveloperSheet(props: {
   readonly panel: KinDeveloperPanel | null;
@@ -232,9 +170,7 @@ export function KinDeveloperSheet(props: {
 const kinDeveloperServersAtom = Atom.make((get) =>
   [...get(environmentPresentations.presentationsAtom)].flatMap(([id, presentation]) => {
     const host = get(kinRouteHostAtom(id));
-    return host._tag === "host" && host.probe._tag === "ready" && host.probe.orgs.me.length > 0
-      ? [{ id, label: presentation.entry.target.label }]
-      : [];
+    return kinDeveloperServer(host) ? [{ id, label: presentation.entry.target.label }] : [];
   }),
 ).pipe(Atom.withLabel("kin:developer:servers"));
 
@@ -285,7 +221,7 @@ function Section(props: {
   const body = (() => {
     switch (section) {
       case "chat": {
-        const focus = chatFocus(target, panel.focus);
+        const focus = kinDeveloperChatFocus(target, panel.focus);
         return focus === null ? (
           <KinDeveloperQuiet>{KIN_DEVELOPER_COPY.noChatOpen}</KinDeveloperQuiet>
         ) : (
@@ -383,7 +319,7 @@ function TurnsFeed(props: {
 }) {
   const { environmentId, orgId } = props.target;
   const read = useAtomCommand(kinClient.whyTurnsRead, { reportFailure: false });
-  const input = turnsInput(orgId, props.section);
+  const input = kinDeveloperTurnsInput(orgId, props.section);
   return (
     <WhyFeed
       target={props.target}
@@ -470,14 +406,17 @@ function HealthFeed(props: { readonly target: KinDeveloperTarget }) {
   );
 }
 
-function ChatSection(props: { readonly target: KinDeveloperTarget; readonly focus: ChatFocus }) {
+function ChatSection(props: {
+  readonly target: KinDeveloperTarget;
+  readonly focus: KinDeveloperChatFocus;
+}) {
   const { environmentId, orgId } = props.target;
   const narrowed = props.focus.wakeupId !== null || props.focus.messageId !== null;
   const [scope, setScope] = useState<"one" | "chat">(narrowed ? "one" : "chat");
-  const focus: ChatFocus =
+  const focus: KinDeveloperChatFocus =
     scope === "one" ? props.focus : { chatId: props.focus.chatId, wakeupId: null, messageId: null };
   const read = useAtomCommand(kinClient.whyChatRead, { reportFailure: false });
-  const input = chatWhyInput(orgId, focus);
+  const input = kinDeveloperChatWhyInput(orgId, focus);
   return (
     <div className="flex flex-col gap-4">
       {narrowed ? (
@@ -519,7 +458,7 @@ function ChatSection(props: { readonly target: KinDeveloperTarget; readonly focu
         <BlockList
           key={`${scope}:blocks`}
           target={props.target}
-          input={chatBlocksInput(orgId, focus)}
+          input={kinDeveloperChatBlocksInput(orgId, focus)}
           showRule
           empty={
             focus.wakeupId === null
