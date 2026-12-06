@@ -36,7 +36,6 @@ async function steps(session: Web.WebSession, scenario: SimScenario) {
   for (const step of scenario.steps ?? []) {
     if (step.do === "tap" && step.target !== undefined) {
       const stepName = step.target;
-      const name = new RegExp(`^${RegExp.escape(stepName)}(?:\\s|$)`);
       const controls = [
         "button",
         "menuitem",
@@ -46,17 +45,23 @@ async function steps(session: Web.WebSession, scenario: SimScenario) {
         "tab",
         "link",
       ] as const;
-      const [first, ...rest] = controls.map((role) => session.page.getByRole(role, { name }));
-      const match = rest.reduce((choices, choice) => choices.or(choice), first!);
-      const exact = controls.map((role) =>
+      const [first, ...rest] = controls.map((role) =>
         session.page.getByRole(role, { name: stepName, exact: true }),
       );
-      await match.first().waitFor({ timeout: 20_000 });
-      const target =
-        (
-          await Promise.all(exact.map(async (one) => ((await one.count()) === 1 ? one : null)))
-        ).find((one) => one !== null) ?? match;
-      await target.click({ timeout: 10_000 });
+      const exact = rest.reduce((choices, choice) => choices.or(choice), first!);
+      const name = new RegExp(`^${stepName.replace(/[.*+?^$${}()|[\]\\]/g, "\\$&")}(?:\\s|:|$)`);
+      const prefix = controls.map((role) => session.page.getByRole(role, { name }));
+      const any = prefix
+        .reduce((choices, choice) => choices.or(choice), exact)
+        .or(
+          session.page
+            .locator('button, [role="menuitem"], [role="option"]')
+            .filter({ hasText: name }),
+        )
+        .filter({ visible: true });
+      await any.first().waitFor({ timeout: 20_000 });
+      const preferred = exact.filter({ visible: true });
+      await ((await preferred.count()) === 1 ? preferred : any).click({ timeout: 10_000 });
     } else if (step.do === "type" && step.target !== undefined && step.value !== undefined) {
       await Web.type(session, step.value, { name: step.target, enter: false });
     } else if (step.do === "wait" && step.target !== undefined) {
@@ -83,6 +88,7 @@ async function main() {
   const sim = simHandle(instance);
   const modules = await listScenarios();
   await NodeFSP.mkdir(out, { recursive: true });
+  const sessions = new Map<string, Web.WebSession>();
   let failed = 0;
   for (const id of ids) {
     const fixture = modules.find(({ scenario }) => scenario.id === id);
@@ -90,10 +96,15 @@ async function main() {
     const { scenario } = fixture;
     if (!scenario.open.web) throw new Error(`${id} has no web route`);
     const person = people[scenario.as];
-    const session = await Web.openWeb(instance, person, {
-      pairingUrl: () => web + "/pair#token=" + mintPairing(instance, "Money simulator proof").token,
-      inviteSecret: () => deviceInvite(instance, person),
-    });
+    let session = sessions.get(person);
+    if (session === undefined) {
+      session = await Web.openWeb(instance, person, {
+        pairingUrl: () =>
+          web + "/pair#token=" + mintPairing(instance, "Money simulator proof").token,
+        inviteSecret: () => deviceInvite(instance, person),
+      });
+      sessions.set(person, session);
+    }
     const route = await routeFor(instance, person, scenario.open.web);
     const { page } = session;
     let width: number = SIZES[0].width;
