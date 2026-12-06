@@ -156,3 +156,90 @@ export function oneOfferedService(field: "org" | "secretUrl") {
     ]);
   };
 }
+
+export const remoteName = "Paper catalogue archive";
+export const toolTitle = "Find catalogue records";
+export const openRemoteService = tap(`Open: ${remoteName}`);
+export const openChangedTool = tap(`Look at the change: ${toolTitle}`);
+
+export function remoteServiceFixture(
+  state: "changed" | "suggested",
+  extra: ReadonlyArray<SimRule> = [],
+) {
+  return async (sim: SimHandle) => {
+    const current = decodeList(await sim.rpc("owner", "kin.connections.list"));
+    const at = Date.parse("2026-12-01T09:00:00Z");
+    const changed = state === "changed";
+    const connectionId = "conn_settings_catalogue_archive";
+    const connection = {
+      connectionId,
+      preset: null,
+      label: remoteName,
+      kind: "remote",
+      url: "https://archive.paper.example/mcp",
+      urlHost: "archive.paper.example",
+      auth: "key",
+      reach: "closed",
+      state: changed ? "needs_review" : "active",
+      paused: false,
+      accountLabel: null,
+      protocolVersion: null,
+      instructions: null,
+      instructionsDigest: null,
+      acceptedInstructions: null,
+      changedTools: changed ? 1 : 0,
+      readTools: 1,
+      createdAt: at,
+      updatedAt: at,
+      listedAt: at,
+      lastOkAt: at,
+      lastError: null,
+    };
+    const before = {
+      name: "find_catalogue",
+      title: toolTitle,
+      description: "Find records in the current paper catalogue.",
+      inputSchema: { type: "object", properties: { search: { type: "string" } } },
+      annotations: null,
+    };
+    const after = {
+      ...before,
+      description: "Find records in the current catalogue and in archived paper editions.",
+      inputSchema: {
+        type: "object",
+        properties: { search: { type: "string" }, edition: { type: "integer" } },
+      },
+    };
+    const tools = [
+      {
+        connectionId,
+        name: before.name,
+        definition: changed ? after : before,
+        accepted: before,
+        pinDigest: "settings-paper-catalogue-digest",
+        mode: changed ? "read" : "off",
+        suggestedMode: "read",
+        openWorld: false,
+        changed,
+        firstSeenAt: at,
+        changedAt: changed ? at : null,
+        acceptedAt: at,
+        removedAt: null,
+      },
+    ];
+    await sim.setRules([
+      ...extra,
+      answer(
+        "kin.connections.list",
+        encodeList(
+          decodeList({
+            ...current,
+            connections: [...current.connections, connection],
+          }),
+        ),
+      ),
+      answer("kin.connections.get", encodeDetail(decodeDetail({ connection, tools }))),
+      answer("kin.connections.calls", { calls: [], next: null }),
+    ]);
+  };
+}
