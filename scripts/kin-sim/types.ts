@@ -158,44 +158,9 @@ export interface SimConnection {
 export type ScenarioSummary = Pick<SimScenario, "id" | "title" | "covers" | "as" | "open">;
 
 export interface Variant {
-  readonly surface: CaptureSurface;
+  readonly surface: Surface;
   readonly theme: Theme;
   readonly size: number | "normal" | "largest";
-}
-
-/** One picture CAPTURE took: `<out>/<scenario>/<surface>-<theme>-<size>/`. */
-export interface RunCapture {
-  readonly scenario: string;
-  readonly title?: string;
-  readonly screen?: string;
-  readonly state?: string;
-  readonly covers?: ReadonlyArray<string>;
-  readonly as?: Role;
-  readonly surface: Surface;
-  readonly theme: "light" | "dark";
-  /** `1440` / `390` on web and desktop, `normal` / `largest` on the phone. */
-  readonly size: string | number;
-  readonly dir?: string;
-  readonly shot?: string;
-  readonly kit?: string;
-}
-
-export interface RunFailure {
-  readonly scenario: string;
-  readonly surface?: Surface;
-  readonly theme?: string;
-  readonly size?: string | number;
-  readonly error: string;
-}
-
-export interface RunManifest {
-  readonly version?: 1;
-  readonly run?: number;
-  readonly commit?: string;
-  readonly shortCommit?: string;
-  readonly capturedAt?: string;
-  readonly captures: ReadonlyArray<RunCapture>;
-  readonly failed?: ReadonlyArray<RunFailure>;
 }
 
 export type Severity = "high" | "medium" | "low";
@@ -212,8 +177,8 @@ export interface KitFinding {
 }
 
 export interface KitFile {
-  readonly version?: 1;
-  readonly surface?: Surface;
+  readonly version: 1;
+  readonly surface: Surface;
   readonly pending?: true;
   readonly details?: unknown;
   readonly viewport?: { readonly width: number; readonly height: number };
@@ -309,6 +274,8 @@ export interface CaptureIdentity extends Variant {
   readonly title: string;
   readonly as: Role;
   readonly covers: ReadonlyArray<string>;
+  readonly screen?: string;
+  readonly state?: string;
 }
 
 export interface CaptureEntry extends CaptureIdentity {

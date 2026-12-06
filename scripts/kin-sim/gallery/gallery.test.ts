@@ -89,7 +89,18 @@ describe("kin-sim gallery", () => {
     );
     NodeFS.mkdirSync(NodePath.join(dir, "chats.list.empty", "notes"), { recursive: true });
     assert.deepStrictEqual(readManifest(dir).captures, [
-      { scenario: "chats.list.empty", surface: "phone", theme: "dark", size: "largest" },
+      {
+        scenario: "chats.list.empty",
+        title: "Chats list empty",
+        as: "owner",
+        covers: [],
+        surface: "phone",
+        theme: "dark",
+        size: "largest",
+        shot: "chats.list.empty/phone-dark-largest/shot.png",
+        kit: "chats.list.empty/phone-dark-largest/kit.json",
+        kitSummary: { pending: true },
+      },
     ]);
     assert.throws(() => readManifest(temp()), /no manifest.json/);
   });

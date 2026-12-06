@@ -9,9 +9,8 @@ import type {
   MotionFile,
   Box,
   Role,
-  RunCapture,
-  RunFailure,
-  RunManifest,
+  CaptureEntry,
+  CaptureManifest,
   Severity,
   Surface,
 } from "../types.ts";
@@ -62,7 +61,7 @@ export interface Run {
   readonly commit: string;
   readonly capturedAt: string;
   readonly captures: ReadonlyArray<Capture>;
-  readonly failed: ReadonlyArray<RunFailure>;
+  readonly failed: CaptureManifest["failed"];
 }
 
 const SIZE_ORDER = ["1440", "900", "390", "normal", "largest"];
@@ -89,11 +88,16 @@ export const kindOf = (state: string) => state.split(":")[0]!.trim() || "unknown
 export { readCatalogue } from "../catalogue/index.ts";
 
 /** The run's manifest, or the folders `<scenario>/<surface>-<theme>-<size>/shot.png` when it has none. */
-export function readManifest(dir: string): RunManifest {
-  const raw = readJson(NodePath.join(dir, "manifest.json")) as Partial<RunManifest> | undefined;
-  if (raw !== undefined && Array.isArray(raw.captures)) return raw as RunManifest;
+export function readManifest(dir: string): CaptureManifest {
+  const file = NodePath.join(dir, "manifest.json");
+  if (NodeFS.existsSync(file)) {
+    const raw = readJson(file) as Partial<CaptureManifest> | undefined;
+    if (raw?.version !== 1 || !Array.isArray(raw.captures) || !Array.isArray(raw.failed))
+      throw new Error(`${file}: expected a v1 capture manifest`);
+    return raw as CaptureManifest;
+  }
   if (!NodeFS.existsSync(dir)) throw new Error(`${dir} does not exist`);
-  const captures: Array<RunCapture> = [];
+  const captures: Array<CaptureEntry> = [];
   for (const scenario of NodeFS.readdirSync(dir).toSorted()) {
     const scenarioDir = NodePath.join(dir, scenario);
     if (!NodeFS.statSync(scenarioDir).isDirectory()) continue;
@@ -101,11 +105,19 @@ export function readManifest(dir: string): RunManifest {
       const match = VARIANT.exec(variant);
       if (match === null || !NodeFS.existsSync(NodePath.join(scenarioDir, variant, "shot.png")))
         continue;
+      const size = match[3] === "normal" || match[3] === "largest" ? match[3] : Number(match[3]);
+      if (typeof size === "number" && (!Number.isSafeInteger(size) || size < 1)) continue;
       captures.push({
         scenario,
+        title: titleCase(scenario),
+        as: "owner",
+        covers: [],
         surface: match[1] as Surface,
         theme: match[2] as "light" | "dark",
-        size: match[3]!,
+        size,
+        shot: `${scenario}/${variant}/shot.png`,
+        kit: `${scenario}/${variant}/kit.json`,
+        kitSummary: { pending: true },
       });
     }
   }
@@ -113,7 +125,7 @@ export function readManifest(dir: string): RunManifest {
     throw new Error(
       `${dir} has no manifest.json and no <scenario>/<surface>-<theme>-<size>/shot.png`,
     );
-  return { captures, failed: [] };
+  return { version: 1, commit: NodePath.basename(dir), capturedAt: "", captures, failed: [] };
 }
 
 const plural = (count: number, one: string, many = `${one}s`) =>
@@ -139,10 +151,12 @@ const describePairs = (pairs: ReadonlyArray<[number, number]>) =>
         .map(([a, b]) => `${a} and ${b}`)
         .join(", ")}`;
 
+type KitMetrics = Omit<KitFile, "version" | "surface">;
+
 const smallTarget = (box: Box) => box[2] < 44 || box[3] < 44;
 
 /** What the kit measured, as sentences a person reads without the numbers' legend. */
-export function describeKit(kit: KitFile): ReadonlyArray<string> {
+export function describeKit(kit: KitMetrics): ReadonlyArray<string> {
   const lines: Array<string> = [];
   if (kit.type !== undefined && kit.type.length > 0) {
     const sizes = [...new Set(kit.type.map((one) => one.size))].toSorted((a, b) => a - b);
@@ -227,7 +241,7 @@ export function describeKit(kit: KitFile): ReadonlyArray<string> {
 }
 
 /** The kit's own findings; a kit that lists none gets them read off its numbers. */
-export function findingsOf(kit: KitFile): ReadonlyArray<KitFinding> {
+export function findingsOf(kit: KitMetrics): ReadonlyArray<KitFinding> {
   if (kit.findings !== undefined) return kit.findings;
   const found: Array<KitFinding> = [];
   for (const target of kit.targets ?? [])
@@ -280,7 +294,7 @@ export function findingsOf(kit: KitFile): ReadonlyArray<KitFinding> {
   return found;
 }
 
-const overlaysOf = (kit: KitFile, findings: ReadonlyArray<KitFinding>): Overlays => ({
+const overlaysOf = (kit: KitMetrics, findings: ReadonlyArray<KitFinding>): Overlays => ({
   targets: (kit.targets ?? []).map((one) => ({
     box: one.box,
     ...(one.hit === undefined ? {} : { hit: one.hit }),
@@ -338,34 +352,34 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
   const manifest = readManifest(dir);
   const entries = new Map(catalogue.map((one) => [one.id, one]));
   const captures = manifest.captures.map((one): Capture => {
-    const relative =
-      one.shot === undefined
-        ? (one.dir ?? `${one.scenario}/${one.surface}-${one.theme}-${one.size}`)
-        : NodePath.posix.dirname(one.shot);
-    if (NodePath.isAbsolute(relative) || relative.split(/[\\/]/).includes(".."))
-      throw new Error(`Capture path leaves the run: ${relative}`);
+    const relative = NodePath.posix.dirname(one.shot);
+    if (
+      NodePath.posix.basename(one.shot) !== "shot.png" ||
+      NodePath.isAbsolute(relative) ||
+      relative.split(/[\\/]/).includes("..")
+    )
+      throw new Error(`Invalid shot path in the run: ${one.shot}`);
     const captureDir = NodePath.join(dir, relative);
-    const kitPath = one.kit ?? NodePath.join(relative, "kit.json");
+    const kitPath = one.kit;
     if (NodePath.isAbsolute(kitPath) || kitPath.split(/[\\/]/).includes(".."))
       throw new Error(`Kit path leaves the run: ${kitPath}`);
-    const raw = readJson(NodePath.join(dir, kitPath)) as KitFile | undefined;
-    const kit = raw ?? {};
+    const raw = readJson(NodePath.join(dir, kitPath)) as Partial<KitFile> | undefined;
+    const kit: KitMetrics =
+      raw?.version === 1 && raw.surface === one.surface ? raw : { pending: true };
     const findings = findingsOf(kit);
-    const covered = (one.covers ?? [])
-      .map((id) => entries.get(id))
-      .filter((entry) => entry !== undefined);
+    const covered = one.covers.map((id) => entries.get(id)).filter((entry) => entry !== undefined);
     const screen =
       one.screen ?? covered[0]?.screen ?? titleCase(one.scenario.split(".")[1] ?? one.scenario);
     const state = one.state ?? covered[0]?.state ?? one.scenario.split(".").at(-1) ?? "unknown";
     return {
       key: keyOf(one),
       scenario: one.scenario,
-      title: one.title ?? titleCase(one.scenario),
+      title: one.title,
       screen,
       state,
       kind: kindOf(state),
-      covers: one.covers ?? [],
-      role: one.as ?? "owner",
+      covers: one.covers,
+      role: one.as,
       surface: one.surface,
       theme: one.theme,
       size: String(one.size),
@@ -380,7 +394,7 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
       sentences: describeKit(kit),
       overlays: overlaysOf(kit, findings),
       motion: motionOf(captureDir, relative),
-      kitMissing: raw === undefined || raw.pending === true,
+      kitMissing: kit.pending === true,
     };
   });
   const rank = (capture: Capture) =>
@@ -393,10 +407,10 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
     ].join("\u0000");
   return {
     dir,
-    commit: manifest.shortCommit ?? manifest.commit?.slice(0, 10) ?? NodePath.basename(dir),
-    capturedAt: manifest.capturedAt ?? "",
+    commit: manifest.commit.slice(0, 10),
+    capturedAt: manifest.capturedAt,
     captures: captures.toSorted((a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0)),
-    failed: manifest.failed ?? [],
+    failed: manifest.failed,
   };
 }
 

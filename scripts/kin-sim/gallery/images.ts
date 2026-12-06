@@ -237,7 +237,7 @@ export async function writeSheets(
   await pool(planned, 3, async ({ sheet, captures: cells, part, parts }) => {
     const shapes = cells.map((one) => pictures.get(one.key)!);
     const aspect = Math.max(...shapes.map((one) => one.height / Math.max(1, one.width)));
-    const columns = aspect < 1 ? 3 : 6;
+    const columns = aspect < 1 ? Math.min(3, cells.length) : 6;
     const cellWidth = Math.floor((SHEET_WIDTH - PAD * (columns + 1)) / columns);
     const imageHeight = Math.round(cellWidth * aspect);
     const rows = Math.ceil(cells.length / columns);

@@ -4,7 +4,6 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeURL from "node:url";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as Effect from "effect/Effect";
@@ -13,12 +12,13 @@ import * as Schema from "effect/Schema";
 import { Argument, Command, Flag } from "effect/cli";
 
 import { build as buildGallery } from "../gallery/build.ts";
-import { gitHead, ROOT } from "../../kin-verify/instance.ts";
+import { listScenarios as authoredScenarios } from "../core/scenarios.ts";
+import { gitHead } from "../../kin-verify/instance.ts";
 import { measurePhoneFrame } from "../kit/phone/measure.ts";
 import { device as measuringDevice, safePort } from "../kit/phone/device.ts";
 import examples from "./examples/index.ts";
 import { agentDevice, parseDeviceArgv } from "./agent-device.ts";
-import { applyControls, exists, personFor, readHost, usingHost } from "./host.ts";
+import { applyControls, personFor, readHost, usingHost } from "./host.ts";
 import { phoneSizes, runPhone } from "./phone.ts";
 import {
   type CaptureEntry,
@@ -33,36 +33,24 @@ import type { SimScenario, CaptureSurface, Theme, Variant } from "../types.ts";
 import { runWeb, signInWeb, webSizes } from "./web.ts";
 
 const themes: ReadonlyArray<Theme> = ["light", "dark"];
-const roles = new Set(["owner", "co-owner", "lead", "teammate"]);
 const idPattern = /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/;
 type Source = { readonly scenario: SimScenario; readonly source: string };
 
 export async function listScenarios(): Promise<ReadonlyArray<Source>> {
-  const dir = NodePath.join(ROOT, "scripts/kin-sim/scenarios");
-  const found: Source[] = examples.map((scenario) => ({
-    scenario,
-    source: NodePath.join(import.meta.dirname, "examples"),
-  }));
-  if (await exists(dir)) {
-    for (const file of (await NodeFSP.readdir(dir, { recursive: true })).sort()) {
-      if (!file.endsWith(".ts") || /(?:\.test|\.local|\.d)\.ts$/.test(file)) continue;
-      const source = NodePath.join(dir, file);
-      const module: { default?: SimScenario } = await import(NodeURL.pathToFileURL(source).href);
-      if (module.default !== undefined)
-        found.push({ scenario: module.default, source: NodePath.dirname(source) });
-    }
-  }
+  const found: Source[] = [
+    ...examples.map((scenario) => ({
+      scenario,
+      source: NodePath.join(import.meta.dirname, "examples"),
+    })),
+    ...(await authoredScenarios()).map(({ scenario, path }) => ({
+      scenario,
+      source: NodePath.dirname(path),
+    })),
+  ];
   const known = new Set<string>();
   for (const { scenario, source } of found) {
-    if (
-      !idPattern.test(scenario.id) ||
-      typeof scenario.title !== "string" ||
-      !Array.isArray(scenario.covers) ||
-      !roles.has(scenario.as) ||
-      !scenario.open ||
-      scenario.settle === undefined
-    )
-      throw new Error(`${source}: invalid capture scenario ${scenario.id}`);
+    if (!idPattern.test(scenario.id))
+      throw new Error(`${source}: unsafe capture scenario id ${scenario.id}`);
     if (known.has(scenario.id)) throw new Error(`Duplicate scenario id: ${scenario.id}`);
     known.add(scenario.id);
   }

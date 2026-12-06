@@ -13,8 +13,9 @@ import type {
   MotionFile,
   Box,
   Role,
-  RunCapture,
-  RunManifest,
+  CaptureIdentity,
+  CaptureManifest,
+  Variant,
   Surface,
 } from "../types.ts";
 
@@ -91,16 +92,24 @@ const SCENARIOS: ReadonlyArray<FixtureScenario> = [
   },
 ];
 
-const FAILED = [
+const FAILED: CaptureManifest["failed"] = [
   {
     scenario: "money.overview.failed-load",
+    title: "Money: failed:load",
+    as: "owner",
+    covers: [],
+    state: "failed:load",
     surface: "web",
     theme: "dark",
-    size: "390",
+    size: 390,
     error: 'settle timed out after 20 s waiting for text "Could not load"',
   },
   {
     scenario: "chats.list.reconnecting",
+    title: "Chats: reconnecting",
+    as: "owner",
+    covers: [],
+    state: "reconnecting",
     surface: "phone",
     theme: "light",
     size: "largest",
@@ -108,16 +117,20 @@ const FAILED = [
   },
   {
     scenario: "tasks.board.held",
+    title: "Tasks: held",
+    as: "owner",
+    covers: [],
+    state: "held",
     surface: "web",
     theme: "light",
-    size: "1440",
+    size: 1440,
     error: "setup: kin.tasks.hold refused (no permission)",
   },
 ] as const;
 
-const SIZES: Readonly<Record<Surface, ReadonlyArray<string>>> = {
-  web: ["1440", "390"],
-  desktop: ["1440"],
+const SIZES: Readonly<Record<Surface, ReadonlyArray<Variant["size"]>>> = {
+  web: [1440, 390],
+  desktop: [1440],
   phone: ["normal", "largest"],
 };
 
@@ -147,7 +160,7 @@ interface Drawn {
   readonly targets: ReadonlyArray<{ label: string; box: Box }>;
 }
 
-function draw(scenario: FixtureScenario, capture: RunCapture, variant: string): Drawn {
+function draw(scenario: FixtureScenario, capture: CaptureIdentity, variant: string): Drawn {
   const { width, height } = viewportOf(capture.surface, String(capture.size));
   const rnd = random(`${capture.scenario}/${capture.surface}-${capture.theme}-${capture.size}`);
   const dark = capture.theme === "dark";
@@ -281,7 +294,7 @@ function draw(scenario: FixtureScenario, capture: RunCapture, variant: string): 
   };
 }
 
-function kitOf(capture: RunCapture, drawn: Drawn): KitFile {
+function kitOf(capture: CaptureIdentity, drawn: Drawn): KitFile {
   const viewport = viewportOf(capture.surface, String(capture.size));
   const rnd = random(`kit ${capture.scenario}/${capture.surface}-${capture.theme}-${capture.size}`);
   const pool = [11, 12, 13, 14, 15, 16, 18, 20, 24];
@@ -309,6 +322,8 @@ function kitOf(capture: RunCapture, drawn: Drawn): KitFile {
     };
   });
   const kit: KitFile = {
+    version: 1,
+    surface: capture.surface,
     viewport,
     type,
     spacing: {
@@ -398,7 +413,7 @@ function kitOf(capture: RunCapture, drawn: Drawn): KitFile {
   };
 }
 
-const motionOf = (capture: RunCapture): MotionFile => {
+const motionOf = (capture: CaptureIdentity): MotionFile => {
   const rnd = random(
     `motion ${capture.scenario}/${capture.surface}-${capture.theme}-${capture.size}`,
   );
@@ -462,7 +477,7 @@ export const catalogueOf = (): { web: Array<CatalogueEntry>; phone: Array<Catalo
 
 export async function writeFixture(outDir: string, variant = "a", scale = 1) {
   NodeFS.mkdirSync(outDir, { recursive: true });
-  const captures: Array<RunCapture & { readonly drawnFor: FixtureScenario }> = [];
+  const captures: Array<CaptureIdentity & { readonly drawnFor: FixtureScenario }> = [];
   for (let copy = 0; copy < scale; copy++)
     for (const one of SCENARIOS)
       for (const surface of one.surfaces)
@@ -479,7 +494,7 @@ export async function writeFixture(outDir: string, variant = "a", scale = 1) {
               )
             )
               continue;
-            if (variant === "b" && scenario === "chats.list.empty" && size === "390") continue;
+            if (variant === "b" && scenario === "chats.list.empty" && size === 390) continue;
             captures.push({
               scenario,
               title: `${one.screen}: ${one.state}`,
@@ -508,7 +523,7 @@ export async function writeFixture(outDir: string, variant = "a", scale = 1) {
     );
     if (
       capture.drawnFor.motion === true &&
-      (capture.surface === "phone" || capture.size === "1440") &&
+      (capture.surface === "phone" || capture.size === 1440) &&
       capture.theme === "light"
     ) {
       const motionDir = NodePath.join(dir, "motion");
@@ -527,17 +542,13 @@ export async function writeFixture(outDir: string, variant = "a", scale = 1) {
           );
     }
   });
-  const manifest: RunManifest = {
+  const manifest: CaptureManifest = {
     version: 1,
-    commit:
-      variant === "a"
-        ? "f1x7ure0a0000000000000000000000000000000"
-        : "f1x7ure0b0000000000000000000000000000000",
-    shortCommit: variant === "a" ? "fixture-a" : "fixture-b",
+    commit: variant === "a" ? "fixture-a" : "fixture-b",
     capturedAt: "2030-06-04T03:05:00.000Z",
     captures: captures.map(({ drawnFor: _drawnFor, ...capture }) => {
       const dir = `${capture.scenario}/${capture.surface}-${capture.theme}-${capture.size}`;
-      return { ...capture, shot: `${dir}/shot.png`, kit: `${dir}/kit.json` };
+      return { ...capture, shot: `${dir}/shot.png`, kit: `${dir}/kit.json`, kitSummary: {} };
     }),
     failed: FAILED,
   };
@@ -572,6 +583,6 @@ if (import.meta.main) {
   }
   const manifest = await writeFixture(NodePath.resolve(out), values.variant, Number(values.scale));
   console.log(
-    `${manifest.captures.length} captures and ${manifest.failed?.length ?? 0} failures in ${NodePath.resolve(out)}`,
+    `${manifest.captures.length} captures and ${manifest.failed.length} failures in ${NodePath.resolve(out)}`,
   );
 }
