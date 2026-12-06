@@ -81,6 +81,11 @@ export const variants = [
     what: "a restart puts a message that already has its reply back in the queue (the code before this change)",
   },
   {
+    name: "restart-drops-message",
+    breaks: "EveryMessageAnswered",
+    what: "a provider run interrupted before recovery settles an unanswered person's message as done",
+  },
+  {
     name: "repeat-posted",
     breaks: "SaidOnce",
     what: "an answer written again after a tool call extends the reply (no `repeats` check)",

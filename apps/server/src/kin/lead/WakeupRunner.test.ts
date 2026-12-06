@@ -8997,6 +8997,42 @@ describe("WakeupRunner", () => {
       }).pipe(Effect.provide(harnessWith({}, chatLayers)), provideDeterministicTestRuntime),
   );
 
+  it.effect.each(["interrupted", "cancelled"] as const)(
+    "keeps an unanswered human message when the previous run is %s at recovery",
+    (status) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const queue = yield* KinEventQueue.KinEventQueue;
+        yield* queue.enqueue(event("machine"));
+        yield* Fiber.join(yield* run());
+        for (const id of ["answered", "waiting"]) yield* queue.enqueue(yield* ownerSays(id));
+        // The runtime reconciled the interrupted run before Kin recovered its claim.
+        yield* sql`UPDATE orchestration_v2_projection_runs SET status = ${status},
+        payload_json = json_set(payload_json, '$.status', ${status})`;
+        yield* sql`UPDATE kin_wakeups SET status = 'running', ended_at = NULL, settled_at = NULL`;
+        yield* sql`UPDATE kin_events SET state = 'claimed',
+        wakeup_id = (SELECT wakeup_id FROM kin_wakeups WHERE org_id = ${orgId}),
+        replied_at = CASE WHEN event_id = 'answered' THEN 1 ELSE NULL END`;
+        yield* TestClock.adjust("3 days");
+        const recovery = yield* WakeupRunner.WakeupRunner;
+        yield* recovery.recover;
+        yield* recovery.recover;
+        assert.deepStrictEqual(
+          yield* sql`SELECT event_id, state, attempts FROM kin_events ORDER BY event_id`,
+          [
+            { event_id: "answered", state: "done", attempts: 0 },
+            {
+              event_id: "machine",
+              state: status === "cancelled" ? "queued" : "done",
+              attempts: status === "cancelled" ? 1 : 0,
+            },
+            { event_id: "waiting", state: "queued", attempts: 0 },
+          ],
+        );
+      }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
+  );
+
   it.effect.each(["projection", "decode"] as const)(
     "finalizes recovery after a %s failure instead of retrying forever",
     (failure) =>

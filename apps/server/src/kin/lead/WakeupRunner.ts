@@ -338,6 +338,7 @@ const make = Effect.gen(function* () {
     setup: SetupFailure | null = null,
     failure: unknown = null,
     forced = false,
+    retryInterruptedMessages = false,
   ) {
     const status = result === "skipped" ? "completed" : result;
     // Read first: finishing returns retried events to the queue, which drops their lane.
@@ -380,6 +381,7 @@ const make = Effect.gen(function* () {
       ...(result === "skipped" ? { ending: "skipped" as const } : {}),
       ...(holdUntil === undefined ? {} : { holdUntil }),
       ...(forced ? { final: true } : {}),
+      ...(retryInterruptedMessages ? { retryInterruptedMessages } : {}),
     });
     // Its bills left unanswered are told as unread once the turn is over for good.
     if (Option.isSome(chatRepository) && Option.isSome(chatHub) && Option.isSome(billFiles))
@@ -1346,7 +1348,12 @@ const make = Effect.gen(function* () {
     ),
   );
   const wait = Effect.fn("WakeupRunner.wait")(
-    function* (row: typeof RunningRow.Type, projectId: ProjectId, snapshot?: PendingSnapshot) {
+    function* (
+      row: typeof RunningRow.Type,
+      projectId: ProjectId,
+      snapshot?: PendingSnapshot,
+      recoveringInterruptedRun = false,
+    ) {
       if (row.threadId === null || row.runId === null) return;
       const threadId = row.threadId;
       const runId = row.runId;
@@ -1775,7 +1782,16 @@ const make = Effect.gen(function* () {
             notBefore: (yield* Clock.currentTimeMillis) + PAUSE_POLL_INTERVAL_MS,
           });
         else {
-          yield* finishWakeup(row, status, setup, failure, forced);
+          yield* finishWakeup(
+            row,
+            status,
+            setup,
+            failure,
+            forced,
+            recoveringInterruptedRun &&
+              (result.run?.status === "interrupted" || result.run?.status === "cancelled") &&
+              !(yield* wasStopped(row)),
+          );
           // Not only when stopped above: Stop can land during the bridge's follow-up run.
           yield* stop.settleStopped(row.orgId, row.wakeupId);
         }
@@ -3497,7 +3513,12 @@ const make = Effect.gen(function* () {
             yield* registry.register(projection.thread.id, { ...row, level: record.level });
             if (Option.isSome(bridge))
               yield* bridge.value.begin({ ...row, threadId: projection.thread.id });
-            yield* wait(row, projection.thread.projectId).pipe(
+            yield* wait(
+              row,
+              projection.thread.projectId,
+              undefined,
+              run.status === "interrupted" || run.status === "cancelled",
+            ).pipe(
               Effect.onExit((exit) =>
                 Exit.isFailure(exit)
                   ? cleanup(row, Exit.hasInterrupts(exit), exit.cause).pipe(Effect.ignore)
