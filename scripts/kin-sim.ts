@@ -16,6 +16,7 @@ const HELP = `kin-sim [--instance name] <command>
   scenario list | scenario apply <id>
   panel [--file new.html]        print the control panel URL or write a local panel
   capture [--only ids] [--surface web|phone] [--web-variant hosted|full] [--out dir] [--reuse-instance name]
+  preflight-web                 check all authored web steps and witnesses
   coverage [run dir]             authored and captured catalogue coverage by area, state and role
   gallery <run dir> [--against <run dir>] [--sheets]
   state | methods               show simulator state or RPC contracts`;
@@ -92,9 +93,16 @@ export async function main(argv: ReadonlyArray<string>) {
     const { runGalleryCli } = await import("./kin-sim/gallery/build.ts");
     return runGalleryCli(args.slice(1));
   }
+  if (command === "preflight-web") {
+    const { preflightWeb } = await import("./kin-sim/capture/preflight.ts");
+    const report = await preflightWeb();
+    console.log(JSON.stringify(report, null, 2));
+    if (report.unsupportedScenarios) process.exitCode = 1;
+    return;
+  }
   if (command === "coverage") {
     const { readCatalogue } = await import("./kin-sim/catalogue/index.ts");
-    const { authoredClaims, coveragePairs, coverageByRole } =
+    const { authoredClaims, completePoseClaims, coveragePairs, coverageByRole } =
       await import("./kin-sim/capture/coverage.ts");
     const { listScenarios } = await import("./kin-sim/core/scenarios.ts");
     const scenarios = await listScenarios();
@@ -114,8 +122,12 @@ export async function main(argv: ReadonlyArray<string>) {
       scenarios.map(({ scenario }) => scenario),
       manifest?.webVariant,
     );
-    const pairs = coveragePairs(entries, authored, manifest?.captures ?? []);
-    console.log("Area\tState\tRole\tCatalogue\tAuthored" + (manifest ? "\tCaptured" : ""));
+    const captures = manifest?.captures ?? [];
+    const pairs = coveragePairs(entries, authored, captures, completePoseClaims(captures));
+    console.log(
+      "Area\tState\tRole\tCatalogue\tAuthored" +
+        (manifest ? "\tAny pose\tCaptured in all four poses with proof" : ""),
+    );
     for (const row of coverageByRole(pairs))
       console.log(
         [
@@ -124,13 +136,13 @@ export async function main(argv: ReadonlyArray<string>) {
           row.role,
           row.catalogue,
           row.authored,
-          ...(manifest ? [row.captured] : []),
+          ...(manifest ? [row.captured, row.complete] : []),
         ].join("\t"),
       );
     console.log(
       `Total role pairs: ${pairs.filter(({ authored }) => authored > 0).length}/${pairs.length} authored` +
         (manifest
-          ? ` · ${pairs.filter(({ captures }) => captures > 0).length}/${pairs.length} captured`
+          ? ` · ${pairs.filter(({ complete }) => complete > 0).length}/${pairs.length} captured in all four poses with proof`
           : ""),
     );
     return;

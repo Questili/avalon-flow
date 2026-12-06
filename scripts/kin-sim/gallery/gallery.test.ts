@@ -143,7 +143,7 @@ describe("kin-sim gallery", () => {
       ],
     );
     assert.deepStrictEqual(coverage.screens, [
-      { screen: "Chats", surface: "web", entries: 2, captured: 1 },
+      { screen: "Chats", surface: "web", entries: 2, captured: 0 },
       { screen: "Money", surface: "web", entries: 1, captured: 0 },
     ]);
     assert.deepStrictEqual(coverage.unknownCovers, ["web.ghost"]);

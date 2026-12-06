@@ -1,6 +1,9 @@
+// @effect-diagnostics nodeBuiltinImport:off -- reads the branding of the disposable checkout.
+import * as NodeFSP from "node:fs/promises";
 import type { Page } from "playwright-core";
 import type { SimScenario } from "../types.ts";
 
+export type WebBrand = "avalon-flow" | "t3-code";
 export type WebVariant = "hosted" | "full";
 export type WitnessKind = "state-specific" | "settle-text";
 
@@ -32,11 +35,59 @@ export function fullOnlyReason(scenario: SimScenario) {
   return undefined;
 }
 
-export async function verifyWebVariant(page: Page, variant: WebVariant) {
+const installManifest = new URL("../../../apps/web/public/manifest.webmanifest", import.meta.url);
+
+export async function webBrandAtCheckout(): Promise<WebBrand> {
+  const { name } = JSON.parse(await NodeFSP.readFile(installManifest, "utf8")) as { name?: string };
+  if (name === "Avalon Flow") return "avalon-flow";
+  if (name === "T3 Code") return "t3-code";
+  throw new Error("Could not identify the checkout's web branding");
+}
+
+export async function visibleT3(page: Page) {
+  return page.evaluate(() => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const found = new Set<string>();
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent?.trim();
+      const parent = node.parentElement;
+      if (
+        !text ||
+        !/\bT3(?:\s+Code)?\b/i.test(text) ||
+        !parent ||
+        !parent.checkVisibility({
+          checkOpacity: true,
+          checkVisibilityCSS: true,
+          contentVisibilityAuto: true,
+        })
+      )
+        continue;
+      const range = document.createRange();
+      range.selectNode(node);
+      for (const rect of range.getClientRects()) {
+        const left = Math.max(0, rect.left);
+        const top = Math.max(0, rect.top);
+        const right = Math.min(innerWidth, rect.right);
+        const bottom = Math.min(innerHeight, rect.bottom);
+        if (left >= right || top >= bottom) continue;
+        const front = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        if (front && (parent.contains(front) || front.contains(parent)))
+          found.add(text.replaceAll(/\s+/g, " ").slice(0, 160));
+      }
+    }
+    return [...found];
+  });
+}
+
+export async function verifyWebVariant(page: Page, variant: WebVariant, brand: WebBrand) {
   const hosted = await page.evaluate(async (url) => {
     const client: { readonly KIN_WEB_ONLY?: boolean } = await import(url);
     return client.KIN_WEB_ONLY;
   }, "/src/kin/kinWebOnly.ts");
   if (hosted !== (variant === "hosted"))
     throw new Error(`Web client build does not match the selected ${variant} variant`);
+  const response = await page.request.get(new URL("/manifest.webmanifest", page.url()).href);
+  const served = response.ok() ? ((await response.json()) as { name?: string }).name : undefined;
+  if (served !== (brand === "avalon-flow" ? "Avalon Flow" : "T3 Code"))
+    throw new Error(`Web client install manifest does not match the selected ${brand} branding`);
 }

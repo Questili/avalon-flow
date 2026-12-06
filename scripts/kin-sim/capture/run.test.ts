@@ -15,6 +15,7 @@ import {
   writeJson,
   writeManifest,
 } from "./manifest.ts";
+import { completePoseClaims, coveragePairs } from "./coverage.ts";
 import { motionNumbers } from "./motion.ts";
 import { fixBrowserDate } from "./browser-clock.ts";
 import { listScenarios, parsePhonePoses } from "./run.ts";
@@ -189,4 +190,57 @@ it("seeds the same clock and ID stream namespace under different disposable inst
     expect(child.stdout).toBe(name);
     expect(JSON.parse(await NodeFSP.readFile(starts, "utf8"))).toEqual({ up: 1 });
   }
+});
+
+it("only credits four witnessed poses from the same role, recipe and commit", () => {
+  const capture = {
+    scenario: "demo",
+    title: "Demo",
+    as: "owner",
+    covers: ["web.demo.empty"],
+    surface: "web",
+    theme: "light",
+    size: 390,
+    commit: "original",
+    shot: "shot.png",
+    kit: "kit.json",
+    kitSummary: {},
+    baseline: "absent",
+    witness: ["Nothing left"],
+    witnessKind: "state-specific",
+    webVariant: "hosted",
+    webBrand: "avalon-flow",
+    expectedRules: ["empty"],
+    ruleHits: { empty: 1 },
+  } as const satisfies CaptureEntry;
+  const poses = [
+    capture,
+    { ...capture, size: 1440 },
+    { ...capture, theme: "dark" },
+    { ...capture, theme: "dark", size: 1440 },
+  ] as const;
+  expect(completePoseClaims(poses.slice(0, 3))).toEqual([]);
+  expect(completePoseClaims([...poses.slice(0, 3), { ...poses[3], commit: "another" }])).toEqual(
+    [],
+  );
+  expect(
+    completePoseClaims([...poses.slice(0, 3), { ...poses[3], ruleHits: { empty: 0 } }]),
+  ).toEqual([]);
+  const catalogue = [
+    {
+      id: "web.demo.empty",
+      surface: "web",
+      screen: "Demo",
+      reach: "/",
+      state: "empty",
+      roles: ["owner", "teammate"],
+      source: "",
+      cause: "",
+    },
+  ] as const;
+  const cover = coveragePairs(catalogue, [], poses, completePoseClaims(poses));
+  expect(cover.map(({ role, complete }) => [role, complete])).toEqual([
+    ["owner", 1],
+    ["teammate", 0],
+  ]);
 });

@@ -38,6 +38,10 @@ export async function hostAudit() {
     });
     if ([...forbidden].some((name) => normalize(ocr).includes(name)))
       throw new Error("OCR matched a local machine name; screenshot not retained");
+    return ocr
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => /\bT3(?:\s+Code)?\b/i.test(line));
   };
 }
 

@@ -12,8 +12,8 @@ import * as Schema from "effect/Schema";
 import { Argument, Command, Flag } from "effect/cli";
 
 import { readCatalogue } from "../catalogue/index.ts";
-import { authoredClaims, coveragePairs } from "./coverage.ts";
-import { fullOnlyReason, type WebVariant } from "./web-variant.ts";
+import { authoredClaims, completePoseClaims, coveragePairs } from "./coverage.ts";
+import { fullOnlyReason, webBrandAtCheckout, type WebVariant } from "./web-variant.ts";
 import { build as buildGallery } from "../gallery/build.ts";
 import { listScenarios as authoredScenarios } from "../core/scenarios.ts";
 import { gitHead, instanceOf } from "../../kin-verify/instance.ts";
@@ -36,7 +36,7 @@ import {
   writeManifest,
 } from "./manifest.ts";
 import type { SimScenario, CaptureSurface, Theme, Variant } from "../types.ts";
-import { runWeb, webSizes } from "./web.ts";
+import { runWeb, webSizes, WitnessNotStateSpecific } from "./web.ts";
 import { hostAudit, requireFreeDisk } from "./host-audit.ts";
 
 const authoredSetup = (scenario: SimScenario) =>
@@ -101,6 +101,8 @@ export interface CaptureOptions {
   readonly only?: ReadonlySet<string>;
   readonly out?: string;
   readonly webVariant?: WebVariant;
+  readonly webPoses?: ReadonlySet<string>;
+  readonly retryRejected?: boolean;
   readonly surface?: CaptureSurface;
   readonly jobs?: number;
   readonly reuseInstance?: string;
@@ -124,6 +126,8 @@ const defaultOut = (commit: string, variant?: WebVariant) =>
   );
 
 export async function capture(options: CaptureOptions): Promise<CaptureManifest> {
+  if (options.webPoses && options.surface !== "web")
+    throw new Error("--web-poses requires --surface web");
   if (options.poses && options.surface !== "phone")
     throw new Error("--poses requires --surface phone");
   process.env.KIN_VERIFY_HEADLESS ??= "1";
@@ -135,6 +139,14 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   if (!Number.isSafeInteger(jobs) || jobs < 1) throw new Error("--jobs must be a positive integer");
   const commit = gitHead();
   const webVariant = options.webVariant ?? "hosted";
+  const webBrand = await webBrandAtCheckout();
+  const chosenWebPoses = themes.flatMap((theme) =>
+    webSizes
+      .filter(({ width }) => !options.webPoses || options.webPoses.has(`${theme}-${width}`))
+      .map(({ width }) => ({ surface: "web", theme, size: width }) as const),
+  );
+  if (options.webPoses && chosenWebPoses.length !== options.webPoses.size)
+    throw new Error("--web-poses accepts light-1440, light-390, dark-1440 and dark-390");
   const out = await ensureOutsideProtected(options.out ?? defaultOut(commit, webVariant));
   const all = await listScenarios();
   const missing = [...(options.only ?? [])].filter(
@@ -163,6 +175,13 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     throw new Error(
       `Output uses the ${priorWeb} web variant. Choose a fresh --out for ${webVariant}.`,
     );
+  const priorBrand = prior?.webBrand ?? (priorWeb ? "t3-code" : undefined);
+  if (options.surface !== "phone" && priorBrand && priorBrand !== webBrand)
+    throw new Error(
+      `Output uses the ${priorBrand} web brand. Choose a fresh --out for ${webBrand}.`,
+    );
+  const rejected = new Map<string, NonNullable<CaptureManifest["rejected"]>[number]>();
+  for (const item of prior?.rejected ?? []) rejected.set(capturePath(item), item);
   const unavailable = new Map<string, NonNullable<CaptureManifest["notInHostedWeb"]>[number]>();
   for (const item of prior?.notInHostedWeb ?? []) unavailable.set(item.scenario, item);
   if (options.surface !== "phone" && webVariant === "hosted")
@@ -183,6 +202,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   if (prior) {
     for (const item of await validatedResumeEntries(out, prior))
       if (
+        (item.surface !== "web" || item.baseline === "absent") &&
         (!options.auditHost || item.surface !== "web" || item.hostNameAudit === "passed") &&
         !unavailable.has(item.scenario)
       )
@@ -199,7 +219,8 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         scenario.open[surface] !== undefined &&
         (surface !== "web" || !unavailable.has(scenario.id)),
     ).length;
-    const poses = surface === "phone" ? (options.poses?.size ?? phonePoses.length) : 4;
+    const poses =
+      surface === "phone" ? (options.poses?.size ?? phonePoses.length) : chosenWebPoses.length;
     return [{ surface, scenarios, poses: scenarios * poses }];
   });
   const stats = () => {
@@ -224,11 +245,20 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     commit: prior?.commit ?? commit,
     capturedAt: prior?.capturedAt ?? capturedAt,
     requested,
-    ...(recordingVariant ? { webVariant: recordingVariant } : {}),
+    ...(recordingVariant
+      ? {
+          webVariant: recordingVariant,
+          webBrand: options.surface === "phone" ? (priorBrand ?? webBrand) : webBrand,
+        }
+      : {}),
+    rejected: [...rejected.values()].sort(sort),
     ...(unavailable.size ? { notInHostedWeb: [...unavailable.values()] } : {}),
-    coverage: coveragePairs(catalogue, authored, [...entries.values()]).map(
-      ({ entry, ...pair }) => ({ id: entry.id, ...pair }),
-    ),
+    coverage: coveragePairs(
+      catalogue,
+      authored,
+      [...entries.values()],
+      completePoseClaims([...entries.values()]),
+    ).map(({ entry, ...pair }) => ({ id: entry.id, ...pair })),
     lastPass: stats(),
     captures: [...entries.values()].sort(sort),
     failed: [...failed.values()].sort(sort),
@@ -311,10 +341,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       options.surface !== "phone" &&
       !unavailable.has(scenario.id)
     ) {
-      const variants = themes.flatMap((theme) =>
-        webSizes.map(({ width }) => ({ surface: "web", theme, size: width }) as const),
-      );
-      groups.push(...(freshPerPose ? variants.map((pose) => [pose]) : [variants]));
+      groups.push(...(freshPerPose ? chosenWebPoses.map((pose) => [pose]) : [chosenWebPoses]));
     }
     if (scenario.open.phone !== undefined && options.surface !== "web") {
       groups.push(
@@ -332,45 +359,49 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         title: scenario.title,
         as: pose.surface === "phone" ? phoneRole(scenario) : scenario.as,
         covers: scenario.covers,
-        ...(surface === "web" ? { webVariant } : {}),
+        ...(surface === "web" ? { webVariant, webBrand } : {}),
       });
-      if (group.every((pose) => entries.has(capturePath(identity(pose))))) continue;
+      const isDone = (path: string) =>
+        entries.has(path) || (!options.retryRejected && rejected.has(path));
+      if (group.every((pose) => isDone(capturePath(identity(pose))))) continue;
       (surface === "web" ? (freshPerPose ? web : shared) : phone).push(async (lane?: Host) => {
-        const complete = new Set<string>();
-        let operationError: unknown;
-        try {
+        for (const pose of group) {
           if (options.signal?.aborted || diskError) return;
           if (surface === "web") await checkDisk();
-          const onHost = async (host: Host) => {
-            try {
-              for (const pose of group) {
-                options.signal?.throwIfAborted();
-                if (surface === "web") await checkDisk();
-                const item = identity(pose);
-                const path = capturePath(item);
-                if (entries.has(path)) {
-                  complete.add(path);
-                  continue;
-                }
-                try {
-                  const dir = await ensureOutsideProtected(NodePath.join(out, path));
-                  let proof: Pick<
-                    CaptureEntry,
-                    "kitSummary" | "note" | "witness" | "ruleHits" | "witnessKind" | "expectedRules"
-                  >;
-                  let motion = scenario.motion === true;
-                  if (surface === "web") {
-                    const size = webSizes.find(({ width }) => width === pose.size)!;
-                    proof = await runWeb(
-                      host,
-                      scenario,
-                      source,
-                      { ...size, theme: pose.theme },
-                      dir,
-                      webVariant,
-                      audit,
+          const item = identity(pose);
+          const path = capturePath(item);
+          if (isDone(path)) continue;
+          const onHost = <A>(suffix: string, body: (host: Host) => Promise<A>) =>
+            lane ? body(lane) : useHost(name + suffix, body);
+          try {
+            const dir = await ensureOutsideProtected(NodePath.join(out, path));
+            const webPose = {
+              ...webSizes.find(({ width }) => width === pose.size)!,
+              theme: pose.theme,
+            };
+            const proof =
+              surface === "web"
+                ? await (async () => {
+                    const baseline = await onHost("-live", (host) =>
+                      runWeb(host, scenario, source, webPose, webVariant, webBrand, {
+                        mode: "baseline",
+                      }),
                     );
-                  } else {
+                    if (baseline.kind !== "baseline") throw new Error("Missing baseline proof");
+                    options.signal?.throwIfAborted();
+                    const result = await onHost("", (host) =>
+                      runWeb(host, scenario, source, webPose, webVariant, webBrand, {
+                        mode: "capture",
+                        baseline,
+                        dir,
+                        ...(audit ? { audit } : {}),
+                      }),
+                    );
+                    if (result.kind !== "capture") throw new Error("Missing web capture proof");
+                    const { kind: _kind, ...webProof } = result;
+                    return { ...webProof, motion: scenario.motion === true };
+                  })()
+                : await onHost("", async (host) => {
                     if (!device || typeof pose.size === "number" || !scenario.open.phone)
                       throw new Error("Phone capture is not configured");
                     const phone = await capturePhonePose({
@@ -382,53 +413,50 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                       size: pose.size,
                       dir,
                     });
-                    motion = phone.motion;
-                    proof = { kitSummary: { findings: phone.findings, targets: phone.targets } };
-                  }
-                  const entry = {
-                    ...item,
-                    commit,
-                    shot: `${path}/shot.png`,
-                    kit: `${path}/kit.json`,
-                    ...proof,
-                    ...(surface === "web" && audit ? { hostNameAudit: "passed" as const } : {}),
-                    ...(motion ? { motion: `${path}/motion/motion.json` } : {}),
-                  };
-                  entries.set(path, entry);
-                  failed.delete(path);
-                  options.log?.(path);
-                } catch (error) {
-                  const message = String(error).replace(/#(?:token=)?[\w-]{8,}/g, "#[redacted]");
-                  failed.set(path, { ...item, error: message });
-                  options.log?.(`${path} FAILED: ${message}`);
-                }
-                complete.add(path);
-                attempted++;
-              }
-            } catch (error) {
-              operationError = error;
-              throw error;
-            }
-          };
-          if (lane) await onHost(lane);
-          else await useHost(name, onHost);
-        } catch (error) {
-          if (diskError || options.signal?.aborted) return;
-          const message = String(error).replace(/#(?:token=)?[\w-]{8,}/g, "#[redacted]");
-          options.log?.(`${name} FAILED: ${message}`);
-          for (const pose of group) {
-            const item = identity(pose);
-            const path = capturePath(item);
-            if (!complete.has(path) && !entries.has(path)) {
+                    return {
+                      kitSummary: { findings: phone.findings, targets: phone.targets },
+                      motion: phone.motion,
+                      nativeWitness: true as const,
+                    };
+                  });
+            const { motion, ...evidence } = proof;
+            entries.set(path, {
+              ...item,
+              commit,
+              shot: `${path}/shot.png`,
+              kit: `${path}/kit.json`,
+              ...evidence,
+              ...(surface === "web" && audit ? { hostNameAudit: "passed" as const } : {}),
+              ...(motion ? { motion: `${path}/motion/motion.json` } : {}),
+            });
+            failed.delete(path);
+            rejected.delete(path);
+            options.log?.(path);
+          } catch (error) {
+            if (options.signal?.aborted) return;
+            if (error instanceof WitnessNotStateSpecific) {
+              rejected.set(path, {
+                ...item,
+                commit,
+                baseline: "present",
+                reason: error.message,
+                pageText: error.baseline.text,
+                witness: error.witness,
+                witnessKind: error.witnessKind,
+                expectedRules: error.expectedRules,
+                ruleHits: error.ruleHits,
+              });
+              failed.delete(path);
+              options.log?.(`${path} REJECTED: ${error.message}`);
+            } else {
+              const message = String(error).replace(/#(?:token=)?[\w-]{8,}/g, "#[redacted]");
               failed.set(path, { ...item, error: message });
-              attempted++;
+              rejected.delete(path);
+              options.log?.(`${path} FAILED: ${message}`);
+              if (error instanceof AggregateError) throw error;
             }
           }
-          if (
-            error instanceof AggregateError ||
-            (operationError === undefined && complete.size === group.length)
-          )
-            throw error;
+          attempted++;
         }
       });
     }
@@ -501,7 +529,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       await checkpoint;
       const result = manifest();
       await writeManifest(out, result);
-      options.log?.(`${entries.size} captured, ${failed.size} failed · ${out}/manifest.json`);
+      options.log?.(
+        `${entries.size} captured, ${rejected.size} rejected, ${failed.size} failed · ${out}/manifest.json`,
+      );
       const { seconds, posesPerHour } = stats();
       options.log?.(
         `Attempted ${attempted} poses in ${seconds.toFixed(1)}s (${posesPerHour} poses/hour)`,
@@ -570,6 +600,8 @@ const command = Command.make(
     jobs: Flag.Int("jobs").pipe(Flag.withDefault(3)),
     reuseInstance: Flag.String("reuse-instance").pipe(Flag.optional),
     poses: Flag.String("poses").pipe(Flag.optional),
+    webPoses: Flag.String("web-poses").pipe(Flag.optional),
+    retryRejected: Flag.Boolean("retry-rejected").pipe(Flag.withDefault(false)),
     resume: Flag.Boolean("resume").pipe(Flag.withDefault(false)),
     onlyAuthored: Flag.Boolean("only-authored").pipe(Flag.withDefault(false)),
     auditHost: Flag.Boolean("audit-host").pipe(Flag.withDefault(false)),
@@ -591,6 +623,8 @@ const command = Command.make(
     snapshotSeed,
     minFreeGiB,
     poses,
+    webPoses,
+    retryRejected,
   }) =>
     Effect.tryPromise({
       try: () =>
@@ -608,6 +642,10 @@ const command = Command.make(
           noGallery,
           snapshotSeed,
           minFreeGiB,
+          retryRejected,
+          ...(Option.isSome(webPoses)
+            ? { webPoses: new Set(webPoses.value.split(",").map((value) => value.trim())) }
+            : {}),
           ...(Option.isSome(poses) ? { poses: parsePhonePoses(poses.value) } : {}),
           ...(Option.isSome(reuseInstance) ? { reuseInstance: reuseInstance.value } : {}),
           log: console.log,

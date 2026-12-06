@@ -57,6 +57,7 @@ export function pageData({ run, catalogue, pictures, against, detailPaths }: Pag
     scores: scoreRun(run.captures),
     failed: run.failed,
     notInHostedWeb: run.notInHostedWeb ?? [],
+    rejected: run.rejected ?? [],
   };
 }
 

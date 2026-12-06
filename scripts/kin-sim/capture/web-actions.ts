@@ -1,5 +1,6 @@
 // @effect-diagnostics globalTimers:off -- browser waits are bounded by Playwright.
 import type { Locator, Page } from "playwright-core";
+import { resolveWebTarget } from "./preflight.ts";
 import type { Settle, SimHandle, Step, WebAction, WebAnchor, WebProof } from "../types.ts";
 
 export const webTimeout = 25_000;
@@ -14,7 +15,8 @@ function named(root: Root, text: string, exact = true) {
     .or(root.getByRole("status", { name: text, exact }));
 }
 
-export function targetOf(root: Root, target: string, action: Step["do"] = "wait"): Locator {
+export function targetOf(root: Root, input: string, action: Step["do"] = "wait"): Locator {
+  const target = resolveWebTarget(input);
   if (target.includes(" › ")) {
     const [region, name] = target.split(" › ", 2);
     const options = { name: region!, exact: true };
@@ -178,8 +180,8 @@ export async function webAction(page: Page, sim: SimHandle, step: WebAction, pro
     await chooser.setFiles(files);
     return;
   }
-  const { target } = step;
-  if (target === "sim:offline" && step.ms !== undefined) return sim.offline(step.ms);
+  const target = step.target === undefined ? undefined : resolveWebTarget(step.target);
+  if (target === "sim:offline") return sim.offline(step.ms ?? 60_000);
   if (target === "sim:resume") return sim.clock(1);
   if (target?.startsWith("browser:key:")) return page.keyboard.press(target.slice(12));
   if (target === "browser:fast-forward" && step.ms !== undefined)

@@ -11,13 +11,20 @@ import type {
   Role,
   Variant,
 } from "../types.ts";
-import type { WebVariant, WitnessKind } from "./web-variant.ts";
+import type { WebBrand, WebVariant, WitnessKind } from "./web-variant.ts";
 
-export type CaptureIdentity = SharedCaptureIdentity & { readonly webVariant?: WebVariant };
+export type CaptureIdentity = SharedCaptureIdentity & {
+  readonly webVariant?: WebVariant;
+  readonly webBrand?: WebBrand;
+};
 export type CaptureEntry = SharedCaptureEntry &
   CaptureIdentity & {
     readonly witnessKind?: WitnessKind;
     readonly expectedRules?: ReadonlyArray<string>;
+    readonly baseline?: "absent";
+    readonly baselineAction?: string;
+    readonly brandFindings?: ReadonlyArray<string>;
+    readonly nativeWitness?: true;
   };
 type Unavailable = Pick<CaptureIdentity, "scenario" | "title" | "as" | "covers"> & {
   readonly surface: "web";
@@ -25,6 +32,15 @@ type Unavailable = Pick<CaptureIdentity, "scenario" | "title" | "as" | "covers">
 };
 export type CaptureManifest = Omit<SharedCaptureManifest, "captures" | "failed"> & {
   readonly webVariant?: WebVariant;
+  readonly webBrand?: WebBrand;
+  readonly rejected?: ReadonlyArray<
+    CaptureIdentity &
+      Pick<CaptureEntry, "witness" | "witnessKind" | "expectedRules" | "ruleHits" | "commit"> & {
+        readonly baseline: "present";
+        readonly reason: string;
+        readonly pageText: string;
+      }
+  >;
   readonly captures: ReadonlyArray<CaptureEntry>;
   readonly failed: ReadonlyArray<CaptureIdentity & { readonly error: string }>;
   readonly notInHostedWeb?: ReadonlyArray<Unavailable>;
@@ -33,6 +49,7 @@ export type CaptureManifest = Omit<SharedCaptureManifest, "captures" | "failed">
     readonly role: Role;
     readonly authored: number;
     readonly captures: number;
+    readonly complete: number;
   }>;
 };
 

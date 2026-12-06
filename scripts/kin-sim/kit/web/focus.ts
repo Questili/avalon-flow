@@ -38,8 +38,8 @@ export async function focusMeasures(
   page: Page,
   reader: JSHandle<ReturnType<typeof browserReader>>,
   findings: Array<Finding>,
+  limit = 150,
 ) {
-  const limit = 150;
   const initial = await page.evaluateHandle(
     (r) => ({
       active: r.active(),
