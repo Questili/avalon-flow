@@ -1,3 +1,4 @@
+import { canManageGroup } from "./sharing.ts";
 import {
   KIN_COMPANY_CHAT_TEAM_ID,
   KIN_TEAM_ROOM_TEAM_ID,
@@ -133,7 +134,7 @@ const notFound = new KinChatError({
 });
 const ownerOnly = new KinChatError({
   reason: "not_allowed",
-  message: "Only the person who made a group can change it.",
+  message: "Only the owner or a co-owner can change this group.",
 });
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const CHAT_EVENT_TAGS = ["chat.message", "widget.action", "chat.reaction"] as const;
@@ -207,12 +208,19 @@ const make = Effect.gen(function* () {
     chatId: KinChatId,
   ) {
     const found = yield* memberOf(caller, chatId);
-    if (!(yield* isOwner(found.person)) || found.member.role !== "owner") return yield* ownerOnly;
     if (found.chat.kind === "direct" || kinIsPeopleChat(found.chat))
       return yield* new KinChatError({
         reason: "not_allowed",
         message: "A direct chat stays between the two of you. Make a group instead.",
       });
+    if (
+      !(yield* query("KinGroups.manage")(
+        canManageGroup(found.chat, found.person.personId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ),
+      ))
+    )
+      return yield* ownerOnly;
     return found;
   });
 
@@ -643,7 +651,10 @@ const make = Effect.gen(function* () {
     }),
 
     members: Effect.fn("KinGroups.members")(function* (caller, input) {
-      const { chat } = yield* memberOf(caller, input.chatId);
+      const { chat, person } = yield* memberOf(caller, input.chatId);
+      const canManage = yield* query("KinGroups.manage")(
+        canManageGroup(chat, person.personId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      );
       const members = yield* repo.listMembers(chat);
       const people = new Map(
         (yield* repo.listPeople(chat)).map((row) => [row.personId as string, row.displayName]),
@@ -656,6 +667,7 @@ const make = Effect.gen(function* () {
         member.role === "owner" ? 0 : member.principal._tag === "agent" ? 1 : 2;
       return {
         chat,
+        canManage,
         members: members
           .flatMap((member) => {
             const displayName =

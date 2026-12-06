@@ -1,3 +1,5 @@
+import { resolveAttachmentPathById } from "../../attachmentStore.ts";
+import { ServerConfig } from "../../config.ts";
 import { capText } from "../text.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { laneFor } from "../reply/replyLane.ts";
@@ -178,7 +180,7 @@ import { DAY_MS as SOFT_REPLY_WINDOW_MS } from "../durations.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { arrivalNoteId, isDismissedArrival } from "./arrivalNotes.ts";
 import { keySentSql } from "./keySent.ts";
-import { memberReads } from "./sharing.ts";
+import { canManageGroup, memberReads } from "./sharing.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
 
 export { KinChatService } from "./KinChatServiceKey.ts";
@@ -366,7 +368,7 @@ export type KinChatServiceShape = {
   ) => Effect.Effect<KinChatMember, ServiceError>;
   /**
    * Empties a chat for everyone in it, for good; memory, members and settings stay. The
-   * organisation's owner clears a group; a direct chat with a lead is cleared by the one
+   * organisation's owner or a co-owner clears a group; a direct chat with a lead is cleared by the one
    * person in it. A lead's turn answering a deleted message stops without a reply.
    */
   readonly clear: (
@@ -915,6 +917,7 @@ const make = Effect.gen(function* () {
   });
   // Absent where no attachments directory exists; a send with files is then refused.
   const attachmentStore = yield* Effect.serviceOption(KinAttachmentStore);
+  const serverConfig = yield* Effect.serviceOption(ServerConfig);
   const stop = yield* Effect.serviceOption(KinStop);
   const identities = yield* Effect.serviceOption(KinIdentity);
   // A deferral card's [Start now] hands its work to the lead's queue in the tap's transaction.
@@ -1900,7 +1903,21 @@ const make = Effect.gen(function* () {
       let applied: { readonly state: unknown; readonly closed: boolean } | null = null;
       // The owner's Confirm binds to the posts the card shows; the scheduler hands them over.
       if (socialTap !== null)
-        applied = yield* SocialCards.applyWeekTap(widget, socialTap, identity.personId).pipe(
+        applied = yield* SocialCards.applyWeekTap(
+          widget,
+          socialTap,
+          identity.personId,
+          (attachmentId) =>
+            Option.isNone(serverConfig) ||
+            resolveAttachmentPathById({
+              attachmentsDir: serverConfig.value.attachmentsDir,
+              attachmentId,
+            }) === null
+              ? Effect.succeed(false)
+              : self
+                  .attachmentReadable(identity, attachmentId)
+                  .pipe(Effect.orElseSucceed(() => false)),
+        ).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(Repository.KinChatRepository, repo),
           Effect.provideService(Hub.KinChatHub, hub),
@@ -1930,7 +1947,7 @@ const make = Effect.gen(function* () {
         const at = yield* now;
         const updated = yield* repo.updateWidget({
           ...widget,
-          // Social's cards quote the owner's drafts, so only the owner's chat may hold them.
+          // Social's cards quote drafts that only owner-level readers may see.
           audience: ownerCard ? "owner" : "chat",
           state: applied.state,
           ...(socialTap?.action !== "confirm" ? {} : { awaiting: [] }),
@@ -2347,10 +2364,7 @@ const make = Effect.gen(function* () {
     // Reminders and scheduled tasks act for the owner, so only the owner taps them, except a
     // reminder in someone's own direct chat: theirs to finish or snooze.
     if (
-      (widget.type === "reminder" ||
-        widget.type === "scheduled_task" ||
-        widget.type === KIN_SOCIAL_WEEK_CARD ||
-        widget.type === KIN_SOCIAL_PACK_CARD) &&
+      (widget.type === "reminder" || widget.type === "scheduled_task") &&
       !owning &&
       asker === undefined &&
       !(widget.type === "reminder" && (yield* ownDirectChat(identity, widget.chatId)))
@@ -3577,15 +3591,22 @@ const make = Effect.gen(function* () {
       const allowed =
         chat.kind === "direct"
           ? people.length === 1
-          : member.role === "owner" &&
-            (yield* isOrgOwner(identity.orgId, identity.personId).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.mapError(toPersistenceSqlError("KinChatService.clear")),
-            ));
+          : kinIsPeopleChat(chat)
+            ? member.role === "owner" &&
+              (yield* isOrgOwner(identity.orgId, identity.personId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.mapError(toPersistenceSqlError("KinChatService.clear")),
+              ))
+            : yield* canManageGroup(chat, identity.personId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.mapError(toPersistenceSqlError("KinChatService.clear")),
+              );
       if (!allowed)
         return yield* new KinChatError({
           reason: "not_allowed",
-          message: "Only the owner can clear this chat.",
+          message: kinIsPeopleChat(chat)
+            ? "A chat between two people can't be cleared."
+            : "Only the owner or a co-owner can clear this group.",
         });
       if (input.preview === true) return { keptFiles: yield* repo.docKeptFiles(chat) };
       const clearedAtMs = yield* Clock.currentTimeMillis;
