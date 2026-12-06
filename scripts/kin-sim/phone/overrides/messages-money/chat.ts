@@ -57,7 +57,10 @@ const pickSwatch = (anchor?: string): readonly PhoneStep[] => [
   tap("Photo Library"),
   { do: "tap", target: "picker-swatch:bd784c,87a48d,354963@364,134" },
 ];
-const allowVisual = [textWait("This visual asks to load from"), tap("Allow")];
+const allowVisual = [
+  textWait("This visual asks to load from print-previews.example."),
+  { do: "tap", target: 'label="Allow" role="button"' } as const,
+];
 const legacyApproval = {
   unavailable:
     "The native card renderer always shows the retired-approval notice; it has no closed or failed legacy approval state.",
@@ -292,9 +295,17 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   "draft-page-streaming": scene("Leave the signed control copy"),
   "draft-streaming": scene("I’ve compared the matte finish"),
   "edited-deleted": scene("Message deleted"),
-  "group-expanded": scene("Rhea asked the printer to hold the window through Thursday.", [
-    ...reveal("When should the workshop collect the cover proofs?"),
-  ]),
+  "group-expanded": scene(
+    {
+      text: "When should the workshop collect the cover proofs?",
+      expanded: true,
+      rendered: {
+        text: "Rhea asked the printer to hold the window through Thursday.",
+        minimumHeight: 14,
+      },
+    },
+    reveal("When should the workshop collect the cover proofs?"),
+  ),
   "mail-editor-closed": {
     ...scene(
       {
@@ -344,13 +355,17 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   "relay-page": scene("Should we set aside a sample for Friday?"),
   "relay-teammate": scene("Sent by Rhea Kapoor", [], fixtureChat),
   "relay-discussion": scene("See how they got there"),
-  "relay-expanded": scene("Leave one matte proof in the sample drawer.", [
-    ...reveal("The workshop has enough stock."),
-  ]),
+  "relay-expanded": {
+    unavailable:
+      "The native KinRelayBubble renders an ordinary relayed reply's whole body without a fold or expand control; there is no distinct expanded pose.",
+  },
   "reminder-change-pending": pending("Change this with your agent"),
   "reminder-done-pending": pending("Mark this reminder done"),
   "reminder-refused": scene("Try again", [tap("Mark this reminder done")]),
-  "reply-failed": scene(option("Retry. Sends your last message again.")),
+  "reply-failed": scene({
+    ...option("Retry. Sends your last message again."),
+    alongside: [{ text: "Chief of staff stopped before sending a reply.", inViewport: true }],
+  }),
   "reply-footer-standalone": scene("Changed W-2"),
   rtl: scene("النسخة الجديدة جاهزة للمراجعة."),
   "send-edited-mail-pending": scene("Sending…", [
@@ -359,7 +374,8 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     tap("Send edited mail"),
   ]),
   "send-mail-details": scene({
-    text: "Read the whole email",
+    ...option("Read the whole email"),
+    scroll: "up",
     rendered: {
       text: "The company has no bank details yet, so this invoice doesn't say how to pay. Add them in Settings → Company details, then make its PDF again.",
       minimumHeight: 15,
@@ -374,10 +390,14 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     tap("Save"),
   ]),
   "send-mail-sender-pending": {
-    ...scene({ ...held("Change"), rendered: { host: "ActivityIndicatorView" } }, [
-      tap("Change"),
-      ...reveal("Ambermill Accounts"),
-    ]),
+    ...scene(
+      {
+        text: "Change",
+        type: "Button",
+        rendered: { host: "ActivityIndicatorView" },
+      },
+      [tap("Change"), tap("Ambermill Accounts <accounts@ambermill.example>")],
+    ),
     ruleHits: ["pick-mail-sender-hung"],
   },
   "send-mail-risk": scene("I've checked the sent mail"),
@@ -473,17 +493,25 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     tap("Download swatch"),
   ]),
   "visual-failed": scene("Couldn't load this visual."),
-  "visual-full-screen": scene({ text: "Thursday at the workshop", alongside: [option("Close")] }, [
-    textWait("Full screen"),
-    tap("Full screen"),
-  ]),
+  "visual-full-screen": scene(
+    {
+      ...option("Close"),
+      alongside: [{ text: "Press pickup timeline", inViewport: true }],
+      rendered: { host: "RNCWebView", minimumHeight: 150 },
+    },
+    [textWait("Full screen"), { do: "tap", target: 'label="Full screen" role="button"' }],
+  ),
   "visual-gone": scene("This visual is no longer available.", [
     textWait("Couldn't load this visual."),
     tap("Try again"),
   ]),
   "visual-inline-sensitive": scene("Bring the signed proof to the counter first."),
   "visual-loading": {
-    ...scene({ text: "Print pickup schedule", rendered: { host: "ActivityIndicatorView" } }),
+    ...scene({
+      text: "Print pickup schedule",
+      rendered: { host: "ActivityIndicatorView" },
+      withoutText: ["Couldn't load this visual.", "Full screen"],
+    }),
     ruleHits: ["visual-signing-pending"],
   },
   "visual-open-link": scene({ text: "Open this link?", alongside: [option("Cancel")] }, [

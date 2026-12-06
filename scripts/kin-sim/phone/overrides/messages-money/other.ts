@@ -1,9 +1,12 @@
+import { KinPulseEvent } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import type { PhoneStep } from "../chat-shell.ts";
 import type { SimScenario } from "../../../types.ts";
 import type { PhoneWitness } from "../../witness.ts";
 import type { PhoneOverride } from "../chat-shell.ts";
 import {
   authoredRecipe,
+  confirm,
   chief,
   contains,
   held,
@@ -40,7 +43,11 @@ const newReceipt = [...money, tap("Add"), tap("Receipt")];
 const task = `${root}/work/W-1`;
 const invoice = `${root}/work/INV-1`;
 const seek = (label: string): PhoneStep => ({ do: "scroll", target: contains(label) });
-const alert = (text: string): PhoneWitness => ({ text, type: "Alert" });
+const alert = (text: string): PhoneWitness => ({
+  text,
+  exact: true,
+  alongside: [{ text: "Cancel", type: "Button", inViewport: true }],
+});
 const action = (target: string): PhoneStep => ({ do: "tap", target: contains(target) });
 
 const newMenu = [tap("New")];
@@ -129,10 +136,13 @@ const views: Readonly<Record<string, RecipeView>> = {
   "agent-retire.only-agent": inView(agent, [seek("only active agent")]),
   "agent-retire.pending": inView(
     agent,
-    [...reveal("Retire agent"), tap("Retire agent")],
+    [...reveal("Retire agent"), confirm("Retire Finance?", "Retire agent")],
     held("Retire agent"),
   ),
-  "agent-retire.refused": inView(agent, [...reveal("Retire agent"), tap("Retire agent")]),
+  "agent-retire.refused": inView(agent, [
+    ...reveal("Retire agent"),
+    confirm("Retire Finance?", "Retire agent"),
+  ]),
   "agent-retire.restore-refused": inView(agent, [...reveal("Restore agent")]),
   "agent-retire.team-picker": inView(chiefAgent, [
     ...reveal("Retire agent"),
@@ -499,6 +509,24 @@ const requiredHits: Readonly<Record<string, readonly string[]>> = {
   "watch-line.no-watch": ["other.fixture.kin.watches.list"],
 };
 
+const pulseCodec = Schema.toCodecJson(KinPulseEvent);
+const isEncodedPulse = Schema.is(Schema.toEncoded(pulseCodec));
+const encodePulse = Schema.encodeUnknownSync(pulseCodec);
+
+function phoneOtherRules(scenario: SimScenario) {
+  return scenario.rules?.map((rule) => {
+    const { match, action } = rule;
+    if (
+      rule.id !== "other.fixture.kin.pulse.subscribe" ||
+      match.method !== "kin.pulse.subscribe" ||
+      action.kind !== "replace" ||
+      isEncodedPulse(action.value)
+    )
+      return rule;
+    return { ...rule, action: { ...action, value: encodePulse(action.value) } };
+  });
+}
+
 export function otherOverride(scenario: SimScenario): PhoneOverride | undefined {
   if (!scenario.id.startsWith("other.")) return undefined;
   const name = scenario.id.slice("other.".length);
@@ -507,5 +535,11 @@ export function otherOverride(scenario: SimScenario): PhoneOverride | undefined 
   const view = views[name] ?? sharedView(name);
   const recipe = view && authoredRecipe(scenario, view);
   const ruleHits = requiredHits[name];
-  return recipe && ruleHits && "route" in recipe ? { ...recipe, ruleHits } : recipe;
+  if (!recipe || !("route" in recipe)) return recipe;
+  const rules = phoneOtherRules(scenario);
+  return {
+    ...recipe,
+    ...(rules === undefined ? {} : { rules }),
+    ...(ruleHits === undefined ? {} : { ruleHits }),
+  };
 }

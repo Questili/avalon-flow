@@ -10,6 +10,10 @@ export const finance = `${root}/chats/{financeChat}`;
 export const exact = (label: string) => `label=${JSON.stringify(label)}`;
 export const contains = (label: string) => `ax-contains:${label}`;
 export const tap = (label: string): PhoneStep => ({ do: "tap", target: exact(label) });
+export const confirm = (title: string, button: string): PhoneStep => ({
+  do: "tap",
+  target: `ax-dialog-button:${title}|${button}`,
+});
 export const hold = (label: string): PhoneStep => ({ do: "longpress", target: contains(label) });
 export const reveal = (label: string): readonly PhoneStep[] => [
   { do: "scroll", target: contains(label) },

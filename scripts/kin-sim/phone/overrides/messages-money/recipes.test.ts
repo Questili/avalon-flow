@@ -32,6 +32,39 @@ describe("native chat and money recipes", () => {
     }
   });
 
+  it("binds the no-spinner quote pending controls to the held action, not a disabled sibling", async () => {
+    const scenarios = await listScenarios("scripts/kin-sim/scenarios/money");
+    for (const [id, text, rule] of [
+      ["money.quote.accept-pending", "Mark accepted", "hold.kin.work.update"],
+      ["money.quote.decline-pending", "Mark declined", "hold.kin.work.void"],
+    ]) {
+      const row = scenarios.find(({ scenario }) => scenario.id === id);
+      const plan = planPhone(row!.scenario, "t3code-dev");
+      expect(plan.witness).toMatchObject({ text, enabled: false, inViewport: true });
+      expect(plan.ruleHits).toEqual([rule]);
+    }
+  });
+
+  it("encodes decoded timestamps in the authored attention stream before sending Rules", async () => {
+    const scenarios = await listScenarios("scripts/kin-sim/scenarios/other");
+    const row = scenarios.find(({ scenario }) => scenario.id === "other.attention.one");
+    const plan = planPhone(row!.scenario, "t3code-dev");
+    expect(plan.scenario.rules).toContainEqual(
+      expect.objectContaining({
+        match: { method: "kin.pulse.subscribe", payloadContains: { scope: { family: "money" } } },
+        action: {
+          kind: "replace",
+          value: expect.objectContaining({
+            read: expect.objectContaining({
+              asOf: "2026-12-06T09:00:00.000Z",
+              facts: [expect.objectContaining({ since: "2026-12-06T09:00:00.000Z" })],
+            }),
+          }),
+        },
+      }),
+    );
+  });
+
   it("clears the cached chat before a synthetic backlog, preserving author-supplied streams", () => {
     const backlog = { _tag: "backlog", messages: [], widgets: [], lastSeq: 0 };
     const rule: SimRule = {

@@ -5,6 +5,7 @@ import type { PhoneOverride } from "../chat-shell.ts";
 import {
   authoredRecipe,
   authoredSteps,
+  confirm,
   contains,
   finance,
   held,
@@ -29,6 +30,25 @@ const receipts = [...more, ...reveal("Receipts")];
 const applyReceipt = [...receipts, ...reveal("Set against invoice")];
 const forecastLabel = "Next 30 days";
 const forecast = [...money, ...reveal(forecastLabel)];
+const changed = "This changed while you were looking at it.";
+const invalid = "This money request did not complete.";
+const heldMoneyWrites: Readonly<Record<string, string>> = {
+  "invoice.credit-applying": "hold.kin.work.makeReceipt",
+  "invoice.unvoid-pending": "hold.kin.work.unvoid",
+  "look.suggested-decline": "hold.kin.work.decline",
+  "look.suggested-keep": "hold.kin.work.confirm",
+  "invoice.issue-number-loading": "hold.kin.work.nextNumber",
+  "invoice.templates-loading": "hold.kin.docs.recipes",
+  "payment.unapply-pending": "hold.kin.work.unapplyCredit",
+  "payment.undo-split-pending": "hold.kin.work.undoCreditPayment",
+  "quote.accept-pending": "hold.kin.work.update",
+  "quote.decline-pending": "hold.kin.work.void",
+};
+const outlookRead: Readonly<Record<string, PhoneWitness>> = {
+  "outlook.loading": { text: "Loading…", exact: true },
+  "outlook.read-conflict": { text: changed },
+  "outlook.read-invalid": { text: invalid },
+};
 const invoicePdf = [tap("More"), tap("Make its PDF")];
 const add = (label: string): readonly PhoneStep[] => [...money, tap("Add"), tap(label)];
 const expense = add("Expense");
@@ -38,11 +58,18 @@ const expenseFields = [
   type("Amount", "1250"),
 ];
 const billBatch = `${root}/bills?batch=sim-paper-week`;
-const openBillFix = reveal("Fix and keep: Moss Paperworks");
+const openBillFix = reveal("Fix and keep: Moss Paperworks,");
 const seek = (label: string): PhoneStep => ({ do: "scroll", target: contains(label) });
 const sayWho = [...money, ...reveal("Say who paid"), tap("Meera Iyer")];
 const namePartner = [...sayWho, tap("Still owed")];
-const alert = (text: string): PhoneWitness => ({ text, type: "Alert" });
+const alert = (text: string): PhoneWitness => ({
+  text,
+  exact: true,
+  alongside: [{ text: "Cancel", type: "Button", inViewport: true }],
+});
+const unapplyTitle = "Un-apply the ₹1,200.00 credit?";
+const undoSplitTitle = "Undo everything B-28 paid?";
+const openUndoSplit = [seek("From B-28 with other invoices"), tap("Undo")];
 
 const bankList = on(company, [seek("Couldn't load bank alert addresses")], {
   text: "Couldn't load bank alert addresses",
@@ -188,7 +215,7 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
   }),
   "invoice.credit-confirm": on(invoice, [...reveal("Apply")]),
   "invoice.documents-empty": on(invoice, [...reveal("Details")]),
-  "invoice.documents-one": on(invoice, [...reveal("Details")], {
+  "invoice.documents-one": on(invoice, [seek("December retainer, issued PDF copy 1")], {
     text: "December retainer, issued PDF copy 1",
     type: "Button",
     scroll: "down",
@@ -214,7 +241,10 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
     scroll: "down",
   }),
   "invoice.foreign-settled": invoiceDeclares,
-  "invoice.issue-number-loading": on(invoice, [...reveal("Issue invoice")]),
+  "invoice.issue-number-loading": on(invoice, [...reveal("Issue invoice")], {
+    ...held("Issue invoice"),
+    rendered: { host: "ActivityIndicatorView" },
+  }),
   "invoice.issue-refused": on(invoice, [...reveal("Issue invoice"), tap("Issue")]),
   "invoice.line-invalid": on(invoice, [
     ...invoicePdf,
@@ -241,8 +271,9 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
     alongside: [{ text: "Ask an agent to set one up.", inViewport: true }],
   }),
   "invoice.templates-loading": on(invoice, invoicePdf, {
-    text: "Loading templates",
+    text: "Make its PDF",
     rendered: { host: "ActivityIndicatorView" },
+    withoutText: ["Preview", "Couldn't load your templates", "No invoice template yet"],
   }),
   "invoice.unvoid-pending": on(invoice, [...reveal("Undo void")], held("Undo void")),
   "invoice.void-confirm": on(invoice, [tap("More"), tap("Void")], alert("Void this invoice?")),
@@ -275,37 +306,42 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
   "look.suggested-refuse": onMoney([...look, ...reveal("Keep: Printed sample pack")]),
   "month.categories": onMoney([...money, ...reveal("This month"), seek("Spent by category")]),
   "partners.match-chooser": onMoney([...money, ...reveal("Who is this?")]),
-  "partners.match-pending": onMoney(
-    [...money, ...reveal("Who is this?"), tap("Meera Iyer")],
-    held("Who is this?"),
-  ),
+  "partners.match-pending": onMoney([...money, ...reveal("Who is this?"), tap("Meera Iyer")], {
+    text: "printing-reimbursements@moss-paperworks.example",
+    rendered: {
+      text: "An imported address no teammate is matched to yet · Saving…",
+      minimumHeight: 14,
+    },
+  }),
   "partners.say-chooser": onMoney(sayWho, "Still owed"),
   "partners.say-dialog": onMoney(namePartner),
   "partners.say-conflict": onMoney([...namePartner, tap("Confirm")]),
-  "partners.say-pending": onMoney([...namePartner, tap("Confirm")], "Saving…"),
+  "partners.say-pending": onMoney([...namePartner, tap("Confirm")], {
+    text: "personally-paid-for-paper-stock@north-orchard-printing-workshop.example",
+    scroll: "down",
+    rendered: {
+      text: "1 imported expense since Wed, Dec 2, counted as the company's own until you say · Saving…",
+      minimumHeight: 14,
+    },
+  }),
   "partners.to-name": onMoney([...money, seek("Partners to name")]),
   "payment.receipted": on(invoice, [seek("RCT-SIM-050")]),
   "payment.refused": on(invoice, [
     ...reveal("Record payment"),
     type("Amount received", "1200"),
-    { do: "tap", target: contains("received") + " role=button" },
+    tap("Record ₹1,200.00 received"),
   ]),
   "payment.unapply-credit": on(invoice, [...reveal("Un-apply")]),
   "payment.unapply-pending": on(
     invoice,
-    [...reveal("Un-apply"), tap("Un-apply")],
+    [...reveal("Un-apply"), confirm(unapplyTitle, "Un-apply")],
     held("Un-apply"),
   ),
-  "payment.undo-split-confirm": on(
-    invoice,
-    [...reveal("Undo: B-28")],
-    alert("Undo everything B-28 paid?"),
-  ),
-  "payment.undo-split-pending": on(
-    invoice,
-    [...reveal("Undo: B-28"), tap("Undo")],
-    held("Undo: B-28"),
-  ),
+  "payment.undo-split-confirm": on(invoice, openUndoSplit, alert(undoSplitTitle)),
+  "payment.undo-split-pending": on(invoice, [...openUndoSplit, confirm(undoSplitTitle, "Undo")], {
+    ...held("Undo"),
+    alongside: [{ text: "From B-28 with other invoices", inViewport: true }],
+  }),
   "quote.accept-pending": quoted("QT-2", [...reveal("Mark accepted")], held("Mark accepted")),
   "quote.decline-pending": quoted("QT-2", [...reveal("Mark declined")], held("Mark declined")),
   "quote.ready": quoted("QT-1", [seek("Make invoice")]),
@@ -319,7 +355,7 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
   "quote.send-confirm": quoted("QT-2", [...reveal("Mark sent")], alert("Mark this quote sent?")),
   "quote.send-pending": quoted(
     "QT-2",
-    [...reveal("Mark sent"), tap("Mark sent")],
+    [...reveal("Mark sent"), confirm("Mark this quote sent?", "Mark sent")],
     held("Mark sent"),
   ),
   "quote.unaccept-pending": quoted("QT-1", [...reveal("Not accepted")], held("Not accepted")),
@@ -369,7 +405,19 @@ export function moneyOverride(scenario: SimScenario): PhoneOverride | undefined 
   if (!scenario.id.startsWith("money.")) return undefined;
   const name = scenario.id.slice("money.".length);
   if (scenario.open.phone === `Money → ${forecastLabel}`) {
-    return authoredRecipe(scenario, onMoney([...forecast, ...authoredSteps(scenario)]));
+    const witness = outlookRead[name];
+    const recipe = authoredRecipe(
+      scenario,
+      onMoney(
+        [...forecast, ...authoredSteps(scenario)],
+        witness === undefined
+          ? undefined
+          : { ...witness, alongside: [{ text: forecastLabel, exact: true, inViewport: true }] },
+      ),
+    );
+    return recipe && "route" in recipe && witness
+      ? { ...recipe, ruleHits: scenario.rules?.map(({ id }) => id) ?? [] }
+      : recipe;
   }
   if (name === "rates.save-pending") {
     const edit = authoredSteps(scenario).slice(1);
@@ -377,16 +425,19 @@ export function moneyOverride(scenario: SimScenario): PhoneOverride | undefined 
   }
   const view = exactViews[name] ?? sharedView(name);
   const recipe = view && authoredRecipe(scenario, view);
+  if (!recipe || !("route" in recipe)) return recipe;
+  const heldWrite = heldMoneyWrites[name];
+  if (heldWrite !== undefined) return { ...recipe, ruleHits: [heldWrite] };
   if (
-    recipe &&
-    "route" in recipe &&
-    (name === "bank-senders.busy" ||
-      name === "bank-senders.conflict" ||
-      name === "home.bank-conflict" ||
-      name === "home.bank-invalid" ||
-      name === "invoice.file-pending" ||
-      name === "bank-senders.offline" ||
-      name === "receipts.empty-fold-hidden")
+    name === "bank-senders.busy" ||
+    name === "bank-senders.conflict" ||
+    name === "home.bank-conflict" ||
+    name === "home.bank-invalid" ||
+    name === "invoice.file-pending" ||
+    name === "partners.match-pending" ||
+    name === "partners.say-pending" ||
+    name === "bank-senders.offline" ||
+    name === "receipts.empty-fold-hidden"
   ) {
     return { ...recipe, ruleHits: scenario.rules?.map(({ id }) => id) ?? [] };
   }
