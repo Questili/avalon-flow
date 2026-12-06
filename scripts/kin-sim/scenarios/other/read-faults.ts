@@ -1,8 +1,3 @@
-import {
-  KIN_BUSY,
-  KIN_CHANGED,
-  KIN_CHECK_CONNECTION,
-} from "../../../../packages/client-runtime/src/kin/kinAnswers.ts";
 import { faultMatrix } from "../../faults/index.ts";
 import type { SimRule, SimScenario } from "./types.local.ts";
 
@@ -39,11 +34,11 @@ export const hang = (method: string) => fault(method, "hang");
 export const webFaultText = (kind: FaultKind, what: string) => {
   switch (kind) {
     case "busy":
-      return `${what}. ${KIN_BUSY}`;
+      return `${what}. Avalon Flow isn't answering right now. Try again in a moment.`;
     case "offline":
-      return `${what}. ${KIN_CHECK_CONNECTION}`;
+      return `${what}. Check your connection to the server and try again.`;
     case "changed":
-      return KIN_CHANGED;
+      return "This changed while you were looking at it. Here is the latest, so check it and try again.";
     case "gone":
       return "That isn't there any more.";
     case "refused-device":

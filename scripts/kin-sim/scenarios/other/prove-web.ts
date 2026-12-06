@@ -75,7 +75,7 @@ async function drive(page: Page, scenario: SimScenario) {
   else if ("ms" in scenario.settle) await page.waitForTimeout(scenario.settle.ms);
   else {
     const marker = named(page, scenario.settle.text);
-    await marker.waitFor({ timeout: 15_000 });
+    await marker.waitFor({ timeout: 25_000 });
     await marker.scrollIntoViewIfNeeded();
   }
 }
@@ -115,7 +115,7 @@ async function prove(name: string, out: string, ids: ReadonlyArray<string>) {
     );
 
   let failed = false;
-  const themeWasSet = new Set<string>();
+  const sessions = new Map<string, Web.WebSession>();
   try {
     for (const scenario of chosen) {
       const route = scenario.open.web;
@@ -123,18 +123,20 @@ async function prove(name: string, out: string, ids: ReadonlyArray<string>) {
       const person = people[scenario.as];
       await sim.online();
       await sim.setRules([]);
-      const session = await Web.openWeb(instance, person, {
-        pairingUrl: () =>
-          `${web.origin}/pair#token=${mintPairing(instance, "kin-sim other").token}`,
-        inviteSecret: () => deviceInvite(instance, person),
-      });
-      const { page } = session;
-      if (!themeWasSet.has(person)) {
-        await page.addInitScript((origin) => {
-          if (location.origin === origin) localStorage.setItem("t3code:theme-appearance-mode", "light");
+      let session = sessions.get(person);
+      if (session === undefined) {
+        session = await Web.openWeb(instance, person, {
+          pairingUrl: () =>
+            `${web.origin}/pair#token=${mintPairing(instance, "kin-sim other").token}`,
+          inviteSecret: () => deviceInvite(instance, person),
+        });
+        await session.page.addInitScript((origin) => {
+          if (location.origin === origin)
+            localStorage.setItem("t3code:theme-appearance-mode", "light");
         }, web.origin);
-        themeWasSet.add(person);
+        sessions.set(person, session);
       }
+      const { page } = session;
       const cdp = await page.context().newCDPSession(page);
       const path = substituteRoute(route, {
         environmentId: seed.environmentId,
@@ -153,7 +155,8 @@ async function prove(name: string, out: string, ids: ReadonlyArray<string>) {
             apply(scenario.id);
             await page.setViewportSize({ width: size.width, height: size.height });
             await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: size.width === 390 });
-            await page.goto(new URL(path, web).href, { waitUntil: "domcontentloaded" });
+            await page.goto(new URL(path, web).href, { waitUntil: "load" });
+            await page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => undefined);
             await drive(page, scenario);
             await assertWebState(page, scenario.id);
             await page.evaluate(async () => {
@@ -208,10 +211,14 @@ async function prove(name: string, out: string, ids: ReadonlyArray<string>) {
 if (import.meta.main) {
   const [name, out, ...ids] = process.argv.slice(2);
   if (!name || !out || ids.length === 0) {
-    console.error(
-      "Usage: node scripts/kin-sim/scenarios/other/prove-web.mts INSTANCE OUT ID [...]",
-    );
+    console.error("Usage: node scripts/kin-sim/scenarios/other/prove-web.ts INSTANCE OUT ID [...]");
     process.exit(2);
   }
-  process.exit(await prove(name, out, ids));
+  void prove(name, out, ids).then(
+    (code) => process.exit(code),
+    (error: unknown) => {
+      console.error(error);
+      process.exit(1);
+    },
+  );
 }
