@@ -175,6 +175,7 @@ export class Simulator {
             ? "shaped"
             : "live",
       rules,
+      ruleHits: this.rules.observations,
       tape: {
         ...this.tape.state,
         ...(this.tape.state.loaded

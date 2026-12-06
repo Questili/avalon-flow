@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import { replace } from "./list-variants.ts";
 import { moreMoney, plainMoney } from "./money-plain.ts";
 import { hang } from "./read-faults.ts";
@@ -84,6 +85,7 @@ export const goalEditing = {
 
 export const goalPending = {
   id: "other.goals.mark-reached-pending",
+  webProof: otherWebProof("other.goals.mark-reached-pending"),
   title: "Goals: reached write remains pending",
   covers: ["web.goals.pending-kin-goals-reached", "web.goals.pending-kin-goals-remove"],
   as: "owner",
@@ -137,6 +139,7 @@ export const goalEditPin = {
 export const goalEditPinPending = {
   ...goalPending,
   id: "other.goals.edit-pin-pending",
+  webProof: otherWebProof("other.goals.edit-pin-pending"),
   title: "Goals: Pin to a chat is disabled until the current edit saves",
   covers: ["web.goals.pending-kin-pins-copy-pintochat"],
   rules: [...pinRules, hang("kin.goals.save")],

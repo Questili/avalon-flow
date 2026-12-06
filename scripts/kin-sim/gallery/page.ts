@@ -13,6 +13,7 @@ export interface PageInput {
   readonly run: Run;
   readonly catalogue: ReadonlyArray<CatalogueEntry>;
   readonly pictures: ReadonlyMap<string, Picture>;
+  readonly detailPaths?: ReadonlyMap<string, string>;
   readonly against: {
     readonly commit: string;
     readonly results: ReadonlyMap<string, Against | null>;
@@ -20,16 +21,33 @@ export interface PageInput {
 }
 
 /** The data the page reads; kept apart from the markup so tests can check it. */
-export function pageData({ run, catalogue, pictures, against }: PageInput) {
+export const captureDetails = (capture: Capture) => {
+  const { findings, sentences, overlays, motion } = capture;
+  return { findings, sentences, overlays, motion };
+};
+
+export function pageData({ run, catalogue, pictures, against, detailPaths }: PageInput) {
   const coverage = coverageOf(catalogue, run.captures);
   return {
     run: { commit: run.commit, capturedAt: run.capturedAt },
     against: against === null ? null : { commit: against.commit },
-    captures: run.captures.map((capture: Capture) => ({
-      ...capture,
-      picture: pictures.get(capture.key) ?? { shot: null, thumb: null, width: 0, height: 0 },
-      against: against?.results.get(capture.key) ?? null,
-    })),
+    captures: run.captures.map((capture) => {
+      const {
+        findings: _findings,
+        sentences: _sentences,
+        overlays: _overlays,
+        motion: _motion,
+        groupOrder: _groupOrder,
+        ...summary
+      } = capture;
+      const detail = detailPaths?.get(capture.key);
+      return {
+        ...summary,
+        ...(detail ? { detail } : captureDetails(capture)),
+        picture: pictures.get(capture.key) ?? { shot: null, thumb: null, width: 0, height: 0 },
+        against: against?.results.get(capture.key) ?? null,
+      };
+    }),
     catalogueById: Object.fromEntries(catalogue.map((entry) => [entry.id, entry])),
     coverage: {
       rows: coverage.rows.map((row) => ({ entry: row.entry, captures: row.captures })),

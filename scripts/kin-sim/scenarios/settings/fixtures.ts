@@ -55,8 +55,22 @@ type Input = {
 };
 
 export function settings(input: Input): SimScenario {
+  const scrollAnchor = input.steps?.findLast((step) => step.do === "scroll")?.target;
+  const actionAnchor = input.steps?.findLast((step) => step.do === "tap")?.target;
+  const witness =
+    input.text !== undefined
+      ? { target: `text:${input.text}`, scroll: true }
+      : scrollAnchor
+        ? { target: scrollAnchor, scroll: true }
+        : actionAnchor
+          ? { target: actionAnchor }
+          : { target: 'css=[role=dialog][aria-label="Settings"]' };
   return {
     id: `settings.${input.name}`,
+    webProof: {
+      before: [{ do: "check", anchor: { target: "role:dialog:Settings" } }],
+      witness: [witness],
+    },
     title: input.title,
     as: input.as ?? "owner",
     covers: input.covers,

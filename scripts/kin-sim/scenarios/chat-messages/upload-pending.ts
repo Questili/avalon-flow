@@ -1,4 +1,4 @@
-import { attachmentName } from "./attachment-fixtures.ts";
+import { attachmentName, madeUpFile } from "./attachment-fixtures.ts";
 import { chatScenario, hold, phone } from "./fixtures.ts";
 
 export default chatScenario("upload-pending", "A file still uploading in the composer", {
@@ -9,6 +9,7 @@ export default chatScenario("upload-pending", "A file still uploading in the com
     ...phone("composer.attachments-draft"),
   ],
   rules: [hold("mint-attachment-pending", "attachments.createUploadUrl")],
+  webProof: { file: madeUpFile, isolated: true },
   steps: [{ do: "tap", target: "Attach files", value: attachmentName }],
   settle: { text: "0%" },
 });

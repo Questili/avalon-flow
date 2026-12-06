@@ -162,6 +162,14 @@ export function webCase(
     web: options.route ?? (options.setup ? primaryRoute + "/$chatId" : "/kin"),
     ...(options.phone ? { phone: options.phone } : {}),
   };
+  const anchor = (value: Check) => ({
+    target:
+      "label" in value
+        ? `label=${value.label}`
+        : "css" in value
+          ? `css=${value.css}`
+          : `text:${value.text}`,
+  });
   const scenario: SimScenario = {
     id: "chat-shell." + key,
     title,
@@ -170,15 +178,26 @@ export function webCase(
     open,
     ...(options.setup
       ? {
-          setup: async (sim) => {
-            await options.setup!(sim);
-          },
+          setup: async (sim) => ({ webRoute: await options.setup!(sim) }),
         }
       : {}),
     ...(options.rules ? { rules: options.rules } : {}),
     ...(options.steps ? { steps: options.steps } : {}),
     ...(options.motion ? { motion: true } : {}),
     settle: "text" in check ? check : "idle",
+    webProof: {
+      witness: [anchor(check)],
+      exactPath: true,
+      public: open.web.startsWith("/kin/invite"),
+      steady: !options.transient,
+      ...(options.hits || options.rules
+        ? { expectedRules: options.hits ?? options.rules?.map((rule) => rule.id) ?? [] }
+        : {}),
+      ...(options.when ? { before: [{ do: "check", anchor: anchor(options.when) }] } : {}),
+      ...(options.onPage ? { afterPaint: options.onPage } : {}),
+      ...(options.afterSteps ? { afterSteps: options.afterSteps } : {}),
+      ...(options.reload ? { steps: [{ do: "reload" }, ...(options.steps ?? [])] } : {}),
+    },
   };
   return {
     scenario,

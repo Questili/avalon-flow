@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { listScenarios } from "../../core/scenarios.ts";
 import { contractMethods } from "../../faults/contracts.ts";
-import { substituteRoute } from "./prove-web.ts";
+import { substituteRoute } from "../../capture/web-route.ts";
 
 describe("other screen scenarios", () => {
   it("discovery loads each scenario with a web entry, catalogue IDs and declared method rules", async () => {

@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import { hang, readFault } from "./read-faults.ts";
 import type { SimScenario } from "./types.local.ts";
 
@@ -32,6 +33,7 @@ const muteSteps = [...agentSheetReady.steps, { do: "tap", target: "Mute notifica
 export const agentSheetMutePending = {
   ...agentSheetReady,
   id: "other.agent-sheet.mute-pending",
+  webProof: otherWebProof("other.agent-sheet.mute-pending"),
   title: "Agent chat details: the mute change is in flight",
   covers: ["web.agent-sheet.pending"],
   rules: [hang(mute)],

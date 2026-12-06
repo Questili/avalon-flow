@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import { KinPeopleListDevicesResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { replace } from "./list-variants.ts";
@@ -38,6 +39,7 @@ export const devicesEmpty = {
 export const devicesLinkPending = {
   ...devicesFailed,
   id: "other.devices.link-pending",
+  webProof: otherWebProof("other.devices.link-pending"),
   title: "Your devices: making the one-time link",
   covers: ["web.your-devices.pending"],
   rules: [hang(link)],

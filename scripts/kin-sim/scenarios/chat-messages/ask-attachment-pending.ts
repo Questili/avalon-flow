@@ -1,3 +1,4 @@
+import { madeUpFile } from "./attachment-fixtures.ts";
 import { ChatAttachmentId, type KinAskBlocks } from "@t3tools/contracts";
 import { choiceScene } from "./choice-fixtures.ts";
 import { hold, phone } from "./fixtures.ts";
@@ -33,6 +34,7 @@ export default choiceScene("ask-attachment-pending", "A question waits for a rep
     addressedTo: { kind: "owner_level" },
   },
   rules: [hold("proof-upload-hung", "attachments.createUploadUrl")],
+  webProof: { file: madeUpFile, isolated: true },
   steps: [{ do: "tap", target: "Add a file", value: file }],
   settle: { text: `Uploading ${file}…` },
 });

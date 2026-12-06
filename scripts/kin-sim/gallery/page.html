@@ -83,6 +83,26 @@
       (() => {
         const DATA = JSON.parse(document.getElementById("gallery-data").textContent || "{}");
         const ALL = DATA.captures;
+        const byWorst = (a, b) =>
+          Number(a.kitMissing || !!a.note) - Number(b.kitMissing || !!b.note) ||
+          b.counts.high - a.counts.high ||
+          b.counts.medium - a.counts.medium ||
+          b.counts.low - a.counts.low;
+        const WORST = [...ALL].sort(byWorst);
+        const PAGE_SIZE = 100;
+        const paged = (rows, key) => {
+          const page = Math.min(
+            Math.max(Number(route.params.get(key)) || 0, 0),
+            Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1),
+          );
+          const start = page * PAGE_SIZE;
+          const end = Math.min(start + PAGE_SIZE, rows.length);
+          const toolbar =
+            rows.length > PAGE_SIZE
+              ? `<div class="toolbar"><button class="quiet" data-page="${key}" data-next="${page - 1}" ${page === 0 ? "disabled" : ""}>Previous</button><span class="num">${start + 1}–${end} of ${rows.length}</span><button class="quiet" data-page="${key}" data-next="${page + 1}" ${end === rows.length ? "disabled" : ""}>Next</button></div>`
+              : "";
+          return { rows: rows.slice(start, end), toolbar };
+        };
         const BY_KEY = new Map(ALL.map((c) => [c.key, c]));
         const MARKS_KEY = `kin-sim-gallery:marks:${DATA.run.commit}`;
         const THEME_KEY = "kin-sim-gallery:theme";
@@ -101,6 +121,9 @@
           ["empty", "Empty areas"],
         ];
         const FILTERS = [
+          ["area", "Area"],
+          ["pose", "Pose"],
+          ["order", "Order"],
           ["surface", "Surface"],
           ["theme", "Theme"],
           ["size", "Size"],
@@ -194,10 +217,12 @@
         };
         const matches = (c) => {
           const p = route.params;
-          for (const field of ["surface", "theme", "size", "role", "kind"]) {
+          for (const field of ["area", "surface", "theme", "size", "role", "kind"]) {
             const want = p.get(field);
             if (want && c[field] !== want) return false;
           }
+          const pose = p.get("pose");
+          if (pose && `${c.surface} ${c.theme} ${c.size}` !== pose) return false;
           const f = p.get("findings");
           if (f === "any" && c.counts.high + c.counts.medium + c.counts.low === 0) return false;
           if (f === "high" && c.counts.high === 0) return false;
@@ -216,7 +241,7 @@
         };
         let list = ALL.filter(matches);
         const refilter = () => {
-          list = ALL.filter(matches);
+          list = (route.params.get("order") === "worst" ? WORST : ALL).filter(matches);
           ui.focus = Math.min(ui.focus, Math.max(0, list.length - 1));
         };
 
@@ -250,7 +275,7 @@
           const p = route.params;
           const pick = (name, label, options) => {
             const value = p.get(name) || "";
-            return `<label class="pick">${label}<select data-filter="${name}" class="${value ? "set" : ""}"><option value="">All</option>${options
+            return `<label class="pick">${label}<select data-filter="${name}" class="${value ? "set" : ""}"><option value="">${name === "order" ? "Grouped by screen" : "All"}</option>${options
               .map(
                 ([v, text]) =>
                   `<option value="${esc(v)}" ${v === value ? "selected" : ""}>${esc(text)}</option>`,
@@ -260,6 +285,14 @@
           const plain = (field) => valuesOf(field).map((v) => [v, v]);
           bar.innerHTML = [
             `<input type="search" id="q" placeholder="Search id or screen  ( / )" value="${esc(p.get("q") || "")}" aria-label="Search by id or screen name">`,
+            pick("area", "Area", plain("area")),
+            pick(
+              "pose",
+              "Pose",
+              [...new Set(ALL.map((c) => `${c.surface} ${c.theme} ${c.size}`))]
+                .sort()
+                .map((pose) => [pose, pose]),
+            ),
             pick("surface", "Surface", plain("surface")),
             pick("theme", "Theme", plain("theme")),
             pick("size", "Width / text", plain("size")),
@@ -271,6 +304,7 @@
               ["none", "No findings"],
               ["marked", "Marked as wrong"],
             ]),
+            pick("order", "Order", [["worst", "Worst findings first"]]),
             DATA.against
               ? `<button class="quiet" id="changed" aria-pressed="${p.get("changed") ? "true" : "false"}">Changed since ${esc(DATA.against.commit)}</button>`
               : "",
@@ -285,6 +319,7 @@
           refilter();
           renderFilters();
           renderGrid(true);
+          document.querySelector(`select[data-filter="${el.dataset.filter}"]`)?.focus();
         });
         $("#filters").addEventListener("input", (event) => {
           const el = /** @type {HTMLInputElement} */ (event.target);
@@ -318,10 +353,11 @@
           let y = 0;
           let row = -1;
           let at = 0;
+          const worst = route.params.get("order") === "worst";
           while (at < list.length) {
-            const screen = list[at].screen;
+            const screen = worst ? "Worst findings first" : list[at].screen;
             let end = at;
-            while (end < list.length && list[end].screen === screen) end++;
+            while (end < list.length && (worst || list[end].screen === screen)) end++;
             const members = list.slice(at, end);
             const high = members.filter((c) => c.counts.high > 0).length;
             const marked = members.filter((c) => marks[c.key]).length;
@@ -368,8 +404,8 @@
             : `<span class="none">No picture</span>`;
           return `<button class="cell${item.index === ui.focus ? " focus" : ""}" data-i="${item.index}" style="left:${item.x}px;top:${item.y}px;width:${layout.cellW}px;height:${layout.cellH}px" title="${esc(c.key)}">
 <div class="thumb">${img}</div>
-<div class="cap1"><span class="state">${esc(c.state)}</span>${sevBadges(c.counts)}</div>
-<div class="cap2"><span class="meta">${esc(c.surface)} ${esc(c.theme)} ${esc(c.size)} ${esc(c.role)}</span>${marks[c.key] ? '<span class="flag">Marked</span>' : ""}${changed}</div></button>`;
+<div class="cap1"><span class="state">${esc(route.params.get("order") === "worst" ? c.screen + ": " + c.state : c.state)}</span>${sevBadges(c.counts)}</div>
+<div class="cap2"><span class="meta">${esc(c.surface)} ${esc(c.theme)} ${esc(c.size)} ${esc(c.role)}</span>${marks[c.key] ? '<span class="flag">Marked</span>' : ""}${changed}${c.note ? `<span class="meta" title="${esc(c.note)}">PDF not drawn</span>` : ""}</div></button>`;
         };
 
         let drawn = "";
@@ -739,7 +775,8 @@ ${c.against ? `<div class="meta">${c.against.share === 0 ? "No pixel changed" : 
 <section><div class="markbox${mark ? " on" : ""}"><label><input type="checkbox" id="mark" ${mark ? "checked" : ""}> Looks wrong <kbd>x</kbd></label>
 <input type="text" id="mark-note" placeholder="One line: what is wrong" value="${esc(mark ? mark.note : "")}" ${mark ? "" : "hidden"} aria-label="What looks wrong"></div></section>
 <section><h3>${esc(findingOverlays.has(ui.overlay) && ui.overlay !== "findings" ? checks[ui.overlay] : "Findings")}</h3>${findings}</section>
-${c.kitMissing ? "" : `<section><h3>Scorecard</h3><dl class="screen-score">${score}</dl></section>`}
+${c.note ? `<p class="lead">${esc(c.note)}</p>` : ""}
+${c.kitMissing || c.note ? "" : `<section><h3>Scorecard</h3><dl class="screen-score">${score}</dl></section>`}
 ${c.sentences.length ? `<section><h3>Measurements</h3><ul>${c.sentences.map((s) => `<li>${esc(s)}</li>`).join("")}</ul></section>` : ""}
 ${motion}
 <section><h3>Catalogue</h3>${catalogue}</section>
@@ -773,10 +810,37 @@ ${motion}
           ].join("")}</div>`;
         };
 
+        const details = new Map();
+        const loadDetails = (capture) => {
+          if (details.has(capture.key)) return details.get(capture.key);
+          const load = new Promise((resolve, reject) => {
+            const script = document.createElement("script");
+            script.src = capture.detail;
+            script.onload = () => {
+              const data = script.captureDetails;
+              script.remove();
+              if (data) resolve(data);
+              else reject(new Error("Missing capture details"));
+            };
+            script.onerror = () => {
+              script.remove();
+              reject(new Error("Capture details could not be read"));
+            };
+            document.head.append(script);
+          });
+          details.set(capture.key, load);
+          if (details.size > 32) details.delete(details.keys().next().value);
+          load.catch(() => {
+            if (details.get(capture.key) === load) details.delete(capture.key);
+          });
+          return load;
+        };
         let current = null;
+        let detailRequest = 0;
         const openDetail = (key) => go(`/s/${encodeURIComponent(key)}`);
-        const renderDetail = () => {
-          const c = BY_KEY.get(route.key);
+        const renderDetail = async () => {
+          const request = ++detailRequest;
+          let c = BY_KEY.get(route.key);
           if (!c) {
             $("#detail").hidden = false;
             $("#side").innerHTML =
@@ -784,6 +848,24 @@ ${motion}
             $("#stage-view").innerHTML = "";
             $("#stage-bar").innerHTML = `<button class="quiet" data-act="close">Back</button>`;
             return;
+          }
+          if (c.detail) {
+            $("#detail").hidden = false;
+            if (current?.key !== c.key) {
+              current = null;
+              $("#stage-bar").innerHTML = '<button class="quiet" data-act="close">Back</button>';
+              $("#side").innerHTML = '<p role="status">Loading measurements…</p>';
+              $("#stage-view").innerHTML = "";
+            }
+            try {
+              c = { ...c, ...(await loadDetails(c)) };
+            } catch {
+              if (route.view === "detail" && request === detailRequest)
+                $("#side").innerHTML =
+                  "<p>Could not load this capture’s measurements. Rebuild the gallery and try again.</p>";
+              return;
+            }
+            if (route.view !== "detail" || request !== detailRequest) return;
           }
           if (current?.key !== c.key) {
             ui.pinnedFinding = ui.hoverFinding = null;
@@ -806,8 +888,9 @@ ${motion}
 
         $("#stage-bar").addEventListener("click", (event) => {
           const el = /** @type {HTMLElement} */ (event.target).closest("button");
-          if (!el || !current) return;
+          if (!el) return;
           if (el.dataset.act === "close") return closeDetail();
+          if (!current) return;
           if (el.dataset.act === "prev") return step(-1);
           if (el.dataset.act === "next") return step(1);
           if (el.dataset.act === "overlays") ui.overlaysOn = !ui.overlaysOn;
@@ -919,20 +1002,22 @@ ${motion}
           const findCounts = (c) => (checkKey ? c.scorecard[checkKey] : c.counts);
           const score = (c, key) => {
             if (key === "screen") return c.screen;
-            if (c.kitMissing) return -1;
+            if (c.kitMissing || c.note) return -1;
             const counts = findCounts(c);
             return counts[key];
           };
           const ranked =
             sort.key === "worst"
               ? [...ALL].sort((a, b) => {
-                  if (a.kitMissing !== b.kitMissing)
-                    return Number(a.kitMissing) - Number(b.kitMissing);
+                  const unscored =
+                    Number(a.kitMissing || !!a.note) - Number(b.kitMissing || !!b.note);
+                  if (unscored) return unscored;
                   const x = findCounts(a),
                     y = findCounts(b);
                   return sort.dir * (x.high - y.high || x.medium - y.medium || x.low - y.low);
                 })
               : sortRows(ALL, sort, score);
+          const page = paged(ranked, "scorePage");
           $("#page").innerHTML = `<h2>Scorecards</h2>
 <p class="lead">${scores.measured} measured captures across ${scores.screens} screens. A screen counts once per surface in the run summary, even when several poses flag it.</p>
 <h3>Run summary</h3>
@@ -944,12 +1029,13 @@ ${scores.checks.map((c) => `<tr><td><button class="quiet small" data-check="${es
 <div class="score-table"><table class="data num"><thead><tr><th>Group direction</th><th class="n">First</th><th class="n">Middle</th><th class="n">Last</th></tr></thead><tbody>
 ${scores.order.map((c) => `<tr><td>${esc(c.axis)}</td><td class="n">${c.first} <span class="meta">(${c.firstScreens} ${c.firstScreens === 1 ? "screen" : "screens"})</span></td><td class="n">${c.middle} <span class="meta">(${c.middleScreens} ${c.middleScreens === 1 ? "screen" : "screens"})</span></td><td class="n">${c.last} <span class="meta">(${c.lastScreens} ${c.lastScreens === 1 ? "screen" : "screens"})</span></td></tr>`).join("")}
 </tbody></table></div>
+${page.toolbar}
 <h3>${checkKey ? esc(checks[checkKey]) + " by capture" : "All findings by capture"}${checkKey ? ' <button class="quiet small" data-check="">Clear check</button>' : ""}</h3>
 <div class="score-table"><table class="data num"><thead><tr>${th("Screen", "screen", sort, "score")}<th>Pose</th>${th("Worst first", "worst", sort, "score", true)}${th("High", "high", sort, "score", true)}${th("Medium", "medium", sort, "score", true)}${th("Low", "low", sort, "score", true)}</tr></thead><tbody>
-${ranked
+${page.rows
   .map((c) => {
     const counts = findCounts(c);
-    return `<tr><td><a href="#/s/${encodeURIComponent(c.key)}">${esc(c.screen)}</a></td><td>${esc([c.surface, c.theme, c.size].join(" "))}</td>${c.kitMissing ? '<td colspan="4">Not measured</td>' : `<td class="n">${total(counts)}</td><td class="n">${counts.high}</td><td class="n">${counts.medium}</td><td class="n">${counts.low}</td>`}</tr>`;
+    return `<tr><td><a href="#/s/${encodeURIComponent(c.key)}">${esc(c.screen)}</a></td><td>${esc([c.surface, c.theme, c.size].join(" "))}</td>${c.note ? `<td colspan="4">${esc(c.note)}</td>` : c.kitMissing ? '<td colspan="4">Not measured</td>' : `<td class="n">${total(counts)}</td><td class="n">${counts.high}</td><td class="n">${counts.medium}</td><td class="n">${counts.low}</td>`}</tr>`;
   })
   .join("")}
 </tbody></table></div>`;
@@ -968,6 +1054,8 @@ ${ranked
             entryGet,
           );
           const failed = DATA.failed;
+          const failPage = paged(failed, "failurePage");
+          const entryPage = paged(shown, "entryPage");
           $("#page").innerHTML = `<h2>Coverage</h2>
 <p class="lead num">${rows.length.toLocaleString()} catalogue entries; ${(rows.length - missing).toLocaleString()} have at least one capture and ${missing.toLocaleString()} have none. ${failed.length ? `${failed.length} ${failed.length === 1 ? "capture" : "captures"} failed.` : "No capture failed."}${
             DATA.coverage.unknownCovers.length
@@ -979,11 +1067,11 @@ ${rows.length === 0 ? `<p class="lead">No catalogue was found. Pass <span class=
 <table class="data num"><thead><tr>${th("Screen", "screen", ui.screensSort, "screens")}${th("Surface", "surface", ui.screensSort, "screens")}${th("Entries", "entries", ui.screensSort, "screens", true)}${th("Captured", "captured", ui.screensSort, "screens", true)}${th("Missing", "missing", ui.screensSort, "screens", true)}</tr></thead><tbody>
 ${screens.map((s) => `<tr class="${s.captured < s.entries ? "missing" : ""}"><td>${esc(s.screen)}</td><td>${esc(s.surface)}</td><td class="n">${s.entries}</td><td class="n">${s.captured}</td><td class="n${s.captured < s.entries ? " miss" : ""}">${s.entries - s.captured}</td></tr>`).join("")}
 </tbody></table>
-${failed.length ? `<h2>Failed to capture</h2><table class="data"><thead><tr><th>Scenario</th><th>Variant</th><th>Error</th></tr></thead><tbody>${failed.map((f) => `<tr class="missing"><td class="mono">${esc(f.scenario)}</td><td>${esc([f.surface, f.theme, f.size].filter(Boolean).join(" "))}</td><td>${esc(f.error)}</td></tr>`).join("")}</tbody></table>` : ""}
-<h2>Entries</h2>
+${failed.length ? `<h2>Failed to capture</h2>${failPage.toolbar}<table class="data"><thead><tr><th>Scenario</th><th>Variant</th><th>Error</th></tr></thead><tbody>${failPage.rows.map((f) => `<tr class="missing"><td class="mono">${esc(f.scenario)}</td><td>${esc([f.surface, f.theme, f.size].filter(Boolean).join(" "))}</td><td>${esc(f.error)}</td></tr>`).join("")}</tbody></table>` : ""}
+<h2>Entries</h2>${entryPage.toolbar}
 <div class="toolbar"><label><input type="checkbox" id="only-missing" ${onlyMissing ? "checked" : ""}> Only entries with no capture</label><span class="num" style="color:var(--muted)">${shown.length} shown</span></div>
 <table class="data"><thead><tr>${th("Entry", "id", ui.coverageSort, "entries")}${th("Surface", "surface", ui.coverageSort, "entries")}${th("Screen", "screen", ui.coverageSort, "entries")}${th("State", "state", ui.coverageSort, "entries")}${th("Roles", "roles", ui.coverageSort, "entries")}${th("Source", "source", ui.coverageSort, "entries")}${th("Captures", "captures", ui.coverageSort, "entries", true)}</tr></thead><tbody>
-${shown
+${entryPage.rows
   .map(
     (r) =>
       `<tr class="${r.captures === 0 ? "missing" : ""}"><td class="mono">${r.captures ? `<a href="#/?q=${encodeURIComponent(r.entry.id)}">${esc(r.entry.id)}</a>` : esc(r.entry.id)}</td><td>${esc(r.entry.surface)}</td><td>${esc(r.entry.screen)}</td><td>${esc(r.entry.state)}</td><td>${esc(r.entry.roles.join(", "))}</td><td class="mono">${esc(r.entry.source)}</td><td class="n num${r.captures === 0 ? " miss" : ""}">${r.captures}</td></tr>`,
@@ -992,6 +1080,14 @@ ${shown
 </tbody></table>`;
         };
         $("#page").addEventListener("click", (event) => {
+          const pager = event.target.closest("[data-page]");
+          if (pager) {
+            setParam(pager.dataset.page, pager.dataset.next);
+            if (route.view === "scores") renderScores();
+            else renderCoverage();
+            document.querySelector(`[data-page="${pager.dataset.page}"]:not([disabled])`)?.focus();
+            return;
+          }
           const filter = event.target.closest("[data-check]");
           if (filter && route.view === "scores") {
             const key = filter.dataset.check;

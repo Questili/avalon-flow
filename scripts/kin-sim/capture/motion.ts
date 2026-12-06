@@ -4,11 +4,11 @@ import * as NodePath from "node:path";
 import type { Page } from "playwright-core";
 import sharp from "sharp";
 import { writeJson } from "./manifest.ts";
-import type { Step } from "../types.ts";
+import type { WebAction } from "../types.ts";
 
 interface Input {
   readonly index: number;
-  readonly action: Step["do"];
+  readonly action: WebAction["do"];
   readonly at: number;
   readonly x?: number;
   readonly y?: number;
@@ -104,7 +104,11 @@ export function motionNumbers(
   });
 }
 
-export async function startMotion(page: Page, dir: string) {
+export async function startMotion(
+  page: Page,
+  dir: string,
+  audit?: (shot: Buffer) => Promise<void>,
+) {
   await NodeFSP.mkdir(NodePath.join(dir, "frames"), { recursive: true });
   const cdp = await page.context().newCDPSession(page);
   const raw: Array<{ at: number; jpg: Buffer }> = [];
@@ -125,7 +129,7 @@ export async function startMotion(page: Page, dir: string) {
     maxHeight: 900,
   });
   return {
-    step: async (index: number, action: Step["do"]) =>
+    step: async (index: number, action: WebAction["do"]) =>
       page.evaluate(`globalThis.kinSimMotion.step = ${JSON.stringify({ index, action })}`),
     stop: async () => {
       await page.waitForTimeout(800);
@@ -135,6 +139,7 @@ export async function startMotion(page: Page, dir: string) {
       const observed = (await page.evaluate(
         "globalThis.kinSimMotion.observations",
       )) as Observations;
+      if (audit) for (const { jpg } of raw) await audit(jpg);
       const frames: Frame[] = [];
       for (const { at, jpg } of raw.sort((a, b) => a.at - b.at)) {
         const file = `frames/${String(frames.length).padStart(4, "0")}.jpg`;

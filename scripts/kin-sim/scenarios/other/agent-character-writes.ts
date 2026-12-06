@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import editing from "./agent-character-edit.ts";
 import { hang, readFault } from "./read-faults.ts";
 import type { SimScenario } from "./types.local.ts";
@@ -6,6 +7,7 @@ const method = "kin.lead.character.set";
 export const saveCharacterPending = {
   ...editing,
   id: "other.agent-page.character-save-pending",
+  webProof: otherWebProof("other.agent-page.character-save-pending"),
   title: "Agent character: saving the owner's instructions",
   covers: [
     "web.agent-page.variant-canshare",
@@ -28,6 +30,7 @@ export const saveCharacterPending = {
 export const saveCharacterRefused = {
   ...saveCharacterPending,
   id: "other.agent-page.character-save-refused",
+  webProof: otherWebProof("other.agent-page.character-save-refused"),
   title: "Agent character: the host refuses the edit",
   covers: ["web.agent-page.failed-asyncresult-isfailure-outcome-3"],
   rules: [readFault(method, "refused")],

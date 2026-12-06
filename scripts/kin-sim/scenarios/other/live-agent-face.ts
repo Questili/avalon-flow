@@ -1,7 +1,9 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import type { SimScenario } from "./types.local.ts";
 
 export default {
   id: "other.agent-face.live",
+  webProof: otherWebProof("other.agent-face.live"),
   title: "Chat header: the agent uses its layered live avatar",
   covers: ["web.agent-face.variant-props-face-live"],
   as: "owner",

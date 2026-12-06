@@ -5,8 +5,8 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 
-import { compareRuns, thumbnails, writeSheets } from "./images.ts";
-import { renderPage } from "./page.ts";
+import { ASSETS, compareRuns, pool, thumbnails, writeSheets } from "./images.ts";
+import { captureDetails, inlineJson, renderPage } from "./page.ts";
 import { readCatalogue, readRun } from "./run.ts";
 
 const HERE = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
@@ -37,8 +37,25 @@ export async function build(options: BuildOptions) {
       results: await compareRuns(runDir, otherDir, run.captures, other.captures),
     };
   }
+  const detailPaths = new Map<string, string>();
+  if (run.captures.length > 500) {
+    const dir = `${ASSETS}/details`;
+    NodeFS.mkdirSync(NodePath.join(runDir, dir), { recursive: true });
+    await pool(
+      run.captures.map((capture, index) => ({ capture, index })),
+      8,
+      async ({ capture, index }) => {
+        const path = `${dir}/${index}.js`;
+        await NodeFS.promises.writeFile(
+          NodePath.join(runDir, path),
+          `document.currentScript.captureDetails = ${inlineJson(captureDetails(capture))};\n`,
+        );
+        detailPaths.set(capture.key, path);
+      },
+    );
+  }
   const page = NodePath.join(runDir, "index.html");
-  NodeFS.writeFileSync(page, renderPage({ run, catalogue, pictures, against }));
+  NodeFS.writeFileSync(page, renderPage({ run, catalogue, pictures, against, detailPaths }));
   const sheets =
     options.sheets === true ? await writeSheets(runDir, run.captures, pictures, run.commit) : [];
   return { page, run, catalogue, sheets };

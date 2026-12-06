@@ -53,12 +53,52 @@ export interface CatalogueEntry {
   readonly scenario?: string;
 }
 
+export type WebAnchor = {
+  readonly target: string;
+  readonly within?: string;
+  readonly hidden?: boolean;
+  readonly disabled?: boolean;
+  readonly scroll?: boolean;
+};
+
+export type WebAction =
+  | Step
+  | { readonly do: "reload" }
+  | { readonly do: "resize"; readonly width: number; readonly height: number }
+  | { readonly do: "check"; readonly anchor: WebAnchor }
+  | { readonly do: "files"; readonly target: string; readonly names: ReadonlyArray<string> };
+
+export interface WebProof {
+  readonly witness?: ReadonlyArray<WebAnchor>;
+  readonly narrowSteps?: ReadonlyArray<WebAction>;
+  readonly narrowWitness?: ReadonlyArray<WebAnchor>;
+  readonly before?: ReadonlyArray<WebAction>;
+  readonly after?: ReadonlyArray<WebAction>;
+  readonly steady?: boolean;
+  readonly public?: boolean;
+  readonly exactPath?: boolean;
+  readonly expectedRules?: ReadonlyArray<string>;
+  readonly isolated?: boolean;
+  readonly steps?: ReadonlyArray<WebAction>;
+  readonly preparePage?: (page: import("playwright-core").Page) => Promise<void>;
+  readonly afterPaint?: (sim: SimHandle) => Promise<void>;
+  readonly afterSteps?: (sim: SimHandle) => Promise<void>;
+  readonly setupAfter?: { readonly anchor: WebAnchor; readonly rules?: ReadonlyArray<SimRule> };
+  readonly check?: (page: import("playwright-core").Page) => Promise<void>;
+  readonly file?: (name: string) => Promise<{ name: string; mimeType: string; buffer: Buffer }>;
+}
+
+export interface ScenarioPreparation {
+  readonly webRoute?: string;
+  readonly routeValues?: Readonly<Record<string, string>>;
+}
+
 export interface SimScenario {
   readonly id: string;
   readonly title: string;
   readonly covers: ReadonlyArray<string>;
   readonly as: Role;
-  readonly setup?: (sim: SimHandle) => Promise<void>;
+  readonly setup?: (sim: SimHandle) => Promise<void | ScenarioPreparation>;
   readonly rules?: ReadonlyArray<SimRule>;
   readonly tape?: string;
   readonly clock?: number;
@@ -66,6 +106,7 @@ export interface SimScenario {
   readonly steps?: ReadonlyArray<Step>;
   readonly settle: Settle;
   readonly motion?: boolean;
+  readonly webProof?: WebProof;
 }
 
 export interface SimMethod {
@@ -79,6 +120,7 @@ export interface SimState {
   readonly mode: "live" | "shaped" | "taped" | "synthetic";
   readonly instance?: string;
   readonly rules: ReadonlyArray<SimRule & { readonly hits: number }>;
+  readonly ruleHits?: Readonly<Record<string, number>>;
   readonly tape: {
     readonly loaded: boolean;
     readonly recording: boolean;
@@ -283,12 +325,27 @@ export interface CaptureEntry extends CaptureIdentity {
   readonly kit: string;
   readonly kitSummary: { readonly pending: true } | Readonly<Record<string, unknown>>;
   readonly motion?: string;
+  readonly note?: string;
+  readonly hostNameAudit?: "passed";
+  readonly witness?: ReadonlyArray<string>;
+  readonly ruleHits?: Readonly<Record<string, number>>;
+  readonly commit?: string;
 }
 
 export interface CaptureManifest {
   readonly version: 1;
   readonly commit: string;
   readonly capturedAt: string;
+  readonly requested?: ReadonlyArray<{
+    readonly surface: CaptureSurface;
+    readonly scenarios: number;
+    readonly poses: number;
+  }>;
+  readonly lastPass?: {
+    readonly attempted: number;
+    readonly seconds: number;
+    readonly posesPerHour: number;
+  };
   readonly captures: ReadonlyArray<CaptureEntry>;
   readonly failed: ReadonlyArray<CaptureIdentity & { readonly error: string }>;
 }

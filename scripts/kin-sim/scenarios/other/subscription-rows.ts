@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import { KinListDefinition, KinWorkListResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { fixtureCurrency } from "./fixture-currency.ts";
@@ -218,6 +219,7 @@ export const subscriptionCancelSucceeded = {
 export const subscriptionNoticeUndoHeld = {
   ...subscriptionCancelSucceeded,
   id: "other.subscriptions.notice-undo-held",
+  webProof: otherWebProof("other.subscriptions.notice-undo-held"),
   title: "Subscriptions: the notice's Undo is disabled while a second cancellation is in flight",
   covers: ["web.subscriptions.pending-undo"],
   setup: cancellationFixture(true),

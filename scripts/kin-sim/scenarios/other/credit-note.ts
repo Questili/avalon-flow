@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import { KinRecordKey } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { fixtureCurrency } from "./fixture-currency.ts";
@@ -65,6 +66,7 @@ export const creditNextNumber = {
 export const creditIssuePending = {
   ...creditDraft,
   id: "other.credit-note.issue-pending",
+  webProof: otherWebProof("other.credit-note.issue-pending"),
   title: "Credit note: Issue submitted and still pending",
   covers: ["web.credit-note-row.pending-kin-credit-notes-issue", "web.credit-note-row.pending"],
   rules: [replace(nextNumber, { number: "CN/SIM/001" }), hang("kin.work.issue")],
@@ -78,6 +80,7 @@ export const creditIssuePending = {
 export const creditVoidPending = {
   ...creditDraft,
   id: "other.credit-note.void-pending",
+  webProof: otherWebProof("other.credit-note.void-pending"),
   title: "Credit note: Void submitted and still pending",
   covers: ["web.credit-note-row.pending-kin-credit-notes-voidaction"],
   rules: [hang("kin.work.void")],
@@ -109,6 +112,7 @@ export const creditInvalid = {
 export const creditSavePending = {
   ...creditInvalid,
   id: "other.credit-note.save-pending",
+  webProof: otherWebProof("other.credit-note.save-pending"),
   title: "Credit note: Save draft is still in progress",
   covers: [
     "web.credit-note-row.pending-kin-credit-notes-savedraft",

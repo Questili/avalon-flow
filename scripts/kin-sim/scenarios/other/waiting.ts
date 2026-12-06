@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import {
   KinAsksGetRpc,
   KinChoiceCardState,
@@ -167,6 +168,7 @@ export const waitingQuestion = {
 export const waitingPending = {
   ...question,
   id: "other.waiting.answer-pending",
+  webProof: otherWebProof("other.waiting.answer-pending"),
   title: "Waiting on you: the answer is still being saved",
   covers: [
     "web.waiting-on-you-question.pending-2",
@@ -289,6 +291,7 @@ export const waitsForTeammate = {
 export const waitingDialogRetry = {
   ...waitingQuestion,
   id: "other.waiting.dialog-retry",
+  webProof: otherWebProof("other.waiting.dialog-retry"),
   title: "Needs attention: the full question read failed and can be retried",
   covers: [
     "web.waiting-on-you-question.failed-const-failure-asyncresult-isfailure-result",

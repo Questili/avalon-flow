@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import { hang } from "./read-faults.ts";
 import type { SimScenario } from "./types.local.ts";
 
@@ -23,6 +24,7 @@ export const brandFonts = {
 export const brandPending = {
   ...brandEdit,
   id: "other.company-brand.saving",
+  webProof: otherWebProof("other.company-brand.saving"),
   title: "Company brand: save in progress",
   covers: [
     "web.company-brand.pending",

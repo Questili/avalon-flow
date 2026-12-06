@@ -1,4 +1,4 @@
-import { attachmentName } from "./attachment-fixtures.ts";
+import { attachmentName, madeUpFile } from "./attachment-fixtures.ts";
 import { chatScenario, hold, phone, sendSteps, web } from "./fixtures.ts";
 
 export default chatScenario(
@@ -11,6 +11,7 @@ export default chatScenario(
       ...phone("message.pending-with-files"),
     ],
     rules: [hold("send-file-pending", "kin.messages.send")],
+    webProof: { file: madeUpFile, isolated: true },
     steps: [
       { do: "tap", target: "Attach files", value: attachmentName },
       ...sendSteps("Here are the print collection notes."),
