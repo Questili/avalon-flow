@@ -42,6 +42,7 @@ export function mailFixture(
     readonly state?: RuleState;
     readonly count?: number;
     readonly missingLead?: boolean;
+    readonly atLimit?: boolean;
     readonly extra?: ReadonlyArray<SimRule>;
   } = {},
 ): Setup {
@@ -82,8 +83,8 @@ export function mailFixture(
           pausedWhy: state === "paused" ? "person" : null,
           monthlyCap: 25,
           month: "2026-12",
-          fired: 0,
-          atLimit: false,
+          fired: options.atLimit === true ? 25 : 0,
+          atLimit: options.atLimit ?? false,
           lastWakeAt: null,
           createdAt: start,
           updatedAt: start,
@@ -103,3 +104,41 @@ export function mailFixture(
     ]);
   };
 }
+
+export const mailHistoryEmpty = answer("kin.mailRules.history", { entries: [] });
+
+export const longMailHistory = answer("kin.mailRules.history", {
+  entries: Array.from({ length: 30 }, (_, index) => ({
+    kind: "mail",
+    arrivalId: `settings-mail-history-${index + 1}`,
+    fromAddress: `edition-${index + 1}@paper.example`,
+    receivedAt: Date.parse("2026-12-03T09:00:00Z") - index * 3_600_000,
+    noticedAt: Date.parse("2026-12-03T09:05:00Z") - index * 3_600_000,
+    state: index % 2 === 0 ? "woke" : "held_cap",
+    outcome: index % 2 === 0 ? "draft" : null,
+    eventId: null,
+    wakeupId: null,
+    settledAt: null,
+    refs: null,
+  })),
+});
+
+export const mailPreviewEmpty = answer("kin.mailRules.preview", {
+  matches: [],
+  subjectCheckLimit: null,
+  partial: false,
+});
+
+export const mailPreviewPartial = answer("kin.mailRules.preview", {
+  matches: [
+    {
+      arrivalId: "settings-preview-paper",
+      fromAddress: "invoices@paper.example",
+      receivedAt: Date.parse("2026-12-05T09:00:00Z"),
+      subject: "Paper catalogue: monthly statement and supplementary price notes",
+      state: "held_unverified",
+    },
+  ],
+  subjectCheckLimit: 200,
+  partial: true,
+});

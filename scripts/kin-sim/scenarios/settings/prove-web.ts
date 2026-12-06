@@ -125,9 +125,9 @@ async function capture(
       });
       const state = await sim.state();
       for (const rule of scenario.rules ?? []) {
-        if (!state.rules.some((entry) => entry.id === rule.id && entry.hits > 0)) {
-          throw new Error(`Rule did not hit: ${rule.id}`);
-        }
+        const active = state.rules.find((entry) => entry.id === rule.id);
+        const retired = active === undefined && rule.times !== undefined && rule.times > 0;
+        if (!retired && (active?.hits ?? 0) === 0) throw new Error(`Rule did not hit: ${rule.id}`);
       }
       const path = NodePath.join(out, `${scenario.id}-${size.width}.png`);
       await Web.screenshot(session, path, false);
