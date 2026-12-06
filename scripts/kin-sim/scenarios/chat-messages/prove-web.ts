@@ -15,12 +15,15 @@ import { simHandle } from "../../core/handle.ts";
 import { applyScenario, listScenarios } from "../../core/scenarios.ts";
 import type { SimHandle, SimScenario } from "../../types.ts";
 import { madeUpFile } from "./attachment-fixtures.ts";
+import { teamRoomOf } from "./fixtures.ts";
 
 const people = { owner: "owner", "co-owner": "meera", lead: "dev", teammate: "zoya" } as const;
 
 async function chatRoute(instance: ReturnType<typeof instanceOf>, person: string, alias: string) {
   const rpc = await rpcAs(instance, person);
   try {
+    if (alias === "team")
+      return teamRoomOf(await rpc.call("kin.chats.subscribe", { orgId: ORG })).chatId;
     if (alias.startsWith("person/")) {
       const chat = await rpc.call("kin.chats.withPerson", {
         orgId: ORG,
@@ -145,6 +148,8 @@ async function perform(
         });
       } else if (step.target?.startsWith("button:")) {
         await page.getByRole("button", { name: step.target.slice(7), exact: true }).waitFor();
+      } else if (step.target?.startsWith("option:")) {
+        await page.getByRole("option", { name: step.target.slice(7), exact: true }).waitFor();
       } else if (step.target?.startsWith("link:")) {
         await page.getByRole("link", { name: step.target.slice(5) }).waitFor();
       } else if (step.target !== undefined)
