@@ -81,7 +81,7 @@ export function mailFixture(
           pausedWhy: state === "paused" ? "person" : null,
           monthlyCap: 25,
           month: "2026-12",
-          fired: state === "on" ? 3 : 0,
+          fired: 0,
           atLimit: false,
           lastWakeAt: null,
           createdAt: start,

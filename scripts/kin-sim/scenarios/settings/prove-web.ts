@@ -1,15 +1,14 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off - writes isolated browser proof and CLI diagnostics.
-import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import type { Locator, Page } from "playwright-core";
 import { SIZES } from "../../../kin-lookbook/manifest.ts";
 import { deviceInvite } from "../../../kin-verify/actors.ts";
-import { instanceOf, mintPairing, readState, ROOT } from "../../../kin-verify/instance.ts";
+import { instanceOf, mintPairing, readState } from "../../../kin-verify/instance.ts";
 import * as Web from "../../../kin-verify/web.ts";
 import { simHandle } from "../../core/handle.ts";
-import { listScenarios } from "../../core/scenarios.ts";
-import type { SimScenario } from "../../types.ts";
+import { applyScenario, listScenarios, type ScenarioModule } from "../../core/scenarios.ts";
+import type { SimHandle, SimScenario } from "../../types.ts";
 
 const personFor = { owner: "owner", "co-owner": "meera", lead: "dev", teammate: "zoya" } as const;
 const timeout = 12_000;
@@ -62,28 +61,28 @@ async function doStep(page: Page, step: Step) {
   }
 }
 
-async function capture(session: Web.WebSession, scenario: SimScenario, out: string) {
+async function capture(
+  session: Web.WebSession,
+  module: ScenarioModule,
+  sim: SimHandle,
+  out: string,
+) {
   const { page } = session;
+  const { scenario } = module;
   const url = new URL(scenario.open.web ?? "", session.web);
   if (url.origin !== session.web || url.pathname !== "/kin") {
     throw new Error("Proof needs a /kin route on the isolated web origin");
   }
   const touch = await page.context().newCDPSession(page);
+  const popups: Page[] = [];
+  const rememberPopup = (popup: Page) => {
+    popups.push(popup);
+  };
+  page.on("popup", rememberPopup);
   try {
     for (const size of SIZES) {
       await page.goto("about:blank");
-      NodeChildProcess.execFileSync(
-        process.execPath,
-        [
-          "scripts/kin-sim.ts",
-          "--instance",
-          session.instance.name,
-          "scenario",
-          "apply",
-          scenario.id,
-        ],
-        { cwd: ROOT },
-      );
+      await applyScenario(sim, module);
       await page.setViewportSize({ width: size.width, height: size.height });
       await touch.send("Emulation.setTouchEmulationEnabled", { enabled: size.width === 390 });
       await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 30_000 });
@@ -105,7 +104,7 @@ async function capture(session: Web.WebSession, scenario: SimScenario, out: stri
         await (globalThis as unknown as { document: { fonts: { ready: Promise<unknown> } } })
           .document.fonts.ready;
       });
-      const state = await simHandle(session.instance).state();
+      const state = await sim.state();
       for (const rule of scenario.rules ?? []) {
         if (!state.rules.some((entry) => entry.id === rule.id && entry.hits > 0)) {
           throw new Error(`Rule did not hit: ${rule.id}`);
@@ -114,8 +113,11 @@ async function capture(session: Web.WebSession, scenario: SimScenario, out: stri
       const path = NodePath.join(out, `${scenario.id}-${size.width}.png`);
       await Web.screenshot(session, path, false);
       console.log(path);
+      await Promise.all(popups.splice(0).map((popup) => popup.close()));
     }
   } finally {
+    page.off("popup", rememberPopup);
+    await Promise.all(popups.map((popup) => popup.close()));
     await touch.detach();
   }
 }
@@ -134,27 +136,33 @@ async function main() {
   const modules = await listScenarios(import.meta.dirname);
   const ids = requested.length === 0 ? modules.map(({ scenario }) => scenario.id) : requested;
   process.env.KIN_VERIFY_HEADLESS = "1";
+  const sim = simHandle(instance);
+  const sessions = new Map<string, Web.WebSession>();
   let failed = false;
   for (const id of ids) {
-    const scenario = modules.find((entry) => entry.scenario.id === id)?.scenario;
-    if (scenario === undefined) throw new Error(`Unknown scenario: ${id}`);
+    const module = modules.find((entry) => entry.scenario.id === id);
+    if (module === undefined) throw new Error(`Unknown scenario: ${id}`);
+    const { scenario } = module;
     if (scenario.open.web === undefined) continue;
     const person = personFor[scenario.as];
-    const sim = simHandle(instance);
-    await sim.online();
-    await sim.setRules([]);
-    const session = await Web.openWeb(instance, person, {
-      pairingUrl: () =>
-        web + "/pair#token=" + mintPairing(instance, "Settings scenario proof").token,
-      inviteSecret: () => deviceInvite(instance, person),
-    });
-    await session.page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+    let session = sessions.get(person);
+    if (session === undefined || session.page.isClosed()) {
+      await sim.online();
+      await sim.setRules([]);
+      session = await Web.openWeb(instance, person, {
+        pairingUrl: () =>
+          web + "/pair#token=" + mintPairing(instance, "Settings scenario proof").token,
+        inviteSecret: () => deviceInvite(instance, person),
+      });
+      await session.page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+      sessions.set(person, session);
+    }
     try {
-      await capture(session, scenario, out);
+      await capture(session, module, sim, out);
     } catch (error) {
       failed = true;
       console.error(id, error instanceof Error ? error.message : String(error));
-      console.error((await Web.snapshot(session, true)).slice(0, 5000));
+      console.error((await Web.snapshot(session, true).catch(() => "")).slice(0, 5000));
     }
   }
   process.exit(failed ? 1 : 0);
