@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
-import { WsRpcGroup } from "@t3tools/contracts";
+import { AuthKinChatScope, WsRpcGroup, authScopeRequiredResponse } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -185,14 +185,39 @@ it("accepts copy evidenced for a specific server method, rejecting invented or b
   );
 });
 
-it("keeps the owned web, phone and derived scenario rules source-backed", async () => {
+it("preserves both sources of client-record failure evidence", () => {
+  const method = "kin.work.party";
+  for (const [reason, message] of [
+    ["unavailable", "Work is unavailable right now. Try again."],
+    ["not_allowed", "Only the owner or a co-owner can open Clients for you."],
+  ]) {
+    const action = {
+      kind: "fail" as const,
+      error: { _tag: "KinChatError", reason, message },
+    };
+    const rule = { id: "client-record", match: { method }, action };
+    expect(() => lintRuleMessage(rule, [method])).not.toThrow();
+    expect(() =>
+      lintRuleMessage(
+        { ...rule, action: { ...action, error: { ...action.error, reason: "not_found" } } },
+        [method],
+      ),
+    ).toThrow(/no matching server message/);
+  }
+});
+
+it("keeps the web, phone and derived scenario rules source-backed", async () => {
   const { listScenarios } = await import("../core/scenarios.ts");
   const { checkScenarioFaults } = await import("./lint.ts");
   const owned = new Set([
     "chat-shell",
     "chat-messages",
+    "clients",
+    "dev-host",
+    "docs-files",
     "other",
     "money",
+    "scheduled",
     "settings",
     "work",
     "_faults",
@@ -201,11 +226,11 @@ it("keeps the owned web, phone and derived scenario rules source-backed", async 
     owned.has(path.split("/scenarios/")[1]?.split("/")[0] ?? ""),
   );
   const result = checkScenarioFaults(scenarios);
-  expect(result.count).toBeGreaterThan(500);
+  expect(result.count).toBeGreaterThanOrEqual(1_157);
   expect(result.failures).toEqual([]);
 });
 
-it("rejects both invented refusal copy and a refusal with the wrong wire permission", async () => {
+it("checks device-scope and role refusals against their distinct server gates", async () => {
   const { deviceRefusalRule } = await import("./scenario-rules.ts");
   const method = "kin.chat.history";
   const rule = deviceRefusalRule(method);
@@ -215,11 +240,27 @@ it("rejects both invented refusal copy and a refusal with the wrong wire permiss
   for (const error of [
     { ...wire, message: "This device no longer has access." },
     { ...wire, requiredPermission: "kin:work" },
+    { ...wire, requiredScope: "kin:work" },
   ]) {
     expect(() => lintRuleMessage({ ...rule, action: { kind: "fail", error } }, [method])).toThrow(
       /no matching server message/,
     );
   }
+  const roleRefusal = {
+    _tag: "EnvironmentAuthorizationError",
+    message: "Only the owner or a co-owner can do that.",
+    ...authScopeRequiredResponse(AuthKinChatScope),
+  };
+  const ownerMethod = "kin.host.statusList";
+  expect(() =>
+    lintRuleMessage(
+      { ...rule, match: { method: ownerMethod }, action: { kind: "fail", error: roleRefusal } },
+      [ownerMethod],
+    ),
+  ).not.toThrow();
+  expect(() =>
+    lintRuleMessage({ ...rule, action: { kind: "fail", error: roleRefusal } }, [method]),
+  ).toThrow(/no matching server message/);
 });
 
 it("rejects the old decoded Pulse fixture, then accepts its encoded wire payload", async () => {

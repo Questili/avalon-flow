@@ -14,6 +14,6 @@ export default scenario({
       value: { hits: [], indexed: true, asOf: docsPage.asOf },
     }),
   ],
-  steps: [type("searchbox=Search docs", "quillmaker")],
+  steps: [type("role:searchbox:Search docs", "quillmaker")],
   settle: { text: "No doc says that" },
 });

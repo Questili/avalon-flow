@@ -7,6 +7,6 @@ export default scenario({
   covers: ["web.doc-changes.notice-kin-docs-changesfailed", "phone.doc-changes.gone-after-load"],
   open: { web: docWeb + "&changes=2", phone: docPhone + " → History → version 2 → See changes" },
   setup: reviseBrief,
-  rules: [failure("kin.docs.get", "gone", { key: BRIEF, version: 1 })],
+  rules: [failure("kin.docs.get", "busy", { key: BRIEF, version: 1 })],
   settle: { text: "Couldn't load the changes" },
 });

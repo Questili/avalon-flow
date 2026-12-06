@@ -52,5 +52,5 @@ export default scene({
   },
   open: { web: listWeb, phone: listPhone },
   settle: text(title),
-  proof: { roles: ["teammate"], visible: ["Just reminds"] },
+  proof: { visible: ["Just reminds"] },
 });

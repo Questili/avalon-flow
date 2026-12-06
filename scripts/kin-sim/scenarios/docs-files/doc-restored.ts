@@ -11,5 +11,5 @@ export default scenario({
     tap(button("Restore this version")),
     tap("css=[role=alertdialog] button[aria-busy=false]"),
   ],
-  settle: { text: "partial=Restored. This is now version" },
+  settle: { text: "contains:Restored. This is now version" },
 });

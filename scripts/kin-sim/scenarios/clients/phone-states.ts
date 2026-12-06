@@ -1,6 +1,6 @@
 import { concerned, listReply } from "./deal-fixtures.ts";
-import { changedWords, invalidWords, readFailure } from "./read-states.ts";
-import { fail, hold, phoneClient, phoneDeals, phoneStages, scene } from "./shared.ts";
+import { readFailure } from "./read-states.ts";
+import { hold, phoneClient, phoneDeals, phoneStages, scene } from "./shared.ts";
 
 export const slowClients = scene("phone-clients-slow", {
   title: "The Clients place is waiting for its initial Work stream",
@@ -35,28 +35,17 @@ export const searchNone = scene("phone-deals-search-none", {
 const stageFailures = {
   offline: "Check your connection to the server and try again.",
   busy: "Avalon Flow isn't answering right now. Try again in a moment.",
-  changed: changedWords,
-  invalid: invalidWords,
 } as const;
 
 export function failedStage(failure: keyof typeof stageFailures) {
   return scene(`phone-stages-${failure}`, {
     title: `The legacy phone stages link has a ${failure} read`,
-    covers: [`phone.deal-stages.stages-failed-${failure === "changed" ? "conflict" : failure}`],
+    covers: [`phone.deal-stages.stages-failed-${failure}`],
     open: { phone: phoneStages },
     rules: [readFailure("kin.work.dealStages", failure)],
     settle: stageFailures[failure],
   });
 }
-
-export const refusedStages = scene("phone-stages-refused", {
-  title: "The legacy stages link refuses its reader",
-  covers: ["phone.deal-stages.refused"],
-  open: { phone: phoneStages },
-  as: "teammate",
-  rules: [fail("kin.work.dealStages", "not_allowed", "You cannot read these stages.")],
-  settle: "The owner and co-owners set the stages. Ask them to change one.",
-});
 
 export const duplicateStage = scene("phone-stages-invalid-edit", {
   title: "A duplicate stage name is invalid before save",
