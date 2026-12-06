@@ -84,8 +84,8 @@ export const groupRecipes = {
       witness: { text: "Owner", absentText: ["Rename group", "Add agents or people"] },
     }),
     "add-members": group("Add agents or people", { steps: [scrollTo("Add agents or people")] }),
-    answerer: group("Name another agent with @ in a message", {
-      steps: [scrollTo("Answers when no one is named")],
+    answerer: group("Answers when no one is named", {
+      witness: { text: "Answers when no one is named", scroll: "down" },
     }),
     busy: group("Removing…", {
       ruleHits: ["hold-removing-member"],
@@ -159,14 +159,10 @@ export const groupRecipes = {
       steps: [tap("New"), tap("New group"), tap("Create")],
     }),
     problem: form("Check the details and try again", { steps: formSave }),
-    saving: form("New group", {
+    saving: form("Group name", {
       steps: formSave,
       ruleHits: ["kin.groups.create:delay"],
-      witness: {
-        text: "New group",
-        rendered: { host: "ActivityIndicatorView" },
-        alongside: [{ text: "Group name", inViewport: true }],
-      },
+      witness: { text: "Group name", rendered: { host: "ActivityIndicatorView" } },
     }),
     discard: form("Discard this group?", { steps: [...formEdit, tap("Close")] }),
   }),

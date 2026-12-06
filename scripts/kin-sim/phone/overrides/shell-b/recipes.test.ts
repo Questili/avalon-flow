@@ -15,7 +15,6 @@ const scenarios = new URL("../../../scenarios/chat-shell/phone/", import.meta.ur
 const blocked = new Set([
   "chat-shell.phone.chats.joined-name-banner",
   "chat-shell.phone.chats.row.waiting",
-  "chat-shell.phone.entry-edit.gone-after-load",
   "chat-shell.phone.entry-edit.loading",
 ]);
 

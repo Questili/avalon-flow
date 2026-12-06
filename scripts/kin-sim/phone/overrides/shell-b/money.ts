@@ -1,4 +1,9 @@
-import { KinRecordKey, KinWorkListResult } from "@t3tools/contracts";
+import {
+  KinRecordDetail,
+  KinRecordKey,
+  KinWorkListResult,
+  KinWorkSummary,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { reject, replace } from "../../../scenarios/chat-shell/fixture.ts";
 import type { SimHandle } from "../../../types.ts";
@@ -16,6 +21,8 @@ import {
   type Recipe,
 } from "./shared.ts";
 
+const decodeSummary = Schema.decodeUnknownSync(KinWorkSummary);
+const decodeDetail = Schema.decodeUnknownSync(KinRecordDetail);
 const decodeList = Schema.decodeUnknownSync(KinWorkListResult);
 const decodeKey = Schema.decodeUnknownSync(Schema.Struct({ key: KinRecordKey }));
 const dates = company + "/dates";
@@ -174,6 +181,24 @@ export const moneyRecipes = {
     problem: atRecord(note, "Fixture reason not saved", {
       steps: [scrollTo(reasonRow), tap(reasonRow), type("Reason", " revised"), tap("Save")],
       rules: [reject("kin.work.update", "invalid_state", "Fixture reason not saved.")],
+    }),
+    "gone-after-load": atRecord(note, "This entry isn't here any more", {
+      steps: [scrollTo(reasonRow), tap(reasonRow), { do: "wait", target: "Reason" }],
+      afterSteps: async (sim) => {
+        const key = await note(sim);
+        const item = decodeDetail(await sim.rpc("owner", "kin.work.get", { key }));
+        const work = decodeSummary(await sim.rpc("owner", "kin.work.summary"));
+        const blocked = reject("kin.work.get", "not_found", "Fixture entry is no longer visible.");
+        await sim.addRule({ ...blocked, match: { ...blocked.match, payloadContains: { key } } });
+        const listeners = await sim.inject("kin.work.subscribe", {
+          _tag: "removed",
+          seq: Math.max(item.seq ?? 0, work.seq) + 1,
+          key,
+          list: item.list,
+        });
+        if (listeners === 0) throw new Error("The entry editor has no active Work listener");
+      },
+      ruleHits: ["kin.work.get:not_found"],
     }),
     discard: unavailable(
       "TypedEdit closes directly through onClose. It does not install a dirty-form guard or a discard dialog.",
