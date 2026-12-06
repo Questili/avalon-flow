@@ -39,7 +39,12 @@ const senderRules = [replace(senderList, { rows: senders })];
 const show = (text: string) => ({ text, scroll: "down", inViewport: true }) as const;
 const waitTap = (label: string) => steps(waitFor(label), tap(label));
 const add = steps(scrollTo("Add address"), tap("Add address"));
-const fill = steps(...add, type("Email address", newSender), tap("Continue"));
+const fill = steps(
+  ...add,
+  waitFor("Email address"),
+  type("Email address", newSender),
+  tap("Continue"),
+);
 const approve = steps(...fill, ...waitTap("Approve"));
 const decline = steps(scrollTo(`Decline: ${sender}`), tap(`Decline: ${sender}`));
 const decodeBriefs = Schema.decodeUnknownSync(KinBriefsResult);
@@ -61,7 +66,13 @@ const team = org + "/team";
 const away = steps(scrollTo("Set away…"), tap("Set away…"));
 const handOver = "Give all open tasks to…";
 const handMethod = "kin.work.handOver";
-const hand = steps(...waitTap("Zoya Sheikh"), scrollTo("Tasks"), tap("Tasks"), scrollTo(handOver));
+const hand = steps(
+  waitFor("Zoya Sheikh"),
+  findText("Zoya Sheikh"),
+  scrollTo("Tasks"),
+  tap("Tasks"),
+  scrollTo(handOver),
+);
 const choose = steps(...hand, tap(handOver));
 const handCount = replace(handMethod, { keys: ["W-1"], kept: 0 });
 const confirmHand = steps(...choose, ...waitTap("Arjun Rao"));
@@ -99,13 +110,20 @@ const senderErrors = Object.fromEntries(
   ]),
 );
 const askErrors = Object.fromEntries(
-  Object.entries(failureWords).map(([key, text]) => [
+  Object.entries(askErrorTypes).map(([key, error]) => [
     `ask-sheet.ask-failed-${key}`,
-    recipe(chief, text, {
-      setup: askSetup(key as keyof typeof askErrorTypes),
-      rules: null,
-      steps: openAsk,
-    }),
+    recipe(
+      chief,
+      key === "gone" || key === "not-allowed"
+        ? "This is no longer waiting on you."
+        : failureWords[key as keyof typeof failureWords],
+      {
+        setup: askSetup(key as keyof typeof askErrorTypes),
+        rules: null,
+        steps: openAsk,
+        ruleHits: [problemRule(askMethod, error).id],
+      },
+    ),
   ]),
 );
 

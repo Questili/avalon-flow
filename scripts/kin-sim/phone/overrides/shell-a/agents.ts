@@ -1,6 +1,6 @@
 import { KinAgentPage, KinLeadsListResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { delay, hang, reject, replace, seedFor } from "../../../scenarios/chat-shell/fixture.ts";
+import { hang, reject, replace, seedFor } from "../../../scenarios/chat-shell/fixture.ts";
 import type { SimRule, SimScenario } from "../../../types.ts";
 import type { PhoneOverride } from "../chat-shell.ts";
 import {
@@ -165,9 +165,9 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
     finance,
     { text: "Finance comes back to its chats", rendered: { host: "ActivityIndicatorView" } },
     {
-      setup: list("retired", delay("kin.lead.restore")),
+      setup: list("retired", hang("kin.lead.restore")),
       rules: null,
-      ruleHits: ["kin.lead.restore:delay"],
+      ruleHits: ["kin.lead.restore:hang"],
       steps: steps(waitFor("Restore agent"), tap("Restore agent")),
     },
   ),
@@ -240,7 +240,7 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
   "agent.sections.pausing": recipe(
     agent,
     { text: "Pausing lets a reply under way finish.", rendered: { host: "ActivityIndicatorView" } },
-    { steps: pause, ruleHits: ["kin.lead.pause:delay"] },
+    { rules: [hang("kin.lead.pause")], steps: pause, ruleHits: ["kin.lead.pause:hang"] },
   ),
   "agent.sections.many": recipe(
     agent,
@@ -265,10 +265,10 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
     agent,
     { text: "Check the print proofs", rendered: { host: "ActivityIndicatorView" } },
     {
-      setup: shapePage("changes", delay("kin.lead.undoChange")),
+      setup: shapePage("changes", hang("kin.lead.undoChange")),
       rules: null,
       steps: steps(...reveal("Changed lately. 2 changes"), ...reveal("Undo")),
-      ruleHits: ["kin.lead.undoChange:delay"],
+      ruleHits: ["kin.lead.undoChange:hang"],
     },
   ),
   "agent.changed.undo-failed": recipe(agent, "Check the details and try again.", {
@@ -348,17 +348,19 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
     agents,
     { text: "Model:", type: "Button", enabled: false, scroll: "down" },
     {
-      rules: [replace(leads, { leads: [] }), delay("kin.lead.create")],
+      rules: [replace(leads, { leads: [] }), hang("kin.lead.create")],
+      rules: [hang("kin.lead.create")],
       steps: make,
-      ruleHits: ["kin.lead.create:delay"],
+      ruleHits: ["kin.lead.create:hang"],
     },
   ),
   "agent-form.saving": recipe(
     agents,
     { text: "Create", exact: true, inViewport: false, rendered: { host: "ActivityIndicatorView" } },
     {
+      rules: [hang("kin.lead.create")],
       steps: make,
-      ruleHits: ["kin.lead.create:delay"],
+      ruleHits: ["kin.lead.create:hang"],
     },
   ),
   "agent-form.problem": recipe(agents, "Check the details and try again.", { steps: make }),
@@ -374,9 +376,9 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
     steps: reveal("Retired. 1 agent"),
   }),
   "agents.restoring": recipe(agents, "Restoring…", {
-    setup: list("retired", delay("kin.lead.restore")),
+    setup: list("retired", hang("kin.lead.restore")),
     rules: null,
-    ruleHits: ["kin.lead.restore:delay"],
+    ruleHits: ["kin.lead.restore:hang"],
     steps: steps(...reveal("Retired. 1 agent"), tap(retired)),
   }),
   "agents.team-agent": recipe(
