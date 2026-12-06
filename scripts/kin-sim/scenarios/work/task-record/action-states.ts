@@ -8,7 +8,10 @@ const assign = "kin.work.assign";
 const changeHolder = "Zoya Sheikh. Give to someone else";
 const urgent = { ...taskRecord.match, urgent: true };
 const tap = (target: string) => ({ do: "tap", target }) as const;
-const prioritise = [tap("With, project, client and more"), tap("role:switch:Urgent")];
+const prioritise = [
+  tap("role:button:More With, project, client and more"),
+  tap("role:switch:Urgent"),
+];
 const give = tap(`role:button:${changeHolder}`);
 
 export function recordAction(

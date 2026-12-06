@@ -3,7 +3,10 @@ import { object, rows, shapedAnswer } from "../shaped-answers.ts";
 import { projectPage } from "../surfaces.ts";
 
 const key = "P-1";
-const more = { do: "tap", target: "Milestones, note for every task, history, details" } as const;
+const more = {
+  do: "tap",
+  target: "role:button:More Milestones, note for every task, history, details",
+} as const;
 const week = { do: "tap", target: "This week" } as const;
 
 export function projectProgress(

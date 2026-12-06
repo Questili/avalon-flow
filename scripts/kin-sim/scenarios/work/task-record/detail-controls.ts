@@ -2,7 +2,7 @@ import { fixture, rule, type Fixture, type Marker } from "../read-states.ts";
 import { object } from "../shaped-answers.ts";
 import { taskRecord } from "../surfaces.ts";
 
-const more = { do: "tap", target: "With, project, client and more" } as const;
+const more = { do: "tap", target: "role:button:More With, project, client and more" } as const;
 const status = {
   do: "tap",
   target: 'css:button[aria-label^="Status: Not started"]',

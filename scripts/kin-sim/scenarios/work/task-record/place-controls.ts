@@ -2,7 +2,7 @@ import { fixture, rule, type Fixture } from "../read-states.ts";
 import { object, rows } from "../shaped-answers.ts";
 import { taskRecord } from "../surfaces.ts";
 
-const more = { do: "tap", target: "With, project, client and more" } as const;
+const more = { do: "tap", target: "role:button:More With, project, client and more" } as const;
 const client = { do: "tap", target: 'css:button[aria-label^="Client:"]' } as const;
 const search = "role:textbox:Find a client";
 const parties = "kin.work.parties";

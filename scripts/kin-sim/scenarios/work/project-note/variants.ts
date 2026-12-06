@@ -21,7 +21,9 @@ const setup = shapedAnswer("owner", projectPage.method, key, key, (live) => {
 export function projectNote(
   state: "read" | "editing" | "long" | "saving" | "failed" | "clear-pending",
 ) {
-  const steps: NonNullable<Fixture["steps"]>[number][] = [{ do: "tap", target: "More" }];
+  const steps: NonNullable<Fixture["steps"]>[number][] = [
+    { do: "tap", target: "role:button:More Milestones, note for every task, history, details" },
+  ];
   const base = {
     id: `work.project-note.${state}`,
     title: `Project note: ${state}`,
