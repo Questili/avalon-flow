@@ -200,13 +200,13 @@ const actualFace = (pose: "idle" | "reading" | "failed") => ({
   type: "Button",
   rendered: { facePose: pose },
 });
-export const freshChief =
-  (key: string, from?: string, readOnly = false) =>
+const freshAgentChat =
+  (agentKey: "chief" | "finance", key: string, from?: string, readOnly = false) =>
   async (sim: SimHandle, link: string) => {
     const seed = await seedFor(sim);
     const rows = await inboxRows(sim);
-    const main = rows.find((row) => row.chatId === seed.agents.chief?.ownerChatId);
-    if (!main) throw new Error("No seeded Chief of staff chat to copy");
+    const main = rows.find((row) => row.chatId === seed.agents[agentKey]?.ownerChatId);
+    if (!main) throw new Error(`No seeded ${agentKey} chat to copy`);
     const chatId = KinChatId.make(`sim-shell-a-${key}`);
     if (from !== undefined) {
       const original = (await sim.state()).rules.find((rule) => rule.id === from);
@@ -230,6 +230,8 @@ export const freshChief =
     );
     return nativeChatLink(link, await toChat(sim, chatId));
   };
+export const freshChief = (key: string, from?: string, readOnly = false) =>
+  freshAgentChat("chief", key, from, readOnly);
 const readingFace = {
   ...(waitFixture.setup ? { setup: waitFixture.setup } : {}),
   resolveRoute: freshChief("reading-face", "wait-choice-menu"),
@@ -396,7 +398,18 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
       ruleHits: held,
     },
   ),
-  "chat.empty-retired": recipe(finance, "There's nothing here from you or Finance.", retired),
+  "chat.empty-retired": recipe(
+    finance,
+    { text: "There's nothing here from you or Finance.", unobscured: true },
+    {
+      ...retired,
+      resolveRoute: async (sim, link) => {
+        await retired.resolveRoute(sim, link);
+        return freshAgentChat("finance", "empty-retired")(sim, link);
+      },
+      ruleHits: [...retired.ruleHits, inbox + ":replace"],
+    },
+  ),
   "chat.empty-say-hello": recipe(chief, "Say hello to Chief of staff", {
     as: "teammate",
     rules: [replace(chat, blankChat)],
