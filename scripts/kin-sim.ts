@@ -18,6 +18,7 @@ const HELP = `kin-sim [--instance name] <command>
   faults lint [scenario id]    reject unproven declared-error copy
   faults matrix <method>       show encoded fault examples for one RPC
   prove-packed-seam            build and exercise the production seam
+  agent-tapes <command>        list, benchmark, record or verify agent tapes
   scenario list | scenario apply <id>
   panel [--file new.html]        print the control panel URL or write a local panel
   capture [--only ids] [--surface web|phone] [--out dir] [--reuse-instance name]
@@ -55,6 +56,10 @@ export async function main(argv: ReadonlyArray<string>) {
     return;
   }
   if (command === "down") return down(instance);
+  if (command === "agent-tapes") {
+    const { runAgentTapes } = await import("./kin-sim/agent-tapes/cli.ts");
+    return runAgentTapes(args.slice(1));
+  }
   if (command === "prove-packed-seam") {
     const { provePackedSeam } = await import("./kin-sim/core/prove-packed-seam.ts");
     return provePackedSeam();
