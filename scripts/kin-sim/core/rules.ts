@@ -24,6 +24,7 @@ const Rule = Schema.Struct({
     Schema.Struct({ kind: Schema.Literal("hang") }),
     Schema.Struct({ kind: Schema.Literal("pace"), itemMs: Millis }),
     Schema.Struct({ kind: Schema.Literal("cut"), afterItems: Count }),
+    Schema.Struct({ kind: Schema.Literal("drop"), afterItems: Count }),
     Schema.Struct({ kind: Schema.Literal("replace"), value: Schema.Unknown }),
     Schema.Struct({ kind: Schema.Literal("synth"), profile: Text }),
     Schema.Struct({ kind: Schema.Literal("tape") }),

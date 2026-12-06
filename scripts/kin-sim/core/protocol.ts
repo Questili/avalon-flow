@@ -47,11 +47,12 @@ const newRequest = (
     semaphore: Semaphore.makeUnsafe(1),
     cancel: Latch.makeUnsafe(false),
     ackAvailable: Latch.makeUnsafe(true),
-    acks: [] as Array<boolean>,
+    acks: [] as Array<boolean | "drop">,
     items: 0,
     forwarded: false,
     replaying: false,
     ended: false,
+    awaitingDrop: false,
   };
 };
 type Pending = ReturnType<typeof newRequest>;
@@ -90,7 +91,11 @@ export const interpose = (
         return protocol.send(active.client, { _tag: "Exit", requestId: active.request.id, exit });
       });
 
-    const sendItems = (active: Pending, values: ResponseChunkEncoded["values"], ack: boolean) =>
+    const sendItems = (
+      active: Pending,
+      values: ResponseChunkEncoded["values"],
+      ack: boolean | "drop",
+    ) =>
       Effect.suspend(() => {
         if (active.ended || active.cancel.isOpen()) return Effect.void;
         active.acks.push(ack);
@@ -114,10 +119,16 @@ export const interpose = (
     ) {
       if (active.ended || active.cancel.isOpen()) return;
       const action = active.action;
-      if (action?.kind === "cut") {
+      if (action?.kind === "cut" || action?.kind === "drop") {
         const remaining = action.afterItems - active.items;
         if (values.length >= remaining) {
           const [first, ...rest] = values.slice(0, remaining);
+          if (action.kind === "drop") {
+            active.awaitingDrop = true;
+            if (remaining > 0) yield* sendItems(active, [first, ...rest], "drop");
+            active.ended = true;
+            return;
+          }
           if (remaining > 0) yield* sendItems(active, [first, ...rest], false);
           yield* finish(active, success(null));
           return yield* forward(active.client, {
@@ -226,17 +237,29 @@ export const interpose = (
           }
         } else if (action?.kind === "synth") {
           const reply = Effect.tryPromise({
-            try: () => generate(request.tag, request.payload, action.profile, active.stream),
+            try: () =>
+              generate(
+                request.tag,
+                request.payload,
+                action.profile,
+                active.stream && action.profile !== "each-error",
+              ),
             catch: (error) => (error instanceof Error ? error.message : String(error)),
           }).pipe(
             Effect.matchEffect({
-              onSuccess: (value) => sendReplacement(active, value),
+              onSuccess: (value) =>
+                action.profile === "each-error"
+                  ? finish(active, failure({ _tag: "Fail", error: value }))
+                  : sendReplacement(active, value),
               onFailure: (defect) => finish(active, failure({ _tag: "Die", defect })),
             }),
           );
           return simulated(active, Effect.raceFirst(reply, active.cancel.await));
         } else if (action?.kind === "replace") {
           reply = sendReplacement(active, action.value);
+        } else if (action?.kind === "drop" && active.stream && action.afterItems === 0) {
+          if (connection !== undefined) sim.drop(connection.conn);
+          return Effect.void;
         } else if (action?.kind === "cut" && active.stream && action.afterItems === 0) {
           reply = finish(active, success(null));
         }
@@ -253,6 +276,10 @@ export const interpose = (
           const active = pending.get(String(request.requestId));
           if (active === undefined) return Effect.void;
           const relay = active.acks.shift();
+          if (relay === "drop") {
+            if (connection !== undefined) sim.drop(connection.conn);
+            return Effect.void;
+          }
           if (active.acks.length < 32) active.ackAvailable.openUnsafe();
           return relay === true ? forward(client, request) : Effect.void;
         }
@@ -289,6 +316,7 @@ export const interpose = (
           if (frame._tag === "Chunk") {
             return wait(active, delay).pipe(Effect.andThen(() => sendShapedChunk(active, frame)));
           }
+          if (active.awaitingDrop) return Effect.void;
           return wait(active, delay).pipe(
             Effect.andThen(active.semaphore.withPermit(finish(active, frame.exit))),
             Effect.ensuring(Effect.sync(() => pending.delete(id))),

@@ -1,11 +1,7 @@
 import { contractMethods } from "./contracts.ts";
 import type { SimRule } from "../types.ts";
 
-type DropFault = Omit<SimRule, "action"> & {
-  readonly action: { readonly kind: "drop"; readonly afterItems: number };
-};
-
-export type FaultRule = SimRule | DropFault;
+export type FaultRule = SimRule;
 
 export function faultMatrix() {
   return Object.fromEntries(
@@ -15,7 +11,7 @@ export function faultMatrix() {
         match: { method },
         action,
       });
-      const drop: DropFault = {
+      const drop: SimRule = {
         id: `fault.${method}.drop`,
         match: { method },
         action: { kind: "drop", afterItems: 1 },

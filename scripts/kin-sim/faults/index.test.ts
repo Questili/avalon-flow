@@ -9,7 +9,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as RpcSchema from "effect/rpc/RpcSchema";
 import { expect, it } from "vite-plus/test";
 
-import { renderFaultChecklist } from "./generate.ts";
+import { generateFaults, renderFaultChecklist } from "./generate.ts";
 import { faultMatrix, methods } from "./index.ts";
 
 it("lists the WebSocket methods and generates a wire-decodable example for every error tag", () => {
@@ -89,7 +89,10 @@ effectIt.layer(NodeServices.layer)("generated checklist", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const file = yield* path.fromFileUrl(new URL("./README.generated.md", import.meta.url));
+      const out = yield* fs.makeTempDirectoryScoped();
+      yield* generateFaults({ check: false, out });
+      yield* generateFaults({ check: true, out });
+      const file = path.join(out, "README.generated.md");
       const existing = yield* fs.readFileString(file);
       const sites = Object.fromEntries(
         methods().flatMap(({ method, callSites }) =>

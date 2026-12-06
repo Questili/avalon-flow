@@ -166,7 +166,11 @@ function isReferenceUse(node: ts.Node) {
 
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-export function scanClientSites(path: Path.Path, root: string, methods: ReadonlySet<string>) {
+export function scanClientSites(
+  path: Pick<Path.Path, "join" | "relative" | "sep">,
+  root: string,
+  methods: ReadonlySet<string>,
+) {
   const sources = new Map<string, ClientCallSite["surface"]>();
   for (const [directory, surface] of Object.entries(sourceRoots)) {
     const dir = path.join(root, directory, "src");

@@ -9,8 +9,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
 
-import { scanClientSites } from "./client-sites.ts";
-import { rpcContracts } from "./contracts.ts";
+import { clientSites } from "./index.ts";
 import { faultMatrix } from "./matrix.ts";
 import type { ClientCallSite } from "../types.ts";
 
@@ -88,16 +87,19 @@ export function renderFaultChecklist(
   return lines.join("\n");
 }
 
-const generate = Effect.fn("KinSimFaults.generate")(function* ({
+export const generateFaults = Effect.fn("KinSimFaults.generate")(function* ({
   check,
+  out,
 }: {
   readonly check: boolean;
+  readonly out?: string;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = yield* path.fromFileUrl(new URL("../../../", import.meta.url));
-  const output = yield* path.fromFileUrl(new URL("./", import.meta.url));
-  const sites = scanClientSites(path, root, new Set(rpcContracts.map(({ _tag }) => _tag)));
+  const output = out ?? path.join(root, ".t3", "kin-sim", "faults");
+  if (!check) yield* fs.makeDirectory(output, { recursive: true });
+  const sites = clientSites();
   const artifacts = {
     "client-sites.generated.json": `${yield* encodeSites(sites)}\n`,
     "README.generated.md": renderFaultChecklist(sites),
@@ -112,13 +114,18 @@ const generate = Effect.fn("KinSimFaults.generate")(function* ({
       yield* fs.writeFileString(file, content);
     }
   }
-  yield* Console.log(`Scanned client call sites for ${Object.keys(sites).length} RPC methods.`);
+  yield* Console.log(
+    `Scanned client call sites for ${Object.keys(sites).length} RPC methods: ${output}`,
+  );
 });
 
 const command = Command.make(
   "generate-faults",
-  { check: Flag.Boolean("check").pipe(Flag.withDefault(false)) },
-  generate,
+  {
+    check: Flag.Boolean("check").pipe(Flag.withDefault(false)),
+    out: Flag.String("out").pipe(Flag.optional),
+  },
+  ({ check, out }) => generateFaults({ check, ...(out._tag === "Some" ? { out: out.value } : {}) }),
 );
 
 if (import.meta.main) {

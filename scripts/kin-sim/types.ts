@@ -24,6 +24,7 @@ export interface SimRule {
     | { readonly kind: "hang" }
     | { readonly kind: "pace"; readonly itemMs: number }
     | { readonly kind: "cut"; readonly afterItems: number }
+    | { readonly kind: "drop"; readonly afterItems: number }
     | { readonly kind: "replace"; readonly value: unknown }
     | { readonly kind: "synth"; readonly profile: string }
     | { readonly kind: "tape" };
@@ -71,6 +72,7 @@ export interface SimMethod {
   readonly method: string;
   readonly stream: boolean;
   readonly errors: ReadonlyArray<string>;
+  readonly errorExamples?: Readonly<Record<string, unknown>>;
 }
 
 export interface SimState {

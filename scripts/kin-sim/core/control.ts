@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - loopback-only simulator control port.
 import * as NodeHttp from "node:http";
 import * as Schema from "effect/Schema";
-import { methods } from "./methods.ts";
+import { methodsWithFaults } from "./methods.ts";
 import { decodeRule, decodeRules, Millis, Text } from "./rules.ts";
 import type { Simulator } from "./state.ts";
 
@@ -89,7 +89,7 @@ export async function startControl(sim: Simulator, port = 0, tapeOptions?: TapeO
         case "GET /sim/state":
           return json(res, 200, sim.state());
         case "GET /sim/methods":
-          return json(res, 200, methods);
+          return json(res, 200, methodsWithFaults());
         case "GET /sim/events":
           return eventStream(res, sim);
         case "POST /sim/clock": {
