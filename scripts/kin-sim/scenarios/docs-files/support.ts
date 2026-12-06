@@ -15,7 +15,7 @@ export function upload(name: string) {
     mimeType: csv ? "text/csv" : "text/plain",
     buffer: Buffer.from(
       csv
-        ? "Company,Email\nSilverleaf Printworks,hello@silverleaf.example\n"
+        ? "Company,Email,Type\nSilverleaf Printworks,hello@silverleaf.example,Client\n"
         : "Starlit Archive exhibit checklist.\n",
     ),
   });

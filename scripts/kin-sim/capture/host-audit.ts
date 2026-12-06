@@ -24,7 +24,7 @@ export async function hostAudit() {
   const forbidden = new Set(names.map(normalize).filter((name) => name.length >= 4));
   if (!forbidden.size) throw new Error("No local host name available for the OCR check");
   await exec("tesseract", ["--version"]);
-  return async (shot: Buffer) => {
+  return async (shot: Buffer, checkPixels?: (transcript: string) => void) => {
     const ocr = await new Promise<string>((resolve, reject) => {
       const child = NodeChildProcess.execFile(
         "tesseract",
@@ -38,6 +38,7 @@ export async function hostAudit() {
     });
     if ([...forbidden].some((name) => normalize(ocr).includes(name)))
       throw new Error("OCR matched a local machine name; screenshot not retained");
+    checkPixels?.(ocr);
     return ocr
       .split("\n")
       .map((line) => line.trim())

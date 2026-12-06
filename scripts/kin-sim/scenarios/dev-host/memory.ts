@@ -103,12 +103,8 @@ export const memories = {
   }),
   huge: memory(
     "huge",
-    "A large memory library can be searched and expanded",
-    [
-      ...rows(["empty-groups-length-0.huge", "variant-view-searchable"]),
-      "phone.memory.huge",
-      "phone.memory.searchable",
-    ],
+    "A large memory library can be expanded",
+    [...rows(["empty-groups-length-0.huge"]), "phone.memory.huge"],
     {
       rules: [forgotten(0), items(Array.from({ length: 240 }, (_, index) => item(index + 1)))],
       expect: button("Show all 240"),
@@ -131,6 +127,15 @@ export const memories = {
       expect: button("Let the team know all 2"),
     },
   ),
+  searchable: memory(
+    "searchable",
+    "A populated memory library offers search",
+    [...rows(["variant-view-searchable"]), "phone.memory.searchable"],
+    {
+      rules: [forgotten(0), items(Array.from({ length: 12 }, (_, index) => item(index + 1)))],
+      expect: role("searchbox", searchLabel),
+    },
+  ),
   searchEmpty: memory(
     "search-empty",
     "A memory search finds no matches",
@@ -148,7 +153,7 @@ export const memories = {
     {
       rules: [forgotten(0), items([item(1, "team")]), hang(team)],
       steps: [tap(role("switch", teamLabel))],
-      expect: css(`[role="switch"][aria-label="${teamLabel}"]:disabled`),
+      expect: css(`[role="switch"][aria-label="${teamLabel}"][data-disabled]`),
     },
   ),
   switchFailed: memory(

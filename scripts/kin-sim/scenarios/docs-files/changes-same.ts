@@ -10,8 +10,8 @@ export default scenario({
     "phone.doc-changes.same",
   ],
   open: {
-    web: docWeb + "&changes=2&from=2",
-    phone: docPhone + " → compare version 2 with version 2",
+    web: docWeb + "&changes=3&from=1",
+    phone: docPhone + " → compare versions 1 and 3",
   },
   setup: async (sim) => {
     await reviseBrief(sim);

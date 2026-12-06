@@ -1,5 +1,5 @@
-import { trashFixture } from "./file-fixtures.ts";
-import { scenario } from "./support.ts";
+import { listFiles, trashFixture } from "./file-fixtures.ts";
+import { rule, scenario } from "./support.ts";
 
 export default scenario({
   id: "docs-files.trash-one",
@@ -14,6 +14,13 @@ export default scenario({
     "web.files.variant-intrash-actions-some-one-one-action-restore",
   ],
   open: { web: "files?view=trash", phone: "Docs → Files → Trash" },
-  setup: (sim) => trashFixture(sim, "Retired proofs"),
+  setup: async (sim) => {
+    await trashFixture(sim, "Retired proofs");
+    const trash = await listFiles(sim, { view: "trash" });
+    const items = trash.items.filter((item) => item.name === "Retired proofs");
+    await sim.setRules([
+      rule("kin.files.list", { kind: "replace", value: { ...trash, items } }, { view: "trash" }),
+    ]);
+  },
   settle: { text: "Retired proofs" },
 });

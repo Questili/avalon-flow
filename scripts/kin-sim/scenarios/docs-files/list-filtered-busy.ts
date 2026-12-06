@@ -7,7 +7,7 @@ export default scenario({
   id: "docs-files.list-filtered-busy",
   title: "Company Docs list read: busy",
   covers: ["web.docs-list-search-hits.failed-kin-docs-loadfailed.busy"],
-  open: { web: "docs" },
+  open: { web: "docs", phone: "Home → Docs → Company" },
   rules: [pauseDocsRows, failure("kin.docs.list", fault, { home: "company" })],
   steps: [tap(button("Company"))],
   settle: { text: failureText(fault, "Couldn't load docs") },

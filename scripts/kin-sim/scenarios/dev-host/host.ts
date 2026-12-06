@@ -56,7 +56,7 @@ const disk = {
   action: "Clear temporary files.",
 };
 
-export const hostStatus = {
+const hostStatus = {
   host: true,
   space: {
     freeBytes: 900_000_000,
@@ -315,7 +315,7 @@ export const hosts = {
   pageFreeOlder: host(
     "free-space-older",
     "An older computer cannot run Free up space",
-    page(["older-server", "older-server-2"]),
+    page(["older-server-2"]),
     {
       rules: [replace(status, hostStatus), replace(statusList, []), older(free)],
       steps: [tap(button("Free up space now")), wait(button("Free up space now"))],

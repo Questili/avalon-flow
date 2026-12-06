@@ -12,6 +12,6 @@ export default scenario({
       value: { hits: [], indexed: true, asOf: docsPage.asOf },
     }),
   ],
-  steps: [type('css=[role="dialog"] input[type="search"]', "quillmaker")],
-  settle: { text: "partial=Nothing for" },
+  steps: [type("searchbox=Search tasks, clients, docs and money", "quillmaker")],
+  settle: { text: "Nothing found" },
 });
