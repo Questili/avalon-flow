@@ -61,6 +61,25 @@ export function batchRules(state: "mixed" | "dismissed" | "many") {
   } satisfies (typeof KinBillsListResult.Encoded)["batches"][number];
   if (state === "many")
     return [
+      {
+        ...replace(
+          billList,
+          {
+            batches: [
+              {
+                ...summary,
+                addedAt: DateTime.formatIso(
+                  DateTime.subtract(DateTime.makeUnsafe(addedAt), { days: 50 }),
+                ),
+              },
+            ],
+            bills: [],
+            next: 51,
+          } satisfies typeof KinBillsListResult.Encoded,
+          { cursor: 50, needsFirst: true },
+        ),
+        id: "money-bill-batches-earlier",
+      },
       replace(
         billList,
         {
