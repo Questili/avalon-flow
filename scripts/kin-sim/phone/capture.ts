@@ -2,7 +2,6 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import { agentDevice } from "../capture/agent-device.ts";
 import { type Host } from "../capture/host.ts";
 import { withCleanup } from "../capture/lifecycle.ts";
 import { writeJson } from "../capture/manifest.ts";
@@ -10,6 +9,7 @@ import { runPhone, type CaptureDevice, type TextSize } from "../capture/phone.ts
 import { applyScenario } from "../core/scenarios.ts";
 import { device as measuringDevice } from "../kit/phone/device.ts";
 import { measurePhoneFrame } from "../kit/phone/measure.ts";
+import type { PhoneMeasurement } from "../kit/phone/wire.ts";
 import type { SimScenario, Theme } from "../types.ts";
 import {
   connectPhone,
@@ -20,7 +20,7 @@ import {
 } from "./connection.ts";
 import { requireRenderedWitness } from "./rendered-witness.ts";
 import { planPhone } from "./plan.ts";
-import { requireWitness, type PhoneWitness } from "./witness.ts";
+import { requireUnobscuredPhoneWitness, requireWitness, type PhoneWitness } from "./witness.ts";
 
 const analyzer = NodePath.resolve(import.meta.dirname, "../kit/phone/motion.py");
 
@@ -36,7 +36,8 @@ export async function capturePhonePose(input: {
   const { host, phone, source, theme, size, dir } = input;
   const plan = planPhone(input.scenario, phone.scheme);
   const { scenario, witness, link, startWithShelfClosed } = plan;
-  const device = agentDevice(phone.argv, phone.app);
+  const { captureDevice } = phone;
+  const device = captureDevice.device;
   const parent = NodePath.dirname(dir);
   await NodeFSP.mkdir(parent, { recursive: true });
   await using staged = await NodeFSP.mkdtempDisposable(NodePath.join(parent, ".phone-pose-"));
@@ -104,10 +105,7 @@ export async function capturePhonePose(input: {
           }
         },
         verify: async () => {
-          if ("text" in witness && !witness.aboveDock && !witness.scroll)
-            await phone.run("wait", "text", witness.text, "12000");
-          else await device.settle("idle");
-          const snapshot = await visibleWitness(phone, device, witness);
+          const snapshot = await visibleWitness(phone, device, witness, size);
           if (
             snapshot.nodes.some((node) => /^Showing .+ can't be reached\./.test(node.label ?? ""))
           )
@@ -145,8 +143,16 @@ export async function capturePhonePose(input: {
           if (
             tree.theme !== theme ||
             (size === "normal" ? tree.screen?.fontScale !== 1 : (tree.screen?.fontScale ?? 0) <= 2)
-          )
+          ) {
+            captureDevice.reset();
             throw new Error(`Phone did not render the requested ${theme} / ${size} pose`);
+          }
+          if (witness.unobscured) {
+            const { findings } = JSON.parse(
+              await NodeFSP.readFile(NodePath.join(out, "phone-measurement.json"), "utf8"),
+            ) as PhoneMeasurement;
+            requireUnobscuredPhoneWitness(witness, findings);
+          }
           if (witness.rendered) {
             const rect = requireRenderedWitness(tree, witness.rendered);
             await writeJson(NodePath.join(out, "rendered-witness.json"), {
@@ -200,18 +206,45 @@ async function requireClosedShelf(phone: PhoneSession) {
   requireWitness(await phone.snapshot(), { text: "2 settled threads", expanded: false });
 }
 
-async function visibleWitness(phone: PhoneSession, device: CaptureDevice, witness: PhoneWitness) {
+const scrollFrame = (snapshot: Awaited<ReturnType<PhoneSession["snapshot"]>>) =>
+  JSON.stringify(
+    snapshot.nodes.flatMap(({ label, rect }) =>
+      label === undefined || rect === undefined
+        ? []
+        : [[label, Math.round(rect.x), Math.round(rect.y), Math.round(rect.height)]],
+    ),
+  );
+
+async function visibleWitness(
+  phone: PhoneSession,
+  device: CaptureDevice,
+  witness: PhoneWitness,
+  size: TextSize = "normal",
+) {
   let snapshot = await phone.snapshot();
   if (witness.aboveDock || witness.scroll) {
-    for (let attempt = 0; attempt < (witness.scroll ? 5 : 2); attempt++) {
+    const passes = witness.scroll ? (size === "largest" ? 12 : 5) : 2;
+    for (let attempt = 0; attempt < passes; attempt++) {
       try {
         requireWitness(snapshot, witness);
         return snapshot;
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("Development error overlay"))
+          throw error;
+        const prior = scrollFrame(snapshot);
         await device.scroll(witness.scroll === "up" ? -340 : 340);
         await device.settle("idle");
         snapshot = await phone.snapshot();
+        if (scrollFrame(snapshot) === prior) break;
       }
+    }
+  } else if ("text" in witness) {
+    try {
+      requireWitness(snapshot, witness);
+      return snapshot;
+    } catch {
+      await phone.run("wait", "text", witness.text, "12000");
+      snapshot = await phone.snapshot();
     }
   }
   requireWitness(snapshot, witness);

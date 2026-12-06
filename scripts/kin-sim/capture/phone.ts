@@ -12,6 +12,7 @@ export type TextSize = "normal" | "largest";
 
 export interface CaptureDevice {
   readonly open: (link: string) => Promise<void>;
+  readonly findText?: (target: string) => Promise<void>;
   readonly longpress?: (target: string, ms?: number) => Promise<void>;
   readonly tap: (target: string) => Promise<void>;
   readonly type: (value: string, target?: string) => Promise<void>;
@@ -80,6 +81,10 @@ export async function runPhone(input: {
           case "tap":
             if (!step.target) throw new Error("tap requires a target");
             await device.tap(step.target);
+            break;
+          case "find-text":
+            if (!device.findText) throw new Error("This device cannot find a text control");
+            await device.findText(step.target);
             break;
           case "offline":
             if (!input.offline)

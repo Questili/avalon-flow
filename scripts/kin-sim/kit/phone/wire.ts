@@ -35,6 +35,7 @@ export interface PhoneMeasurement {
     readonly evidence?: string;
     readonly target?: string;
     readonly text?: string;
+    readonly texts?: ReadonlyArray<string>;
   }>;
 }
 
