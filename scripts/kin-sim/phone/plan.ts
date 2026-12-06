@@ -82,7 +82,9 @@ export function planPhone(
     );
   }
   const settle = override?.settle ?? scenario.settle;
+  const android = platform === "android" ? override?.android : undefined;
   const witness =
+    android?.witness ??
     override?.witness ??
     (typeof settle === "object" && "text" in settle ? { text: settle.text } : null);
   if (!witness) return unavailable("No scenario-specific on-screen witness");
@@ -103,7 +105,7 @@ export function planPhone(
     throw new Error("A fresh team join requires a non-owner seed role");
   const { setup: authoredSetup, rules: authoredRules, ...authored } = scenario;
   const setup = override?.setup === undefined ? authoredSetup : override.setup;
-  const rules = override?.rules === undefined ? authoredRules : override.rules;
+  const rules = android?.rules ?? (override?.rules === undefined ? authoredRules : override.rules);
   return {
     scenario: {
       ...authored,

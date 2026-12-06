@@ -186,6 +186,10 @@ export const screenRecipes: Readonly<Record<string, PhoneOverride>> = {
   "update.no-link": at("kin", "for the update link.", { rules: [requirement(null)] }),
   "update.store": at("kin", "Open the App Store", {
     rules: [requirement("https://apps.apple.com/app/id000000000")],
+    android: {
+      witness: { text: "Open Google Play", inViewport: true },
+      rules: [requirement("https://play.google.com/store/apps/details?id=example.sim.fixture")],
+    },
   }),
   "update.store-open-failed": {
     unavailable:

@@ -15,6 +15,7 @@ import {
 import { requireWitness } from "./witness.ts";
 import { agentDevice } from "../capture/agent-device.ts";
 import { BRAND_CACHE, brandCacheDirectory } from "../brand/copy.ts";
+import storeUpdate from "../scenarios/chat-shell/phone/update/store.ts";
 import type { SimScenario } from "../types.ts";
 
 const app = "com.example.kin.dev";
@@ -114,6 +115,15 @@ it("rejects a visible app witness behind an Android permission dialog", () => {
   ).toEqual(visible);
 });
 
+it("checks Android text even when the same node has a different accessibility label", () => {
+  const prompt = node({ label: "Draft", text: "Final proof ready" });
+  const tree = snapshot([prompt]);
+  expect(requireWitness(tree, { text: "proof ready" })).toEqual(prompt);
+  expect(() => requireWitness(tree, { text: "Draft", absentText: "proof ready" })).toThrow(
+    "Phone witness still shows: proof ready",
+  );
+});
+
 it("detects the shared Android dock using tab children", () => {
   const dock = node({ index: 10, rect: rect(0, 2127, 1080, 210) });
   const children = ["Chats", "Tasks"].map((label, index) =>
@@ -159,6 +169,21 @@ it("refuses Android-only gaps during planning without restricting the iOS plan",
       }),
     );
     expect(() => planPhone({ ...recipe, open, settle }, "kin-dev")).toThrow(reason);
+  }
+});
+
+it("uses the store link and button for the platform without opening the link", () => {
+  for (const [platform, label, store] of [
+    ["ios", "Open the App Store", "https://apps.apple.com/"],
+    ["android", "Open Google Play", "https://play.google.com/"],
+  ] as const) {
+    const plan = planPhone(storeUpdate, "kin-dev", platform);
+    expect(plan.witness).toMatchObject({ text: label, inViewport: true });
+    expect(plan.scenario.rules?.[0]?.action).toMatchObject({
+      kind: "replace",
+      value: { link: expect.stringContaining(store) },
+    });
+    expect(plan.steps).toEqual([]);
   }
 });
 
@@ -240,7 +265,9 @@ it("opens Android with the real keyboard and prefers the actionable node over du
       calls.push([...args]);
       return snapshot([
         node({ kind: "text", label: "Settings" }),
-        node({ kind: "button", label: "Settings", ref: "e2" }),
+        node({ kind: "button", label: "Settings", visibleToUser: false, ref: "e3" }),
+        node({ kind: "button", label: "Settings", bundleId: "com.android.systemui", ref: "e4" }),
+        node({ kind: "button", text: "Settings", ref: "e2" }),
       ]);
     },
     "android",
@@ -251,6 +278,31 @@ it("opens Android with the real keyboard and prefers the actionable node over du
     ["open", app, "kin-dev://kin", "--no-test-ime", "--json"],
     ["snapshot", "--json"],
     ["press", "@e2", "--json"],
+  ]);
+});
+
+it("waits once for an Android label when the first native snapshot misses it", async () => {
+  const calls: string[][] = [];
+  let ready = false;
+  const device = agentDevice(
+    ["/bound"],
+    app,
+    async (_, args) => {
+      calls.push([...args]);
+      if (args[0] === "wait") ready = true;
+      if (args[0] === "snapshot") {
+        return snapshot(ready ? [node({ label: "Check the proof" })] : []);
+      }
+      return undefined;
+    },
+    "android",
+  );
+  await device.longpress!("ax-contains:Check the proof");
+  expect(calls).toEqual([
+    ["snapshot", "--json"],
+    ["wait", "text", "Check the proof", "5000", "--json"],
+    ["snapshot", "--json"],
+    ["longpress", "@e1", "650", "--json"],
   ]);
 });
 

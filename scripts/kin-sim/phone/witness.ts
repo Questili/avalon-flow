@@ -108,9 +108,8 @@ export function requireWitness(
       ("text" in witness
         ? witness.exact
           ? node.label === target || (android && node.text === target)
-          : (node.label ?? (android ? node.text : undefined))
-              ?.toLowerCase()
-              .includes(target.toLowerCase())
+          : node.label?.toLowerCase().includes(target.toLowerCase()) ||
+            (android && node.text?.toLowerCase().includes(target.toLowerCase()))
         : "id" in witness
           ? node.identifier === target ||
             (android && node.identifier === `${snapshot.appBundleId}:id/${target}`)
@@ -123,7 +122,10 @@ export function requireWitness(
   for (const text of absent) {
     if (
       snapshot.nodes.some(
-        (node) => isAppNode(node) && node.label?.toLowerCase().includes(text.toLowerCase()),
+        (node) =>
+          isAppNode(node) &&
+          (node.label?.toLowerCase().includes(text.toLowerCase()) ||
+            (android && node.text?.toLowerCase().includes(text.toLowerCase()))),
       )
     )
       throw new Error(`Phone witness still shows: ${text}. Unexpected phone control or text.`);

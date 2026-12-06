@@ -59,11 +59,16 @@ export function agentDevice(
   const matchingRef = async (cue: string, actionable: boolean) => {
     const screen = (await result("snapshot")) as Awaited<ReturnType<PhoneSession["snapshot"]>>;
     const frame = screen.nodes.find((node) => node.type === "Application")?.rect;
+    const android = platform === "android";
     const matches = screen.nodes.filter((node) => {
       const rect = node.rect;
       return (
         node.type !== "Application" &&
-        node.label?.includes(cue) &&
+        (!android ||
+          (node.bundleId === (screen.appBundleId ?? app) &&
+            node.visibleToUser !== false &&
+            !node.systemBar)) &&
+        (node.label?.includes(cue) || (android && node.text?.includes(cue))) &&
         rect !== undefined &&
         rect.width > 0 &&
         rect.height > 0 &&
@@ -72,18 +77,16 @@ export function agentDevice(
           (rect.y >= frame.y && rect.y + rect.height <= frame.y + frame.height))
       );
     });
-    const exact = matches.filter((node) => node.label === cue);
+    const exact = matches.filter((node) => node.label === cue || (android && node.text === cue));
     const nodes = exact.length ? exact : matches;
     const preferred =
-      platform === "android" && actionable
-        ? nodes.filter((node) => node.kind === "button" || node.editable)
-        : [];
+      android && actionable ? nodes.filter((node) => node.kind === "button" || node.editable) : [];
     const targets = preferred.length ? preferred : nodes;
     if (
       targets.length > 1 &&
       actionable &&
       !(
-        platform === "android" &&
+        android &&
         targets.every((node) => JSON.stringify(node.rect) === JSON.stringify(targets[0]?.rect))
       )
     )
@@ -95,7 +98,11 @@ export function agentDevice(
   const resolveTarget = async (selector: string) => {
     if (!selector.startsWith(labelPrefix)) return selector;
     const cue = selector.slice(labelPrefix.length);
-    const found = await matchingRef(cue, true);
+    let found = await matchingRef(cue, true);
+    if (platform === "android" && found === undefined) {
+      await run("wait", "text", cue, "5000").catch(() => undefined);
+      found = await matchingRef(cue, true);
+    }
     if (found === undefined) throw new Error(`No actionable phone label: ${cue}`);
     return found;
   };
