@@ -56,3 +56,16 @@ export async function removedTeammate(sim: SimHandle) {
     ),
   ]);
 }
+
+export const unopenedInvite = answer("kin.people.listInvites", {
+  invites: [
+    {
+      inviteId: "settings-wren-unopened",
+      personId: null,
+      displayName: "Wren Bell",
+      handle: "wren-bell",
+      createdAt: "2026-12-01T09:00:00.000Z",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+    },
+  ],
+});
