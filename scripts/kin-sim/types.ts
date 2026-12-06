@@ -96,6 +96,11 @@ export interface WebProof {
   readonly beforeNavigation?: (page: import("playwright-core").Page) => void;
   readonly preparePage?: (page: import("playwright-core").Page) => Promise<void>;
   readonly afterPaint?: (sim: SimHandle) => Promise<void>;
+  /**
+   * Records the app's own reload after keyboard focus preloads a route while the device is cut
+   * off: the capture measures the browser's no-internet page the reload lands on.
+   */
+  readonly offlineReload?: { readonly focus: string; readonly narrowFocus: string };
   readonly afterSteps?: (sim: SimHandle) => Promise<void>;
   readonly setupAfter?: { readonly anchor: WebAnchor; readonly rules?: ReadonlyArray<SimRule> };
   readonly check?: (page: import("playwright-core").Page) => Promise<void>;

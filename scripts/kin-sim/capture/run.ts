@@ -685,6 +685,9 @@ async function captureCli(options: CaptureOptions) {
     }
     const selectedFailures = manifest.failed.filter(
       (failure) =>
+        // An unavailable recipe was never attempted here (a missing browser or platform adapter),
+        // so it never fails the run; the manifest still lists it.
+        failure.status !== "unavailable" &&
         (!options.surface || failure.surface === options.surface) &&
         (!options.only || options.only.has(failure.scenario)) &&
         (!options.poses ||

@@ -212,6 +212,22 @@ it("stops the Tab walk at a navigation and reports where the document went", asy
   }
 });
 
+it("keeps a page-level finding when a Tab stop leaves the document", async () => {
+  await withPage(
+    '<button id="leave" onfocus="location.href=\'about:blank\'">Leave</button><button id="first">First</button>',
+    async (page, out) => {
+      const kit = await measure(page, out);
+      expect(kit.findings.find(({ code }) => code === "focus-navigated")?.elements).toEqual([]);
+      const file = JSON.parse(
+        await NodeFSP.readFile(NodePath.join(out, "kit.json"), "utf8"),
+      ) as import("./review.ts").ReviewedKit;
+      const navigated = file.findings?.find((f) => f.kind === "focus-navigated");
+      expect(navigated?.message).toMatch(/^Page: .*about:blank/);
+      expect(navigated?.boxes).toEqual([]);
+    },
+  );
+});
+
 it("rejects an invalid one-off capture before it opens a browser", async () => {
   await expect(
     runWebKitCli([

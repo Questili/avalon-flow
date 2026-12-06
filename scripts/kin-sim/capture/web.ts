@@ -18,6 +18,12 @@ import { motionBrowser } from "./motion-browser.ts";
 import { applyDeviceNetwork, setHttpFaults } from "../faults/web-network.ts";
 import type { SimScenario, Theme, WebAction, WebAnchor, WebWitnessReceipt } from "../types.ts";
 import {
+  chromiumErrorPage,
+  focusOfflineReload,
+  networkErrorPageRefusal,
+  takeDeviceOffline,
+} from "./web-offline.ts";
+import {
   checkAnchor,
   inViewport,
   settleWeb,
@@ -87,6 +93,13 @@ export function preflightWeb(scenario: SimScenario, width: number) {
     throw new Error(`Expected an isolated Kin route: ${route}`);
 
   const proof = scenario.webProof;
+  const offlineFocus =
+    width === 390 ? proof?.offlineReload?.narrowFocus : proof?.offlineReload?.focus;
+  if (offlineFocus !== undefined) {
+    checkLocator(offlineFocus);
+    const refusal = networkErrorPageRefusal();
+    if (refusal !== undefined) throw new Error(refusal);
+  }
   const anchors = selectWitness(scenario, width);
   if (!anchors.some((anchor) => !anchor.hidden))
     throw new Error("No positive web witness was declared");
@@ -121,7 +134,7 @@ export function preflightWeb(scenario: SimScenario, width: number) {
     throw new Error(
       "Motion capture needs an unmodified browser timeline; remove scenario.at and browser:fast-forward or disable motion",
     );
-  return { route, proof, anchors, ...time, poseSteps, steps, fastForward };
+  return { route, proof, anchors, ...time, poseSteps, steps, fastForward, offlineFocus };
 }
 
 export function isBrandedWeb(brand: SimBrand | undefined) {
@@ -179,13 +192,14 @@ async function blankPdf(page: Page) {
 
 /**
  * A document that left while it was measured only represents the state when the device was cut
- * off; while connected, a navigation means the picture belongs to another screen.
+ * off and the browser itself replaced the app; any other destination is another screen.
  */
 export function measureNavigation(
   focus: { readonly end: string; readonly navigatedTo?: string | undefined },
   disconnected: boolean,
 ) {
-  if (focus.end !== "navigated" || disconnected) return null;
+  if (focus.end !== "navigated") return null;
+  if (disconnected && focus.navigatedTo === chromiumErrorPage) return null;
   return `The page navigated while measuring, to ${focus.navigatedTo ?? "another document"}; the picture is stale`;
 }
 
@@ -310,7 +324,7 @@ export async function runWeb(
   differential = false,
 ) {
   const plan = preflightWeb(scenario, pose.width);
-  const { route, proof, anchors, epoch, poseSteps, steps, fastForward } = plan;
+  const { route, proof, anchors, epoch, poseSteps, steps, fastForward, offlineFocus } = plan;
   if (epoch !== undefined && !host.setScreenAt)
     throw new Error("A scenario instant requires an owned, time-enabled simulator host");
   const witnessControls = differential
@@ -401,8 +415,19 @@ export async function runWeb(
         await applyDeviceNetwork(context, await host.sim.state());
       }
       await walk(proof?.after);
+      if (offlineFocus !== undefined) await takeDeviceOffline(page, host.sim.server);
       await proof?.check?.(page);
       await page.bringToFront();
+      if (offlineFocus !== undefined) {
+        await focusOfflineReload(page, url, offlineFocus);
+        // The default browser is Chrome Headless Shell, which draws this document empty; the
+        // recipe is unavailable there rather than failed, so a catalogue run stays honest.
+        if (!(await page.locator("body").innerText()).trim())
+          throw new UnprovenWebCapture({
+            message:
+              "Chrome Headless Shell rendered the no-internet page blank; record this bug with full Chrome (KIN_VERIFY_CHROME, KIN_VERIFY_HEADLESS=1)",
+          });
+      }
       for (const anchor of anchors) if (!anchor.hidden) await checkAnchor(page, anchor, false);
       if (proof?.steady !== false) {
         if (scenario.settle === "idle" && !proof?.witness) await settleWeb(page, scenario.settle);
@@ -415,10 +440,12 @@ export async function runWeb(
         );
       }
       if (
-        new URL(page.url()).origin !== url.origin ||
-        (proof?.exactPath && new URL(page.url()).pathname !== url.pathname)
+        offlineFocus !== undefined
+          ? page.url() !== chromiumErrorPage
+          : new URL(page.url()).origin !== url.origin ||
+            (proof?.exactPath && new URL(page.url()).pathname !== url.pathname)
       )
-        throw new Error(`Unexpected route: ${new URL(page.url()).pathname}`);
+        throw new Error(`Unexpected route: ${page.url()}`);
       await checkWitness(page, anchors);
       const last = (await host.sim.state()).ruleHits ?? {};
       const expected = proof?.expectedRules ?? [
@@ -437,7 +464,13 @@ export async function runWeb(
       const viewport = page.viewportSize();
       if (viewport?.width !== pose.width || viewport.height !== pose.height)
         throw new Error(`Expected ${pose.width}×${pose.height} at capture time`);
-      const dark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
+      const dark = await page.evaluate(
+        (offlineDocument) =>
+          offlineDocument
+            ? matchMedia("(prefers-color-scheme: dark)").matches
+            : document.documentElement.classList.contains("dark"),
+        offlineFocus !== undefined,
+      );
       if (dark !== (pose.theme === "dark")) throw new Error(`Theme did not reach ${pose.theme}`);
       const note = (await blankPdf(page)) ? "PDF area not drawn by this browser" : undefined;
       if (note && differential) throw new UnprovenWebCapture({ message: note });
