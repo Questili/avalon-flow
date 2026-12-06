@@ -4,7 +4,7 @@ import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { _electron, type ElectronApplication, type Page } from "playwright-core";
-import { isInside, ROOT } from "../../kin-verify/instance.ts";
+import { isInside, LIVE_T3, ROOT } from "../../kin-verify/instance.ts";
 import type { Theme } from "../types.ts";
 import { ensureOutsideProtected } from "./manifest.ts";
 
@@ -34,7 +34,8 @@ export async function desktopScratch(scratch: string) {
   if (
     root === NodePath.parse(root).root ||
     isInside(home, root) ||
-    [".t3", ".kin", "Library", ".config", ".local"].some((path) =>
+    isInside(root, LIVE_T3) ||
+    [".kin", "Library", ".config", ".local"].some((path) =>
       isInside(root, NodePath.join(home, path)),
     )
   )
