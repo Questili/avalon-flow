@@ -1,7 +1,10 @@
+import { KinReceiptsResult, KinWorkListResult } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { fixtureCurrency } from "./fixture-currency.ts";
+import { replace } from "./list-variants.ts";
 import { moreMoney, plainMoney } from "./money-plain.ts";
-import { failedRead, hang, type FaultKind } from "./read-faults.ts";
-import type { SimScenario } from "./types.local.ts";
+import { failedRead, hang, readFault, type FaultKind } from "./read-faults.ts";
+import type { SimHandle, SimRule, SimScenario } from "./types.local.ts";
 
 const method = "kin.work.receipts";
 const open = { ...moreMoney, phone: "Open Money, then More, then Receipts" };
@@ -106,3 +109,184 @@ export function receiptsCount(count: 0 | 1 | 160): SimScenario {
     settle: { text: count === 0 ? "Set-up" : count === 1 ? "RC-SIM-001" : `Show all ${count}` },
   };
 }
+
+const decodeInvoices = Schema.decodeUnknownSync(Schema.toCodecJson(KinWorkListResult));
+const decodeReceipts = Schema.decodeUnknownSync(Schema.toCodecJson(KinReceiptsResult));
+const advanceSummary = "Receipts 2 receipts, 1 to set against an invoice";
+const receiptWrite = "kin.work.makeReceipt";
+const invoiceList = "kin.work.list";
+const applyLabel = "Set against invoice";
+const submit = "Make receipt";
+
+const advanceFixture =
+  (extra: ReadonlyArray<SimRule> = []) =>
+  async (sim: SimHandle) => {
+    const [currency, { records }] = await Promise.all([
+      fixtureCurrency(sim),
+      sim.rpc("owner", invoiceList, { list: "invoices", states: ["waiting"] }).then(decodeInvoices),
+    ]);
+    const payer = records.find(({ key }) => key === "INV-1")?.party;
+    if (payer == null)
+      throw new Error("The lifecycle seed's open invoice with a payer is required");
+    const receipts = decodeReceipts({
+      receipts: [
+        {
+          ...receipt(currency, 1, false),
+          receivedFrom: payer,
+          document: { key: "D-7", title: "Winter catalogue proof" },
+        },
+        receipt(currency, 2, false),
+      ],
+    });
+    await sim.setRules([plainMoney, replace(method, receipts), ...extra]);
+  };
+
+export const receiptBadges = {
+  ...receiptsCount(1),
+  id: "other.receipts.advance-and-void",
+  title: "Receipts: an unapplied advance and a void receipt",
+  covers: [
+    "web.receipts.badge-info-kin-receipts-advance",
+    "web.receipts.badge-secondary-kin-receipts-void",
+    "web.receipts.variant-receipt-settable-null-canmake",
+    "web.receipts.variant-receipt-settable-null-canmake-receipt-document-null",
+  ],
+  setup: advanceFixture(),
+  steps: [{ do: "tap", target: advanceSummary }],
+  settle: { text: "RC-SIM-002" },
+} satisfies SimScenario;
+
+const setAgainstSteps = [...receiptBadges.steps, { do: "tap", target: applyLabel }] as const;
+
+const onInvoicePicker = (rule: SimRule): SimRule => ({
+  ...rule,
+  match: { method: invoiceList, payloadContains: { list: "invoices", limit: 50 } },
+});
+
+export const receiptInvoiceLoading = {
+  ...receiptBadges,
+  id: "other.receipts.invoice-loading",
+  title: "Apply an advance: loading its possible invoices",
+  covers: [
+    "web.receipts.dialog-kin-receipts-setagainst",
+    "web.receipts.variant-setting-null",
+    "web.receipts.loading-invoices-undefined",
+    "web.receipts.loading-2",
+  ],
+  setup: advanceFixture([onInvoicePicker(hang(invoiceList))]),
+  steps: setAgainstSteps,
+  settle: { text: "Loading invoices" },
+} satisfies SimScenario;
+
+export const receiptInvoiceFailed = {
+  ...receiptInvoiceLoading,
+  id: "other.receipts.invoice-failed",
+  title: "Apply an advance: its invoices did not load",
+  covers: ["web.receipts.banner-error-kin-invoices-loadfailed"],
+  setup: advanceFixture([onInvoicePicker(readFault(invoiceList, "busy"))]),
+  settle: { text: "Couldn't load invoices" },
+} satisfies SimScenario;
+
+const secondInvoice = "Winter proofing deposit";
+export const receiptInvoicePicker = {
+  ...receiptInvoiceLoading,
+  id: "other.receipts.invoice-picker",
+  title: "Apply an advance: choose the invoice",
+  covers: ["web.receipts.popover"],
+  async setup(sim) {
+    const page = decodeInvoices(
+      await sim.rpc("owner", invoiceList, { list: "invoices", states: ["waiting"] }),
+    );
+    const first = page.records.find(({ key }) => key === "INV-1");
+    if (first === undefined) throw new Error("The lifecycle seed's open invoice is required");
+    const result = decodeInvoices({
+      ...page,
+      total: 2,
+      records: [
+        first,
+        { ...first, key: "INV-9901", recordId: "sim-invoice-proof", title: secondInvoice },
+      ],
+    });
+    await advanceFixture([onInvoicePicker(replace(invoiceList, result))])(sim);
+  },
+  steps: [...setAgainstSteps, { do: "tap", target: "Pick an invoice" }],
+  settle: { text: secondInvoice },
+} satisfies SimScenario;
+
+export const receiptApplyPending = {
+  ...receiptInvoiceLoading,
+  id: "other.receipts.apply-pending",
+  title: "Apply an advance: recording the payment is still pending",
+  covers: [
+    "web.receipts.pending",
+    "web.receipts.pending-kin-receipts-setagainst",
+    "web.receipts.pending-kin-work-copy-cancel-2",
+  ],
+  setup: advanceFixture([hang(receiptWrite)]),
+  steps: [...setAgainstSteps, { do: "tap", target: `${applyLabel} › ${applyLabel}` }],
+  settle: { text: `${applyLabel} › Cancel` },
+} satisfies SimScenario;
+
+export const receiptApplyRefused = {
+  ...receiptApplyPending,
+  id: "other.receipts.apply-refused",
+  title: "Apply an advance: the host refuses to record the payment",
+  covers: ["web.receipts.banner-error-2"],
+  setup: advanceFixture([readFault(receiptWrite, "refused")]),
+  settle: { text: "You cannot read this part of the studio." },
+} satisfies SimScenario;
+
+export const receiptNew = {
+  ...receiptBadges,
+  id: "other.receipts.new-dialog",
+  title: "Receipts: enter a new advance",
+  covers: [
+    "web.receipts.dialog",
+    "web.receipts.dialog-kin-receipts-newreceipt",
+    "web.receipts.variant-adding",
+  ],
+  steps: [...receiptBadges.steps, { do: "tap", target: "New receipt" }],
+  settle: { text: "For money received before an invoice, such as an advance." },
+} satisfies SimScenario;
+
+export const receiptNewInvalid = {
+  ...receiptNew,
+  id: "other.receipts.invalid-amount",
+  title: "New receipt: empty amount validation",
+  covers: ["web.receipts.banner-error"],
+  steps: [...receiptNew.steps, { do: "tap", target: submit }],
+  settle: { text: "Enter the amount received, like 25,000." },
+} satisfies SimScenario;
+
+export const receiptNewPending = {
+  ...receiptNew,
+  id: "other.receipts.save-pending",
+  title: "New receipt: making the receipt has not answered",
+  covers: ["web.receipts.pending-kin-receipts-save", "web.receipts.pending-kin-work-copy-cancel"],
+  setup: advanceFixture([hang(receiptWrite)]),
+  steps: [
+    ...receiptNew.steps,
+    { do: "type", target: "Amount", value: "3700" },
+    { do: "type", target: "What it is for", value: "Winter print workshop supplies" },
+    { do: "tap", target: submit },
+  ],
+  settle: { text: submit },
+} satisfies SimScenario;
+
+export const receiptClientPicker = {
+  ...receiptNew,
+  id: "other.receipts.client-picker",
+  title: "New receipt: choose the client who paid",
+  covers: ["web.receipts.popover-kin-receipts-noclient"],
+  steps: [...receiptNew.steps, { do: "tap", target: "Received from" }],
+  settle: { text: "Orbit Dental Care" },
+} satisfies SimScenario;
+
+export const receiptModePicker = {
+  ...receiptNew,
+  id: "other.receipts.mode-picker",
+  title: "New receipt: choose how the payment arrived",
+  covers: ["web.receipts.popover-kin-receipts-nomode"],
+  steps: [...receiptNew.steps, { do: "tap", target: "How it was paid" }],
+  settle: { text: "Bank transfer" },
+} satisfies SimScenario;
