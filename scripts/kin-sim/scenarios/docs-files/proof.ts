@@ -2,7 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { SIZES } from "../../../kin-lookbook/manifest.ts";
-import { deviceInvite } from "../../../kin-verify/actors.ts";
+import { agentOf, deviceInvite, directChat, rpcAs } from "../../../kin-verify/actors.ts";
 import { instanceOf, mintPairing, readState, stopTree } from "../../../kin-verify/instance.ts";
 import { openWeb, routeUrl, type WebSession } from "../../../kin-verify/web.ts";
 import { simHandle } from "../../core/handle.ts";
@@ -54,7 +54,7 @@ async function stepThrough(session: WebSession, steps: SimScenario["steps"]) {
               mimeType: step.value.endsWith(".csv") ? "text/csv" : "text/plain",
               buffer: Buffer.from(
                 step.value.endsWith(".csv")
-                  ? "Company,Email\nSilverleaf Printworks,hello@silverleaf.example\n"
+                  ? "Company,Email,Type\nSilverleaf Printworks,hello@silverleaf.example,Client\n"
                   : "Starlit Archive exhibit checklist.\n",
               ),
             },
@@ -73,6 +73,17 @@ async function stepThrough(session: WebSession, steps: SimScenario["steps"]) {
         await target.scrollIntoViewIfNeeded({ timeout });
         break;
     }
+  }
+}
+
+async function sceneRoute(session: WebSession, role: string, route: string) {
+  if (!route.startsWith("chat:")) return routeUrl(session, route);
+  const agent = agentOf(session.instance, route.slice("chat:".length));
+  const rpc = await rpcAs(session.instance, role);
+  try {
+    return routeUrl(session, await directChat(rpc, agent.agentId));
+  } finally {
+    rpc.close();
   }
 }
 
@@ -111,7 +122,9 @@ async function capture(out: string, ids: string[], instanceName: string) {
           await applyScenario(sim, module);
           await page.setViewportSize({ width, height });
           await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-          await page.goto(routeUrl(session, route), { waitUntil: "domcontentloaded" });
+          await page.goto(await sceneRoute(session, role, route), {
+            waitUntil: "domcontentloaded",
+          });
           await stepThrough(session, scenario.steps);
           const { settle } = scenario;
           if (settle === "idle") {

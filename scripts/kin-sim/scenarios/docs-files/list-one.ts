@@ -4,7 +4,11 @@ import { rule, scenario } from "./support.ts";
 export default scenario({
   id: "docs-files.list-one",
   title: "One document in the library",
-  covers: ["phone.docs.one", "web.docs-list-search-hits.variant-item-lists-true-onask-null"],
+  covers: [
+    "phone.docs.one",
+    "web.docs-list-search-hits.variant-item-type-whatwesell",
+    "web.docs-list-search-hits.variant-item-lists-true-onask-null",
+  ],
   open: { web: "docs", phone: "Home → Docs" },
   setup: async (sim) => {
     const { list, brief } = await briefRows(sim);
