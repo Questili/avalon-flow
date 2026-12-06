@@ -308,3 +308,18 @@ it("selects the requested live confirmation rather than a same-labelled backgrou
     "No unique phone confirmation button",
   );
 });
+
+it("treats a coincident rendered menu and its child as one control, not coincident siblings", () => {
+  const rect = { x: 21, y: 355, width: 44, height: 44 };
+  const menu = { id: 20, host: "MenuView", action: true, label: "Add attachment", rect };
+  const child = { ...menu, id: 21, parent: 20, host: "RCTView" };
+  const frame = {
+    measurable: 2,
+    safeAreaFrame: { x: 0, y: 0, width: 402, height: 874 },
+    nodes: [menu, child],
+  };
+  expect(requireRenderedAction(frame, "Add attachment")).toEqual(rect);
+  expect(() =>
+    requireRenderedAction({ ...frame, nodes: [menu, { ...child, parent: 19 }] }, "Add attachment"),
+  ).toThrow("Expected one enabled rendered phone action");
+});

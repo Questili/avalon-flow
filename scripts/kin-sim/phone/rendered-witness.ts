@@ -126,6 +126,21 @@ export function requireRenderedAction(value: unknown, label: string, near?: stri
           node.rect.x + node.rect.width >= heading.x &&
           node.rect.x <= heading.x + heading.width)),
   );
-  if (nodes.length !== 1) throw new Error(`Expected one enabled rendered phone action: ${label}`);
-  return requireRenderedWitness({ ...tree, nodes }, { label, minimumHeight: 12 })!;
+  // A menu and its labelled child can expose the same physical control.
+  const unique = nodes.filter(
+    (node) =>
+      !nodes.some(
+        (parent) =>
+          parent.id !== undefined &&
+          node.parent === parent.id &&
+          node.rect &&
+          parent.rect &&
+          node.rect.x === parent.rect.x &&
+          node.rect.y === parent.rect.y &&
+          node.rect.width === parent.rect.width &&
+          node.rect.height === parent.rect.height,
+      ),
+  );
+  if (unique.length !== 1) throw new Error(`Expected one enabled rendered phone action: ${label}`);
+  return requireRenderedWitness({ ...tree, nodes: unique }, { label, minimumHeight: 12 })!;
 }
