@@ -187,6 +187,7 @@ export async function runWeb(
           }
         }
       };
+      proof?.beforeNavigation?.(page);
       await page.goto(url.href, { waitUntil: "domcontentloaded" });
       let initialHits: Readonly<Record<string, number>> = {};
       if (proof?.setupAfter) {

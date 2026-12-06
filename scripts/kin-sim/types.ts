@@ -93,6 +93,7 @@ export interface WebProof {
   readonly expectedRules?: ReadonlyArray<string>;
   readonly isolated?: boolean;
   readonly steps?: ReadonlyArray<WebAction>;
+  readonly beforeNavigation?: (page: import("playwright-core").Page) => void;
   readonly preparePage?: (page: import("playwright-core").Page) => Promise<void>;
   readonly afterPaint?: (sim: SimHandle) => Promise<void>;
   readonly afterSteps?: (sim: SimHandle) => Promise<void>;
