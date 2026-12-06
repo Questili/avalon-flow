@@ -556,7 +556,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Anyone in the group reads it. The host lets an owner or co-owner who belongs to the group manage it; the web and phone controls still show only for the group creator.",
+    "note": "Anyone in the group reads it. An owner or co-owner who belongs to the group manages it: rename, who answers, add, remove, clear and delete. A two-person chat has none of these.",
     "form": false
   },
   {

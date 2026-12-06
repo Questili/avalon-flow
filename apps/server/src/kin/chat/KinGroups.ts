@@ -651,7 +651,10 @@ const make = Effect.gen(function* () {
     }),
 
     members: Effect.fn("KinGroups.members")(function* (caller, input) {
-      const { chat } = yield* memberOf(caller, input.chatId);
+      const { chat, person } = yield* memberOf(caller, input.chatId);
+      const canManage = yield* query("KinGroups.manage")(
+        canManageGroup(chat, person.personId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      );
       const members = yield* repo.listMembers(chat);
       const people = new Map(
         (yield* repo.listPeople(chat)).map((row) => [row.personId as string, row.displayName]),
@@ -664,6 +667,7 @@ const make = Effect.gen(function* () {
         member.role === "owner" ? 0 : member.principal._tag === "agent" ? 1 : 2;
       return {
         chat,
+        canManage,
         members: members
           .flatMap((member) => {
             const displayName =

@@ -7,6 +7,7 @@ import {
 import {
   KIN_GROUP_NAME_MAX,
   kinGroupCountLabel,
+  kinGroupManaged,
   kinGroupMemberViews,
   kinGroupNameCheck,
   kinGroupProblem,
@@ -53,6 +54,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
 import { KinPinSwitch } from "./KinPinSwitch";
+import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { announceKinClearKept, useKinClearPreview } from "./useKinClearPreview";
 import { kinGroupFormAtom } from "./kinGroupForm";
 
@@ -70,7 +72,7 @@ type Confirm =
   | { readonly kind: "clear" }
   | { readonly kind: "delete" };
 
-/** A group beside its chat: who is in it and which lead answers. Its owner changes both here. */
+/** A group beside its chat: who is in it and which lead answers. The owner level changes both. */
 export function KinGroupSheet(props: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -91,15 +93,12 @@ export function KinGroupSheet(props: {
   // Only an agent still at work can be chosen to answer.
   const answerers = leads.filter((lead) => !lead.retired);
   const silent = leads.find((lead) => lead.answers && lead.retired) ?? null;
-  const owns = group.members.some(
-    (member) =>
-      member.leftAt === null &&
-      member.role === "owner" &&
-      member.principal._tag === "person" &&
-      member.principal.personId === personId,
-  );
+  const manages = kinGroupManaged(group, {
+    personId,
+    ownerLevel: useKinOwnerLevel(environmentId),
+  });
   // The host decides again on every call; this only hides what it would refuse.
-  const canChange = useAtomValue(kinClient.groupRename.permissionAtom(environmentId)) && owns;
+  const canChange = useAtomValue(kinClient.groupRename.permissionAtom(environmentId)) && manages;
   // Where the answerer is chosen, its row needn't say the same words again.
   const choosesAnswerer =
     canChange && (answerers.length > 1 || (silent !== null && answerers.length > 0));
@@ -109,7 +108,7 @@ export function KinGroupSheet(props: {
   const setLead = useAtomCommand(kinClient.groupSetLead, { reportFailure: false });
   const removeMember = useAtomCommand(kinClient.groupRemoveMember, { reportFailure: false });
   const deleteGroup = useAtomCommand(kinClient.groupDelete, { reportFailure: false });
-  const canClear = useAtomValue(kinClient.clear.permissionAtom(environmentId)) && owns;
+  const canClear = useAtomValue(kinClient.clear.permissionAtom(environmentId)) && manages;
   const clear = useAtomCommand(kinClient.clear, { reportFailure: false });
   const clearPreview = useKinClearPreview(environmentId, chatId);
   const title = group.chat.title ?? "Group";
@@ -213,7 +212,7 @@ export function KinGroupSheet(props: {
                       </span>
                     )}
                   </div>
-                  {canChange && member.kind !== "owner" ? (
+                  {canChange && member.kind !== "owner" && !member.you ? (
                     <Button
                       size="xs"
                       variant="ghost"
