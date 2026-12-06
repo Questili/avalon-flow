@@ -273,6 +273,7 @@ export function normalize(reader: SourceReader, candidates: readonly Candidate[]
       methods = audited ? [audited] : tested.length === 1 ? tested : [];
       if (variant !== undefined && jsx) {
         const named = [...entry.cause.matchAll(/\bkin(?:\.[\w]+){2,}\b/g)].map((m) => m[0]);
+        if (reviewed && !audited && named.length === 1) methods = named;
         const allowed = failureCause(view, methods.length ? methods : named);
         if (!allowed.has(variant)) {
           exclude(

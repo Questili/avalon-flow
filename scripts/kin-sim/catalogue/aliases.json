@@ -1172,13 +1172,58 @@
   "web.clients.empty-view-projects-length-0.one": {
     "excluded": "The scanner cloned the empty branch; it does not render this list size."
   },
+  "web.clients.failed-kin-client-failed-title.busy": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.clients.failed-kin-client-failed-title.changed": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
   "web.clients.failed-kin-client-failed-title.gone": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.clients.failed-kin-client-failed-title.invalid": {
     "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
   },
   "web.clients.failed-kin-client-failed-title.refused": {
     "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
   },
   "web.clients.failed-kin-client-failed-title.refused-device": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.clients.failed-kin-clients-loadfailed.busy": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.clients.failed-kin-clients-loadfailed.changed": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.clients.failed-kin-clients-loadfailed.gone": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.clients.failed-kin-clients-loadfailed.invalid": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.clients.failed-kin-clients-loadfailed.refused": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.clients.failed-kin-clients-loadfailed.refused-device": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.clients.failed-kin-projects-loadfailed.busy": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.clients.failed-kin-projects-loadfailed.changed": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.clients.failed-kin-projects-loadfailed.gone": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.clients.failed-kin-projects-loadfailed.invalid": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.clients.failed-kin-projects-loadfailed.refused": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.clients.failed-kin-projects-loadfailed.refused-device": {
     "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
   },
   "web.clients.loading": {
@@ -1876,6 +1921,24 @@
   },
   "web.doc-page.failed-asyncresult-isfailure-result-squashatomcommandfailure": {
     "excluded": "No visible render or verified failure consumer at this branch."
+  },
+  "web.doc-page.failed-kin-docs-historyfailed.busy": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.doc-page.failed-kin-docs-historyfailed.changed": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.doc-page.failed-kin-docs-historyfailed.gone": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.doc-page.failed-kin-docs-historyfailed.invalid": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.doc-page.failed-kin-docs-historyfailed.refused": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.doc-page.failed-kin-docs-historyfailed.refused-device": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
   },
   "web.doc-page.loading-3": {
     "id": "web.doc-page.loading-state-loading"
@@ -3329,6 +3392,24 @@
   "web.one-list.dialog-kin-lists-edit-title": {
     "excluded": "No visible render or verified failure consumer at this branch."
   },
+  "web.one-list.failed-kin-lists-entriesfailed.busy": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.one-list.failed-kin-lists-entriesfailed.changed": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.one-list.failed-kin-lists-entriesfailed.gone": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.one-list.failed-kin-lists-entriesfailed.invalid": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.one-list.failed-kin-lists-entriesfailed.refused": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.one-list.failed-kin-lists-entriesfailed.refused-device": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
   "web.one-list.loading-kin-lists-entriesfailed": {
     "id": "web.one-list.loading-state-loading"
   },
@@ -3482,7 +3563,16 @@
   "web.project-page.empty-view-milestones-length-0.one": {
     "excluded": "The scanner cloned the empty branch; it does not render this list size."
   },
+  "web.project-page.failed-kin-project-failed-title.busy": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.project-page.failed-kin-project-failed-title.changed": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
   "web.project-page.failed-kin-project-failed-title.gone": {
+    "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
+  },
+  "web.project-page.failed-kin-project-failed-title.invalid": {
     "excluded": "The call site discards this cause, maps it before rendering, or does not declare it."
   },
   "web.project-page.failed-kin-project-failed-title.refused": {

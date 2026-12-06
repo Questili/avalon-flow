@@ -162,6 +162,40 @@ export function useThings() {
     );
   });
 
+  it("does not inherit methods from unselected shared client members", () => {
+    const app = "apps/web/src/kin/Base.tsx";
+    const adapter = "packages/client-runtime/src/kin/kinScreenReads.ts";
+    const client = "packages/client-runtime/src/kin/kinClient.ts";
+    const parts: Record<string, string> = {
+      [app]: `export function Screen() {
+  const read = kinReads.summary();
+  if (read.pending) return <Skeleton />;
+  return <Content />;
+}`,
+      [adapter]: `export function makeKinScreenReads(kinClient) {
+  const summary = () => kinClient.receipts();
+  const unrelated = () => kinClient.confirm();
+  return { summary, unrelated };
+}`,
+      [client]: `export function makeKinClient() {
+  const kinClient = {
+    receipts: command({ tag: "kin.work.receipts" }),
+    confirm: command({ tag: "kin.work.confirm" }),
+  };
+  return kinClient;
+}`,
+    };
+    const reader = sourceReader(NodePath, (file) => parts[file]);
+    const render = reader.source(app)!.rendered(3, "loading")!;
+    expect(explainBranch(render, "loading", causes(reader))).toMatch(/^kin\.work\.receipts →/);
+    expect(entry("phone.company.profile-failed-busy")?.cause).toMatch(
+      /^kin\.work\.companyProfile →/,
+    );
+    expect(entry("web.receipts.failed-kin-receipts-loadfailed.changed")?.cause).toMatch(
+      /^kin\.work\.receipts →/,
+    );
+  });
+
   it("keeps prerequisites explicit for non-RPC boundary states", () => {
     expect(entry("web.join-invite-link.http-expired")?.builds).toEqual(["web-kin-only"]);
     expect(entry("web.invoice-actions-result.pdf-paint")?.prerequisite).toContain("PDF renderer");

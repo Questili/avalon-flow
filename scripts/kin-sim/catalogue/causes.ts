@@ -47,15 +47,37 @@ export function causes(reader: SourceReader) {
       }
     });
 
+  const reads = reader
+    .source("packages/client-runtime/src/kin/kinScreenReads.ts")
+    ?.named("makeKinScreenReads");
+  const readMembers = new Map<string, ts.Node>();
+  if (reads && ts.isFunctionDeclaration(reads))
+    for (const statement of reads.body?.statements ?? []) {
+      if (
+        !ts.isReturnStatement(statement) ||
+        !statement.expression ||
+        !ts.isObjectLiteralExpression(statement.expression)
+      )
+        continue;
+      for (const property of statement.expression.properties)
+        if (ts.isShorthandPropertyAssignment(property))
+          readMembers.set(property.name.text, property.name);
+    }
+
   function methods(targets: readonly ts.Node[]) {
     const found = new Set<string>();
     const seen = new Set<ts.Node>();
+    let truncated = false;
     const note = (value: unknown) => {
       if (typeof value === "string" && rpc.has(value)) found.add(value);
     };
 
     function visit(n: ts.Node, depth: number) {
-      if (depth > 24 || seen.size >= 450 || seen.has(n)) return;
+      if (seen.has(n)) return;
+      if (depth > 24 || seen.size >= 450) {
+        truncated = true;
+        return;
+      }
       seen.add(n);
       const file = n.getSourceFile();
       const source = reader.source(file.fileName);
@@ -73,17 +95,17 @@ export function causes(reader: SourceReader) {
       if (ts.isPropertyAccessExpression(n)) {
         const group = groups.get(n.expression.getText());
         if (group) note(group[n.name.text]);
-        if (/^(?:app\.)?kinClient$/.test(n.expression.getText())) {
-          const member = clientMembers.get(n.name.text);
-          if (member) {
-            visit(member, depth + 1);
-            return;
-          }
+        const aggregate = /^(?:app\.)?(kinClient|kinReads)$/.exec(n.expression.getText())?.[1];
+        if (aggregate) {
+          const member = (aggregate === "kinClient" ? clientMembers : readMembers).get(n.name.text);
+          if (member) visit(member, depth + 1);
+          return;
         }
         visit(n.expression, depth + 1);
         return;
       }
       if (ts.isIdentifier(n)) {
+        if (n.text === "kinClient" || n.text === "kinReads") return;
         const decl = source?.declaration(n.text, n);
         if (decl) {
           visit(decl, depth + 1);
@@ -156,7 +178,7 @@ export function causes(reader: SourceReader) {
       ts.forEachChild(n, (child) => visit(child, depth + 1));
     }
     for (const target of targets) visit(target, 0);
-    return [...found].sort();
+    return truncated ? [] : [...found].sort();
   }
 
   return { methods };
