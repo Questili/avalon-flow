@@ -8,8 +8,7 @@ const at = "2031-03-09T09:55:00.000Z";
 const timeZone = "America/Los_Angeles";
 const title = "DST proof: check the violet printing plates";
 const nextAt = "2031-03-09T10:30:00.000Z";
-const clockText = "Pacific Daylight Time";
-const slotText = "3:30";
+const clockText = "Sun, Mar 9, 3:30 AM, Pacific Time";
 const decodeList = Schema.decodeUnknownSync(KinScheduledList);
 const decodeDetail = Schema.decodeUnknownSync(KinScheduledDetail);
 
@@ -78,7 +77,6 @@ export default {
     witness: [
       { target: `text:${title}`, within: "role:dialog" },
       { target: `contains:${clockText}`, within: "role:dialog" },
-      { target: `contains:${slotText}`, within: "role:dialog" },
     ],
     check: async (page) => {
       const local = await page.evaluate(() => ({
