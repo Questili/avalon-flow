@@ -22,8 +22,6 @@ type RenderedNode = {
   readonly text?: string;
   readonly label?: string;
   readonly rect?: Frame | null;
-  readonly id?: number;
-  readonly parent?: number | null;
   readonly role?: string;
 };
 

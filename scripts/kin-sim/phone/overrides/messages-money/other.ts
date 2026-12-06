@@ -623,14 +623,17 @@ export function otherOverride(scenario: SimScenario): PhoneOverride | undefined 
     name.startsWith("agent-page.") && agentReads.has(name.slice("agent-page.".length))
       ? authoredRecipe(scenario, inView(agent, []))
       : undefined;
+  const androidWitness: PhoneWitness | undefined = text
+    ? { text, inViewport: true }
+    : androidAgentRead
+      ? { ...androidAgentRead.witness, scroll: "down" }
+      : undefined;
   return {
     ...recipe,
-    ...(text || androidAgentRead
+    ...(androidWitness
       ? {
           android: {
-            witness: text
-              ? { text, inViewport: true }
-              : { ...androidAgentRead!.witness, scroll: "down" },
+            witness: androidWitness,
             ...(scenario.rules?.length ? { ruleHits: scenario.rules.map(({ id }) => id) } : {}),
           },
         }

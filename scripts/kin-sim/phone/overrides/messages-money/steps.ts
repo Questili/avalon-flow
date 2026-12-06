@@ -64,7 +64,7 @@ export const moreMoney = [...moneyTab, ...reveal("Statements, bank alerts, rates
 export const moneyView = (steps: readonly PhoneStep[], witness?: string | PhoneWitness) =>
   view("kin", steps, witness);
 
-export function authoredRecipe(scenario: SimScenario, page: RecipeView): PhoneOverride | undefined {
+export function authoredRecipe(scenario: SimScenario, page: RecipeView) {
   const witness =
     page.witness ??
     (typeof scenario.settle === "object" && "text" in scenario.settle
