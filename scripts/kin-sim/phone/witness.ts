@@ -11,7 +11,10 @@ export type PhoneWitness = (
   readonly expanded?: boolean;
   readonly exact?: boolean;
   readonly enabled?: boolean;
+  readonly valueIncludes?: string;
+  readonly minimumHeight?: number;
   readonly alongside?: ReadonlyArray<PhoneWitness>;
+  readonly absentText?: ReadonlyArray<string>;
   readonly rendered?: RenderedPhoneWitness;
   readonly scroll?: "up" | "down";
   readonly inViewport?: boolean;
@@ -21,6 +24,12 @@ export function requireWitness(
   snapshot: Awaited<ReturnType<PhoneSession["snapshot"]>>,
   witness: PhoneWitness,
 ) {
+  if (
+    snapshot.nodes.some((node) =>
+      /\[legend-list\] Error: Detected overlapping key/.test(node.label ?? ""),
+    )
+  )
+    throw new Error("Development error overlay: the chat feed rendered overlapping keys");
   const target = "text" in witness ? witness.text : "id" in witness ? witness.id : witness.type!;
   const viewport = snapshot.nodes.find((node) => node.type === "Application")?.rect;
   const nav = snapshot.nodes.find((node) => node.type === "NavigationBar")?.rect;
@@ -42,11 +51,13 @@ export function requireWitness(
       node.rect !== undefined &&
       node.rect.width > 0 &&
       node.rect.height > 0 &&
+      node.rect.height >= (witness.minimumHeight ?? 0) &&
       (!witness.inViewport ||
         (isInViewport(node.rect) &&
           (!dock || node.type === "TabBar" || node.rect.y + node.rect.height <= dock.y) &&
           (!nav || node.type === "Button" || node.rect.y >= nav.y + nav.height))) &&
       (witness.enabled === undefined || node.enabled === witness.enabled) &&
+      (witness.valueIncludes === undefined || node.value?.includes(witness.valueIncludes)) &&
       (witness.expanded === undefined || (node.value === "expanded") === witness.expanded) &&
       (!witness.aboveDock || (dock !== undefined && node.rect.y + node.rect.height <= dock.y)) &&
       ("text" in witness
@@ -59,5 +70,9 @@ export function requireWitness(
   );
   if (!match) throw new Error(`No visible phone witness: ${target}`);
   for (const other of witness.alongside ?? []) requireWitness(snapshot, other);
+  for (const text of witness.absentText ?? []) {
+    if (snapshot.nodes.some((node) => node.label?.toLowerCase().includes(text.toLowerCase())))
+      throw new Error(`Unexpected phone control or text: ${text}`);
+  }
   return match;
 }

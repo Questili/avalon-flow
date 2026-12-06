@@ -4,7 +4,8 @@ import type { PhoneWitness } from "../witness.ts";
 export type PhoneStep =
   | Step
   | { readonly do: "longpress"; readonly target: string; readonly ms?: number }
-  | { readonly do: "find-text"; readonly target: string };
+  | { readonly do: "find-text"; readonly target: string }
+  | { readonly do: "offline"; readonly ms: number; readonly target?: undefined };
 
 export type PhoneOverride =
   | {
@@ -20,6 +21,7 @@ export type PhoneOverride =
       readonly rules?: SimScenario["rules"] | null;
       readonly motion?: boolean;
       readonly startWithShelfClosed?: true;
+      readonly freshJoin?: true;
     }
   | { readonly unavailable: string };
 
