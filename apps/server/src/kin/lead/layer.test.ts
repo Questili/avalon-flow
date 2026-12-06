@@ -8,12 +8,15 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlStatement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
 import { FetchHttpClient } from "effect/http";
 import { vi } from "vite-plus/test";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
@@ -45,6 +48,11 @@ import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService
 import { provideDeterministicTestRuntime } from "../../orchestration-v2/testkit/DeterministicRuntime.ts";
 import * as ChatService from "../chat/KinChatService.ts";
 import * as ChatHub from "../chat/KinChatHub.ts";
+import * as ChatRepository from "../chat/KinChatRepository.ts";
+import * as ChatWake from "./ChatWake.ts";
+import * as OfflineCatchUp from "../host/offlineCatchUp.ts";
+import { KinSealed } from "../replay/sealed.ts";
+import { ServerActivation } from "../../serverActivation.ts";
 import * as Presence from "../reply/KinPresence.ts";
 import * as LevelGate from "./LevelGate.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
@@ -52,7 +60,7 @@ import * as Writer from "../memory/MemoryWriter.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as KinLead from "./layer.ts";
 import { kinInstructions } from "./turn/session.ts";
-import { event, harness, seed, orgId } from "./WakeupRunner.testkit.ts";
+import { event, harness, ownerSays, seed, orgId } from "./WakeupRunner.testkit.ts";
 
 const external = Layer.mergeAll(
   Layer.mock(UsageService.UsageService)({}),
@@ -249,6 +257,130 @@ it.effect("unconfigured Kin builds no runner and says once in the log why agents
       ["Kin agents can't run: no memory repository is set (KIN_MEMORY_REPOSITORIES)"],
     );
   }).pipe(Effect.provide(Layer.mergeAll(harness(), external)), provideDeterministicTestRuntime),
+);
+
+it.effect(
+  "completes sealed startup without recovering messages or advancing the offline window",
+  () => {
+    const takenAt = Date.parse("2026-11-08T01:00:00.000Z");
+    const verify = Effect.gen(function* () {
+      yield* seed;
+      yield* ownerSays("waiting");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES ('lead-member', ${orgId}, 'owner-chat', 'agent', 'lead', 'member', '2026-11-08T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_org_state (org_id, last_alive_at) VALUES (${orgId}, 0)`;
+      yield* sql`INSERT INTO kin_offline_skips (org_id, kind, ref, reason, at)
+      VALUES (${orgId}, 'message', 'waiting', 'older_than_a_day', 0),
+             (${orgId}, 'scheduled', 'missed', 'time_passed', 0)`;
+      const evidence = Effect.all({
+        window: sql`SELECT * FROM kin_org_state`,
+        skips: sql`SELECT * FROM kin_offline_skips ORDER BY kind`,
+        messages: sql`SELECT message_id FROM kin_messages ORDER BY message_id`,
+      });
+      const before = yield* evidence;
+      const activate = yield* Deferred.make<void>();
+      const activated = yield* Deferred.make<Exit.Exit<unknown, unknown>>();
+      const chatStarted = yield* Deferred.make<void>();
+      const noMemoryChatStarted = yield* Deferred.make<void>();
+      const spans = new Set<string>();
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          if (span.name === "KinLead.activate") {
+            const end = span.end.bind(span);
+            span.end = (at, exit) => {
+              end(at, exit);
+              Deferred.doneUnsafe(activated, Effect.succeed(exit));
+            };
+          }
+          spans.add(span.name);
+          return span;
+        },
+      });
+      const chatStream = (started: Deferred.Deferred<void>) =>
+        Layer.mock(ChatHub.KinChatHub)({
+          subscribeAll: Effect.succeed(
+            Stream.fromEffect(Deferred.succeed(started, undefined)).pipe(Stream.drain),
+          ),
+        });
+      yield* Effect.gen(function* () {
+        for (const pass of [OfflineCatchUp.layer, OfflineCatchUp.withoutMemoryLayer]) {
+          const context = yield* Layer.build(pass);
+          assert.isUndefined(Context.get(context, OfflineCatchUp.InitialPass));
+        }
+        yield* Layer.build(
+          KinLead.layerRuntime.pipe(
+            Layer.provide(chatStream(chatStarted)),
+            Layer.provide(external),
+          ),
+        );
+        yield* Layer.build(
+          ChatWake.unconfiguredLayer.pipe(
+            Layer.provide(OfflineCatchUp.withoutMemoryLayer),
+            Layer.provide(ChatRepository.layer),
+            Layer.provide(chatStream(noMemoryChatStarted)),
+          ),
+        );
+        yield* Deferred.succeed(activate, undefined);
+        assert.isTrue(Exit.isSuccess(yield* Deferred.await(activated)), "lead activation failed");
+        yield* Deferred.await(chatStarted);
+        yield* Deferred.await(noMemoryChatStarted);
+        yield* TestClock.adjust("2 minutes");
+
+        assert.isFalse(spans.has("KinChatWake.catchUp"), "chat catch-up ran");
+        assert.isFalse(spans.has("WakeupRunner.start"), "the runner started");
+        assert.deepStrictEqual(yield* evidence, before);
+      }).pipe(
+        Effect.provideService(KinSealed, { takenAt }),
+        Effect.provideService(ServerActivation, Deferred.await(activate)),
+        Effect.withTracer(tracer),
+      );
+    }).pipe(Effect.provide(harness()));
+    return TestClock.setTime(takenAt).pipe(Effect.andThen(verify), provideDeterministicTestRuntime);
+  },
+);
+
+it.effect("starts the wake runner after a minute without chat readiness", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const waiting = yield* Deferred.make<void>();
+    const started = yield* Deferred.make<void>();
+    const logs: Array<unknown> = [];
+    const tracer = Tracer.make({
+      span(options) {
+        const span = new Tracer.NativeSpan(options);
+        if (span.name === "WakeupRunner.start") Deferred.doneUnsafe(started, Effect.void);
+        return span;
+      },
+    });
+    yield* Layer.build(
+      KinLead.layerRuntime.pipe(
+        Layer.provide(external),
+        Layer.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({
+              KIN_MEMORY_REPOSITORIES: JSON.stringify([{ orgId, repoUrl: "fixture" }]),
+            }),
+          ),
+        ),
+        Layer.provide(Logger.layer([Logger.make(({ message }) => logs.push(message))])),
+      ),
+    ).pipe(
+      Effect.provideService(SqlStatement.CurrentTransformer, (statement) =>
+        statement.compile()[0].includes("WITH candidates(message_id)")
+          ? Deferred.succeed(waiting, undefined).pipe(Effect.andThen(Effect.never))
+          : Effect.succeed(statement),
+      ),
+      Effect.withTracer(tracer),
+    );
+    yield* Deferred.await(waiting);
+    yield* TestClock.adjust("59 seconds");
+    assert.isFalse(yield* Deferred.isDone(started));
+    yield* TestClock.adjust("1 second");
+    assert.isTrue(yield* Deferred.isDone(started));
+    assert.include(JSON.stringify(logs), "Kin chat catch-up did not finish before runner startup");
+  }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
 );
 
 it.effect("a cleared chat and each memory sync sweep deleted messages' quotes", () =>

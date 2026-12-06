@@ -2,12 +2,14 @@ import { useAtomValue } from "@effect/atom-react";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
 import { kinDestinationName, type KinDestination } from "@t3tools/client-runtime/kin/kinNavigation";
 import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
+import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
 import { kinListSections } from "@t3tools/client-runtime/kin/kinShell";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
 import {
   BanknoteIcon,
   BriefcaseBusinessIcon,
+  CalendarClockIcon,
   FileTextIcon,
   FolderIcon,
   ListChecksIcon,
@@ -32,6 +34,7 @@ import {
 } from "./kinListSwitch";
 import { useKinTasksNeedsYou } from "./useKinAttention";
 import { useKinFilesOn } from "./useKinFiles";
+import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinDestinations } from "./useKinPlaces";
 import { kinListsOf, useKinLists } from "./useKinMoney";
@@ -121,11 +124,41 @@ function KinNavList(props: KinWorkTarget) {
               </SidebarMenuItem>
             );
           })}
+          <KinNavScheduled {...props} pathname={pathname} onOpen={close} />
           <KinNavFiles {...props} pathname={pathname} onOpen={close} />
           <KinNavListSections {...props} pathname={pathname} onOpen={close} />
         </SidebarMenu>
       </nav>
     </SidebarGroup>
+  );
+}
+
+/** Scheduled, for anyone whose session may read it: reminders and repeating runs set in chat. */
+function KinNavScheduled(
+  props: KinWorkTarget & { readonly pathname: string; readonly onOpen: () => void },
+) {
+  const m = useMessages();
+  const can = useAtomValue(kinScheduled.listRead.permissionAtom(props.environmentId));
+  if (!can) return null;
+  const active = /^\/kin\/[^/]+\/[^/]+\/scheduled(?:$|[/?#])/.test(props.pathname);
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        isActive={active}
+        aria-current={active ? "page" : undefined}
+        data-kin-destination="scheduled"
+        onClick={props.onOpen}
+        render={
+          <Link
+            to="/kin/$environmentId/$orgId/scheduled"
+            params={{ environmentId: props.environmentId, orgId: props.orgId }}
+          />
+        }
+      >
+        <CalendarClockIcon />
+        <span className="min-w-0 flex-1 truncate">{m(KIN_SCHEDULED.title)}</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
   );
 }
 

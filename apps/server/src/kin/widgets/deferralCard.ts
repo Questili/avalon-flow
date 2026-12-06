@@ -46,6 +46,7 @@ import type { GithubLinkState } from "../triggers/deferralGithub.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
 import { iso } from "../dayText.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
+import { scheduledMoved } from "../scheduled/wait.ts";
 
 const decodeCard = Schema.decodeUnknownEffect(KinDeferralCard);
 const encodeSchedule = Schema.encodeEffect(Schema.fromJsonString(KinTriggerSchedule));
@@ -120,6 +121,7 @@ export const applyDeferralTap = Effect.fn("KinDeferralCard.apply")(function* (
       state, due_at AS "dueAt", snapshot_json AS snapshot FROM kin_deferral_runs
     WHERE org_id = ${orgId} AND item_id = ${itemId} ORDER BY item_id`;
   if (run === undefined || run.dueAt !== dueAt || run.state !== "asked") return yield* changed;
+  yield* scheduledMoved(orgId);
   const snapshot = yield* decodeSnapshot(run.snapshot).pipe(Effect.mapError(() => changed));
   if (committed === undefined)
     return yield* new KinChatError({

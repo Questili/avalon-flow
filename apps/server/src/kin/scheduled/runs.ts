@@ -21,7 +21,7 @@ import { directChatWith } from "../triggers/deferralOrigin.ts";
 import { readOwnerZone } from "../work/recordRows.ts";
 import { pausedCard, updateScheduleCard } from "./cardState.ts";
 import { notice } from "./notice.ts";
-import { clearWait, targetOf } from "./wait.ts";
+import { clearWait, scheduledMoved, targetOf } from "./wait.ts";
 import { personAccess, scheduleRows, type SourceRow } from "./rows.ts";
 
 export const OVERLAPPING_RUN = "The last run was still going.";
@@ -164,6 +164,7 @@ export const scheduledGate = Effect.fn("KinScheduled.gate")(function* (
         waiting_until = excluded.waiting_until`;
     yield* sql`UPDATE kin_trigger_inbox SET retry_at = ${period.reset}
       WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
+    yield* scheduledMoved(orgId);
     if (row.kind === "native" && row.waitingFire !== fireId) {
       const source = yield* readSchedule(sql, orgId, row.itemId);
       if (source !== undefined && (yield* nativeLane(sql, source)) === "personal")
@@ -214,6 +215,7 @@ export const recordRun = Effect.fn("KinScheduled.recordRun")(function* (
     VALUES (${orgId}, ${id}, ${fireId}, ${at}, ${reason?.slice(0, 180) ?? null}, ${countsAsFailure ? 1 : 0})
     ON CONFLICT (org_id, id, fire_id) DO NOTHING RETURNING fire_id`;
   if (inserted.length === 0) return;
+  yield* scheduledMoved(orgId);
   yield* sql`DELETE FROM kin_scheduled_results WHERE org_id = ${orgId} AND id = ${id}
     AND fire_id IN (SELECT fire_id FROM kin_scheduled_results WHERE org_id = ${orgId} AND id = ${id}
       ORDER BY at DESC, fire_id DESC LIMIT -1 OFFSET 5)`;

@@ -36,6 +36,7 @@ export const KIN_REFRESH_TOPICS = [
   "pins",
   "shell",
   "numbers",
+  "scheduled",
 ] as const;
 export const KinRefreshTopic = Schema.Literals(KIN_REFRESH_TOPICS);
 export type KinRefreshTopic = typeof KinRefreshTopic.Type;
@@ -73,6 +74,8 @@ export const KinRefreshes = Schema.Struct({
   pins: Schema.optional(NonNegativeInt),
   shell: Schema.optional(NonNegativeInt),
   numbers: Schema.optional(NonNegativeInt),
+  /** Scheduled items and their runs (`kin.scheduled.*`). Absent from older hosts. */
+  scheduled: Schema.optional(NonNegativeInt),
   /**
    * The host run these revisions count in. Unchanged across a reconnect, an unchanged revision
    * means nothing moved; a new one means anything may have. Absent from older hosts.

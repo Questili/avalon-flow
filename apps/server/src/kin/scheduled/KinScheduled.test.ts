@@ -33,6 +33,7 @@ import * as Lead from "../lead/LeadMemory.ts";
 import { toolAdmitted, toolRefusal } from "../lead/SharedTools.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
 import { parseFrontMatter } from "../memory/frontMatter.ts";
+import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as Handler from "../handler/KinHandler.ts";
@@ -1263,4 +1264,113 @@ it.effect.each([
       );
     }).pipe(Effect.provide(leadLayer));
   },
+);
+
+it.effect("moves the Scheduled topic on a pause and on a run's outcome, once per outcome", () =>
+  Effect.gen(function* () {
+    const service = yield* setup();
+    const moved: Array<string> = [];
+    const watching = Effect.provideService(KinRefreshObserver, {
+      touch: (touchedOrg, topic) => Effect.sync(() => moved.push(`${touchedOrg}:${topic}`)),
+    });
+    yield* service.pause(owner, key(repeatId)).pipe(watching);
+    assert.deepEqual(moved, [`${orgId}:scheduled`]);
+    moved.length = 0;
+    const sql = yield* SqlClient.SqlClient;
+    const deps = {
+      sql,
+      repo: yield* Repository.KinChatRepository,
+      hub: Option.some(yield* KinChatHub),
+    };
+    const outcome = sql.withTransaction(
+      recordRun(deps, orgId, repeatId, "fire-outcome", at, "The agent couldn't finish this run."),
+    );
+    yield* outcome.pipe(watching);
+    assert.deepEqual(moved, [`${orgId}:scheduled`]);
+    yield* outcome.pipe(watching);
+    assert.lengthOf(moved, 1);
+    moved.length = 0;
+    yield* service.runNow(member, key(reminderId)).pipe(watching);
+    yield* (yield* Handler.KinHandler).drain(orgId).pipe(watching);
+    assert.include(moved, `${orgId}:scheduled`);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "lists a fired one-off under Finished with its outcome for 30 days, only to whom it belongs",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* setup();
+      yield* (yield* TriggerService.KinTriggerService).syncItem(decision);
+      yield* TestClock.setTime(at + 300_000);
+      yield* (yield* TriggerScheduler.KinTriggerScheduler).runDue();
+      yield* (yield* Handler.KinHandler).drain(orgId);
+      const finished = (
+        rows: ReadonlyArray<{ readonly completed: boolean; readonly id: string }>,
+      ) =>
+        rows
+          .filter((row) => row.completed)
+          .map((row) => row.id)
+          .toSorted();
+      const memberMine = yield* service.list(member, list);
+      assert.deepEqual(finished(memberMine.items), [reminderId]);
+      assert.deepInclude(
+        memberMine.items.find((row) => row.id === reminderId),
+        {
+          completed: true,
+          nextAt: null,
+          lastRun: { at: iso(at + 300_000), outcome: "posted" },
+          can: { pause: false, resume: false, delete: true, runNow: false, edit: false },
+        },
+      );
+      assert.deepEqual(finished((yield* service.list(owner, list)).items), [decisionId]);
+      assert.deepEqual(
+        finished((yield* service.list(owner, { orgId, scope: "everyone" })).items),
+        [decisionId, reminderId].toSorted(),
+      );
+      const opened = yield* service.get(member, key(reminderId));
+      assert.deepEqual(opened.runs, [{ at: iso(at + 300_000), outcome: "posted" }]);
+      yield* TestClock.setTime(at + 300_000 + 29 * 86_400_000);
+      assert.deepEqual(finished((yield* service.list(member, list)).items), [reminderId]);
+      yield* TestClock.setTime(at + 300_000 + 31 * 86_400_000);
+      assert.deepEqual(finished((yield* service.list(member, list)).items), []);
+      assert.deepEqual(finished((yield* service.list(owner, list)).items), []);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("lists at most the 50 most recently finished items", () =>
+  Effect.gen(function* () {
+    const service = yield* setup();
+    yield* TestClock.setTime(at + 300_000);
+    yield* (yield* TriggerScheduler.KinTriggerScheduler).runDue();
+    yield* (yield* Handler.KinHandler).drain(orgId);
+    const sql = yield* SqlClient.SqlClient;
+    // 55 more finished reminders like the one that fired, each settled a minute apart.
+    const copy = (table: string, key: string, value: string) =>
+      Effect.gen(function* () {
+        yield* sql.unsafe(`CREATE TEMP TABLE copies AS WITH RECURSIVE c(i) AS
+          (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 55)
+          SELECT c.i AS i, t.* FROM c, ${table} t WHERE t.org_id = '${orgId}' AND t.${key} = '${value}'`);
+        yield* sql.unsafe(
+          `UPDATE copies SET ${key} = replace(${key}, '${reminder.id}', 'def-cap-' || i)`,
+        );
+        yield* sql.unsafe("ALTER TABLE copies DROP COLUMN i");
+        yield* sql.unsafe(`INSERT INTO ${table} SELECT * FROM copies`);
+        yield* sql.unsafe("DROP TABLE copies");
+      });
+    yield* copy("kin_scheduled_memory", "id", reminderId);
+    yield* sql`UPDATE kin_scheduled_memory SET item_id = substr(id, 10, length(id) - 13)
+      WHERE org_id = ${orgId} AND id LIKE 'deferral:def-cap-%'`;
+    yield* copy("kin_triggers", "trigger_id", reminderId);
+    yield* copy("kin_deferral_runs", "item_id", reminder.id);
+    yield* sql`WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 55)
+      INSERT INTO kin_scheduled_results (org_id, id, fire_id, at, reason, counts_as_failure)
+      SELECT ${orgId}, 'deferral:def-cap-' || i || ':due', 'cap-' || i, ${at} + i * 60000, NULL, 0 FROM c`;
+    const finished = (yield* service.list(member, list)).items.filter((row) => row.completed);
+    assert.lengthOf(finished, 50);
+    assert.deepEqual(
+      finished.map((row) => row.id),
+      Array.from({ length: 50 }, (_, n) => scheduledId("once", `def-cap-${55 - n}`)),
+    );
+  }).pipe(Effect.provide(layer)),
 );

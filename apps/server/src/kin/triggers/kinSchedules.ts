@@ -33,6 +33,7 @@ import { directChatWith } from "./deferralOrigin.ts";
 import { leadProjectId } from "../lead/leadProject.ts";
 import { type NativeTask, readNativeTask, scheduleState } from "./scheduleLive.ts";
 import { isStrayKinTask, KIN_COMMAND_PREFIX, KIN_TASK_PREFIX } from "./taskIds.ts";
+import { scheduledMoved } from "../scheduled/wait.ts";
 
 export { type NativeTask, readNativeTask, runnable } from "./scheduleLive.ts";
 
@@ -403,6 +404,7 @@ const make = Effect.gen(function* () {
               ),
       ),
     );
+    yield* scheduledMoved(input.orgId);
   }, Effect.mapError(asChatError));
 
   const cancel = Effect.fn("KinSchedules.cancel")(function* (orgId: KinOrgId, scheduleId: string) {
@@ -412,6 +414,7 @@ const make = Effect.gen(function* () {
     // A tombstone until the next tick closes the card and removes it.
     yield* sql`UPDATE kin_schedules SET deleted_at = COALESCE(deleted_at, ${now}),
       updated_at = ${now} WHERE task_id = ${taskId}`.pipe(Effect.mapError(sqlError));
+    yield* scheduledMoved(orgId);
   }, Effect.mapError(asChatError));
 
   const applyTaps = Effect.fn("KinSchedules.applyTaps")(function* (orgId: KinOrgId) {

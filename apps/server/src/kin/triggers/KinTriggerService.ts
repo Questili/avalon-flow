@@ -1,4 +1,5 @@
 import { rememberSchedule, reminderPerson, scheduledId } from "../scheduled/rows.ts";
+import { scheduledMoved } from "../scheduled/wait.ts";
 import {
   KinChatId,
   type KinDeferralCard,
@@ -377,6 +378,7 @@ const make = Effect.gen(function* () {
           yield* sql`UPDATE kin_deferral_runs SET state = 'disarmed', updated_at = ${now}
             WHERE org_id = ${orgId} AND item_id = ${itemId} AND state <> 'disarmed'`;
         yield* syncCard(orgId, itemId, item, plan, timeZone, now, reminder?.agentReminder === true);
+        yield* scheduledMoved(orgId);
         return plan.armed ? ("armed" as const) : ("disarmed" as const);
       }),
     );
@@ -477,6 +479,7 @@ export const undoDeferral = Effect.fn("KinTriggerService.undoDeferral")(function
     WHERE org_id = ${orgId} AND item_id = ${itemId} AND due_at = ${dueAt} AND state = 'armed'
     RETURNING item_id`;
   if (undone.length === 0) return false;
+  yield* scheduledMoved(orgId);
   yield* pauseTriggers(
     orgId,
     [deferralTriggerId(itemId, "heads_up"), deferralTriggerId(itemId, "due")],
@@ -501,6 +504,7 @@ export const cancelDeferralRun = Effect.fn("KinTriggerService.cancelDeferralRun"
     WHERE org_id = ${orgId} AND item_id = ${itemId}
       AND state IN ('armed', 'heads_up', 'grace', 'asked', 'snoozed') RETURNING item_id`;
     if (stopped.length === 0) return false;
+    yield* scheduledMoved(orgId);
     yield* pauseTriggers(
       orgId,
       [deferralTriggerId(itemId, "heads_up"), deferralTriggerId(itemId, "due")],

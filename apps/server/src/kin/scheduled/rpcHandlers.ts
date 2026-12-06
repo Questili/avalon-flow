@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
+import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinServer } from "../KinServer.ts";
 import { KinScheduled } from "./KinScheduled.ts";
 
@@ -29,7 +30,11 @@ export const makeKinScheduledHandlers = Effect.fn("makeKinScheduledHandlers")(fu
         reason: "not_found",
         message: "Avalon Flow couldn't find that scheduled item.",
       });
-    return { actor, scheduled: Context.get(services.value, KinScheduled) };
+    return {
+      actor,
+      scheduled: Context.get(services.value, KinScheduled),
+      refresh: Context.get(services.value, KinRefreshObserver),
+    };
   });
   const call = <A>(
     orgId: KinOrgId,
@@ -37,7 +42,13 @@ export const makeKinScheduledHandlers = Effect.fn("makeKinScheduledHandlers")(fu
       scheduled: KinScheduled["Service"],
       actor: PersonIdentity,
     ) => Effect.Effect<A, KinChatError>,
-  ) => resolve(orgId).pipe(Effect.flatMap(({ scheduled, actor }) => run(scheduled, actor)));
+  ) =>
+    resolve(orgId).pipe(
+      // The service's writes tell open Scheduled screens through Kin's own refresh hub.
+      Effect.flatMap(({ scheduled, actor, refresh }) =>
+        run(scheduled, actor).pipe(Effect.provideService(KinRefreshObserver, refresh)),
+      ),
+    );
 
   return group.of({
     "kin.scheduled.list": (input) =>

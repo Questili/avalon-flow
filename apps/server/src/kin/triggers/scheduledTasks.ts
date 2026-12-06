@@ -2,6 +2,7 @@ import { unlessSealed } from "../replay/sealed.ts";
 import { nativeLane, LOST_SETUP } from "../scheduled/personal.ts";
 import { pausedCard, projectSchedulePause } from "../scheduled/cardState.ts";
 import { rememberSchedule } from "../scheduled/rows.ts";
+import { scheduledMoved } from "../scheduled/wait.ts";
 import {
   KinAgentId,
   KinChatId,
@@ -126,6 +127,7 @@ export const syncScheduledTasks = Effect.fn("KinScheduledTasks.sync")(function* 
           updated_at = ${now}
         WHERE org_id = ${orgId} AND item_id = ${itemId} AND state <> 'disarmed'`;
     yield* pauseTriggers(orgId, [scheduledTaskTriggerId(itemId)], now);
+    yield* scheduledMoved(orgId);
     const widget = yield* repo.getWidget({ orgId, widgetId: scheduledTaskWidgetId(orgId, itemId) });
     if (Option.isSome(widget) && widget.value.closedAt === null) {
       const card = yield* decodeCard(widget.value.state);
