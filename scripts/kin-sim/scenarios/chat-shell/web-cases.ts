@@ -74,10 +74,14 @@ export const webCases = {
     [
       list("empty-rows-length-0"),
       list("empty-kin-chats-empty-firstagent"),
+      list("empty-agents-length-0"),
       list("role-canaddlead"),
     ],
     { text: "Create your first agent" },
-    { rules: [emptyList, replace("kin.leads.list", { leads: [] })], hits: [emptyList.id] },
+    {
+      rules: [emptyList, replace("kin.leads.list", { leads: [] })],
+      hits: [emptyList.id, "kin.leads.list:replace"],
+    },
   ),
   "list-empty-teammate": webCase(
     "list-empty-teammate",

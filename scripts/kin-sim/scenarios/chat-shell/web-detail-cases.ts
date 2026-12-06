@@ -4,6 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { DateTime, Schema } from "effect";
 import { KinChatStreamEvent } from "@t3tools/contracts";
+import { instanceOf, readState } from "../../../kin-verify/instance.ts";
 import {
   blankChat,
   chat,
@@ -48,6 +49,9 @@ const reconnect = async (sim: SimHandle) => {
 
 async function beforeReconnect(sim: SimHandle) {
   const chatId = await mainChat(sim);
+  const { instance } = await sim.state();
+  const launch = instance === undefined ? undefined : readState(instanceOf(instance));
+  if (!launch) throw new Error("The reconnect tape needs the isolated host's launch state.");
   const seed = await seedFor(sim);
   const [backlog] = decodeChatEvents(await sim.rpc("owner", chat, { chatId }));
   if (backlog?._tag !== "backlog" || backlog.messages.length === 0) {
@@ -57,7 +61,7 @@ async function beforeReconnect(sim: SimHandle) {
   const path = NodePath.join(dir, "disabled.ndjson");
   const entry = { conn: "one", id: "chat", person: seed.people.owner!.personId };
   const tape = [
-    { tape: 1, commit: "chat-shell-fixture", seed: seed.name, recordedAt: seed.seededAt },
+    { tape: 1, commit: launch.commit, seed: seed.name, recordedAt: seed.seededAt },
     { ...entry, kind: "request", t: 0, method: chat, payload: { chatId } },
     { ...entry, kind: "item", t: 0, payload: backlog },
     {

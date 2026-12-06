@@ -38,6 +38,7 @@ export const pinCases = {
     [
       pin("empty-supported-strip-count-0-strip-first-null.one"),
       pin("first-run-firstopens-null"),
+      pin("loading-strip-more-null"),
       view("variant-pinsready"),
     ],
     { label: "Show pinned item" },
