@@ -5,6 +5,7 @@ import * as NodeURL from "node:url";
 import * as Schema from "effect/Schema";
 import { ROOT } from "../../kin-verify/instance.ts";
 import { withRoleVariants } from "../roles/variants.ts";
+import { scenarioTime } from "../time/settings.ts";
 import type { SimHandle, SimScenario } from "../types.ts";
 import { markForMotion, reviewScenarios } from "../review/scenarios.ts";
 import { assertWireRule, decodeRules, Millis, Text } from "./rules.ts";
@@ -40,12 +41,16 @@ const decode = Schema.decodeUnknownSync(
       Schema.Struct({ ms: Millis }),
       Schema.Struct({ text: Text }),
     ]),
+    at: Schema.optionalKey(Text),
+    timeZone: Schema.optionalKey(Text),
+    locale: Schema.optionalKey(Text),
     motion: Schema.optionalKey(Schema.Boolean),
   }),
 );
 
 function decodeScenario(value: unknown): SimScenario {
   const { rules, ...scenario } = decode(value);
+  scenarioTime(scenario);
   const { setup, webProof } = value as { readonly setup?: unknown; readonly webProof?: unknown };
   if (webProof !== undefined && (typeof webProof !== "object" || webProof === null))
     throw new Error("Scenario webProof must be an object");

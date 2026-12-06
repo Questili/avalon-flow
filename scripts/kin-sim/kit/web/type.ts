@@ -1,6 +1,5 @@
 import { PNG } from "pngjs";
 import type { Screen } from "./dom.ts";
-import { area } from "./space.ts";
 import type { ElementRef, Finding, Rgba, Typeface } from "../../types.ts";
 
 const over = (fg: Rgba, bg: Rgba): Rgba => {
@@ -145,10 +144,12 @@ export function typography(screen: Screen, backgroundPng: Buffer | null) {
   }
   const weights = new Map<number, { element: ElementRef; score: number }>();
   for (const [i, run] of screen.runs.entries()) {
+    const heading = screen.nodes[run.element]?.heading ?? 0;
     const score =
-      ((run.face.size * run.face.weight) / 100) *
-      contrastRuns[i]!.mean *
-      run.lines.reduce((sum, r) => sum + area(r), 0);
+      run.face.size *
+      (run.face.weight / 400) *
+      Math.min(contrastRuns[i]!.mean / 7, 1) *
+      (heading ? 1.8 : 1);
     const prior = weights.get(run.element);
     if (prior === undefined) weights.set(run.element, { element: run.ref, score });
     else {
@@ -165,7 +166,7 @@ export function typography(screen: Screen, backgroundPng: Buffer | null) {
           height: Math.max(a.y + a.height, b.y + b.height) - y,
         },
       };
-      prior.score += score;
+      prior.score = Math.max(prior.score, score);
     }
   }
   return {

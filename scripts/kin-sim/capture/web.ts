@@ -1,13 +1,14 @@
 // @effect-diagnostics nodeBuiltinImport:off -- writes verified browser captures.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import { webPoseDevice } from "../kit/web/pose.ts";
 import type { BrowserContext, Page } from "playwright-core";
 import { TIME_ZONE } from "../../kin-lookbook/capture.ts";
 import { SIZES } from "../../kin-lookbook/manifest.ts";
 import { openWeb } from "../../kin-verify/web.ts";
-import { fixBrowserDate } from "./browser-clock.ts";
+import { browserClock, browserTime, fixBrowserDate } from "./browser-clock.ts";
 import { applyControls, type Host, personFor } from "./host.ts";
-import { measure } from "../kit/web/measure.ts";
+import { measureBrandedWeb } from "../brand/kit.ts";
 import { scorecard } from "../kit/web/review.ts";
 import { startMotion } from "./motion.ts";
 import { motionBrowser } from "./motion-browser.ts";
@@ -102,6 +103,20 @@ export async function runWeb(
   if (!anchors.some((anchor) => !anchor.hidden))
     throw new Error("No positive web witness was declared");
 
+  const { epoch, context: timeContext } = browserTime(scenario, TIME_ZONE);
+  const poseSteps =
+    (pose.width === 390 ? proof?.narrowSteps : undefined) ?? proof?.steps ?? scenario.steps;
+  const steps = [...(proof?.before ?? []), ...(poseSteps ?? []), ...(proof?.after ?? [])];
+  const fastForward = steps.some(
+    (step) => "target" in step && step.target === "browser:fast-forward",
+  );
+  if (scenario.motion && (epoch !== undefined || fastForward))
+    throw new Error(
+      "Motion capture needs an unmodified browser timeline; remove scenario.at and browser:fast-forward or disable motion",
+    );
+  if (epoch !== undefined && !host.setScreenAt)
+    throw new Error("A scenario instant requires an owned, time-enabled simulator host");
+  if (epoch !== undefined) await host.setScreenAt!(epoch);
   await reset(host);
   const preparation = proof?.setupAfter ? undefined : await scenario.setup?.(host.sim);
   const url = await webUrl(
@@ -116,20 +131,13 @@ export async function runWeb(
     viewport: { width: pose.width, height: pose.height },
     colorScheme: pose.theme,
     reducedMotion: scenario.motion ? "no-preference" : "reduce",
-    hasTouch: pose.width === 390,
-    locale: "en-US",
-    timezoneId: TIME_ZONE,
+    ...webPoseDevice(pose.width),
+    ...timeContext,
   });
   try {
     context.setDefaultTimeout(webTimeout);
     context.setDefaultNavigationTimeout(25_000);
-    const poseSteps =
-      (pose.width === 390 ? proof?.narrowSteps : undefined) ?? proof?.steps ?? scenario.steps;
-    const steps = [...(proof?.before ?? []), ...(poseSteps ?? []), ...(proof?.after ?? [])];
-    const fastForward = steps.some(
-      (step) => "target" in step && step.target === "browser:fast-forward",
-    );
-    if (host.screenAt !== undefined && !fastForward)
+    if (epoch === undefined && host.screenAt !== undefined && !fastForward)
       await context.addInitScript(fixBrowserDate(host.screenAt));
     await context.addInitScript(
       ({ key, theme, origin }) => {
@@ -141,7 +149,10 @@ export async function runWeb(
       await context.grantPermissions(["clipboard-write"], { origin: url.origin });
     if (scenario.motion) await context.addInitScript(motionBrowser);
     const page = await context.newPage();
-    if (fastForward) await page.clock.install();
+    const advance = await browserClock(page, epoch, fastForward, async (next) => {
+      if (!host.setScreenAt) throw new Error("Missing time-enabled host");
+      await host.setScreenAt(next);
+    });
     if (!proof?.setupAfter) await applyControls(host.sim, scenario, source);
     else if (proof.setupAfter.rules) await host.sim.setRules(proof.setupAfter.rules);
     const before = (await host.sim.state()).ruleHits ?? {};
@@ -156,7 +167,13 @@ export async function runWeb(
           if (motion) await motion.step(index, step.do);
           index++;
           try {
-            const act = () => webAction(page, host.sim, step, proof);
+            const act = () =>
+              "target" in step &&
+              step.target === "browser:fast-forward" &&
+              "ms" in step &&
+              step.ms !== undefined
+                ? advance(step.ms)
+                : webAction(page, host.sim, step, proof);
             if (motion && scenario.id.startsWith("review.motion.")) await motion.perform(step, act);
             else await act();
           } catch (cause) {
@@ -240,7 +257,7 @@ export async function runWeb(
       await audit?.(shot);
       recording = undefined;
       if (motion) await motion.stop();
-      const kit = await measure(page, dir, { shot });
+      const { kit, brandLeakCount } = await measureBrandedWeb(page, dir, shot);
       if (note) {
         const file = NodePath.join(dir, "kit.json");
         const raw = JSON.parse(await NodeFSP.readFile(file, "utf8")) as Record<string, unknown>;
@@ -250,6 +267,7 @@ export async function runWeb(
         );
       }
       return {
+        brandLeakCount,
         kitSummary: {
           findings: note ? 0 : kit.findings.length,
           targets: kit.targets.targets.length,

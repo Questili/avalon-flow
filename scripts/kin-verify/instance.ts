@@ -58,10 +58,10 @@ export const isInside = (path: string, dir: string) => {
 export const LIVE_T3 = NodePath.join(NodeOS.homedir(), ".t3");
 const LIVE_USERDATA = NodePath.join(LIVE_T3, "userdata");
 
-export function instanceOf(name: string): Instance {
+export function instanceOf(name: string, checkout = ROOT): Instance {
   if (!/^[a-z0-9-]{1,32}$/.test(name))
     throw new VerifyError(`instance name "${name}": use lowercase letters, digits and dashes`);
-  const home = NodePath.join(ROOT, ".t3", "kin-verify", name);
+  const home = NodePath.join(checkout, ".t3", "kin-verify", name);
   const userdata = NodePath.join(home, "userdata");
   if (isInside(userdata, LIVE_USERDATA) || realOrSelf(home) === realOrSelf(LIVE_T3))
     throw new VerifyError(`refusing: ${home} resolves into the live ${LIVE_USERDATA}`);
@@ -307,7 +307,12 @@ export async function startServer(
           process.execPath,
           ...args,
         ],
-    { cwd: ROOT, env, detached: true, stdio: ["ignore", log, log] },
+    {
+      cwd: env.KIN_SIM_INSTANCE === instance.name ? (env.KIN_SIM_APP_ROOT ?? ROOT) : ROOT,
+      env,
+      detached: true,
+      stdio: ["ignore", log, log],
+    },
   );
   NodeFS.closeSync(log);
   child.unref();

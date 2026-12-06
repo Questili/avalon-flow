@@ -3,6 +3,7 @@ import { readCatalogue } from "../catalogue/index.ts";
 import { listScenarios, type ScenarioModule } from "../core/scenarios.ts";
 import type { CatalogueEntry, SimScenario } from "../types.ts";
 import { roleMatrix } from "./variants.ts";
+import { commonSample } from "./sample.ts";
 import { locator } from "./witness.ts";
 import { expectRefusal } from "./reverse.ts";
 import { RpcFailure } from "../../kin-verify/rpc.ts";
@@ -76,6 +77,31 @@ describe("role derivation", () => {
     ]);
   });
 
+  it("deduplicates equivalent claims and keeps excluded and wrong-role claims out", () => {
+    const { variants, pending } = roleMatrix(
+      wrap({
+        ...base,
+        covers: ["legacy-visible", "also-visible", "legacy-restricted", "legacy-native", "removed"],
+      }),
+      catalogue,
+      {
+        "legacy-visible": { id: "visible" },
+        "also-visible": { id: "visible" },
+        "legacy-restricted": { id: "restricted" },
+        "legacy-native": { id: "native" },
+        removed: { excluded: "not a visible state" },
+      },
+    );
+    expect(variants.map(({ scenario }) => [scenario.as, scenario.covers])).toEqual([
+      ["lead", ["visible"]],
+      ["teammate", ["visible"]],
+    ]);
+    expect(pending.map(({ surface, covers }) => [surface, covers])).toEqual([
+      ["phone", ["native"]],
+      ["phone", ["native"]],
+    ]);
+  });
+
   it("does not credit a static pre-tap label as pending or duplicate one witness across different states", () => {
     const pending = { ...base, id: "fixture.save-pending", settle: { text: "Save" } };
     expect(roleMatrix(wrap(pending), catalogue).variants).toHaveLength(0);
@@ -136,8 +162,18 @@ describe("role derivation", () => {
   it("checks the real repository's scale without counting phone or multi-claim aliases", async () => {
     const scenarios = (await listScenarios()).map((module) => module.scenario);
     const byId = new Map(readCatalogue().map((one) => [one.id, one]));
-    expect(new Set(scenarios.map((one) => one.id)).size).toBe(scenarios.length);
-    for (const role of ["lead", "teammate"] as const) {
+    const ids = new Set(scenarios.map((one) => one.id));
+    expect(ids.size).toBe(scenarios.length);
+    expect(
+      commonSample
+        .flatMap((id) => [`${id}.as-lead`, `${id}.as-teammate`])
+        .filter((id) => !ids.has(id)),
+    ).toEqual([]);
+    for (const [role, count] of [
+      ["co-owner", 931],
+      ["lead", 553],
+      ["teammate", 451],
+    ] as const) {
       const derived = scenarios.filter(
         (one) =>
           one.id.endsWith(`.as-${role}`) &&
@@ -145,7 +181,7 @@ describe("role derivation", () => {
           one.covers.length > 0 &&
           !one.id.startsWith("roles."),
       );
-      expect(derived.length).toBeGreaterThanOrEqual(500);
+      expect(derived).toHaveLength(count);
       expect(
         derived.every(
           (one) =>

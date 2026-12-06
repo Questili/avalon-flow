@@ -107,6 +107,9 @@ export interface ScenarioPreparation {
 }
 
 export interface SimScenario {
+  readonly at?: string;
+  readonly timeZone?: string;
+  readonly locale?: string;
   readonly id: string;
   readonly title: string;
   readonly covers: ReadonlyArray<string>;
@@ -340,6 +343,8 @@ export interface CaptureEntry extends CaptureIdentity {
   readonly motion?: string;
   readonly note?: string;
   readonly hostNameAudit?: "passed";
+  readonly brand?: import("./brand/state.ts").SimBrand;
+  readonly brandLeakCount?: number;
   readonly witness?: ReadonlyArray<string>;
   readonly ruleHits?: Readonly<Record<string, number>>;
   readonly commit?: string;
