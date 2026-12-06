@@ -56,7 +56,7 @@ const disk = {
   action: "Clear temporary files.",
 };
 
-export const hostStatus = {
+const hostStatus = {
   host: true,
   space: {
     freeBytes: 900_000_000,
@@ -76,12 +76,26 @@ export const hostStatus = {
   startedAt: at,
 };
 
+const idleHost = replace(status, {
+  ...hostStatus,
+  host: false,
+  space: { freeBytes: 14_000_000_000, totalBytes: 24_000_000_000, level: "ok", usage: null },
+  backup: null,
+  agents: { running: 0, held: 0, troubles: [] },
+});
+
 const host = (
   name: string,
   title: string,
   covers: string[],
-  options: Parameters<typeof scenario>[4],
-) => scenario(`host-${name}`, title, covers, open, options);
+  options: NonNullable<Parameters<typeof scenario>[4]>,
+) => {
+  const rules = options.rules ?? [];
+  return scenario(`host-${name}`, title, covers, open, {
+    ...options,
+    rules: rules.some(({ match }) => match.method === status) ? rules : [...rules, idleHost],
+  });
+};
 const onlyPhone = (name: string, title: string, cover: string, rule: ReturnType<typeof fail>) =>
   scenario(`host-${name}`, title, [cover], { phone: phoneHost }, { rules: [rule] });
 
@@ -291,7 +305,7 @@ export const hosts = {
   pageFreeOlder: host(
     "free-space-older",
     "An older computer cannot run Free up space",
-    page(["older-server", "older-server-2"]),
+    page(["older-server-2"]),
     {
       rules: [replace(status, hostStatus), replace(statusList, []), older(free)],
       steps: [tap(button("Free up space now")), wait(button("Free up space now"))],
