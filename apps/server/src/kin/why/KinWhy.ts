@@ -279,8 +279,9 @@ const turnSources = (
       }`,
   );
   if (heldOnly) return [event];
-  if ((chatId === undefined && messageId === undefined) || wakeupId !== undefined)
-    return [turn, event];
+  if (wakeupId !== undefined) return [turn, event];
+  // Across the company only refused messages: a refusal before admission leaves no event to show.
+  const companyWide = chatId === undefined && messageId === undefined;
   const message = source(
     "message",
     {
@@ -294,6 +295,7 @@ const turnSources = (
     sql`kin_messages m`,
     sql`AND m.org_id = ${orgId} ${match(sql`m.chat_id`, chatId)}
     AND m.author_kind = 'human' AND m.status = 'posted' AND (m.kind = 'text' OR m.why_no_turn IS NOT NULL)
+    ${companyWide ? sql`AND m.why_no_turn IS NOT NULL` : sql``}
     ${match(sql`m.message_id`, messageId)}
     AND EXISTS (SELECT 1 FROM kin_chat_members c
       JOIN kin_leads l ON l.org_id = c.org_id AND l.agent_id = c.agent_id

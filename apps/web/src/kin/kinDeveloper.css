@@ -1,0 +1,8 @@
+/*
+ * The developer panel opens from any screen, Settings included, so its sheet stacks above an open
+ * dialog (50) and stays below popovers and menus (130), which the panel's own selects use.
+ */
+[data-slot="sheet-viewport"]:has([data-kin-developer-panel]),
+[data-slot="sheet-backdrop"]:has(~ [data-slot="sheet-viewport"] [data-kin-developer-panel]) {
+  z-index: 55;
+}

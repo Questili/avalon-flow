@@ -237,6 +237,12 @@ function HintProbe() {
   return <span>{useKinDeveloperHints(environmentId) ? "hints on" : "hints off"}</span>;
 }
 
+// The test page is phone-narrow, where the sections are a select rather than a row of toggles.
+async function pickSection(label: string) {
+  await userEvent.click(page.getByRole("combobox", { name: "Section" }));
+  await userEvent.click(page.getByRole("option", { name: label, exact: true }));
+}
+
 describe("the developer panel", () => {
   it("costs nothing while developer mode is off", async () => {
     using _reset = seed();
@@ -268,7 +274,7 @@ describe("the developer panel", () => {
     await expect.element(blocks.getByText("tool.later", { exact: true })).toBeVisible();
     await expect.element(page.getByText(/kept seven days and hold no message text/)).toBeVisible();
 
-    await userEvent.click(page.getByRole("button", { name: "This chat" }));
+    await pickSection("This chat");
     const chat = page.getByRole("region", { name: "This chat" });
     await expect.element(chat.getByText("Reply skipped")).toBeVisible();
     await expect.element(chat.getByText("Quiet hours", { exact: true })).toBeVisible();
@@ -295,7 +301,7 @@ describe("the developer panel", () => {
     );
     toggleKinDeveloperPanel();
     const open = async (label: string) => {
-      await userEvent.click(page.getByRole("button", { name: label, exact: true }));
+      await pickSection(label);
       return page.getByRole("region", { name: label });
     };
     const turns = await open("Turns");
@@ -356,7 +362,7 @@ describe("the developer panel", () => {
       .element(chat.getByRole("button", { name: "This reply" }))
       .toHaveAttribute("aria-pressed", "true");
     expect(asked("chat")).toContainEqual({ orgId, chatId, wakeupId: "w-2" });
-    expect(asked("recent")).toContainEqual({ orgId, days: 7, chatId, wakeupId: "w-2" });
+    expect(asked("recent")).toContainEqual({ orgId, days: 7, wakeupId: "w-2" });
     await userEvent.keyboard("{Escape}");
 
     await userEvent.click(page.getByRole("button", { name: "Why no reply" }));
@@ -376,7 +382,9 @@ describe("the developer panel", () => {
       </AppAtomRegistryProvider>,
     );
     toggleKinDeveloperPanel();
-    await expect.element(page.getByText(/^Reconnecting to env-1\./)).toBeVisible();
+    await expect
+      .element(page.getByText(/^Reconnecting\. Rows below are from before/))
+      .toBeVisible();
   });
 
   it("is invisible to a teammate, even with the switch left on", async () => {

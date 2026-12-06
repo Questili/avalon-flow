@@ -81,14 +81,15 @@ export const KIN_DEVELOPER_PANEL_COPY = {
   section: "Section",
   server: "Server",
   refresh: "Refresh",
-  reconnecting: (server: string) =>
-    `Reconnecting to ${server}. Rows below are from before the connection dropped.`,
-  noServer: "No server with Avalon Flow is connected.",
+  reconnecting: "Reconnecting. Rows below are from before the connection dropped.",
   notPermitted: "Only the owner or a co-owner can see this server's records.",
   thisTurn: "This reply",
   thisMessage: "This message",
   wholeChat: "Whole chat",
   happened: "What happened",
+  nothingForReply: "Nothing was recorded for this reply.",
+  turnMatch: "Blocks recorded during this reply's turn, in any chat it reached.",
+  nothingForMessage: "Nothing was recorded for this message.",
   blocked: "What was blocked",
   turnHint: "What happened in this reply",
   messageHint: "Why no reply",
@@ -109,6 +110,7 @@ export const KIN_DEVELOPER_PANEL_COPY = {
   note: "Not a refusal",
   usedOf: (used: string, limit: string) => `${used} of ${limit}`,
   used: (used: string) => `${used} used`,
+  version: (version: string) => `version ${version}`,
   noLimit: "no separate limit",
   resets: (when: string) => `resets ${when}`,
   asked: (name: string) => `asked ${name}`,
@@ -195,10 +197,19 @@ export function kinWhySectionRows(
   section: "turns" | "messages",
   entries: ReadonlyArray<KinWhyEntry>,
 ): ReadonlyArray<KinWhyEntry> {
-  return entries.filter((entry) =>
-    section === "messages" ? entry.kind === "message" : entry.kind !== "message",
+  return entries.filter(
+    (entry) => (entry.kind === "message" || NO_TURN.has(entry.code)) === (section === "messages"),
   );
 }
+
+// Across the company the read gives a refused message as its expired event, not as a message row.
+const NO_TURN: ReadonlySet<string> = new Set<KinWhyCode>([
+  "no_turn",
+  "reach_restricted",
+  "person_turn_limit",
+  "agent_retired",
+  "expired",
+]);
 
 /** The longest list a section draws before asking for a narrower view. */
 export const KIN_DEVELOPER_ROW_CAP = 200;

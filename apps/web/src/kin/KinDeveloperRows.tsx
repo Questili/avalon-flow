@@ -166,6 +166,7 @@ export function KinWhyRow(props: {
   readonly entry: KinWhyEntry;
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
+  readonly showKind: boolean;
 }) {
   const { entry } = props;
   const words = kinWhyWords(entry.code);
@@ -181,9 +182,11 @@ export function KinWhyRow(props: {
     <div className="flex flex-col gap-0.5">
       <div className="flex items-start gap-2">
         <span className="min-w-0 flex-1 text-sm font-medium text-foreground">{words.title}</span>
-        <Badge variant="outline">
-          {entry.subject === null ? kinWhyKindLabel(entry.kind) : kinWhySubjectLabel(entry.subject)}
-        </Badge>
+        {entry.subject !== null ? (
+          <Badge variant="outline">{kinWhySubjectLabel(entry.subject)}</Badge>
+        ) : props.showKind ? (
+          <Badge variant="outline">{kinWhyKindLabel(entry.kind)}</Badge>
+        ) : null}
       </div>
       {words.explanation === null ? null : (
         <p className="text-xs text-foreground">{words.explanation}</p>
@@ -232,38 +235,54 @@ export function KinWhyRow(props: {
 const amount = (value: number) =>
   Number.isInteger(value) ? value.toLocaleString() : value.toFixed(1);
 
+/** Allowance rows say it all in their figure; their code's words would only repeat it. */
+const FIGURE_ONLY: ReadonlySet<string> = new Set(["allowance", "no_allowance_limit"]);
+/** Rows that are one of several of a kind, told apart by what they count. */
+const NAMED_BY_ID: ReadonlySet<string> = new Set([
+  "background_errors",
+  "hidden_model",
+  "provider_plan",
+]);
+
 export function KinWhyHealthRow(props: { readonly entry: KinWhyHealthEntry }) {
   const { entry } = props;
   const words = kinWhyWords(entry.code);
   const figure =
     entry.used === null
       ? null
-      : entry.limit === null
-        ? entry.code === "no_allowance_limit"
-          ? `${PANEL.used(amount(entry.used))}, ${PANEL.noLimit}`
-          : PANEL.used(amount(entry.used))
-        : PANEL.usedOf(amount(entry.used), amount(entry.limit));
+      : entry.kind === "migration"
+        ? PANEL.version(amount(entry.used))
+        : entry.limit === null
+          ? entry.code === "no_allowance_limit"
+            ? `${PANEL.used(amount(entry.used))}, ${PANEL.noLimit}`
+            : PANEL.used(amount(entry.used))
+          : PANEL.usedOf(amount(entry.used), amount(entry.limit));
   const full = entry.used !== null && entry.limit !== null && entry.used >= entry.limit;
+  const label = kinWhyHealthLabel(entry.kind);
+  const said = [words.title === label ? null : words.title, words.explanation]
+    .filter((part) => part !== null)
+    .join(": ");
   return (
     <div className="flex flex-col gap-0.5">
       <div className="flex items-start gap-2">
-        <span className="min-w-0 flex-1 text-sm font-medium text-foreground">
-          {kinWhyHealthLabel(entry.kind)}
-        </span>
+        <span className="min-w-0 flex-1 text-sm font-medium text-foreground">{label}</span>
         {figure === null ? null : (
           <Badge variant={full ? "warning" : "outline"}>
             <span className="tabular-nums">{figure}</span>
           </Badge>
         )}
       </div>
-      <p className="text-xs text-foreground">
-        {words.title}
-        {words.explanation === null ? "" : `: ${words.explanation}`}
-      </p>
+      {FIGURE_ONLY.has(entry.code) || said === "" ? null : (
+        <p className="text-xs text-foreground">{said}</p>
+      )}
       <Facts
         facts={[
+          [
+            "id",
+            NAMED_BY_ID.has(entry.kind) ? <span className="break-all">{entry.id}</span> : null,
+          ],
           ["person", entry.personName ?? entry.personId],
-          ["provider", entry.providerId ?? (entry.kind === "hidden_model" ? entry.id : null)],
+          ["provider", entry.providerId],
           ["resets", entry.resetsAt === null ? null : PANEL.resets(when(entry.resetsAt))],
           ["at", entry.at === null ? null : when(entry.at)],
         ]}

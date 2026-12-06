@@ -51,6 +51,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations } from "../state/presentation";
 import { useAtomCommand } from "../state/use-atom-command";
 import { kinClient } from "./kinClient";
+import "./kinDeveloper.css";
 import {
   closeKinDeveloperPanel,
   kinDeveloperDaysAtom,
@@ -130,18 +131,16 @@ const chatWhyInput = (orgId: KinOrgId, focus: ChatFocus) => ({
   ...(focus.messageId === null ? {} : { messageId: focus.messageId }),
 });
 
-const chatBlocksInput = (orgId: KinOrgId, focus: ChatFocus): KinBlocksRecentInput => ({
-  orgId,
-  days: 7,
-  chatId: focus.chatId,
-  ...(focus.wakeupId === null ? {} : { wakeupId: focus.wakeupId }),
-});
+/** One reply's blocks wherever its turn reached (a held relay lands in another chat); else the chat's. */
+const chatBlocksInput = (orgId: KinOrgId, focus: ChatFocus): KinBlocksRecentInput =>
+  focus.wakeupId === null
+    ? { orgId, days: 7, chatId: focus.chatId }
+    : { orgId, days: 7, wakeupId: focus.wakeupId };
 
 export function KinDeveloperSheet(props: {
   readonly panel: KinDeveloperPanel | null;
   readonly target: KinDeveloperTarget;
   readonly permitted: boolean;
-  readonly serverName: string;
   readonly generation: number;
   readonly onRefresh: () => void;
 }) {
@@ -151,39 +150,61 @@ export function KinDeveloperSheet(props: {
       open={panel !== null}
       onOpenChange={(open) => (open ? undefined : closeKinDeveloperPanel())}
     >
-      <SheetPopup side="right">
+      <SheetPopup side="right" data-kin-developer-panel="">
         <SheetHeader>
           <SheetTitle>{KIN_DEVELOPER_COPY.title}</SheetTitle>
           <SheetDescription>{KIN_DEVELOPER_COPY.keeps}</SheetDescription>
         </SheetHeader>
         {panel === null ? null : (
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <ServerChoice current={target.environmentId} name={props.serverName} />
+            <ServerChoice current={target.environmentId} />
+            <div className="flex items-start gap-2">
+              <ToggleGroup
+                aria-label={PANEL.section}
+                variant="default"
+                className="min-w-0 flex-1 flex-wrap max-sm:hidden"
+                value={[panel.section]}
+                onValueChange={(values) => {
+                  const section = kinDeveloperSection(values[0] ?? null);
+                  if (section !== null) openKinDeveloperPanel({ section });
+                }}
+              >
+                {KIN_DEVELOPER_SECTIONS.map((section) => (
+                  <Toggle key={section} value={section} size="sm">
+                    {KIN_DEVELOPER_SECTION_COPY[section].label}
+                  </Toggle>
+                ))}
+              </ToggleGroup>
+              <Select
+                value={panel.section}
+                onValueChange={(value) => {
+                  const section = kinDeveloperSection(value);
+                  if (section !== null) openKinDeveloperPanel({ section });
+                }}
+              >
+                <SelectTrigger
+                  size="sm"
+                  aria-label={PANEL.section}
+                  className="min-w-0 flex-1 sm:hidden"
+                >
+                  <SelectValue>{KIN_DEVELOPER_SECTION_COPY[panel.section].label}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup alignItemWithTrigger={false}>
+                  {KIN_DEVELOPER_SECTIONS.map((section) => (
+                    <SelectItem key={section} value={section}>
+                      {KIN_DEVELOPER_SECTION_COPY[section].label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
               <Button size="xs" variant="outline" onClick={props.onRefresh}>
                 <RefreshCwIcon />
                 {PANEL.refresh}
               </Button>
             </div>
-            <ToggleGroup
-              aria-label={PANEL.section}
-              variant="default"
-              className="w-full flex-wrap"
-              value={[panel.section]}
-              onValueChange={(values) => {
-                const section = kinDeveloperSection(values[0] ?? null);
-                if (section !== null) openKinDeveloperPanel({ section });
-              }}
-            >
-              {KIN_DEVELOPER_SECTIONS.map((section) => (
-                <Toggle key={section} value={section} size="sm">
-                  {KIN_DEVELOPER_SECTION_COPY[section].label}
-                </Toggle>
-              ))}
-            </ToggleGroup>
             {target.connected ? null : (
               <p role="status" className="rounded-md bg-muted px-3 py-2 text-xs text-foreground">
-                {PANEL.reconnecting(props.serverName)}
+                {PANEL.reconnecting}
               </p>
             )}
             {props.permitted ? (
@@ -213,14 +234,12 @@ const kinDeveloperServersAtom = Atom.make((get) =>
   }),
 ).pipe(Atom.withLabel("kin:developer:servers"));
 
-function ServerChoice(props: { readonly current: EnvironmentId; readonly name: string }) {
+/** Which server the panel reads, named and switchable only when there is more than one. */
+function ServerChoice(props: { readonly current: EnvironmentId }) {
   const servers = useAtomValue(kinDeveloperServersAtom);
-  if (servers.length < 2)
-    return (
-      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{props.name}</span>
-    );
+  if (servers.length < 2) return null;
   return (
-    <div className="min-w-0 flex-1">
+    <div className="min-w-0">
       <Select
         value={props.current}
         onValueChange={(value) => {
@@ -229,7 +248,9 @@ function ServerChoice(props: { readonly current: EnvironmentId; readonly name: s
         }}
       >
         <SelectTrigger size="sm" aria-label={PANEL.server} className="w-full min-w-0">
-          <SelectValue>{props.name}</SelectValue>
+          <SelectValue>
+            {servers.find((server) => server.id === props.current)?.label ?? PANEL.server}
+          </SelectValue>
         </SelectTrigger>
         <SelectPopup alignItemWithTrigger={false}>
           {servers.map((server) => (
@@ -321,6 +342,8 @@ function WhyFeed<Input extends object, Cursor>(props: {
     >
   >;
   readonly select?: (rows: ReadonlyArray<KinWhyEntry>) => ReadonlyArray<KinWhyEntry>;
+  /** Every row is the same kind, so a kind badge on each would say nothing. */
+  readonly oneKind?: boolean;
   readonly empty: string;
 }) {
   const result = useAtomValue(props.atom);
@@ -337,7 +360,14 @@ function WhyFeed<Input extends object, Cursor>(props: {
       }
       {...(props.select === undefined ? {} : { select: props.select })}
       rowKey={whyKey}
-      renderRow={(entry) => <KinWhyRow entry={entry} environmentId={environmentId} orgId={orgId} />}
+      renderRow={(entry) => (
+        <KinWhyRow
+          entry={entry}
+          environmentId={environmentId}
+          orgId={orgId}
+          showKind={props.oneKind !== true}
+        />
+      )}
       empty={props.empty}
     />
   );
@@ -357,6 +387,7 @@ function TurnsFeed(props: {
       input={input}
       read={read}
       select={(rows) => kinWhySectionRows(props.section, rows)}
+      oneKind={props.section === "messages"}
       empty={KIN_DEVELOPER_SECTION_COPY[props.section].empty}
     />
   );
@@ -372,6 +403,7 @@ function PushFeed(props: { readonly target: KinDeveloperTarget }) {
       atom={kinClient.whyPush({ environmentId, input })}
       input={input}
       read={read}
+      oneKind
       empty={KIN_DEVELOPER_SECTION_COPY.notifications.empty}
     />
   );
@@ -387,6 +419,7 @@ function TriggersFeed(props: { readonly target: KinDeveloperTarget }) {
       atom={kinClient.whyTriggers({ environmentId, input })}
       input={input}
       read={read}
+      oneKind
       empty={KIN_DEVELOPER_SECTION_COPY.scheduled.empty}
     />
   );
@@ -465,12 +498,20 @@ function ChatSection(props: { readonly target: KinDeveloperTarget; readonly focu
           atom={kinClient.whyChat({ environmentId, input })}
           input={input}
           read={read}
-          empty={KIN_DEVELOPER_SECTION_COPY.chat.empty}
+          empty={
+            focus.wakeupId !== null
+              ? PANEL.nothingForReply
+              : focus.messageId !== null
+                ? PANEL.nothingForMessage
+                : KIN_DEVELOPER_SECTION_COPY.chat.empty
+          }
         />
       </div>
       <div className="flex flex-col gap-2">
         <h4 className="text-xs font-medium text-muted-foreground">{PANEL.blocked}</h4>
-        <p className="text-xs text-muted-foreground">{KIN_DEVELOPER_COPY.chatMatch}</p>
+        <p className="text-xs text-muted-foreground">
+          {focus.wakeupId === null ? KIN_DEVELOPER_COPY.chatMatch : PANEL.turnMatch}
+        </p>
         <BlockList
           key={`${scope}:blocks`}
           target={props.target}

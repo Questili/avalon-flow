@@ -54,10 +54,19 @@ describe("the developer panel's words", () => {
   });
 
   it("splits the turns read into turns and messages that started none", () => {
-    const row = (kind: KinWhyEntry["kind"]) => ({ kind }) as KinWhyEntry;
-    const rows = [row("turn"), row("message"), row("event")];
-    expect(kinWhySectionRows("turns", rows).map((one) => one.kind)).toEqual(["turn", "event"]);
-    expect(kinWhySectionRows("messages", rows).map((one) => one.kind)).toEqual(["message"]);
+    const row = (kind: KinWhyEntry["kind"], code: KinWhyEntry["code"]) =>
+      ({ kind, code }) as KinWhyEntry;
+    const rows = [
+      row("turn", "no_reply"),
+      row("message", "no_turn"),
+      row("event", "queued"),
+      row("turn", "reach_restricted"),
+      row("turn", "person_turn_limit"),
+    ];
+    const codes = (section: "turns" | "messages") =>
+      kinWhySectionRows(section, rows).map((one) => one.code);
+    expect(codes("turns")).toEqual(["no_reply", "queued"]);
+    expect(codes("messages")).toEqual(["no_turn", "reach_restricted", "person_turn_limit"]);
   });
 
   it("finds people's messages no agent answered before the next one", () => {

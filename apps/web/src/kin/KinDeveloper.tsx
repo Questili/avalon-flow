@@ -18,7 +18,6 @@ import { Button } from "../components/ui/button";
 import { Switch } from "../components/ui/switch";
 import { cn } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { environmentPresentations } from "../state/presentation";
 import { kinClient } from "./kinClient";
 import { kinDeveloperAtoms, KinDeveloperSheet, type KinDeveloperTarget } from "./KinDeveloperPanel";
 import {
@@ -117,9 +116,6 @@ function PermittedHost(props: { readonly target: KinDeveloperTarget }) {
   const hidden = useAtomValue(kinDeveloperMarkerHiddenAtom);
   const panel = useAtomValue(kinDeveloperPanelAtom);
   const days = useAtomValue(kinDeveloperDaysAtom);
-  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
-  const serverName =
-    presentations.get(target.environmentId)?.entry.target.label ?? target.environmentId;
   const [generation, setGeneration] = useState(0);
   const markerAtom = kinClient.blocksTop({
     environmentId: target.environmentId,
@@ -142,7 +138,6 @@ function PermittedHost(props: { readonly target: KinDeveloperTarget }) {
         panel={panel}
         target={target}
         permitted
-        serverName={serverName}
         generation={generation}
         onRefresh={() => {
           reread();
