@@ -435,7 +435,11 @@ const views: Readonly<Record<string, RecipeView>> = {
   "waiting.answer-failed": inView(waiting, [tap("Keep the date")]),
   "waiting.answer-pending": inView(waiting, [tap("Keep the date")], held("Keep the date")),
   "waiting.card-failed": inView(waiting, [tap("Keep the date")]),
-  "waiting.card-gone": inView(waiting, []),
+  "waiting.card-gone": inView(waiting, [], {
+    text: "Shall we keep the winter catalogue's print date?",
+    alongside: [{ text: "Open", type: "Button", exact: true, inViewport: true }],
+    withoutText: ["Keep the date", "Move it one week", "Dismiss"],
+  }),
   "waiting.card-pending": inView(waiting, [tap("Keep the date")], held("Keep the date")),
   "waiting.card-reread": inView(waiting, [tap("Keep the date")]),
   "waiting.legacy-card": inView(waiting, []),
@@ -528,6 +532,7 @@ const requiredHits: Readonly<Record<string, readonly string[]>> = {
   "nav.files-not-ready": ["fault.kin.files.list.hang"],
   "receipts.empty": ["other.receipts-fixture"],
   "since-looked.first-visit": ["other.fixture.kin.work.project"],
+  "waiting.card-gone": ["other.fixture.kin.open.subscribe"],
   "watch-line.no-watch": ["other.fixture.kin.watches.list"],
 };
 

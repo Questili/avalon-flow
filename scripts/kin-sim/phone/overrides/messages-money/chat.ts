@@ -205,7 +205,7 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     [
       tap("Reply in words"),
       textWait(printerChange),
-      ...revealField(printerChange, "Keep the running title clear of the binding."),
+      { do: "type", value: "Keep the running title clear of the binding." },
       tap("Send"),
     ],
   ),
@@ -245,7 +245,8 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   "choice-answered": scene("The afternoon slot is confirmed."),
   "choice-dismissed": scene("Dismissed"),
   "choice-draft-folded": scene({
-    ...option("Show all"),
+    text: "Do you approve this catalogue draft?",
+    rendered: { label: "Show all", minimumHeight: 14 },
     scroll: "up",
     withoutText: ["Confirm the shelf space before Friday."],
   }),
@@ -374,7 +375,7 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     tap("Send edited mail"),
   ]),
   "send-mail-details": scene({
-    ...option("Read the whole email"),
+    text: "Print invoice INV-1.pdf",
     scroll: "up",
     rendered: {
       text: "The company has no bank details yet, so this invoice doesn't say how to pay. Add them in Settings → Company details, then make its PDF again.",
