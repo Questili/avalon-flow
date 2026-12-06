@@ -348,7 +348,7 @@ export const feedCases = {
     "A deep link highlights the message it opens",
     [view("variant-marked-index-landindex")],
     { css: '[class~="bg-primary/10"]:has-text("Select the cotton paper for the first proof")' },
-    { setup: (sim) => agentRows(sim, "landed"), hits: held },
+    { setup: (sim) => agentRows(sim, "landed"), hits: held, transient: true },
   ),
   "chat-retired-composer": webCase(
     "chat-retired-composer",

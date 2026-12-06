@@ -3,6 +3,7 @@ import { listScenarios } from "../../core/scenarios.ts";
 import phoneCatalogue from "../../catalogue/phone.json" with { type: "json" };
 import webCatalogue from "../../catalogue/web.json" with { type: "json" };
 import { phoneCase, problemRule } from "./phone.ts";
+import { waitingRules } from "./fixture.ts";
 import { webCases } from "./web-cases.ts";
 import { detailCases } from "./web-detail-cases.ts";
 import { feedCases } from "./web-feed-cases.ts";
@@ -69,4 +70,44 @@ it("keeps each web fixture individually discoverable with its assigned catalogue
   for (const { scenario } of web) {
     expect(scenario.covers.every((id) => known.has(id))).toBe(true);
   }
+});
+
+it("keeps the authoritative open stream aligned with the inbox's waiting cards", () => {
+  const base = {
+    waitingId: "print-approval",
+    orgId: "kin-default",
+    personId: "kin-default-owner",
+    chatId: "printing",
+    messageId: null,
+    widgetId: null,
+    reason: "approval",
+    createdAt: "2026-12-06T09:05:00.000Z",
+    resolvedAt: null,
+    resolution: null,
+  };
+  const another = {
+    ...base,
+    waitingId: "meera-print-approval",
+    waitsFor: { personId: "sim-meera", name: "Meera Iyer" },
+  };
+  const [inboxRule, openRule] = waitingRules([], [base, another]);
+  expect(inboxRule).toMatchObject({
+    match: { method: "kin.chats.subscribe" },
+    action: { kind: "replace", value: { waiting: [base, another] } },
+  });
+  expect(openRule).toMatchObject({
+    match: { method: "kin.open.subscribe" },
+    action: {
+      kind: "replace",
+      value: {
+        read: {
+          counts: { waiting: 1 },
+          rows: [
+            { id: "waiting:print-approval", item: { waiting: base } },
+            { id: "waiting:meera-print-approval", item: { waiting: another } },
+          ],
+        },
+      },
+    },
+  });
 });

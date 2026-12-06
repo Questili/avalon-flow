@@ -87,6 +87,13 @@ export async function proveWeb(
               .waitFor({ timeout: 20_000 });
           await proof.onPage?.(sim);
           if (proof.reload) await page.reload({ waitUntil: "domcontentloaded" });
+          const pressure = page.locator("[data-host-pressure]").filter({ visible: true }).first();
+          if (await pressure.isVisible()) {
+            const dismiss = pressure.locator("..").getByRole("button", { name: "Dismiss notice" });
+            await dismiss.focus();
+            await dismiss.click({ timeout: 2000 });
+            await pressure.waitFor({ state: "hidden", timeout: 3000 });
+          }
           for (const step of prepared.steps ?? []) {
             const locator = step.target
               ? locate(
@@ -105,11 +112,10 @@ export async function proveWeb(
                 .fill(step.value ?? "");
             }
             if (step.do === "scroll" && locator) {
-              if (step.value === "top")
-                await locator.evaluate((element) => {
-                  element.scrollTop = 0;
-                });
-              else await locator.scrollIntoViewIfNeeded();
+              if (step.value === "top") {
+                await locator.hover({ timeout: 15_000 });
+                await page.mouse.wheel(0, -3000);
+              } else await locator.scrollIntoViewIfNeeded();
             }
             if (step.do === "wait") {
               if (locator) await locator.waitFor({ timeout: step.ms ?? 10000 });
@@ -122,20 +128,21 @@ export async function proveWeb(
           if (new URL(page.url()).pathname !== target.pathname) {
             throw new Error("The client navigated away from the requested proof route.");
           }
-          await page.evaluate(async () => {
-            await document.fonts.ready;
-            await new Promise<number>((done) => requestAnimationFrame(done));
-            await Promise.all(
-              document
-                .getAnimations()
-                .filter(
-                  (animation) =>
-                    animation.playState === "running" &&
-                    Number.isFinite(animation.effect?.getComputedTiming().endTime),
-                )
-                .map((animation) => animation.finished.catch(() => undefined)),
-            );
-          });
+          if (!proof.transient)
+            await page.evaluate(async () => {
+              await document.fonts.ready;
+              await new Promise<number>((done) => requestAnimationFrame(done));
+              await Promise.all(
+                document
+                  .getAnimations()
+                  .filter(
+                    (animation) =>
+                      animation.playState === "running" &&
+                      Number.isFinite(animation.effect?.getComputedTiming().endTime),
+                  )
+                  .map((animation) => animation.finished.catch(() => undefined)),
+              );
+            });
           const inViewport = await witness.evaluate(
             (element) =>
               new Promise<boolean>((done) => {
@@ -148,13 +155,6 @@ export async function proveWeb(
           );
           if (!inViewport)
             throw new Error("The expected state is outside the screenshot viewport.");
-          const pressure = page.locator("[data-host-pressure]").filter({ visible: true }).first();
-          if (await pressure.isVisible()) {
-            const dismiss = pressure.locator("..").getByRole("button", { name: "Dismiss notice" });
-            await dismiss.focus();
-            await dismiss.click({ timeout: 2000 });
-            await pressure.waitFor({ state: "hidden", timeout: 3000 });
-          }
           const state = await sim.state();
           for (const id of proof.hits) {
             if (!state.rules.some((rule) => rule.id === id && rule.hits > 0)) {
