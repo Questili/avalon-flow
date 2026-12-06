@@ -1,0 +1,21 @@
+import { folderInRoot, listFiles } from "./file-fixtures.ts";
+import { scenario, tap, type } from "./support.ts";
+
+const name = "Exhibit notes.txt";
+const shelf = "Exhibit upload workspace";
+
+export default scenario({
+  id: "docs-files.file-uploaded",
+  title: "A real text upload completes with Undo",
+  covers: ["web.files.toast-success-kin-files-undo"],
+  open: { web: "files", phone: "Docs → Files → Exhibit upload workspace → Add a file" },
+  setup: async (sim) => {
+    const folder = await folderInRoot(sim, shelf);
+    const existing = (await listFiles(sim, { folderId: folder.id })).items.find(
+      (item) => item.name === name,
+    );
+    if (existing !== undefined) await sim.rpc("owner", "kin.files.trash", { ids: [existing.id] });
+  },
+  steps: [tap(shelf), type('css=input[type="file"]', name)],
+  settle: { text: "Uploaded Exhibit notes.txt" },
+});
