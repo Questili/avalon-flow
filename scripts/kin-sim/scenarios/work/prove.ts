@@ -189,8 +189,10 @@ async function main() {
           if (beforeApply?.retain) await checkMarker(page, beforeApply.marker);
         } catch (cause) {
           const snapshot = await page
-            .locator("main")
-            .first()
+            .locator('[role="dialog"]:visible, [role="alertdialog"]:visible')
+            .last()
+            .or(page.locator("main").first())
+            .last()
             .ariaSnapshot({ timeout: 500 })
             .catch(() => "");
           throw new Error(
