@@ -31,7 +31,8 @@ function locate(page: Page, target: string, action: Step["do"]): Locator {
       .or(page.getByRole("menuitem", exactName))
       .or(page.getByRole("option", exactName))
       .or(page.getByRole("switch", exactName))
-      .or(page.getByRole("tab", exactName));
+      .or(page.getByRole("tab", exactName))
+      .or(page.getByRole("combobox", exactName));
   }
   return page.getByText(target, { exact: true });
 }
@@ -88,7 +89,7 @@ async function capture(session: Web.WebSession, scenario: SimScenario, out: stri
       await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 30_000 });
       await page
         .getByRole("dialog", { name: "Settings", exact: true })
-        .waitFor({ timeout: 30_000 });
+        .waitFor({ timeout: 75_000 });
       for (const step of scenario.steps ?? []) await doStep(page, step);
       if (scenario.settle === "idle") {
         await page.waitForLoadState("networkidle", { timeout });
