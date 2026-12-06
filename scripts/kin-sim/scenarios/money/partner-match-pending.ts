@@ -1,5 +1,5 @@
 import { hang, scene, tap } from "./fixtures.ts";
-import { forecastRules, matchPartner, teamMate } from "./forecast-fixtures.ts";
+import { forecastRules, namedForecastState, matchPartner, teamMate } from "./forecast-fixtures.ts";
 
 export default scene(
   "partners.match-pending",
@@ -10,6 +10,6 @@ export default scene(
     rules: [...forecastRules("partners"), hang(matchPartner)],
     phone: "Money → Partners → Who is this? → choose Meera Iyer",
     steps: [tap("Who is this?"), tap(teamMate)],
-    covers: ["web.money-owed-back.pending", "web.money-owed-back.pending-kin-outlook-saywho"],
+    covers: ["web.money-owed-back.pending", namedForecastState("pending", "saywho")],
   },
 );

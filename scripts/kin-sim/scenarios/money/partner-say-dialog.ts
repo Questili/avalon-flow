@@ -1,5 +1,10 @@
 import { scene } from "./fixtures.ts";
-import { forecastRules, sayPartner, unsaidAddress } from "./forecast-fixtures.ts";
+import {
+  forecastRules,
+  namedForecastState,
+  sayPartner,
+  unsaidAddress,
+} from "./forecast-fixtures.ts";
 
 export default scene(
   "partners.say-dialog",
@@ -10,6 +15,6 @@ export default scene(
     rules: [...forecastRules("partners")],
     phone: "Money → Partners → Say who paid",
     steps: sayPartner,
-    covers: ["web.money-owed-back.dialog", "web.money-owed-back.dialog-kin-outlook-saytitle"],
+    covers: ["web.money-owed-back.dialog", namedForecastState("dialog", "saytitle")],
   },
 );

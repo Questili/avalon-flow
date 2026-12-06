@@ -5,6 +5,9 @@ import { plainMoney, replace, scene, tap } from "./fixtures.ts";
 const [, , forecast] = KIN_MONEY_PARTS;
 export const forecastPage = `money?money=${forecast}`;
 export const forecastPhone = "Money → Next 30 days";
+export const partnerCatalogue = (suffix: string) => `web.money-owed-back.${suffix}`;
+export const namedForecastState = (verb: string, branch: string) =>
+  partnerCatalogue(`${verb}-kin-${forecast}-${branch}`);
 export const matchPartner = "kin.work.matchPartner";
 
 const amount = (minor: number) => ({ currency: KIN_DEFAULT_HOME_CURRENCY, minor });

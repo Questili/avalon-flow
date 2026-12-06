@@ -1,5 +1,10 @@
 import { hang, scene } from "./fixtures.ts";
-import { forecastRules, matchPartner, submitPartner } from "./forecast-fixtures.ts";
+import {
+  forecastRules,
+  namedForecastState,
+  matchPartner,
+  submitPartner,
+} from "./forecast-fixtures.ts";
 
 export default scene(
   "partners.say-pending",
@@ -14,7 +19,7 @@ export default scene(
       "web.money-owed-back.pending-2",
       "web.money-owed-back.pending-3",
       "web.money-owed-back.pending-kin-work-copy-cancel",
-      "web.money-owed-back.pending-kin-outlook-saving",
+      namedForecastState("pending", "saving"),
     ],
   },
 );
