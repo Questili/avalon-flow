@@ -100,9 +100,28 @@ async function capture(
       } else {
         await page.waitForTimeout(scenario.settle.ms);
       }
+      if (popups.length > 0) await page.bringToFront();
       await page.evaluate(async () => {
-        await (globalThis as unknown as { document: { fonts: { ready: Promise<unknown> } } })
-          .document.fonts.ready;
+        const { document } = globalThis as unknown as {
+          document: {
+            fonts: { ready: Promise<unknown> };
+            getAnimations(): ReadonlyArray<{
+              playState: string;
+              finished: Promise<unknown>;
+              effect: { getComputedTiming(): { endTime: number } } | null;
+            }>;
+          };
+        };
+        await document.fonts.ready;
+        const transitions = document
+          .getAnimations()
+          .filter(
+            (animation) =>
+              animation.playState === "running" &&
+              animation.effect !== null &&
+              Number.isFinite(animation.effect.getComputedTiming().endTime),
+          );
+        await Promise.allSettled(transitions.map((animation) => animation.finished));
       });
       const state = await sim.state();
       for (const rule of scenario.rules ?? []) {
