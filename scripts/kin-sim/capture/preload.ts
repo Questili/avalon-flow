@@ -1,7 +1,22 @@
-import "../../kin-lookbook/preload.ts";
+// @effect-diagnostics nodeBuiltinImport:off -- kernel scope names must be unique across capture lanes.
+import * as NodeModule from "node:module";
+import type * as NodeCrypto from "node:crypto";
 import { freezeFromEnv, install } from "../../kin-lookbook/freeze.ts";
 
 const freeze = freezeFromEnv();
+if (freeze && /apps[\\/]server[\\/]src[\\/]bin\.ts$/.test(process.argv[1] ?? "")) {
+  const crypto = NodeModule.createRequire(import.meta.url)("node:crypto") as {
+    randomUUID: typeof NodeCrypto.randomUUID;
+  };
+  const systemUuid = crypto.randomUUID;
+  install(freeze, "/apps/server/src");
+  const fixtureUuid = crypto.randomUUID;
+  crypto.randomUUID = (options) =>
+    new Error().stack?.includes("/process/agentScope.ts:")
+      ? systemUuid(options)
+      : fixtureUuid(options);
+  NodeModule.syncBuiltinESMExports();
+}
 if (
   freeze &&
   /scripts[\\/](kin-verify|kin-sim)\.ts$/.test(process.argv[1] ?? "") &&

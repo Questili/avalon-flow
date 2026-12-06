@@ -30,7 +30,11 @@ const files = {
   emptySpace: "empty-space.png",
 } as const;
 
-export async function measure(page: Page, out: string, options: { readonly shot?: Buffer } = {}) {
+export async function measure(
+  page: Page,
+  out: string,
+  options: { readonly shot?: Buffer; readonly focusLimit?: number } = {},
+) {
   let parent = NodePath.resolve(out);
   for (;;) {
     if (isInside(parent, LIVE_T3))
@@ -65,7 +69,7 @@ export async function measure(page: Page, out: string, options: { readonly shot?
     const targets = targetMeasures(screen, targetRefs, samples, type.findings);
     const { findings: reviewFindings, ...review } = await reviewWeb(page, screen);
     const design = designSurfacePixels(await webDesignFrame(page, screen, type), shot);
-    const focus = await focusMeasures(page, reader, type.findings);
+    const focus = await focusMeasures(page, reader, type.findings, options.focusLimit);
     const kit = {
       version: 1,
       viewport: screen.viewport,

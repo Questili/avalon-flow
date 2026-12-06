@@ -28,11 +28,21 @@ it("resets a fresh instance from a SQLite snapshot without copying processes or 
   }
   const { DatabaseSync } = sqlite();
   const dbPath = (folder: string) => NodePath.join(folder, "userdata", "statev2.sqlite");
+  const workspace = (folder: string) => NodePath.join(folder, "userdata", "kin", "org", "memory");
+  const config = (folder: string) => NodePath.join(workspace(folder), ".git", "config");
+  const remote = (folder: string) => NodePath.join(folder, "userdata", "kin-dev-memory.git");
+  await NodeFSP.mkdir(NodePath.dirname(config(seed)), { recursive: true });
+  await NodeFSP.writeFile(config(seed), `[remote "origin"]\n\turl = ${remote(seed)}\n`);
   const original = new DatabaseSync(dbPath(seed));
   try {
     original.exec(
-      "PRAGMA journal_mode=WAL; CREATE TABLE fixture (id); INSERT INTO fixture VALUES (1);",
+      "PRAGMA journal_mode=WAL; CREATE TABLE fixture (id); INSERT INTO fixture VALUES (1);" +
+        "CREATE TABLE projection_projects (workspace_root TEXT); CREATE TABLE orchestration_events (payload_json TEXT);",
     );
+    original.prepare("INSERT INTO projection_projects VALUES (?)").run(workspace(seed));
+    original
+      .prepare("INSERT INTO orchestration_events VALUES (?)")
+      .run(JSON.stringify({ workspaceRoot: workspace(seed) }));
     await copySeed(seed, snapshot, true);
   } finally {
     original.close();
@@ -40,6 +50,12 @@ it("resets a fresh instance from a SQLite snapshot without copying processes or 
   await copySeed(snapshot, clone, false);
   const first = new DatabaseSync(dbPath(clone));
   try {
+    expect(
+      first.prepare("SELECT workspace_root FROM projection_projects").get()?.workspace_root,
+    ).toBe(workspace(clone));
+    expect(first.prepare("SELECT payload_json FROM orchestration_events").get()?.payload_json).toBe(
+      JSON.stringify({ workspaceRoot: workspace(clone) }),
+    );
     first.exec("INSERT INTO fixture VALUES (2)");
     expect(
       first
@@ -50,6 +66,7 @@ it("resets a fresh instance from a SQLite snapshot without copying processes or 
   } finally {
     first.close();
   }
+  expect(await NodeFSP.readFile(config(clone), "utf8")).toContain(remote(clone));
   await copySeed(snapshot, another, false);
   const second = new DatabaseSync(dbPath(another), { readOnly: true });
   try {

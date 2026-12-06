@@ -61,6 +61,7 @@ export interface Capture {
   readonly kitMissing: boolean;
   readonly brand?: CaptureManifest["captures"][number]["brand"];
   readonly brandLeakCount?: number;
+  readonly brandFindings?: ReadonlyArray<string>;
 }
 
 export interface Run {
@@ -415,6 +416,7 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
       kitMissing: kit.pending === true,
       ...(one.brand?.profile === one.surface ? { brand: one.brand } : {}),
       ...(one.brandLeakCount !== undefined ? { brandLeakCount: one.brandLeakCount } : {}),
+      ...(one.brandFindings?.length ? { brandFindings: one.brandFindings } : {}),
     };
   });
   const rank = (capture: Capture) =>

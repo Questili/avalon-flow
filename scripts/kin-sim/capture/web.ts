@@ -3,7 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { webPoseDevice } from "../kit/web/pose.ts";
 import * as Schema from "effect/Schema";
-import type { BrowserContext, Page } from "playwright-core";
+import { errors, type BrowserContext, type Page } from "playwright-core";
 import { TIME_ZONE } from "../../kin-lookbook/capture.ts";
 import { SIZES } from "../../kin-lookbook/manifest.ts";
 import { openWeb } from "../../kin-verify/web.ts";
@@ -15,7 +15,7 @@ import { measureBrandedWeb } from "../brand/kit.ts";
 import { scorecard } from "../kit/web/review.ts";
 import { startMotion } from "./motion.ts";
 import { motionBrowser } from "./motion-browser.ts";
-import { applyDeviceNetwork, setHttpFaults } from "../faults/web-network.ts";
+import { applyDeviceNetwork, setDeviceOffline, setHttpFaults } from "../faults/web-network.ts";
 import type { SimScenario, Theme, WebAction, WebAnchor, WebWitnessReceipt } from "../types.ts";
 import {
   chromiumErrorPage,
@@ -57,6 +57,7 @@ async function reset(host: Host) {
   await Promise.all([
     host.sim.setRules([]),
     setHttpFaults(host.sim, []),
+    setDeviceOffline(host.sim, false),
     host.sim.online(),
     host.sim.unloadTape(),
     host.sim.clock(1),
@@ -176,6 +177,23 @@ export async function rejectBaseWitness(page: Page, anchors: ReadonlyArray<WebAn
   throw new UnprovenWebCapture({
     message: "The same witness passed on the base state before setup, rules and steps",
   });
+}
+
+export async function rulesOffWitnessPresent(page: Page, anchors: ReadonlyArray<WebAnchor>) {
+  try {
+    await checkWitness(page, anchors);
+    return true;
+  } catch (error) {
+    if (isWitnessMismatch(error)) return false;
+    if (!(error instanceof errors.TimeoutError)) throw error;
+    try {
+      await checkWitness(page, anchors, true);
+      return true;
+    } catch (sampleError) {
+      if (isWitnessMismatch(sampleError)) return false;
+      throw sampleError;
+    }
+  }
 }
 
 async function blankPdf(page: Page) {
@@ -313,6 +331,80 @@ export async function runWebBaseControl(
   return { base: "rejected", unbranded: "rejected" };
 }
 
+export async function runWebRulesOffControl(
+  host: Host,
+  signedIn: SignedIn,
+  scenario: SimScenario,
+  pose: WebPose,
+) {
+  const plan = preflightWeb(scenario, pose.width);
+  const { proof, route, epoch, fastForward, steps, anchors } = plan;
+  if (epoch !== undefined) await host.setScreenAt?.(epoch);
+  await reset(host);
+  try {
+    const setup = proof?.setupAfter ? undefined : await scenario.setup?.(host.sim);
+    await reset(host);
+    const url = await webUrl(host, scenario.as, setup?.webRoute ?? route, setup?.routeValues ?? {});
+    const context = await webContext(host, signedIn, scenario, pose, plan)(url);
+    try {
+      if (steps.some((step) => "target" in step && step.target === "Copy text"))
+        await context.grantPermissions(["clipboard-write"], { origin: url.origin });
+      const page = await context.newPage();
+      const advance = await browserClock(page, epoch, fastForward, async (next) => {
+        if (!host.setScreenAt) throw new Error("Missing time-enabled host");
+        await host.setScreenAt(next);
+      });
+      proof?.beforeNavigation?.(page);
+      const response = await page.goto(url.href, { waitUntil: "domcontentloaded" });
+      if (!response?.ok() || new URL(page.url()).origin !== url.origin)
+        throw new Error("Rules-off route did not load the isolated app");
+      await page.locator("#root > :not(#boot-shell)").first().waitFor({ state: "attached" });
+      if (await page.locator("#boot-error").isVisible())
+        throw new Error("Rules-off app did not boot");
+      if (proof?.setupAfter) {
+        await scenario.setup?.(host.sim);
+        await reset(host);
+      }
+      page.setDefaultTimeout(5_000);
+      const walk = async (actions: ReadonlyArray<WebAction>) => {
+        for (const step of actions) {
+          const target = "target" in step ? step.target : undefined;
+          if (step.do === "check" || /^(?:sim[:=]|rule:)/.test(target ?? "")) continue;
+          if (target === "browser:fast-forward" && "ms" in step && step.ms !== undefined)
+            await advance(step.ms);
+          else await webAction(page, host.sim, step, proof);
+        }
+      };
+      try {
+        await walk(proof?.before ?? []);
+        await proof?.preparePage?.(page);
+        await walk([...(plan.poseSteps ?? []), ...(proof?.after ?? [])]);
+      } catch (cause) {
+        if (!isWitnessMismatch(cause) && !(cause instanceof errors.TimeoutError)) throw cause;
+      }
+      if (new URL(page.url()).origin !== url.origin)
+        throw new Error("Rules-off route left the app");
+      await page.setViewportSize({ width: pose.width, height: pose.height });
+      await page.bringToFront();
+      if (!(await rulesOffWitnessPresent(page, anchors))) return;
+      const text = (await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 1200);
+      throw new UnprovenWebCapture({
+        message: `Witness not state-specific with scenario rules off; page shows: ${text}`,
+      });
+    } finally {
+      await context.close();
+    }
+  } catch (cause) {
+    if (isUnprovenWebCapture(cause)) throw cause;
+    throw new UnprovenWebCapture({
+      message: `Rules-off control inconclusive: ${String(cause).split("\n")[0]}`,
+      cause,
+    });
+  } finally {
+    await reset(host);
+  }
+}
+
 export async function runWeb(
   host: Host,
   signedIn: SignedIn,
@@ -320,8 +412,9 @@ export async function runWeb(
   source: string,
   pose: WebPose,
   dir: string,
-  audit?: (shot: Buffer) => Promise<void>,
+  audit?: (shot: Buffer, onTranscript?: (text: string) => void) => Promise<void>,
   differential = false,
+  rulesOffInSession = false,
 ) {
   const plan = preflightWeb(scenario, pose.width);
   const { route, proof, anchors, epoch, poseSteps, steps, fastForward, offlineFocus } = plan;
@@ -330,6 +423,8 @@ export async function runWeb(
   const witnessControls = differential
     ? await runWebBaseControl(host, signedIn, scenario, pose)
     : undefined;
+  if (differential && rulesOffInSession)
+    await runWebRulesOffControl(host, signedIn, scenario, pose);
   if (!differential) {
     if (epoch !== undefined) await host.setScreenAt!(epoch);
     await reset(host);
@@ -448,13 +543,18 @@ export async function runWeb(
         throw new Error(`Unexpected route: ${page.url()}`);
       await checkWitness(page, anchors);
       const last = (await host.sim.state()).ruleHits ?? {};
-      const expected = proof?.expectedRules ?? [
-        ...new Set([
-          ...(proof?.setupAfter ? Object.keys(before) : []),
-          ...Object.keys(armed),
-          ...Object.keys(last),
-        ]),
-      ];
+      const expected = proof?.expectedRules?.length
+        ? proof.expectedRules
+        : [
+            ...new Set([
+              ...(scenario.rules ?? []).map(({ id }) => id),
+              ...(proof?.setupAfter ? Object.keys(before) : []),
+              ...Object.keys(armed),
+              ...Object.keys(last),
+            ]),
+          ];
+      if (scenario.rules?.length && !expected.length)
+        throw new Error("Scenario rules have no expected browser receipt");
       const ruleHits = captureRuleHits(
         expected,
         last,
@@ -481,10 +581,25 @@ export async function runWeb(
       });
       if (proof?.steady === false)
         for (const anchor of anchors) await checkAnchor(page, { ...anchor, scroll: false });
-      await audit?.(shot);
+      let transcript: string | undefined;
+      await audit?.(shot, (text) => {
+        transcript = text;
+      });
       recording = undefined;
       if (motion) await motion.stop();
-      const { kit, brandLeakCount } = await measureBrandedWeb(page, dir, shot);
+      const { kit, brandLeakCount, brandLeaks } = await measureBrandedWeb(page, dir, shot, {
+        focusLimit: 12,
+        ...(transcript === undefined ? {} : { transcript }),
+      });
+      const brandFindings = [
+        ...new Set(
+          brandLeaks.findings.flatMap((finding) =>
+            (finding.kind === "dom" || finding.kind === "ocr") && /\bT3\b/i.test(finding.text)
+              ? [`Still says T3: ${finding.text}`]
+              : [],
+          ),
+        ),
+      ];
       const disconnected = (await host.sim.state()).clientNetwork?.offline === true;
       const navigation = measureNavigation(kit.focus, disconnected);
       if (navigation) throw new Error(navigation);
@@ -501,6 +616,7 @@ export async function runWeb(
       );
       return {
         brandLeakCount,
+        ...(brandFindings.length ? { brandFindings } : {}),
         kitSummary: {
           findings: note ? 0 : kit.findings.length,
           targets: kit.targets.targets.length,
@@ -508,6 +624,11 @@ export async function runWeb(
         },
         ...(witnessControls ? { witnessControls, status: "accepted" as const } : {}),
         witness: anchors.filter((anchor) => !anchor.hidden).map((anchor) => anchor.target),
+        witnessKind:
+          proof?.witness || (pose.width === 390 && proof?.narrowWitness)
+            ? ("state-specific" as const)
+            : ("settle-text" as const),
+        expectedRules: expected,
         ruleHits,
         ...(note ? { note } : {}),
       };

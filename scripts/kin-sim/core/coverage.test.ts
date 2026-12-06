@@ -4,7 +4,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { PNG } from "pngjs";
 import { expect, it } from "vite-plus/test";
-import { provenDesktopClaims, provenWebClaims } from "./coverage.ts";
+import { coverage, provenDesktopClaims, provenWebClaims } from "./coverage.ts";
+import { readCatalogue } from "../catalogue/index.ts";
 import { brandState } from "../brand/state.ts";
 import { capturePath, writeJson } from "../capture/manifest.ts";
 import { desktopSizes } from "../capture/desktop-display.ts";
@@ -94,6 +95,8 @@ it.each(["web", "desktop"] as const)(
       { brand: brandState(commit, surface) },
       { brand: brandState(commit, surface, "c".repeat(64)) },
       { witness: [] },
+      { publicWeb: true },
+      { expectedRules: ["shaping"], ruleHits: {} },
       { kit: "absent.json" },
       { shot: "absent.png" },
     ] as const)
@@ -134,3 +137,22 @@ it.each(["web", "desktop"] as const)(
     expect(await measure(captures)).toEqual([]);
   },
 );
+
+it("counts native phone recipes, not prose directions without a native route", async () => {
+  const inventory = new Map(readCatalogue().map((entry) => [entry.id, entry]));
+  const ids = [
+    "phone.agent-face.landing",
+    "phone.chat.card.host-trouble.busy",
+    "phone.agent-face.failed",
+  ];
+  const { rows } = await coverage(ids.map((id) => inventory.get(id)!));
+  expect(
+    rows
+      .filter(({ role }) => role === "owner")
+      .map(({ entry, authored, executable }) => [entry.id, authored, executable]),
+  ).toEqual([
+    [ids[0], false, false],
+    [ids[1], true, false],
+    [ids[2], true, true],
+  ]);
+});

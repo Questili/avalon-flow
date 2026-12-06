@@ -821,6 +821,10 @@ kbd {
 }
 
 @media (max-width: 600px) {
+  table.coverage-tiers {
+    table-layout: fixed;
+    width: 100%;
+  }
   .coverage-tiers .tier-wide {
     display: none;
   }
@@ -833,6 +837,8 @@ kbd {
   }
   table.coverage-tiers :is(th, td) {
     padding-inline: 4px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   table.coverage-tiers th {
     font-size: 11px;

@@ -88,8 +88,10 @@ async function provenClaims(
           item.commit !== first.commit ||
           item.status !== "accepted" ||
           (surface === "desktop" && item.hostNameAudit !== "passed") ||
+          item.publicWeb === true ||
           item.kitSummary?.pending === true ||
           !item.witness?.length ||
+          item.expectedRules?.some((id) => (item.ruleHits?.[id] ?? 0) < 1) ||
           item.witnessControls?.base !== "rejected" ||
           item.witnessControls?.unbranded !== "rejected" ||
           item.note ||
@@ -138,14 +140,19 @@ export async function coverage(
     preflight: () => unknown,
   ) {
     const keys = claims(covers, surface, role).map(({ id }) => roleKey(id, role));
-    for (const key of keys) authored.add(key);
     if (!keys.length) return;
     try {
       preflight();
-    } catch {
-      return;
+      for (const key of keys) executable.add(key);
+    } catch (error) {
+      if (
+        surface === "phone" &&
+        error instanceof Error &&
+        error.message.endsWith("scenario provides prose instructions")
+      )
+        return;
     }
-    for (const key of keys) executable.add(key);
+    for (const key of keys) authored.add(key);
   }
 
   for (const { scenario } of await listScenarios()) {
