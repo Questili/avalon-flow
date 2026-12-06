@@ -152,16 +152,6 @@ const part = (
 const rows = () => page.getByRole("list", { name: "Status" }).getByRole("listitem");
 
 describe("KinHostStatusPart", () => {
-  it("shows one quiet line when every area is fine, with the last restart", async () => {
-    answer({ rows: AREAS.map(fine) });
-    await using _screen = await render(part);
-    await expect.element(page.getByText(/^Everything is working\. Checked /)).toBeVisible();
-    await expect
-      .element(page.getByText(/^Last restart at .+: Avalon Flow restarted after being offline\.$/))
-      .toBeVisible();
-    await expect.element(page.getByRole("list", { name: "Status" })).not.toBeInTheDocument();
-  });
-
   it("lists failing, then needs attention, then the fine areas, and Mark as handled settles the restart", async () => {
     answer({
       rows: AREAS.map((area) =>
@@ -197,16 +187,11 @@ describe("KinHostStatusPart", () => {
       );
     host.answer = { rows: AREAS.map(fine) };
     await page.getByRole("button", { name: "Try again" }).click();
-    await expect.element(page.getByText(/^Everything is working\./)).toBeVisible();
-  });
-
-  it("says a refusal without a retry", async () => {
-    answer({ fail: "refused" });
-    await using _screen = await render(part);
+    await expect.element(page.getByText(/^Everything is working\. Checked /)).toBeVisible();
     await expect
-      .element(page.getByText("Only the owner or a co-owner can see this status."))
+      .element(page.getByText(/^Last restart at .+: Avalon Flow restarted after being offline\.$/))
       .toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("list", { name: "Status" })).not.toBeInTheDocument();
   });
 
   it("shows loading, the empty state, and a reconnecting note over the last rows", async () => {
@@ -217,6 +202,11 @@ describe("KinHostStatusPart", () => {
     await expect
       .element(page.getByText("Avalon Flow hasn't reported any status yet."))
       .toBeVisible();
+    answer({ fail: "refused" });
+    await expect
+      .element(page.getByText("Only the owner or a co-owner can see this status."))
+      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     answer({ rows: [memory] }, false);
     await expect
       .element(page.getByText("Reconnecting. These are from before the connection dropped."))

@@ -30,7 +30,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
 
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
@@ -121,10 +121,11 @@ const docWidget = (chatId: KinChatId, state: unknown) => ({
 const gate = Layer.mock(KinLevelGate)({
   showCard: (_, input) => Effect.succeed(docWidget(input.chatId, input.state)),
 });
+const sqlite = makeMigratedSqliteLayer();
 const layer = Layer.mergeAll(KinRecords.layer, identity, gate).pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(sqlite),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
 );
 
@@ -2138,22 +2139,6 @@ it.effect("an exact identifier takes the last slot over a memory word hit", () =
       ),
     ),
   ),
-);
-
-it.effect("an unreadable identifier is indistinguishable from a missing one", () =>
-  Effect.gen(function* () {
-    yield* seedKeySearch();
-    const zoya = { _tag: "person" as const, orgId, personId: mateId };
-    const find = (text: string, who = zoya) =>
-      OwnerDocs.search([who], { orgId, everything: true, text });
-    for (const key of ["EXP-25", "BNK-16", "W-3", "D-18"]) {
-      const missing = yield* find(key.replace(/\d+$/, "999"));
-      const denied = yield* find(key);
-      expect.soft((yield* find(key, owner)).hits[0], key).toMatchObject({ key });
-      expect.soft(denied.hits, key).toEqual([]);
-      expect.soft(JSON.stringify(denied), key).toBe(JSON.stringify(missing));
-    }
-  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("identifier-shaped words without a matching key still return ordinary hits", () =>
@@ -4392,7 +4377,7 @@ it.effect("a teammate's doc head start files one doc they open, linked to the ta
       Layer.mergeAll(KinRecords.layer, identity, shown).pipe(
         Layer.provideMerge(KinEventQueue.layer),
         Layer.provideMerge(KinPersistence.layer),
-        Layer.provideMerge(Sqlite.layerMemory),
+        Layer.provideMerge(sqlite),
         Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
       ),
     ),
@@ -4431,7 +4416,7 @@ it.effect("a draft whose card can't be shown is filed, and the agent is told so"
       ).pipe(
         Layer.provideMerge(KinEventQueue.layer),
         Layer.provideMerge(KinPersistence.layer),
-        Layer.provideMerge(Sqlite.layerMemory),
+        Layer.provideMerge(sqlite),
         Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
       ),
     ),

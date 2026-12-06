@@ -1,8 +1,8 @@
 import { describe } from "@effect/vitest";
 
-import { createOxlintRuleHarness } from "../test/utils.ts";
+import { kinRuleFixtures } from "./kin-fixtures.testkit.ts";
 
-const rule = createOxlintRuleHarness("t3code/kin-failure-words", {
+const rule = kinRuleFixtures("t3code/kin-failure-words", {
   filename: "apps/web/src/kin/Example.tsx",
 });
 
@@ -26,4 +26,5 @@ describe("t3code/kin-failure-words", () => {
   );
 
   rule.invalid("reports a template", "const text = `Couldn't ${doing}. Try again.`;");
+  rule.check();
 });

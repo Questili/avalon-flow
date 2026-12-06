@@ -6233,45 +6233,63 @@ it.effect("contact email save keeps an old malformed address when editing the co
 
 const legacyEmail = " Rhea;ops@Team.example";
 const trimmedLegacyEmail = legacyEmail.trim();
-it.effect.each([
-  {
-    edit: "resent unchanged",
-    fields: { email: legacyEmail },
-    saved: { email: trimmedLegacyEmail },
-  },
-  { edit: "trimmed", fields: { email: trimmedLegacyEmail }, saved: { email: trimmedLegacyEmail } },
-  {
-    edit: "lower-cased",
-    fields: { email: "rhea;ops@team.example" },
-    saved: { email: "rhea;ops@team.example" },
-  },
-  {
-    edit: "with another address added",
-    fields: { emails: [trimmedLegacyEmail, "meera@team.example"] },
-    saved: { email: trimmedLegacyEmail, emails: [trimmedLegacyEmail, "meera@team.example"] },
-  },
-])("contact email save keeps an old untrimmed malformed address ($edit)", ({ fields, saved }) =>
+it.effect("preserves each accepted edit of a legacy contact email and rejects replacements", () =>
   Effect.gen(function* () {
-    const { records, key } = yield* savedEmailContact(legacyEmail);
-    const updated = yield* records.update(orgId, ownerWrites, key, { fields });
-    assert.deepStrictEqual(JSON.parse(updated.fieldsJson), saved);
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect.each([
-  { previous: "rhea at team", replacement: "rhea;ops@team.example" },
-  { previous: legacyEmail, replacement: "meera;ops@team.example" },
-])(
-  "contact email save refuses to replace $previous with $replacement",
-  ({ previous, replacement }) =>
-    Effect.gen(function* () {
-      const { records, key, email } = yield* savedEmailContact(previous);
+    const { records, input } = yield* emailContact;
+    const sql = yield* SqlClient.SqlClient;
+    const createLegacy = (name: string, email: string) =>
+      Effect.gen(function* () {
+        const { row } = yield* records.create(orgId, ownerWrites, {
+          ...input,
+          originKey: `contact-${name}`,
+          title: `Contact ${name}`,
+        });
+        yield* sql`UPDATE kin_records SET fields_json = ${JSON.stringify({ email })}
+          WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
+        return row.key;
+      });
+    const accepted = [
+      {
+        edit: "resent unchanged",
+        fields: { email: legacyEmail },
+        saved: { email: trimmedLegacyEmail },
+      },
+      {
+        edit: "trimmed",
+        fields: { email: trimmedLegacyEmail },
+        saved: { email: trimmedLegacyEmail },
+      },
+      {
+        edit: "lower-cased",
+        fields: { email: "rhea;ops@team.example" },
+        saved: { email: "rhea;ops@team.example" },
+      },
+      {
+        edit: "with another address added",
+        fields: { emails: [trimmedLegacyEmail, "meera@team.example"] },
+        saved: { email: trimmedLegacyEmail, emails: [trimmedLegacyEmail, "meera@team.example"] },
+      },
+    ];
+    for (const [index, { edit, fields, saved }] of accepted.entries()) {
+      const key = yield* createLegacy(`accepted-${index}`, legacyEmail);
+      const updated = yield* records.update(orgId, ownerWrites, key, { fields });
+      assert.deepStrictEqual(JSON.parse(updated.fieldsJson), saved, edit);
+    }
+    const rejected = [
+      { previous: "rhea at team", replacement: "rhea;ops@team.example" },
+      { previous: legacyEmail, replacement: "meera;ops@team.example" },
+    ];
+    for (const [index, { previous, replacement }] of rejected.entries()) {
+      const key = yield* createLegacy(`rejected-${index}`, previous);
       const result = yield* Effect.result(
         records.update(orgId, ownerWrites, key, { fields: { email: replacement } }),
       );
-      assert.strictEqual(result._tag, "Failure");
-      assert.deepStrictEqual(JSON.parse((yield* records.get(orgId, key))!.fieldsJson), { email });
-    }).pipe(Effect.provide(layer)),
+      assert.strictEqual(result._tag, "Failure", replacement);
+      assert.deepStrictEqual(JSON.parse((yield* records.get(orgId, key))!.fieldsJson), {
+        email: previous,
+      });
+    }
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("contact email save accepts dotless addresses for new and existing contacts", () =>

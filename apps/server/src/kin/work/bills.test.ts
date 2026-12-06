@@ -2728,42 +2728,49 @@ describe("bills in bulk", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect.each([
-    { country: "JP", home: "JPY", mark: "¥", currency: "JPY", assumed: true },
-    { country: "SE", home: "SEK", mark: "kr", currency: "SEK", assumed: true },
-    { country: "GB", home: "GBP", mark: "£", currency: "GBP", assumed: true },
-    { country: "KR", home: "KRW", mark: "₩", currency: "KRW", assumed: true },
-    { country: "PK", home: "PKR", mark: "Rs", currency: "PKR", assumed: true },
-    { country: "IN", home: "INR", mark: "Rs.", currency: "INR", assumed: true },
-    { country: "IN", home: "INR", mark: "rE.", currency: "INR", assumed: true },
-    { country: "MY", home: "MYR", mark: "RM", currency: "MYR", assumed: undefined },
-    { country: "NI", home: "NIO", mark: "C$", currency: undefined, assumed: undefined },
-  ] as const)(
-    "resolves $mark in a $home company with the expected certainty",
-    ({ country, home, mark, currency, assumed }) =>
+  it.effect(
+    "resolves each printed mark against its company's currency with the expected certainty",
+    () =>
       Effect.gen(function* () {
         yield* seed;
-        yield* setProfile(
-          orgId,
-          { _tag: "person", personId: rhea },
-          { country, homeCurrency: home },
-          undefined,
-        );
-        const added = yield* addPage(yield* upload("mark.jpg", "printed-mark"));
-        const { wakeupId } = yield* claimTurn(1);
-        yield* read({
-          bill: "B1",
-          vendor: "Harbor Cafe",
-          date: "2026-11-03",
-          amount: mark === "Rs." ? "980.00" : mark === "RM" ? "40" : mark === "kr" ? "120" : "42",
-          currencyMark: mark,
-        });
-        yield* endTurn(wakeupId);
-        const { bills } = yield* Bills.list(as(rhea), { orgId, batchId: added.batchId });
-        assert.deepStrictEqual(
-          bills.map(({ read }) => [read.currency, read.currencyAssumed]),
-          [[currency, assumed]],
-        );
+        const cases = [
+          { country: "JP", home: "JPY", mark: "¥", currency: "JPY", assumed: true },
+          { country: "SE", home: "SEK", mark: "kr", currency: "SEK", assumed: true },
+          { country: "GB", home: "GBP", mark: "£", currency: "GBP", assumed: true },
+          { country: "KR", home: "KRW", mark: "₩", currency: "KRW", assumed: true },
+          { country: "PK", home: "PKR", mark: "Rs", currency: "PKR", assumed: true },
+          { country: "IN", home: "INR", mark: "Rs.", currency: "INR", assumed: true },
+          { country: "IN", home: "INR", mark: "rE.", currency: "INR", assumed: true },
+          { country: "MY", home: "MYR", mark: "RM", currency: "MYR", assumed: undefined },
+          { country: "NI", home: "NIO", mark: "C$", currency: undefined, assumed: undefined },
+        ] as const;
+        for (const [index, { country, home, mark, currency, assumed }] of cases.entries()) {
+          yield* setProfile(
+            orgId,
+            { _tag: "person", personId: rhea },
+            { country, homeCurrency: home },
+            undefined,
+          );
+          const added = yield* addPage(
+            yield* upload("mark.jpg", `printed-mark-${index}`),
+            `printed-mark-${index}`,
+          );
+          const { wakeupId } = yield* claimTurn(index + 1);
+          yield* read({
+            bill: "B1",
+            vendor: `Harbor Cafe ${index}`,
+            date: "2026-11-03",
+            amount: mark === "Rs." ? "980.00" : mark === "RM" ? "40" : mark === "kr" ? "120" : "42",
+            currencyMark: mark,
+          });
+          yield* endTurn(wakeupId);
+          const { bills } = yield* Bills.list(as(rhea), { orgId, batchId: added.batchId });
+          assert.deepStrictEqual(
+            bills.map(({ read }) => [read.currency, read.currencyAssumed]),
+            [[currency, assumed]],
+            `${home} ${mark}`,
+          );
+        }
       }).pipe(Effect.provide(layer)),
   );
 

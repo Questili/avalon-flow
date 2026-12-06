@@ -1,3 +1,4 @@
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   KinAgentId,
@@ -26,6 +27,8 @@ import * as BankSenders from "../work/statements/bankSenders.ts";
 import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
 
 // Invented facts only.
+const toldFixture = fixture([], { sqlite: makeMigratedSqliteLayer() });
+
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const MONDAY = Date.UTC(2026, 10, 16, 9);
@@ -301,7 +304,7 @@ it.effect.each([
       offered.has(keyOf("W-62")),
       row.handle !== true && !row.kept.some((key) => key === "W-62"),
     );
-  }).pipe(Effect.provide(fixture())),
+  }).pipe(Effect.provide(toldFixture)),
 );
 it.effect(
   "a failed pulse event releases its fact until three events for that signature failed",
@@ -325,7 +328,7 @@ it.effect(
         assert.deepStrictEqual(yield* untold(input), fresh);
       }
       assert.lengthOf(yield* untold({ ...input, facts: [overdue(8)] }), 1);
-    }).pipe(Effect.provide(fixture())),
+    }).pipe(Effect.provide(toldFixture)),
 );
 
 const overdue = (days: number) =>

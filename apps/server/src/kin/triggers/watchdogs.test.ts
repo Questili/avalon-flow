@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
@@ -25,6 +25,7 @@ import * as KinTriggerStore from "./KinTriggerStore.ts";
 import * as Watchdogs from "./watchdogs.ts";
 import { projection, timestamp } from "./threadProjection.testkit.ts";
 
+const sqlite = makeMigratedSqliteLayer();
 const NOW = 1794009600000;
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -219,7 +220,7 @@ function services(harness: Harness) {
     ),
     Layer.provideMerge(
       KinPersistence.layer.pipe(
-        Layer.provideMerge(Sqlite.layerMemory),
+        Layer.provideMerge(sqlite),
         Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
       ),
     ),

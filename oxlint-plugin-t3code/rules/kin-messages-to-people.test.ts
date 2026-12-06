@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
-import { createOxlintRuleHarness } from "../test/utils.ts";
+import { kinRuleFixtures } from "./kin-fixtures.testkit.ts";
 
-const state = createOxlintRuleHarness("t3code/kin-messages-to-people", { filename: "fixture.ts" });
+const state = kinRuleFixtures("t3code/kin-messages-to-people", { filename: "fixture.ts" });
 
 // pulse/mcp.ts's nudge before it moved to postTo: refused in every owner-chat turn (H03, J01).
 state.invalid(
@@ -24,3 +24,5 @@ state.valid(
    postTo(agent, personId, { chatId, body, intent: "question", clientMessageId });`,
 );
 state.valid("allows other posts", "yield* cards.post(chatId, card);");
+
+state.check();

@@ -63,21 +63,6 @@ describe("a deal with no next step in Needs you", () => {
     );
   });
 
-  it("keeps I've got it on every other row", async () => {
-    await using _screen = await render(
-      <ul>
-        <KinAttentionItem
-          {...target}
-          row={row(null)}
-          handler={handler() as never}
-          onOpen={vi.fn()}
-        />
-      </ul>,
-    );
-    await expect.element(page.getByRole("button", { name: "I've got it" })).toBeVisible();
-    expect(page.getByRole("button", { name: "What's next?" }).elements()).toHaveLength(0);
-  });
-
   it("offers Later and Not needed in the menu, mapping record rows to set-aside and non-record rows to got_it", async () => {
     const answers = handler();
     await using screen = await render(
@@ -85,6 +70,8 @@ describe("a deal with no next step in Needs you", () => {
         <KinAttentionItem {...target} row={row(null)} handler={answers as never} onOpen={vi.fn()} />
       </ul>,
     );
+    await expect.element(page.getByRole("button", { name: "I've got it" })).toBeVisible();
+    expect(page.getByRole("button", { name: "What's next?" }).elements()).toHaveLength(0);
     const trigger = page.getByRole("button", {
       name: "Later or not needed for Stock and orders system",
     });

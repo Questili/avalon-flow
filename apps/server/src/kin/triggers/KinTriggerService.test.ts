@@ -17,7 +17,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Chat from "../chat/KinChatService.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
@@ -36,7 +36,7 @@ const layer = TriggerService.syncHooksLayer.pipe(
   Layer.provideMerge(TriggerService.layer),
   Layer.provideMerge(Chat.layer.pipe(Layer.provideMerge(Hub.layer))),
   Layer.provideMerge(Repository.layer),
-  Layer.provideMerge(Persistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+  Layer.provideMerge(Persistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()))),
 );
 
 const deferral = (overrides: Partial<MemoryItemHead> = {}) =>
@@ -191,45 +191,48 @@ it.effect("arms from front matter, re-arms on edits, and re-syncs without writes
   );
 });
 
-it.effect.each([
-  ["done", { status: "done" }],
-  ["cancelled", { status: "cancelled" }],
-  ["invalid_at", { invalid_at: "2026-11-09T09:00:00.000Z" }],
-  ["pre-1970", { due: "1969-12-31" }],
-  ["year-0", { due: "0000-01-01" }],
-  ["missing", undefined],
-] as const)("disarms on %s and re-arms when reopened", ([, overrides]) =>
+it.effect("disarms each invalid or missing deferral and re-arms it when reopened", () =>
   Effect.gen(function* () {
     const { sql, service } = yield* setup();
     yield* service.syncItem(deferral());
-    if (overrides === undefined) yield* service.syncOrg(orgId, []);
-    else assert.equal(yield* service.syncItem(deferral(overrides)), "disarmed");
-    assert.deepEqual(
-      (yield* triggers(orgId)).map(({ enabled, nextRunAt }) => [enabled, nextRunAt]),
-      [
-        [0, null],
-        [0, null],
-      ],
-    );
-    assert.isNotNull((yield* card(orgId))[0]?.closedAt);
-    const [run] = yield* sql<{ state: string }>`SELECT state FROM kin_deferral_runs
-      WHERE org_id = ${orgId} ORDER BY item_id`;
-    assert.equal(run?.state, "disarmed");
-    assert.equal(
-      yield* service.syncItem(
-        overrides === undefined ? deferral({ status: "done" }) : deferral(overrides),
-      ),
-      "unchanged",
-    );
+    const cases = [
+      ["done", { status: "done" }],
+      ["cancelled", { status: "cancelled" }],
+      ["invalid_at", { invalid_at: "2026-11-09T09:00:00.000Z" }],
+      ["pre-1970", { due: "1969-12-31" }],
+      ["year-0", { due: "0000-01-01" }],
+      ["missing", undefined],
+    ] as const;
+    for (const [name, overrides] of cases) {
+      if (overrides === undefined) yield* service.syncOrg(orgId, []);
+      else assert.equal(yield* service.syncItem(deferral(overrides)), "disarmed", name);
+      assert.deepEqual(
+        (yield* triggers(orgId)).map(({ enabled, nextRunAt }) => [enabled, nextRunAt]),
+        [
+          [0, null],
+          [0, null],
+        ],
+      );
+      assert.isNotNull((yield* card(orgId))[0]?.closedAt);
+      const [run] = yield* sql<{ state: string }>`SELECT state FROM kin_deferral_runs
+        WHERE org_id = ${orgId} ORDER BY item_id`;
+      assert.equal(run?.state, "disarmed", name);
+      assert.equal(
+        yield* service.syncItem(
+          overrides === undefined ? deferral({ status: "done" }) : deferral(overrides),
+        ),
+        "unchanged",
+      );
 
-    yield* service.syncOrg(orgId, [deferral()]);
-    assert.deepEqual(
-      (yield* triggers(orgId)).map(({ enabled }) => enabled),
-      [1, 1],
-    );
-    const [reopened] = yield* card(orgId);
-    assert.isNull(reopened?.closedAt);
-    assert.lengthOf(yield* card(orgId), 1);
+      yield* service.syncOrg(orgId, [deferral()]);
+      assert.deepEqual(
+        (yield* triggers(orgId)).map(({ enabled }) => enabled),
+        [1, 1],
+      );
+      const [reopened] = yield* card(orgId);
+      assert.isNull(reopened?.closedAt);
+      assert.lengthOf(yield* card(orgId), 1);
+    }
   }).pipe(Effect.provide(layer)),
 );
 
