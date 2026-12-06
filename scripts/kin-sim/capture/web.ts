@@ -38,7 +38,7 @@ type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
 const verifiedHosts = new WeakMap<Host, WebVariant>();
 const storageByHost = new WeakMap<Host, Map<string, StorageState>>();
 
-async function signInWeb(browser: Browser, host: Host, scenario: SimScenario) {
+async function storageFor(browser: Browser, host: Host, scenario: SimScenario) {
   if (scenario.webProof?.public) return undefined;
   const person = personFor(scenario.as);
   const cache = storageByHost.get(host) ?? new Map<string, StorageState>();
@@ -140,8 +140,8 @@ type CaptureMode =
   | {
       readonly mode: "capture";
       readonly dir: string;
-      readonly baseline: WebBaseline;
-      readonly audit?: (shot: Buffer) => Promise<ReadonlyArray<string>>;
+      readonly baseline?: WebBaseline;
+      readonly audit?: (shot: Buffer) => Promise<void | ReadonlyArray<string>>;
     };
 
 export class WitnessNotStateSpecific extends Schema.TaggedError<WitnessNotStateSpecific>()(
@@ -182,7 +182,45 @@ function baselineMismatch(cause: unknown): boolean {
   );
 }
 
+const openBrowser = () =>
+  chromium.launch({
+    executablePath: chromePath(),
+    headless: true,
+    handleSIGINT: false,
+    handleSIGTERM: false,
+    handleSIGHUP: false,
+  });
+
+export async function signInWeb(host: Host, scenario: SimScenario) {
+  const browser = await openBrowser();
+  try {
+    const storageState = await storageFor(browser, host, scenario);
+    return { browser, storageState };
+  } catch (error) {
+    await browser.close();
+    throw error;
+  }
+}
+
 export async function runWeb(
+  host: Host,
+  signedIn: Awaited<ReturnType<typeof signInWeb>>,
+  scenario: SimScenario,
+  source: string,
+  pose: WebPose,
+  dir: string,
+  audit?: (shot: Buffer) => Promise<void | ReadonlyArray<string>>,
+) {
+  const result = await captureWeb(signedIn.browser, host, scenario, source, pose, undefined, {
+    mode: "capture",
+    dir,
+    ...(audit ? { audit } : {}),
+  });
+  if (result.kind !== "capture") throw new Error("Missing motion review pose");
+  return result;
+}
+
+export async function runWebPose(
   host: Host,
   scenario: SimScenario,
   source: string,
@@ -191,15 +229,9 @@ export async function runWeb(
   brand: WebBrand,
   mode: CaptureMode,
 ) {
-  const browser = await chromium.launch({
-    executablePath: chromePath(),
-    headless: true,
-    handleSIGINT: false,
-    handleSIGTERM: false,
-    handleSIGHUP: false,
-  });
+  const browser = await openBrowser();
   return withCleanup(
-    () => captureWeb(browser, host, scenario, source, pose, variant, brand, mode),
+    () => captureWeb(browser, host, scenario, source, pose, { variant, brand }, mode),
     () => browser.close(),
     "Web pose and browser cleanup failed",
   );
@@ -211,8 +243,7 @@ async function captureWeb(
   scenario: SimScenario,
   source: string,
   pose: WebPose,
-  variant: WebVariant,
-  brand: WebBrand,
+  build: { readonly variant: WebVariant; readonly brand: WebBrand } | undefined,
   mode: CaptureMode,
 ) {
   const baseline = mode.mode === "baseline";
@@ -244,7 +275,7 @@ async function captureWeb(
       : "state-specific";
 
   await reset(host);
-  const storageState = await signInWeb(browser, host, scenario);
+  const storageState = await storageFor(browser, host, scenario);
   const preparation = proof?.setupAfter ? undefined : await scenario.setup?.(host.sim);
   const url = await webUrl(
     host,
@@ -334,9 +365,9 @@ async function captureWeb(
         }
       };
       await page.goto(url.href, { waitUntil: "domcontentloaded" });
-      if (verifiedHosts.get(host) !== variant) {
-        await verifyWebVariant(page, variant, brand);
-        verifiedHosts.set(host, variant);
+      if (build && verifiedHosts.get(host) !== build.variant) {
+        await verifyWebVariant(page, build.variant, build.brand);
+        verifiedHosts.set(host, build.variant);
       }
       if (baseline) {
         await page.locator("#root > :not(#boot-shell)").first().waitFor({ state: "attached" });
@@ -457,7 +488,7 @@ async function captureWeb(
           : "";
       const proofCovers =
         !proof?.public && (webCovers.length === 1 || sharedWitness) ? webCovers : [];
-      if (mode.baseline.witnessPresent)
+      if (mode.baseline?.witnessPresent)
         throw new WitnessNotStateSpecific({
           baseline: mode.baseline,
           witness,
@@ -479,10 +510,10 @@ async function captureWeb(
       });
       if (proof?.steady === false)
         for (const anchor of anchors) await checkAnchor(page, { ...anchor, scroll: false });
-      const brandText = brand === "avalon-flow" ? await visibleT3(page) : [];
+      const brandText = build?.brand === "avalon-flow" ? await visibleT3(page) : [];
       const ocr = await mode.audit?.(shot);
       const brandFindings =
-        brand === "avalon-flow"
+        build?.brand === "avalon-flow"
           ? [...new Set([...brandText, ...(ocr ?? [])])].map((text) => `Still says T3: ${text}`)
           : [];
       recording = undefined;
@@ -506,12 +537,12 @@ async function captureWeb(
         witnessKind,
         expectedRules: expected,
         ruleHits,
-        baseline: "absent" as const,
+        ...(mode.baseline ? { baseline: "absent" as const } : {}),
         brandFindings,
         proofCovers,
         ...(proof?.public ? { publicWeb: true as const } : {}),
         ...(sharedWitness ? { sharedWitness } : {}),
-        ...(mode.baseline.unavailableAction
+        ...(mode.baseline?.unavailableAction
           ? { baselineAction: mode.baseline.unavailableAction }
           : {}),
         ...(note ? { note } : {}),

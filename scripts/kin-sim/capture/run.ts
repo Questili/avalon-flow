@@ -36,7 +36,7 @@ import {
   writeManifest,
 } from "./manifest.ts";
 import type { SimScenario, CaptureSurface, Theme, Variant } from "../types.ts";
-import { isWitnessNotStateSpecific, runWeb, webSizes } from "./web.ts";
+import { isWitnessNotStateSpecific, runWebPose, webSizes } from "./web.ts";
 import { hostAudit, requireFreeDisk } from "./host-audit.ts";
 
 const authoredSetup = (scenario: SimScenario) =>
@@ -383,7 +383,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
               surface === "web"
                 ? await (async () => {
                     const baseline = await onHost("-live", (host) =>
-                      runWeb(host, scenario, source, webPose, webVariant, webBrand, {
+                      runWebPose(host, scenario, source, webPose, webVariant, webBrand, {
                         mode: "baseline",
                       }),
                     ).catch((cause: unknown) => {
@@ -393,14 +393,15 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                     if (baseline.kind !== "baseline") throw new Error("Missing baseline proof");
                     options.signal?.throwIfAborted();
                     const result = await onHost("", (host) =>
-                      runWeb(host, scenario, source, webPose, webVariant, webBrand, {
+                      runWebPose(host, scenario, source, webPose, webVariant, webBrand, {
                         mode: "capture",
                         baseline,
                         dir,
                         ...(audit ? { audit } : {}),
                       }),
                     );
-                    if (result.kind !== "capture") throw new Error("Missing web capture proof");
+                    if (result.kind !== "capture" || result.baseline !== "absent")
+                      throw new Error("Missing web capture proof");
                     const { kind: _kind, ...webProof } = result;
                     return { ...webProof, motion: scenario.motion === true };
                   })()
