@@ -11,7 +11,13 @@ import { applyScenario } from "../core/scenarios.ts";
 import { device as measuringDevice } from "../kit/phone/device.ts";
 import { measurePhoneFrame } from "../kit/phone/measure.ts";
 import type { SimScenario, Theme } from "../types.ts";
-import { connectPhone, phoneConnection, type PhoneSession } from "./connection.ts";
+import {
+  connectPhone,
+  disconnectPhone,
+  phoneConnection,
+  selectFixtureHost,
+  type PhoneSession,
+} from "./connection.ts";
 import { requireRenderedWitness } from "./rendered-witness.ts";
 import { planPhone } from "./plan.ts";
 import { requireWitness, type PhoneWitness } from "./witness.ts";
@@ -43,7 +49,7 @@ export async function capturePhonePose(input: {
   const kit = await withCleanup(
     async () => {
       await reset();
-      await connectPhone(host, phone, scenario.as);
+      if (!plan.freshJoin) await connectPhone(host, phone, scenario.as);
       let resolvedLink = host.route(link);
       return runPhone({
         device,
@@ -55,6 +61,14 @@ export async function capturePhonePose(input: {
         steps: plan.steps,
         ...(plan.afterSteps ? { afterSteps: () => plan.afterSteps!(host.sim) } : {}),
         prepare: async () => {
+          if (plan.freshJoin) {
+            await phone.launch();
+            const connections = (await host.sim.state()).connections;
+            if (connections.some((connection) => connection.surface === "phone"))
+              await disconnectPhone(host, phone);
+            await connectPhone(host, phone, scenario.as);
+            await selectFixtureHost(host, phone);
+          }
           await applyScenario(host.sim, { path: NodePath.join(source, "scenario.ts"), scenario });
           if (plan.resolveRoute) {
             resolvedLink = await plan.resolveRoute(host.sim, resolvedLink);
@@ -64,7 +78,7 @@ export async function capturePhonePose(input: {
             )
               throw new Error("Resolved phone route must stay within the native Kin deep links");
           }
-          await phone.launch();
+          if (!plan.freshJoin) await phone.launch();
           if ((await host.sim.state()).offlineUntil === null)
             await phoneConnection(host, scenario.as);
         },

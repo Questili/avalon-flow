@@ -30,6 +30,7 @@ export function planPhone(
   readonly witness: PhoneWitness;
   readonly link: string;
   readonly startWithShelfClosed: boolean;
+  readonly freshJoin: boolean;
   readonly steps: ReadonlyArray<PhoneStep>;
   readonly resolveRoute: Recipe["resolveRoute"];
   readonly afterSteps: Recipe["afterSteps"];
@@ -56,13 +57,17 @@ export function planPhone(
     (typeof settle === "object" && "text" in settle ? { text: settle.text } : null);
   if (!witness) throw new Error("No scenario-specific on-screen witness");
   const link = prefix + route;
+  const as = phoneRole(scenario);
+  const freshJoin = override?.freshJoin === true;
+  if (freshJoin && as === "owner")
+    throw new Error("A fresh team join requires a non-owner seed role");
   const { setup: authoredSetup, rules: authoredRules, ...authored } = scenario;
   const setup = override?.setup === undefined ? authoredSetup : override.setup;
   const rules = override?.rules === undefined ? authoredRules : override.rules;
   return {
     scenario: {
       ...authored,
-      as: phoneRole(scenario),
+      as,
       ...(setup ? { setup } : {}),
       ...(rules ? { rules } : {}),
       ...(override?.motion === undefined ? {} : { motion: override.motion }),
@@ -70,6 +75,7 @@ export function planPhone(
     },
     witness,
     link,
+    freshJoin,
     steps: override?.steps ?? scenario.steps ?? [],
     resolveRoute: override?.resolveRoute,
     afterSteps: override?.afterSteps,
