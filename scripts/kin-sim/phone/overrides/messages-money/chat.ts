@@ -33,9 +33,25 @@ const revealField = (label: string, value: string): readonly PhoneStep[] => [
   { do: "scroll", target: contains(label) },
   type(label, value),
 ];
+const renderedTap = (label: string): PhoneStep => ({
+  do: "tap",
+  target: `rendered-action:${label}`,
+});
+const copied = (title: string, ruleHits?: readonly string[]) => ({
+  ...scene({ text: title, rendered: { text: "Text copied", minimumHeight: 14 } }, [
+    textWait(title),
+    renderedTap("Copy text"),
+  ]),
+  ...(ruleHits ? { ruleHits } : {}),
+});
+const allowVisual = [textWait("This visual asks to load from"), tap("Allow")];
 const legacyApproval = {
   unavailable:
     "The native card renderer always shows the retired-approval notice; it has no closed or failed legacy approval state.",
+};
+const noSimulatorDictation = {
+  unavailable:
+    "On Kin walk 4 the native Apple Speech module is installed but reports isAppleSpeechAvailable=false. Kin hides Start dictation before either recording or requesting microphone access.",
 };
 const unknownThread = {
   unavailable:
@@ -46,6 +62,8 @@ const outbox = (message: string, status: string) =>
   scene(`You: ${message} ${status}`, send(message));
 
 export const chat: Readonly<Record<string, PhoneOverride>> = {
+  "phone-dictation": noSimulatorDictation,
+  "phone-dictation-denied": noSimulatorDictation,
   "phone-empty-composer": pending("Send", []),
   "phone-long-composer": scene({ text: composer, type: "TextView", valueIncludes: "Proof 12:" }, [
     type(
@@ -141,6 +159,10 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     { text: "Notes for the printer", valueIncludes: "Use the matte proof for the catalogue." },
     [type("Notes for the printer", "Use the matte proof for the catalogue.")],
   ),
+  "attachment-failed": {
+    unavailable:
+      "The mobile chat thumbnail retries the failed URL once, but MessageImage renders no distinct broken-image state or retry control. The authored browser failure witness has no native equivalent.",
+  },
   "attachment-loading": {
     ...scene({ text: "The new cover stock.", rendered: { host: "ActivityIndicatorView" } }),
     ruleHits: ["image-signing-pending"],
@@ -197,9 +219,21 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   "country-reader-only": scene("This phone can't answer here", [], fixtureChat),
   "country-saving": pending("Not now"),
   digest: scene("Morning brief"),
-  "doc-card-copy": scene("Text copied", [tap("Copy text")]),
-  "doc-card-copy-long": scene("Text copied", [tap("Copy text")]),
-  "doc-draft-send-pending": scene("Sending…", [tap("Send to Rhea Kapoor")], fixtureChat),
+  "doc-card-copy": copied("Paper catalogue release notes"),
+  "doc-card-copy-long": {
+    ...scene({ type: "Button", rendered: { text: "Text copied", minimumHeight: 14 } }, [
+      renderedTap("Copy text"),
+    ]),
+    ruleHits: ["long-draft-version"],
+  },
+  "doc-draft-send-pending": {
+    ...scene(
+      { text: "Workshop announcement", rendered: { label: "Sending…" } },
+      [textWait("Workshop announcement"), renderedTap("Send to Rhea Kapoor")],
+      fixtureChat,
+    ),
+    ruleHits: ["draft-sent-up-hung"],
+  },
   "draft-page-streaming": scene("Leave the signed control copy"),
   "draft-streaming": scene("I’ve compared the matte finish"),
   "edited-deleted": scene("Message deleted"),
@@ -269,7 +303,13 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     type("Mail message", "Please leave the signed cover at the desk."),
     tap("Send edited mail"),
   ]),
-  "send-mail-details": scene("The company has no bank details yet"),
+  "send-mail-details": scene({
+    text: "Read the whole email",
+    rendered: {
+      text: "The company has no bank details yet, so this invoice doesn't say how to pay. Add them in Settings → Company details, then make its PDF again.",
+      minimumHeight: 15,
+    },
+  }),
   "send-mail-edit": scene(option("Discard edits"), [tap("Edit")]),
   "send-mail-failed": scene("The studio mailbox disconnected. Reconnect it and try again."),
   "send-mail-from": scene("Ambermill Accounts", [tap("Change")]),
@@ -278,7 +318,13 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     type("Mail message", "Please have the matte proof ready after 4:00 on Thursday. Thanks!"),
     tap("Save"),
   ]),
-  "send-mail-sender-pending": scene("Changing…", [tap("Change"), ...reveal("Ambermill Accounts")]),
+  "send-mail-sender-pending": {
+    ...scene({ ...held("Change"), rendered: { host: "ActivityIndicatorView" } }, [
+      tap("Change"),
+      ...reveal("Ambermill Accounts"),
+    ]),
+    ruleHits: ["pick-mail-sender-hung"],
+  },
   "send-mail-risk": scene("I've checked the sent mail"),
   "send-mail-sending": scene("Sending"),
   "send-mail-sent": scene("Email sent"),
@@ -288,7 +334,7 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   ),
   "social-action-stale": scene("This card changed", [tap("Remove")]),
   "social-client-ok-pending": scene({ text: "Lumen Grove said OK", enabled: false }, [
-    tap("Lumen Grove said OK"),
+    { do: "tap", target: 'label="Lumen Grove said OK" role="switch"' },
   ]),
   "social-delivery": scene("The account stopped responding. Try again."),
   "social-confirm-pending": pending("Confirm 1 post"),
@@ -315,7 +361,11 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     ],
     finance,
   ),
-  "statement-paged": scene("Show 6 more of 6", [tap("Not matched 31")], finance),
+  "statement-paged": scene(
+    { text: "Show 6 more of 6", type: "Button", scroll: "down" },
+    [...reveal("Not matched")],
+    finance,
+  ),
   "statement-partial-undo-pending": pending("Undo the 1 row recorded before", undefined, finance),
   "statement-password-refused": scene(
     "That password did not open this statement.",
@@ -350,28 +400,45 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   ),
   "system-agents-link": scene("Open agents"),
   "system-open-links": scene("Open the discussion"),
-  "visual-allow-confirm": scene({ text: "Allow this host for every visual?", type: "Alert" }, [
-    tap("Allow"),
-  ]),
-  "visual-allow-pending": scene("Allowing…", [tap("Allow"), tap("Allow for every visual")]),
+  "visual-allow-confirm": scene(
+    {
+      text: "Allow this host for every visual?",
+      alongside: [option("Allow for every visual"), option("Cancel")],
+    },
+    allowVisual,
+  ),
+  "visual-allow-pending": scene("Allowing…", [...allowVisual, tap("Allow for every visual")]),
   "visual-allow-refused": scene("The team does not allow this host.", [
-    tap("Allow"),
+    ...allowVisual,
     tap("Allow for every visual"),
   ]),
   "visual-blocked-host": scene("print-previews.example"),
-  "visual-download-rejected": scene("Couldn't save this file", [tap("Download swatch")]),
+  "visual-download-rejected": scene("Couldn't save this file", [
+    textWait("Download swatch"),
+    tap("Download swatch"),
+  ]),
   "visual-failed": scene("Couldn't load this visual."),
-  "visual-full-screen": scene("Thursday at the workshop", [tap("Open full screen")]),
-  "visual-gone": scene("This visual is no longer available."),
+  "visual-full-screen": scene({ text: "Thursday at the workshop", alongside: [option("Close")] }, [
+    textWait("Full screen"),
+    tap("Full screen"),
+  ]),
+  "visual-gone": scene("This visual is no longer available.", [
+    textWait("Couldn't load this visual."),
+    tap("Try again"),
+  ]),
   "visual-inline-sensitive": scene("Bring the signed proof to the counter first."),
-  "visual-loading": scene("Loading…"),
-  "visual-open-link": scene({ text: "Open this link?", type: "Alert" }, [
+  "visual-loading": {
+    ...scene({ text: "Print pickup schedule", rendered: { host: "ActivityIndicatorView" } }),
+    ruleHits: ["visual-signing-pending"],
+  },
+  "visual-open-link": scene({ text: "Open this link?", alongside: [option("Cancel")] }, [
+    textWait("Workshop collection notes"),
     tap("Workshop collection notes"),
   ]),
   "visual-shown": scene("Thursday at the workshop"),
   "wait-choice-menu": scene("Send after the reply", [
     type(composer, "Set aside the cover samples."),
-    hold("Send"),
+    hold("Choose how to send this message"),
   ]),
   "withdrawn-teammate": scene("withdrew a message", [], fixtureChat),
   "withdrawn-owner": scene("Pick up the mockups at nine.", [tap("Show what it said")]),

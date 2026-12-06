@@ -58,7 +58,7 @@ const workshop = chatGroup("Winter catalogue workshop");
 const renameGroup: readonly PhoneStep[] = [
   ...workshop,
   ...reveal("Rename group"),
-  { do: "type", target: "type=TextField editable=true", value: "Winter catalogue workshop review" },
+  { do: "type", target: "editable=true", value: "Winter catalogue workshop review" },
   tap("Save"),
 ];
 const brief = "Lumen Grove booking app: brief";
@@ -87,6 +87,14 @@ const views: Readonly<Record<string, RecipeView>> = {
     [seek("12 more open project reminders are not listed.")],
     { text: "12 more open project reminders are not listed.", type: "StaticText" },
   ),
+  "agent-face.live": inView(chief, [], {
+    text: "Chief of staff.",
+    exact: true,
+    rendered: {
+      label: "Chief of staff.",
+      descendants: { host: "RNSVGSvgView", atLeast: 2 },
+    },
+  }),
   "agent-page.activity-empty": inView(agent, [seek("It hasn't changed anything yet.")]),
   "agent-page.changes-huge": inView(agent, [seek("Changed lately")]),
   "agent-page.character-none": inView(agent, [
@@ -296,6 +304,20 @@ const views: Readonly<Record<string, RecipeView>> = {
     "kin",
     [...newMenu, tap("Message someone"), ...reveal("Zoya Sheikh"), header("Zoya Sheikh")],
     { text: "Message Zoya Sheikh", type: "Button" },
+  ),
+  "profile-zone.no-match": inView(
+    "settings/kin",
+    [
+      ...reveal("Your profile"),
+      ...reveal("Edit"),
+      ...reveal("Pick a time zone"),
+      type("Search time zones", "Paper catalogue time"),
+    ],
+    {
+      text: "Search time zones",
+      valueIncludes: "Paper catalogue time",
+      withoutText: ["Africa/Abidjan", "America/New York"],
+    },
   ),
   "profile.settings-dialog": inView("settings/kin", [...reveal("Your profile")], {
     text: "Your profile",
