@@ -256,7 +256,10 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   }),
   "choice-ended-question": scene("you didn't answer."),
   "choice-expired": scene("didn't answer."),
-  "choice-failed": scene("Avalon Flow didn't take that answer.", [tap("Thursday afternoon")]),
+  "choice-failed": scene(
+    { text: "Avalon Flow didn't take that answer.", scroll: "up", minimumHeight: 14 },
+    [tap("Thursday afternoon")],
+  ),
   "choice-image-failed": scene("The picture couldn't load."),
   "choice-image-shown": scene(
     {
@@ -387,7 +390,11 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     },
   }),
   "send-mail-edit": scene(option("Discard edits"), [tap("Edit")]),
-  "send-mail-failed": scene("The studio mailbox disconnected. Reconnect it and try again."),
+  "send-mail-failed": scene({
+    text: "The studio mailbox disconnected. Reconnect it and try again.",
+    scroll: "up",
+    minimumHeight: 14,
+  }),
   "send-mail-from": scene("Ambermill Accounts", [tap("Change")]),
   "send-mail-saving": scene("Saving…", [
     tap("Edit"),
