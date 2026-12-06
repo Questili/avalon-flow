@@ -29,3 +29,16 @@ export function brandState(
           : {},
   };
 }
+
+export function sameBrand(a: SimBrand | undefined, b: SimBrand | undefined) {
+  return (
+    a !== undefined &&
+    b !== undefined &&
+    a.variant === b.variant &&
+    a.profile === b.profile &&
+    a.sourceCommit === b.sourceCommit &&
+    a.brandingDigest === b.brandingDigest &&
+    a.scopes.join(",") === b.scopes.join(",") &&
+    JSON.stringify(a.switches) === JSON.stringify(b.switches)
+  );
+}

@@ -68,6 +68,9 @@ const templates = new Map<
 >();
 
 function referenceTemplates(width: number, height: number, aspect: number) {
+  const key = `${width}x${height}:${Math.round(aspect * 100)}`;
+  const cached = templates.get(key);
+  if (cached) return cached;
   const wordmark = upstreamWordmark();
   const [svgX, svgY, svgWidth, svgHeight] = wordmark.viewBox.split(/\s+/).map(Number) as [
     number,
@@ -88,9 +91,6 @@ function referenceTemplates(width: number, height: number, aspect: number) {
   const mark = Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" preserveAspectRatio="none" viewBox="${viewBox}"><path d="${wordmark.d}" fill="white"/></svg>`,
   );
-  const key = `${width}x${height}:${Math.round(aspect * 20)}`;
-  const cached = templates.get(key);
-  if (cached) return cached;
   const candidates = [
     ...(Math.abs(aspect / svgAspect - 1) <= 0.16 || Math.abs(aspect - 1) <= 0.12
       ? [{ asset: "apps/web/src/components/T3Wordmark.tsx", image: mark, positiveOnly: false }]

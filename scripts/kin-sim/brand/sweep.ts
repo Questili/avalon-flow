@@ -143,150 +143,159 @@ export async function runBrandSweep(name: string, output: string, only?: string)
     covers: [],
     settle: "idle",
   });
-  if ((await host.sim.state()).rules.length)
-    throw new Error("Clear simulator rules before running a brand sweep");
-  const captures: CaptureEntry[] = [];
-  const failed: Array<CaptureIdentity & { error: string }> = [];
-  for (const screen of screens.filter(({ id }) => !only || only.split(",").includes(id))) {
-    const url = await webUrl(host, "owner", screen.route, {});
-    for (const { width, height } of webSizes) {
-      const scenario = `brand.${screen.id}`;
-      const identity = {
-        scenario,
-        screen: screen.id,
-        title: screen.label,
-        covers: [],
-        as: "owner",
-        surface: "web",
-        size: width,
-        theme: "light",
-      } as const;
-      const relative = `${scenario}/web-light-${width}`;
-      const dir = NodePath.join(out, relative);
-      const context = await signedIn.browser.newContext({
-        viewport: { width, height },
-        colorScheme: "light",
-        hasTouch: width === 390,
-        reducedMotion: "reduce",
-        ...(screen.public ? {} : { storageState: signedIn.storageState }),
-      });
-      try {
-        if (screen.taskCard) {
-          const environment = readSeed(host.instance)?.environmentId;
-          if (!environment) throw new Error("Missing seeded task-card host");
-          const mock = backlogScene("brand-linked-task", taskTitle, {
-            covers: [],
-            settle: { text: taskTitle },
-            messages: [{ body: "" }],
-            cards: [
-              {
-                row: 0,
-                widget: {
-                  type: "task",
-                  state: {
-                    ...task("brand-linked-task", taskTitle, "waiting"),
-                    environmentId: EnvironmentId.make(environment),
-                    threadId: ThreadId.make("brand-linked-task-thread"),
+  try {
+    if ((await host.sim.state()).rules.length)
+      throw new Error("Clear simulator rules before running a brand sweep");
+    const captures: CaptureEntry[] = [];
+    const failed: Array<CaptureIdentity & { error: string }> = [];
+    for (const screen of screens.filter(({ id }) => !only || only.split(",").includes(id))) {
+      const url = await webUrl(host, "owner", screen.route, {});
+      for (const { width, height } of webSizes) {
+        await requireFreeDisk(10);
+        const scenario = `brand.${screen.id}`;
+        const identity = {
+          scenario,
+          screen: screen.id,
+          title: screen.label,
+          covers: [],
+          as: "owner",
+          surface: "web",
+          size: width,
+          theme: "light",
+        } as const;
+        const relative = `${scenario}/web-light-${width}`;
+        const dir = NodePath.join(out, relative);
+        const context = await signedIn.browser.newContext({
+          viewport: { width, height },
+          colorScheme: "light",
+          hasTouch: width === 390,
+          reducedMotion: "reduce",
+          ...(screen.public ? {} : { storageState: signedIn.storageState }),
+        });
+        try {
+          if (screen.taskCard) {
+            const environment = readSeed(host.instance)?.environmentId;
+            if (!environment) throw new Error("Missing seeded task-card host");
+            const mock = backlogScene("brand-linked-task", taskTitle, {
+              covers: [],
+              settle: { text: taskTitle },
+              messages: [{ body: "" }],
+              cards: [
+                {
+                  row: 0,
+                  widget: {
+                    type: "task",
+                    state: {
+                      ...task("brand-linked-task", taskTitle, "waiting"),
+                      environmentId: EnvironmentId.make(environment),
+                      remoteEnvironmentId: EnvironmentId.make(environment),
+                      threadId: ThreadId.make("brand-linked-task-thread"),
+                    },
                   },
                 },
+              ],
+            });
+            await mock.setup?.(host.sim);
+          }
+          const page = await context.newPage();
+          if (screen.splash)
+            await context.route("**/*", (route) =>
+              route.request().resourceType() === "script" ? route.abort() : route.continue(),
+            );
+          await page.goto(url.href, { waitUntil: "domcontentloaded" });
+          if (screen.sidebar && width === 390)
+            await page
+              .getByRole("button", { name: "Toggle main sidebar" })
+              .first()
+              .click({ timeout: 8_000 });
+          const witness = screen.splash
+            ? page.locator("#boot-shell-logo")
+            : screen.sidebar
+              ? page.getByRole("navigation", { name: "Avalon Flow", exact: true })
+              : page.getByText(screen.label, { exact: true }).filter({ visible: true }).first();
+          await witness.waitFor({ timeout: 12_000, state: "visible" });
+          if (new URL(page.url()).pathname !== url.pathname)
+            throw new Error("Unexpected route after settling");
+          if (screen.route.includes("settings") && !(await page.getByRole("dialog").isVisible()))
+            throw new Error("Settings witness was not in an open dialog");
+          if (screen.taskCard) {
+            const link = page.locator('a[href$="/brand-linked-task-thread"]').first();
+            const branded = host.brand.variant === "avalon-flow";
+            if (branded ? (await link.count()) !== 0 : !(await link.isVisible()))
+              throw new Error("Task card did not apply the expected coding-thread gate");
+          }
+          await page.evaluate(async () => {
+            await document.fonts.ready;
+          });
+          const shot = await page.screenshot({
+            scale: "css",
+            animations: "disabled",
+            caret: "hide",
+          });
+          await audit(shot);
+          const brandLeaks = await checkBrandLeaks(page, shot);
+          const chrome = screen.splash ? await webChrome(page) : undefined;
+          await NodeFSP.mkdir(dir, { recursive: true });
+          await NodeFSP.writeFile(NodePath.join(dir, "shot.png"), shot);
+          await NodeFSP.writeFile(
+            NodePath.join(dir, "kit.json"),
+            JSON.stringify(
+              {
+                version: 1,
+                surface: "web",
+                pending: true,
+                viewport: { width, height },
+                brandLeaks,
+                chrome,
               },
+              null,
+              2,
+            ) + "\n",
+          );
+          captures.push({
+            ...identity,
+            brand: host.brand,
+            brandLeakCount: brandLeaks.findings.length,
+            commit: host.brand.sourceCommit,
+            shot: `${relative}/shot.png`,
+            kit: `${relative}/kit.json`,
+            kitSummary: { pending: true },
+            hostNameAudit: "passed",
+            witness: [
+              screen.label,
+              ...(screen.taskCard
+                ? [
+                    host.brand.variant === "avalon-flow"
+                      ? "No link to the fixture coding thread"
+                      : "Link to the fixture coding thread present",
+                  ]
+                : []),
             ],
           });
-          await mock.setup?.(host.sim);
+          console.log(`${relative}: ${brandLeaks.findings.length} upstream signals`);
+        } catch (cause) {
+          const error = cause instanceof Error ? cause.message.split("\n")[0]! : "Capture failed";
+          failed.push({ ...identity, error });
+          console.error(`${relative}: ${error}`);
+        } finally {
+          await context.close();
+          if (screen.taskCard) await host.sim.setRules([]);
         }
-        const page = await context.newPage();
-        if (screen.splash)
-          await context.route("**/*", (route) =>
-            route.request().resourceType() === "script" ? route.abort() : route.continue(),
-          );
-        await page.goto(url.href, { waitUntil: "domcontentloaded" });
-        if (screen.sidebar && width === 390)
-          await page
-            .getByRole("button", { name: "Toggle main sidebar" })
-            .first()
-            .click({ timeout: 8_000 });
-        const witness = screen.splash
-          ? page.locator("#boot-shell-logo")
-          : screen.sidebar
-            ? page.getByRole("navigation", { name: "Avalon Flow", exact: true })
-            : page.getByText(screen.label, { exact: true }).filter({ visible: true }).first();
-        await witness.waitFor({ timeout: 12_000, state: "visible" });
-        if (new URL(page.url()).pathname !== url.pathname)
-          throw new Error("Unexpected route after settling");
-        if (screen.route.includes("settings") && !(await page.getByRole("dialog").isVisible()))
-          throw new Error("Settings witness was not in an open dialog");
-        if (screen.taskCard) {
-          const link = page.getByRole("link", { name: "Open thread", exact: true });
-          const branded = host.brand.variant === "avalon-flow";
-          if (branded ? (await link.count()) !== 0 : !(await link.isVisible()))
-            throw new Error("Task card did not apply the expected coding-thread gate");
-        }
-        await page.evaluate(async () => {
-          await document.fonts.ready;
-        });
-        const shot = await page.screenshot({ scale: "css", animations: "disabled", caret: "hide" });
-        await audit(shot);
-        const brandLeaks = await checkBrandLeaks(page, shot);
-        const chrome = screen.splash ? await webChrome(page) : undefined;
-        await NodeFSP.mkdir(dir, { recursive: true });
-        await NodeFSP.writeFile(NodePath.join(dir, "shot.png"), shot);
-        await NodeFSP.writeFile(
-          NodePath.join(dir, "kit.json"),
-          JSON.stringify(
-            {
-              version: 1,
-              surface: "web",
-              pending: true,
-              viewport: { width, height },
-              brandLeaks,
-              chrome,
-            },
-            null,
-            2,
-          ) + "\n",
-        );
-        captures.push({
-          ...identity,
-          brand: host.brand,
-          brandLeakCount: brandLeaks.findings.length,
-          commit: host.brand.sourceCommit,
-          shot: `${relative}/shot.png`,
-          kit: `${relative}/kit.json`,
-          kitSummary: { pending: true },
-          hostNameAudit: "passed",
-          witness: [
-            screen.label,
-            ...(screen.taskCard
-              ? [
-                  host.brand.variant === "avalon-flow"
-                    ? "No Open thread link on linked task card"
-                    : "Open thread link present",
-                ]
-              : []),
-          ],
-        });
-        console.log(`${relative}: ${brandLeaks.findings.length} upstream signals`);
-      } catch (cause) {
-        const error = cause instanceof Error ? cause.message.split("\n")[0]! : "Capture failed";
-        failed.push({ ...identity, error });
-        console.error(`${relative}: ${error}`);
-      } finally {
-        await context.close();
-        if (screen.taskCard) await host.sim.setRules([]);
       }
     }
+    const manifest: CaptureManifest = {
+      version: 1,
+      commit: host.brand.sourceCommit,
+      capturedAt: new Date().toISOString(),
+      captures,
+      failed,
+    };
+    await writeManifest(out, manifest);
+    if (captures.length) await build({ runDir: out, sheets: false });
+    return failed.length;
+  } finally {
+    await signedIn.browser.close();
   }
-  const manifest: CaptureManifest = {
-    version: 1,
-    commit: host.brand.sourceCommit,
-    capturedAt: new Date().toISOString(),
-    captures,
-    failed,
-  };
-  await writeManifest(out, manifest);
-  if (captures.length) await build({ runDir: out, sheets: false });
-  await signedIn.browser.close();
-  return failed.length;
 }
 
 if (import.meta.main) {

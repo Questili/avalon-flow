@@ -9,7 +9,7 @@ import { chromePath } from "../../kin-verify/web.ts";
 import { brandCacheKey, digestBranding } from "./copy.ts";
 import { checkBrandLeaks } from "./leaks.ts";
 import { upstreamWordmark } from "./marks.ts";
-import { brandState } from "./state.ts";
+import { brandState, sameBrand } from "./state.ts";
 
 it("fingerprints additions and byte changes in branding inputs", () => {
   using directory = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "kin-brand-test-"));
@@ -44,6 +44,15 @@ it("records host build scopes separately from full-brand native scopes", () => {
     scopes: [],
     switches: { VITE_KIN_WEB_ONLY: "0" },
   });
+});
+
+it("does not credit a recorded capture to another build or an unrecorded brand", () => {
+  const branded = brandState("commit", "web", "digest");
+  expect(sameBrand(branded, brandState("commit", "web", "digest"))).toBe(true);
+  expect(sameBrand(branded, brandState("commit", "web", "other-digest"))).toBe(false);
+  expect(sameBrand(branded, brandState("other-commit", "web", "digest"))).toBe(false);
+  expect(sameBrand(branded, brandState("commit", "web"))).toBe(false);
+  expect(sameBrand(branded, undefined)).toBe(false);
 });
 
 it("finds visual and accessible upstream signals without treating hidden markup or the replacement logo as evidence", async () => {

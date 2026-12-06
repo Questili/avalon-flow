@@ -73,13 +73,16 @@ export function brandCacheKey(brand: SimBrand) {
     .digest("hex");
 }
 
-export function brandCopy(profile: BrandProfile, unbranded = false) {
+export function sourceBrand(profile: BrandProfile, unbranded = false) {
   const commit = gitHead();
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error("Simulator needs a checked-out git commit");
-  if (unbranded) return { root: ROOT, brand: brandState(commit, profile) };
-  const branding = NodePath.join(ROOT, "branding");
-  const digest = digestBranding(branding);
-  const brand = brandState(commit, profile, digest);
+  const digest = unbranded ? undefined : digestBranding(NodePath.join(ROOT, "branding"));
+  return brandState(commit, profile, digest);
+}
+
+export function brandCopy(profile: BrandProfile, unbranded = false) {
+  const brand = sourceBrand(profile, unbranded);
+  if (unbranded) return { root: ROOT, brand };
   const key = brandCacheKey(brand);
   if (!NodeFS.existsSync(NodePath.dirname(BRAND_CACHE)))
     throw new Error(`Mount the external simulator drive first: ${BRAND_CACHE}`);
@@ -134,7 +137,9 @@ export function brandCopy(profile: BrandProfile, unbranded = false) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       if (NodeFS.existsSync(NodePath.join(root, marker))) return { root, brand };
       if (performance.now() >= deadline)
-        throw new Error(`Timed out waiting for the simulator build lock: ${lock}`);
+        throw new Error(`Timed out waiting for the simulator build lock: ${lock}`, {
+          cause: error,
+        });
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
     }
   }
@@ -154,7 +159,7 @@ export function brandCopy(profile: BrandProfile, unbranded = false) {
       ],
       ROOT,
     );
-    if (gitHead() !== commit || digestBranding(branding) !== digest || dirtyBuildInputs().trim())
+    if (brandCacheKey(sourceBrand(profile)) !== key || dirtyBuildInputs().trim())
       throw new Error("Simulator brand inputs changed during copy; retry");
     if (profile === "web") NodeFS.rmSync(NodePath.join(build, ".task-cache.json"), { force: true });
     run(...vitePlusCommand(["install", "--frozen-lockfile", "--prefer-offline"]), build);
@@ -165,7 +170,11 @@ export function brandCopy(profile: BrandProfile, unbranded = false) {
     }
     NodeFS.writeFileSync(
       NodePath.join(build, marker),
-      JSON.stringify({ sourceCommit: commit, brandingDigest: digest, scopes: brand.scopes }),
+      JSON.stringify({
+        sourceCommit: brand.sourceCommit,
+        brandingDigest: brand.brandingDigest,
+        scopes: brand.scopes,
+      }),
     );
     try {
       NodeFS.renameSync(build, root);
