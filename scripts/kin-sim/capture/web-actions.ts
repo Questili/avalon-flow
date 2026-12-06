@@ -192,9 +192,23 @@ export async function webAction(page: Page, sim: SimHandle, step: WebAction, pro
     return page.clock.fastForward(step.ms);
   if (target?.startsWith("rule:")) {
     const id = target.slice(5);
-    const { ruleHits } = await sim.state();
-    if (!(ruleHits?.[id] && ruleHits[id] > 0)) throw new Error(`Rule did not hit: ${id}`);
-    return;
+    const hit = async () => ((await sim.state()).ruleHits?.[id] ?? 0) > 0;
+    if (await hit()) return;
+    if (sim.events) {
+      const deadline = AbortSignal.timeout(webTimeout);
+      const subscription = new AbortController();
+      try {
+        const events = await sim.events(AbortSignal.any([deadline, subscription.signal]));
+        if (await hit()) return;
+        for await (const event of events)
+          if (event.kind === "rule" && event.rule === id) return;
+      } catch (error) {
+        if (!deadline.aborted) throw error;
+      } finally {
+        subscription.abort();
+      }
+    }
+    throw new Error(`Rule did not hit: ${id}`);
   }
   if (target?.startsWith("frame:") && step.value !== undefined) {
     const { iframe, frame } = frameFrom(page, target.slice(6));

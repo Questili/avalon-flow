@@ -75,7 +75,8 @@ export function mailRevisionScene(
   const baseline = sendCard(name, title, scene);
   return {
     ...baseline,
-    clock: 0,
+    // A positive scale delivers the zero-time backlog while holding the revision until resume.
+    clock: 0.000001,
     setup: async (sim) => {
       await baseline.setup?.(sim);
       await stageRevision(sim, update);
