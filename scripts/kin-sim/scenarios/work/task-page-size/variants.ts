@@ -4,7 +4,7 @@ import { object, rows } from "../shaped-answers.ts";
 import { tasks } from "../surfaces.ts";
 
 const method = "kin.work.list";
-const cursor = "work-task-page-2";
+const secondPage = "work-task-page-2";
 const title =
   "Review the clinic intake proof with the nurse who takes late bookings before giving the printed slips to the studio";
 
@@ -44,21 +44,21 @@ export function taskPageSize(state: "one" | "huge" | "paging" | "page-failed") {
         moves: selected.map(({ key }) => ({ key, group: "waiting" })),
       };
     };
-    const at = (cursor: string, action: SimRule["action"]): SimRule => ({
-      ...rule(method, action, { byMove: true, cursor }),
-      id: `work.task-page-size.${cursor}`,
+    const at = (pageToken: string, action: SimRule["action"]): SimRule => ({
+      ...rule(method, action, { byMove: true, cursor: pageToken }),
+      id: `work.task-page-size.${pageToken}`,
     });
     const rest =
       state === "one"
         ? []
         : state === "huge"
           ? [
-              at(cursor, { kind: "replace", value: page(80, 160) }),
+              at(secondPage, { kind: "replace", value: page(80, 160) }),
               at("work-task-page-3", { kind: "replace", value: page(160, 220) }),
             ]
           : [
               at(
-                cursor,
+                secondPage,
                 state === "paging"
                   ? { kind: "hang" }
                   : { kind: "defect", message: "The second task page did not answer." },
