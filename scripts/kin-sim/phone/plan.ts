@@ -31,6 +31,7 @@ export function planPhone(
   readonly link: string;
   readonly startWithShelfClosed: boolean;
   readonly steps: ReadonlyArray<PhoneStep>;
+  readonly withoutPairing: boolean;
   readonly resolveRoute: Recipe["resolveRoute"];
   readonly afterSteps: Recipe["afterSteps"];
   readonly ruleHits: Recipe["ruleHits"];
@@ -70,6 +71,7 @@ export function planPhone(
     },
     witness,
     link,
+    withoutPairing: override?.withoutPairing === true,
     steps: override?.steps ?? scenario.steps ?? [],
     resolveRoute: override?.resolveRoute,
     afterSteps: override?.afterSteps,

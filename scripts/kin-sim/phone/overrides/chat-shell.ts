@@ -9,6 +9,7 @@ export type PhoneOverride =
   | {
       readonly route: string;
       readonly witness: PhoneWitness;
+      readonly withoutPairing?: true;
       readonly steps?: ReadonlyArray<PhoneStep>;
       readonly resolveRoute?: (sim: SimHandle, route: string) => Promise<string>;
       readonly afterSteps?: (sim: SimHandle) => Promise<void>;
