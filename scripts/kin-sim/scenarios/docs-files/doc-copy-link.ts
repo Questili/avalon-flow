@@ -6,6 +6,10 @@ export default scenario({
   title: "Copying a document link shows confirmation",
   covers: ["web.doc-page.toast-success-kin-docs-copied"],
   open: { web: docWeb, phone: docPhone + " → actions → Copy link" },
+  webProof: {
+    preparePage: (page) =>
+      page.context().grantPermissions(["clipboard-write"], { origin: new URL(page.url()).origin }),
+  },
   steps: [tap(button("Doc actions")), tap("role:menuitem:Copy link")],
   settle: { text: "Link copied" },
 });
