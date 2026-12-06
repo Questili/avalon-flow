@@ -5,6 +5,7 @@ import * as NodeURL from "node:url";
 
 import type { Against, Picture } from "./images.ts";
 import { type Capture, coverageOf, scoreRun, type Run } from "./run.ts";
+import type { coverage as measureCoverage } from "../core/coverage.ts";
 import type { CatalogueEntry } from "../types.ts";
 
 const HERE = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
@@ -13,6 +14,7 @@ export interface PageInput {
   readonly run: Run;
   readonly catalogue: ReadonlyArray<CatalogueEntry>;
   readonly pictures: ReadonlyMap<string, Picture>;
+  readonly tiers: Pick<Awaited<ReturnType<typeof measureCoverage>>, "totals" | "run">;
   readonly detailPaths?: ReadonlyMap<string, string>;
   readonly against: {
     readonly commit: string;
@@ -26,7 +28,7 @@ export const captureDetails = (capture: Capture) => {
   return { findings, sentences, overlays, motion };
 };
 
-export function pageData({ run, catalogue, pictures, against, detailPaths }: PageInput) {
+export function pageData({ run, catalogue, pictures, against, detailPaths, tiers }: PageInput) {
   const coverage = coverageOf(catalogue, run.captures);
   return {
     run: { commit: run.commit, capturedAt: run.capturedAt },
@@ -50,6 +52,8 @@ export function pageData({ run, catalogue, pictures, against, detailPaths }: Pag
     }),
     catalogueById: Object.fromEntries(catalogue.map((entry) => [entry.id, entry])),
     coverage: {
+      run: tiers.run,
+      totals: tiers.totals,
       rows: coverage.rows.map((row) => ({ entry: row.entry, captures: row.captures })),
       screens: coverage.screens,
       unknownCovers: coverage.unknownCovers,

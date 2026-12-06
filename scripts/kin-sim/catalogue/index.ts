@@ -94,28 +94,3 @@ export function readCatalogue(
     }
   return [...byId.values()];
 }
-
-export function coverageByKind(
-  catalogue: ReadonlyArray<CatalogueEntry>,
-  covers: ReadonlySet<string>,
-) {
-  const canonical = canonicalCovers(covers, catalogue);
-  const groups = new Map<
-    string,
-    { area: string; kind: string; entries: number; covered: number }
-  >();
-  for (const entry of catalogue) {
-    const segments = entry.id.split(".");
-    const area = `${entry.surface}.${segments[1] ?? "other"}`;
-    const kind = entry.state.split(":")[0]?.trim() || "unknown";
-    const key = `${area}	${kind}`;
-    let count = groups.get(key);
-    if (count === undefined) {
-      count = { area, kind, entries: 0, covered: 0 };
-      groups.set(key, count);
-    }
-    count.entries++;
-    if (canonical.has(entry.id)) count.covered++;
-  }
-  return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([, count]) => count);
-}

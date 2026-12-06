@@ -337,6 +337,11 @@ export interface CaptureIdentity extends Variant {
   readonly state?: string;
 }
 
+export type WebWitnessReceipt = {
+  readonly base: "rejected";
+  readonly unbranded: "rejected";
+};
+
 export interface CaptureEntry extends CaptureIdentity {
   readonly shot: string;
   readonly kit: string;
@@ -347,6 +352,8 @@ export interface CaptureEntry extends CaptureIdentity {
   readonly brand?: import("./brand/state.ts").SimBrand;
   readonly brandLeakCount?: number;
   readonly witness?: ReadonlyArray<string>;
+  readonly witnessControls?: WebWitnessReceipt;
+  readonly status?: "accepted";
   readonly ruleHits?: Readonly<Record<string, number>>;
   readonly commit?: string;
 }
@@ -366,5 +373,10 @@ export interface CaptureManifest {
     readonly posesPerHour: number;
   };
   readonly captures: ReadonlyArray<CaptureEntry>;
-  readonly failed: ReadonlyArray<CaptureIdentity & { readonly error: string }>;
+  readonly failed: ReadonlyArray<
+    CaptureIdentity & {
+      readonly error: string;
+      readonly status?: "failed" | "unproven" | "unavailable";
+    }
+  >;
 }

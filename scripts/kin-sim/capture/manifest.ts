@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { PNG } from "pngjs";
 import { diffPixels } from "../../kin-lookbook/compare.ts";
+import { SIZES } from "../../kin-lookbook/manifest.ts";
 import { isInside, LIVE_T3, ROOT } from "../../kin-verify/instance.ts";
 import type { CaptureEntry, CaptureIdentity, CaptureManifest, Variant } from "../types.ts";
 
@@ -158,4 +159,42 @@ export async function validatedResumeEntries(out: string, manifest: CaptureManif
     entries.push(item);
   }
   return entries;
+}
+
+export async function hasMeasuredWebArtifacts(dir: string, item: CaptureEntry) {
+  const pose = SIZES.find(({ width }) => item.size === width);
+  if (!pose) return false;
+  try {
+    const [shot, bytes] = await Promise.all([
+      artifact(dir, item, "shot"),
+      artifact(dir, item, "kit"),
+    ]);
+    const kit = JSON.parse(bytes.toString()) as {
+      version?: number;
+      surface?: string;
+      viewport?: { width?: number; height?: number };
+      pending?: boolean;
+      targets?: unknown;
+      findings?: unknown;
+      designChecks?: { version?: number; findings?: unknown };
+    };
+    return (
+      shot.length >= 33 &&
+      shot.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) &&
+      shot.toString("ascii", 12, 16) === "IHDR" &&
+      kit.version === 1 &&
+      kit.surface === "web" &&
+      !kit.pending &&
+      kit.viewport?.width === pose.width &&
+      kit.viewport.height === pose.height &&
+      pose.width === shot.readUInt32BE(16) &&
+      pose.height === shot.readUInt32BE(20) &&
+      Array.isArray(kit.targets) &&
+      Array.isArray(kit.findings) &&
+      kit.designChecks?.version === 1 &&
+      Array.isArray(kit.designChecks.findings)
+    );
+  } catch {
+    return false;
+  }
 }

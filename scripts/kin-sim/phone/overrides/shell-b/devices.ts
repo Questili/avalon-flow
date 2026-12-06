@@ -38,7 +38,7 @@ export const deviceRecipes = area("devices", {
       reject("kin.people.linkDevice", "invalid_state", "Linking refused for this fixture."),
     ],
   }),
-  ...failureFamily("list", (text, kind) =>
+  ...failureFamily("list", ["offline", "busy", "device-refused"], (text, kind) =>
     shot(route, kind === "offline" || kind === "busy" ? "Couldn't load devices. Try again" : text),
   ),
   loading: shot(route, "Link a device", {

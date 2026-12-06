@@ -266,7 +266,7 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     tap("Allow"),
     tap("Allow for every visual"),
   ]),
-  "visual-blocked-host": scene("print-previews.example"),
+  "visual-blocked-host": scene("This visual asks to load from print-previews.example"),
   "visual-download-rejected": scene("Couldn't save this file", [tap("Download swatch")]),
   "visual-failed": scene("Couldn't load this visual."),
   "visual-full-screen": scene("Thursday at the workshop", [tap("Open full screen")]),

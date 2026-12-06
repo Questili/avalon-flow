@@ -1,4 +1,5 @@
 // @effect-diagnostics globalTimers:off -- browser waits are bounded by Playwright.
+import * as Schema from "effect/Schema";
 import type { Locator, Page } from "playwright-core";
 import type { Settle, SimHandle, Step, WebAction, WebAnchor, WebProof } from "../types.ts";
 
@@ -116,10 +117,16 @@ function anchorLocator(page: Page, anchor: WebAnchor) {
   return targetOf(root, anchor.target).filter({ visible: true });
 }
 
-export async function checkAnchor(page: Page, anchor: WebAnchor, viewport = true) {
+export class WitnessMismatch extends Schema.TaggedError<WitnessMismatch>()("WitnessMismatch", {
+  message: Schema.String,
+}) {}
+
+export async function checkAnchor(page: Page, anchor: WebAnchor, viewport = true, sample = false) {
   const candidates = anchorLocator(page, anchor);
   if (anchor.hidden) {
-    await candidates.first().waitFor({ state: "hidden" });
+    if (!sample) await candidates.first().waitFor({ state: "hidden" });
+    else if (await candidates.count())
+      throw new WitnessMismatch({ message: `Expected hidden: ${anchor.target}` });
     return;
   }
   const matching =
@@ -133,13 +140,18 @@ export async function checkAnchor(page: Page, anchor: WebAnchor, viewport = true
           ),
         );
   const first = matching.first();
-  await first.waitFor();
+  if (!sample) await first.waitFor();
+  else if ((await matching.count()) === 0)
+    throw new WitnessMismatch({ message: `Not visible: ${anchor.target}` });
   if (!viewport) return;
   if (anchor.scroll) await first.scrollIntoViewIfNeeded();
   for (const candidate of await matching.all()) {
-    if (await inViewport(candidate).catch(() => false)) return;
+    const visible = inViewport(candidate);
+    if (await (sample ? visible : visible.catch(() => false))) return;
   }
-  throw new Error(`Witness outside the viewport or covered: ${anchor.target}`);
+  throw new WitnessMismatch({
+    message: `Witness outside the viewport or covered: ${anchor.target}`,
+  });
 }
 
 function frameFrom(page: Page, title: string) {
