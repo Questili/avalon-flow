@@ -1,0 +1,155 @@
+// @effect-diagnostics nodeBuiltinImport:off -- exercises the fake device's artifact contract.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { describe, expect, it } from "vite-plus/test";
+import { agentDevice, invokeAgentDevice, parseDeviceArgv } from "./agent-device.ts";
+import { type CaptureDevice, phoneSizes, runPhone } from "./phone.ts";
+import type { SimScenario } from "./types.local.ts";
+
+const scenario: SimScenario = {
+  id: "fake-phone",
+  title: "Fake phone",
+  covers: [],
+  as: "teammate",
+  open: { phone: "kin-test://chat/demo" },
+  settle: { text: "Reply ready" },
+  motion: true,
+  steps: [
+    { do: "tap", target: "Compose" },
+    { do: "type", target: "Message", value: "Read this" },
+    { do: "scroll", value: "-60" },
+    { do: "wait", target: "Send" },
+  ],
+};
+
+function fakeDevice(log: unknown[][], failTap?: Error): CaptureDevice {
+  const record = (...args: unknown[]) => {
+    log.push(args);
+    return Promise.resolve();
+  };
+  return {
+    open: (link) => record("open", link),
+    tap: async (target) => {
+      await record("tap", target);
+      if (failTap) throw failTap;
+    },
+    type: (value, target) => record("type", value, target),
+    screenshot: async (path) => {
+      await record("shot", NodePath.basename(path));
+      await NodeFSP.writeFile(path, "fake screenshot");
+    },
+    record: async (path) => {
+      await record("record", NodePath.basename(path));
+      return async () => {
+        await record("record-stop");
+        await NodeFSP.writeFile(path, "fake video");
+      };
+    },
+    setAppearance: (theme) => record("appearance", theme),
+    setTextSize: (size) => record("text-size", size),
+    settle: (settle) => record("settle", settle),
+    scroll: (pixels) => record("scroll", pixels),
+  };
+}
+
+describe("phone capture with an injected device", () => {
+  it("runs the same scenario in all four variants without skipping waits or measurement", async () => {
+    await using root = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "simcap-test-"),
+    );
+    for (const theme of ["light", "dark"] as const) {
+      for (const size of phoneSizes) {
+        const calls: unknown[][] = [];
+        const out = NodePath.join(root.path, `${theme}-${size}`);
+        const kit = await runPhone({
+          device: fakeDevice(calls),
+          scenario,
+          theme,
+          size,
+          out,
+          prepare: async () => {
+            calls.push(["pair", scenario.as]);
+          },
+          measure: async () => {
+            calls.push(["measure"]);
+            return { smallTargets: 4 };
+          },
+        });
+        expect(calls).toEqual([
+          ["appearance", theme],
+          ["text-size", size],
+          ["pair", "teammate"],
+          ["open", scenario.open.phone],
+          ["record", "video.mp4"],
+          ["tap", "Compose"],
+          ["type", "Read this", "Message"],
+          ["scroll", -60],
+          ["settle", { text: "Send" }],
+          ["settle", { text: "Reply ready" }],
+          ["shot", "shot.png"],
+          ["record-stop"],
+          ["measure"],
+        ]);
+        expect(kit).toEqual({ smallTargets: 4 });
+        expect(JSON.parse(await NodeFSP.readFile(NodePath.join(out, "kit.json"), "utf8"))).toEqual(
+          kit,
+        );
+        expect(await NodeFSP.readdir(NodePath.join(out, "motion"))).toEqual([
+          "motion.json",
+          "video.mp4",
+        ]);
+      }
+    }
+  });
+
+  it("stops recording when an action fails and leaves no successful shot or kit", async () => {
+    await using out = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "simcap-test-"),
+    );
+    const calls: unknown[][] = [];
+    await expect(
+      runPhone({
+        device: fakeDevice(calls, new Error("tap refused")),
+        scenario,
+        theme: "dark",
+        size: "largest",
+        out: out.path,
+      }),
+    ).rejects.toThrow("tap refused");
+    expect(calls.at(-1)).toEqual(["record-stop"]);
+    expect(await NodeFSP.readdir(out.path)).toEqual(["motion"]);
+  });
+});
+
+it("passes the exact device target argv and keeps a path containing spaces as one argument", async () => {
+  const launcher = "/private/tmp/launcher with spaces";
+  const target = ["--session", "simcap-fake", "--config", "/private/tmp/fake session.json"];
+  const argv = parseDeviceArgv(JSON.stringify([launcher, ...target]));
+  const calls: unknown[][] = [];
+  const device = agentDevice(argv, "com.example.dev", async (cmd, args) => {
+    calls.push([cmd, args]);
+  });
+  await device.setTextSize("largest");
+  await device.open("kin-test://home");
+  await device.type("x y", "label=Name");
+  expect(calls).toEqual([
+    [
+      launcher,
+      ["settings", "text-size", "accessibility-extra-extra-extra-large", ...target, "--json"],
+    ],
+    [launcher, ["open", "com.example.dev", "kin-test://home", "--relaunch", ...target, "--json"]],
+    [launcher, ["press", "label=Name", ...target, "--json"]],
+    [launcher, ["type", "x y", ...target, "--json"]],
+  ]);
+});
+
+it("does not expose the invoked command's link on process failure", async () => {
+  await expect(
+    invokeAgentDevice(process.execPath, [
+      "-e",
+      "process.stderr.write(process.argv[1]); process.exit(9);",
+      "private-pairing-token",
+    ]),
+  ).rejects.toThrow(/^agent-device -e exited with 9$/);
+});
