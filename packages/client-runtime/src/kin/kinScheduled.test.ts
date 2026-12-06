@@ -1,5 +1,6 @@
 import {
   KinAgentId,
+  KinChatError,
   KinChatId,
   KinOrgId,
   KinPersonId,
@@ -13,10 +14,15 @@ import {
   kinScheduledDraft,
   kinScheduledDraftProblem,
   kinScheduledEditInput,
+  kinScheduledEmpty,
   kinScheduledLine,
+  kinScheduledOffersEveryone,
   kinScheduledPauseNote,
   kinScheduledPauseNoteShown,
+  kinScheduledRefusal,
   kinScheduledRepeat,
+  kinScheduledSaid,
+  kinScheduledSaidShown,
   kinScheduledSorted,
   kinScheduledStatus,
   kinScheduledWhen,
@@ -167,5 +173,36 @@ describe("Scheduled edit", () => {
   it("leaves a blank pause note out", () => {
     expect(kinScheduledPauseNote("  ")).toEqual({});
     expect(kinScheduledPauseNote(" Away ")).toEqual({ note: "Away" });
+  });
+});
+
+describe("Scheduled on web and phone", () => {
+  it("offers Everyone's where the host says so, and keeps it on its own page after a refusal", () => {
+    expect(kinScheduledOffersEveryone({ canListEveryone: true }, "mine")).toBe(true);
+    expect(kinScheduledOffersEveryone({ canListEveryone: false }, "mine")).toBe(false);
+    expect(kinScheduledOffersEveryone(null, "mine")).toBe(false);
+    expect(kinScheduledOffersEveryone(null, "everyone")).toBe(true);
+    expect(kinScheduledEmpty("mine").title).toBe("Nothing scheduled yet");
+    expect(kinScheduledEmpty("everyone").title).toBe("Nobody has anything scheduled");
+  });
+
+  it("keeps a change's line only while the item still shows that change", () => {
+    const pause = { by: { personId: KinPersonId.make("p-ana"), name: "Ana" }, note: null };
+    const ran = { at: "2026-12-07T09:30:00.000Z", outcome: "posted" } as const;
+    const paused = kinScheduledSaid("Paused", row("a"), true);
+    expect(kinScheduledSaidShown(paused, row("a", { pause }))).toBe("Paused");
+    expect(kinScheduledSaidShown(paused, row("a"))).toBeNull();
+    expect(kinScheduledSaidShown(paused, row("a", { pause, lastRun: ran }))).toBeNull();
+    expect(kinScheduledSaidShown(kinScheduledSaid("Deleted", row("a")), row("a"))).toBe("Deleted");
+    expect(kinScheduledSaidShown(null, row("a"))).toBeNull();
+  });
+
+  it("says a refused change in the host's own words, and a lost one as the connection", () => {
+    const words =
+      "This is the owner's own, in their private chat or just for them. Only they can resume it.";
+    expect(kinScheduledRefusal(new KinChatError({ reason: "not_allowed", message: words }))).toBe(
+      words,
+    );
+    expect(kinScheduledRefusal(new Error("socket closed"))).toMatch(/^That didn't change\. /);
   });
 });

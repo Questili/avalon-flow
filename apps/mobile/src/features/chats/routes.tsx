@@ -19,6 +19,7 @@ import { KinDealNewScreen } from "./KinDealNewScreen";
 import { KinDealScreen } from "./KinDealScreen";
 import { KinDealsConcernScreen } from "./KinDealsConcernScreen";
 import { KinDealStagesScreen } from "./KinDealsSettings";
+import { KinScheduledItemScreen, KinScheduledScreen } from "./KinScheduledScreen";
 import { KinSectionsScreen } from "./KinSectionsScreen";
 import { KinImportScreen } from "./KinImportScreen";
 import {
@@ -355,6 +356,15 @@ export const KIN_SCREENS = {
     screen: KinFilesScreen,
     linking: "kin/:environmentId/:orgId/files",
     options: pageRoute({ title: "Files" }),
+  }),
+  KinScheduled: createNativeStackScreen({
+    screen: KinScheduledScreen,
+    linking: "kin/:environmentId/:orgId/scheduled",
+    options: pageRoute({ title: "Scheduled" }),
+  }),
+  KinScheduledItem: createNativeStackScreen({
+    screen: KinScheduledItemScreen,
+    options: pageRoute({ title: "Scheduled" }),
   }),
   KinFileName: createNativeStackScreen({
     screen: KinFileNameScreen,

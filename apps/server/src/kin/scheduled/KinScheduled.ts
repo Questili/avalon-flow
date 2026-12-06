@@ -39,7 +39,7 @@ import { onHostClock } from "../pulse/checkInSeeds.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
-import { canResume, paused, resumeSchedule, resumedCard } from "./controls.ts";
+import { canResume, ownersPersonal, paused, resumeSchedule, resumedCard } from "./controls.ts";
 import { pausedCard, updateScheduleCard } from "./cardState.ts";
 import { allowance, readRuns } from "./runs.ts";
 import { decodeSchedule, personAccess, scheduleRows, type SourceRow } from "./rows.ts";
@@ -187,7 +187,9 @@ const make = Effect.gen(function* () {
     const [row] = yield* scheduleRows(
       sql,
       input.orgId,
-      kinOwnerLevel(viewer.access) ? { id: input.id } : { id: input.id, owner: viewer.personId },
+      kinOwnerLevel(viewer.access)
+        ? { id: input.id, reader: viewer.personId }
+        : { id: input.id, owner: viewer.personId, reader: viewer.personId },
     );
     if (row === undefined) return yield* absent;
     return { row, viewer, can: permissions(viewer, row, sealed) };
@@ -274,7 +276,9 @@ const make = Effect.gen(function* () {
     const read = yield* scheduleRows(
       sql,
       orgId,
-      scope === "mine" ? { owner: viewer.personId, finishedSince } : { finishedSince },
+      scope === "mine"
+        ? { owner: viewer.personId, finishedSince, reader: viewer.personId }
+        : { finishedSince, reader: viewer.personId },
     );
     const rows = [
       ...read.filter((row) => !row.completed),
@@ -340,13 +344,11 @@ const make = Effect.gen(function* () {
         if (row.setupMissing) return yield* refused(LOST_SETUP);
         if (row.ownerLeft)
           return yield* refused("No one can resume an item set by someone who has left.");
-        if (row.ownerAccess === "owner" && viewer.personId !== row.ownerId)
-          return yield* refused("Only the owner can resume their own scheduled item.");
-        return yield* refused(
-          viewer.access === "co_owner"
-            ? "The owner or another co-owner can lift this pause."
-            : "Only the owner or a co-owner can lift this pause.",
-        );
+        if (kinOwnerLevel(viewer.access) && ownersPersonal(row))
+          return yield* refused(
+            "This is the owner's own, in their private chat or just for them. Only they can resume it.",
+          );
+        return yield* refused("Only the owner or a co-owner can lift this pause.");
       }
       const now = yield* Clock.currentTimeMillis;
       const next = yield* resumeSchedule(sql, input.orgId, row, now);

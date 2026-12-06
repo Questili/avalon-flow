@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_WEEKDAYS } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { kinHostLacksCall } from "@t3tools/client-runtime/kin/kinHost";
 import {
@@ -8,15 +7,21 @@ import {
   kinScheduledDraft,
   kinScheduledDraftProblem,
   kinScheduledEditInput,
+  kinScheduledEmpty,
   kinScheduledLine,
+  kinScheduledOffersEveryone,
   kinScheduledPauseNote,
   kinScheduledPauseNoteShown,
+  kinScheduledRefusal,
   kinScheduledRepeat,
+  kinScheduledSaid,
+  kinScheduledSaidShown,
   kinScheduledSorted,
   kinScheduledStatus,
   kinScheduledWhen,
   kinScheduledZoneNote,
   type KinScheduledDraft,
+  type KinScheduledSaid,
   type KinScheduledScope,
   type KinScheduledStatus,
 } from "@t3tools/client-runtime/kin/kinScheduled";
@@ -104,8 +109,7 @@ export function KinScheduledPage(
   const listed = Option.getOrNull(AsyncResult.value(result));
   const now = useNowMinuteMs();
   const refresh = () => appAtomRegistry.refresh(listAtom);
-  // Everyone's stays offered on its own page, so a refused person has the way back to Mine.
-  const offerEveryone = listed?.canListEveryone === true || scope === "everyone";
+  const offerEveryone = kinScheduledOffersEveryone(listed, scope);
   const { upcoming, finished } = kinScheduledSorted(listed?.items ?? []);
 
   const header = (
@@ -132,18 +136,15 @@ export function KinScheduledPage(
       </div>
     );
   } else if (listed.items.length === 0) {
+    const empty = kinScheduledEmpty(scope);
     body = (
       <Empty size="compact">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <CalendarClockIcon />
           </EmptyMedia>
-          <EmptyTitle>
-            {m(scope === "mine" ? KIN_SCHEDULED.emptyTitle : KIN_SCHEDULED.emptyEveryoneTitle)}
-          </EmptyTitle>
-          <EmptyDescription>
-            {m(scope === "mine" ? KIN_SCHEDULED.emptyDetail : KIN_SCHEDULED.emptyEveryoneDetail)}
-          </EmptyDescription>
+          <EmptyTitle>{m(empty.title)}</EmptyTitle>
+          <EmptyDescription>{m(empty.detail)}</EmptyDescription>
         </EmptyHeader>
       </Empty>
     );
@@ -307,13 +308,7 @@ function ScheduledItemSheet(
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // A line stands while the item still shows what was done: a newer run, or a pause or resume
-  // from elsewhere, is newer news.
-  const [said, setSaid] = useState<{
-    readonly text: string;
-    readonly before: string | null;
-    readonly paused: boolean | null;
-  } | null>(null);
+  const [said, setSaid] = useState<KinScheduledSaid | null>(null);
 
   /** One change: fresh reads and a line saying so, or the host's refusal in its own words. */
   const settle = async (
@@ -326,8 +321,7 @@ function ScheduledItemSheet(
     props.onChanged();
     if (!AsyncResult.isSuccess(answer)) {
       appAtomRegistry.refresh(itemAtom);
-      const failure = kinFailure(squashAtomCommandFailure(answer), m(KIN_SCHEDULED.changeFailed));
-      setProblem(failure.text);
+      setProblem(kinScheduledRefusal(squashAtomCommandFailure(answer), m));
       return false;
     }
     setProblem(null);
@@ -335,7 +329,7 @@ function ScheduledItemSheet(
       toastManager.add({ type: "success", title: done });
       props.onClose();
     } else {
-      setSaid({ text: done, before: detail?.item.lastRun?.at ?? null, paused });
+      setSaid(kinScheduledSaid(done, detail?.item ?? null, paused));
       appAtomRegistry.refresh(itemAtom);
     }
     return true;
@@ -376,13 +370,7 @@ function ScheduledItemSheet(
         now={props.now}
         busy={busy}
         problem={problem}
-        said={
-          said !== null &&
-          (detail.item.lastRun?.at ?? null) === said.before &&
-          (said.paused === null || said.paused === (detail.item.pause !== null))
-            ? said.text
-            : null
-        }
+        said={kinScheduledSaidShown(said, detail.item)}
         onPause={() => {
           setNote("");
           setAsking("pause");
@@ -470,8 +458,7 @@ function ScheduledItemSheet(
               input: kinScheduledEditInput({ orgId, id }, next),
             });
             if (!AsyncResult.isSuccess(answer))
-              return kinFailure(squashAtomCommandFailure(answer), m(KIN_SCHEDULED.changeFailed))
-                .text;
+              return kinScheduledRefusal(squashAtomCommandFailure(answer), m);
             await settle(answer, m(KIN_SCHEDULED.saved));
             return null;
           }}

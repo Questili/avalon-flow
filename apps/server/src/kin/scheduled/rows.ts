@@ -114,12 +114,19 @@ export interface SourceRow {
   readonly note: string | null;
   readonly waitingUntil: number | null;
   readonly waitingFire: string | null;
+  /** Whether `filter.reader` is a current person member of the item's chat. */
+  readonly readerIn: number;
 }
 
 export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
   sql: SqlClient.SqlClient,
   orgId: KinOrgId,
-  filter: { readonly owner?: string; readonly id?: string; readonly finishedSince?: number } = {},
+  filter: {
+    readonly owner?: string;
+    readonly id?: string;
+    readonly finishedSince?: number;
+    readonly reader?: string;
+  } = {},
 ) {
   const nativeTable = (yield* isSealed) ? "kin_replay_native_schedules" : "scheduled_tasks";
   const where = (id: string, owner: string) =>
@@ -178,7 +185,9 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
     s.next_at AS "nextAt", s.created_at AS "createdAt", s.finished_at AS "finishedAt", x.paused_at AS "pausedAt",
     x.paused_by AS "pausedBy", who.display_name AS "pausedName",
     x.paused_by_owner AS "pausedByOwner", x.note, x.waiting_until AS "waitingUntil",
-    x.waiting_fire AS "waitingFire"
+    x.waiting_fire AS "waitingFire", EXISTS (SELECT 1 FROM kin_chat_members rm
+      WHERE rm.org_id = s.org_id AND rm.chat_id = s.chat_id AND rm.principal_kind = 'person'
+        AND rm.person_id = ${filter.reader ?? null} AND rm.left_at IS NULL) AS "readerIn"
   FROM timed s JOIN kin_people p ON p.org_id = s.org_id AND p.person_id = s.owner_id
   LEFT JOIN kin_leads a ON a.org_id = s.org_id AND a.agent_id = s.agent_id
   LEFT JOIN kin_chats c ON c.org_id = s.org_id AND c.chat_id = s.chat_id

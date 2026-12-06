@@ -7,6 +7,7 @@ import { formatKinWhen, type KinScheduledEdit, type KinScheduledRow } from "@t3t
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
+import { kinFailure } from "./kinAnswers.ts";
 import { kinCheckInDays } from "./kinCheckIns.ts";
 import { kinClockText, kinZoneLabel } from "./kinTimeZone.ts";
 import {
@@ -69,7 +70,54 @@ export const KIN_SCHEDULED = {
   notWhilePaused: msg("Not while paused"),
   done: msg("Done"),
   older: msg("This host's Avalon Flow is older than Scheduled. Update it to see what's set."),
+  entryLine: msg("Reminders and repeating agent runs"),
+  reconnectingTitle: msg("Reconnecting"),
+  reconnectingDetail: msg(
+    "Scheduled shows again once Avalon Flow answers, so nothing here is out of date.",
+  ),
+  cancel: msg("Cancel"),
+  badLink: msg("This link doesn't open anything in Scheduled."),
 } as const;
+
+/** The empty list's words for its scope. */
+export const kinScheduledEmpty = (scope: KinScheduledScope) =>
+  scope === "mine"
+    ? { title: KIN_SCHEDULED.emptyTitle, detail: KIN_SCHEDULED.emptyDetail }
+    : { title: KIN_SCHEDULED.emptyEveryoneTitle, detail: KIN_SCHEDULED.emptyEveryoneDetail };
+
+/** Everyone's is offered where the host says so, and stays on its own page so a refused person has the way back to Mine. */
+export const kinScheduledOffersEveryone = (
+  listed: { readonly canListEveryone: boolean } | null,
+  scope: KinScheduledScope,
+) => listed?.canListEveryone === true || scope === "everyone";
+
+/** What a change just did, held with what the item showed when it was done. */
+export interface KinScheduledSaid {
+  readonly text: string;
+  readonly before: string | null;
+  readonly paused: boolean | null;
+}
+
+export const kinScheduledSaid = (
+  text: string,
+  item: KinScheduledRow | null,
+  paused: boolean | null = null,
+): KinScheduledSaid => ({ text, before: item?.lastRun?.at ?? null, paused });
+
+/**
+ * The line under the actions, while the item still shows what was done: a newer run, or a pause
+ * or resume from elsewhere, is newer news.
+ */
+export const kinScheduledSaidShown = (said: KinScheduledSaid | null, item: KinScheduledRow) =>
+  said !== null &&
+  (item.lastRun?.at ?? null) === said.before &&
+  (said.paused === null || said.paused === (item.pause !== null))
+    ? said.text
+    : null;
+
+/** A change that didn't happen, in the host's own words where it gave a sentence. */
+export const kinScheduledRefusal = (cause: unknown, resolve: M = mFallback) =>
+  kinFailure(cause, resolve(KIN_SCHEDULED.changeFailed)).text;
 
 /** "3 of 20 agent runs used today, resets in 9 h": relative, so no clock needs naming. */
 export const kinScheduledAllowance = (
