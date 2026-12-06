@@ -31,7 +31,8 @@ async function checkMarker(page: Page, marker: Marker) {
       .first()
       .waitFor({ timeout });
   } else if ("button" in marker) {
-    const button = page.getByRole("button", { name: marker.button, exact: true }).first();
+    const scope = marker.inDialog ? page.getByRole("dialog") : page;
+    const button = scope.getByRole("button", { name: marker.button, exact: true }).first();
     await button.waitFor({ timeout, state: marker.hidden ? "hidden" : "visible" });
     if (marker.disabled !== undefined) NodeAssert.equal(await button.isDisabled(), marker.disabled);
   } else {
@@ -69,7 +70,7 @@ async function walk(page: Page, steps: Fixture["steps"]) {
     const target = step.target;
     if (target === undefined) throw new Error(`Missing target for ${step.do}`);
     const label = target.startsWith("role:");
-    const [, role, name] = label ? target.split(":", 3) : [];
+    const [, role, name] = label ? (/^role:([^:]+)(?::(.*))?$/.exec(target) ?? []) : [];
     const locator = label
       ? page.getByRole(role as Parameters<Page["getByRole"]>[0], {
           ...(name === undefined ? {} : { name }),

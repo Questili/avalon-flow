@@ -12,7 +12,12 @@ export type Marker =
       readonly startsWith?: true;
     }
   | { readonly status: string }
-  | { readonly button: string; readonly hidden?: boolean; readonly disabled?: boolean };
+  | {
+      readonly button: string;
+      readonly inDialog?: true;
+      readonly hidden?: boolean;
+      readonly disabled?: boolean;
+    };
 
 export type Fixture = SimScenario & {
   readonly marker?: Marker;
