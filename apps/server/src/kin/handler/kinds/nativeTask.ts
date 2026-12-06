@@ -115,7 +115,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
         row.deletedAt !== null ||
         !(yield* KinSchedules.runnable(sql, row, task))
       )
-        return skipped;
+        return { ...skipped, countsAsFailure: true as const };
       // Prepared outside facts and budget only apply to this assignment and wording.
       if (
         row.agentId !== schedule.agentId ||
@@ -141,12 +141,13 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
         setup !== "personal" &&
         (setup !== "owner" || !(yield* ownerRoutineSetter(sql, orgId, row.saidBy)))
       )
-        return skipped;
+        return { ...skipped, countsAsFailure: true as const };
       const personal = setup === "personal";
       if (personal && (!confirmed || theirs !== row.chatId))
         return {
           ...skipped,
           reason: "The schedule needs its original chat and confirmed wording.",
+          countsAsFailure: true as const,
         };
       const lane = chatOwn?.open === true ? chatOwn.chatId : theirs;
       // Words set before someone now reading the room joined: the room's turn gets none of them.
@@ -171,7 +172,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
         ? Option.getOrUndefined(yield* decodeCard(widget.value.state).pipe(Effect.option))
         : undefined;
       const every = KinSchedules.everyOf(task, row.looseAt) ?? card?.every;
-      if (every === undefined) return skipped;
+      if (every === undefined) return { ...skipped, countsAsFailure: true as const };
       const askedBy =
         card?.askedBy ?? (personal ? yield* askerOf(sql, orgId, row.saidBy) : undefined);
       const base = yield* projectSchedulePause(sql, orgId, "native", {
@@ -209,7 +210,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
             now,
             personal ? "chat" : "owner",
           );
-        return { ...skipped, code, reason: why, ...(personal ? { countsAsFailure: false } : {}) };
+        return { ...skipped, code, reason: why, countsAsFailure: !personal };
       });
       if (
         paused ||
@@ -255,7 +256,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
           now,
           "chat",
         );
-        return { ...skipped, reason: why };
+        return { ...skipped, reason: why, countsAsFailure: true as const };
       }
       // One run at a time per routine: a slot while the last is still owed or going is skipped.
       const [going] = yield* sql`SELECT 1 FROM kin_lead_deliveries WHERE org_id = ${orgId}
@@ -286,7 +287,8 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
             ...skipped,
             code: "awaiting_confirmation",
             reason: "Waiting for you to confirm its new wording.",
-          } as const;
+            countsAsFailure: true as const,
+          };
         }
         yield* sql`UPDATE kin_schedules SET asked_sha256 = ${hash}, updated_at = ${now}
             WHERE org_id = ${orgId} AND task_id = ${row.taskId}`;

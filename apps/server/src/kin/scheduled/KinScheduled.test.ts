@@ -461,7 +461,14 @@ it.effect(
       for (let index = 0; index < 7; index++) {
         const reason = index >= 3 ? "The agent couldn't finish this run." : null;
         yield* sql.withTransaction(
-          recordRun(deps, orgId, repeatId, `fire-${index}`, at + index, reason),
+          recordRun(
+            deps,
+            orgId,
+            repeatId,
+            `fire-${index}`,
+            at + index,
+            reason === null ? { kind: "posted" } : { kind: "failed", reason },
+          ),
         );
       }
       const { item, runs } = yield* service.get(owner, key(repeatId));
@@ -707,14 +714,10 @@ it.effect("the existing chat card shows an automatic pause and can resume it", (
     const chat = yield* KinChatService;
     for (let n = 1; n <= 3; n++)
       yield* sql.withTransaction(
-        recordRun(
-          { sql, repo, hub: Option.some(hub) },
-          orgId,
-          repeatId,
-          `failed-${n}`,
-          at + n,
-          "The agent couldn't finish this run.",
-        ),
+        recordRun({ sql, repo, hub: Option.some(hub) }, orgId, repeatId, `failed-${n}`, at + n, {
+          kind: "failed",
+          reason: "The agent couldn't finish this run.",
+        }),
       );
     yield* (yield* TriggerService.KinTriggerService).syncOrg(orgId, [reminder, repeat]);
     const { widget, card } = yield* standingCard(repeat.id);
@@ -735,14 +738,10 @@ it.effect("the existing chat card shows an automatic pause and can resume it", (
     assert.isNull((yield* service.get(owner, key(repeatId))).item.pause);
     assert.strictEqual((yield* standingCard(repeat.id)).card.status, "active");
     yield* sql.withTransaction(
-      recordRun(
-        { sql, repo, hub: Option.some(hub) },
-        orgId,
-        repeatId,
-        "failed-again",
-        at + 4,
-        "The agent couldn't finish this run.",
-      ),
+      recordRun({ sql, repo, hub: Option.some(hub) }, orgId, repeatId, "failed-again", at + 4, {
+        kind: "failed",
+        reason: "The agent couldn't finish this run.",
+      }),
     );
     assert.isNull((yield* service.get(owner, key(repeatId))).item.pause);
   }).pipe(Effect.provide(layer)),
@@ -1409,7 +1408,10 @@ it.effect("moves the Scheduled topic on a pause and on a run's outcome, once per
       hub: Option.some(yield* KinChatHub),
     };
     const outcome = sql.withTransaction(
-      recordRun(deps, orgId, repeatId, "fire-outcome", at, "The agent couldn't finish this run."),
+      recordRun(deps, orgId, repeatId, "fire-outcome", at, {
+        kind: "failed",
+        reason: "The agent couldn't finish this run.",
+      }),
     );
     yield* outcome.pipe(watching);
     assert.deepEqual(moved, [`${orgId}:scheduled`]);

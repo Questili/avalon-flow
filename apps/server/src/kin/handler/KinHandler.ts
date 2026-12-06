@@ -8,9 +8,9 @@ import {
 import { unlessSealed } from "../replay/sealed.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
+import { markFrom, type ScheduledRunOutcome } from "../scheduled/runMark.ts";
 import {
   ALLOWANCE_WAIT,
-  HANDED_OFF,
   clearWait,
   markAdmission,
   recordRun,
@@ -78,7 +78,10 @@ type Committed = {
   readonly countsAsFailure?: boolean;
   readonly hold?: true;
 };
-type Act = Effect.Effect<(typeof Outcome.Type & Committed) | undefined, FireError>;
+type Act = Effect.Effect<
+  (typeof Outcome.Type & Committed & ScheduledRunOutcome) | undefined,
+  FireError
+>;
 type Prepared = {
   readonly act: Act | undefined;
   readonly title?: string;
@@ -188,15 +191,10 @@ const make = Effect.gen(function* () {
           if (gate.kind === "wait") {
             if (gate.notice !== undefined) {
               const { row, chatId } = gate.notice;
-              yield* recordRun(
-                results,
-                orgId,
-                row.id,
-                `${fireId}:allowance`,
-                now,
-                ALLOWANCE_WAIT,
-                false,
-              );
+              yield* recordRun(results, orgId, row.id, `${fireId}:allowance`, now, {
+                kind: "noted",
+                reason: ALLOWANCE_WAIT,
+              });
               yield* updateScheduleCard(results, orgId, row.itemId, now, (card) => ({
                 ...card,
                 lastRun: { at: fire.dueAt, status: "skipped", note: ALLOWANCE_WAIT },
@@ -222,7 +220,10 @@ const make = Effect.gen(function* () {
             return {};
           }
           if (gate.kind === "failed" && target?.headsUp === false)
-            yield* recordRun(results, orgId, target.id, fireId, now, gate.reason);
+            yield* recordRun(results, orgId, target.id, fireId, now, {
+              kind: "failed",
+              reason: gate.reason,
+            });
           const tap = yield* clearDroppedTaskTap(sql, fire);
           if (tap !== undefined)
             yield* updateScheduleCard(results, orgId, tap.itemId, now, (card) =>
@@ -252,8 +253,14 @@ const make = Effect.gen(function* () {
         const acted = yield* sql.withTransaction(act).pipe(Effect.result);
         if (acted._tag === "Success") {
           if (acted.success === undefined) return undefined;
-          const { afterCommit, hold, settledOnHandoff, countsAsFailure, ...outcome } =
-            acted.success;
+          const {
+            afterCommit,
+            hold,
+            settledOnHandoff,
+            countsAsFailure: _countsAsFailure,
+            ...outcome
+          } = acted.success;
+          const mark = markFrom(acted.success);
           if (hold === true) {
             yield* noteOutcome(orgId, fireId, {
               ...outcome,
@@ -266,20 +273,8 @@ const make = Effect.gen(function* () {
             const posted = outcome.outcome === "posted" || settledOnHandoff === true;
             if ((handedOff || posted) && gate.day !== undefined)
               yield* markAdmission(sql, fire, gate.row.ownerId, gate.day);
-            if (!handedOff || posted || settledOnHandoff === "agent")
-              yield* recordRun(
-                results,
-                orgId,
-                target.id,
-                fireId,
-                now,
-                posted
-                  ? null
-                  : settledOnHandoff === "agent"
-                    ? HANDED_OFF
-                    : (outcome.reason ?? "The scheduled run did not finish."),
-                countsAsFailure,
-              );
+            if (mark.kind !== "omit")
+              yield* recordRun(results, orgId, target.id, fireId, now, mark);
           }
           yield* clearWait(sql, fire);
           yield* sql`UPDATE kin_trigger_inbox SET consumed_at = ${now},
@@ -304,14 +299,12 @@ const make = Effect.gen(function* () {
             prepared._tag === "Success" ? prepared.success?.title : undefined,
           );
         if (terminal && target?.headsUp === false && gate.row !== undefined) {
-          yield* recordRun(
-            results,
-            orgId,
-            target.id,
-            fireId,
-            now,
-            permanent ? "This item's details could not be read." : "It could not run in time.",
-          );
+          yield* recordRun(results, orgId, target.id, fireId, now, {
+            kind: "failed",
+            reason: permanent
+              ? "This item's details could not be read."
+              : "It could not run in time.",
+          });
           yield* clearWait(sql, fire);
         }
         const logger = terminal || attempts === 1 ? Effect.logWarning : Effect.logDebug;
