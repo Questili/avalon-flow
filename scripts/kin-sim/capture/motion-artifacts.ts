@@ -24,7 +24,6 @@ export async function packet(
   viewport: { width: number; height: number },
   axBefore: string | undefined,
   axAfter: string,
-  held: { jpg: Buffer; before: number; after: number } | undefined,
   audit?: Audit,
 ) {
   const dir = NodePath.join(root, `action-${String(action.index + 1).padStart(2, "0")}`);
@@ -38,52 +37,30 @@ export async function packet(
     await store(name, jpgs[id]);
   };
   await copy("before.jpg", action.baseline);
-  if (held) await store("touch-down.jpg", held.jpg);
-  else await copy("touch-down.jpg", action.downFrame);
+  await copy("touch-down.jpg", action.downFrame);
   await copy("first-response.jpg", action.firstVisual?.frame);
-  await copy("settled.jpg", action.finalSettledFrame);
+  await copy(
+    action.finalSettledFrame === null ? "last-observed.jpg" : "settled.jpg",
+    action.finalSettledFrame ?? action.lastObservedFrame,
+  );
   const late = action.lateChanges;
   if (late.length) {
     await copy("before-late-change.jpg", late[0]!.frame - 1);
     await copy("late-change.jpg", late[0]!.frame);
   }
   const first500 = action.changes.filter(({ atMs }) => atMs <= 500);
-  const { box, x, y } = action;
-  const baseline = jpgs[action.baseline];
-  if (baseline && x !== undefined && y !== undefined) {
-    const dims = await sharp(baseline).metadata();
-    const width = Math.min(dims.width, 260);
-    const height = Math.min(dims.height, 110);
-    const left = Math.max(
-      0,
-      Math.min(dims.width - width, Math.round((x / viewport.width) * dims.width - width / 2)),
-    );
-    const top = Math.max(
-      0,
-      Math.min(dims.height - height, Math.round((y / viewport.height) * dims.height - height / 2)),
-    );
-    await store(
-      "target-before.png",
-      await sharp(baseline).extract({ left, top, width, height }).png().toBuffer(),
-    );
-    const region = { left, top, width, height };
-    const drawCrop = (id: number) => sharp(jpgs[id]!).extract(region).png().toBuffer();
-    if (held)
-      await store("target-down.png", await sharp(held.jpg).extract(region).png().toBuffer());
-    else if (action.downFrame !== null)
-      await store("target-down.png", await drawCrop(action.downFrame));
-    const slices = [action.baseline, ...first500.map(({ id }) => id)];
-    await strips(
-      "target-frames",
-      slices,
-      { width, height },
-      async (id) => ({
-        picture: await drawCrop(id),
-        caption: `${Math.round(frames[id]!.at - action.at)} ms`,
-      }),
-      store,
-    );
-  }
+  const keys = [
+    ...new Set([
+      action.baseline,
+      action.firstVisual?.frame,
+      ...[100, 200, 300, 450].map((at) => first500.find((sample) => sample.atMs >= at)?.id),
+      action.lateChanges[0]?.frame,
+      action.finalSettledFrame ?? action.lastObservedFrame,
+    ]),
+  ]
+    .filter((id): id is number => id !== undefined && id >= 0)
+    .sort((a, b) => a - b);
+  const { box } = action;
   const maxWidth = Math.min(viewport.width, 480);
   const tile = {
     width: maxWidth,
@@ -91,7 +68,7 @@ export async function packet(
   };
   await strips(
     "frame-diffs",
-    [action.baseline, ...first500.map(({ id }) => id)].filter((id) => id >= 0),
+    keys,
     tile,
     async (id) => {
       const frame = frames[id]!;
@@ -127,26 +104,91 @@ export async function packet(
   const timing = frameTrace(trace, action.at, action.at + action.windowMs);
   await writeJson(NodePath.join(dir, "frame-trace.json"), timing);
   await writeJson(NodePath.join(dir, "scroll.json"), action.scroll);
-  if (action.scroll.samples.length > 1) {
-    const samples = action.scroll.samples;
-    const min = Math.min(...samples.map(({ y }) => y));
-    const range = Math.max(1, Math.max(...samples.map(({ y }) => y)) - min);
-    const duration = Math.max(1, samples.at(-1)!.atMs);
-    const line = samples
-      .map(({ atMs, y }) => `${24 + (atMs / duration) * 592},${108 - ((y - min) / range) * 68}`)
-      .join(" ");
+  await writeJson(NodePath.join(dir, "transition-curve.json"), {
+    source: "Renderer rAF: finite Web Animations targets; not a display-present trace",
+    timeOrigin: action.activation,
+    tracks: action.trajectories,
+  });
+  const track = [...action.trajectories].sort(
+    (a, b) =>
+      Number(b.quality === "sampled") - Number(a.quality === "sampled") ||
+      b.changedIntervals - a.changedIntervals,
+  )[0];
+  const series =
+    action.scroll.samples.length > 1
+      ? {
+          title: "Scroll position and velocity",
+          position: "Scroll offset (CSS px)",
+          speed: "Velocity (CSS px/s)",
+          points: action.scroll.samples.map(({ atMs, y, velocityYPxSec }) => ({
+            atMs,
+            value: y,
+            speed: velocityYPxSec,
+          })),
+          release: action.scroll.releaseMs,
+        }
+      : track?.quality === "sampled"
+        ? (() => {
+            const start = track.samples[0]!.box;
+            const travel = track.samples.some(({ pxPerSec }) => (pxPerSec ?? 0) >= 5);
+            return {
+              title: track.label,
+              position: travel ? "Box displacement from first sample (CSS px)" : "Opacity",
+              speed: travel ? "Box speed (CSS px/s)" : "Opacity change/s",
+              points: track.samples.map(({ atMs, box, opacity, pxPerSec, opacityPerSec }) => ({
+                atMs,
+                value: travel ? Math.hypot(...box.map((p, i) => p - start[i]!)) : opacity,
+                speed: travel ? pxPerSec : opacityPerSec,
+              })),
+              release: null,
+            };
+          })()
+        : undefined;
+  if (series) {
+    const { points } = series;
+    const first = Math.min(0, points[0]!.atMs);
+    const duration = Math.max(1, points.at(-1)!.atMs - first);
+    const x = (ms: number) => 24 + ((ms - first) / duration) * 592;
+    const line = (
+      top: number,
+      label: string,
+      get: (p: (typeof points)[number]) => number | null,
+    ) => {
+      const values = points.map(get).filter((value): value is number => value !== null);
+      const min = Math.min(...values);
+      const max = Math.max(...values);
+      const plot = points
+        .map((p) => {
+          const value = get(p);
+          return value === null
+            ? ""
+            : `${x(p.atMs)},${top + 54 - ((value - min) / (max - min || 1)) * 35}`;
+        })
+        .join(" ");
+      return (
+        text(24, top + 10, `${label}: ${min.toFixed(1)} to ${max.toFixed(1)}`) +
+        `<polyline points="${plot}" stroke="#81d3ca" stroke-width="2" fill="none"/>`
+      );
+    };
+    const release =
+      series.release === null
+        ? ""
+        : `<line x1="${x(series.release)}" x2="${x(series.release)}" y1="22" y2="140" stroke="#ddac79" stroke-dasharray="3 3"/>`;
     await store(
-      "scroll.png",
+      "curve.png",
       await sharp(
         svg(
           640,
-          145,
-          `<rect width="640" height="145" fill="#24282a"/>${text(24, 22, "Vertical scroll offset (CSS px)")}` +
-            `<polyline points="${line}" stroke="#81d3ca" stroke-width="2" fill="none"/>` +
+          169,
+          '<rect width="640" height="169" fill="#24282a"/>' +
+            text(24, 16, series.title) +
+            release +
+            line(28, series.position, (p) => p.value) +
+            line(86, series.speed, (p) => p.speed) +
             text(
               24,
-              132,
-              `0–${Math.round(duration)} ms · offset range ${min.toFixed(0)}–${(min + range).toFixed(0)} px`,
+              155,
+              `${first.toFixed(0)} to ${Math.round(first + duration)} ms${release ? " · dashed = release" : ""}`,
             ),
         ),
       )
@@ -155,19 +197,28 @@ export async function packet(
     );
   }
   const response = action.firstVisual;
-  const target = action.firstTargetVisual;
+  const from = action.activation === "pointerup" ? "release" : (action.activation ?? "input");
   const narration = [
     response
-      ? `first changed sample at ${response.rawMs} ms (onset window ${response.observedIntervalMs.join("–")} ms)`
-      : action.latencyStatus,
-    target
-      ? `target region changed at ${target.correctedMs} ms`
-      : "target-local response not resolved",
-    action.upMs === null ? "no pointer-up observed" : `released at ${action.upMs} ms`,
+      ? `first visible change after ${from}: ${response.observedIntervalMs.join("–")} ms${response.status === "too coarse" ? " (too coarse for a latency estimate)" : ""}`
+      : `no onset interval resolved after ${from}`,
+    ...(action.action === "tap"
+      ? [
+          action.firstTargetVisual
+            ? "local change also sampled before release"
+            : "no local change resolved in the quick-press window",
+        ]
+      : []),
     action.finalSettledMs === null
       ? "final settle not established"
-      : `last change before final quiet at ${action.finalSettledMs} ms`,
+      : `last change before final quiet at ${action.finalSettledMs} ms from input start`,
     late.length ? `late change at ${late[0]!.atMs} ms` : "no late change detected in window",
+    action.scroll.input
+      ? `${action.scroll.input}: ${action.scroll.changedFrames} moving samples, ${action.scroll.momentumFrames} more than 34 ms after touch release`
+      : track?.quality === "sampled"
+        ? `renderer trajectory: ${track.changedIntervals} moving intervals, max ${track.maxGapMs?.toFixed(1)} ms between moving samples`
+        : "too coarse or no finite moving track; do not infer an easing curve",
+    `${action.layoutShifts.length} reported layout shift(s); ${action.longTasks.length} renderer long task(s)`,
   ].join("; ");
   await NodeFSP.writeFile(
     NodePath.join(dir, "narration.txt"),
@@ -189,17 +240,10 @@ export async function packet(
   await writeJson(NodePath.join(dir, "timeline.json"), {
     ...action,
     narration,
-    heldFrame: held
-      ? {
-          source: "Explicit screenshot while held; excluded from onset metrics",
-          windowMs: [held.before - action.at, held.after - action.at],
-          screenshotProbeMs: held.after - held.before,
-        }
-      : null,
     frameTiming: { dropped: timing.dropped, alignmentErrorMs: timing.alignmentErrorMs },
     diffBoxUnits: `${thumbnail.width} × ${thumbnail.height} analysis raster`,
     targetBoxCssPx: box,
-    note: "Screencast samples pixels, not every physical display frame. Pixel attribution is a candidate, not proof of application state. Held probes deliberately delay release; an absent touch-down image means no sampled frame fell between down and up.",
+    note: "Screencast samples pixels, not every physical display frame. Pixel attribution is a candidate, not proof of application state. Quick-tap timing does not include a held probe. A touch-down still is present only if a local pixel change was sampled before release.",
   });
   return NodePath.basename(dir);
 }

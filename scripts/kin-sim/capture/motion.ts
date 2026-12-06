@@ -7,6 +7,7 @@ import type { WebAction } from "../types.ts";
 import { writeJson } from "./manifest.ts";
 import { motionNumbers, thumbnail, type Frame, type Observations } from "./motion-analysis.ts";
 import { packet } from "./motion-artifacts.ts";
+import { locatePress, paintOpportunity, rendererNow, scrollGesture } from "./motion-input.ts";
 import { targetOf, webTimeout } from "./web-actions.ts";
 import { traceMotion } from "./motion-trace.ts";
 
@@ -21,10 +22,14 @@ export async function startMotion(
     throw new Error("Motion capture requires a no-preference pose");
 
   const cdp = await page.context().newCDPSession(page);
-  const raw: Array<{ at: number; jpg: Buffer; source: "screencast" | "pre-dispatch-raster" }> = [];
+  const raw: Array<{
+    at: number;
+    jpg: Buffer;
+    source: "screencast" | "pre-dispatch-raster" | "post-dispatch-raster";
+  }> = [];
   const axe = new Map<number, string>();
-  const holds = new Map<number, { jpg: Buffer; before: number; after: number }>();
   let stepIndex = -1;
+  let selected = false;
   const limit = 600;
   let discarded = 0;
   let ended = false;
@@ -47,71 +52,59 @@ export async function startMotion(
     maxWidth: 1600,
     maxHeight: 1200,
   });
-  const now = () => page.evaluate(() => performance.timeOrigin + performance.now());
-  const raster = async () => {
-    const before = await now();
-    const { data } = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 95 });
-    return { jpg: Buffer.from(data, "base64"), before, after: await now() };
-  };
-  const baseline = async () => {
-    const shot = await raster();
-    raw.push({ at: shot.after, jpg: shot.jpg, source: "pre-dispatch-raster" });
+  const arm = (index: number, action: WebAction["do"] | undefined) =>
+    page.evaluate(
+      (step) => {
+        const motion = Reflect.get(window, "kinSimMotion");
+        if (step) motion.arm();
+        motion.step = step;
+      },
+      action ? { index, action } : undefined,
+    );
+  const sampleRaster = async (source: "pre-dispatch-raster" | "post-dispatch-raster") => {
+    await paintOpportunity(page);
+    const { data } = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 90 });
+    raw.push({
+      at: await rendererNow(page),
+      jpg: Buffer.from(data, "base64"),
+      source,
+    });
   };
   return {
     step: async (index: number, action: WebAction["do"]) => {
       stepIndex = index;
-      if (action === "tap" || action === "scroll" || action === "type")
-        axe.set(index, await page.locator("body").ariaSnapshot({ timeout: webTimeout }));
-      const observed = action === "tap" || action === "scroll" || action === "type";
-      await page.evaluate(
-        `globalThis.kinSimMotion.step = ${observed ? JSON.stringify({ index, action }) : "undefined"}`,
+      const focus: number | undefined = await page.evaluate(
+        () => Reflect.get(window, "kinSimMotion").focus,
       );
+      selected = focus === undefined || focus === index;
+      const observed = selected && (action === "tap" || action === "scroll" || action === "type");
+      if (observed)
+        axe.set(index, await page.locator("body").ariaSnapshot({ timeout: webTimeout }));
+      await arm(index, observed ? action : undefined);
     },
     perform: async (step: WebAction, fallback: () => Promise<void>) => {
-      if (
-        step.do !== "tap" ||
-        step.ms === undefined ||
-        step.ms < 40 ||
-        !step.target ||
-        step.target.startsWith("sim:")
-      ) {
-        if (step.do === "scroll") await baseline();
-        return fallback();
+      if (!selected) return fallback();
+      if (step.do === "tap" && step.target && !step.value && !step.target.startsWith("sim:")) {
+        await arm(stepIndex, undefined);
+        const target = targetOf(page, step.target, "tap").filter({ visible: true }).first();
+        const { touch, x, y } = await locatePress(page, target);
+        await sampleRaster("pre-dispatch-raster");
+        await arm(stepIndex, step.do);
+        // A normal click/tap, never the separately replayed hold used for the press crop.
+        if (touch) await page.touchscreen.tap(x, y);
+        else await page.mouse.click(x, y);
+        return;
       }
-      const hold = Math.min(step.ms, 1200);
-      const target = targetOf(page, step.target, "tap").filter({ visible: true }).first();
-      await page.evaluate("globalThis.kinSimMotion.step = undefined");
-      await target.click({ trial: true });
-      axe.set(stepIndex, await page.locator("body").ariaSnapshot({ timeout: webTimeout }));
-      const box = await target.boundingBox();
-      if (!box) throw new Error("Motion tap target disappeared before dispatch");
-      const x = box.x + box.width / 2;
-      const y = box.y + box.height / 2;
-      const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);
-      if (!touch) await page.mouse.move(x, y);
-      await baseline();
-      await page.evaluate(
-        `globalThis.kinSimMotion.step = ${JSON.stringify({ index: stepIndex, action: step.do })}`,
-      );
-      const drawHeld = async () => {
-        await page.waitForTimeout(hold);
-        holds.set(stepIndex, await raster());
-      };
-      if (touch) {
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
-        try {
-          await drawHeld();
-        } finally {
-          await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        }
-      } else {
-        await page.mouse.down();
-        try {
-          await drawHeld();
-        } finally {
-          await page.mouse.up();
-        }
+      if (step.do === "scroll" && step.target && Number.isFinite(Number(step.value))) {
+        const target = targetOf(page, step.target, "scroll").filter({ visible: true }).first();
+        await target.waitFor();
+        const box = await target.boundingBox();
+        if (!box) throw new Error("Scroll target disappeared before dispatch");
+        await sampleRaster("pre-dispatch-raster");
+        return scrollGesture(page, cdp, box, Number(step.value));
       }
+      if (step.do === "type") await sampleRaster("pre-dispatch-raster");
+      return fallback();
     },
     stop: async (retain = true) => {
       if (ended) return;
@@ -126,7 +119,8 @@ export async function startMotion(
         const observed = (await page.evaluate(
           "globalThis.kinSimMotion.observations",
         )) as Observations;
-        const end = await page.evaluate(() => performance.timeOrigin + performance.now());
+        await sampleRaster("post-dispatch-raster");
+        const end = await rendererNow(page);
         await cdp.send("Page.stopScreencast");
         const trace = await stopTrace();
         const axAfter = await page.locator("body").ariaSnapshot({ timeout: webTimeout });
@@ -139,15 +133,10 @@ export async function startMotion(
         const capture = sorted.slice(Math.max(0, first));
         if (first < 0 || capture.length < 2)
           throw new Error("Screencast did not bracket any trusted input");
-        await NodeFSP.mkdir(NodePath.join(dir, "frames"), { recursive: true });
         const frames: Frame[] = [];
         for (const { at, jpg } of capture) {
-          const file = `frames/${String(frames.length).padStart(4, "0")}.jpg`;
-          await audit?.(jpg);
-          await NodeFSP.writeFile(NodePath.join(dir, file), jpg);
           frames.push({
             at,
-            file,
             pixels: await sharp(jpg)
               .resize(thumbnail.width, thumbnail.height, { fit: "fill" })
               .removeAlpha()
@@ -169,12 +158,14 @@ export async function startMotion(
               viewport,
               axe.get(action.index),
               axAfter,
-              holds.get(action.index),
               audit,
             ),
           );
         const taps = actions
-          .filter((entry) => entry.action === "tap")
+          .filter(
+            (entry) =>
+              entry.action === "tap" && entry.firstResponseMs !== null && entry.settledMs !== null,
+          )
           .map((entry, index) => ({
             tap: index + 1,
             atMs: Math.round(entry.at - frames[0]!.at),
@@ -198,9 +189,8 @@ export async function startMotion(
           traceAlignmentErrorMs: trace.errorMs,
           discarded,
           inputs: observed.inputs,
-          frames: frames.map(({ at, file }, index) => ({
+          frames: frames.map(({ at }, index) => ({
             at,
-            file,
             source: capture[index]!.source,
           })),
           actions: actions.map((action, index) => ({ ...action, packet: folders[index] })),

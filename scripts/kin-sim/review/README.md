@@ -1,49 +1,59 @@
 # Read a motion packet
 
-Use an invented, disposable host. Run one browser or one bound phone session at
-a time. A motion pose leaves animations enabled; it does not replace the
-reduced-motion still pose.
+Use an invented, disposable host and one headless browser at a time. Motion
+leaves animations on; it does not replace the reduced-motion still pose.
 
 ```sh
-node scripts/kin-sim.ts --instance hmotion up --seed lifecycle
-node scripts/kin-sim.ts --instance hmotion motion-review \
-  --only review.motion.open-chat,review.motion.open-task-form,review.motion.scroll-chat \
-  --out "$TMPDIR/motion-proof"
-node scripts/kin-sim.ts --instance hmotion down
+export KIN_VERIFY_HEADLESS=1
+export T3CODE_ENVIRONMENT_LABEL="Ambermill Studio test host"
+node scripts/kin-sim.ts --instance w5motion up --seed lifecycle
+node scripts/kin-sim.ts --instance w5motion motion-review \
+  --only all --width 390 --out "$TMPDIR/motion-390"
+node scripts/kin-sim.ts --instance w5motion down
 ```
 
-Add `--width 1440` for the wide pose. For other role/theme/size combinations use
-the regular capture command with the explicit IDs from `scenarios.ts`. Printing
-`scenario list` also shows the motion flags. A motion mark does not advance static
-catalogue coverage. Motion is inspected for the listed action, not inferred
-from a reduced-motion screenshot.
+Repeat with a fresh lifecycle seed and `--width 1440`; the send and mark-done
+interactions make real writes to the fixture. Use comma-separated mark IDs in
+place of `all` for a smaller run. `ledger.json` distinguishes successful packets
+from attempts and the command exits nonzero if any mark failed. The review
+refuses a missing, stock, or non-Kin-only web build receipt. Both web poses use
+the owner and light theme. Motion marks do not advance static catalogue coverage.
 
-## First response, transition and reading order
+## First response, press feedback, and easing
 
-Start in an action's `narration.txt`, then read `timeline.json` and compare
-`before.jpg`, `touch-down.jpg` (if sampled), `first-response.jpg` and
-`settled.jpg`. `target-frames-*.png` shows the original-pixel crop;
-`frame-diffs-*.png` lays out **every observed sample** through 500 ms at its own
-timestamp. Red boxes bound each changed region; they don't identify what changed.
-Past that window, inspect `before-late-change.jpg` and `late-change.jpg`.
-`provenance.json` describes the build, role, witness and pose. A target-region
-change is a candidate for feedback, not proof of a pressed state; check the crop.
+Start with the mark's **index.html**. It shows the named interaction, ordered
+sampled frames, separate press crops, movement plot (if available), visible
+onset and settle windows, and links to raw measurements and provenance.
 
-Web timing begins with the trusted renderer event. The listener's measured
-cost is reported and subtracted from the sample-end estimate; the observed
-interval is bounded by the preceding and first changed screencast samples.
-Wide intervals give no scalar latency. The explicit held picture is taken
-before release, with its own timestamp window and measured screenshot cost,
-and is excluded from onset timings. Use it to inspect states, not to judge
-ordinary down-to-up duration. A visual gap is not a dropped frame. Chromium's
-frame trace uses a separate clock bracket; `frame-trace.json` retains event
-ranges, dropped-frame signals and long trace spans. This is not a physical
-display-present trace or proof that every event belongs to the foreground UI.
+- **Quick input:** A trusted browser release anchors tap onset. The press
+  screenshot is taken in a different context, after replaying the same prefix,
+  and never delays that release. `timeline.json` gives the raw interval and
+  the interval after subtracting synchronous listener work. Both come from
+  the preceding and first changed compositor samples. A gap over 50 ms is
+  too coarse for a latency estimate; unrelated paint can also change pixels.
+- **Held input:** `press.json` records a trusted down on the named control
+  and the screenshot bracket before any release or cancel. Compare the
+  same-area before, held, and after-cancel crops. No change above the threshold
+  means no _visible change in that crop during this probe_, not no feedback
+  of any kind. Escape, vibration, and long-press actions aren't covered by
+  this short probe.
+- **Curve:** Renderer animation frames sample new finite Web Animations
+  targets' geometry, opacity and transform. A curve needs five moving
+  intervals and no moving interval over 34 ms. It is not a physical display
+  trace. Missing/too-coarse does not mean instant or smooth. See
+  `transition-curve.json` for all candidate tracks and `frame-trace.json` for
+  Chromium's separate presentation-related trace events and clock alignment.
+- **Scroll:** 390 px sends a touch drag and requires observed movement after
+  release; 1440 px sends paced wheel impulses and makes no momentum claim.
+  Both require at least 15 moving renderer samples. `scroll.json` records
+  offsets, bounds, velocities and release. DOM offsets do not measure OS
+  rubber-banding or a device's physical feel.
 
-`scroll.json` records web scroll offsets, velocities, pauses with resumed
-movement and excursions beyond DOM bounds. A bound return is not proof of
-physical overscroll. `a11y-walk.txt` is the observed tree order before the action
-and after recording, not a VoiceOver transcript or a keyboard traversal.
+`frame-diffs-1.png` draws changed regions on selected frames; it doesn't
+identify the cause. Inspect `before-late-change.jpg` and `late-change.jpg`
+when present. The AX snapshot is tree order, not actual Tab traversal or
+VoiceOver speech. The browser witness proves the recipe's declared result
+and expected rule hits, not a differential witness for every state.
 
 ## Phone
 
