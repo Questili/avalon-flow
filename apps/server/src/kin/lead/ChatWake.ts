@@ -1,3 +1,4 @@
+import * as KinBlocks from "../blocks/KinBlocks.ts";
 import {
   KinAgentId,
   type KinChatId,
@@ -12,7 +13,9 @@ import {
   type KinReaction,
 } from "@t3tools/contracts";
 
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -25,9 +28,13 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { shortHash } from "../shortHash.ts";
 import { forkParked } from "../../serverActivation.ts";
 import { KinChatHub, type KinChatHubEvent } from "../chat/KinChatHub.ts";
+import { keyMessageSourceKey } from "../chat/keySent.ts";
+import { codingAgentSource, storedStamp } from "./OutsideContent.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { speakerOrder } from "../floor/KinFloor.ts";
 import { InitialPass } from "../host/offlineCatchUp.ts";
+import { recordSkips } from "../host/offlineSkips.ts";
+import { unlessSealed } from "../replay/sealed.ts";
 import { KinPresence, queueLabel, syncQueued } from "../reply/KinPresence.ts";
 import { KinTeam } from "../team/KinTeam.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
@@ -36,11 +43,11 @@ import { teammatesLimited } from "./KinBudget.ts";
 import * as LeadAccess from "./LeadAccess.ts";
 import * as Reach from "./Reach.ts";
 import { mayActAsOwner } from "../people/KinAccess.ts";
-import { HOUR_MS } from "../durations.ts";
+import { HOUR_MS, MINUTE_MS } from "../durations.ts";
 import { plainFactCardTap } from "../pulse/plainFactCardTap.ts";
 import * as LeadDelivery from "./LeadDelivery.ts";
 import type { CardTapAnswer } from "./cardTapDeliveries.ts";
-import { SKIP_KEEP_DAYS } from "../host/offlineSkips.ts";
+import { rememberNoTurn } from "../why/turnWrites.ts";
 
 const decodeChoice = Schema.decodeUnknownOption(KinChoiceCardState);
 const decodeTap = Schema.decodeUnknownEffect(
@@ -75,11 +82,208 @@ export const wakeEvent = (
     ? { ...base, _tag: "chat.message" }
     : { ...base, _tag: "widget.action", actionId };
 };
-// Matches the resume expiry: older unanswered messages are not worth a wake-up after downtime.
-const CATCH_UP_WINDOW = { hours: 24 } as const;
-const CATCH_UP_LIMIT_PER_ORG = 200;
+export const CATCH_UP_WINDOW = { hours: 24 } as const;
+const UNANSWERED_NOTICE_PREFIX = "kin-unanswered:";
+const noLastAlive = Effect.succeed<ReadonlyMap<KinOrgId, number>>(new Map());
 /** Kin's line once a teammate's day of turns is used up, and how often it is said again. */
 const LIMIT_ID = "kin-dm-limit-";
+
+const unansweredNotice = Effect.fn("KinChatWake.unansweredNotice")(function* (
+  message: Pick<KinMessage, "orgId" | "chatId">,
+  messageId: KinMessageId,
+  body: string,
+  replyTo: KinMessageId | null = null,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const repo = yield* KinChatRepository;
+  const hub = yield* KinChatHub;
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      if (Option.isSome(yield* repo.getMessage({ orgId: message.orgId, messageId }))) return;
+      const notice = yield* repo.insertMessage({
+        orgId: message.orgId,
+        chatId: message.chatId,
+        audience: "chat",
+        messageId,
+        author: { _tag: "system" },
+        kind: "system",
+        body,
+        intent: null,
+        mentions: [],
+        replyTo,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        clientMessageId: null,
+        createdAt: DateTime.formatIso(yield* DateTime.now),
+        editedAt: null,
+      });
+      yield* sql.afterCommit(
+        hub.publish({ type: "message.posted", orgId: message.orgId, message: notice }),
+      );
+    }),
+  );
+});
+
+const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
+  function* <E>(
+    orgId: KinOrgId,
+    lastAlive: number | undefined,
+    visit: (message: KinMessage) => Effect.Effect<void, E>,
+    unconfigured: boolean,
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+    const repo = yield* KinChatRepository;
+    // Without a heartbeat, only recorded skips prove which posts were missed.
+    // A NULL bound leaves older chat history out of the first scan.
+    const since =
+      lastAlive === undefined
+        ? null
+        : DateTime.formatIso(DateTime.makeUnsafe(lastAlive - MINUTE_MS));
+    // Human posts have neither an agent nor a thread, making their date range seekable.
+    const rows = yield* sql<{ messageId: KinMessageId; chatId: KinChatId }>`
+    WITH candidates(message_id) AS MATERIALIZED (
+      SELECT message_id FROM kin_messages INDEXED BY idx_kin_messages_agent_thread
+      WHERE org_id = ${orgId} AND author_agent_id IS NULL AND author_thread_id IS NULL
+        AND created_at >= ${since} AND author_kind = 'human'
+      UNION
+      SELECT ref FROM kin_offline_skips WHERE org_id = ${orgId} AND kind = 'message'
+    )
+    SELECT DISTINCT m.message_id AS "messageId", m.chat_id AS "chatId", m.created_at, m.seq
+    FROM candidates
+    CROSS JOIN kin_messages m ON m.message_id = candidates.message_id AND m.org_id = ${orgId}
+    JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id AND c.archived_at IS NULL
+    JOIN kin_chat_members am ON am.org_id = c.org_id AND am.chat_id = c.chat_id
+      AND am.principal_kind = 'agent' AND am.left_at IS NULL
+    JOIN kin_leads l ON l.org_id = am.org_id AND l.agent_id = am.agent_id
+    JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
+    WHERE m.author_kind = 'human' AND m.status = 'posted' AND m.kind IN ('text', 'widget_action')
+      AND m.origin_json IS NULL AND (NOT ${unconfigured} OR m.kind = 'text')
+      -- In a group, only what this lead would answer: it is named, or nobody is and it leads.
+      AND (a.retired_at IS NULL OR c.kind = 'direct' OR NOT EXISTS (
+        SELECT 1 FROM kin_chat_members live
+        JOIN kin_agents target ON target.org_id = live.org_id AND target.agent_id = live.agent_id
+          AND target.role = 'lead' AND target.retired_at IS NULL
+        WHERE live.org_id = c.org_id AND live.chat_id = c.chat_id AND live.left_at IS NULL))
+      AND (c.kind = 'direct'
+        OR EXISTS (SELECT 1 FROM json_each(m.mentions_json) j WHERE j.value = am.member_id)
+        OR (COALESCE(c.lead_agent_id, l.agent_id) = l.agent_id AND NOT EXISTS (
+          SELECT 1 FROM json_each(m.mentions_json) j
+          JOIN kin_chat_members x ON x.org_id = m.org_id AND x.chat_id = m.chat_id
+            AND x.member_id = j.value AND x.principal_kind = 'agent' AND x.left_at IS NULL)))
+      AND NOT EXISTS (SELECT 1 FROM kin_offline_skips skip
+        WHERE skip.org_id = m.org_id AND skip.kind = 'message' AND skip.ref = m.message_id
+          AND skip.reason = 'catch_up_failed')
+      AND NOT EXISTS (SELECT 1 FROM kin_messages n WHERE n.org_id = m.org_id
+        AND n.message_id IN (${RETIRED_NOTICE_PREFIX} || m.message_id, ${UNANSWERED_NOTICE_PREFIX} || m.message_id))
+      AND NOT EXISTS (SELECT 1 FROM kin_events e
+        WHERE e.org_id = m.org_id AND e.dedupe_key =
+          CASE m.kind WHEN 'text' THEN 'chat-message:' ELSE 'widget-action:' END
+            || m.message_id || ':' || l.agent_id
+        AND ((NOT ${unconfigured} AND a.retired_at IS NULL)
+            OR e.replied_at IS NOT NULL OR e.state = 'done'
+            OR (e.state = 'expired' AND json_extract(e.json, '$._admissionRefusal') IS NOT NULL)))
+      -- Only an inherited group route is suppressed by another lead's event, even if it failed.
+      AND (c.kind = 'direct'
+        OR EXISTS (SELECT 1 FROM json_each(m.mentions_json) j WHERE j.value = am.member_id)
+        OR NOT EXISTS (SELECT 1 FROM kin_events e
+          WHERE e.org_id = m.org_id AND e.agent_id <> l.agent_id
+            AND e.dedupe_key >= CASE m.kind WHEN 'text' THEN 'chat-message:' ELSE 'widget-action:' END
+              || m.message_id || ':'
+            AND e.dedupe_key < CASE m.kind WHEN 'text' THEN 'chat-message:' ELSE 'widget-action:' END
+              || m.message_id || ';'))
+      AND NOT EXISTS (SELECT 1 FROM kin_messages x
+        WHERE x.org_id = m.org_id AND x.chat_id = m.chat_id AND x.seq > m.seq
+          AND x.author_kind = 'agent' AND x.author_agent_id = l.agent_id
+          AND x.status = 'posted' AND x.relay_json IS NULL
+          AND (x.reply_to = m.message_id OR (x.reply_to IS NULL AND NOT EXISTS (
+            SELECT 1 FROM kin_offline_skips skipped
+            WHERE skipped.org_id = m.org_id AND skipped.kind = 'message' AND skipped.ref = m.message_id))))
+    ORDER BY m.created_at, m.seq, m.message_id`.pipe(
+      Effect.mapError(toPersistenceSqlError("KinChatWake.catchUpOrg")),
+    );
+    for (const { messageId, chatId } of rows) {
+      yield* Effect.gen(function* () {
+        const message = yield* repo.getMessage({ orgId, messageId });
+        if (Option.isSome(message)) yield* visit(message.value);
+      }).pipe(
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterrupts(cause),
+          (cause) =>
+            Effect.gen(function* () {
+              yield* Effect.logError("Kin could not catch up a chat message", {
+                orgId,
+                messageId,
+                cause,
+              });
+              yield* unansweredNotice(
+                { orgId, chatId },
+                KinMessageId.make(UNANSWERED_NOTICE_PREFIX + messageId),
+                "Your message wasn't answered because Kin couldn't recover it after restarting.",
+                messageId,
+              ).pipe(
+                Effect.catchCause((noticeCause) =>
+                  Effect.logWarning("Kin could not post an unanswered-message notice", {
+                    orgId,
+                    messageId,
+                    cause: noticeCause,
+                  }),
+                ),
+              );
+              yield* recordSkips(orgId, "message", [
+                { ref: messageId, reason: "catch_up_failed", at: yield* Clock.currentTimeMillis },
+              ]).pipe(
+                Effect.catchCause((skipCause) =>
+                  Effect.logWarning("Kin could not record a failed chat catch-up", {
+                    orgId,
+                    messageId,
+                    cause: skipCause,
+                  }),
+                ),
+              );
+            }),
+        ),
+      );
+    }
+  },
+  (effect, orgId) =>
+    effect.pipe(
+      Effect.as(true),
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterrupts(cause),
+        (cause) =>
+          Effect.logError("Kin chat wake-up catch-up failed", { orgId, cause }).pipe(
+            Effect.as(false),
+          ),
+      ),
+    ),
+);
+const catchUp = Effect.fn("KinChatWake.catchUp")(
+  function* <E>(
+    lastAlive: ReadonlyMap<KinOrgId, number> | null,
+    visit: (message: KinMessage) => Effect.Effect<void, E>,
+    unconfigured = false,
+  ) {
+    if (lastAlive === null) return null;
+    const sql = yield* SqlClient.SqlClient;
+    const orgs = yield* sql<{ orgId: string }>`
+      SELECT DISTINCT org_id AS "orgId" FROM kin_leads ORDER BY org_id`.pipe(
+      Effect.mapError(toPersistenceSqlError("KinChatWake.catchUp")),
+    );
+    const failedOrgs: Array<KinOrgId> = [];
+    for (const org of orgs) {
+      const orgId = KinOrgId.make(org.orgId);
+      if (!(yield* catchUpOrg(orgId, lastAlive.get(orgId), visit, unconfigured)))
+        failedOrgs.push(orgId);
+    }
+    return failedOrgs;
+  },
+  Effect.catchCauseIf(
+    (cause) => !Cause.hasInterrupts(cause),
+    (cause) => Effect.logError("Kin chat wake-up catch-up failed", { cause }).pipe(Effect.as(null)),
+  ),
+);
 
 /**
  * Turns committed human chat posts and widget taps into `chat.message` and `widget.action`
@@ -95,6 +299,12 @@ const make = Effect.gen(function* () {
   const deliveries = yield* Effect.serviceOption(LeadDelivery.KinLeadDelivery);
   const presence = yield* Effect.serviceOption(KinPresence);
   const team = yield* Effect.serviceOption(KinTeam);
+  const noticeServices = Effect.provideContext(
+    Context.make(SqlClient.SqlClient, sql).pipe(
+      Context.add(KinChatRepository, repo),
+      Context.add(KinChatHub, hub),
+    ),
+  );
   const dailyTurns = yield* LeadAccess.dailyTurns;
   // The working line shows the moment a message is accepted, before any wake-up claims it.
   const showQueued = Effect.fn("KinChatWake.showQueued")(
@@ -108,6 +318,14 @@ const make = Effect.gen(function* () {
     Effect.catchCause((cause) => Effect.logWarning("Kin queue line failed", { cause })),
   );
 
+  const catchUpRefusal = (message: KinMessage, body: string) =>
+    unansweredNotice(
+      message,
+      KinMessageId.make(UNANSWERED_NOTICE_PREFIX + message.messageId),
+      body,
+      message.messageId,
+    ).pipe(noticeServices);
+
   /**
    * A teammate wakes a lead (never across a restricted pair, `Reach`) for at most `dailyTurns`
    * turns in any 24 hours across every chat: the owner pays for each. Past that the chat says so
@@ -119,27 +337,59 @@ const make = Effect.gen(function* () {
     target: { readonly agentId: KinAgentId; readonly name: string; readonly direct: boolean },
     dedupeKey: string,
     cardTap = false,
+    catchingUp = false,
   ) {
     const pair = { orgId: message.orgId, agentId: target.agentId, personId };
     const known = yield* sql`SELECT 1 FROM kin_events
       WHERE org_id = ${message.orgId} AND dedupe_key = ${dedupeKey} LIMIT 1`;
-    if (known.length > 0) return true;
+    if (known.length > 0) return null;
     const access = Effect.provideService(SqlClient.SqlClient, sql);
+    const blocked = (
+      rule: "wake.reach" | "cap.teammate_turns",
+      detail?: "silent" | "notice_direct" | "notice_group",
+    ) =>
+      KinBlocks.record({
+        ...pair,
+        chatId: message.chatId,
+        attempted: "turn",
+        place: "teammate",
+        rule,
+        detail,
+      }).pipe(access);
     if (
       !(yield* Reach.reaches(
         message.orgId,
         Reach.person(personId),
         Reach.agent(target.agentId),
       ).pipe(access))
-    )
-      return false;
+    ) {
+      yield* rememberNoTurn(message, "reach_restricted").pipe(access);
+      yield* blocked("wake.reach");
+      if (catchingUp)
+        yield* catchUpRefusal(
+          message,
+          "Your message wasn't answered because this agent can no longer receive messages from you.",
+        );
+      return "not_allowed";
+    }
     const used = yield* LeadAccess.recentTurns({
       ...pair,
       now: yield* Clock.currentTimeMillis,
     }).pipe(access);
     if (used.turns < dailyTurns || !(yield* teammatesLimited(message.orgId).pipe(access)))
-      return true;
-    if (cardTap) return false;
+      return null;
+    yield* rememberNoTurn(message, "person_turn_limit").pipe(access);
+    if (cardTap) {
+      yield* blocked("cap.teammate_turns", "silent");
+      return "limit";
+    }
+    if (catchingUp) {
+      const body =
+        "Your message wasn't answered because you've reached your daily limit for agent turns.";
+      yield* catchUpRefusal(message, body);
+      yield* blocked("cap.teammate_turns", target.direct ? "notice_direct" : "notice_group");
+      return body;
+    }
     // Everyone in a group reads the line, so there it names who it is about.
     const [person] = target.direct
       ? []
@@ -155,11 +405,17 @@ const make = Effect.gen(function* () {
       WHERE org_id = ${message.orgId} AND chat_id = ${message.chatId} AND author_kind = 'system'
         AND substr(message_id, 1, ${LIMIT_ID.length}) = ${LIMIT_ID} AND body = ${body}
       ORDER BY seq DESC LIMIT 1`;
-    if (said !== undefined && now - Date.parse(said.at) < HOUR_MS) return false;
+    if (said !== undefined && now - Date.parse(said.at) < HOUR_MS) {
+      yield* blocked("cap.teammate_turns", "silent");
+      return body;
+    }
     const messageId = KinMessageId.make(
       `${LIMIT_ID}${shortHash(`${personId}:${message.chatId}:${used.oldestAt}:${now}`, 32)}`,
     );
-    if (Option.isSome(yield* repo.getMessage({ orgId: message.orgId, messageId }))) return false;
+    if (Option.isSome(yield* repo.getMessage({ orgId: message.orgId, messageId }))) {
+      yield* blocked("cap.teammate_turns", "silent");
+      return body;
+    }
     const notice = yield* repo.insertMessage({
       orgId: message.orgId,
       chatId: message.chatId,
@@ -180,55 +436,50 @@ const make = Effect.gen(function* () {
       createdAt: DateTime.formatIso(yield* DateTime.now),
       editedAt: null,
     });
+    yield* blocked("cap.teammate_turns", person === undefined ? "notice_direct" : "notice_group");
     yield* sql.afterCommit(
       hub.publish({ type: "message.posted", orgId: message.orgId, message: notice }),
     );
-    return false;
+    return body;
   });
 
-  /**
-   * A person writes to a retired agent in their direct chat with it: Kin's fixed line, never a
-   * turn. Only its name, which they already see. In a group it simply doesn't answer.
-   */
-  const retiredNotice = Effect.fn("KinChatWake.retiredNotice")(function* (message: KinMessage) {
-    const [agent] = yield* sql<{ name: string }>`SELECT a.display_name AS name
+  const retiredNotice = Effect.fn("KinChatWake.retiredNotice")(function* (
+    message: KinMessage,
+    catchingUp: boolean,
+  ) {
+    const [agent] = yield* sql<{ name: string; kind: string }>`SELECT a.display_name AS name, c.kind
       FROM kin_chats c
       JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
         AND m.principal_kind = 'agent' AND m.left_at IS NULL
       JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = m.agent_id
         AND a.role = 'lead' AND a.retired_at IS NOT NULL
-      WHERE c.org_id = ${message.orgId} AND c.chat_id = ${message.chatId} AND c.kind = 'direct'
+      WHERE c.org_id = ${message.orgId} AND c.chat_id = ${message.chatId}
+        AND (c.kind = 'direct' OR ${catchingUp})
       ORDER BY a.agent_id LIMIT 1`.pipe(
       Effect.mapError(toPersistenceSqlError("KinChatWake.retiredNotice")),
     );
     if (agent === undefined) return;
+    yield* rememberNoTurn(message, "agent_retired").pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
     const messageId = retiredNoticeId(message.messageId);
-    if (Option.isSome(yield* repo.getMessage({ orgId: message.orgId, messageId }))) return;
-    const notice = yield* repo.insertMessage({
-      orgId: message.orgId,
-      chatId: message.chatId,
-      // Fixed words naming only the agent, in the chat the person wrote in.
-      audience: "chat",
-      messageId,
-      author: { _tag: "system" },
-      kind: "system",
-      body: retiredAgentNotice(agent.name),
-      intent: null,
-      mentions: [],
-      replyTo: null,
-      widgetId: null,
-      floorRunId: null,
-      status: "posted",
-      sentBy: null,
-      clientMessageId: null,
-      createdAt: DateTime.formatIso(yield* DateTime.now),
-      editedAt: null,
-    });
-    yield* hub.publish({ type: "message.posted", orgId: message.orgId, message: notice });
+    const body =
+      agent.kind === "direct"
+        ? retiredAgentNotice(agent.name)
+        : "Your message wasn't answered because this chat's agents have been retired.";
+    yield* unansweredNotice(message, messageId, body).pipe(noticeServices);
   });
 
   const enqueue = (event: KinEvent) =>
-    queue.enqueue(event).pipe(
+    (event._tag === "chat.message"
+      ? sql.withTransaction(
+          sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+            SELECT org_id, ${event.eventId}, outside_from FROM kin_event_outside
+            WHERE org_id = ${event.orgId} AND event_id = ${keyMessageSourceKey(event.messageId)}
+            ON CONFLICT (org_id, event_id) DO NOTHING`.pipe(Effect.andThen(queue.enqueue(event))),
+        )
+      : queue.enqueue(event)
+    ).pipe(
       Effect.map((result) => (result.duplicate ? ("duplicate" as const) : ("queued" as const))),
       Effect.catchTags({
         KinEventQueueRetiredAgent: () => Effect.succeed("refused" as const),
@@ -310,7 +561,7 @@ const make = Effect.gen(function* () {
             { agentId, name, direct: true },
             event.dedupeKey,
             true,
-          ));
+          )) === null;
         const result = accepted ? yield* enqueue(event) : "refused";
         if (result === "refused") {
           yield* delivery.fallback(item);
@@ -324,7 +575,7 @@ const make = Effect.gen(function* () {
   });
 
   const wake = Effect.fn("KinChatWake.wake")(
-    function* (message: KinMessage) {
+    function* (message: KinMessage, catchingUp = false) {
       if (message.author._tag !== "human" || message.status !== "posted") return;
       if (message.kind !== "text" && message.kind !== "widget_action") return;
       // Kin's copy of a person's words (`kin_hand_off`) is woken once by the hand-off itself.
@@ -387,11 +638,17 @@ const make = Effect.gen(function* () {
         message.mentions.some((memberId) => memberId === lead.memberId),
       );
       const targets = mentioned.length > 0 ? mentioned : leads.slice(0, 1);
-      if (targets.length === 0) return yield* retiredNotice(message);
+      if (targets.length === 0) return yield* retiredNotice(message, catchingUp);
       for (const target of targets) {
         const agentId = KinAgentId.make(target.agentId);
         const event = wakeEvent(message, agentId, Option.getOrUndefined(actionId));
         const dedupeKey = event.dedupeKey;
+        if (
+          catchingUp &&
+          (yield* sql`SELECT 1 FROM kin_events
+          WHERE org_id = ${event.orgId} AND dedupe_key = ${dedupeKey}`).length > 0
+        )
+          continue;
         // The owner and co-owners are never capped. Anyone else's turn is counted and enqueued in one step.
         const personId = message.author.personId;
         const queued = (yield* mayActAsOwner(message.orgId, personId, {
@@ -408,17 +665,34 @@ const make = Effect.gen(function* () {
                   personId,
                   { agentId, name: target.name, direct: target.kind === "direct" },
                   dedupeKey,
+                  false,
+                  catchingUp,
                 ).pipe(
-                  Effect.flatMap((admit) =>
-                    admit ? enqueue(event) : Effect.succeed("refused" as const),
-                  ),
+                  Effect.flatMap((refusal) => {
+                    if (refusal === null) return enqueue(event);
+                    if (event._tag !== "chat.message" || target.kind !== "direct")
+                      return Effect.succeed("refused" as const);
+                    return storedStamp(event.orgId, event.eventId).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                      Effect.flatMap((source) =>
+                        source?.startsWith(codingAgentSource("")) === true
+                          ? queue.enqueue(event, { refusal }).pipe(Effect.as("refused" as const))
+                          : Effect.succeed("refused" as const),
+                      ),
+                    );
+                  }),
                 ),
               )
               .pipe(Effect.mapError(toPersistenceSqlError("KinChatWake.admitted")));
         if (queued === "queued") yield* showQueued(message.orgId, message.chatId, agentId);
       }
     },
-    Effect.catchCause((cause) => Effect.logError("Kin chat wake-up failed", { cause })),
+    (effect, _message, catchingUp) =>
+      catchingUp
+        ? effect
+        : effect.pipe(
+            Effect.catchCause((cause) => Effect.logError("Kin chat wake-up failed", { cause })),
+          ),
   );
 
   // A waking reaction (the chat service decides) becomes `chat.reaction`; withdrawing it before
@@ -499,91 +773,23 @@ const make = Effect.gen(function* () {
   );
 
   // Messages posted while the server was down or Kin was off never reached the hub.
-  const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
-    function* (orgId: KinOrgId, since: string, keepSince: string) {
-      const candidates = (after: string) => sql`
-      SELECT DISTINCT m.message_id AS "messageId", m.created_at AS "createdAt"
-      FROM kin_leads l
-      JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id AND a.retired_at IS NULL
-      JOIN kin_chat_members am ON am.org_id = l.org_id AND am.principal_kind = 'agent'
-        AND am.agent_id = l.agent_id AND am.left_at IS NULL
-      JOIN kin_chats c ON c.org_id = am.org_id AND c.chat_id = am.chat_id
-        AND c.archived_at IS NULL
-      JOIN kin_messages m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
-      WHERE l.org_id = ${orgId}
-        AND m.author_kind = 'human' AND m.status = 'posted' AND m.kind IN ('text', 'widget_action')
-        -- In a group, only what this lead would answer: it is named, or nobody is and it leads.
-        AND (c.kind = 'direct'
-          OR EXISTS (SELECT 1 FROM json_each(m.mentions_json) j WHERE j.value = am.member_id)
-          OR (COALESCE(c.lead_agent_id, l.agent_id) = l.agent_id AND NOT EXISTS (
-            SELECT 1 FROM json_each(m.mentions_json) j
-            JOIN kin_chat_members x ON x.org_id = m.org_id AND x.chat_id = m.chat_id
-              AND x.member_id = j.value AND x.principal_kind = 'agent' AND x.left_at IS NULL)))
-        AND m.created_at > ${after}
-        -- Written while it was retired: Kin already answered, and a restored agent doesn't.
-        AND NOT EXISTS (SELECT 1 FROM kin_messages n WHERE n.org_id = m.org_id
-          AND n.message_id = ${RETIRED_NOTICE_PREFIX} || m.message_id)
-        AND m.seq > COALESCE((SELECT MAX(x.seq) FROM kin_messages x
-          WHERE x.org_id = m.org_id AND x.chat_id = m.chat_id AND x.author_kind = 'agent'
-            AND x.author_agent_id = l.agent_id), 0)`;
-      const rows = yield* sql
-        .withTransaction(
-          // What the limits below leave out is recorded as skipped, in the same snapshot.
-          sql`INSERT INTO kin_offline_skips (org_id, kind, ref, reason, at)
-          SELECT ${orgId}, 'message', "messageId",
-            CASE WHEN "createdAt" > ${since} THEN 'over_the_count' ELSE 'older_than_a_day' END,
-            CAST(ROUND((julianday("createdAt") - 2440587.5) * 86400000) AS INTEGER)
-          FROM (SELECT "messageId", "createdAt", "createdAt" > ${since} AS recent,
-              ROW_NUMBER() OVER (PARTITION BY "createdAt" > ${since}
-                ORDER BY "createdAt" DESC, "messageId" DESC) AS n
-            FROM (${candidates(keepSince)}))
-          WHERE NOT recent OR n > ${CATCH_UP_LIMIT_PER_ORG}
-          ON CONFLICT (org_id, kind, ref) DO NOTHING`.pipe(
-            Effect.andThen(sql<{ messageId: string }>`${candidates(since)}
-              ORDER BY m.created_at DESC, m.message_id DESC LIMIT ${CATCH_UP_LIMIT_PER_ORG}`),
-          ),
-        )
-        .pipe(Effect.mapError(toPersistenceSqlError("KinChatWake.catchUpOrg")));
-      for (const row of rows) {
-        const message = yield* repo.getMessage({
-          orgId,
-          messageId: KinMessageId.make(row.messageId),
-        });
-        if (Option.isSome(message)) yield* wake(message.value);
-      }
-    },
-    (effect, orgId) =>
-      effect.pipe(
-        Effect.catchCause((cause) =>
-          Effect.logError("Kin chat wake-up catch-up failed", { orgId, cause }),
-        ),
-      ),
-  );
-  const catchUp = Effect.fn("KinChatWake.catchUp")(
-    function* () {
-      const now = yield* DateTime.now;
-      const since = DateTime.formatIso(DateTime.subtract(now, CATCH_UP_WINDOW));
-      const keepSince = DateTime.formatIso(DateTime.subtract(now, { days: SKIP_KEEP_DAYS }));
-      const orgs = yield* sql<{ orgId: string }>`
-        SELECT DISTINCT org_id AS "orgId" FROM kin_leads ORDER BY org_id`.pipe(
-        Effect.mapError(toPersistenceSqlError("KinChatWake.catchUp")),
-      );
-      // Per organization, so one busy organization cannot use up another's catch-up.
-      for (const org of orgs) yield* catchUpOrg(KinOrgId.make(org.orgId), since, keepSince);
-    },
-    Effect.catchCause((cause) => Effect.logError("Kin chat wake-up catch-up failed", { cause })),
-  );
-
   // Subscribe before activation so nothing posted from here on is missed.
   const events = yield* hub.subscribeAll;
   const initialPass = yield* InitialPass;
-  yield* (initialPass?.started ?? Effect.void).pipe(
-    Effect.andThen(catchUp()),
-    Effect.ensuring(initialPass?.chatDone ?? Effect.void),
+  yield* unlessSealed(
+    (initialPass?.lastAlive ?? noLastAlive).pipe(
+      Effect.flatMap((lastAlive) =>
+        catchUp(lastAlive, (message) => wake(message, true).pipe(noticeServices)).pipe(
+          noticeServices,
+        ),
+      ),
+      Effect.flatMap((failedOrgs) => initialPass?.chatDone(failedOrgs) ?? Effect.void),
+    ),
+  ).pipe(
     Effect.andThen(
       Stream.runForEach(events, (event) =>
         event.type === "message.posted"
-          ? wake(event.message)
+          ? wake(event.message, false)
           : event.type === "reaction.updated"
             ? react(event)
             : Effect.void,
@@ -609,7 +815,7 @@ export const unconfiguredLayer = Layer.effectDiscard(
     const hub = yield* KinChatHub;
     const repo = yield* KinChatRepository;
     const explain = Effect.fn("KinChatWake.noMemory")(
-      function* (message: KinMessage) {
+      function* (message: KinMessage, catchingUp = false) {
         if (message.author._tag !== "human" || message.status !== "posted") return;
         const [lead] = yield* sql<{ name: string }>`SELECT a.display_name AS name
           FROM kin_chat_members m
@@ -619,6 +825,27 @@ export const unconfiguredLayer = Layer.effectDiscard(
             AND m.principal_kind = 'agent' AND m.left_at IS NULL
           ORDER BY a.created_at, a.agent_id LIMIT 1`;
         if (lead === undefined) return;
+        yield* rememberNoTurn(message, "memory").pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        const pendingNoticeId = KinMessageId.make(UNANSWERED_NOTICE_PREFIX + message.messageId);
+        if (catchingUp)
+          return yield* unansweredNotice(
+            message,
+            pendingNoticeId,
+            "Your message wasn't answered because this server has no memory repository set up for its agents.",
+            message.messageId,
+          ).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(KinChatRepository, repo),
+            Effect.provideService(KinChatHub, hub),
+          );
+        if (
+          Option.isSome(
+            yield* repo.getMessage({ orgId: message.orgId, messageId: pendingNoticeId }),
+          )
+        )
+          return;
         const messageId = KinMessageId.make(`kin-no-memory-${shortHash(message.chatId, 32)}`);
         if (Option.isSome(yield* repo.getMessage({ orgId: message.orgId, messageId }))) return;
         const notice = yield* repo.insertMessage({
@@ -647,11 +874,31 @@ export const unconfiguredLayer = Layer.effectDiscard(
           chatId: message.chatId,
         });
       },
-      Effect.catchCause((cause) => Effect.logError("Kin no-memory notice failed", { cause })),
+      (effect, _message, catchingUp) =>
+        catchingUp
+          ? effect
+          : effect.pipe(
+              Effect.catchCause((cause) =>
+                Effect.logError("Kin no-memory notice failed", { cause }),
+              ),
+            ),
     );
     const events = yield* hub.subscribeAll;
-    yield* Stream.runForEach(events, (event) =>
-      event.type === "message.posted" ? explain(event.message) : Effect.void,
-    ).pipe(forkParked);
+    const initialPass = yield* InitialPass;
+    yield* unlessSealed(
+      (initialPass?.lastAlive ?? noLastAlive).pipe(
+        Effect.flatMap((lastAlive) =>
+          catchUp(lastAlive, (message) => explain(message, true), true),
+        ),
+        Effect.flatMap((failedOrgs) => initialPass?.chatDone(failedOrgs) ?? Effect.void),
+      ),
+    ).pipe(
+      Effect.andThen(
+        Stream.runForEach(events, (event) =>
+          event.type === "message.posted" ? explain(event.message, false) : Effect.void,
+        ),
+      ),
+      forkParked,
+    );
   }),
 );

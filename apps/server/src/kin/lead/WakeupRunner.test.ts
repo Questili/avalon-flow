@@ -1994,6 +1994,18 @@ describe("WakeupRunner", () => {
             { event_id: "waiting", queued: 0 },
           ],
         );
+        assert.deepStrictEqual(
+          yield* sql`SELECT rule, attempted, agent_id, wakeup_id
+            FROM kin_gate_hits WHERE org_id = ${orgId} ORDER BY rowid`,
+          (yield* sql<{ wakeupId: string }>`SELECT w.wakeup_id AS "wakeupId" FROM kin_wakeups w
+            WHERE w.org_id = ${orgId} AND EXISTS (SELECT 1 FROM json_each(w.event_ids) WHERE value = 'quote')
+            ORDER BY w.wakeup_id`).map(({ wakeupId }) => ({
+            rule: "hold.turn_hours",
+            attempted: "turn",
+            agent_id: agentId,
+            wakeup_id: wakeupId,
+          })),
+        );
       }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
   it.effect(
@@ -2236,8 +2248,16 @@ describe("WakeupRunner", () => {
           yield* sql`SELECT state, not_before, attempts FROM kin_events WHERE org_id = ${orgId} AND event_id = 'deferred' ORDER BY event_id`,
           [{ state: "queued", not_before: 18_000_000, attempts: 0 }],
         );
-        const blocks = sql`SELECT rule, attempted, place FROM kin_gate_hits WHERE org_id = ${orgId} ORDER BY rowid`;
-        const firstBlock = { rule: "cap.daily", attempted: "turn", place: "owner" };
+        const blocks = sql`SELECT rule, attempted, place, chat_id, detail, release_at FROM kin_gate_hits
+          WHERE org_id = ${orgId} ORDER BY rowid`;
+        const firstBlock = {
+          rule: "cap.daily",
+          attempted: "turn",
+          place: "owner",
+          chat_id: "owner-chat",
+          detail: "reset",
+          release_at: 18_000_000,
+        };
         assert.deepStrictEqual(yield* blocks, [firstBlock]);
         yield* budget.set(people, { orgId, limits: { leadUnits: 1000, workerUnits: 100 } });
         yield* Fiber.join(yield* run());
@@ -8987,6 +9007,42 @@ describe("WakeupRunner", () => {
           { state: "done", attempts: 0 },
         ]);
       }).pipe(Effect.provide(harnessWith({}, chatLayers)), provideDeterministicTestRuntime),
+  );
+
+  it.effect.each(["interrupted", "cancelled"] as const)(
+    "keeps an unanswered human message when the previous run is %s at recovery",
+    (status) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const queue = yield* KinEventQueue.KinEventQueue;
+        yield* queue.enqueue(event("machine"));
+        yield* Fiber.join(yield* run());
+        for (const id of ["answered", "waiting"]) yield* queue.enqueue(yield* ownerSays(id));
+        // The runtime reconciled the interrupted run before Kin recovered its claim.
+        yield* sql`UPDATE orchestration_v2_projection_runs SET status = ${status},
+        payload_json = json_set(payload_json, '$.status', ${status})`;
+        yield* sql`UPDATE kin_wakeups SET status = 'running', ended_at = NULL, settled_at = NULL`;
+        yield* sql`UPDATE kin_events SET state = 'claimed',
+        wakeup_id = (SELECT wakeup_id FROM kin_wakeups WHERE org_id = ${orgId}),
+        replied_at = CASE WHEN event_id = 'answered' THEN 1 ELSE NULL END`;
+        yield* TestClock.adjust("3 days");
+        const recovery = yield* WakeupRunner.WakeupRunner;
+        yield* recovery.recover;
+        yield* recovery.recover;
+        assert.deepStrictEqual(
+          yield* sql`SELECT event_id, state, attempts FROM kin_events ORDER BY event_id`,
+          [
+            { event_id: "answered", state: "done", attempts: 0 },
+            {
+              event_id: "machine",
+              state: status === "cancelled" ? "queued" : "done",
+              attempts: status === "cancelled" ? 1 : 0,
+            },
+            { event_id: "waiting", state: "queued", attempts: 0 },
+          ],
+        );
+      }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
 
   it.effect.each(["projection", "decode"] as const)(

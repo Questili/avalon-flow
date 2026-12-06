@@ -1,3 +1,4 @@
+import { isSealed, unlessSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
 import {
   calendarTimeMillis,
@@ -5,6 +6,7 @@ import {
   KinChatError,
   type KinAgentId,
   type KinOrgId,
+  type KinPersonId,
   type KinSocialAccount,
   type KinSocialCheck,
   type KinSocialCheckInput,
@@ -46,13 +48,16 @@ import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinConnectionSecrets } from "../connections/ConnectionSecrets.ts";
+import { mailboxPerson } from "../connections/turnMailbox.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
+import { aborted, ownerAlone, turnChat } from "../lead/Audience.ts";
 import { markOutside } from "../lead/OutsideContent.ts";
-import { mayActAsOwner } from "../people/KinAccess.ts";
+import { mayActAsOwner, ownerLevel } from "../people/KinAccess.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
+import { viewVisible } from "../work/teamView.ts";
 import * as Cards from "./cards.ts";
 import { previewSheet } from "./preview.ts";
 import { isSocialDomain } from "./seat.ts";
@@ -318,6 +323,8 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     input: KinSocialCheckInput,
   ) {
     yield* ownerOf(people, input.orgId);
+    if (yield* isSealed)
+      return yield* invalid("Connecting social accounts is off in a sealed replay.");
     const now = yield* Clock.currentTimeMillis;
     for (const [id, one] of held) if (one.expiresAt <= now) held.delete(id);
     const groups = yield* ownerLevelGroups(input.orgId);
@@ -515,6 +522,8 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     input: KinSocialLinkInput,
   ) {
     yield* ownerOf(people, input.orgId);
+    if (yield* isSealed)
+      return yield* invalid("Connecting social accounts is off in a sealed replay.");
     const group = yield* ownerLevelGroup(input.orgId, input.groupId);
     if (group === undefined)
       return yield* invalid("Those social accounts aren't connected any more.");
@@ -550,23 +559,32 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     Effect.orElseSucceed(() => false),
   );
 
-  const seat = Effect.fn("KinSocial.seat")(function* (scope: McpInvocationScope) {
-    const lead = yield* resolveLead(scope).pipe(
+  const liveLead = (scope: McpInvocationScope) =>
+    resolveLead(scope).pipe(
       Effect.mapError(() => notAllowed("Only an agent's own turn can use this.")),
     );
+
+  const seat = Effect.fn("KinSocial.seat")(function* (scope: McpInvocationScope) {
+    const lead = yield* liveLead(scope);
     if (!(yield* isSocialSeat(lead.orgId, lead.agentId))) return yield* notAllowed(SOCIAL_SEAT);
     return lead;
   });
 
   /** The group an agent named: "our own", or a client by name, key or id. */
-  const groupNamed = Effect.fn("KinSocial.groupNamed")(function* (orgId: KinOrgId, name: string) {
+  const groupNamed = Effect.fn("KinSocial.groupNamed")(function* (
+    orgId: KinOrgId,
+    name: string,
+    person: KinPersonId | null = null,
+  ) {
     const groups = yield* ownerLevelGroups(orgId);
     const wanted = typedName(name);
     if (["own", "our own", "ours", "us", "company", "our"].includes(wanted)) {
       const own = groups.find((group) => group.partyId === null);
       if (own === undefined)
         return yield* invalid(
-          "Our own accounts aren't connected. Make a ready-to-post pack with social_pack, or ask the owner to connect them.",
+          person === null
+            ? "Our own accounts aren't connected. Make a ready-to-post pack with social_pack, or ask the owner to connect them."
+            : "Our own accounts aren't connected. Ask the owner to connect them.",
         );
       return own;
     }
@@ -578,6 +596,13 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         one.label.toLowerCase() === wanted,
     );
     const group = groups.find((one) => client !== undefined && one.partyId === client.clientId);
+    if (
+      person !== null &&
+      (group?.partyId == null ||
+        (!(yield* ownerLevel(orgId, person)) &&
+          !(yield* viewVisible(orgId, [person], group.partyId))))
+    )
+      return yield* invalid("No connected social accounts for that client.");
     if (group === undefined)
       return yield* invalid(
         `No connected social accounts for "${capText(name, 60)}". Connected: ${groups.map((one) => one.label).join(", ") || "none"}. For anything else, make a ready-to-post pack with social_pack.`,
@@ -754,6 +779,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
   const mediaFile = Effect.fn("KinSocial.mediaFile")(function* (
     orgId: KinOrgId,
     attachmentId: string,
+    chatId?: string,
   ) {
     const [row] = yield* sql<{
       name: string | null;
@@ -766,6 +792,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         JOIN kin_messages m ON m.org_id = a.org_id AND m.message_id = a.message_id
         JOIN json_each(COALESCE(m.attachments_json, '[]')) j ON json_extract(j.value, '$.id') = a.attachment_id
         WHERE a.org_id = ${orgId} AND a.attachment_id = ${attachmentId} AND m.status <> 'deleted'
+          ${chatId === undefined ? sql`` : sql`AND m.chat_id = ${chatId}`}
         ORDER BY a.attachment_id LIMIT 1`;
     if (row === undefined || row.mimeType === null)
       return yield* invalid(
@@ -784,11 +811,23 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     return Number.isFinite(ms) && /[zZ]|[+-]\d{2}:?\d{2}$/.test(text ?? "") ? ms : undefined;
   };
 
+  const ownDraftChat = notAllowed("Start a new social draft in your own chat with this agent.");
+
   const draft = Effect.fn("KinSocial.draft")(function* (
     scope: McpInvocationScope,
     input: DraftInput,
   ) {
-    const lead = yield* seat(scope);
+    const lead = yield* liveLead(scope);
+    if (yield* aborted(lead)) return yield* ownDraftChat;
+    const socialOwnerTurn =
+      (yield* isSocialSeat(lead.orgId, lead.agentId)) && (yield* ownerAlone(lead));
+    const person = socialOwnerTurn ? null : yield* mailboxPerson(lead);
+    const chat = socialOwnerTurn ? undefined : yield* turnChat(lead);
+    if (
+      !socialOwnerTurn &&
+      (person === null || chat === undefined || input.postId !== undefined || input.remove === true)
+    )
+      return yield* ownDraftChat;
     const now = yield* Clock.currentTimeMillis;
     const zone = yield* ownerZone(lead.orgId);
     const existing =
@@ -821,7 +860,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         ? undefined
         : (yield* ownerLevelGroup(lead.orgId, existing.groupId))?.label);
     if (groupName === undefined) return yield* invalid('Name the group: "our own" or the client.');
-    const group = yield* groupNamed(lead.orgId, groupName);
+    const group = yield* groupNamed(lead.orgId, groupName, person);
     const accounts = accountsOf(group);
     const wanted = typedName(input.account ?? existing?.accountId ?? "");
     const byId = accounts.find((one) => one.accountId.toLowerCase() === wanted);
@@ -840,7 +879,9 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     // A draft names an account of its own group only; another group's account is refused here.
     if (account === undefined)
       return yield* invalid(
-        `${group.label}'s accounts are ${accounts.map((one) => `${one.name} (${PLATFORM_RULES[one.platform].label}, ${one.accountId})`).join(", ") || "none"}. Name one of those; a post can't go to another group's account.`,
+        !socialOwnerTurn
+          ? "Name a connected account for this group."
+          : `${group.label}'s accounts are ${accounts.map((one) => `${one.name} (${PLATFORM_RULES[one.platform].label}, ${one.accountId})`).join(", ") || "none"}. Name one of those; a post can't go to another group's account.`,
       );
     if (account.problem !== null) return yield* invalid(`${account.name}: ${account.problem}`);
     const atMs = input.at === undefined ? existing?.atMs : atOf(input.at);
@@ -858,12 +899,13 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
           : mediaOf(existing)
         : input.media === ""
           ? null
-          : yield* mediaFile(lead.orgId, input.media);
+          : yield* mediaFile(lead.orgId, input.media, chat?.chatId);
     const problem = mediaProblem(account.platform, caption, media);
     if (problem !== undefined) return yield* invalid(problem);
     const postId = existing?.postId ?? newId("sp_");
     const mediaJson = encodeMedia(media);
     const saved = yield* Effect.gen(function* () {
+      if (!socialOwnerTurn && (yield* mailboxPerson(lead)) !== person) return yield* ownDraftChat;
       if (existing === undefined)
         yield* sql`INSERT INTO kin_social_posts (org_id, post_id, kind, group_id, account_id, caption,
               media_json, at_ms, state, agent_id, created_at, updated_at)
@@ -890,7 +932,9 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     }).pipe(
       sql.withTransaction,
       Effect.provide(context),
-      Effect.mapError(() => unavailable("Avalon Flow couldn't save the draft.")),
+      Effect.mapError((error) =>
+        isKinError(error) ? error : unavailable("Avalon Flow couldn't save the draft."),
+      ),
     );
     if (!saved)
       return yield* invalid(
@@ -902,7 +946,9 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
       account: `${account.name} (${PLATFORM_RULES[account.platform].label})`,
       when: whenLabel(atMs, { zone, locale: KIN_TEXT_LOCALE }),
       state: "draft",
-      next: "Drafts reach the owner only on a card: social_week for this group.",
+      next: socialOwnerTurn
+        ? "Drafts reach the owner only on a card: social_week for this group."
+        : "Saved as a draft. Social can put it on a card for the owner to confirm; nothing will be posted until then.",
     };
   });
 
@@ -1346,20 +1392,22 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
 
   // One pass now, one after every change to a card, and one every few minutes.
   const hub = yield* KinChatHub;
-  const events = yield* hub.subscribeAll;
-  yield* Stream.runForEach(events, (event) => {
-    if (event.type !== "widget.updated" || event.widget.type !== KIN_SOCIAL_WEEK_CARD)
-      return Effect.void;
-    const card = Cards.readWeek(event.widget.state);
-    const making = Option.isSome(card) && card.value.clientReview?.making === true;
-    return making
-      ? makePreview(event.orgId, event.widget.widgetId).pipe(
-          Effect.provide(context),
-          Effect.catchCause((cause) => Effect.logWarning("Kin social preview failed", { cause })),
-        )
-      : runDue;
-  }).pipe(Effect.forkScoped);
-  yield* Effect.forever(runDue.pipe(Effect.andThen(Effect.sleep(TICK)))).pipe(Effect.forkScoped);
+  if (!(yield* isSealed)) {
+    const events = yield* hub.subscribeAll;
+    yield* Stream.runForEach(events, (event) => {
+      if (event.type !== "widget.updated" || event.widget.type !== KIN_SOCIAL_WEEK_CARD)
+        return Effect.void;
+      const card = Cards.readWeek(event.widget.state);
+      const making = Option.isSome(card) && card.value.clientReview?.making === true;
+      return making
+        ? makePreview(event.orgId, event.widget.widgetId).pipe(
+            Effect.provide(context),
+            Effect.catchCause((cause) => Effect.logWarning("Kin social preview failed", { cause })),
+          )
+        : runDue;
+    }).pipe(Effect.forkScoped);
+    yield* Effect.forever(runDue.pipe(Effect.andThen(Effect.sleep(TICK)))).pipe(Effect.forkScoped);
+  }
 
   return KinSocial.of({
     provider,
@@ -1378,7 +1426,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     week: Effect.fn("KinSocial.week")((scope, input) => week(scope, input), bind),
     pack: Effect.fn("KinSocial.pack")((scope, input) => pack(scope, input), bind),
     isSocialSeat,
-    runDue,
+    runDue: unlessSealed(runDue),
   });
 });
 

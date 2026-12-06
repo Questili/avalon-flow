@@ -1272,6 +1272,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_pulse_nudges: "agent_id person_id",
   kin_pulse_told: "person_id",
   kin_push_devices: "person_id",
+  // Phone decisions grant no authority and age out after seven days, even if the person leaves.
+  kin_push_outcomes: "person_id",
   kin_push_rings: "person_id",
   // Their devices go with their access, so nothing is withdrawn to them; the rows age out in 7 days.
   kin_push_sent: "person_id",
@@ -1290,6 +1292,10 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_records:
     "asked_by_person_id assigned_by_agent_id assigned_by_person_id created_by_id handed_back_id marked_by_person_id notes_by owner_id title_by waiting_on_id",
   kin_retirement_holds: "agent_id",
+  // Scheduled keeps its history and pauser attribution; a removed setter can never run the item.
+  kin_scheduled_admissions: "person_id",
+  kin_scheduled_control: "paused_by",
+  kin_scheduled_memory: "owner_person_id",
   kin_schedules: "agent_id said_by",
   kin_session_bindings: "person_id",
   kin_shadow_entries: "agent_id",

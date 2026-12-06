@@ -319,6 +319,8 @@ it.effect(
         yield* tickAt(ctx, NOW);
         const [card] = yield* cards(ctx);
         const before = yield* ctx.records.get(ctx.orgId, "W-1");
+        yield* ctx.sql`UPDATE kin_people SET quiet_hours_json = '{"from":"10:00","to":"10:45"}'
+          WHERE org_id = ${ctx.orgId} AND person_id = ${zoyaId}`;
         yield* tap(ctx, arjunId, card!, "Done");
         const after = yield* ctx.records.get(ctx.orgId, "W-1");
         assert.strictEqual(after?.state, "open");

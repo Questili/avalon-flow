@@ -13,6 +13,7 @@ import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
 
 import * as KinBlocks from "../blocks/KinBlocks.ts";
+import { toolAttempt } from "../lead/AgentSession.ts";
 import { DAY_MS } from "../durations.ts";
 import { runKinMigrations } from "../persistence/KinMigrations.ts";
 import { blocksCommand } from "./blocksCommand.ts";
@@ -24,13 +25,13 @@ it.effect("prints grouped counts, scoped to a company and the requested days", (
     const base = yield* fs.makeTempDirectoryScoped({ prefix: "kin-blocks-" });
     const state = path.join(base, "userdata");
     yield* fs.makeDirectory(state);
-    const orgId = KinOrgId.make("kin-default");
+    const orgId = KinOrgId.make("fixture");
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* runKinMigrations();
-      yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Fixture', '1970-01-01'), ('other', 'Other', '1970-01-01')`;
+      yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Fixture', '1970-01-01')`;
       const { record } = yield* KinBlocks.KinBlocks;
-      const hit = { orgId, rule: "role", attempted: "kin.example", place: "member" };
+      const hit = { orgId, rule: "role", attempted: "kin.blocks.top", place: "member" } as const;
       yield* record(hit);
       yield* TestClock.adjust(3 * DAY_MS);
       yield* record(hit);
@@ -38,10 +39,9 @@ it.effect("prints grouped counts, scoped to a company and the requested days", (
       yield* record({
         ...hit,
         rule: "tool.other_machine",
-        attempted: "delegate_task",
+        attempted: toolAttempt("delegate_task"),
         place: "owner",
       });
-      yield* record({ ...hit, orgId: KinOrgId.make("other") });
     }).pipe(
       Effect.provide(
         KinBlocks.layer.pipe(
@@ -58,9 +58,9 @@ it.effect("prints grouped counts, scoped to a company and the requested days", (
       "2",
     ]);
     assert.deepStrictEqual(yield* TestConsole.logLines, [
-      "Rule\tAttempted\tWhere\tCount",
-      "role\tkin.example\tmember\t2",
-      "tool.other_machine\tdelegate_task\towner\t1",
+      "Company\tRule\tDetail\tAttempted\tWhere\tCount",
+      "fixture\trole\t\tkin.blocks.top\tmember\t2",
+      "fixture\ttool.other_machine\t\tdelegate_task\towner\t1",
     ]);
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, TestConsole.layer, NetService.layer))),
 );

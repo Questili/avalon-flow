@@ -312,7 +312,7 @@ function TopBlocks(props: { readonly environmentId: EnvironmentId; readonly orgI
       ) : (
         <ul className="flex flex-col divide-y rounded-lg border">
           {groups.map((group) => (
-            <li key={`${group.rule}|${group.attempted}|${group.place}`}>
+            <li key={`${group.rule}|${group.detail ?? ""}|${group.attempted}|${group.place}`}>
               <TopRow {...props} days={days} group={group} />
             </li>
           ))}
@@ -329,7 +329,7 @@ function TopRow(props: {
   readonly group: KinBlockGroup;
 }) {
   const { group } = props;
-  const rule = kinBlockRule(group.rule);
+  const rule = kinBlockRule(group.rule, group.detail);
   return (
     <Collapsible>
       <CollapsibleTrigger className="group flex w-full items-start gap-2 px-3 py-2.5 text-left outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
@@ -342,7 +342,7 @@ function TopRow(props: {
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div className="flex flex-col gap-3 px-3 pb-3 ps-9">
-          <RuleFacts rule={group.rule} />
+          <RuleFacts rule={group.rule} detail={group.detail} />
           <BlockList
             key={props.days}
             environmentId={props.environmentId}
@@ -350,6 +350,7 @@ function TopRow(props: {
               orgId: props.orgId,
               days: props.days,
               rule: group.rule,
+              ...(group.detail === undefined ? {} : { detail: group.detail }),
               attempted: group.attempted,
               place: group.place,
             }}
@@ -362,8 +363,8 @@ function TopRow(props: {
   );
 }
 
-function RuleFacts(props: { readonly rule: string }) {
-  const rule = kinBlockRule(props.rule);
+function RuleFacts(props: { readonly rule: string; readonly detail?: string | null | undefined }) {
+  const rule = kinBlockRule(props.rule, props.detail);
   return (
     <div className="flex flex-col gap-1 text-xs">
       <p className="text-foreground">{rule.stops}</p>
@@ -487,7 +488,7 @@ function BlockList(props: {
 
 function BlockRow(props: { readonly block: KinBlock; readonly showRule: boolean }) {
   const { block } = props;
-  const rule = kinBlockRule(block.rule);
+  const rule = kinBlockRule(block.rule, block.detail);
   const who = [
     formatKinWhen(DateTime.toEpochMillis(block.at), "dateTime"),
     block.agent === null ? null : (block.agent.name ?? block.agent.agentId),
@@ -504,6 +505,11 @@ function BlockRow(props: { readonly block: KinBlock; readonly showRule: boolean 
       </span>
       {props.showRule && rule.shown !== null ? (
         <span className="line-clamp-2 text-muted-foreground">“{rule.shown}”</span>
+      ) : null}
+      {block.releaseAt != null ? (
+        <span className="text-muted-foreground">
+          {COPY.releaseAt(formatKinWhen(DateTime.toEpochMillis(block.releaseAt), "dateTime"))}
+        </span>
       ) : null}
       <span className="break-all text-muted-foreground">{who.join(" · ")}</span>
     </div>

@@ -1,3 +1,5 @@
+import * as KinBlocks from "../blocks/KinBlocks.ts";
+import { codingAgentSource } from "../lead/OutsideContent.ts";
 import { cutText } from "../text.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
@@ -24,6 +26,7 @@ import {
   MessageId,
   formatKinWhen,
   type KinAgentId,
+  type KinMessage,
   type KinTroubleCause,
   type KinOrgId,
   type KinPersonId,
@@ -103,7 +106,7 @@ import * as KinLevels from "../lead/KinLevels.ts";
 import { leftNote } from "../lead/Handoff.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { leftKind, nextCheckIn } from "../pulse/leftForCheckIn.ts";
-import { holdLine, personQuietUntil } from "../triggers/quietHold.ts";
+import { holdLine, personQuiet } from "../triggers/quietHold.ts";
 import { shortHash } from "../shortHash.ts";
 import { accessSql } from "../people/KinAccess.ts";
 import { activityAt, waitWhileActive } from "../lead/runSilence.ts";
@@ -422,6 +425,7 @@ type Wake = {
   lane: Lane;
   readonly startedByPerson: boolean;
   readonly startingVoice: Lane["voice"];
+  droppedReasons?: Set<"reply.quiet" | "reply.skipped">;
   readonly lock: Semaphore.Semaphore;
   readonly updates: Array<string>;
   sendReceipt?: {
@@ -562,6 +566,7 @@ type AnswerItem = Extract<OrchestrationV2TurnItem, { type: "assistant_message" }
 /** The model's own words. Its reasoning never reaches a chat, even shown as an update. */
 const isAnswer = (item: OrchestrationV2TurnItem) =>
   item.type === "assistant_message" && !isClaudeThinkingItem(item);
+const encodeReplyIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(KinMessageId)));
 const withoutNul = (text: string) => text.replaceAll("\u0000", "");
 const textOf = (item: AnswerItem, projection?: Pick<OrchestrationV2ThreadProjection, "messages">) =>
   withoutNul(
@@ -618,17 +623,37 @@ const make = Effect.gen(function* () {
   );
   // The messages the model had read before a reply are answered for good, in the reply's own
   // transaction (the gate's `bind`): no restart finds the reply stored and its message unanswered.
-  const repliedBy = (wake: Wake, ordinal: number) => () =>
-    Effect.gen(function* () {
-      const eventIds = wake.heard
-        .filter((one) => one.ordinal < ordinal)
-        .flatMap((one) => one.eventIds);
-      if (eventIds.length === 0) return;
-      const now = yield* Clock.currentTimeMillis;
-      yield* sql`UPDATE kin_events SET replied_at = COALESCE(replied_at, ${now})
+  const repliedBy =
+    (wake: Wake, ordinal: number) =>
+    (messages: ReadonlyArray<KinMessage> = []) =>
+      Effect.gen(function* () {
+        const eventIds = wake.heard
+          .filter((one) => one.ordinal < ordinal)
+          .flatMap((one) => one.eventIds);
+        if (eventIds.length === 0) return;
+        const now = yield* Clock.currentTimeMillis;
+        const ids = yield* encodeReplyIds(messages.map((message) => message.messageId)).pipe(
+          Effect.orDie,
+        );
+        yield* sql`UPDATE kin_events SET replied_at = COALESCE(replied_at, ${now}),
+          json = CASE WHEN ${messages.length} > 0 AND tag = 'chat.message' AND EXISTS (
+            SELECT 1 FROM kin_event_outside stamp
+            WHERE stamp.org_id = kin_events.org_id AND stamp.event_id = kin_events.event_id
+              AND instr(stamp.outside_from, ${codingAgentSource("")}) = 1
+          ) THEN json_set(json, '$._keyReply', json((
+            SELECT json_group_array(id ORDER BY batch, position) FROM (
+              SELECT value AS id, 0 AS batch, key AS position FROM json_each(kin_events.json, '$._keyReply')
+              UNION ALL
+              SELECT value, 1, key FROM json_each(${ids}) AS added
+              WHERE NOT EXISTS (
+                SELECT 1 FROM json_each(kin_events.json, '$._keyReply') AS prior
+                WHERE prior.value = added.value
+              )
+            )
+          ))) ELSE json END
         WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId}
           AND event_id IN ${sql.in(eventIds)}`;
-    });
+      });
   const markReplied = Effect.fn("KinReplyBridge.markReplied")(
     function* (wake: Wake, ordinal: number) {
       yield* repliedBy(wake, ordinal)();
@@ -762,7 +787,7 @@ const make = Effect.gen(function* () {
           intent: wake.lane.mode === "reply" ? "answer" : "evidence",
           ...(options.answers === false ? {} : { reply: true as const }),
         })),
-        options.answers === false ? Effect.void : repliedBy(wake, ordinal)(),
+        options.answers === false ? () => Effect.void : repliedBy(wake, ordinal),
       )
       .pipe(
         Effect.tap((messages) =>
@@ -814,7 +839,7 @@ const make = Effect.gen(function* () {
           ...input,
           ...(slot.earlier === true ? { onlyIfLast: true as const } : {}),
         },
-        repliedBy(wake, ordinal),
+        (message) => repliedBy(wake, ordinal)([message]),
       )
       .pipe(
         Effect.map((message) => {
@@ -1142,6 +1167,24 @@ const make = Effect.gen(function* () {
       !(yield* answered(wake))
     )
       held.push(note);
+    const droppedReply = Effect.fnUntraced(
+      function* (rule: "reply.quiet" | "reply.skipped") {
+        const recorded = (wake.droppedReasons ??= new Set());
+        if (recorded.has(rule)) return;
+        recorded.add(rule);
+        yield* KinBlocks.record({
+          orgId: wake.orgId,
+          agentId: wake.agentId,
+          wakeupId: wake.wakeupId,
+          chatId: wake.lane.chatId,
+          personId: yield* KinBlocks.turnAsker(wake),
+          place: "chat",
+          attempted: "reply",
+          rule,
+        });
+      },
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
     const slots = [...Map.groupBy(held, (segment) => slotKey(wake, segment.ordinal))];
     for (const [index, [slot, segments]] of slots.entries()) {
       const heldText = uniqueParagraphs(segments.map((segment) => segment.text).join("\n\n"));
@@ -1160,12 +1203,15 @@ const make = Effect.gen(function* () {
         (wake.skipped?.dropText === true && steer <= wake.skipped.lastSteer)
       ) {
         yield* drop;
+        if (!stopped && wake.skipped?.dropText === true && steer <= wake.skipped.lastSteer)
+          yield* droppedReply("reply.skipped");
         continue;
       }
       const text = yield* replyText(wake, heldText);
       const last = segments.at(-1)!;
       if (wake.lane.team === true || wake.lane.quiet === true) {
         setOutcome("dropped");
+        yield* droppedReply("reply.quiet");
         continue;
       }
       if (text === "") {
@@ -1286,6 +1332,8 @@ const make = Effect.gen(function* () {
           body: text,
           audience: "chat",
           at: next.fallbackAt,
+          deferred: "check_in",
+          wakeupId: wake.wakeupId,
           agentId: wake.agentId,
         }).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
@@ -2486,12 +2534,12 @@ const make = Effect.gen(function* () {
               ? "Nothing was lost: the next check-in covers it."
               : `The next check-in covers it, except ${left.join(" and ")}.`
           }`;
-          const quietUntil = yield* personQuietUntil(
+          const wait = yield* personQuiet(
             orgId,
             owner.personId,
             yield* Clock.currentTimeMillis,
           ).pipe(provide);
-          if (quietUntil !== undefined) {
+          if (wait.quiet) {
             yield* holdLine({
               orgId,
               chatId,
@@ -2499,7 +2547,9 @@ const make = Effect.gen(function* () {
               key: messageId,
               body,
               audience: "owner",
-              at: quietUntil,
+              at: wait.endsAt,
+              wakeupId,
+              quiet: wait.why,
             }).pipe(provide);
             return;
           }

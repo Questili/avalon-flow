@@ -17,6 +17,7 @@ import { DeferralSnapshot, deferralTriggerId } from "../triggers/deferrals.ts";
 import { settleStandingReminder } from "../triggers/standingReminder.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { iso } from "../dayText.ts";
+import { scheduledMoved } from "../scheduled/wait.ts";
 
 const decodeCard = Schema.decodeUnknownEffect(KinReminderCard);
 // Suspended: `deferrals.ts` reaches this module through the chat service, mid-load.
@@ -100,6 +101,7 @@ export const applyReminderTap = Effect.fn("KinReminderCard.apply")(function* (
   if (action === "change") return null;
   if (card.status === "done") return yield* invalid("This reminder is already done.");
   const orgId = widget.orgId;
+  yield* scheduledMoved(orgId);
   const [run] = yield* sql<{ state: string; snapshot: string }>`SELECT state,
       snapshot_json AS snapshot FROM kin_deferral_runs
     WHERE org_id = ${orgId} AND item_id = ${card.itemId} AND on_due = 'remind' ORDER BY item_id`;

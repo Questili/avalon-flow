@@ -1,8 +1,11 @@
+import { isSealed, unlessSealed } from "../replay/sealed.ts";
+import { KinScheduled } from "../scheduled/KinScheduled.ts";
 import { registerToolkit } from "../mcp/registerToolkit.ts";
 import * as SocialMcp from "../social/mcp.ts";
 import * as SalesMcp from "../sales/mcp.ts";
 import * as ConnectionsMcp from "../connections/mcp.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
+import * as SealedScheduler from "../replay/sealedScheduler.ts";
 import * as Routines from "../triggers/routines.ts";
 import * as DeferralFlow from "../triggers/deferralFlow.ts";
 import * as ScheduledTasks from "../triggers/scheduledTasks.ts";
@@ -35,6 +38,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as MemoryConfig from "../memory/MemoryConfig.ts";
+import { whyHealthState } from "../why/healthState.ts";
 import { devMemoryRepository } from "../memory/devMemory.ts";
 import { ServerConfig } from "../../config.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
@@ -144,7 +148,7 @@ const routineRuntime = Layer.mergeAll(
         const initialPass = yield* OfflineCatchUp.InitialPass;
         return initialPass?.observe(scheduler) ?? scheduler;
       }),
-    ).pipe(Layer.provide(Scheduler.layer)),
+    ).pipe(Layer.provide(SealedScheduler.layer)),
   ),
 );
 const dreamRuntime = DreamRunner.layer.pipe(
@@ -250,6 +254,8 @@ const runner = Layer.effectDiscard(
     const memory = yield* Memory.Memory;
     const stop = yield* KinStop.KinStop;
     const ownerTimeZone = yield* Effect.serviceOption(OwnerTimeZone.KinOwnerTimeZone);
+    const scheduled = yield* Effect.serviceOption(KinScheduled);
+    const native = yield* Effect.serviceOption(KinSchedules.KinSchedules);
     // The owner's Undo on a memory change card runs on this runtime's writer.
     const writer = yield* Effect.serviceOption(Writer.MemoryWriter);
     const memoryChanges = yield* Effect.serviceOption(KinMemoryChanges);
@@ -257,7 +263,7 @@ const runner = Layer.effectDiscard(
     const hub = yield* KinChatHub;
     const team = yield* Effect.serviceOption(Team.KinTeam);
     // A cleared chat's messages are gone, so are the words memory quoted from them.
-    if (Option.isSome(writer))
+    if (!(yield* isSealed) && Option.isSome(writer))
       yield* (yield* hub.subscribeAll).pipe(
         Stream.filter((event) => event.type === "chat.cleared"),
         Stream.runForEach((event) => stripQuotes(writer.value, event.orgId)),
@@ -318,8 +324,19 @@ const runner = Layer.effectDiscard(
       yield* stop.attach({ ...(yield* KinStop.makeFanOut(routines)), abort: runner.abort });
       if (Option.isSome(routines) && Option.isSome(ownerTimeZone))
         yield* ownerTimeZone.value.attach(routines.value);
-      yield* runner.start.pipe(Effect.provideContext(context));
-    }).pipe(forkParked);
+      if (Option.isSome(native) && Option.isSome(scheduled))
+        yield* scheduled.value.attach(native.value);
+      const startRunner = (initialPass?.chatReady ?? Effect.void).pipe(
+        Effect.timeoutOrElse({
+          duration: "1 minute",
+          orElse: () => Effect.logWarning("Kin chat catch-up did not finish before runner startup"),
+        }),
+        Effect.andThen(
+          runner.start.pipe(Effect.provideContext(context), Effect.withSpan("WakeupRunner.start")),
+        ),
+      );
+      yield* unlessSealed(startRunner);
+    }).pipe(Effect.withSpan("KinLead.activate"), forkParked);
   }),
 ).pipe(
   Layer.provide(WakeupRunner.layer),
@@ -375,7 +392,7 @@ const registration = Layer.mergeAll(
   registerToolkit(withAlwaysLoaded(KinPulseToolkit), pulseHandlers),
 );
 const toolkit = LeadMemory.layer.pipe(
-  Layer.provide(KinSchedules.layer),
+  Layer.provideMerge(KinSchedules.layer),
   Layer.provideMerge(Writer.layer),
   Layer.provide(memoryPullRequests),
   Layer.provide(LeadMemory.authority),
@@ -404,6 +421,7 @@ const documents = Layer.merge(Render.layer, PictureRenderer.layer).pipe(
 // Once per item, at every start: what leads tracked before Work existed becomes entries.
 const workImport = Layer.effectDiscard(
   Effect.gen(function* () {
+    if (yield* isSealed) return;
     const memory = yield* Memory.Memory;
     const { repositories } = yield* MemoryConfig.MemoryConfig;
     yield* Effect.forEach(
@@ -433,6 +451,7 @@ const workImport = Layer.effectDiscard(
 // written (`gendocs/amounts.ts`).
 const issuedAmounts = Layer.effectDiscard(
   Effect.gen(function* () {
+    if (yield* isSealed) return;
     const sql = yield* SqlClient.SqlClient;
     // A startup scan across orgs: only those holding such an invoice not yet named.
     const orgs = yield* sql<{ orgId: KinOrgId }>`SELECT DISTINCT n.org_id AS "orgId"
@@ -470,32 +489,36 @@ const issuedAmounts = Layer.effectDiscard(
 );
 // At every start: a draft with a document and no amount takes its document's (`gendocs/amounts.ts`).
 const draftAmounts = Layer.effectDiscard(
-  fillDraftAmounts().pipe(
-    Effect.tap((filled) =>
-      filled === 0
-        ? Effect.void
-        : Effect.logInfo("Kin gave drafts their documents' amounts", { filled }),
-    ),
-    Effect.catchCause((cause) =>
-      Effect.logWarning(
-        "Kin couldn't give drafts their documents' amounts; the next start tries again",
-        {
-          cause: Cause.pretty(cause),
-        },
+  unlessSealed(
+    fillDraftAmounts().pipe(
+      Effect.tap((filled) =>
+        filled === 0
+          ? Effect.void
+          : Effect.logInfo("Kin gave drafts their documents' amounts", { filled }),
       ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning(
+          "Kin couldn't give drafts their documents' amounts; the next start tries again",
+          {
+            cause: Cause.pretty(cause),
+          },
+        ),
+      ),
+      forkParked,
     ),
-    forkParked,
   ),
 );
 // Once per project, at every start: Kin's projects from before it archived them at creation.
 const earlierProjects = Layer.effectDiscard(
-  archiveEarlierKinProjects().pipe(
-    Effect.catchCause((cause) =>
-      Effect.logWarning("Kin couldn't archive its earlier projects; the next start tries again", {
-        cause: Cause.pretty(cause),
-      }),
+  unlessSealed(
+    archiveEarlierKinProjects().pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin couldn't archive its earlier projects; the next start tries again", {
+          cause: Cause.pretty(cause),
+        }),
+      ),
+      forkParked,
     ),
-    forkParked,
   ),
 );
 const production = withServices(
@@ -532,9 +555,13 @@ const configured = <R, R2>(
   type WithMemory = ReturnType<typeof withMemory>;
   type Runtime = Layer.Layer<never, Layer.Error<WithMemory>, Layer.Services<WithMemory> | R2>;
   const selected = Effect.gen(function* () {
+    if (yield* isSealed) return withMemory(MemoryConfig.layer([]));
     const repositories = yield* MemoryConfig.configuredRepositories;
+    const dev = repositories.length > 0 ? undefined : yield* devMemoryRepository();
+    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+    if (Option.isSome(sql))
+      whyHealthState(sql.value).memory = new Set((dev ?? repositories).map((repo) => repo.orgId));
     if (repositories.length > 0) return withMemory(MemoryConfig.layer(repositories));
-    const dev = yield* devMemoryRepository();
     return dev === undefined
       ? withoutMemory
       : withMemory(MemoryConfig.layer(dev, { directMainPush: true }));
@@ -553,12 +580,16 @@ const configured = <R, R2>(
 const unconfigured = containStartup(
   Layer.unwrap(
     Effect.gen(function* () {
+      if (yield* isSealed) return Layer.empty;
       const repositories = yield* MemoryConfig.configuredRepositories;
       if (repositories.length > 0 || (yield* ServerConfig).devUrl !== undefined) return Layer.empty;
       yield* Effect.logError(
         "Kin agents can't run: no memory repository is set (KIN_MEMORY_REPOSITORIES)",
       );
-      return ChatWake.unconfiguredLayer.pipe(Layer.provide(KinChatRepository.layer));
+      return ChatWake.unconfiguredLayer.pipe(
+        Layer.provide(OfflineCatchUp.withoutMemoryLayer),
+        Layer.provide(KinChatRepository.layer),
+      );
     }),
   ),
 );

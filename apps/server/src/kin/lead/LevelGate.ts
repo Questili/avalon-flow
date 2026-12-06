@@ -1,3 +1,5 @@
+import type { KinBlockRuleId } from "@t3tools/contracts";
+import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { choiceCardState } from "../widgets/choiceCard.ts";
 import {
   KinChatError,
@@ -40,12 +42,14 @@ import {
   askedIn,
   destination,
   effectiveAudience,
+  turnAsker,
   turnChat,
   turnPeople,
 } from "./Audience.ts";
 import * as KinLevels from "./KinLevels.ts";
 import { directKey } from "./LeadAccess.ts";
 import { OUTSIDE_ASK, outsideStamp } from "./OutsideContent.ts";
+import { queuePersonPush } from "../push/personPost.ts";
 import { holdFor, holdLine, urgentNow } from "../triggers/quietHold.ts";
 import { unreadableBy } from "../work/teamView.ts";
 
@@ -60,6 +64,7 @@ type PostToInput = PostInput & {
   readonly urgent?: string | undefined;
   /** It waits at least until then, as a nudge does for their working hours. */
   readonly notBefore?: number | undefined;
+  readonly heldWords?: "relay_delivery" | "recipient_not_signed_in" | undefined;
   /** Another person's words the agent passes on (`kin_relay`), drawn as sent by them. */
   readonly relay?: KinMessageRelay | undefined;
 };
@@ -78,6 +83,8 @@ export const isHeld = (posted: KinMessage | HeldPost): posted is HeldPost =>
 type WidgetInput = Parameters<KinChatService["Service"]["upsertWidget"]>[1];
 type AskInput = Parameters<KinChatService["Service"]["ask"]>[1];
 type AskToInput = AskInput & {
+  readonly urgent?: true;
+  readonly requestedBy?: { readonly personId: KinPersonId; readonly chatId: KinChatId };
   readonly revise?: Pick<
     Parameters<KinChatService["Service"]["reviseChoice"]>[0],
     "widgetId" | "expectedRevision"
@@ -104,7 +111,7 @@ export class KinLevelGate extends Context.Service<
       agent: AgentIdentity,
       chatId: KinChatId,
       parts: ReadonlyArray<Omit<PostInput, "chatId">>,
-      bind: Effect.Effect<void, SqlError.SqlError>,
+      bind: (messages: ReadonlyArray<KinMessage>) => Effect.Effect<void, SqlError.SqlError>,
     ) => Effect.Effect<ReadonlyArray<KinMessage>, KinChatError>;
     /**
      * A message written for one teammate, in their own direct chat with the lead. An owner-level
@@ -305,6 +312,56 @@ const make = Effect.gen(function* () {
     message: "You can't post in this chat. Nothing was sent.",
   });
 
+  const chatRules = new Map<string, KinBlockRuleId>([
+    [AUDIENCE_MOVED, "level.audience_moved"],
+    [SHARED_ELSEWHERE, "level.shared_destination"],
+    [SHARED_OTHER_CHAT, "level.shared_read"],
+    [OTHERS_CHAT, "level.private_read"],
+    [SHARED_REFUSAL, "tool.shared"],
+    [OUTSIDE_ASK, "level.outside_ask"],
+    ["The floor is not granted.", "floor.not_granted"],
+    ["Agent notice limit reached.", "floor.notice_limit"],
+  ]);
+  const recordGate = Effect.fn("KinLevelGate.recordRefusal")(
+    function* (
+      agent: AgentIdentity,
+      error: unknown,
+      attempted: "chat_read" | "chat_write",
+      chatId: KinChatId,
+    ) {
+      let rule: KinBlockRuleId | undefined;
+      if (isPrivateDestination(error)) rule = "level.private_destination";
+      else if (error === notAllowed || isLevelRefused(error)) rule = "level.post";
+      else if (isChatError(error)) {
+        const message = error.message;
+        rule = chatRules.get(message);
+        if (
+          rule === undefined &&
+          message.startsWith("Nothing was sent: ") &&
+          message.endsWith("Send it again without that, or ask the owner to share it with them.")
+        )
+          rule = "level.unreadable";
+      }
+      if (rule === undefined) return;
+      const turn = yield* turnOf(agent);
+      yield* KinBlocks.record({
+        orgId: agent.orgId,
+        agentId: agent.agentId,
+        chatId,
+        wakeupId: turn?.wakeupId,
+        personId: turn === undefined ? undefined : yield* KinBlocks.turnAsker(turn),
+        rule,
+        detail: rule === "tool.shared" ? "shared" : undefined,
+        attempted,
+        place: "chat",
+      });
+    },
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.catchCause(() =>
+      Effect.logWarning("Avalon Flow couldn't identify a blocked chat action", { dropped: 1 }),
+    ),
+  );
+
   // Said once per wake-up in the lead's owner chat, so a routine's lost post isn't silent.
   const tellOwner = Effect.fn("KinLevelGate.tellOwner")(
     function* (turn: Turn, chatId: KinChatId) {
@@ -426,6 +483,7 @@ const make = Effect.gen(function* () {
             }),
           )
           .pipe(
+            Effect.tapError((error) => recordGate(agent, error, "chat_write", chatId)),
             Effect.catch((error) =>
               isPrivateDestination(error)
                 ? tellOwner(error, chatId).pipe(
@@ -474,10 +532,22 @@ const make = Effect.gen(function* () {
       input: AskToInput,
       bind: (widget: KinWidget | null) => Effect.Effect<void, SqlError.SqlError>,
     ) {
-      if (input.revise === undefined)
-        return yield* chat
-          .ask({ ...agent, hostPosted: true }, { ...input, forChat: true })
-          .pipe(Effect.tap(bind));
+      if (input.revise === undefined) {
+        const widget = yield* chat.ask({ ...agent, hostPosted: true }, { ...input, forChat: true });
+        yield* bind(widget);
+        if (input.requestedBy !== undefined && input.requestedBy.personId !== personId)
+          yield* queuePersonPush(
+            {
+              ...widget,
+              personId,
+              senderId: input.requestedBy.personId,
+              sourceChatId: input.requestedBy.chatId,
+              urgent: input.urgent === true,
+            },
+            chat,
+          );
+        return widget;
+      }
       yield* input.recheck ?? Effect.void;
       return yield* chat.reviseChoice({
         orgId: agent.orgId,
@@ -517,6 +587,8 @@ const make = Effect.gen(function* () {
         return yield* new KinChatError({ reason: "not_allowed", message: OTHERS_CHAT });
       return yield* chat.read(agent, input);
     },
+    (effect, agent, input) =>
+      effect.pipe(Effect.tapError((error) => recordGate(agent, error, "chat_read", input.chatId))),
     Effect.catchIf(
       (error) => !isChatError(error),
       (error) =>
@@ -550,7 +622,7 @@ const make = Effect.gen(function* () {
         agent,
         chatId,
         Effect.forEach(parts, (part) => chat.send(agent, { ...part, chatId })).pipe(
-          Effect.tap(() => bind),
+          Effect.tap(bind),
         ),
       ),
     ),
@@ -574,11 +646,18 @@ const make = Effect.gen(function* () {
                   },
                   chat,
                 );
+          const turn = yield* turnOf(agent);
+          const senderId =
+            input.relay?.personId ?? (turn === undefined ? null : yield* turnAsker(turn));
           const held =
             input.urgent === undefined
               ? yield* holdFor({ ...where, notBefore: input.notBefore })
               : undefined;
-          if (held !== undefined)
+          if (
+            held !== undefined &&
+            (senderId === null || senderId === personId || held.why === "away")
+          ) {
+            const scheduled = input.notBefore !== undefined && held.at === input.notBefore;
             return {
               _tag: "held" as const,
               zone: held.zone,
@@ -589,12 +668,15 @@ const make = Effect.gen(function* () {
                 body: input.body,
                 audience: "chat",
                 at: held.at,
-                quiet: input.notBefore === undefined ? held.why : undefined,
+                quiet: scheduled ? undefined : held.why,
+                deferred: scheduled ? "scheduled" : undefined,
+                told: input.heldWords,
                 wakeupId: agent.wakeupId,
                 agentId: agent.agentId,
                 relay: input.relay,
               }),
             };
+          }
           const sent = yield* chat.send(agent, {
             chatId: input.chatId,
             clientMessageId: input.clientMessageId,
@@ -603,6 +685,20 @@ const make = Effect.gen(function* () {
             forChat: true,
             ...(input.relay === undefined ? {} : { relay: input.relay }),
           });
+          if (senderId !== null && senderId !== personId) {
+            const source = turn === undefined ? undefined : yield* turnChat(turn);
+            yield* queuePersonPush(
+              {
+                ...where,
+                senderId,
+                messageId: sent.messageId,
+                urgent: input.urgent !== undefined,
+                ...(source === undefined ? {} : { sourceChatId: KinChatId.make(source.chatId) }),
+                ...(input.notBefore === undefined ? {} : { notBefore: input.notBefore }),
+              },
+              chat,
+            );
+          }
           return replaced === 0 ? sent : { ...sent, replaced };
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
         { personId, text: input.body },

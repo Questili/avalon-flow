@@ -29,9 +29,11 @@ import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
+import { directChatWith } from "./deferralOrigin.ts";
 import { leadProjectId } from "../lead/leadProject.ts";
 import { type NativeTask, readNativeTask, scheduleState } from "./scheduleLive.ts";
 import { isStrayKinTask, KIN_COMMAND_PREFIX, KIN_TASK_PREFIX } from "./taskIds.ts";
+import { scheduledMoved } from "../scheduled/wait.ts";
 
 export { type NativeTask, readNativeTask, runnable } from "./scheduleLive.ts";
 
@@ -119,6 +121,26 @@ const COLUMNS = `task_id AS "taskId", org_id AS "orgId", schedule_id AS "schedul
   deleted_at AS "deletedAt", loose_at AS "looseAt", check_in AS "checkIn",
   owner_time_json AS "ownerTime"`;
 
+const directSource = (orgId: KinOrgId, itemId: string) =>
+  `kin-settings:scheduled:${orgId}:${itemId}`;
+
+export const directScheduledWords = Effect.fn("KinSchedules.directWords")(function* (
+  sql: SqlClient.SqlClient,
+  row: Pick<
+    KinSchedule,
+    "orgId" | "scheduleId" | "sourceEvent" | "saidBy" | "agentId" | "chatId" | "audience"
+  >,
+) {
+  if (row.audience !== "owner_only" || row.sourceEvent !== directSource(row.orgId, row.scheduleId))
+    return false;
+  const direct = yield* directChatWith(sql, row.orgId, row.saidBy, row.agentId);
+  if (direct !== row.chatId) return false;
+  const [other] = yield* sql`SELECT 1 FROM kin_chat_members WHERE org_id = ${row.orgId}
+    AND chat_id = ${direct} AND principal_kind = 'person' AND left_at IS NULL
+    AND person_id <> ${row.saidBy} ORDER BY member_id LIMIT 1`;
+  return other === undefined;
+});
+
 export const readSchedule = (sql: SqlClient.SqlClient, orgId: KinOrgId, scheduleId: string) =>
   sql<KinSchedule>`SELECT ${sql.literal(COLUMNS)} FROM kin_schedules
     WHERE org_id = ${orgId} AND schedule_id = ${scheduleId}`.pipe(Effect.map((rows) => rows[0]));
@@ -161,12 +183,12 @@ export const listScheduleStates = Effect.fn("KinScheduleLive.list")(function* (
 });
 
 /** Still loose: changed on T3's screen since, it is exact again at the time shown there. */
-export const isAround = (task: NativeTask, looseAt: string | null) =>
+export const isAround = (task: Pick<NativeTask, "timeOfDay">, looseAt: string | null) =>
   looseAt !== null && windowStart(looseAt) === task.timeOfDay;
 
 /** The native schedule as the card shows it; undefined for a shape Kin never saves. */
 export const everyOf = (
-  task: NativeTask,
+  task: Pick<NativeTask, "scheduleType" | "timeOfDay" | "weekdays">,
   looseAt: string | null = null,
 ): MemoryItemEvery | undefined => {
   if (task.scheduleType !== "fixed_time" || task.timeOfDay === null) return undefined;
@@ -352,17 +374,17 @@ const make = Effect.gen(function* () {
     // After the task: a crash between leaves a task with no row, which the sink refuses.
     yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
         source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at,
-        loose_at, check_in, owner_time_json)
+        loose_at, check_in, owner_time_json, scheduled_zone)
       VALUES (${taskId}, ${input.orgId}, ${input.scheduleId}, ${input.agentId}, ${input.chatId},
         ${input.sourceEvent}, ${input.saidBy}, ${input.audience ?? "owner_only"}, ${hash}, ${inbox}, ${input.now},
         ${input.now}, ${input.around === true ? input.every.at : null},
         ${input.checkIn === true ? 1 : 0},
-        ${input.ownerTime === undefined ? null : yield* encodeOwnerTime({ ...input.ownerTime, host: input.every })})
+        ${input.ownerTime === undefined ? null : yield* encodeOwnerTime({ ...input.ownerTime, host: input.every })}, ${hostTimeZone()})
       ON CONFLICT (task_id) DO UPDATE SET agent_id = excluded.agent_id, chat_id = excluded.chat_id,
         pending_enabled = CASE WHEN ${input.resume === true ? 1 : 0} THEN NULL
           ELSE pending_enabled END,
         loose_at = excluded.loose_at, check_in = excluded.check_in,
-        owner_time_json = excluded.owner_time_json,
+        owner_time_json = excluded.owner_time_json, scheduled_zone = excluded.scheduled_zone,
         source_event = excluded.source_event, said_by = excluded.said_by,
         audience = excluded.audience,
         content_sha256 = CASE WHEN ${keep} THEN content_sha256 ELSE excluded.content_sha256 END,
@@ -380,6 +402,7 @@ const make = Effect.gen(function* () {
               ),
       ),
     );
+    yield* scheduledMoved(input.orgId);
   }, Effect.mapError(asChatError));
 
   const cancel = Effect.fn("KinSchedules.cancel")(function* (orgId: KinOrgId, scheduleId: string) {
@@ -389,6 +412,7 @@ const make = Effect.gen(function* () {
     // A tombstone until the next tick closes the card and removes it.
     yield* sql`UPDATE kin_schedules SET deleted_at = COALESCE(deleted_at, ${now}),
       updated_at = ${now} WHERE task_id = ${taskId}`.pipe(Effect.mapError(sqlError));
+    yield* scheduledMoved(orgId);
   }, Effect.mapError(asChatError));
 
   const applyTaps = Effect.fn("KinSchedules.applyTaps")(function* (orgId: KinOrgId) {

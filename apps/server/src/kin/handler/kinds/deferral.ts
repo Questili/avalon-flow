@@ -72,6 +72,8 @@ const decodeSnapshot = Schema.decodeUnknownEffect(Schema.fromJsonString(Deferral
 const encodeSnapshot = Schema.encodeEffect(Schema.fromJsonString(DeferralSnapshot));
 const START_LATE_MS = 30 * 60_000;
 const skipped = { outcome: "skipped" } as const;
+// Decision history settles at the durable hand-off, not the eventual agent or ping delivery.
+const handedOff = { outcome: "queued", settledOnHandoff: true } as const;
 
 export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -141,12 +143,11 @@ export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
         yield* deferredSectionOff(orgId, title, item?.links).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         )
-      ) {
-        return;
-      }
+      )
+        return { outcome: "skipped", code: "section_off", chatId: item?.chat, hold: true } as const;
       if (skippedRecord !== undefined) {
         yield* skipSetAside(orgId, itemId, run, snapshot, skippedRecord, now);
-        return { outcome: "skipped" } as const;
+        return { outcome: "skipped", code: "record_set_aside", chatId: item?.chat } as const;
       }
       const lead = yield* deferralLead(sql, orgId, item);
       // A tap's start needs the item's chat and source event, which the run keeps from here on.
@@ -216,7 +217,7 @@ export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
             from: run.state,
             item,
           }));
-        if (started) return { outcome: "queued" } as const;
+        if (started) return handedOff;
         return yield* ask([]);
       } else if (onDue === "chase") {
         // Inside the transaction, so a chased run always has its ping row.
@@ -227,9 +228,9 @@ export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
         if (failure !== null) return yield* ask([failure]);
         yield* setState("chased");
         return {
-          outcome: "queued",
+          ...handedOff,
           afterCommit: sweeps.request(orgId),
-        } as const;
+        };
       }
       return skipped;
     });
@@ -245,11 +246,13 @@ export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
     const run = yield* readRun(orgId, itemId).pipe(NodeSqliteClient.readOnly);
     if (run?.onDue === "remind") return;
     const dueAt = dueForFire(run, phase, Date.parse(fire.dueAt), now);
-    if (run === undefined || dueAt === undefined) return { act: Effect.succeed(skipped) };
+    if (run === undefined || dueAt === undefined)
+      return { act: Effect.succeed(skipped), obsolete: true } as const;
     const committed = yield* readCommitted(orgId, itemId);
     const prepared = yield* Effect.result(prepareAct(fire, itemId, dueAt, run, committed, now));
     return {
       act: prepared._tag === "Success" ? prepared.success : Effect.fail(prepared.failure),
+      chatId: committed?.head.chat,
       title: committed?.head.title ?? itemId,
     };
   });

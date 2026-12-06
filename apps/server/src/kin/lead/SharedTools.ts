@@ -105,8 +105,8 @@ const ownReminderCancel: Condition = Effect.fnUntraced(function* (turn) {
   return (yield* askersDirectChat(turn, chat.chatId)) || (yield* sharedAsked(turn, chat.chatId));
 });
 
-/** The turn is one person's own (`mailboxPerson`): it may reach their own mailbox, never the company's. */
-const ownMailboxTurn: Condition = Effect.fnUntraced(function* (turn) {
+/** Every chat and person behind this turn belongs to one person's own direct chat. */
+const ownDirectTurn: Condition = Effect.fnUntraced(function* (turn) {
   return (yield* mailboxPerson(turn)) !== null;
 });
 
@@ -263,15 +263,15 @@ export const SHARED_TOOLS = {
   kin_receipt: "refused",
   // Connected services are the owner's accounts, and a person's own mailbox theirs alone, in a
   // turn that is theirs alone; the service decides which again (`turnMailboxes`).
-  kin_connection_tools: ownMailboxTurn,
-  kin_connection_call: ownMailboxTurn,
+  kin_connection_tools: ownDirectTurn,
+  kin_connection_call: ownDirectTurn,
   kin_connection_offer: "refused",
   kin_connection_note: "refused",
   mail_rule: "refused",
-  // The company's and clients' social accounts are the owner's.
+  // Only making a draft is available outside the owner's Social turn.
   social_read: "refused",
   social_lookup: "refused",
-  social_draft: "refused",
+  social_draft: ownDirectTurn,
   social_week: "refused",
   social_pack: "refused",
   ...SALES_SHARED_TOOLS,

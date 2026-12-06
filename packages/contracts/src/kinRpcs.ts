@@ -41,6 +41,7 @@ import { KinLevelRpcs, KIN_LEVEL_RPC_SCOPES } from "./kinLevels.ts";
 import { KinMemoryRpcs, KIN_MEMORY_RPC_SCOPES } from "./kinMemory.ts";
 import { KinWorkRpcs, KIN_WORK_RPC_SCOPES } from "./kinWork.ts";
 import { KinDocsRpcs, KIN_DOCS_RPC_SCOPES } from "./kinDocs.ts";
+import { KinScheduledRpcs } from "./kinScheduled.ts";
 import { KinFilesRpcs, KIN_FILES_RPC_SCOPES } from "./kinFiles.ts";
 import { KinDealRpcs, KIN_DEAL_RPC_SCOPES } from "./kinDeals.ts";
 import { KinImportRpcs, KIN_IMPORT_RPC_SCOPES } from "./kinImport.ts";
@@ -57,6 +58,7 @@ import { KinRecommendationRpcs, KIN_RECOMMENDATION_RPC_SCOPES } from "./kinRecom
 import { KinHostRpcs, KIN_HOST_RPC_SCOPES } from "./kinHostCare.ts";
 import { KinWatchRpcs, KIN_WATCH_RPC_SCOPES } from "./kinWatches.ts";
 import { KinBlocksRpcs, KIN_BLOCKS_RPC_SCOPES } from "./kinBlocks.ts";
+import { KinWhyRpcs, KIN_WHY_RPC_SCOPES } from "./kinWhy.ts";
 import { KinBillRpcs, KIN_BILL_RPC_SCOPES } from "./kinBills.ts";
 import { KinBillSenderRpcs } from "./kinBillSenders.ts";
 import { KinAppRpcs, KIN_APP_RPC_SCOPES } from "./kinApp.ts";
@@ -236,6 +238,7 @@ export const KinRpcs = [
   ...KinImportRpcs,
   ...KinDocsRpcs,
   ...KinFilesRpcs,
+  ...KinScheduledRpcs,
   ...KinFinanceRpcs,
   ...KinNumbersRpcs,
   ...KinMoneyAnswerRpcs,
@@ -258,6 +261,7 @@ export const KinRpcs = [
   ...KinHostRpcs,
   ...KinWatchRpcs,
   ...KinBlocksRpcs,
+  ...KinWhyRpcs,
   ...KinBillRpcs,
   ...KinAppRpcs,
 ] as const;
@@ -300,7 +304,15 @@ export const KIN_RPC_SCOPES = {
   ...KIN_HOST_RPC_SCOPES,
   ...KIN_WATCH_RPC_SCOPES,
   ...KIN_BLOCKS_RPC_SCOPES,
+  ...KIN_WHY_RPC_SCOPES,
   ...KIN_BILL_RPC_SCOPES,
+  "kin.scheduled.list": AuthKinChatScope,
+  "kin.scheduled.get": AuthKinChatScope,
+  "kin.scheduled.pause": AuthKinChatScope,
+  "kin.scheduled.resume": AuthKinChatScope,
+  "kin.scheduled.delete": AuthKinChatScope,
+  "kin.scheduled.runNow": AuthKinChatScope,
+  "kin.scheduled.edit": AuthKinChatScope,
   "kin.budget.get": AuthKinChatScope,
   "kin.budget.set": AuthKinChatScope,
   "kin.org.get": AuthKinChatScope,
@@ -371,6 +383,13 @@ const KIN_RPC_ACCESS = {
   "kin.groups.setLead": "owner_level",
   "kin.groups.rename": "owner_level",
   "kin.groups.delete": "owner_level",
+  "kin.scheduled.list": "person",
+  "kin.scheduled.get": "person",
+  "kin.scheduled.pause": "person",
+  "kin.scheduled.resume": "person",
+  "kin.scheduled.delete": "person",
+  "kin.scheduled.runNow": "person",
+  "kin.scheduled.edit": "person",
   "kin.budget.get": "owner_level",
   "kin.budget.set": "owner_level",
   "kin.org.get": "person",
@@ -392,7 +411,7 @@ const KIN_RPC_ACCESS = {
   "kin.lead.resume": "owner_level",
   "kin.agents.defaults": "owner_level",
   "kin.agents.defaults.set": "owner_level",
-  "kin.lead.interrupt": "owner_level",
+  "kin.lead.interrupt": "person",
   "kin.lead.create": "owner_level",
   "kin.triggers.getTimeZone": "person",
   "kin.triggers.setTimeZone": "owner_level",
@@ -442,7 +461,7 @@ const KIN_RPC_ACCESS = {
   // Whoever may edit the entry (`can.edit`); the service checks.
   "kin.work.linkAdd": "person",
   "kin.work.linkRemove": "person",
-  "kin.work.projectNote": "owner_level",
+  "kin.work.projectNote": "person",
   "kin.work.confirm": "owner_level",
   "kin.work.share": "owner_level",
   "kin.work.decline": "owner_level",
@@ -458,7 +477,7 @@ const KIN_RPC_ACCESS = {
   "kin.work.createContact": "person",
   "kin.work.updateContact": "person",
   "kin.work.createProject": "owner_level",
-  "kin.work.updateProject": "owner_level",
+  "kin.work.updateProject": "person",
   // The project's lead too: the service checks who leads it (`teamGuard`).
   "kin.work.projectPeople": "person",
   "kin.work.logTouch": "person",
@@ -487,14 +506,14 @@ const KIN_RPC_ACCESS = {
   "kin.docs.get": "person",
   "kin.docs.history": "person",
   "kin.docs.diff": "person",
-  "kin.docs.restore": "owner_level",
+  "kin.docs.restore": "person",
   "kin.docs.subscribe": "person",
   "kin.search": "person",
   "kin.docs.recipes": "owner_level",
   "kin.docs.render": "owner_level",
   "kin.docs.undoRecipe": "owner_level",
   "kin.docs.label": "owner_level",
-  "kin.docs.file": "owner_level",
+  "kin.docs.file": "person",
   "kin.docs.clearRecipeLabel": "owner_level",
   "kin.docs.labelRecipe": "owner_level",
   "kin.docs.setDefaultRecipe": "owner_level",
@@ -624,6 +643,12 @@ const KIN_RPC_ACCESS = {
   "kin.host.statusList": "owner_level",
   "kin.blocks.top": "owner_level",
   "kin.blocks.recent": "owner_level",
+  "kin.why.turns": "owner_level",
+  "kin.why.health": "owner_level",
+  "kin.why.held": "owner_level",
+  "kin.why.push": "owner_level",
+  "kin.why.chat": "owner_level",
+  "kin.why.triggers": "owner_level",
   "kin.host.freeSpace": "owner_level",
   "kin.host.backUpNow": "owner_level",
   "kin.host.retry": "owner_level",
@@ -765,6 +790,12 @@ export const KIN_RPC_AGGREGATES = {
   "kin.host.statusList": "kin-host",
   "kin.blocks.top": "kin-host",
   "kin.blocks.recent": "kin-host",
+  "kin.why.turns": "kin-host",
+  "kin.why.health": "kin-host",
+  "kin.why.held": "kin-host",
+  "kin.why.push": "kin-host",
+  "kin.why.chat": "kin-host",
+  "kin.why.triggers": "kin-host",
   "kin.host.freeSpace": "kin-host",
   "kin.host.backUpNow": "kin-host",
   "kin.host.retry": "kin-host",
@@ -787,6 +818,13 @@ export const KIN_RPC_AGGREGATES = {
   "kin.checkIns.act": "kin-pulse",
   "kin.briefs.list": "kin-pulse",
   "kin.briefs.save": "kin-pulse",
+  "kin.scheduled.list": "kin-scheduled",
+  "kin.scheduled.get": "kin-scheduled",
+  "kin.scheduled.pause": "kin-scheduled",
+  "kin.scheduled.resume": "kin-scheduled",
+  "kin.scheduled.delete": "kin-scheduled",
+  "kin.scheduled.runNow": "kin-scheduled",
+  "kin.scheduled.edit": "kin-scheduled",
   "kin.budget.get": "kin-budget",
   "kin.budget.set": "kin-budget",
   "kin.companySettings.get": "kin-company-settings",

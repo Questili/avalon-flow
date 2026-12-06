@@ -470,6 +470,9 @@ it.effect("removing a device takes the devices linked from it and the links it l
             ),
           settle: () => Effect.void,
           drainWithdrawals: Effect.void,
+          noteDecision: () => Effect.void,
+          drainDecisions: Effect.void,
+          lostDecisions: Effect.succeed(0),
           recover: Effect.void,
           reconcile: () => Effect.succeed({ remove: [], unknown: [], badge: 0 }),
         }),
@@ -908,32 +911,61 @@ it.effect("reserves invite handles and rechecks collisions at acceptance", () =>
   }).pipe(Effect.provide(layer)),
 );
 it.effect(
-  "only owner-level callers can set a GitHub username, and a member can clear their own",
+  "a member can set, change and clear their own GitHub username but not another profile's",
   () =>
     Effect.gen(function* () {
       const service = yield* People.KinPeople;
-      const {
-        owner: { orgId },
-      } = yield* KinIdentity;
+      const { owner } = yield* KinIdentity;
+      const { orgId } = owner;
       yield* pairSession(ownerSession.sessionId);
-      const invite = yield* service.createInvite(ownerSession, { orgId, displayName: "Zoya" });
+      const invite = yield* service.createInvite(ownerSession, { orgId, displayName: "Member" });
       const member = yield* service.accept({ secret: invite.secret });
       const sessions = yield* SessionStore;
       const session = yield* sessions.verify(member.accessToken);
       const target = { orgId, personId: member.person.personId };
-      const login = { ...target, githubLogin: "zoya-gh" };
 
+      const profileOf = (reader: Parameters<typeof service.profiles>[0]) =>
+        service
+          .profiles(reader, orgId)
+          .pipe(
+            Effect.map(({ profiles }) =>
+              profiles.find((profile) => profile.personId === target.personId),
+            ),
+          );
+      for (const githubLogin of ["invented-one", "invented-two"]) {
+        // The reply carries the confirmed name only: a self-set one isn't confirmed yet.
+        assert.isNull(
+          (yield* service.setGithubLogin(session, { ...target, githubLogin })).githubLogin,
+        );
+        for (const reader of [session, ownerSession])
+          assert.include(yield* profileOf(reader), { githubLogin, githubLoginPending: true });
+      }
+      const confirmed = yield* service.setGithubLogin(ownerSession, {
+        ...target,
+        githubLogin: "invented-two",
+        confirm: true,
+      });
+      assert.equal(confirmed.githubLogin, "invented-two");
+      assert.isUndefined((yield* profileOf(session))?.githubLoginPending);
+      yield* service.setGithubLogin(session, { ...target, githubLogin: "INVENTED-TWO" });
+      assert.include(yield* profileOf(session), {
+        githubLogin: "INVENTED-TWO",
+        githubLoginPending: true,
+      });
+      yield* service.setGithubLogin(session, { ...target, githubLogin: null });
+      assert.include(yield* profileOf(session), { githubLogin: null });
+      assert.isUndefined((yield* profileOf(session))?.githubLoginPending);
       assert.propertyVal(
-        yield* service.setGithubLogin(session, login).pipe(Effect.flip),
+        yield* service
+          .setGithubLogin(session, {
+            orgId,
+            personId: owner.personId,
+            githubLogin: "invented-three",
+          })
+          .pipe(Effect.flip),
         "reason",
         "not_allowed",
       );
-      assert.equal((yield* service.setGithubLogin(ownerSession, login)).githubLogin, "zoya-gh");
-      assert.isNull(
-        (yield* service.setGithubLogin(session, { ...target, githubLogin: null })).githubLogin,
-      );
-      yield* service.setAccess(ownerSession, { ...target, access: "co_owner" });
-      assert.equal((yield* service.setGithubLogin(session, login)).githubLogin, "zoya-gh");
     }).pipe(Effect.provide(layer)),
 );
 
@@ -952,16 +984,15 @@ it.effect("GitHub routing logins are unique per org ignoring case", () =>
     const member = yield* service.accept({ secret: invite.secret });
     const sessions = yield* SessionStore;
     const session = yield* sessions.verify(member.accessToken);
-    assert.propertyVal(
+    assert.deepInclude(
       yield* service
-        .setGithubLogin(ownerSession, {
+        .setGithubLogin(session, {
           orgId,
           personId: member.person.personId,
           githubLogin: "ownerlogin",
         })
         .pipe(Effect.flip),
-      "reason",
-      "not_allowed",
+      { reason: "not_allowed", message: "That GitHub login is already linked to someone." },
     );
     yield* service.setGithubLogin(ownerSession, {
       orgId,

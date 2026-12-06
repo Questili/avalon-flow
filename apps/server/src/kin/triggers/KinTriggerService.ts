@@ -1,3 +1,5 @@
+import { rememberSchedule, reminderPerson, scheduledId } from "../scheduled/rows.ts";
+import { scheduledMoved } from "../scheduled/wait.ts";
 import {
   KinChatId,
   type KinDeferralCard,
@@ -244,9 +246,12 @@ const make = Effect.gen(function* () {
     plan: DeferralPlan,
     timeZone: string,
     now: number,
+    agentReminder: boolean,
   ) {
     if (!plan.armed || plan.dueAt === null || item === undefined)
       return yield* cards.close({ orgId, itemId, now, closed: memoryCloseReason(item) });
+    if (agentReminder)
+      return yield* cards.close({ orgId, itemId, now, closed: undefined, fired: true });
     // A shared chat's own reminder shows there, with who asked, so its people can see and stop it.
     const own = plan.onDue === "remind" ? yield* sharedChatOf(sql, orgId, item) : undefined;
     const askedBy = own === undefined ? undefined : yield* askerOf(sql, orgId, item.said_by);
@@ -287,6 +292,34 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const indexDeferral = Effect.fn("KinTriggerService.indexDeferral")(function* (
+    item: SyncItem,
+    plan: DeferralPlan,
+  ) {
+    const agentReminder =
+      plan.onDue === "remind" && (yield* reminderPerson(sql, item)) === undefined;
+    const agent = agentReminder ? yield* promiserLead(sql, item.orgId, item) : undefined;
+    yield* rememberSchedule(
+      item,
+      scheduledId("once", item.id),
+      agentReminder ? (agent ?? null) : undefined,
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    return { agentReminder, agentId: agent?.agentId };
+  });
+
+  const refreshDeferralIndex = Effect.fn("KinTriggerService.refreshDeferralIndex")(function* (
+    item: SyncItem,
+    plan: DeferralPlan,
+  ) {
+    const { agentId } = yield* indexDeferral(item, plan);
+    const next = agentId ?? null;
+    yield* sql`UPDATE kin_deferral_runs SET snapshot_json = CASE WHEN ${next} IS NULL
+        THEN json_remove(snapshot_json, '$.reminderAgent')
+        ELSE json_set(snapshot_json, '$.reminderAgent', ${next}) END
+      WHERE org_id = ${item.orgId} AND item_id = ${item.id} AND json_valid(snapshot_json)
+        AND json_extract(snapshot_json, '$.reminderAgent') IS NOT ${next}`;
+  }, sql.withTransaction);
+
   const apply = Effect.fn("KinTriggerService.apply")(function* (
     orgId: KinOrgId,
     itemId: KinMemoryItemId,
@@ -301,14 +334,22 @@ const make = Effect.gen(function* () {
         const [org] = yield* sql`SELECT 1 FROM kin_orgs WHERE org_id = ${orgId} ORDER BY org_id`;
         if (org === undefined) return yield* Effect.fail("unknown_org" as const);
         const stored = (yield* readStored(orgId, itemId)).get(itemId);
-        if (isCurrent(plan, stored)) return "unchanged" as const;
+        if (isCurrent(plan, stored)) {
+          if (plan.armed && item !== undefined) yield* refreshDeferralIndex(item, plan);
+          return "unchanged" as const;
+        }
+        const reminder =
+          plan.armed && item !== undefined ? yield* indexDeferral(item, plan) : undefined;
         for (const phase of phases) {
           const runAt = plan.phases.find((entry) => entry.phase === phase)?.runAt;
           if (!triggerCurrent(runAt, stored?.triggers.get(phase)))
             yield* writeTrigger(orgId, itemId, phase, runAt, timeZone, now);
         }
         if (plan.armed && item !== undefined) {
-          const snapshot = yield* encodeSnapshot(deferralSnapshot(item, github));
+          const snapshot = yield* encodeSnapshot({
+            ...deferralSnapshot(item, github),
+            ...(reminder?.agentId === undefined ? {} : { reminderAgent: reminder.agentId }),
+          });
           const inserted = yield* sql`
             INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due, snapshot_json, updated_at)
             VALUES (${orgId}, ${itemId}, 'armed', ${plan.dueAt}, ${plan.onDue}, ${snapshot}, ${now})
@@ -321,7 +362,8 @@ const make = Effect.gen(function* () {
         } else
           yield* sql`UPDATE kin_deferral_runs SET state = 'disarmed', updated_at = ${now}
             WHERE org_id = ${orgId} AND item_id = ${itemId} AND state <> 'disarmed'`;
-        yield* syncCard(orgId, itemId, item, plan, timeZone, now);
+        yield* syncCard(orgId, itemId, item, plan, timeZone, now, reminder?.agentReminder === true);
+        yield* scheduledMoved(orgId);
         return plan.armed ? ("armed" as const) : ("disarmed" as const);
       }),
     );
@@ -369,6 +411,7 @@ const make = Effect.gen(function* () {
         present.add(item.id);
         const plan = planDeferral(item);
         if (!isCurrent(plan, stored.get(item.id))) pending.push([item.id, item, plan]);
+        else if (plan.armed) yield* refreshDeferralIndex(item, plan).pipe(wrap(orgId));
       }
       for (const [itemId, entry] of stored)
         // A cancelled run stays cancelled while its item is away, and when it comes back unchanged.
@@ -421,6 +464,7 @@ export const undoDeferral = Effect.fn("KinTriggerService.undoDeferral")(function
     WHERE org_id = ${orgId} AND item_id = ${itemId} AND due_at = ${dueAt} AND state = 'armed'
     RETURNING item_id`;
   if (undone.length === 0) return false;
+  yield* scheduledMoved(orgId);
   yield* pauseTriggers(
     orgId,
     [deferralTriggerId(itemId, "heads_up"), deferralTriggerId(itemId, "due")],
@@ -445,6 +489,7 @@ export const cancelDeferralRun = Effect.fn("KinTriggerService.cancelDeferralRun"
     WHERE org_id = ${orgId} AND item_id = ${itemId}
       AND state IN ('armed', 'heads_up', 'grace', 'asked', 'snoozed') RETURNING item_id`;
     if (stopped.length === 0) return false;
+    yield* scheduledMoved(orgId);
     yield* pauseTriggers(
       orgId,
       [deferralTriggerId(itemId, "heads_up"), deferralTriggerId(itemId, "due")],

@@ -52,10 +52,11 @@ import { handlers as docHandlers } from "../work/mcp/docHandlers.ts";
 import { KinDocsToolkit } from "../work/mcp/docTools.ts";
 import { handlers as workHandlers } from "../work/mcp/handlers.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";
-import { turnSensitive } from "../work/sensitiveReads.ts";
+import { sensitiveShown, turnSensitive } from "../work/sensitiveReads.ts";
 import { outsideStamp, stampKey } from "../lead/OutsideContent.ts";
 import * as KinToolGate from "./KinToolGate.ts";
-import { KIN_READ_TOOLS } from "./readTools.ts";
+import * as KinBlocks from "../blocks/KinBlocks.ts";
+import { KIN_READ_TOOLS, onToolReader } from "./readTools.ts";
 
 // Invented company: Ambermill, its owner Rhea and its Chief of staff.
 const chief = KinAgentId.make("chief");
@@ -555,5 +556,34 @@ it.effect("counts a refused read tool, though the refusal ran on a reader", () =
     assert.deepStrictEqual(yield* sql`SELECT attempted FROM kin_gate_hits ORDER BY at`, [
       { attempted: "docs_search" },
     ]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("flushes a held refusal after a required read mark dies", () =>
+  Effect.gen(function* () {
+    const { orgId, wake } = yield* startOwner();
+    const wakeupId = yield* wake("Open the fixture document.");
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TRIGGER fail_sensitive_mark BEFORE INSERT ON kin_wakeup_sensitive_reads
+      BEGIN SELECT RAISE(ABORT, 'fixture'); END`;
+    const result = yield* onToolReader(
+      Effect.gen(function* () {
+        yield* sensitiveShown({ orgId, wakeupId });
+        yield* KinBlocks.record({
+          orgId,
+          wakeupId,
+          rule: "tool.shared",
+          attempted: "unknown_tool",
+          place: "shared",
+        });
+        return "answer must not escape";
+      }),
+    ).pipe(Effect.exit);
+    assert.isTrue(Exit.isFailure(result));
+    assert.deepStrictEqual(
+      yield* sql`SELECT rule, attempted, wakeup_id AS "wakeupId"
+      FROM kin_gate_hits WHERE org_id = ${orgId} ORDER BY rowid`,
+      [{ rule: "tool.shared", attempted: "unknown_tool", wakeupId }],
+    );
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

@@ -13,6 +13,8 @@ import {
   KinMessageId,
   KinPersonId,
   KinScheduledTaskCard,
+  KinTriggerFireId,
+  KinTriggerId,
   KinWidgetId,
   type MemoryItemHead,
 } from "@t3tools/contracts";
@@ -39,6 +41,7 @@ import * as LeadDelivery from "../lead/LeadDelivery.ts";
 import * as RoutineContent from "../lead/RoutineContent.ts";
 import { leadWakeup } from "../lead/LeadDelivery.testkit.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
+import { KinTriggerInbox } from "./KinTriggerInbox.ts";
 import * as TriggerScheduler from "./KinTriggerScheduler.ts";
 import * as TriggerService from "./KinTriggerService.ts";
 import * as Retirement from "../lead/Retirement.ts";
@@ -842,24 +845,41 @@ const nativeSetupInGroup = Effect.fn("test.nativeSetupInGroup")(function* (
   yield* (yield* ScheduledTasks.KinScheduledTasks).reconcile(orgId);
 });
 
-it.effect("a slot while the routine's last run is still going is skipped and counted", () => {
-  const { layer } = harness();
-  return Effect.gen(function* () {
-    yield* nativeSetup();
-    yield* (yield* ScheduledTasks.KinScheduledTasks).reconcile(orgId);
-    yield* runNow();
-    assert.lengthOf(yield* nativeRuns(), 1);
-    // Its turn hasn't ended: the next two are skipped, one run at a time.
-    yield* runNow(true);
-    yield* runNow(true);
-    assert.lengthOf(yield* nativeRuns(), 1);
-    assert.deepInclude((yield* nativeCard()).state, { overlapSkipped: 2 });
-    assert.include((yield* nativeCard()).state.lastRun, {
-      status: "skipped",
-      note: "the last run was still going",
-    });
-  }).pipe(Effect.provide(layer));
-});
+it.effect(
+  "a slot while the routine's last run is still going is visible but does not count as a failure",
+  () => {
+    const { layer } = harness();
+    return Effect.gen(function* () {
+      yield* nativeSetup();
+      yield* (yield* ScheduledTasks.KinScheduledTasks).reconcile(orgId);
+      yield* runNow();
+      assert.lengthOf(yield* nativeRuns(), 1);
+      // Its turn hasn't ended: the next two are skipped, one run at a time.
+      yield* runNow(true);
+      yield* runNow(true);
+      assert.lengthOf(yield* nativeRuns(), 1);
+      assert.deepInclude((yield* nativeCard()).state, { overlapSkipped: 2 });
+      assert.include((yield* nativeCard()).state.lastRun, {
+        status: "skipped",
+        note: "the last run was still going",
+      });
+      const sql = yield* SqlClient.SqlClient;
+      const results = sql<{ failed: number }>`SELECT counts_as_failure AS failed
+      FROM kin_scheduled_results WHERE org_id = ${orgId} AND id = ${`native:${scheduleId}`}
+      ORDER BY at, fire_id`;
+      assert.deepEqual(yield* results, []);
+      // Losing the agent is a real failure, unlike the two repeated taps during a running turn.
+      yield* sql`UPDATE kin_agents SET retired_at = 1 WHERE org_id = ${orgId} AND agent_id = 'lead-a'`;
+      yield* runNow();
+      assert.deepEqual(yield* results, [{ failed: 1 }]);
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_scheduled_control WHERE org_id = ${orgId}
+      AND id = ${`native:${scheduleId}`} AND paused_at IS NOT NULL`,
+        0,
+      );
+    }).pipe(Effect.provide(layer));
+  },
+);
 
 it.effect("a routine set for a room of owner-level people runs in that room", () => {
   const { layer } = harness();
@@ -1409,6 +1429,80 @@ const legacyCheckIn = Effect.fn("test.legacyCheckIn")(function* (
     now,
   });
 });
+
+it.effect("quiet check-ins settle without counting as failed scheduled runs", () =>
+  Effect.gen(function* () {
+    yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    const inbox = yield* KinTriggerInbox;
+    const handler = yield* Handler.KinHandler;
+    const kinds = ["afternoon", "weekly", "morning", "evening"] as const;
+    yield* sql`UPDATE kin_leads SET models_json = ${MODELS} WHERE org_id = ${orgId}`;
+    for (const kind of kinds) yield* legacyCheckIn(kind);
+
+    const fire = Effect.fn("test.fireCheckIn")(function* (
+      kind: (typeof kinds)[number],
+      stamp: string,
+    ) {
+      const at = Date.parse(stamp);
+      const itemId = KinMemoryItemId.make(`checkin-${kind}`);
+      const taskId = KinSchedules.scheduleTaskId(orgId, itemId);
+      yield* TestClock.setTime(at);
+      assert.isTrue(
+        yield* inbox.put(
+          {
+            orgId,
+            fireId: KinTriggerFireId.make(`ns:${taskId}:${at}:scheduled`),
+            dueAt: stamp,
+            firedAt: stamp,
+            lateByMs: 0,
+            payload: {
+              kind: "time",
+              triggerId: KinTriggerId.make(`native:${itemId}`),
+              subject: { type: "scheduled_task", itemId },
+            },
+          },
+          at,
+        ),
+      );
+      yield* handler.drainNative(orgId);
+    });
+    yield* fire("afternoon", "2026-11-10T10:30:00.000Z");
+    yield* fire("afternoon", "2026-11-11T10:30:00.000Z");
+    yield* fire("afternoon", "2026-11-12T10:30:00.000Z");
+    yield* fire("weekly", "2026-11-16T04:30:00.000Z");
+    yield* fire("morning", "2026-11-16T05:00:00.000Z");
+    yield* sql`UPDATE kin_trigger_settings SET quiet_hours_json = '{"from":"17:00","to":"08:00"}' WHERE org_id = ${orgId}`;
+    yield* fire("evening", "2026-11-17T13:00:00.000Z");
+
+    for (const kind of kinds) {
+      const itemId = `checkin-${kind}`;
+      const row = yield* KinSchedules.readNativeTask(
+        sql,
+        KinSchedules.scheduleTaskId(orgId, itemId),
+      );
+      assert.strictEqual(row?.enabled, 1, itemId);
+    }
+    assert.isEmpty(
+      yield* sql`SELECT id FROM kin_scheduled_control WHERE org_id = ${orgId}
+      AND id LIKE 'native:checkin-%' AND paused_at IS NOT NULL`,
+    );
+    assert.isEmpty(
+      yield* sql`SELECT id FROM kin_scheduled_results WHERE org_id = ${orgId}
+      AND id LIKE 'native:checkin-%' AND counts_as_failure <> 0`,
+    );
+    assert.deepStrictEqual(
+      yield* sql`SELECT json_extract(outcome_json, '$.code') AS code,
+        json_extract(outcome_json, '$.reason') AS reason FROM kin_trigger_inbox
+        WHERE org_id = ${orgId} AND consumed_at IS NOT NULL
+          AND json_extract(outcome_json, '$.outcome') = 'skipped' ORDER BY received_at, fire_id`,
+      ["nothing_new", "nothing_new", "nothing_new", "folded", "past_its_day"].map((code) => ({
+        code,
+        reason: "nothing to report.",
+      })),
+    );
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect(
   "Settings' check-ins show in the owner's time, and a new time, off and remove reach the task",

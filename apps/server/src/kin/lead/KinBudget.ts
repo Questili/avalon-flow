@@ -211,6 +211,16 @@ export class KinBudget extends Context.Service<
       orgId: KinOrgId,
     ) => Effect.Effect<Budget, BudgetError>;
     readonly get: (orgId: KinOrgId) => Effect.Effect<Budget, BudgetError>;
+    readonly allowance: (orgId: KinOrgId) => Effect.Effect<
+      {
+        readonly ownerUnits: number;
+        readonly workerUnits: number;
+        readonly teammates: number;
+        readonly limits: KinBudgetLimits;
+        readonly nextReset: number;
+      },
+      BudgetError
+    >;
     readonly set: (
       people: ReadonlyArray<PersonIdentity>,
       input: { readonly orgId: KinOrgId; readonly limits: KinBudgetLimits },
@@ -328,24 +338,32 @@ const make = Effect.gen(function* () {
     const limits = yield* decodeStoredLimits(stored);
     return { ...limits, teammateUnits: limits.teammateUnits ?? null };
   });
-  // `full` adds what only the owner's view needs: who spent it, and what waits.
-  const snapshot = Effect.fn("KinBudget.snapshot")(function* (
-    orgId: KinOrgId,
-    day: string,
-    full = false,
-  ) {
+  const totals = Effect.fn("KinBudget.totals")(function* (orgId: KinOrgId, day: string) {
     const [row] = yield* sql<{
       leadUnits: number;
       workerUnits: number;
       limits: string | null;
       teammates: number;
     }>`
-      SELECT b.lead_units AS "leadUnits", b.worker_units AS "workerUnits", l.limits_json AS limits,
+      SELECT COALESCE(b.lead_units, 0) AS "leadUnits", COALESCE(b.worker_units, 0) AS "workerUnits",
+        l.limits_json AS limits,
         (SELECT COALESCE(SUM(c.units), 0) FROM kin_budget_charges c
-          WHERE c.org_id = b.org_id AND c.day = b.day AND c.teammate = 1) AS teammates
-      FROM kin_budget b LEFT JOIN kin_budget_limits l ON l.org_id = b.org_id
-      WHERE b.org_id = ${orgId} AND b.day = ${day}`;
+          WHERE c.org_id = o.org_id AND c.day = ${day} AND c.teammate = 1) AS teammates
+      FROM kin_orgs o LEFT JOIN kin_budget b ON b.org_id = o.org_id AND b.day = ${day}
+      LEFT JOIN kin_budget_limits l ON l.org_id = o.org_id
+      WHERE o.org_id = ${orgId}`;
     if (row === undefined) return yield* notFound;
+    return { ...row, limits: yield* limitsOf(row.limits) };
+  });
+  const ownerUnits = ({ leadUnits, teammates }: { leadUnits: number; teammates: number }) =>
+    Math.max(0, leadUnits - teammates);
+  // `full` adds what only the owner's view needs: who spent it, and what waits.
+  const snapshot = Effect.fn("KinBudget.snapshot")(function* (
+    orgId: KinOrgId,
+    day: string,
+    full = false,
+  ) {
+    const row = yield* totals(orgId, day);
     const teammates = row.teammates;
     // Whether turns found their fixed prefix cached: the day's input against its cached part.
     const [input] = full
@@ -364,11 +382,11 @@ const make = Effect.gen(function* () {
       day,
       leadUnits: row.leadUnits,
       workerUnits: row.workerUnits,
-      limits: yield* limitsOf(row.limits),
+      limits: row.limits,
       leads: yield* byLead(orgId, day),
       ...(full
         ? {
-            ownerUnits: Math.max(0, row.leadUnits - teammates),
+            ownerUnits: ownerUnits(row),
             inputTokens: input?.inputTokens ?? 0,
             cachedInputTokens: input?.cachedInputTokens ?? 0,
             teammateUnits: teammates,
@@ -394,7 +412,7 @@ const make = Effect.gen(function* () {
     limit === null ? 1 : limit === 0 ? 0 : Math.max(0, limit - spent) / limit;
   /** What is left for the owner's own work: teammates' spending never takes from it. */
   const ownerShare = (budget: { leadUnits: number; teammates: number; limits: KinBudgetLimits }) =>
-    left(budget.limits.leadUnits, Math.max(0, budget.leadUnits - budget.teammates));
+    left(budget.limits.leadUnits, ownerUnits(budget));
   /** "7:00 am" on the reader's clock: a teammate's profile zone, else the owner's. */
   const clock = Effect.fn("KinBudget.clock")(function* (
     orgId: KinOrgId,
@@ -664,6 +682,17 @@ const make = Effect.gen(function* () {
   });
   return KinBudget.of({
     get,
+    allowance: Effect.fn("KinBudget.allowance")(function* (orgId) {
+      const { day, nextReset } = yield* period(orgId);
+      const budget = yield* totals(orgId, day);
+      return {
+        ownerUnits: ownerUnits(budget),
+        workerUnits: budget.workerUnits,
+        teammates: budget.teammates,
+        limits: budget.limits,
+        nextReset,
+      };
+    }, Effect.mapError(mapError)),
     view: Effect.fn("KinBudget.view")(function* (people, orgId) {
       return yield* sql.withTransaction(
         Effect.gen(function* () {
@@ -753,7 +782,7 @@ const make = Effect.gen(function* () {
     }, Effect.mapError(mapError)),
     defer: Effect.fn("KinBudget.defer")(
       function* (input) {
-        if (input.events.length === 0) return;
+        if (input.events.length === 0) return [];
         const { now } = yield* period(input.orgId);
         const cardTaps = yield* trackedCardTapIds(
           input.orgId,
@@ -778,6 +807,10 @@ const make = Effect.gen(function* () {
         const [lead] = yield* sql<{ name: string; ownerChatId: string }>`
         SELECT name, owner_chat_id AS "ownerChatId" FROM kin_leads
         WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} ORDER BY agent_id`;
+        const affected = Map.groupBy(input.events, (event) =>
+          "chatId" in event && event.chatId !== undefined ? event.chatId : lead?.ownerChatId,
+        );
+        const notified = new Set<string>();
         if (lead !== undefined) {
           const why =
             input.heldBy === "teammates"
@@ -791,14 +824,12 @@ const make = Effect.gen(function* () {
             if (event._tag === "bills.read" || cardTaps.includes(event.eventId)) continue;
             const chatId =
               "chatId" in event && event.chatId !== undefined ? event.chatId : lead.ownerChatId;
-            const asker =
-              "provenance" in event && event.provenance._tag === "human"
-                ? event.provenance.personId
-                : undefined;
+            const asker = event.provenance._tag === "human" ? event.provenance.personId : undefined;
             if (!chats.has(chatId) || chats.get(chatId) === undefined) chats.set(chatId, asker);
           }
           for (const [chatId, asker] of chats) {
             const { text: at, when } = yield* clock(input.orgId, input.nextReset, asker);
+            notified.add(chatId);
             yield* system({
               orgId: input.orgId,
               chatId: KinChatId.make(chatId),
@@ -811,22 +842,39 @@ const make = Effect.gen(function* () {
           }
         }
         yield* ownerNotice(input.orgId, input.heldBy);
+        return Array.from(affected, ([chatId, events]) => ({
+          chatId: chatId === undefined ? undefined : KinChatId.make(chatId),
+          personId: KinBlocks.onlyAsker(events.map(KinBlocks.eventAsker)),
+          detail: events.every((event) => cardTaps.includes(event.eventId))
+            ? ("expired_tap" as const)
+            : chatId !== undefined && notified.has(chatId)
+              ? ("reset" as const)
+              : ("silent" as const),
+          releaseAt: events.some((event) => !cardTaps.includes(event.eventId))
+            ? input.nextReset
+            : undefined,
+        }));
       },
       (effect, input) =>
         sql.withTransaction(effect).pipe(
           Effect.mapError(mapError),
-          Effect.tap(() =>
-            input.events.length === 0
-              ? Effect.void
-              : KinBlocks.record({
+          Effect.tap((affected) =>
+            Effect.forEach(
+              affected,
+              (one) =>
+                KinBlocks.record({
+                  ...one,
                   orgId: input.orgId,
                   agentId: input.agentId,
                   wakeupId: input.wakeupId,
                   rule: input.heldBy === "teammates" ? "cap.daily_teammates" : "cap.daily",
                   attempted: "turn",
                   place: input.heldBy === "teammates" ? "teammate" : "owner",
-                }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+                }),
+              { discard: true },
+            ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
           ),
+          Effect.asVoid,
         ),
     ),
     notifyOwner: Effect.fn("KinBudget.notifyOwner")(
@@ -871,8 +919,7 @@ const make = Effect.gen(function* () {
           const teammate = charged?.teammate === 1 ? 1 : 0;
           yield* sql`UPDATE kin_budget SET lead_units = lead_units + ${delta} WHERE org_id = ${input.orgId} AND day = ${day}`;
           const limit = before.limits.leadUnits;
-          const ownerSpent =
-            Math.max(0, before.leadUnits - before.teammates) + delta * (1 - teammate);
+          const ownerSpent = ownerUnits(before) + delta * (1 - teammate);
           if (teammate === 0) yield* dailyWarning(input.orgId, ownerSpent, limit);
           // Upkeep keeps its raw SDK price sample; this charge owns the accounting ledger.
           yield* sql`UPDATE kin_wakeups SET tokens_json = ${tokensJson} WHERE org_id = ${input.orgId}
@@ -914,7 +961,7 @@ const make = Effect.gen(function* () {
               tokens_json = excluded.tokens_json`;
           yield* sql`UPDATE kin_budget SET lead_units = lead_units + ${delta} WHERE org_id = ${input.orgId} AND day = ${charged}`;
           const limit = before.limits.leadUnits;
-          const ownerSpent = Math.max(0, before.leadUnits - before.teammates) + delta;
+          const ownerSpent = ownerUnits(before) + delta;
           yield* dailyWarning(input.orgId, ownerSpent, limit);
           return { day: charged, units };
         }),

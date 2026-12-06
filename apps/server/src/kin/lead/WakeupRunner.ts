@@ -1,3 +1,6 @@
+import * as KinBlocks from "../blocks/KinBlocks.ts";
+import { manualScheduledFire } from "../scheduled/runs.ts";
+import { scheduledId } from "../scheduled/rows.ts";
 import {
   CommandId,
   DEFAULT_KIN_BACKGROUND_MODEL_SELECTION,
@@ -335,6 +338,7 @@ const make = Effect.gen(function* () {
     setup: SetupFailure | null = null,
     failure: unknown = null,
     forced = false,
+    retryInterruptedMessages = false,
   ) {
     const status = result === "skipped" ? "completed" : result;
     // Read first: finishing returns retried events to the queue, which drops their lane.
@@ -344,8 +348,7 @@ const make = Effect.gen(function* () {
         : yield* bridge.value.lane(row);
     const owed = status !== "completed" || Option.isNone(handoff) ? [] : yield* workOwed(row);
     // Why it failed, from the error itself; a time-out has none and keeps the plain retries.
-    const cause =
-      status !== "failed" || Option.isNone(care) ? undefined : (setup ?? troubleCause(failure));
+    const cause = status !== "failed" ? undefined : (setup ?? troubleCause(failure));
     const claimed = cause === undefined && Option.isNone(lane) ? [] : yield* claimedEvents(row);
     const now = yield* Clock.currentTimeMillis;
     let holdUntil: number | undefined;
@@ -360,7 +363,12 @@ const make = Effect.gen(function* () {
       quiet = true;
     }
     const resetAt = providerResetAt(failure);
-    if (holdUntil === undefined && cause !== undefined && HELD_CAUSES.has(cause))
+    if (
+      holdUntil === undefined &&
+      Option.isSome(care) &&
+      cause !== undefined &&
+      HELD_CAUSES.has(cause)
+    )
       holdUntil =
         cause === "usage_limit" && resetAt !== undefined
           ? Math.max(now + 60_000, Date.parse(resetAt) + 60_000)
@@ -369,9 +377,11 @@ const make = Effect.gen(function* () {
       orgId: row.orgId,
       wakeupId: row.wakeupId,
       status,
+      ...(cause === undefined ? {} : { why: cause }),
       ...(result === "skipped" ? { ending: "skipped" as const } : {}),
       ...(holdUntil === undefined ? {} : { holdUntil }),
       ...(forced ? { final: true } : {}),
+      ...(retryInterruptedMessages ? { retryInterruptedMessages } : {}),
     });
     // Its bills left unanswered are told as unread once the turn is over for good.
     if (Option.isSome(chatRepository) && Option.isSome(chatHub) && Option.isSome(billFiles))
@@ -795,6 +805,12 @@ const make = Effect.gen(function* () {
       if (subject.type === "deferral") return yield* staleStart(orgId, subject.itemId);
       if (subject.type === "scheduled_task") {
         const schedule = yield* KinSchedules.readSchedule(sql, orgId, subject.itemId);
+        const manual = manualScheduledFire(subject.runId);
+        const [hold] = yield* sql`SELECT 1 FROM kin_scheduled_control
+          WHERE org_id = ${orgId} AND id = ${scheduledId(schedule === undefined ? "memory" : "native", subject.itemId)}
+            AND (deleted_at IS NOT NULL OR (paused_at IS NOT NULL AND (${manual ? 0 : 1} OR paused_by_owner = 1)))
+          ORDER BY id LIMIT 1`;
+        if (hold !== undefined) return true;
         if (schedule !== undefined) {
           // Paused, or its setter gone, since it was queued: the run is dropped.
           const task = yield* KinSchedules.readNativeTask(sql, schedule.taskId);
@@ -1332,7 +1348,12 @@ const make = Effect.gen(function* () {
     ),
   );
   const wait = Effect.fn("WakeupRunner.wait")(
-    function* (row: typeof RunningRow.Type, projectId: ProjectId, snapshot?: PendingSnapshot) {
+    function* (
+      row: typeof RunningRow.Type,
+      projectId: ProjectId,
+      snapshot?: PendingSnapshot,
+      recoveringInterruptedRun = false,
+    ) {
       if (row.threadId === null || row.runId === null) return;
       const threadId = row.threadId;
       const runId = row.runId;
@@ -1757,10 +1778,20 @@ const make = Effect.gen(function* () {
             orgId: row.orgId,
             wakeupId: row.wakeupId,
             countAttempt: false,
+            why: "paused",
             notBefore: (yield* Clock.currentTimeMillis) + PAUSE_POLL_INTERVAL_MS,
           });
         else {
-          yield* finishWakeup(row, status, setup, failure, forced);
+          yield* finishWakeup(
+            row,
+            status,
+            setup,
+            failure,
+            forced,
+            recoveringInterruptedRun &&
+              (result.run?.status === "interrupted" || result.run?.status === "cancelled") &&
+              !(yield* wasStopped(row)),
+          );
           // Not only when stopped above: Stop can land during the bridge's follow-up run.
           yield* stop.settleStopped(row.orgId, row.wakeupId);
         }
@@ -2123,6 +2154,7 @@ const make = Effect.gen(function* () {
                 orgId,
                 wakeupId,
                 countAttempt: false,
+                why: "paused",
                 notBefore: (yield* Clock.currentTimeMillis) + PAUSE_POLL_INTERVAL_MS,
               });
               return;
@@ -2224,6 +2256,16 @@ const make = Effect.gen(function* () {
                 countAttempt: false,
                 notBefore: heldUntil,
               });
+              yield* KinBlocks.record({
+                orgId,
+                agentId,
+                wakeupId,
+                personId: KinBlocks.onlyAsker(events.map(KinBlocks.eventAsker)),
+                rule: "hold.turn_hours",
+                releaseAt: heldUntil,
+                attempted: "turn",
+                place: "chat",
+              }).pipe(provideSql);
               return;
             }
             const admitted = yield* admitEvents(orgId, agentId, events);
@@ -3471,7 +3513,12 @@ const make = Effect.gen(function* () {
             yield* registry.register(projection.thread.id, { ...row, level: record.level });
             if (Option.isSome(bridge))
               yield* bridge.value.begin({ ...row, threadId: projection.thread.id });
-            yield* wait(row, projection.thread.projectId).pipe(
+            yield* wait(
+              row,
+              projection.thread.projectId,
+              undefined,
+              run.status === "interrupted" || run.status === "cancelled",
+            ).pipe(
               Effect.onExit((exit) =>
                 Exit.isFailure(exit)
                   ? cleanup(row, Exit.hasInterrupts(exit), exit.cause).pipe(Effect.ignore)

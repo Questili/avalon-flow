@@ -108,11 +108,13 @@ const MEMBER = [
   // A hand edit: `Docs.editSectionByHand` refuses all but the owner level and the doc's project
   // lead, and keeps playbooks and What we sell to the owner level.
   "kin.docs.editSection",
+  "kin.docs.file",
   "kin.docs.get",
   "kin.docs.history",
   "kin.docs.list",
   // `setReaders` checks the draft's writer and the owner level against stored rows.
   "kin.docs.readers",
+  "kin.docs.restore",
   // A teammate's own draft card: `sendUp` checks the card, the chat and the doc from stored rows.
   "kin.docs.sendUp",
   "kin.docs.subscribe",
@@ -134,6 +136,7 @@ const MEMBER = [
   "kin.files.undo",
   "kin.files.upload",
   "kin.goals.list",
+  "kin.lead.interrupt",
   "kin.leads.list",
   "kin.messages.markRead",
   "kin.messages.react",
@@ -164,6 +167,13 @@ const MEMBER = [
   "kin.push.unregisterDevice",
   "kin.push.watch",
   "kin.refreshes.subscribe",
+  "kin.scheduled.delete",
+  "kin.scheduled.edit",
+  "kin.scheduled.get",
+  "kin.scheduled.list",
+  "kin.scheduled.pause",
+  "kin.scheduled.resume",
+  "kin.scheduled.runNow",
   "kin.search",
   "kin.tasksKeys.issue",
   "kin.tasksKeys.list",
@@ -215,6 +225,7 @@ const MEMBER = [
   "kin.work.parties",
   "kin.work.party",
   "kin.work.project",
+  "kin.work.projectNote",
   "kin.work.projectPeople",
   "kin.work.projects",
   "kin.work.removeTouch",
@@ -225,6 +236,7 @@ const MEMBER = [
   "kin.work.updateContact",
   "kin.work.updateDeal",
   "kin.work.updateParty",
+  "kin.work.updateProject",
 ];
 
 const accessLayer = KinIdentity.layer.pipe(
@@ -512,6 +524,12 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           "kin.host.retry",
           "kin.blocks.top",
           "kin.blocks.recent",
+          "kin.why.turns",
+          "kin.why.health",
+          "kin.why.held",
+          "kin.why.push",
+          "kin.why.chat",
+          "kin.why.triggers",
         ]) {
           assert.isTrue(yield* allowed("kin-default-owner", method));
           assert.isTrue(yield* allowed("meera", method));

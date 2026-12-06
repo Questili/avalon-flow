@@ -1,3 +1,6 @@
+import * as ReplayHttp from "./replay/http.ts";
+import { isSealed } from "./replay/sealed.ts";
+import * as KinScheduled from "./scheduled/KinScheduled.ts";
 import * as ServerHttp from "../http.ts";
 import * as KinPeopleHttp from "./people/http.ts";
 import * as KinExportHttp from "./work/exportHttp.ts";
@@ -8,6 +11,7 @@ import * as KinGitHubHookHttp from "./github/hookHttp.ts";
 import { mailRuleTap } from "./arrivals/mailRuleTap.ts";
 import { KinWidgetId } from "@t3tools/contracts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as SealedScheduler from "./replay/sealedScheduler.ts";
 import * as MailRules from "./arrivals/KinMailRules.ts";
 import { TaskCardIndex } from "./widgets/taskCard.ts";
 import { KinChatRepository } from "./chat/KinChatRepository.ts";
@@ -80,7 +84,7 @@ import * as OwnerNotices from "./lead/OwnerNotices.ts";
 import * as Workspace from "./gendocs/workspace.ts";
 import * as Vcs from "../vcs/VcsProcess.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { FetchHttpClient } from "effect/http";
+import { fetchLayer } from "./replay/httpTransport.ts";
 import * as Connections from "./connections/ConnectionsService.ts";
 import * as ConnectionSecrets from "./connections/ConnectionSecrets.ts";
 import * as DevFakeMail from "./connections/DevFakeMail.ts";
@@ -94,6 +98,7 @@ import * as KinNumbers from "./numbers/KinNumbers.ts";
 import * as KinShell from "./shell/KinShell.ts";
 import * as KinFiles from "./files/KinFiles.ts";
 import * as FollowUps from "./watches/followUps.ts";
+import * as KinWhy from "./why/KinWhy.ts";
 
 const enabled = Layer.effect(
   KinServer,
@@ -111,46 +116,50 @@ const enabled = Layer.effect(
     const { owner } = yield* KinIdentity;
     yield* HostPolicy.check();
     yield* checkPublicUrl();
-    yield* indexStoredSteps(owner.orgId).pipe(
-      Effect.provide(services),
-      Effect.catch((error) => Effect.logWarning("Kin could not index saved task steps", error)),
-    );
-    // A failed seed leaves Kin running; the next start tries the missing ones again.
-    yield* seedPlaybooks(owner.orgId, owner.personId).pipe(
-      Effect.provide(services),
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Kin default playbooks not written", Cause.pretty(cause)),
-      ),
-    );
-    yield* seedCharacters(owner.orgId).pipe(
-      Effect.provide(services),
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Kin default characters not written", Cause.pretty(cause)),
-      ),
-    );
-    yield* splitCharacters(owner.orgId, chat).pipe(
-      Effect.provide(services),
-      Effect.catchCause((cause) =>
-        Effect.logWarning(
-          "Kin couldn't separate Kin's part of the characters",
-          Cause.pretty(cause),
+    const sealed = yield* isSealed;
+    if (!sealed) {
+      yield* indexStoredSteps(owner.orgId).pipe(
+        Effect.provide(services),
+        Effect.catch((error) => Effect.logWarning("Kin could not index saved task steps", error)),
+      );
+      // A failed seed leaves Kin running; the next start tries the missing ones again.
+      yield* seedPlaybooks(owner.orgId, owner.personId).pipe(
+        Effect.provide(services),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin default playbooks not written", Cause.pretty(cause)),
         ),
-      ),
-    );
+      );
+      yield* seedCharacters(owner.orgId).pipe(
+        Effect.provide(services),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin default characters not written", Cause.pretty(cause)),
+        ),
+      );
+      yield* splitCharacters(owner.orgId, chat).pipe(
+        Effect.provide(services),
+        Effect.catchCause((cause) =>
+          Effect.logWarning(
+            "Kin couldn't separate Kin's part of the characters",
+            Cause.pretty(cause),
+          ),
+        ),
+      );
 
-    yield* DevFakeMail.connectFakeAccounts(owner).pipe(Effect.provide(services));
+      yield* DevFakeMail.connectFakeAccounts(owner).pipe(Effect.provide(services));
+    }
     const hub = yield* KinChatHub;
     const scope = yield* Effect.scope;
     // Files' backfill, Docs mirror catch-up, Trash expiry and disk check: in the background, so
     // a slow or full disk never holds up the host's start.
     const kinFiles = yield* KinFiles.KinFiles;
-    if (kinFiles.on)
+    if (!sealed && kinFiles.on)
       yield* kinFiles.keepSwept(owner.orgId).pipe(Effect.provide(services), Effect.forkIn(scope));
     // What pushes told of a task is withdrawn once it is done, dropped or handed on.
-    yield* KinPushDispatch.settleTasks(
-      owner.orgId,
-      (yield* KinRecords.KinRecords).changes(owner.orgId),
-    );
+    if (!sealed)
+      yield* KinPushDispatch.settleTasks(
+        owner.orgId,
+        (yield* KinRecords.KinRecords).changes(owner.orgId),
+      );
     const files = yield* Effect.context<FileSystem.FileSystem | ServerConfig>();
     yield* chat.attachMailRuleTap((input) => mailRuleTap(input).pipe(Effect.provide(services)));
     // Receipt and statement cards' answers carry out their work here, in the tap's transaction.
@@ -165,14 +174,15 @@ const enabled = Layer.effect(
         ),
       (input) => dismissChoice(input).pipe(Effect.provide(services)),
     );
-    yield* resumeInterruptedSends(owner.orgId, yield* Clock.currentTimeMillis).pipe(
-      Effect.provide(services),
-      Effect.provide(files),
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Kin couldn't settle sends cut off by a restart", Cause.pretty(cause)),
-      ),
-      Effect.forkIn(scope),
-    );
+    if (!sealed)
+      yield* resumeInterruptedSends(owner.orgId, yield* Clock.currentTimeMillis).pipe(
+        Effect.provide(services),
+        Effect.provide(files),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin couldn't settle sends cut off by a restart", Cause.pretty(cause)),
+        ),
+        Effect.forkIn(scope),
+      );
     const connections = yield* Connections.KinConnections;
     yield* (yield* Scheduler.Scheduler).register(
       "kin-sent-look",
@@ -207,10 +217,7 @@ const enabled = Layer.effect(
       Render.layer.pipe(
         Layer.provideMerge(Workspace.layer),
         Layer.provideMerge(
-          Toolchain.layer.pipe(
-            Layer.provide(ProcessRunner.layer),
-            Layer.provide(FetchHttpClient.layer),
-          ),
+          Toolchain.layer.pipe(Layer.provide(ProcessRunner.layer), Layer.provide(fetchLayer)),
         ),
         Layer.provide(Vcs.layer),
       ),
@@ -231,9 +238,7 @@ const enabled = Layer.effect(
                 Config.String("KIN_DEV_FAKE_GITHUB").pipe(
                   Config.withDefault(""),
                   Effect.map((fake) =>
-                    fake === ""
-                      ? Layer.merge(Keychain.layer, FetchHttpClient.layer)
-                      : devAppStandIn(fake),
+                    fake === "" ? Layer.merge(Keychain.layer, fetchLayer) : devAppStandIn(fake),
                   ),
                 ),
               ),
@@ -245,10 +250,7 @@ const enabled = Layer.effect(
             Layer.provideMerge(
               GitHubLogin.layer.pipe(
                 Layer.provide(
-                  GhTool.layer.pipe(
-                    Layer.provide(ProcessRunner.layer),
-                    Layer.provide(FetchHttpClient.layer),
-                  ),
+                  GhTool.layer.pipe(Layer.provide(ProcessRunner.layer), Layer.provide(fetchLayer)),
                 ),
               ),
             ),
@@ -258,6 +260,7 @@ const enabled = Layer.effect(
     ).pipe(
       Layer.merge(KinShell.layer),
       Layer.merge(KinFiles.layer),
+      Layer.merge(KinScheduled.layer),
       Layer.merge(FollowUps.itemsLayer),
       Layer.merge(KinNumbers.layer),
       Layer.merge(OwnerNotices.layer),
@@ -274,9 +277,10 @@ const enabled = Layer.effect(
           Layer.provide(ConnectionSecrets.layer),
           Layer.provideMerge(withSocial),
         ),
+      (core) => KinWhy.layer.pipe(Layer.provideMerge(core)),
     ),
   ),
-  Layer.provide(Scheduler.layer),
+  Layer.provide(SealedScheduler.layer),
   // Everything Kin builds above reads the time from here: a play-test's moved clock in dev.
   Layer.provide(DevClock.layer),
   // The server's own instance: layers are shared by reference.
@@ -369,6 +373,7 @@ export const mcpRegistryLayer = <E, R, E2, R2>(
   );
 
 export const layerRoutes = Layer.mergeAll(
+  ReplayHttp.layer,
   ServerHttp.layerKinVisualLibraryRoute,
   KinVisualFonts.layer,
   KinPeopleHttp.layer,

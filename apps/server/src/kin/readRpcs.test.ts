@@ -8,6 +8,7 @@ import {
   type EnvironmentAuthorizationError,
   type KinChatError,
   KinAgentId,
+  KinChatId,
   type KinAskId,
   KinPersonId,
   type KinRpcs,
@@ -35,6 +36,7 @@ import * as Kin from "./layer.ts";
 import { kinHostDependencies } from "./lead/layer.testkit.ts";
 import { KIN_READ_RPCS, type KinReadRpc } from "./readRpcs.ts";
 import { makeKinHandlers } from "./rpcHandlers.ts";
+import { KinWhy } from "./why/KinWhy.ts";
 import * as KinPulse from "./pulse/KinPulse.ts";
 
 // A file database, so the reader pool runs as it does on a host: in memory there is one connection.
@@ -190,6 +192,12 @@ const cases = (
   "kin.asks.get": { payload: { askId: "ASK-999" satisfies KinAskId }, member: true },
   "kin.blocks.top": { payload: { orgId, days: 7 }, member: false },
   "kin.blocks.recent": { payload: { orgId, days: 7 }, member: false },
+  "kin.why.turns": { payload: { orgId }, member: false },
+  "kin.why.health": { payload: { orgId }, member: false },
+  "kin.why.held": { payload: { orgId }, member: false },
+  "kin.why.push": { payload: { orgId }, member: false },
+  "kin.why.chat": { payload: { orgId, chatId: KinChatId.make("fixture-chat") }, member: false },
+  "kin.why.triggers": { payload: { orgId }, member: false },
 });
 
 /** An answer, or a stream's first frame. */
@@ -225,7 +233,7 @@ it.live("serves every routed method on a reader, for the owner and a teammate", 
     assert.deepStrictEqual(onWriterBy, {});
 
     const sql = yield* SqlClient.SqlClient;
-    const hits = sql`SELECT rule, attempted, place, person_id FROM kin_gate_hits ORDER BY rowid`;
+    const hits = sql`SELECT rule, attempted, place, person_id, detail FROM kin_gate_hits ORDER BY rowid`;
     assert.isEmpty(yield* hits);
     const ownerOnly = ["kin.work.cash", "kin.money.subscribe", "kin.host.statusList"] as const;
     for (const tag of ownerOnly) {
@@ -243,6 +251,7 @@ it.live("serves every routed method on a reader, for the owner and a teammate", 
         attempted,
         place: "member",
         person_id: memberId,
+        detail: "owner_level",
       })),
     );
 
@@ -259,6 +268,36 @@ it.live("serves every routed method on a reader, for the owner and a teammate", 
         .slice(firstWrite)
         .every((one) => one.on !== "reader"),
     );
+  }).pipe(Effect.provide(root)),
+);
+
+it.live("the owner why RPC calls the configured diagnostics service", () =>
+  Effect.gen(function* () {
+    const { orgId } = yield* seed;
+    const kin = yield* Kin.KinServer;
+    const services = Option.getOrThrow(kin.services);
+    const calls: unknown[] = [];
+    const substitute = yield* KinWhy.pipe(
+      Effect.provide(
+        Layer.mock(KinWhy)({
+          turns: (input) =>
+            Effect.sync(() => {
+              calls.push(input);
+              return { entries: [], next: null };
+            }),
+        }),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const handlers = yield* makeKinHandlers(ownerSession);
+      yield* call(handlers, "kin.why.turns", { orgId }) as Effect.Effect<unknown, Refusal>;
+    }).pipe(
+      Effect.provideService(Kin.KinServer, {
+        ...kin,
+        services: Option.some(Context.add(services, KinWhy, substitute)),
+      }),
+    );
+    assert.deepStrictEqual(calls, [{ orgId }]);
   }).pipe(Effect.provide(root)),
 );
 

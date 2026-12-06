@@ -1928,6 +1928,17 @@ it.live(
           yield* sql`SELECT item_id, person_id FROM kin_memory_shared_writes WHERE org_id = ${orgId}`,
           [{ item_id: "member-claim", person_id: "fixture-member" }],
         );
+        assert.deepStrictEqual(
+          yield* sql`SELECT rule, attempted, person_id FROM kin_gate_hits WHERE org_id = ${orgId}
+            AND wakeup_id = 'team-wakeup' AND rule IN ('memory.claim', 'memory.claims_only', 'memory.limit') ORDER BY rowid`,
+          [
+            { rule: "memory.claims_only", attempted: "memory_write", person_id: "fixture-member" },
+            { rule: "memory.claim", attempted: "memory_write", person_id: "fixture-member" },
+            { rule: "memory.limit", attempted: "memory_write", person_id: "fixture-member" },
+            { rule: "memory.limit", attempted: "memory_write", person_id: "fixture-member" },
+            { rule: "memory.claim", attempted: "memory_write", person_id: "fixture-member" },
+          ],
+        );
         yield* service.journal(scope, { saw: ["Invented teammate request"], did: [] });
         assert.isTrue(yield* writerService.staged(orgId, "team-wakeup"));
         const teamCommit = yield* writerService.commitWakeup(orgId, "team-wakeup", "completed");

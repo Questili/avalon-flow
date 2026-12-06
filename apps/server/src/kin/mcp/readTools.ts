@@ -35,57 +35,58 @@ const READS = [
 ] as const;
 export const KIN_READ_TOOLS: ReadonlySet<string> = new Set(READS);
 
+export const onToolReader = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.suspend(() => {
+    const marks: Array<SensitiveMark> = [];
+    const outside: Array<OutsideMark> = [];
+    const blocks: Array<KinBlocks.BlockHit> = [];
+    const writer = Effect.map(Effect.serviceOption(KinServer), (kin) =>
+      Option.map(
+        Option.flatMap(kin, (one) => one.services),
+        (services) => Context.get(services, SqlClient.SqlClient),
+      ),
+    );
+    const flushBlocks = Effect.gen(function* () {
+      if (blocks.length === 0) return;
+      const sql = yield* writer;
+      if (Option.isNone(sql)) {
+        yield* Effect.logWarning("Avalon Flow couldn't record blocked actions", {
+          dropped: blocks.length,
+        });
+        return;
+      }
+      yield* Effect.forEach(blocks, KinBlocks.record, { discard: true }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql.value),
+      );
+    });
+    return Effect.gen(function* () {
+      const exit = yield* Effect.exit(
+        NodeSqliteClient.readOnly(
+          effect.pipe(
+            Effect.provideService(heldSensitiveMarks, marks),
+            Effect.provideService(heldOutsideMarks, outside),
+            Effect.provideService(KinBlocks.heldBlocks, blocks),
+          ),
+        ),
+      );
+      if (marks.length > 0 || outside.length > 0) {
+        const sql = yield* writer;
+        // No answer without its mark: one that can't be written fails the call.
+        if (Option.isNone(sql)) return yield* Effect.die("Avalon Flow is unavailable.");
+        yield* Effect.all([
+          Effect.forEach(marks, sensitiveShown, { discard: true }),
+          Effect.forEach(
+            outside,
+            (mark) => markOutside(mark.turn, mark.source, mark.reads, mark.scope),
+            { discard: true },
+          ),
+        ]).pipe(Effect.provideService(SqlClient.SqlClient, sql.value), Effect.orDie);
+      }
+      return yield* exit;
+    }).pipe(Effect.ensuring(flushBlocks));
+  });
+
 /** Every Kin MCP call to a listed tool runs on a reader, its gates included. */
 export const layer = toolCallAround((effect, { target }) =>
-  !KIN_READ_TOOLS.has(target)
-    ? effect
-    : Effect.gen(function* () {
-        const marks: Array<SensitiveMark> = [];
-        const outside: Array<OutsideMark> = [];
-        const blocks: Array<KinBlocks.BlockHit> = [];
-        const exit = yield* Effect.exit(
-          NodeSqliteClient.readOnly(
-            effect.pipe(
-              Effect.provideService(heldSensitiveMarks, marks),
-              Effect.provideService(heldOutsideMarks, outside),
-              Effect.provideService(KinBlocks.heldBlocks, blocks),
-            ),
-          ),
-        );
-        if (marks.length > 0 || outside.length > 0) {
-          const kin = yield* Effect.serviceOption(KinServer);
-          const services = Option.flatMap(kin, (one) => one.services);
-          // No answer without its mark: one that can't be written fails the call.
-          if (Option.isNone(services)) return yield* Effect.die("Avalon Flow is unavailable.");
-          yield* Effect.all([
-            Effect.forEach(marks, sensitiveShown, { discard: true }),
-            Effect.forEach(
-              outside,
-              (mark) => markOutside(mark.turn, mark.source, mark.reads, mark.scope),
-              { discard: true },
-            ),
-          ]).pipe(
-            Effect.provideService(
-              SqlClient.SqlClient,
-              Context.get(services.value, SqlClient.SqlClient),
-            ),
-            Effect.orDie,
-          );
-        }
-        if (blocks.length > 0) {
-          const services = Option.flatMap(
-            yield* Effect.serviceOption(KinServer),
-            (one) => one.services,
-          );
-          // A refusal stands whether or not it could be counted.
-          if (Option.isSome(services))
-            yield* Effect.forEach(blocks, KinBlocks.record, { discard: true }).pipe(
-              Effect.provideService(
-                SqlClient.SqlClient,
-                Context.get(services.value, SqlClient.SqlClient),
-              ),
-            );
-        }
-        return yield* exit;
-      }),
+  KIN_READ_TOOLS.has(target) ? onToolReader(effect) : effect,
 );

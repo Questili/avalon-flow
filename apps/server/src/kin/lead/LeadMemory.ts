@@ -1,4 +1,6 @@
+import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { capText, cutText } from "../text.ts";
+import { SHARED_WRITES_PER_DAY, SHARED_BYTES_PER_DAY } from "../why/sharedMemoryCaps.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import type { KinOrgId, KinAgentId, MemoryTrust } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -331,8 +333,6 @@ const REPEAT_STOPPED = "Stopped: no further runs. A run already started isn't re
 const SHARE_NEEDS_OWNER =
   "Only the owner's own message, in a chat only they read, lets the team know something. Ask the owner first.";
 // What a teammate's messages can cause shared turns to save, per person per day.
-const SHARED_WRITES_PER_DAY = 20;
-const SHARED_BYTES_PER_DAY = 20_000;
 const busy = () =>
   new KinChatError({
     reason: "unavailable",
@@ -874,6 +874,7 @@ const make = Effect.gen(function* () {
       }>`SELECT request_hash FROM kin_lead_tool_calls WHERE org_id = ${ctx.orgId} AND wakeup_id = ${ctx.wakeupId} AND call_key = ${key}`;
       if (stored?.request_hash !== digest) return yield* reused(key);
     }
+    return inserted.length > 0;
   });
   /** Whether this exact call already went through in this wake-up. */
   const receipted = Effect.fn("LeadMemory.receipted")(function* (
@@ -1447,7 +1448,7 @@ const make = Effect.gen(function* () {
     )}---\n${body}`;
     const written = yield* parseFrontMatter(ctx.orgId, path, text, true);
     const saved = fingerprint({ head: written.frontMatter, body: written.body });
-    yield* receipt(
+    const first = yield* receipt(
       ctx,
       `item:${fields.id}`,
       input,
@@ -1493,7 +1494,7 @@ const make = Effect.gen(function* () {
         else yield* suggest(ctx.orgId, fields.id, saved).pipe(provideSql);
       }),
     );
-    return { itemId: fields.id };
+    return { itemId: fields.id, newSharedClaim: first && shared && fields.kind === "claim" };
   });
   return LeadMemory.of({
     search: Effect.fn("LeadMemory.search")(function* (scope, input) {
@@ -1605,8 +1606,34 @@ const make = Effect.gen(function* () {
       };
     }, Effect.mapError(failure)),
     write: Effect.fn("LeadMemory.write")(function* (scope, input) {
-      const { ctx } = yield* turn(scope);
-      return yield* locked(
+      const { ctx, audience } = yield* turn(scope);
+      const note = Effect.fn("LeadMemory.recordWrite")(
+        function* (
+          rule:
+            | "memory.claim"
+            | "memory.claims_only"
+            | "memory.secret"
+            | "memory.private"
+            | "memory.limit",
+        ) {
+          const from = yield* speaker(ctx, input.sourceEventId);
+          yield* KinBlocks.record({
+            ...ctx,
+            chatId: from?.chat,
+            personId: from?.person ?? (yield* KinBlocks.turnAsker(ctx)),
+            rule,
+            attempted: "memory_write",
+            place: audience === "owner_only" ? "owner" : "shared",
+          });
+        },
+        provideSql,
+        Effect.catchCause(() =>
+          Effect.logWarning("Avalon Flow couldn't identify a blocked memory write", {
+            dropped: 1,
+          }),
+        ),
+      );
+      const { itemId, newSharedClaim } = yield* locked(
         ctx.orgId,
         ctx.agentId,
         Effect.gen(function* () {
@@ -1615,7 +1642,19 @@ const make = Effect.gen(function* () {
           const id = input.item.id ?? (yield* freshId(now.ctx, input));
           return yield* stage(now.ctx, now.audience, { ...input, item: { ...input.item, id } });
         }),
+      ).pipe(
+        Effect.tapError((error) => {
+          if (!isChatError(error)) return Effect.void;
+          const { message } = error;
+          if (message === TEAM_CLAIMS_ONLY) return note("memory.claims_only");
+          if (message === SECRET_REFUSAL) return note("memory.secret");
+          if (message === TEAM_REFUSAL) return note("memory.private");
+          if (message === TEAM_CAP_REFUSAL) return note("memory.limit");
+          return Effect.void;
+        }),
       );
+      if (newSharedClaim) yield* note("memory.claim");
+      return { itemId };
     }, Effect.mapError(writeFailure)),
     label: Effect.fn("LeadMemory.label")(function* (scope, input) {
       const ctx = yield* notes(scope);

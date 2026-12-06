@@ -3,6 +3,7 @@ import {
   KinAgentId,
   KinBlocksRpcs,
   KinChatError,
+  KinChatId,
   KinPersonId,
   KinWakeupId,
   type KinOrgId,
@@ -78,6 +79,9 @@ export const makeKinBlocksHandlers = Effect.fn("makeKinBlocksHandlers")(function
               rule: row.rule,
               attempted: row.attempted,
               place: row.place,
+              chatId: row.chatId === null ? null : KinChatId.make(row.chatId),
+              detail: row.detail,
+              releaseAt: row.releaseAt === null ? null : DateTime.makeUnsafe(row.releaseAt),
               agent:
                 row.agentId === null
                   ? null

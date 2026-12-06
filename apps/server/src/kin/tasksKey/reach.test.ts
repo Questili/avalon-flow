@@ -168,7 +168,6 @@ it.effect("each of the six groups is tried through a key, directly and the indir
       "void",
       "record_expense",
       "money_in_check",
-      "read_chat",
     ])
       assert.notInclude(
         TASKS_KEY_TOOLS.flatMap((tool) => [tool, ...tool.split("_")]),
@@ -489,7 +488,7 @@ it("Needs you through a key: no money aggregate, and no card about an entry it c
 const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.orgs.list":
     "not a person action (screens only: which companies this session belongs to; a key is one company)",
-  "kin.chats.subscribe": "not a person action (screens only: live chat list)",
+  "kin.chats.subscribe": ["list_chats", "search"],
   "kin.chats.createDirect": ["ask_agent"],
   "kin.chats.withPerson":
     "not reached yet: direct chat with a teammate; ask_agent reaches Avalon Flow's agents only",
@@ -502,11 +501,10 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.chat.unpin": "stays in the app: 1 (unpinning a live card)",
   "kin.chat.working": "not a person action (screens only: live 'agent is working' line)",
   "kin.chat.subscribe": "not a person action (screens only: live chat stream)",
-  "kin.chat.history":
-    "not reached yet: an agent's words and a chat's history can carry private entries",
-  "kin.messages.send": ["ask_agent"],
+  "kin.chat.history": ["read_chat", "get_agent_reply", "list_needs_you"],
+  "kin.messages.send": ["ask_agent", "send_message"],
   "kin.messages.markRead": "not a person action (screens only: read receipts)",
-  "kin.asks.get": "stays in the app: 1 (reads the signed-in person's ask)",
+  "kin.asks.get": ["read_chat", "list_needs_you"],
   "kin.widgets.act": "stays in the app: 1 (tapping a card)",
   "kin.messages.react":
     "stays in the app: 1 (tapping a card) (a reaction is an answer to an agent's ask)",
@@ -629,7 +627,7 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.docs.diff": "not a person action (screens only: version comparison view)",
   "kin.docs.restore": ["restore_doc_version"],
   "kin.docs.subscribe": "not a person action (screens only: live Docs stream)",
-  "kin.search": ["find", "search_memory"],
+  "kin.search": ["search", "find", "search_memory"],
   "kin.docs.recipes": "not a person action (screens only: document recipe picker)",
   "kin.docs.render":
     "not reached yet: making a document file from a recipe; agents do this (ask_agent)",
@@ -675,6 +673,13 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.files.setAudience": "stays in the app: 3 (access to documents)",
   "kin.files.label": "stays in the app: 3 (access to documents)",
   "kin.files.check": "stays in the app: 5 (host, company sections and settings)",
+  "kin.scheduled.list": "not a person action (screens only: Scheduled list)",
+  "kin.scheduled.get": "not a person action (screens only: Scheduled detail)",
+  "kin.scheduled.pause": "stays in the app: 5 (pausing a scheduled item)",
+  "kin.scheduled.resume": "stays in the app: 5 (resuming a scheduled item)",
+  "kin.scheduled.delete": "stays in the app: 6 (deleting or archiving)",
+  "kin.scheduled.runNow": "stays in the app: 5 (running a scheduled item now)",
+  "kin.scheduled.edit": "stays in the app: 5 (editing a scheduled item)",
   "kin.work.lists": ["list_lists"],
   "kin.work.updateList":
     "stays in the app: 5 (host, company sections and settings) (a list's definition)",
@@ -754,7 +759,7 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.pulse.subscribe": "not a person action (screens only: live Pulse stream)",
   "kin.pulse.handle": "stays in the app: 1 (tapping a card) (marking a Pulse item handled)",
   "kin.pulse.aside": "stays in the app: 1 (tapping a card) (setting a Pulse item aside)",
-  "kin.open.read": ["list_waiting"],
+  "kin.open.read": ["list_waiting", "list_needs_you"],
   "kin.open.subscribe": "not a person action (screens only: live Needs you stream)",
   "kin.bankSenders.list": "not a person action (screens only: Settings → Bank alert addresses)",
   "kin.bankSenders.add": "stays in the app: 5 (host, company sections and settings)",
@@ -769,7 +774,14 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.recommendations.askAgain": "stays in the app: 5 (host, company sections and settings)",
   "kin.host.cacheDaily": "not a person action (owner-only Usage read)",
   "kin.host.status": "not a person action (screens only: host screen)",
+  "kin.host.statusList": "not a person action (owner-only host status read)",
   "kin.blocks.top": "not a person action (screens only: developer panel)",
+  "kin.why.turns": "not a person action (screens only: developer panel)",
+  "kin.why.health": "not a person action (screens only: developer panel)",
+  "kin.why.held": "not a person action (screens only: developer panel)",
+  "kin.why.push": "not a person action (screens only: developer panel)",
+  "kin.why.chat": "not a person action (screens only: developer panel)",
+  "kin.why.triggers": "not a person action (screens only: developer panel)",
   "kin.blocks.recent": "not a person action (screens only: developer panel)",
   "kin.host.freeSpace": "stays in the app: 5 (host, company sections and settings)",
   "kin.host.backUpNow": "stays in the app: 5 (host, company sections and settings)",

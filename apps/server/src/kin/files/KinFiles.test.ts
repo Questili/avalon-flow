@@ -31,6 +31,7 @@ import {
   failure,
   setup,
   shown,
+  planOf,
   filesTest,
 } from "./files.testkit.ts";
 
@@ -243,6 +244,84 @@ describe("KinFiles", () => {
       assert.strictEqual(widened.audience, "team");
     }));
 
+  test("Undo of a move kept owners only does not ask to widen", () =>
+    Effect.gen(function* () {
+      const { files, roleOf, upload } = yield* setup;
+      const company = yield* roleOf("company");
+      const privateFolder = itemOf(yield* files.makeFolder(orgId, owner, company, "Private"));
+      itemOf(yield* files.setAudience(orgId, owner, privateFolder.id, "owners"));
+      const file = yield* upload(owner, privateFolder.id, "Notes.txt", "notes");
+      const asked = yield* files.move(orgId, owner, [file.id], company);
+      assert.strictEqual(asked._tag, "wider");
+      const moved = yield* files.move(orgId, owner, [file.id], company, "keepNarrow");
+      const kept = itemOf(moved);
+      assert.deepStrictEqual(
+        [kept.parentId, kept.audience, kept.narrower],
+        [company, "owners", true],
+      );
+
+      const undone = yield* files.undo(orgId, owner, batchOf(moved));
+      const back = itemOf(undone);
+      assert.deepStrictEqual([back.parentId, back.audience], [privateFolder.id, "owners"]);
+      assert.strictEqual(
+        (yield* failure(files.get(orgId, member, { id: file.id }))).reason,
+        "not_found",
+      );
+
+      const redone = itemOf(yield* files.undo(orgId, owner, batchOf(undone)));
+      assert.deepStrictEqual(
+        [redone.parentId, redone.audience, redone.narrower],
+        [company, "owners", true],
+      );
+    }));
+
+  test("Undo of a move that widened puts the file back to owners only without asking", () =>
+    Effect.gen(function* () {
+      const { files, roleOf, upload } = yield* setup;
+      const company = yield* roleOf("company");
+      const privateFolder = itemOf(yield* files.makeFolder(orgId, owner, company, "Private"));
+      itemOf(yield* files.setAudience(orgId, owner, privateFolder.id, "owners"));
+      const file = yield* upload(owner, privateFolder.id, "Notes.txt", "notes");
+      const moved = yield* confirm((plan) =>
+        files.move(orgId, owner, [file.id], company, "widen", plan),
+      );
+      assert.strictEqual((yield* files.get(orgId, member, { id: file.id })).item.parentId, company);
+
+      const back = itemOf(yield* files.undo(orgId, owner, batchOf(moved)));
+      assert.deepStrictEqual([back.parentId, back.audience], [privateFolder.id, "owners"]);
+      assert.strictEqual(
+        (yield* failure(files.get(orgId, member, { id: file.id }))).reason,
+        "not_found",
+      );
+    }));
+
+  test("Undo asks when returning a kept-narrow file to a now-team folder would widen", () =>
+    Effect.gen(function* () {
+      const { files, roleOf, upload } = yield* setup;
+      const company = yield* roleOf("company");
+      const original = itemOf(yield* files.makeFolder(orgId, owner, company, "Original"));
+      itemOf(yield* files.setAudience(orgId, owner, original.id, "owners"));
+      const file = yield* upload(owner, original.id, "Notes.txt", "notes");
+      const moved = batchOf(yield* files.move(orgId, owner, [file.id], company, "keepNarrow"));
+      itemOf(yield* confirm((plan) => files.setAudience(orgId, owner, original.id, "team", plan)));
+
+      assert.strictEqual((yield* failure(files.undo(orgId, agent, moved))).message, ASK_OWNER);
+      const asked = yield* files.undo(orgId, owner, moved);
+      assert.deepStrictEqual(shown(asked), {
+        _tag: "wider",
+        gains: [{ personId: meera, name: "Meera" }],
+      });
+      const stillKept = (yield* files.get(orgId, owner, { id: file.id })).item;
+      assert.deepStrictEqual([stillKept.parentId, stillKept.audience], [company, "owners"]);
+
+      const back = itemOf(yield* files.undo(orgId, owner, moved, planOf(asked)));
+      assert.deepStrictEqual([back.parentId, back.audience], [original.id, "team"]);
+      assert.strictEqual(
+        (yield* files.get(orgId, member, { id: file.id })).item.parentId,
+        original.id,
+      );
+    }));
+
   test("a turn that read outside text may read files and change none", () =>
     Effect.gen(function* () {
       const { files, roleOf, upload, sql } = yield* setup;
@@ -362,7 +441,11 @@ describe("KinFiles", () => {
       );
       // The rename since stops the move's undo: it can't be put back as it was.
       assert.strictEqual((yield* failure(files.undo(orgId, owner, moved))).reason, "invalid_state");
-      itemOf(yield* files.undo(orgId, member, renamed));
+      const unrenamed = itemOf(yield* files.undo(orgId, member, renamed));
+      assert.deepStrictEqual(
+        [unrenamed.parentId, unrenamed.name, unrenamed.audience],
+        [unfiled, "Plan.txt", "team"],
+      );
       // Anything done since, even undone again, keeps the move from being undone as it was.
       assert.strictEqual((yield* failure(files.undo(orgId, owner, moved))).reason, "invalid_state");
       // A fresh move undone puts back exactly; undone once only; undoing the undo is Redo.
@@ -379,7 +462,10 @@ describe("KinFiles", () => {
       // Trash undone comes back where it was; a made folder undone goes to Trash, never away.
       const binned = batchOf(yield* files.trash(orgId, teamAgent, [plan.id]));
       const restored = itemOf(yield* files.undo(orgId, member, binned));
-      assert.deepStrictEqual([restored.parentId, restored.trashed], [company, undefined]);
+      assert.deepStrictEqual(
+        [restored.parentId, restored.trashed, restored.audience],
+        [company, undefined, "team"],
+      );
       const made = batchOf(yield* files.makeFolder(orgId, owner, company, "Q4"));
       assert.strictEqual(itemOf(yield* files.undo(orgId, owner, made)).trashed?.daysLeft, 30);
     }));

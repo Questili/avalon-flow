@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import {
   canonicalTimeZone,
   KinTrigger,
@@ -94,6 +95,7 @@ const make = Effect.gen(function* () {
   });
   const runDue = Effect.fn("KinTriggerScheduler.runDue")(
     function* () {
+      if (yield* isSealed) return;
       const now = yield* Clock.currentTimeMillis;
       const limit = 100;
       let after: KinTriggerStore.DueCursor | undefined;

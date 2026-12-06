@@ -3,6 +3,7 @@ import {
   KinChatId,
   KinEvent,
   KinEventId,
+  KinPersonId,
   KinScheduledTaskCard,
   type KinOrgId,
   type KinTriggerFired,
@@ -29,7 +30,10 @@ import { hex } from "../../triggers/deferrals.ts";
 import * as KinSchedules from "../../triggers/kinSchedules.ts";
 import { budgetAllows } from "../admit.ts";
 import { makeCheckIn } from "./checkIn.ts";
-import { notice, scheduledTaskWidgetId, taskFallback } from "./task.ts";
+import { projectSchedulePause } from "../../scheduled/cardState.ts";
+import { OVERLAPPING_RUN } from "../../scheduled/runs.ts";
+import { notice } from "../../scheduled/notice.ts";
+import { scheduledTaskWidgetId, taskFallback } from "./task.ts";
 
 const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
 const decodeCard = Schema.decodeUnknownEffect(KinScheduledTaskCard);
@@ -155,7 +159,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
         : undefined;
       const every = KinSchedules.everyOf(task, row.looseAt) ?? card?.every;
       if (every === undefined) return skipped;
-      const base: KinScheduledTaskCard = {
+      const base = yield* projectSchedulePause(sql, orgId, "native", {
         itemId,
         title: withheld ? "" : task.title,
         every,
@@ -165,12 +169,15 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
         around: KinSchedules.isAround(task, row.looseAt),
         lastRun: card?.lastRun ?? null,
         ...(card?.askedBy === undefined ? {} : { askedBy: card.askedBy }),
-      };
+      });
       const at = fire.dueAt;
       const settleCard = (lastRun: KinScheduledTaskCard["lastRun"]) =>
         Option.isSome(widget) ? cards.update(widget.value, { ...base, lastRun }, now) : Effect.void;
       const title = task.title;
-      const skip = Effect.fn("KinScheduledTasks.skipNative")(function* (why: string) {
+      const skip = Effect.fn("KinScheduledTasks.skipNative")(function* (
+        why: string,
+        code: "paused" | "no_agent" | "budget",
+      ) {
         yield* settleCard({ at, status: "skipped", note: why });
         const chatId =
           row.checkIn === 1
@@ -178,15 +185,15 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
             : yield* cardChatFor(sql, orgId, row.chatId, lead?.ownerChatId ?? null);
         if (chatId === null) yield* Effect.logInfo("Kin check-in skipped", { title, why });
         else yield* postNotice(orgId, chatId, fire.fireId, `Skipped "${title}": ${why}`, now);
-        return skipped;
+        return { ...skipped, code, reason: why };
       });
       if (
         paused ||
         (yield* isOrgPaused(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
       )
-        return yield* skip("Avalon Flow is paused.");
-      if (lead === undefined) return yield* skip("there is no agent to run it.");
-      if (!admitted) return yield* skip("today's budget is used up.");
+        return yield* skip("Avalon Flow is paused.", "paused");
+      if (lead === undefined) return yield* skip("there is no agent to run it.", "no_agent");
+      if (!admitted) return yield* skip("today's budget is used up.", "budget");
       if (checkIn !== undefined)
         return yield* checkIn(
           {
@@ -224,7 +231,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
           now,
           "chat",
         );
-        return skipped;
+        return { ...skipped, reason: why };
       }
       // One run at a time per routine: a slot while the last is still owed or going is skipped.
       const [going] = yield* sql`SELECT 1 FROM kin_lead_deliveries WHERE org_id = ${orgId}
@@ -242,7 +249,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
             },
             now,
           );
-        return skipped;
+        return { ...skipped, code: "overlap", reason: OVERLAPPING_RUN } as const;
       }
       if (!confirmed) {
         if (row.askedSha256 === hash) {
@@ -251,7 +258,11 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
             status: "skipped",
             note: "waiting for you to confirm its new wording.",
           });
-          return skipped;
+          return {
+            ...skipped,
+            code: "awaiting_confirmation",
+            reason: "Waiting for you to confirm its new wording.",
+          } as const;
         }
         yield* sql`UPDATE kin_schedules SET asked_sha256 = ${hash}, updated_at = ${now}
             WHERE org_id = ${orgId} AND task_id = ${row.taskId}`;
@@ -283,13 +294,20 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
         receivedAt: fire.firedAt,
         provenance: { _tag: "system" },
         dedupeKey,
-        subject: { type: "scheduled_task", itemId, runId },
+        subject: { type: "scheduled_task", itemId, runId, triggerId: payload.triggerId },
         lateByMs: fire.lateByMs,
         ...(lane === undefined
           ? origin === undefined
             ? {}
             : { origin }
-          : { origin: { agentId: lead.agentId, chatId: lane }, chatId: lane }),
+          : {
+              origin: {
+                agentId: lead.agentId,
+                chatId: lane,
+                personId: KinPersonId.make(row.saidBy),
+              },
+              chatId: lane,
+            }),
       });
       const running = { ...base, lastRun: { at, status: "running" as const } };
       yield* deliveries.handOff(event, {

@@ -59,6 +59,7 @@ import * as KinPulse from "../pulse/KinPulse.ts";
 import { leftKind, nextCheckIn } from "../pulse/leftForCheckIn.ts";
 import { relayPrefix, type RelayAttempt } from "../reply/promises.ts";
 import { arrivalNoteId } from "../chat/arrivalNotes.ts";
+import { queuePersonPush } from "../push/personPost.ts";
 import { heldUntil, holdFor, holdLine, theirTime, urgentNow } from "../triggers/quietHold.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { TurnEvent } from "./eventIds.ts";
@@ -1087,6 +1088,8 @@ const make = Effect.gen(function* () {
           body: input.text,
           audience: "chat",
           at: next.fallbackAt,
+          deferred: "check_in",
+          wakeupId: ctx.wakeupId,
           agentId: ctx.agentId,
           ...sentBy,
         }).pipe(access);
@@ -1106,6 +1109,7 @@ const make = Effect.gen(function* () {
           body: input.text,
           intent: "answer",
           urgent: input.urgent,
+          heldWords: unseen === undefined ? "relay_delivery" : "recipient_not_signed_in",
           ...sentBy,
         },
       );
@@ -1207,6 +1211,8 @@ const make = Effect.gen(function* () {
             body,
             audience: "chat",
             at: next.fallbackAt,
+            deferred: "check_in",
+            wakeupId: ctx.wakeupId,
             waits: true,
             agentId: ctx.agentId,
             relay,
@@ -1231,7 +1237,7 @@ const make = Effect.gen(function* () {
                 chat,
               ).pipe(access);
         const held = input.urgent === undefined ? yield* holdFor(where).pipe(access) : undefined;
-        if (held !== undefined) {
+        if (held?.why === "away") {
           const at = yield* holdLine({
             ...where,
             key: messageId,
@@ -1239,6 +1245,7 @@ const make = Effect.gen(function* () {
             audience: "chat",
             at: held.at,
             quiet: held.why,
+            told: unseen === undefined ? "relay_waiting" : "recipient_not_signed_in",
             wakeupId: ctx.wakeupId,
             waits: true,
             agentId: ctx.agentId,
@@ -1265,6 +1272,16 @@ const make = Effect.gen(function* () {
           from: ctx.agentId,
           relay,
         });
+        yield* queuePersonPush(
+          {
+            ...where,
+            messageId,
+            senderId: asker,
+            ...(source.chatId === null ? {} : { sourceChatId: KinChatId.make(source.chatId) }),
+            urgent: input.urgent !== undefined,
+          },
+          chat,
+        ).pipe(access);
         return {
           to: to.name,
           sent: true as const,

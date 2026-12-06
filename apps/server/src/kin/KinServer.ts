@@ -1,3 +1,4 @@
+import type { KinScheduled } from "./scheduled/KinScheduled.ts";
 import type { KinMailRules } from "./arrivals/KinMailRules.ts";
 import type { KinAsks } from "./questions/KinAsks.ts";
 import type * as Layer from "effect/Layer";
@@ -51,12 +52,16 @@ import type { KinNumbers } from "./numbers/KinNumbers.ts";
 
 import type { KinFollowUpItems } from "./watches/followUps.ts";
 
+import type { KinWhy } from "./why/KinWhy.ts";
+
 export type Services =
+  | KinWhy
   | KinAsks
   | KinFollowUpItems
   | KinNumbers
   | KinShell
   | KinFiles
+  | KinScheduled
   | KinIdentity
   | KinDevClock
   | KinChatService
