@@ -2,7 +2,10 @@ import type { Page } from "playwright-core";
 
 export async function assertWebState(page: Page, id: string) {
   if (id.startsWith("other.agent-page.")) {
-    const dialog = page.getByRole("dialog", { name: "Finance", exact: true });
+    const dialog = page.getByRole("dialog", {
+      name: id === "other.agent-page.lead-refused" ? "Agent" : "Finance",
+      exact: true,
+    });
     await dialog.waitFor();
     const retry = dialog.getByRole("button", { name: "Try again", exact: true });
     if (id.endsWith(".busy") || id.endsWith(".offline")) await retry.waitFor();
@@ -26,11 +29,17 @@ export async function assertWebState(page: Page, id: string) {
     "other.company-time-zone.pending": ["Use UTC"],
     "other.company-brand.saving": ["Saving…"],
     "other.devices.link-pending": ["Link a device"],
+    "other.waiting.answer-pending": ["Keep the date", "Move it one week"],
+    "other.new-agent.pending": ["Create agent", "Cancel"],
+    "other.group-sheet.rename-pending": ["Save name", "Cancel"],
   };
   for (const label of pendingButtons[id] ?? []) {
     if (!(await page.getByRole("button", { name: label, exact: true }).isDisabled())) {
       throw new Error(`${label} should be disabled while its write is in flight`);
     }
+  }
+  if (id === "other.attention.empty" || id === "other.attention.got-it-pending") {
+    await page.getByText("Needs attention", { exact: true }).waitFor({ state: "hidden" });
   }
   if (id === "other.goals.empty") {
     await page.getByRole("button", { name: /^Goals/ }).waitFor({ state: "hidden" });
