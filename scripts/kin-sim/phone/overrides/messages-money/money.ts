@@ -35,6 +35,8 @@ const forecastLabel = "Next 30 days";
 const forecast = [...money, ...reveal(forecastLabel)];
 const changed = "This changed while you were looking at it.";
 const invalid = "This money request did not complete.";
+const notSaved =
+  "That didn't go through. Avalon Flow isn't answering right now. Try again in a moment.";
 const heldMoneyWrites: Readonly<Record<string, string>> = {
   "expense.save-pending": "hold.kin.work.newExpense",
   "invoice.credit-applying": "hold.kin.work.makeReceipt",
@@ -87,9 +89,10 @@ const bankList = on(company, [seek("Couldn't load bank alert addresses")], {
   type: "Button",
   alongside: [{ text: "Try again", type: "Button", inViewport: true }],
 });
+const addAddressButton = 'label="Add address" role="button"';
 const bankAdd: readonly PhoneStep[] = [
-  seek("Add address"),
-  { do: "tap", target: 'label="Add address" role="button"' },
+  { do: "scroll", target: addAddressButton },
+  { do: "tap", target: addAddressButton },
 ];
 const invoiceDeclares = on(invoice, []);
 const preview = on(invoice, [...invoicePdf, tap("Preview")]);
@@ -197,8 +200,17 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
     alongside: [{ text: "Discard", type: "Button" }],
   }),
   "expense.new": onMoney(expense, "What it was"),
-  "expense.save-pending": onMoney([...expenseFields, tap("Save expense")], held("Save expense")),
-  "expense.save-refused": onMoney([...expenseFields, tap("Save expense")]),
+  "expense.save-pending": onMoney([...expenseFields, tap("Save expense")], {
+    text: "Save expense",
+    exact: true,
+    rendered: { host: "ActivityIndicatorView" },
+    alongside: [{ text: "What it was", valueIncludes: "Draft stock for the proof run" }],
+  }),
+  "expense.save-refused": onMoney([...expenseFields, tap("Save expense")], {
+    text: notSaved,
+    scroll: "up",
+    minimumHeight: 14,
+  }),
   "home.bank-conflict": onMoney(money, {
     text: "This changed while you were looking at it.",
     scroll: "down",
@@ -379,7 +391,11 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
   "rates.invalid": onMoney([...rates, tap("Save rate")]),
   "rates.remove-pending": onMoney([...rates, ...reveal("Remove")], held("Remove")),
   "receipts.new": onMoney(newReceipt),
-  "receipts.new-refused": onMoney([...newReceipt, type("Amount", "1320"), tap("Make receipt")]),
+  "receipts.new-refused": onMoney([...newReceipt, type("Amount", "1320"), tap("Make receipt")], {
+    text: notSaved,
+    scroll: "up",
+    minimumHeight: 14,
+  }),
   "subscriptions.many": on(`${root}/subscriptions`, [seek("Press scheduling")]),
 };
 
@@ -456,6 +472,7 @@ export function moneyOverride(scenario: SimScenario): PhoneOverride | undefined 
     name === "home.bank-invalid" ||
     name === "invoice.file-pending" ||
     name === "expense.save-refused" ||
+    name === "receipts.new-refused" ||
     name === "partners.match-pending" ||
     name === "partners.say-pending" ||
     name === "bank-senders.offline" ||
