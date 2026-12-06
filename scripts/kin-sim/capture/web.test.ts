@@ -4,7 +4,13 @@ import { chromePath } from "../../kin-verify/web.ts";
 import { Simulator } from "../core/state.ts";
 import type { SimHandle, SimScenario } from "../types.ts";
 import { checkAnchor, webAction } from "./web-actions.ts";
-import { captureRuleHits, runWeb } from "./web.ts";
+import {
+  captureRuleHits,
+  preflightWeb,
+  rejectBaseWitness,
+  runWeb,
+  UnprovenWebCapture,
+} from "./web.ts";
 import { substituteRoute } from "./web-route.ts";
 
 const nothing = async () => undefined;
@@ -16,6 +22,27 @@ describe("web proof", () => {
     ).toBe("/kin/invented/a%2Fb");
     expect(() => substituteRoute("/kin/{missing}", {})).toThrow("Unknown route value missing");
     expect(() => substituteRoute("//elsewhere.invalid/kin", {})).toThrow("isolated Kin route");
+  });
+
+  it("refuses private step and witness locators at the same preflight the runner uses", () => {
+    const fixture = {
+      id: "test.pending",
+      title: "Test pending",
+      open: { web: "tasks" },
+      as: "owner",
+      covers: [],
+      settle: { text: "role:status:Loading tasks" },
+    } satisfies SimScenario;
+    expect(() => preflightWeb(fixture, 1440)).not.toThrow();
+    expect(() =>
+      preflightWeb({ ...fixture, settle: { text: "status=Loading tasks" } }, 1440),
+    ).toThrow("Unsupported web locator");
+    const narrow = {
+      ...fixture,
+      webProof: { narrowSteps: [{ do: "tap", target: "button=Close" }] },
+    } satisfies SimScenario;
+    expect(() => preflightWeb(narrow, 1440)).not.toThrow();
+    expect(() => preflightWeb(narrow, 390)).toThrow("Unsupported web locator");
   });
 
   it("requires a hit after setup and retains exhausted one-use rules", () => {
@@ -102,6 +129,16 @@ describe("web proof", () => {
         "outside the viewport",
       );
       await checkAnchor(page, { target: "State below the fold", scroll: true });
+
+      const sheetWitness = [{ target: "role:button:Save draft", disabled: true }];
+      await expect(rejectBaseWitness(page, sheetWitness)).resolves.toBeUndefined();
+      await page.getByRole("button", { name: "Save draft" }).click();
+      await expect(rejectBaseWitness(page, sheetWitness)).rejects.toBeInstanceOf(
+        UnprovenWebCapture,
+      );
+      await page.evaluate(() => {
+        document.querySelector<HTMLButtonElement>("button:last-of-type")!.disabled = false;
+      });
 
       const sim: SimHandle = {
         web: "http://localhost:4100",

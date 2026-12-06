@@ -159,3 +159,38 @@ export async function validatedResumeEntries(out: string, manifest: CaptureManif
   }
   return entries;
 }
+
+export async function hasMeasuredWebArtifacts(dir: string, item: CaptureEntry) {
+  try {
+    const [shot, bytes] = await Promise.all([
+      artifact(dir, item, "shot"),
+      artifact(dir, item, "kit"),
+    ]);
+    const kit = JSON.parse(bytes.toString()) as {
+      version?: number;
+      surface?: string;
+      viewport?: { width?: number; height?: number };
+      pending?: boolean;
+      targets?: unknown;
+      findings?: unknown;
+      designChecks?: { version?: number; findings?: unknown };
+    };
+    return (
+      shot.length >= 33 &&
+      shot.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) &&
+      shot.toString("ascii", 12, 16) === "IHDR" &&
+      kit.version === 1 &&
+      kit.surface === "web" &&
+      !kit.pending &&
+      kit.viewport?.width === item.size &&
+      kit.viewport.width === shot.readUInt32BE(16) &&
+      kit.viewport.height === shot.readUInt32BE(20) &&
+      Array.isArray(kit.targets) &&
+      Array.isArray(kit.findings) &&
+      kit.designChecks?.version === 1 &&
+      Array.isArray(kit.designChecks.findings)
+    );
+  } catch {
+    return false;
+  }
+}
