@@ -1,0 +1,13 @@
+import { type, failure, failureText, scenario } from "./support.ts";
+
+const fault = "refused-device";
+
+export default scenario({
+  id: "docs-files.search-refused-device",
+  title: "Work search read: refused device",
+  covers: ["web.docs-list-search-hits.failed-kin-search-failed.refused-device"],
+  open: { web: "docs?open=search" },
+  rules: [failure("kin.search", fault)],
+  steps: [type('css=[role="dialog"] input[type="search"]', "clinic")],
+  settle: { text: failureText(fault, "Couldn't search") },
+});
