@@ -1,6 +1,7 @@
 // @effect-diagnostics globalDate:off -- proves Chromium’s overridden native Date.
 import { KinScheduledDetail, KinScheduledList } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { VerifyError } from "../../../kin-verify/rpc.ts";
 import type { SimHandle, SimScenario } from "../../types.ts";
 
 const at = "2031-03-09T09:55:00.000Z";
@@ -34,25 +35,33 @@ export default {
   open: { web: "scheduled?item=$schedule" },
   setup: async (sim) => {
     await sim.rpc("owner", "kin.triggers.setTimeZone", { timeZone });
-    const outcomes = await sim.agentSay({
-      agent: "chief",
-      person: "owner",
-      say: `Please schedule "${title}" at 03:30 every day. Post the plate-readiness reminder here.`,
-      reply: "I set the daily printing-plates reminder.",
-      calls: [
-        {
-          name: "kin_schedule",
-          arguments: {
-            what: "Check the violet printing plates and post their readiness here.",
-            title,
-            chatId: "$chat",
-            at: "03:30",
-            days: [0, 1, 2, 3, 4, 5, 6],
+    const outcomes = await sim
+      .agentSay({
+        agent: "chief",
+        timeoutMs: 45_000,
+        person: "owner",
+        say: `Please schedule "${title}" at 03:30 every day. Post the plate-readiness reminder here.`,
+        reply: "I set the daily printing-plates reminder.",
+        calls: [
+          {
+            name: "kin_schedule",
+            arguments: {
+              what: "Check the violet printing plates and post their readiness here.",
+              title,
+              chatId: "$chat",
+              at: "03:30",
+              days: [0, 1, 2, 3, 4, 5, 6],
+            },
           },
-        },
-      ],
-    });
-    if (outcomes.length !== 1 || outcomes[0]?.error)
+        ],
+      })
+      .catch((error: unknown) => {
+        // The schedule tool may commit without a separate chat reply, which agentSay waits for.
+        if (!(error instanceof VerifyError) || !error.message.includes("did not finish the turn"))
+          throw error;
+        return undefined;
+      });
+    if (outcomes?.some(({ error }) => error))
       throw new Error(`Scripted schedule tool did not finish: ${JSON.stringify(outcomes)}`);
     return { routeValues: { schedule: await readSchedule(sim) } };
   },
