@@ -19,7 +19,7 @@ import { phoneSession } from "../phone/connection.ts";
 import examples from "./examples/index.ts";
 import { readHost, usingHost } from "./host.ts";
 import { withCleanup } from "./lifecycle.ts";
-import { phoneSizes } from "./phone.ts";
+import { phoneSizes, type TextSize } from "./phone.ts";
 import {
   type CaptureEntry,
   type CaptureIdentity,
@@ -38,6 +38,22 @@ const authoredSetup = (scenario: SimScenario) =>
   scenario.setup !== undefined || scenario.rules !== undefined;
 
 const themes: ReadonlyArray<Theme> = ["light", "dark"];
+type PhonePose = `${Theme}-${TextSize}`;
+const phonePoses = themes.flatMap((theme) =>
+  phoneSizes.map((size) => ({ surface: "phone", theme, size }) as const),
+);
+
+export function parsePhonePoses(input: string): ReadonlySet<PhonePose> {
+  const known = new Set(phonePoses.map(({ theme, size }): PhonePose => `${theme}-${size}`));
+  const selected = new Set<PhonePose>();
+  for (const value of input.split(",")) {
+    const pose = [...known].find((candidate) => candidate === value.trim());
+    if (!pose) throw new Error(`Unknown phone pose "${value}"; use ${[...known].join(", ")}`);
+    selected.add(pose);
+  }
+  return selected;
+}
+
 const idPattern = /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/;
 type Source = { readonly scenario: SimScenario; readonly source: string };
 
@@ -69,6 +85,7 @@ export interface CaptureOptions {
   readonly jobs?: number;
   readonly reuseInstance?: string;
   readonly resume?: boolean;
+  readonly poses?: ReadonlySet<PhonePose>;
   readonly signal?: AbortSignal;
   readonly log?: (message: string) => void;
 }
@@ -77,6 +94,8 @@ const defaultOut = (commit: string) =>
   NodePath.join(NodeOS.homedir(), ".kin-sim", "runs", commit.slice(0, 10));
 
 export async function capture(options: CaptureOptions): Promise<CaptureManifest> {
+  if (options.poses && options.surface !== "phone")
+    throw new Error("--poses requires --surface phone");
   process.env.KIN_VERIFY_HEADLESS ??= "1";
   const jobs = options.jobs ?? 4;
   if (!Number.isSafeInteger(jobs) || jobs < 1) throw new Error("--jobs must be a positive integer");
@@ -167,9 +186,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     }
     if (scenario.open.phone !== undefined && options.surface !== "web") {
       groups.push(
-        ...themes.flatMap((theme) =>
-          phoneSizes.map((size) => [{ surface: "phone", theme, size } as const]),
-        ),
+        ...phonePoses
+          .filter(({ theme, size }) => !options.poses || options.poses.has(`${theme}-${size}`))
+          .map((pose) => [pose]),
       );
     }
     for (const group of groups) {
@@ -335,7 +354,10 @@ async function captureCli(options: CaptureOptions) {
     const selectedFailures = manifest.failed.filter(
       (failure) =>
         (!options.surface || failure.surface === options.surface) &&
-        (!options.only || options.only.has(failure.scenario)),
+        (!options.only || options.only.has(failure.scenario)) &&
+        (!options.poses ||
+          (typeof failure.size !== "number" &&
+            options.poses.has(`${failure.theme}-${failure.size}`))),
     );
     if (selectedFailures.length)
       throw new Error(`${selectedFailures.length} requested captures failed; see manifest.json`);
@@ -360,9 +382,10 @@ const command = Command.make(
     out: Flag.String("out").pipe(Flag.optional),
     jobs: Flag.Int("jobs").pipe(Flag.withDefault(4)),
     reuseInstance: Flag.String("reuse-instance").pipe(Flag.optional),
+    poses: Flag.String("poses").pipe(Flag.optional),
     resume: Flag.Boolean("resume").pipe(Flag.withDefault(false)),
   },
-  ({ only, surface, out, jobs, reuseInstance, resume }) =>
+  ({ only, surface, out, jobs, reuseInstance, resume, poses }) =>
     Effect.tryPromise({
       try: () =>
         captureCli({
@@ -373,6 +396,7 @@ const command = Command.make(
           ...(Option.isSome(out) ? { out: out.value } : {}),
           jobs,
           resume,
+          ...(Option.isSome(poses) ? { poses: parsePhonePoses(poses.value) } : {}),
           ...(Option.isSome(reuseInstance) ? { reuseInstance: reuseInstance.value } : {}),
           log: console.log,
         }),

@@ -70,7 +70,9 @@ include phone-kit analysis. `--resume` uses the same manifest as web, skips
 validated completed poses and retains other surfaces. Each new pose records
 its checkout commit. Specify `--surface phone` independently of web so that
 the serial device is not tied to the browser hosts. `--only` accepts a
-comma-separated list of scenario IDs. Generate the per-scenario ledger with
+comma-separated list of scenario IDs. To walk the default pose first, add
+`--poses light-normal`; omit it on the resume command to fill all other poses.
+Generate the per-scenario ledger with
 `node scripts/kin-sim.ts capture phone report --out /absolute/outside-checkout/run`.
 
 Before closing the device, remove only the fixture connection:
