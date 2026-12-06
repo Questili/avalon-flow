@@ -23,6 +23,7 @@ import {
 } from "./steps.ts";
 
 const invoices = `${root}/lists/invoices`;
+const expenses = `${root}/lists/expenses`;
 const invoice = `${root}/work/INV-1`;
 const company = `${root}/company`;
 const look = [...money, ...reveal("To look at")];
@@ -36,6 +37,7 @@ const forecast = [...money, ...reveal(forecastLabel)];
 const changed = "This changed while you were looking at it.";
 const invalid = "This money request did not complete.";
 const heldMoneyWrites: Readonly<Record<string, string>> = {
+  "expense.save-pending": "hold.kin.work.newExpense",
   "invoice.credit-applying": "hold.kin.work.makeReceipt",
   "invoice.unvoid-pending": "hold.kin.work.unvoid",
   "look.suggested-decline": "hold.kin.work.decline",
@@ -54,8 +56,12 @@ const forecastRead: Readonly<Record<string, PhoneWitness>> = {
   [`${forecastPart}.read-invalid`]: { text: invalid },
 };
 const invoicePdf = [tap("More"), tap("Make its PDF")];
-const add = (label: string): readonly PhoneStep[] => [...money, tap("Add"), tap(label)];
-const expense = add("Expense");
+const add = (label: string): readonly PhoneStep[] => [
+  ...money,
+  tap("Add"),
+  { do: "tap", target: contains(label) },
+];
+const expense = [tap("New expense")];
 const expenseFields = [
   ...expense,
   type("What it was", "Draft stock for the proof run"),
@@ -186,13 +192,17 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
       ],
     },
   ),
-  "expense.discard": onMoney([...expenseFields, tap("Close")], {
+  "expense.discard": on(expenses, [...expenseFields, tap("Close")], {
     text: "Discard this expense?",
     alongside: [{ text: "Discard", type: "Button" }],
   }),
-  "expense.new": onMoney(expense, "What it was"),
-  "expense.save-pending": onMoney([...expenseFields, tap("Save expense")], held("Save expense")),
-  "expense.save-refused": onMoney([...expenseFields, tap("Save expense")]),
+  "expense.new": on(expenses, expense, "What it was"),
+  "expense.save-pending": on(
+    expenses,
+    [...expenseFields, tap("Save expense")],
+    held("Save expense"),
+  ),
+  "expense.save-refused": on(expenses, [...expenseFields, tap("Save expense")]),
   "home.bank-conflict": onMoney(money, {
     text: "This changed while you were looking at it.",
     scroll: "down",
@@ -261,14 +271,21 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
   "invoice.new": on(invoices, [tap("New invoice")]),
   "invoice.new-discard": on(
     invoices,
-    [tap("New invoice"), type("What it's for", "Proof reprint"), tap("Cancel")],
+    [tap("New invoice"), type("What it's for", "Proof reprint"), tap("Close")],
     alert("Discard this invoice?"),
   ),
   "invoice.new-no-client": on(invoices, [tap("New invoice"), tap("Save draft")]),
   "invoice.no-payments": on(invoice, [seek("No payments yet.")]),
   "invoice.preview-no-file": preview,
   "invoice.preview-pending": preview,
-  "invoice.preview-ready": preview,
+  "invoice.preview-ready": on(invoice, [...invoicePdf, tap("Preview")], {
+    text: "invoice.pdf",
+    exact: true,
+    alongside: [
+      { text: "Actions Menu", type: "Button", inViewport: true },
+      { text: "Ambermill Studio LLP", inViewport: true },
+    ],
+  }),
   "invoice.preview-refused": preview,
   "invoice.sent": on(invoice, [seek("Sent to accounts+1@orbitdental.example")]),
   "invoice.templates-empty": on(invoice, invoicePdf, {
@@ -439,6 +456,7 @@ export function moneyOverride(scenario: SimScenario): PhoneOverride | undefined 
     name === "home.bank-conflict" ||
     name === "home.bank-invalid" ||
     name === "invoice.file-pending" ||
+    name === "expense.save-refused" ||
     name === "partners.match-pending" ||
     name === "partners.say-pending" ||
     name === "bank-senders.offline" ||
