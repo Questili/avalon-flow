@@ -66,6 +66,20 @@ async function perform(
           .getByRole("button", { name: step.target.slice(5), exact: true })
           .and(page.locator('[aria-busy="true"]'))
           .waitFor();
+      } else if (step.target?.startsWith("frame:") && step.value !== undefined) {
+        const frame = page.frameLocator(`iframe[title=${JSON.stringify(step.target.slice(6))}]`);
+        await frame.getByText(step.value).first().waitFor();
+      } else if (step.target?.startsWith("broken-image:")) {
+        const image = page.getByRole("img", { name: step.target.slice(13), exact: true });
+        await image.evaluate(async (value) => {
+          const thumbnail = value as unknown as {
+            decode: () => Promise<void>;
+            naturalWidth: number;
+          };
+          await thumbnail.decode().catch(() => undefined);
+          if (thumbnail.naturalWidth > 0)
+            throw new Error("The supposedly broken thumbnail rendered");
+        });
       } else if (step.target?.startsWith("button:")) {
         await page.getByRole("button", { name: step.target.slice(7), exact: true }).waitFor();
       } else if (step.target?.startsWith("link:")) {
@@ -99,6 +113,7 @@ async function main() {
   const sim = simHandle(instance);
   const modules = await listScenarios(import.meta.dirname);
   let failed = false;
+  const actors = new Map<string, Web.WebSession>();
   for (const id of positionals) {
     const item = modules.find(
       ({ scenario }) => scenario.id === id || scenario.id === `chat-messages.${id}`,
@@ -109,11 +124,14 @@ async function main() {
     try {
       const person = people[scenario.as];
       await sim.online();
-      const signedIn = await Web.openWeb(instance, person, {
-        pairingUrl: () =>
-          sim.web + "/pair#token=" + mintPairing(instance, "kin-sim chat proof").token,
-        inviteSecret: () => deviceInvite(instance, person),
-      });
+      const signedIn =
+        actors.get(person) ??
+        (await Web.openWeb(instance, person, {
+          pairingUrl: () =>
+            sim.web + "/pair#token=" + mintPairing(instance, "kin-sim chat proof").token,
+          inviteSecret: () => deviceInvite(instance, person),
+        }));
+      actors.set(person, signedIn);
       const browser = signedIn.page.context().browser();
       if (browser === null) throw new Error("The isolated browser is not connected");
       const storageState = await signedIn.page.context().storageState();
@@ -152,7 +170,7 @@ async function main() {
           const route = new URL(page.url()).pathname;
           const body = (
             await page
-              .locator("main")
+              .locator("body")
               .first()
               .innerText({ timeout: 800 })
               .catch(() => "No chat main region")
