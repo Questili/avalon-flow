@@ -1556,7 +1556,7 @@
     "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId)",
     "state": "system:fold",
     "roles": ["owner", "co-owner", "lead", "teammate"],
-    "source": "apps/mobile/src/features/chats/components/KinFoldLine.tsx:1",
+    "source": "apps/mobile/src/features/chats/components/KinFoldLine.tsx:15",
     "cause": "a run of tool/progress rows folded: \"N more\" fold line, expand/collapse"
   },
   {
@@ -2690,14 +2690,14 @@
     "cause": "kin.memory.undo fails: button reads Try again with failure text"
   },
   {
-    "id": "phone.chat.card.approval.placeholder",
+    "id": "phone.chat.card.approval.retired",
     "surface": "phone",
     "screen": "Chat card: Approval (legacy)",
     "reach": "Home → Chats → a chat (kin/:env/:org/chats/:chatId) → card",
-    "state": "card:approval",
+    "state": "card:retired",
     "roles": ["owner", "co-owner"],
-    "source": "apps/mobile/src/features/chats/widgets/KinApprovalCard.tsx:1",
-    "cause": "approval widget: points to the computer"
+    "source": "apps/mobile/src/features/chats/widgets/KinApprovalCard.tsx:7",
+    "cause": "approval widget: retired-approval notice (KIN_RETIRED_APPROVAL_NOTICE)"
   },
   {
     "id": "phone.chat.card.doc.shown",
@@ -18288,5 +18288,745 @@
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/mobile/src/features/chats/kinSharedFileInbox.ts:78",
     "cause": "file shared with a host: landing screen pushed with the file"
+  },
+  {
+    "id": "phone.waiting-banner.one",
+    "surface": "phone",
+    "screen": "Waiting banner",
+    "reach": "Chats (top)",
+    "state": "banner:waiting",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWaitingBanner.tsx:7",
+    "cause": "one thing waiting on the person"
+  },
+  {
+    "id": "phone.waiting-banner.many",
+    "surface": "phone",
+    "screen": "Waiting banner",
+    "reach": "Chats (top)",
+    "state": "banner:waiting",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWaitingBanner.tsx:7",
+    "cause": "many waiting: count"
+  },
+  {
+    "id": "phone.dock.ios",
+    "surface": "phone",
+    "screen": "Dock (tab bar)",
+    "reach": "Home",
+    "state": "many:tabs",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinDock.ios.tsx:37",
+    "cause": "iOS native tab bar with badges"
+  },
+  {
+    "id": "phone.dock.android",
+    "surface": "phone",
+    "screen": "Dock (tab bar)",
+    "reach": "Home",
+    "state": "many:tabs",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinDock.android.tsx:10",
+    "cause": "Android tab bar (KinDock.android.tsx)"
+  },
+  {
+    "id": "phone.dock.section-names",
+    "surface": "phone",
+    "screen": "Dock (tab bar)",
+    "reach": "Home",
+    "state": "many:tabs",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinDock.ios.tsx:82",
+    "cause": "company renamed sections: tab titles follow (kinSectionNamed)"
+  },
+  {
+    "id": "phone.list-banner.shown",
+    "surface": "phone",
+    "screen": "List banner",
+    "reach": "Money list / Tasks",
+    "state": "banner:info",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinListBanner.tsx:7",
+    "cause": "list banner line"
+  },
+  {
+    "id": "phone.country-first.button",
+    "surface": "phone",
+    "screen": "Choose country",
+    "reach": "Money / Intro / Company",
+    "state": "empty:first-run",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinCountryFirst.tsx:12",
+    "cause": "Choose country button"
+  },
+  {
+    "id": "phone.country-first.field",
+    "surface": "phone",
+    "screen": "Choose country",
+    "reach": "Money / Intro / Company",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinCountryFirst.tsx:33",
+    "cause": "country field in a form"
+  },
+  {
+    "id": "phone.clear-updates.ready",
+    "surface": "phone",
+    "screen": "Clear updates section",
+    "reach": "Settings",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinClearUpdatesSection.tsx:19",
+    "cause": "clear updates on this phone"
+  },
+  {
+    "id": "phone.list-switch.ready",
+    "surface": "phone",
+    "screen": "Lists on the dock",
+    "reach": "Settings / Money",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinListSwitch.tsx:22",
+    "cause": "list on/off as a dock tab (kin.switchList)"
+  },
+  {
+    "id": "phone.waits-for.closed",
+    "surface": "phone",
+    "screen": "Waits-for row",
+    "reach": "Task",
+    "state": "row:waits-for",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWaitsForRow.tsx:14",
+    "cause": "waits for someone"
+  },
+  {
+    "id": "phone.waits-for.open",
+    "surface": "phone",
+    "screen": "Waits-for row",
+    "reach": "Task",
+    "state": "row:waits-for-open",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWaitsForRow.tsx:53",
+    "cause": "expanded: who and since when"
+  },
+  {
+    "id": "phone.since-looked.shown",
+    "surface": "phone",
+    "screen": "Since you looked line",
+    "reach": "Task / Client",
+    "state": "row:since-looked",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinSinceLookedLine.tsx:29",
+    "cause": "changes since last look (kin.work.looked)"
+  },
+  {
+    "id": "phone.invite-link.ready",
+    "surface": "phone",
+    "screen": "Invite link",
+    "reach": "Teammate → invite",
+    "state": "one:invite",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinInviteLink.tsx:29",
+    "cause": "invite link with QR and Share"
+  },
+  {
+    "id": "phone.invite-link.dropped",
+    "surface": "phone",
+    "screen": "Invite link",
+    "reach": "Teammate → invite",
+    "state": "failed:link-dropped",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinInviteLink.tsx:42",
+    "cause": "invite link dropped: KIN_TEAM_ADD_COPY.linkDropped"
+  },
+  {
+    "id": "phone.qr-code.shown",
+    "surface": "phone",
+    "screen": "QR code",
+    "reach": "Invite / devices",
+    "state": "one",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinQrCode.tsx:9",
+    "cause": "QR for a link"
+  },
+  {
+    "id": "phone.next-step.default",
+    "surface": "phone",
+    "screen": "Next step",
+    "reach": "Task",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinNextStep.tsx:33",
+    "cause": "who holds it and due"
+  },
+  {
+    "id": "phone.next-step.custom-head",
+    "surface": "phone",
+    "screen": "Next step",
+    "reach": "Task",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinNextStep.tsx:33",
+    "cause": "custom head (record kinds)"
+  },
+  {
+    "id": "phone.doc-readers.closed",
+    "surface": "phone",
+    "screen": "Doc readers row",
+    "reach": "Doc",
+    "state": "many:readers",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinDocReadersRow.tsx:23",
+    "cause": "readers summary"
+  },
+  {
+    "id": "phone.doc-readers.open",
+    "surface": "phone",
+    "screen": "Doc readers row",
+    "reach": "Doc",
+    "state": "many:readers",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinDocReadersRow.tsx:93",
+    "cause": "readers expanded"
+  },
+  {
+    "id": "phone.people-picker.single",
+    "surface": "phone",
+    "screen": "People picker",
+    "reach": "Task new / Group form",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinPeoplePicker.tsx:64",
+    "cause": "pick one person"
+  },
+  {
+    "id": "phone.people-picker.several",
+    "surface": "phone",
+    "screen": "People picker",
+    "reach": "Task new / Group form",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinPeoplePicker.tsx:64",
+    "cause": "pick several"
+  },
+  {
+    "id": "phone.visual-hosts.empty",
+    "surface": "phone",
+    "screen": "Allowed page hosts",
+    "reach": "Settings → Company → Visual hosts",
+    "state": "empty",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinVisualHosts.tsx:67",
+    "cause": "no allowed hosts (kin.visuals.hosts.list)"
+  },
+  {
+    "id": "phone.visual-hosts.many",
+    "surface": "phone",
+    "screen": "Allowed page hosts",
+    "reach": "Settings → Company → Visual hosts",
+    "state": "many",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinVisualHosts.tsx:67",
+    "cause": "allowed hosts with Remove"
+  },
+  {
+    "id": "phone.visual-hosts.problem",
+    "surface": "phone",
+    "screen": "Allowed page hosts",
+    "reach": "Settings → Company → Visual hosts",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinVisualHosts.tsx:65",
+    "cause": "kin.visuals.hosts.remove fails"
+  },
+  {
+    "id": "phone.project-note.read",
+    "surface": "phone",
+    "screen": "Project note",
+    "reach": "Project",
+    "state": "one:note",
+    "roles": ["owner", "co-owner", "lead"],
+    "source": "apps/mobile/src/features/chats/components/KinProjectNote.tsx:82",
+    "cause": "note shown"
+  },
+  {
+    "id": "phone.project-note.editing",
+    "surface": "phone",
+    "screen": "Project note",
+    "reach": "Project",
+    "state": "editing",
+    "roles": ["owner", "co-owner", "lead"],
+    "source": "apps/mobile/src/features/chats/components/KinProjectNote.tsx:82",
+    "cause": "note being edited"
+  },
+  {
+    "id": "phone.project-note.too-long",
+    "surface": "phone",
+    "screen": "Project note",
+    "reach": "Project",
+    "state": "failed:too-large",
+    "roles": ["owner", "co-owner", "lead"],
+    "source": "apps/mobile/src/features/chats/components/KinProjectNote.tsx:103",
+    "cause": "note too long"
+  },
+  {
+    "id": "phone.project-note.problem",
+    "surface": "phone",
+    "screen": "Project note",
+    "reach": "Project",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner", "lead"],
+    "source": "apps/mobile/src/features/chats/components/KinProjectNote.tsx:103",
+    "cause": "kin.work.projectNote fails"
+  },
+  {
+    "id": "phone.task-menus.status",
+    "surface": "phone",
+    "screen": "Task status / side menus",
+    "reach": "Task",
+    "state": "menu:status",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkTaskMenus.tsx:52",
+    "cause": "status picker"
+  },
+  {
+    "id": "phone.task-menus.move-to",
+    "surface": "phone",
+    "screen": "Task status / side menus",
+    "reach": "Task",
+    "state": "menu:move",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkTaskMenus.tsx:64",
+    "cause": "move to (deal step / list)"
+  },
+  {
+    "id": "phone.task-menus.side",
+    "surface": "phone",
+    "screen": "Task status / side menus",
+    "reach": "Task",
+    "state": "menu:side",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkTaskMenus.tsx:131",
+    "cause": "side picker"
+  },
+  {
+    "id": "phone.share-row.share",
+    "surface": "phone",
+    "screen": "Who can see this",
+    "reach": "Task / record → menu",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead"],
+    "source": "apps/mobile/src/features/chats/KinWorkShareRow.tsx:24",
+    "cause": "share row (kin.work.share)"
+  },
+  {
+    "id": "phone.share-row.audience",
+    "surface": "phone",
+    "screen": "Who can see this",
+    "reach": "Task / record → menu",
+    "state": "menu:audience",
+    "roles": ["owner", "co-owner", "lead"],
+    "source": "apps/mobile/src/features/chats/KinWorkShareRow.tsx:130",
+    "cause": "audience choices (private / project / team)"
+  },
+  {
+    "id": "phone.place-lists.owed",
+    "surface": "phone",
+    "screen": "Lists under a client/project",
+    "reach": "Client / Project",
+    "state": "row:owing",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinPlaceLists.tsx:59",
+    "cause": "party owes: owed row"
+  },
+  {
+    "id": "phone.place-lists.more",
+    "surface": "phone",
+    "screen": "Lists under a client/project",
+    "reach": "Client / Project",
+    "state": "many:more",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinPlaceLists.tsx:163",
+    "cause": "more than shown: Show all"
+  },
+  {
+    "id": "phone.place-lists.owed-row",
+    "surface": "phone",
+    "screen": "Lists under a client/project",
+    "reach": "Client / Project",
+    "state": "row:owing",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinPlaceLists.tsx:105",
+    "cause": "owed row"
+  },
+  {
+    "id": "phone.marketing.export",
+    "surface": "phone",
+    "screen": "Marketing fields and results",
+    "reach": "Client / Project",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinMarketing.tsx:94",
+    "cause": "export list row"
+  },
+  {
+    "id": "phone.marketing.tags",
+    "surface": "phone",
+    "screen": "Marketing fields and results",
+    "reach": "Client / Project",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinMarketing.tsx:108",
+    "cause": "tag fields"
+  },
+  {
+    "id": "phone.marketing.came-from",
+    "surface": "phone",
+    "screen": "Marketing fields and results",
+    "reach": "Client / Project",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinMarketing.tsx:178",
+    "cause": "came-from fields"
+  },
+  {
+    "id": "phone.marketing.campaign",
+    "surface": "phone",
+    "screen": "Marketing fields and results",
+    "reach": "Client / Project",
+    "state": "many:results",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinMarketing.tsx:236",
+    "cause": "campaign results"
+  },
+  {
+    "id": "phone.agent-face.idle",
+    "surface": "phone",
+    "screen": "Agent face (avatar)",
+    "reach": "Chat bar / rows",
+    "state": "face:idle",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinAgentFace.tsx:84",
+    "cause": "agent face state idle (kinAgentFaceState from presence and last turn)"
+  },
+  {
+    "id": "phone.agent-face.working",
+    "surface": "phone",
+    "screen": "Agent face (avatar)",
+    "reach": "Chat bar / rows",
+    "state": "face:working",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinAgentFace.tsx:84",
+    "cause": "agent face state working (kinAgentFaceState from presence and last turn)"
+  },
+  {
+    "id": "phone.agent-face.failed",
+    "surface": "phone",
+    "screen": "Agent face (avatar)",
+    "reach": "Chat bar / rows",
+    "state": "face:failed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinAgentFace.tsx:84",
+    "cause": "agent face state failed (kinAgentFaceState from presence and last turn)"
+  },
+  {
+    "id": "phone.agent-face.landing",
+    "surface": "phone",
+    "screen": "Agent face (avatar)",
+    "reach": "Chat bar / rows",
+    "state": "face:landing",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinAgentFace.tsx:84",
+    "cause": "agent face state landing (kinAgentFaceState from presence and last turn)"
+  },
+  {
+    "id": "phone.agent-face.reduced-motion",
+    "surface": "phone",
+    "screen": "Agent face (avatar)",
+    "reach": "Chat bar / rows",
+    "state": "face:still",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinAgentFace.tsx:84",
+    "cause": "reduce motion on: face does not move"
+  },
+  {
+    "id": "phone.avatar.kinds",
+    "surface": "phone",
+    "screen": "Avatar",
+    "reach": "everywhere",
+    "state": "row",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinAvatar.tsx:24",
+    "cause": "agent / person / group avatar, mini to large"
+  },
+  {
+    "id": "phone.attention.item",
+    "surface": "phone",
+    "screen": "Needs attention",
+    "reach": "Tasks → Needs attention (pulse) / Project",
+    "state": "row:attention",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinAttention.tsx:84",
+    "cause": "attention item from kin.pulse.read"
+  },
+  {
+    "id": "phone.attention.item-no-open",
+    "surface": "phone",
+    "screen": "Needs attention",
+    "reach": "Tasks → Needs attention (pulse) / Project",
+    "state": "row:attention",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinAttention.tsx:115",
+    "cause": "attention item with nothing to open"
+  },
+  {
+    "id": "phone.attention.undo-aside",
+    "surface": "phone",
+    "screen": "Needs attention",
+    "reach": "Tasks → Needs attention (pulse) / Project",
+    "state": "toast:undo",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinAttention.tsx:254",
+    "cause": "set aside with Undo (kin.pulse.aside lift)"
+  },
+  {
+    "id": "phone.attention.section",
+    "surface": "phone",
+    "screen": "Needs attention",
+    "reach": "Tasks → Needs attention (pulse) / Project",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinAttention.tsx:282",
+    "cause": "attention section"
+  },
+  {
+    "id": "phone.attention.aside-note",
+    "surface": "phone",
+    "screen": "Needs attention",
+    "reach": "Tasks → Needs attention (pulse) / Project",
+    "state": "row:aside",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinAttention.tsx:327",
+    "cause": "aside note"
+  },
+  {
+    "id": "phone.attention.aside-liftable",
+    "surface": "phone",
+    "screen": "Needs attention",
+    "reach": "Tasks → Needs attention (pulse) / Project",
+    "state": "row:aside",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinAttention.tsx:337",
+    "cause": "liftable aside: Bring back"
+  },
+  {
+    "id": "phone.day-field.none",
+    "surface": "phone",
+    "screen": "Day field",
+    "reach": "Task / forms",
+    "state": "empty",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinDayField.tsx:65",
+    "cause": "no day set"
+  },
+  {
+    "id": "phone.day-field.set",
+    "surface": "phone",
+    "screen": "Day field",
+    "reach": "Task / forms",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinDayField.tsx:65",
+    "cause": "day set with due label"
+  },
+  {
+    "id": "phone.day-field.month-grid",
+    "surface": "phone",
+    "screen": "Day field",
+    "reach": "Task / forms",
+    "state": "sheet:calendar",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinMonthGrid.tsx:28",
+    "cause": "calendar picker (KinMonthGrid)"
+  },
+  {
+    "id": "phone.person-tasks.failed",
+    "surface": "phone",
+    "screen": "A person's tasks",
+    "reach": "Teammate / Profile",
+    "state": "failed:load",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinPersonTasks.tsx:42",
+    "cause": "kin.work.list for the person fails"
+  },
+  {
+    "id": "phone.person-tasks.loading",
+    "surface": "phone",
+    "screen": "A person's tasks",
+    "reach": "Teammate / Profile",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinPersonTasks.tsx:46",
+    "cause": "loading"
+  },
+  {
+    "id": "phone.person-tasks.none",
+    "surface": "phone",
+    "screen": "A person's tasks",
+    "reach": "Teammate / Profile",
+    "state": "empty",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinPersonTasks.tsx:48",
+    "cause": "no tasks"
+  },
+  {
+    "id": "phone.person-tasks.many",
+    "surface": "phone",
+    "screen": "A person's tasks",
+    "reach": "Teammate / Profile",
+    "state": "many",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinPersonTasks.tsx:50",
+    "cause": "their tasks"
+  },
+  {
+    "id": "phone.time-zone.ready",
+    "surface": "phone",
+    "screen": "Time zone picker",
+    "reach": "Company / Check-ins",
+    "state": "sheet:picker",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinTimeZonePicker.tsx:12",
+    "cause": "time zone list (kin.triggers.setTimeZone)"
+  },
+  {
+    "id": "phone.country-picker.ready",
+    "surface": "phone",
+    "screen": "Country picker",
+    "reach": "Company / country card",
+    "state": "sheet:picker",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinCountryPicker.tsx:24",
+    "cause": "country list with search"
+  },
+  {
+    "id": "phone.deal-picks.ready",
+    "surface": "phone",
+    "screen": "Deal picks",
+    "reach": "Deal forms",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinDealPicks.tsx:18",
+    "cause": "stage / party picks"
+  },
+  {
+    "id": "phone.task-with.shown",
+    "surface": "phone",
+    "screen": "Task with row",
+    "reach": "Task",
+    "state": "row:with",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinTaskWithRow.tsx:18",
+    "cause": "worked with someone"
+  },
+  {
+    "id": "phone.sender-address.shown",
+    "surface": "phone",
+    "screen": "Sender address",
+    "reach": "Company senders",
+    "state": "row",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinSenderAddress.tsx:10",
+    "cause": "address with copy"
+  },
+  {
+    "id": "phone.place-picker.ready",
+    "surface": "phone",
+    "screen": "Client / project picker",
+    "reach": "Task / Doc / List",
+    "state": "sheet:picker",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPlacePicker.tsx:33",
+    "cause": "pick client / project / none"
+  },
+  {
+    "id": "phone.page-fold.closed",
+    "surface": "phone",
+    "screen": "Page fold",
+    "reach": "Task / Client",
+    "state": "fold:closed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinPageFold.tsx:10",
+    "cause": "More fold closed / open"
+  },
+  {
+    "id": "phone.doc-refs.chips",
+    "surface": "phone",
+    "screen": "Doc reference chips",
+    "reach": "Chat message",
+    "state": "message:refs",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinDocRefs.tsx:10",
+    "cause": "doc reference chips"
+  },
+  {
+    "id": "phone.status-chip.tones",
+    "surface": "phone",
+    "screen": "Status chip",
+    "reach": "Rows",
+    "state": "row:chip",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinStatusChip.tsx:13",
+    "cause": "warning / neutral / danger chip"
+  },
+  {
+    "id": "phone.work-state-symbol.states",
+    "surface": "phone",
+    "screen": "Work state symbol",
+    "reach": "Rows",
+    "state": "row:symbol",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkStateSymbol.tsx:16",
+    "cause": "open / done / waiting symbol"
+  },
+  {
+    "id": "phone.embed.embed",
+    "surface": "phone",
+    "screen": "Visual embed",
+    "reach": "Chat message",
+    "state": "visual:embed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/widgets/KinEmbedView.tsx:9",
+    "cause": "embed in a message (chart / visual / broken)"
+  },
+  {
+    "id": "phone.plain-sheet.frame",
+    "surface": "phone",
+    "screen": "Plain sheet frame",
+    "reach": "Message actions / sheets",
+    "state": "sheet",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinPlainSheet.tsx:7",
+    "cause": "sheet frame (iOS / Android variants)"
+  },
+  {
+    "id": "phone.tab.frame",
+    "surface": "phone",
+    "screen": "Tab context",
+    "reach": "Home",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinTab.tsx:11",
+    "cause": "tab with bottom clearance"
+  },
+  {
+    "id": "phone.push-watch.watching",
+    "surface": "phone",
+    "screen": "Chat push watch",
+    "reach": "Chat",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/notifications/KinChatPushWatch.tsx:36",
+    "cause": "open chat suppresses its own push (kin.push.watch)"
   }
 ]
