@@ -41,10 +41,12 @@ export async function hostAudit() {
   };
 }
 
-export async function requireFreeDisk() {
+export async function requireFreeDisk(minimumGiB: number) {
   const { bavail, bsize } = await NodeFSP.statfs("/", { bigint: true });
   const free = Number(bavail * bsize) / 2 ** 30;
-  if (free < 15)
-    throw new Error(`System disk has ${free.toFixed(1)} GiB free, below the 15 GiB safety floor`);
+  if (free < minimumGiB)
+    throw new Error(
+      `System disk has ${free.toFixed(1)} GiB free, below the ${minimumGiB} GiB safety floor`,
+    );
   return free;
 }

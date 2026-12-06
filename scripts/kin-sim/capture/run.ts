@@ -103,6 +103,7 @@ export interface CaptureOptions {
   readonly onlyAuthored?: boolean;
   readonly auditHost?: boolean;
   readonly noGallery?: boolean;
+  readonly minFreeGiB?: number;
   readonly snapshotSeed?: boolean;
   readonly poses?: ReadonlySet<PhonePose>;
   readonly signal?: AbortSignal;
@@ -117,6 +118,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     throw new Error("--poses requires --surface phone");
   process.env.KIN_VERIFY_HEADLESS ??= "1";
   const jobs = options.jobs ?? 3;
+  const minFreeGiB = options.minFreeGiB ?? 15;
+  if (!Number.isSafeInteger(minFreeGiB) || minFreeGiB < 10)
+    throw new Error("--min-free-gib must be an integer of at least 10");
   const audit = options.auditHost ? await hostAudit() : undefined;
   if (!Number.isSafeInteger(jobs) || jobs < 1) throw new Error("--jobs must be a positive integer");
   const commit = gitHead();
@@ -182,7 +186,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   async function checkDisk() {
     if (diskError) throw diskError;
     try {
-      const free = await requireFreeDisk();
+      const free = await requireFreeDisk(minFreeGiB);
       if (performance.now() - lastDiskCheck >= 3_600_000) {
         lastDiskCheck = performance.now();
         options.log?.(`System disk: ${free.toFixed(1)} GiB free`);
@@ -513,6 +517,7 @@ const command = Command.make(
     auditHost: Flag.Boolean("audit-host").pipe(Flag.withDefault(false)),
     noGallery: Flag.Boolean("no-gallery").pipe(Flag.withDefault(false)),
     snapshotSeed: Flag.Boolean("snapshot-seed").pipe(Flag.withDefault(false)),
+    minFreeGiB: Flag.Int("min-free-gib").pipe(Flag.withDefault(15)),
   },
   ({
     only,
@@ -525,6 +530,7 @@ const command = Command.make(
     auditHost,
     noGallery,
     snapshotSeed,
+    minFreeGiB,
     poses,
   }) =>
     Effect.tryPromise({
@@ -541,6 +547,7 @@ const command = Command.make(
           auditHost,
           noGallery,
           snapshotSeed,
+          minFreeGiB,
           ...(Option.isSome(poses) ? { poses: parsePhonePoses(poses.value) } : {}),
           ...(Option.isSome(reuseInstance) ? { reuseInstance: reuseInstance.value } : {}),
           log: console.log,
