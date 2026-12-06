@@ -1,7 +1,7 @@
 import { KinChatStreamEvent, KinRecordDetail } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { ORG } from "../../../../kin-verify/instance.ts";
-import { blankChat, seedFor, snapshot } from "../../../scenarios/chat-shell/fixture.ts";
+import { blankChat, mainChat, seedFor, snapshot } from "../../../scenarios/chat-shell/fixture.ts";
 import type { SimHandle, SimRule } from "../../../types.ts";
 import type { PhoneOverride } from "../chat-shell.ts";
 import { at, chief, hold, reject, returnValue, scroll, tap, wait } from "./recipe.ts";
@@ -41,16 +41,17 @@ const pins = (count: number) =>
     })),
   });
 
-function phoneFeed(count: number, receiptMore?: number, action?: SimRule) {
+function phoneFeed(count: number, receiptMore?: number, action?: SimRule, teammate = false) {
   return {
     setup: async (sim: SimHandle) => {
       const seed = await seedFor(sim);
       const agent = seed.agents.chief;
       const owner = seed.people.owner;
       if (!agent || !owner) throw new Error("Expected the seeded owner and chief");
+      const chatId = teammate ? await mainChat(sim, "teammate") : agent.ownerChatId;
       const messages = Array.from({ length: count }, (_, index) => ({
         orgId: ORG,
-        chatId: agent.ownerChatId,
+        chatId,
         messageId: "sim-phone-proof-" + (index + 1),
         seq: index + 1,
         author: {
@@ -198,6 +199,18 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
     ...phoneFeed(1, 8),
     steps: [wait("Changed W-1"), tap("Changed W-1 and 8 more. Show the changes")],
   }),
+  "receipt-sheet.no-undo": at(
+    chief,
+    pinName,
+    {
+      ...phoneFeed(1, 0, undefined, true),
+      as: "teammate",
+      resolveRoute: async (sim, link) =>
+        link.replace(/[^/]+$/, encodeURIComponent(await mainChat(sim, "teammate"))),
+      steps: receiptSteps,
+    },
+    { absentText: "Undo W-1" },
+  ),
   "receipt-sheet.refused": at(chief, "The proof changed again so this can't be undone.", {
     ...phoneFeed(
       1,

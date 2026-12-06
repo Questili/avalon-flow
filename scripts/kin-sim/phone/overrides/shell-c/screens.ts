@@ -115,6 +115,7 @@ export const screenRecipes: Readonly<Record<string, PhoneOverride>> = {
     unavailable:
       "Secure-storage catalog hydration renders a bare View with no visible state-specific witness and no server-controlled wait.",
   },
+  "home.access-ended": at("kin", "Your access to Avalon Flow has ended", { as: "teammate" }),
   "home.docked": at("kin", "Tasks", {}, { type: "Button" }),
 
   "home.dock-badge-chats": { route: "kin", witness: { id: "workspace-tab-threads", value: "8" } },

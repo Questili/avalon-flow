@@ -13,7 +13,7 @@ export const at = (
   text: string,
   bits: Omit<PhoneRecipe, "route" | "witness"> = {},
   witness: Omit<Extract<PhoneWitness, { text: string }>, "text"> = {},
-): PhoneRecipe => ({ route, witness: { text, ...witness }, ...bits });
+): PhoneRecipe => ({ route, witness: { text, inViewport: true, ...witness }, ...bits });
 
 export const tap = (label: string): Step => ({
   do: "tap",

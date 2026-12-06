@@ -5,6 +5,7 @@ import { marketingRecipes } from "./shell-c/marketing.ts";
 import { ruleRecipes } from "./shell-c/rules.ts";
 import { subscriptionRecipes } from "./shell-c/subscriptions.ts";
 import { screenRecipes } from "./shell-c/screens.ts";
+import { queueRecipes } from "./shell-c/waiting-queue.ts";
 import { waitingRecipes } from "./shell-c/waiting.ts";
 import { watchRecipes } from "./shell-c/watches.ts";
 
@@ -17,6 +18,7 @@ const recipes: Readonly<Record<string, PhoneOverride>> = {
   ...screenRecipes,
   ...subscriptionRecipes,
   ...waitingRecipes,
+  ...queueRecipes,
   ...watchRecipes,
   "subscriptions.bad-link": at(badOrg + "/subscriptions", "This link doesn't open Subscriptions"),
   "subscriptions.only-owner": at(subscriptions, "Money isn't open to you"),
