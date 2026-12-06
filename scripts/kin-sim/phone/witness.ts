@@ -11,11 +11,12 @@ export type PhoneWitness = (
   readonly expanded?: boolean;
   readonly exact?: boolean;
   readonly enabled?: boolean;
+  readonly value?: string;
   readonly valueIncludes?: string;
   readonly minimumHeight?: number;
   readonly alongside?: ReadonlyArray<PhoneWitness>;
   readonly absentLabels?: ReadonlyArray<string>;
-  readonly absentText?: ReadonlyArray<string>;
+  readonly absentText?: string | ReadonlyArray<string>;
   readonly rendered?: RenderedPhoneWitness;
   readonly scroll?: "up" | "down";
   readonly inViewport?: boolean;
@@ -58,6 +59,7 @@ export function requireWitness(
           (!dock || node.type === "TabBar" || node.rect.y + node.rect.height <= dock.y) &&
           (!nav || node.type === "Button" || node.rect.y >= nav.y + nav.height))) &&
       (witness.enabled === undefined || node.enabled === witness.enabled) &&
+      (witness.value === undefined || witness.value === node.value) &&
       (witness.valueIncludes === undefined || node.value?.includes(witness.valueIncludes)) &&
       (witness.expanded === undefined || (node.value === "expanded") === witness.expanded) &&
       (!witness.aboveDock || (dock !== undefined && node.rect.y + node.rect.height <= dock.y)) &&
@@ -71,9 +73,16 @@ export function requireWitness(
   );
   if (!match) throw new Error(`No visible phone witness: ${target}`);
   for (const other of witness.alongside ?? []) requireWitness(snapshot, other);
-  for (const text of witness.absentText ?? []) {
-    if (snapshot.nodes.some((node) => node.label?.toLowerCase().includes(text.toLowerCase())))
-      throw new Error(`Unexpected phone control or text: ${text}`);
+  const absent =
+    typeof witness.absentText === "string" ? [witness.absentText] : (witness.absentText ?? []);
+  for (const text of absent) {
+    if (
+      snapshot.nodes.some(
+        (node) =>
+          node.type !== "Application" && node.label?.toLowerCase().includes(text.toLowerCase()),
+      )
+    )
+      throw new Error(`Phone witness still shows: ${text}. Unexpected phone control or text.`);
   }
   for (const label of witness.absentLabels ?? []) {
     if (snapshot.nodes.some((node) => node.label === label))

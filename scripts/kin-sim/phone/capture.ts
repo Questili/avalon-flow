@@ -49,7 +49,10 @@ export async function capturePhonePose(input: {
   const kit = await withCleanup(
     async () => {
       await reset();
-      if (!plan.freshJoin) await connectPhone(host, phone, scenario.as);
+      if (plan.withoutPairing) {
+        if ((await host.sim.state()).connections.some(({ surface }) => surface === "phone"))
+          throw new Error("Use a clean, unpaired simulator for the first-run phone recipe");
+      } else if (!plan.freshJoin) await connectPhone(host, phone, scenario.as);
       let resolvedLink = host.route(link);
       return runPhone({
         device,
@@ -80,7 +83,7 @@ export async function capturePhonePose(input: {
               throw new Error("Resolved phone route must stay within the native Kin deep links");
           }
           if (!plan.freshJoin) await phone.launch();
-          if ((await host.sim.state()).offlineUntil === null)
+          if (!plan.withoutPairing && (await host.sim.state()).offlineUntil === null)
             await phoneConnection(host, scenario.as);
         },
         beforeSteps: async () => {
