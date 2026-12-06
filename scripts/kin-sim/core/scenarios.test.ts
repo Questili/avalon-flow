@@ -90,6 +90,21 @@ it("imports a nested scenario, applies fixture setup before controls, and return
   }
 });
 
+it("loads all stress recipes without deriving unsupported role variants or adding catalogue claims", async () => {
+  const data = (await listScenarios()).filter(({ scenario }) => scenario.id.startsWith("data."));
+  expect(data).toHaveLength(71);
+  expect(
+    data.every(({ scenario }) => scenario.as === "owner" && scenario.covers.length === 0),
+  ).toBe(true);
+  expect(data.find(({ scenario }) => scenario.id === "data.task-midnight")?.scenario).toMatchObject(
+    {
+      at: "2030-11-02T06:57:00.000Z",
+      timeZone: "America/Los_Angeles",
+      locale: "en-US",
+    },
+  );
+});
+
 it("routes unary and stream synthesis to the installed fixture and says when the fixture is absent", async () => {
   const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-sim-synth-test-"));
   const file = NodePath.join(dir, "index.ts");

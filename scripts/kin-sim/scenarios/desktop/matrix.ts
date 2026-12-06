@@ -84,13 +84,6 @@ export const supplementalDesktopEntries = [
     source: "apps/desktop/src/kin/KinShell.ts:456",
     cause: "Teammate window first shown",
   },
-  {
-    id: "desktop.chrome.fullscreen",
-    screen: "Full-screen window",
-    state: "fullscreen",
-    source: "apps/desktop/src/kin/KinShell.ts:601",
-    cause: "Enter native full screen, then exit",
-  },
 ] as const;
 
 export const desktopCases: ReadonlyArray<DesktopCase> = [
@@ -236,8 +229,16 @@ export const desktopCases: ReadonlyArray<DesktopCase> = [
 export const desktopUnavailable: Readonly<Record<string, string>> = {
   "desktop.chrome.titlebar":
     "Window chrome isn’t part of the offscreen renderer; needs an isolated native desktop.",
-  "desktop.chrome.fullscreen":
-    "Entering a macOS Space would change the active desktop; inspect fullscreen and keyboard exit only on an isolated native desktop.",
+  "desktop.kin-shell.fullscreen":
+    "Entering a macOS Space would change the active desktop; the native transition and renderer chrome need an isolated desktop.",
+  "desktop.kin-shell.fullscreen-exit":
+    "Requires a real full-screen teammate window and observing its native exit and windowed chrome; an offscreen resize does not exercise that transition.",
+  "desktop.kin-shell.start-maximized":
+    "Requires a window manager to maximize the teammate window, save its bounds and verify the same disposable profile on a second launch.",
+  "desktop.window.fullscreen-restored":
+    "Requires the full local desktop shell and a native fullscreen recovery transition; the offscreen teammate window cannot exercise the full-shell path.",
+  "desktop.window.start-maximized":
+    "Requires the full local desktop shell to apply saved maximized settings at first reveal; a teammate renderer using a resized viewport cannot prove it.",
   "desktop.menu.app":
     "Full-shell app menu, not a separate screen of branded teammate desktop; offscreen capture does not render macOS menus.",
   "desktop.menu.file":

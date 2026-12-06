@@ -56,7 +56,8 @@ export async function runMotionReview(instance: string, args: readonly string[])
         witness: result.witness,
         ruleHits: result.ruleHits,
         reducedMotion: "no-preference",
-        build: "source web (not proof of branded distribution)",
+        build: host.brand?.variant ?? "unknown",
+        ...(host.brand ? { brand: host.brand } : {}),
       });
       console.log(`ok ${scenario.id} via ${result.witness.join(", ")}`);
     }

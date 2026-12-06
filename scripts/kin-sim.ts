@@ -7,7 +7,7 @@ import { instanceOf } from "./kin-verify/instance.ts";
 import { addresses, controlRequest, down, panelFileSource, up } from "./kin-sim/core/instance.ts";
 
 const HELP = `kin-sim [--instance name] <command>
-  up [--seed lifecycle]         start the isolated simulator
+  up [--seed lifecycle] [--unbranded]         start the isolated simulator
   down                          stop this simulator and its browsers
   rules set <file.json> | rules clear
   http-rules set <file.json> | http-rules clear
@@ -20,11 +20,13 @@ const HELP = `kin-sim [--instance name] <command>
   prove-packed-seam            build and exercise the production seam
   agent-tapes <command>        list, benchmark, record or verify agent tapes
   scenario list | scenario apply <id>
+  prove-time <scenario> <out> [390|1440] [--with-negative]
   panel [--file new.html]        print the control panel URL or write a local panel
   capture [--only ids] [--surface web|phone] [--out dir] [--reuse-instance name]
   capture --surface desktop --plan
   motion-review --only ids --out dir [--width 390|1440]
   coverage [run dir]             authored and captured catalogue coverage by area and state
+  brand-sweep <new out dir> [id,id]  audit the instance at both web widths
   gallery <run dir> [--against <run dir>] [--sheets]
   state | methods               show simulator state or RPC contracts`;
 
@@ -51,7 +53,7 @@ export async function main(argv: ReadonlyArray<string>) {
   }
   const instance = instanceOf(name);
   if (command === "up") {
-    const { web, server, control } = up(instance, seed);
+    const { web, server, control } = up(instance, seed, action === "--unbranded");
     console.log(`web ${web}\nserver ${server}\ncontrol ${control}`);
     return;
   }
@@ -77,6 +79,11 @@ export async function main(argv: ReadonlyArray<string>) {
     const rules = faultMatrix()[path];
     if (rules === undefined) throw new Error(`No RPC method ${path}`);
     console.log(JSON.stringify(rules, null, 2));
+    return;
+  }
+  if (command === "brand-sweep" && action) {
+    const { runBrandSweep } = await import("./kin-sim/brand/sweep.ts");
+    if (await runBrandSweep(name, action, path)) process.exitCode = 1;
     return;
   }
   if (command === "prove-web") {
@@ -115,6 +122,10 @@ export async function main(argv: ReadonlyArray<string>) {
     const { proveSynth } = await import("./kin-sim/core/prove-synth.ts");
     return proveSynth(instance, NodePath.resolve(action));
   }
+  if (command === "prove-time") {
+    const { proveTime } = await import("./kin-sim/time/prove.ts");
+    return proveTime(name, args.slice(1));
+  }
   if (command === "capture") {
     if (args[args.indexOf("--surface") + 1] === "desktop" && args.includes("--surface")) {
       const { runDesktopCli } = await import("./kin-sim/capture/desktop.ts");
@@ -132,8 +143,11 @@ export async function main(argv: ReadonlyArray<string>) {
     return runGalleryCli(args.slice(1));
   }
   if (command === "coverage") {
-    const { coverageByKind, readCatalogue } = await import("./kin-sim/catalogue/index.ts");
+    const { canonicalCovers, coverageByKind, readCatalogue } =
+      await import("./kin-sim/catalogue/index.ts");
+    const { authoredSummary } = await import("./kin-sim/catalogue/summary.ts");
     const { listScenarios } = await import("./kin-sim/core/scenarios.ts");
+    const { desktopCases } = await import("./kin-sim/scenarios/desktop/matrix.ts");
     const scenarios = await listScenarios();
     const manifest =
       action === undefined
@@ -147,11 +161,18 @@ export async function main(argv: ReadonlyArray<string>) {
         : ["web", "desktop", "phone"],
     );
     const entries = readCatalogue().filter((entry) => surfaces.has(entry.surface));
-    const authored = new Set(scenarios.flatMap(({ scenario }) => scenario.covers));
-    const captured = new Set(
+    const authored = canonicalCovers(
+      [
+        ...scenarios.flatMap(({ scenario }) => scenario.covers),
+        ...desktopCases.map(({ id }) => id),
+      ],
+      entries,
+    );
+    const captured = canonicalCovers(
       manifest?.captures.flatMap((item) =>
         item.covers.filter((id) => id.startsWith(item.surface + ".")),
       ) ?? [],
+      entries,
     );
     const counts = coverageByKind(entries, captured);
     console.log("Area\tState\tCatalogue\tAuthored" + (manifest ? "\tCaptured" : ""));
@@ -159,6 +180,8 @@ export async function main(argv: ReadonlyArray<string>) {
       console.log(
         `${row.area}\t${row.kind}\t${row.entries}\t${row.covered}${manifest ? "\t" + counts[index]!.covered : ""}`,
       );
+    for (const row of authoredSummary(entries, authored))
+      console.log(`${row.product}: ${row.authored}/${row.entries} authored`);
     console.log(
       `Total: ${entries.filter(({ id }) => authored.has(id)).length}/${entries.length} authored` +
         (manifest

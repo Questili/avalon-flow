@@ -2,9 +2,9 @@ import { chromium } from "playwright-core";
 import { describe, expect, it } from "vite-plus/test";
 import { chromePath } from "../../kin-verify/web.ts";
 import { Simulator } from "../core/state.ts";
-import type { SimHandle } from "../types.ts";
+import type { SimHandle, SimScenario } from "../types.ts";
 import { checkAnchor, webAction } from "./web-actions.ts";
-import { captureRuleHits } from "./web.ts";
+import { captureRuleHits, runWeb } from "./web.ts";
 import { substituteRoute } from "./web-route.ts";
 
 const nothing = async () => undefined;
@@ -42,6 +42,33 @@ describe("web proof", () => {
     expect(captureRuleHits(["once"], sim.state().ruleHits!, before, after.ruleHits)).toEqual({
       once: 1,
     });
+  });
+
+  it("refuses a virtual timeline for motion before changing the host or creating a context", async () => {
+    const scenario = {
+      id: "motion.fixture",
+      title: "Motion fixture",
+      open: { web: "tasks" },
+      as: "owner",
+      covers: [],
+      settle: { text: "Tasks" },
+      motion: true,
+    } satisfies SimScenario;
+    for (const overrides of [
+      { at: "2030-11-02T06:57:00.000Z" },
+      { webProof: { narrowSteps: [{ do: "wait", target: "browser:fast-forward", ms: 1000 }] } },
+    ] satisfies ReadonlyArray<Partial<SimScenario>>) {
+      await expect(
+        runWeb(
+          {} as Parameters<typeof runWeb>[0],
+          {} as Parameters<typeof runWeb>[1],
+          { ...scenario, ...overrides },
+          "",
+          { theme: "light", width: 390, height: 844 },
+          "",
+        ),
+      ).rejects.toThrow("Motion capture needs an unmodified browser timeline");
+    }
   });
 
   it("rejects clipped and covered witnesses and runs form and file actions in Chromium", async () => {

@@ -4,7 +4,14 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as AST from "effect/SchemaAST";
 
-import { count, date, type Field, numberCandidates, stringCandidates } from "./profiles.ts";
+import {
+  count,
+  date,
+  type Field,
+  moneyEdges,
+  numberCandidates,
+  stringCandidates,
+} from "./profiles.ts";
 
 const unavailable = Symbol("no synthetic candidate");
 const predicates = new WeakMap<AST.AST, (value: unknown) => boolean>();
@@ -92,7 +99,10 @@ const preferredOptionals = new Set([
 
 const optional = (field: Field, name: string) =>
   field.profile === "all-optional-present" ||
-  (field.profile !== "empty" && preferredOptionals.has(name));
+  (name === "amount" && Object.hasOwn(moneyEdges, field.profile)) ||
+  (field.profile !== "empty" &&
+    field.profile !== "all-optional-missing" &&
+    preferredOptionals.has(name));
 
 function object(ast: AST.Objects, field: Field, fuel: number): unknown {
   const entries: Array<readonly [PropertyKey, unknown]> = [];
@@ -128,7 +138,7 @@ function object(ast: AST.Objects, field: Field, fuel: number): unknown {
 
 function shapeObject(field: Field, value: Record<PropertyKey, unknown>) {
   if (field.method !== "kin.approvals.challenge" || field.profile === "each-error") return value;
-  if (field.profile === "empty") {
+  if (field.profile === "empty" || field.profile === "all-optional-missing") {
     if (field.name === "payload") {
       return {
         ...value,
@@ -153,7 +163,11 @@ function array(ast: AST.Arrays, field: Field, fuel: number): unknown {
   const { minLength = 0, maxLength = Infinity } = constraints(ast);
   const fixed: unknown[] = [];
   for (const element of ast.elements) {
-    if (field.profile === "empty" && AST.isOptional(element)) continue;
+    if (
+      (field.profile === "empty" || field.profile === "all-optional-missing") &&
+      AST.isOptional(element)
+    )
+      continue;
     const value = make(element, field, fuel);
     if (value === unavailable) return unavailable;
     fixed.push(value);
