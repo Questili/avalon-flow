@@ -1,4 +1,4 @@
-import { KinDatesResult } from "@t3tools/contracts";
+import { KinCalendarSource, KinDatesResult } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { fixture, phoneOrg, rule, type Fixture, type Marker } from "../read-states.ts";
@@ -10,7 +10,7 @@ const calendarMethod = "kin.connections.mineCalendar";
 const asOf = "2026-12-06T09:00:00.000Z";
 const source = {
   connectionId: "calendar-sim-stock",
-  service: "google",
+  service: KinCalendarSource.fields.service.literals[0],
   account: "intake@ambermill.example",
   company: true,
   status: "ok",
@@ -74,7 +74,11 @@ export function dateAgenda(
     setup: async (sim) => {
       const live = object(await sim.rpc("owner", "kin.work.get", { key: "W-1" }));
       const stands = DateTime.makeUnsafe(
-        state === "late" ? "2026-11-26T06:30:00.000Z" : "2026-12-08T06:30:00.000Z",
+        state === "late"
+          ? "2026-11-26T06:30:00.000Z"
+          : state === "huge"
+            ? "2026-12-06T06:30:00.000Z"
+            : "2026-12-08T06:30:00.000Z",
       );
       const rows = Array.from({ length: count }, (_, i) => {
         const at = DateTime.formatIso(
