@@ -1,10 +1,25 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
+// @effect-diagnostics nodeBuiltinImport:off -- reads the CSS token reference from this checkout.
+import * as NodeFS from "node:fs";
 import type { Page } from "playwright-core";
+import { PNG } from "pngjs";
+import { KIN_INITIALS_TONES } from "../../../../packages/client-runtime/src/kin/kinFaces.ts";
 import type { Box } from "../../types.ts";
 import type { Screen } from "./dom.ts";
-import type { typography } from "./type.ts";
+import { sample, type typography } from "./type.ts";
 import type { DesignFrame, ScaleUse, DesignElement, DesignText } from "./design.ts";
+
+const shadowReference = [
+  "../../../../apps/web/node_modules/tailwindcss/theme.css",
+  "../../../../apps/web/src/index.css",
+].flatMap((path) =>
+  [
+    ...NodeFS.readFileSync(new URL(path, import.meta.url), "utf8").matchAll(
+      /^\s*--(?:inset-)?shadow-[\w-]+:\s*([^;\n]+);/gm,
+    ),
+  ].map((match) => match[1]!),
+);
 
 type WebSample = {
   nodes: readonly {
@@ -19,6 +34,8 @@ type WebSample = {
     icon: boolean;
   }[];
   text: readonly DesignText[];
+  shadowReference: readonly string[];
+  initialsTones: readonly string[];
 };
 
 export function readWebDesign(sample: WebSample): DesignFrame {
@@ -57,6 +74,7 @@ export function readWebDesign(sample: WebSample): DesignFrame {
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   };
   const tokenNames: Record<string, string[]> = {};
+  for (const tone of sample.initialsTones) tokenNames[tone] = ["avatar-initials"];
   const themes = new Map<string, string>();
   const propertyNames = new Set(
     [...rootStyle].filter((key) =>
@@ -89,16 +107,25 @@ export function readWebDesign(sample: WebSample): DesignFrame {
     "fontSize",
   );
   const radius = pxTokens(/^--(?:radius(?:-.+)?|control-radius)$/, "width");
+  const shadowLayers = (value: string) =>
+    value
+      .split(/,(?![^()]*\))/)
+      .map((part) => part.trim())
+      .filter((part) => part !== "none" && !/rgba\(0, 0, 0, 0\)|transparent/.test(part));
   const elevations = [
     ...new Set(
-      [...rootStyle]
-        .filter((key) => /^--(?:inset-)?shadow-/.test(key))
-        .map((name) => {
-          probe.style.boxShadow = "var(" + name + ")";
-          return getComputedStyle(probe).boxShadow;
-        }),
+      [
+        ...[...rootStyle]
+          .filter((key) => /^--(?:inset-)?shadow-/.test(key))
+          .map((name) => "var(" + name + ")"),
+        ...sample.shadowReference,
+      ].flatMap((value) => {
+        probe.style.boxShadow = "none";
+        probe.style.boxShadow = value;
+        return shadowLayers(getComputedStyle(probe).boxShadow);
+      }),
     ),
-  ].filter((val) => val !== "none");
+  ];
   probe.style.width = "var(--spacing)";
   const spacing = Number.parseFloat(getComputedStyle(probe).width);
   const safeProbe = (["top", "right", "bottom", "left"] as const).map((side) => {
@@ -149,7 +176,10 @@ export function readWebDesign(sample: WebSample): DesignFrame {
       el.hasAttribute("data-design-key") ||
       occupied ||
       /heading|dialog|alert/.test(role) ||
-      el.matches("[data-slot=card], [data-slot=dialog-popup]");
+      el.matches("[data-slot=card], [data-slot=dialog-popup]") ||
+      (el.matches("section") &&
+        Number.parseFloat(css.borderTopLeftRadius) > 0 &&
+        (css.borderTopStyle !== "none" || css.backgroundColor !== "rgba(0, 0, 0, 0)"));
     if (occupied) skeleton.push(element);
     if (isRegion) {
       const fills = [css.backgroundColor];
@@ -223,7 +253,7 @@ export function readWebDesign(sample: WebSample): DesignFrame {
         if (n >= 2 && value.endsWith("px")) add(element, "spacing", n);
       }
     }
-    if (css.boxShadow !== "none") add(element, "elevation", css.boxShadow);
+    for (const shadow of shadowLayers(css.boxShadow)) add(element, "elevation", shadow);
     if (icon && el instanceof SVGSVGElement && !el.closest('[data-slot="avatar"], [role=img]')) {
       add(element, "icon-size", Math.round(Math.max(box[2], box[3]) * 10) / 10);
       const viewbox = el.viewBox.baseVal;
@@ -437,6 +467,7 @@ export function readWebDesign(sample: WebSample): DesignFrame {
     height: innerHeight,
     fontScale: Number.parseFloat(rootStyle.fontSize) / 16,
     scroll: [scrollX, scrollY],
+    contentWidth: document.scrollingElement?.scrollWidth ?? innerWidth,
     scales,
     colour,
     text: measuredText,
@@ -448,7 +479,7 @@ export function readWebDesign(sample: WebSample): DesignFrame {
       type: sizes,
       elevation: elevations,
       radius: [...radius, "pill"],
-      spacing: spacing > 0 ? Array.from({ length: 48 }, (_, i) => spacing * (i + 1)) : [],
+      spacing: spacing > 0 ? Array.from({ length: 96 }, (_, i) => (spacing * (i + 1)) / 2) : [],
       "icon-size": [12, 14, 16, 18, 20, 24, 28, 32, 40, 48],
       "icon-stroke": [1.5, 2],
     },
@@ -491,6 +522,8 @@ export function webDesignFrame(page: Page, screen: Screen, type: ReturnType<type
   });
   return page.evaluate(readWebDesign, {
     nodes,
+    shadowReference,
+    initialsTones: KIN_INITIALS_TONES,
     text: screen.runs.flatMap((run, i) => {
       if (!shown.has(run.element)) return [];
       const { x, y, width, height } = run.ref.rect;
@@ -509,4 +542,40 @@ export function webDesignFrame(page: Page, screen: Screen, type: ReturnType<type
       ];
     }),
   });
+}
+
+export function designSurfacePixels(frame: DesignFrame, shot: Buffer): DesignFrame {
+  if (!frame.regions.length) return frame;
+  const png = PNG.sync.read(shot);
+  const lum = ([r, g, b]: readonly number[]) =>
+    [r, g, b].reduce<number>((sum, value, i) => {
+      const c = value! / 255;
+      return (
+        sum +
+        [0.2126, 0.7152, 0.0722][i]! * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+      );
+    }, 0);
+  return {
+    ...frame,
+    regions: frame.regions.map((region) => {
+      if (!region.key.startsWith('region:["section",') && region.surfaceRatio === undefined)
+        return region;
+      const [x, y, w, h] = region.box;
+      if (w < 80 || h < 60 || x < 6 || y < 6 || x + w >= png.width - 6 || y + h >= png.height - 6)
+        return region;
+      const probes = [0.35, 0.5, 0.65].flatMap((t) => [
+        [x + w * t, y + 5, x + w * t, y - 5],
+        [x + 5, y + h * t, x - 5, y + h * t],
+        [x + w - 5, y + h * t, x + w + 5, y + h * t],
+      ]);
+      const pairs = probes
+        .map(([ix, iy, ox, oy]) => {
+          const a = lum(sample(png, ix!, iy!)),
+            b = lum(sample(png, ox!, oy!));
+          return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        })
+        .sort((a, b) => a - b);
+      return { ...region, fillRatio: pairs[Math.floor(pairs.length / 2)]! };
+    }),
+  };
 }

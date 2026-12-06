@@ -7,6 +7,7 @@ import { expect, it } from "vite-plus/test";
 import { chromePath } from "../../../kin-verify/web.ts";
 import { runWebKitCli } from "./cli.ts";
 import { measure } from "./measure.ts";
+import { calibratePaintedLayout } from "./design-calibration.ts";
 
 async function withPage(html: string, run: (page: Page, out: string) => Promise<void>) {
   const out = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kin-web-kit-"));
@@ -320,3 +321,8 @@ it("uses a coarse pointer for the narrow capture pose, not just touch events", a
     await browser.close();
   }
 });
+
+it(
+  "calibrates painted layout against ten positive and ten negative controls",
+  calibratePaintedLayout,
+);

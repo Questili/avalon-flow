@@ -75,11 +75,11 @@ export function phoneReviewExpression(capabilities: ReturnType<typeof phoneSourc
         }
         const props = pressedProps ?? f.memoizedProps ?? {};
         const host = f.memoizedProps ?? {};
-        const style = rnEntry ? metro(rnEntry[0]).StyleSheet.flatten(host.style) ?? {} : {};
+        const style = rnEntry ? metro(rnEntry[0]).StyleSheet?.flatten?.(host.style) ?? {} : {};
         const owner = nameOf(f._debugOwner ?? {});
         const selected = host.accessibilityState?.selected === true || host.accessibilityState?.checked === true;
         const strokeWidth = Number(host.strokeWidth);
-        const svgWidth = Number(host.vbWidth ?? String(host.viewBox ?? "").split(/\s+/)[2]);
+        const svgWidth = Number(host.vbWidth ?? String(host.viewBox ?? "").split(/\\s+/)[2]);
         const modal = host.accessibilityViewIsModal === true || host["aria-modal"] === true;
         const skeleton = /Skeleton/.test(owner) && !/Skeletons$/.test(owner) ||
           /^skeleton(?:[-_]|$)/i.test(host.testID ?? "");

@@ -617,13 +617,18 @@ def analyze(tree, ax, shot):
         return "#%02x%02x%02x" % tuple(c[:3]) if c and c[3] == 255 else None
 
     scales, design_text, design_controls, design_regions, skeleton, colour_uses = [], [], [], [], [], []
-    def use(element, scale, value):
+    def use(element, scale, value, inventory_only=False):
         if value not in (0, None, "", "none"):
-            scales.append({**element, "scale": scale, "value": value})
+            scales.append({**element, "scale": scale, "value": value, "inventoryOnly": inventory_only})
 
     token_names = defaultdict(list)
     appearance = tree.get("theme")
-    defaults = Path(__file__).resolve().parents[4] / "apps/mobile/generated-uniwind-default-theme-variables.json"
+    repo = Path(__file__).resolve().parents[4]
+    defaults = repo / "apps/mobile/generated-uniwind-default-theme-variables.json"
+    faces = (repo / "packages/client-runtime/src/kin/kinFaces.ts").read_text()
+    tones = faces.split("export const KIN_INITIALS_TONES = [", 1)[-1].split("] as const", 1)[0]
+    for c in re.findall(r'"(#[0-9a-f]{6})"', tones):
+        token_names[c].append("avatar-initials")
     palette = json.loads(defaults.read_text()).get(appearance, {})
     for token, value in palette.items():
         if c := rgb(value):
@@ -650,7 +655,11 @@ def analyze(tree, ax, shot):
         element = element_for(n, shown, "text")
         face = next((t for node, t in review_text if node["id"] == ident), {})
         effective = face.get("size")
-        desc = (n.get("testID") in blocked_description_ids or facts.get("textRole") == "disabledExplanation")
+        disabled_notice = next((p for p in ancestors(nodes.get(n["parent"])) if p.get("disabled")), None)
+        desc = (n.get("testID") in blocked_description_ids or facts.get("textRole") == "disabledExplanation" or
+                bool(disabled_notice and len(text.strip()) >= 20 and
+                     text.rstrip().endswith((".", "!", "?", "。", "！", "？")) and
+                     text.strip() == (disabled_notice.get("label") or "").strip()))
         t = {**element, "full": text, "disabledExplanation": desc,
              "evidence": "native-estimate", "prose": False}
         if effective:
@@ -664,7 +673,10 @@ def analyze(tree, ax, shot):
         if plain and size and effective and r[2]-r[0] >= 12:
             measure = font(round(effective * 3))
             capacity = 3*(r[2]-r[0])
-            if n.get("numberOfLines") == 1 and n.get("ellipsizeMode") in (None, "tail") and measure.getlength(text) > capacity:
+            limit = n.get("numberOfLines")
+            if isinstance(limit, int) and limit > 1 and needed_lines(text, r[2]-r[0], effective) > limit:
+                t["clip"] = "ellipsised" if n.get("ellipsizeMode") != "clip" else "clipped"
+            if limit == 1 and n.get("ellipsizeMode") in (None, "tail") and measure.getlength(text) > capacity:
                 end = 0
                 for index in range(1, min(len(text), 512)):
                     if measure.getlength(text[:index] + "…") > capacity:
@@ -684,6 +696,17 @@ def analyze(tree, ax, shot):
                 t.update(prose=True, lines=lines)
         design_text.append(t)
 
+    def surface_fill_ratio(r):
+        l, t, rr, b = r
+        if (front is not None and modal_offset is None) or l < 6 or t < 6 or rr >= w-6 or b >= h-6 or rr-l < 80 or b-t < 60:
+            return None
+        pairs = []
+        for part in (.35, .5, .65):
+            xx, yy = l+(rr-l)*part, t+(b-t)*part
+            for ix, iy, ox, oy in ((xx, t+5, xx, t-5), (l+5, yy, l-5, yy), (rr-5, yy, rr+5, yy)):
+                pairs.append(contrast(pixels[round(iy*sy), round(ix*sx)], pixels[round(oy*sy), round(ox*sx)]))
+        return float(np.median(pairs))
+
     layer_ids = set(layers_by_id)
     for ident, r in visible.items():
         n = nodes[ident]
@@ -693,7 +716,8 @@ def analyze(tree, ax, shot):
         if facts.get("skeleton") and (ident in layer_ids or n.get("testID")):
             skeleton.append(element)
         if n.get("role") in {"header", "dialog", "alert"} or n.get("testID"):
-            design_regions.append(element)
+            surface_ratio = surface_fill_ratio(r) if ident in layer_ids and n.get("role") != "header" else None
+            design_regions.append({**element, **({"fillRatio": surface_ratio} if surface_ratio else {})})
         if ident in layer_ids or n.get("action"):
             for key in ("backgroundColor", "borderColor"):
                 use(element, "palette", rgb(s.get(key)))
@@ -709,13 +733,23 @@ def analyze(tree, ax, shot):
             if shadow:
                 use(element, "elevation", json.dumps(shadow, sort_keys=True, separators=(",", ":")))
         if "Symbol" in n["host"] or "SvgView" in n["host"]:
-            use(element, "icon-size", round(max(r[2]-r[0], r[3]-r[1]), 1))
+            size = round(max(r[2]-r[0], r[3]-r[1]), 1)
+            use(element, "icon-size", size, size > 48 and not any(p.get("action") for p in ancestors(n)))
             view_width = facts.get("svgWidth") or 0
             strokes = {design_facts(c).get("strokeWidth") for c in children[ident]}
             if view_width > 0:
                 for stroke in strokes:
                     if stroke:
                         use(element, "icon-stroke", round(24 * stroke / view_width, 2))
+
+    def docked(n):
+        for p in ancestors(n):
+            if "ScrollView" in p["host"]:
+                return False
+            if p["style"].get("position") == "absolute" and (b := box(p.get("rect"))):
+                if b[3]-b[1] <= 100 and (b[3] >= h-74 or b[1] <= 74):
+                    return True
+        return False
 
     for target in targets:
         n = nodes.get(target["id"], {})
@@ -725,8 +759,7 @@ def analyze(tree, ax, shot):
         f = design_facts(n)
         design_controls.append({**element, "enabled": True,
               "evidence": "fabric-props" if n else "accessibility-frame",
-              "docked": any(p["style"].get("position") == "absolute" and
-                            (r[3] >= h*.8 or r[1] <= h*.15) for p in ancestors(n)),
+              "docked": docked(n),
               "focused": bool(n.get("input") and key_box and any(a.get("focused") and a.get("label") == label for a in ax_nodes))})
         bg = rgb(n.get("style", {}).get("backgroundColor"))
         if bg and (bg == rgb(palette.get("--color-danger")) or bg == rgb(palette.get("--color-primary"))):
@@ -741,9 +774,10 @@ def analyze(tree, ax, shot):
               "scales": scales, "text": design_text, "controls": design_controls, "colour": colour_uses,
               "regions": design_regions, "skeleton": skeleton,
               "geometryUnknown": front is not None and modal_offset is None,
-              "tokens": {"spacing": list(range(4, 193, 4)), "radius": [4, 6, 8, 12, 16, 20, 24, 28, 32, "pill"],
+              "tokens": {"spacing": sorted({i*1.75 for i in range(1, 97)} | {i*4 for i in range(1, 49)}),
+                         "radius": [3.5, 4, 5.25, 6, 7, 8, 10.5, 12, 14, 16, 17.5, 20, 21, 24, 28, 32, "pill"],
                          "type": [11, 12, 13, 14, 16, 18, 21, 26, 30],
-                         "icon-size": [12, 14, 16, 18, 20, 22, 24, 28, 32, 40, 48], "icon-stroke": [1.5, 2],
+                         "icon-size": [10, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 40, 48], "icon-stroke": [1.5, 2],
                          "palette": list(token_names)},
               "tokenNames": dict(token_names),
               "unavailable": ["Native font layout, symbol weight and hit dispatch are not exposed by Fabric",

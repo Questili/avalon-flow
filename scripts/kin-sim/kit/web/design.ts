@@ -18,10 +18,12 @@ export interface DesignElement {
   readonly name: string;
   readonly box: Box;
   readonly surfaceRatio?: number;
+  readonly fillRatio?: number;
 }
 export interface ScaleUse extends DesignElement {
   readonly scale: Scale;
   readonly occurrences?: number;
+  readonly inventoryOnly?: boolean;
   readonly value: number | string;
 }
 export interface DesignText extends DesignElement {
@@ -77,6 +79,7 @@ export interface DesignFrame {
   readonly skeleton?: readonly DesignElement[];
   readonly unavailable?: readonly string[];
   readonly geometryUnknown?: boolean;
+  readonly contentWidth?: number;
 }
 export interface DesignFinding {
   readonly kind: string;
@@ -119,6 +122,7 @@ export function screenDesign(frame: DesignFrame) {
     const bucket = usage.get(key) ?? { scale: use.scale, value: use.value, count: 0 };
     bucket.count += use.occurrences ?? 1;
     usage.set(key, bucket);
+    if (use.inventoryOnly) continue;
     const expected = frame.tokens[use.scale];
     if (!expected?.length) continue;
     const match = expected.some((token) =>
@@ -368,9 +372,27 @@ export function compareDesign(
           [a, b],
         ),
       );
+    if (
+      mode === "theme" &&
+      a.fillRatio !== undefined &&
+      b.fillRatio !== undefined &&
+      ((a.fillRatio >= 1.06 && b.fillRatio < 1.015) || (b.fillRatio >= 1.06 && a.fillRatio < 1.015))
+    )
+      findings.push(
+        emit(
+          "theme-fill-vanishes",
+          `Surface fill vs page: light ${round(a.fillRatio)}:1; dark ${round(b.fillRatio)}:1 (does not imply border is invisible)`,
+          [a, b],
+        ),
+      );
     return [{ before: a, after: b, iou: round(iou), delta: round(delta) }];
   });
   let textMatches = 0;
+  const contrastComparisons: Array<{
+    key: string;
+    light: NonNullable<DesignText["contrast"]>;
+    dark: NonNullable<DesignText["contrast"]>;
+  }> = [];
   if (mode !== "skeleton") {
     const other = unique(after.text);
     for (const a of unique(before.text).values()) {
@@ -378,6 +400,7 @@ export function compareDesign(
       if (!b || !textKey(a) || textKey(a) !== textKey(b)) continue;
       textMatches++;
       if (mode === "theme" && a.contrast && b.contrast) {
+        contrastComparisons.push({ key: a.key, light: a.contrast, dark: b.contrast });
         const low = (t: typeof a.contrast) => t.ratio < t.minimum;
         if (low(a.contrast) || low(b.contrast))
           findings.push(
@@ -394,6 +417,21 @@ export function compareDesign(
         );
     }
     if (mode === "text-size") {
+      if (
+        before.contentWidth !== undefined &&
+        after.contentWidth !== undefined &&
+        before.contentWidth - before.width <= 2 &&
+        after.contentWidth - after.width > 2
+      ) {
+        const overflow = after.contentWidth - after.width;
+        findings.push(
+          emit(
+            "text-size-layout-break",
+            `Document is ${round(overflow)} ${units(after)} wider than the viewport`,
+            [{ key: "viewport", name: "Viewport", box: [0, 0, after.width, after.height] }],
+          ),
+        );
+      }
       const beforeControls = unique(before.controls);
       const afterControls = unique(after.controls);
       for (const a of beforeControls.values()) {
@@ -422,6 +460,7 @@ export function compareDesign(
     measurements,
     unmatched,
     textMatches,
+    contrastComparisons,
     ...(incomplete ? { unavailable: "Expected region keys unmeasurable or unmatched" } : {}),
   };
 }

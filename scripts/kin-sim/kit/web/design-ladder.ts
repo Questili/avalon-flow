@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- isolated Chromium capture command.
-import * as FS from "node:fs/promises";
-import * as Path from "node:path";
-import { parseArgs } from "node:util";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 import { hostAudit, requireFreeDisk } from "../../capture/host-audit.ts";
 import { ensureOutsideProtected } from "../../capture/manifest.ts";
 import { personFor, readHost } from "../../capture/host.ts";
@@ -9,8 +9,9 @@ import * as Web from "../../../kin-verify/web.ts";
 import { textSizeLadder } from "./design.ts";
 import { measure } from "./measure.ts";
 
-if (import.meta.main) {
-  const { values, positionals } = parseArgs({
+export function parseLadderArgs(args: readonly string[]) {
+  const { values, positionals } = NodeUtil.parseArgs({
+    args: [...args],
     allowPositionals: true,
     options: { instance: { type: "string" }, out: { type: "string" }, expect: { type: "string" } },
   });
@@ -26,6 +27,12 @@ if (import.meta.main) {
     throw new Error(
       "design-ladder.ts <seeded page alias> --instance <name> --out <new directory> --expect <exact visible text>",
     );
+  return { route, out: values.out, instance: values.instance, expect: values.expect };
+}
+
+if (import.meta.main) {
+  const values = parseLadderArgs(process.argv.slice(2));
+  const route = values.route;
   const out = await ensureOutsideProtected(values.out);
   await requireFreeDisk(10);
   const audit = await hostAudit();
@@ -65,12 +72,12 @@ if (import.meta.main) {
       const shot = await page.screenshot({ scale: "css", caret: "hide" });
       await audit(shot);
       const directory = "web-size-" + step;
-      const kit = await measure(page, Path.join(out, directory), { shot });
+      const kit = await measure(page, NodePath.join(out, directory), { shot });
       if (!kit.coarsePointer) throw new Error("Narrow ladder is not running with a coarse pointer");
       poses[step] = directory;
     }
-    await FS.writeFile(
-      Path.join(out, "ladder-plan.json"),
+    await NodeFSP.writeFile(
+      NodePath.join(out, "ladder-plan.json"),
       JSON.stringify(
         {
           ladders: [{ id: route, surface: "web", poses }],
@@ -83,4 +90,5 @@ if (import.meta.main) {
   } finally {
     await page.close();
   }
+  process.exit(0);
 }

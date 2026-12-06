@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- offline report over explicitly supplied captures.
-import * as FS from "node:fs/promises";
-import * as Path from "node:path";
-import { parseArgs } from "node:util";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 import sharp from "sharp";
 import { hostAudit } from "../../capture/host-audit.ts";
 import { ensureOutsideProtected } from "../../capture/manifest.ts";
@@ -112,9 +112,9 @@ function legacy(kit: ReviewedKit): DesignFrame | undefined {
 async function list(root: string) {
   const paths: string[] = [];
   async function walk(dir: string) {
-    for (const file of await FS.readdir(dir, { withFileTypes: true })) {
+    for (const file of await NodeFSP.readdir(dir, { withFileTypes: true })) {
       if (file.isSymbolicLink()) continue;
-      const path = Path.join(dir, file.name);
+      const path = NodePath.join(dir, file.name);
       if (file.isDirectory()) await walk(path);
       else if (file.name === "kit.json" || file.name === "phone-measurement.json") paths.push(path);
     }
@@ -124,7 +124,7 @@ async function list(root: string) {
 }
 
 const frameKey = (root: string, file: string) =>
-  Path.relative(root, Path.dirname(file)).split(Path.sep).join("/");
+  NodePath.relative(root, NodePath.dirname(file)).split(NodePath.sep).join("/");
 
 function compareTypeLadder(ladder: Ladder, frames: ReadonlyMap<string, DesignFrame>) {
   const expected = textSizeLadder[ladder.surface];
@@ -181,9 +181,9 @@ async function skeletonOverlay(
 ) {
   if (joined.measurements.length === 0) return;
   const get = async (pose: string) => {
-    const path = Path.resolve(root, pose, "shot.png");
-    if (!path.startsWith(root + Path.sep)) throw new Error("Pose must be inside run root");
-    const original = await FS.readFile(path);
+    const path = NodePath.resolve(root, pose, "shot.png");
+    if (!path.startsWith(root + NodePath.sep)) throw new Error("Pose must be inside run root");
+    const original = await NodeFSP.readFile(path);
     return sharp(original).resize(before.width, before.height).png().toBuffer();
   };
   const bg = await get(pair.before);
@@ -207,7 +207,7 @@ async function skeletonOverlay(
   await (
     await hostAudit()
   )(image);
-  await FS.writeFile(Path.join(out, `skeleton-${index + 1}.png`), image, { flag: "wx" });
+  await NodeFSP.writeFile(NodePath.join(out, `skeleton-${index + 1}.png`), image, { flag: "wx" });
 }
 
 export async function runDesignReport(
@@ -216,17 +216,17 @@ export async function runDesignReport(
   plan: Plan = emptyPlan,
   overlays = false,
 ) {
-  root = await FS.realpath(root);
+  root = await NodeFSP.realpath(root);
   await ensureOutsideProtected(root);
-  out = Path.resolve(out);
+  out = NodePath.resolve(out);
   await ensureOutsideProtected(out);
   const frames = new Map<string, DesignFrame>();
   const unavailable: { path: string; reason: string }[] = [];
   for (const file of await list(root)) {
     const path = frameKey(root, file);
-    const raw = JSON.parse(await FS.readFile(file, "utf8")) as ReviewedKit;
-    const frame = raw.design ?? (Path.basename(file) === "kit.json" ? legacy(raw) : undefined);
-    if (!frame && Path.basename(file) === "kit.json")
+    const raw = JSON.parse(await NodeFSP.readFile(file, "utf8")) as ReviewedKit;
+    const frame = raw.design ?? (NodePath.basename(file) === "kit.json" ? legacy(raw) : undefined);
+    if (!frame && NodePath.basename(file) === "kit.json")
       unavailable.push({ path, reason: "No complete kit" });
     if (frame && (raw.design || !frames.has(path))) frames.set(path, frame);
   }
@@ -269,7 +269,7 @@ export async function runDesignReport(
     };
   });
   const comparisons = [];
-  await FS.mkdir(out, { recursive: true });
+  await NodeFSP.mkdir(out, { recursive: true });
   for (const [mode, pairs] of [
     ["theme", plan.theme ?? []],
     ["skeleton", plan.skeleton ?? []],
@@ -301,9 +301,13 @@ export async function runDesignReport(
     densityBoundary:
       "Control inventory per 100,000 square CSS pixels or points; different sources are not interchangeable.",
   };
-  await FS.writeFile(Path.join(out, "design-run.json"), JSON.stringify(report, null, 2) + "\n", {
-    flag: "wx",
-  });
+  await NodeFSP.writeFile(
+    NodePath.join(out, "design-run.json"),
+    JSON.stringify(report, null, 2) + "\n",
+    {
+      flag: "wx",
+    },
+  );
   const findings = screens.reduce((sum, screen) => sum + screen.findings.length, 0);
   console.log(
     `${screens.length} screens · ${runScales.size} scale values · ${findings} screen candidates · ${comparisons.length} comparisons · ${round((100 * screens.filter((s) => Object.keys(s.tokenReference).length > 0).length) / Math.max(1, screens.length))}% with token reference`,
@@ -312,7 +316,7 @@ export async function runDesignReport(
 }
 
 if (import.meta.main) {
-  const { values, positionals } = parseArgs({
+  const { values, positionals } = NodeUtil.parseArgs({
     allowPositionals: true,
     options: {
       out: { type: "string" },
@@ -326,7 +330,7 @@ if (import.meta.main) {
   await runDesignReport(
     root,
     values.out,
-    values.plan ? (JSON.parse(await FS.readFile(values.plan, "utf8")) as Plan) : emptyPlan,
+    values.plan ? (JSON.parse(await NodeFSP.readFile(values.plan, "utf8")) as Plan) : emptyPlan,
     values.overlays,
   );
 }

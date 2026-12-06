@@ -6,7 +6,7 @@ import sharp from "sharp";
 import { isInside, LIVE_T3 } from "../../../kin-verify/instance.ts";
 import type { Box, Rect, KitFinding } from "../../types.ts";
 import { browserReader, type Screen } from "./dom.ts";
-import { webDesignFrame } from "./design-web.ts";
+import { designSurfacePixels, webDesignFrame } from "./design-web.ts";
 import { focusMeasures } from "./focus.ts";
 import { ref, spacingAndButtons, targetMeasures } from "./geometry.ts";
 import { sampleHitAreas } from "./hit.ts";
@@ -64,7 +64,7 @@ export async function measure(page: Page, out: string, options: { readonly shot?
     const geometry = spacingAndButtons(screen, type.findings);
     const targets = targetMeasures(screen, targetRefs, samples, type.findings);
     const { findings: reviewFindings, ...review } = await reviewWeb(page, screen);
-    const design = await webDesignFrame(page, screen, type);
+    const design = designSurfacePixels(await webDesignFrame(page, screen, type), shot);
     const focus = await focusMeasures(page, reader, type.findings);
     const kit = {
       version: 1,
