@@ -3,24 +3,27 @@ import * as Schema from "effect/Schema";
 import { agentOpen } from "./agent-page.ts";
 import { replace } from "./list-variants.ts";
 import { hang, readFault } from "./read-faults.ts";
-import type { SimHandle, SimScenario } from "./types.local.ts";
+import type { SimHandle, SimRule, SimScenario } from "./types.local.ts";
 
 const decodeLeads = Schema.decodeUnknownSync(Schema.toCodecJson(KinLeadsListResult));
 const decodePage = Schema.decodeUnknownSync(Schema.toCodecJson(KinAgentPage));
 const encodePage = Schema.encodeSync(Schema.toCodecJson(KinAgentPage));
 const method = "kin.lead.page";
 
-function withPage(change: (page: KinAgentPage) => KinAgentPage): NonNullable<SimScenario["setup"]> {
+function withPage(
+  change: (page: KinAgentPage) => KinAgentPage,
+  extra: ReadonlyArray<SimRule> = [],
+): NonNullable<SimScenario["setup"]> {
   return async (sim: SimHandle) => {
     const { leads } = decodeLeads(await sim.rpc("owner", "kin.leads.list"));
     const finance = leads.find((one) => one.name === "Finance");
     if (finance === undefined) throw new Error("The lifecycle seed's Finance agent is required");
     const page = decodePage(await sim.rpc("owner", method, { agentId: finance.agentId }));
     const rule = replace(method, encodePage(change(page)));
-    await sim.addRule({
-      ...rule,
-      match: { method, payloadContains: { agentId: finance.agentId } },
-    });
+    await sim.setRules([
+      { ...rule, match: { method, payloadContains: { agentId: finance.agentId } } },
+      ...extra,
+    ]);
   };
 }
 
@@ -163,4 +166,74 @@ export const agentRetired = {
       retired: { at: "2026-12-05T09:00:00.000Z", byPersonId: null },
     },
   })),
+};
+
+const notice = "The former model is no longer available on this computer.";
+export const agentModelWarning = {
+  ...scene(
+    "model-warning",
+    "a model choice has fallen back",
+    ["banner-warning", "role-canedit-2", "loading-character-null-draft-null"],
+    `${notice} Now: Script (kin-verify).`,
+  ),
+  setup: withPage((page) => ({ ...page, modelNote: notice })),
+};
+
+const changedRows =
+  (count: number) =>
+  (page: KinAgentPage): KinAgentPage => ({
+    ...page,
+    changed: Array.from({ length: count }, (_, i) => ({
+      seq: 4200 - i,
+      at: "2026-12-06T09:00:00.000Z",
+      key: KinRecordKey.make(`W-${i + 1}`),
+      title: `Print proof for partner studio ${i + 1}`,
+      registerId: "work",
+      kind: "updated",
+      fields: [{ field: "category", from: "Ready", to: "Needs proof" }],
+      since: false,
+      undo: true,
+    })),
+  });
+const undoMethod = "kin.lead.undoChange";
+export const agentUndoReady = {
+  ...scene(
+    "undo-offered",
+    "one change can be put back",
+    ["empty-props-changed-length-0.one", "variant-offer-kind-undo-canundo"],
+    "Undo",
+  ),
+  setup: withPage(changedRows(1)),
+};
+export const agentUndoPending = {
+  ...scene(
+    "undo-pending",
+    "undoing the last change",
+    ["pending-kin-agent-changes-undoing"],
+    "Undoing…",
+  ),
+  setup: withPage(changedRows(1), [hang(undoMethod)]),
+  steps: [{ do: "tap", target: "Undo" }],
+} satisfies SimScenario;
+export const agentUndoRefused = {
+  ...scene(
+    "undo-refused",
+    "undo refused without replacing the change",
+    [
+      "failed-const-ok-asyncresult-isfailure-outcome",
+      "status-said-seq-change-seq-offer-kind-undone",
+    ],
+    "You cannot read this part of the studio.",
+  ),
+  setup: withPage(changedRows(1), [readFault(undoMethod, "refused")]),
+  steps: [{ do: "tap", target: "Undo" }],
+} satisfies SimScenario;
+export const agentChangeHistoryHuge = {
+  ...scene(
+    "changes-huge",
+    "many long activity rows",
+    ["empty-props-changed-length-0.huge"],
+    "Changed lately",
+  ),
+  setup: withPage(changedRows(150)),
 };
