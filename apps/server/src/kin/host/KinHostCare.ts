@@ -284,6 +284,11 @@ export class KinHostCare extends Context.Service<
     readonly freeSpace: (orgId: KinOrgId) => Effect.Effect<KinHostFreeSpaceResult, KinChatError>;
     readonly backUpNow: (orgId: KinOrgId) => Effect.Effect<KinHostBackUpResult, KinChatError>;
     readonly retry: (orgId: KinOrgId) => Effect.Effect<{ readonly requeued: number }, KinChatError>;
+    /** Mark as handled: clears that restart's attention, never a newer restart's. */
+    readonly restartHandled: (
+      orgId: KinOrgId,
+      episode: string,
+    ) => Effect.Effect<{ readonly cleared: boolean }, KinChatError>;
   }
 >()("t3/kin/host/KinHostCare") {}
 
@@ -1405,6 +1410,14 @@ const make = Effect.gen(function* () {
     Effect.mapError(() => unavailable),
   );
 
+  const restartHandled = Effect.fn("KinHostCare.restartHandled")(
+    function* (orgId: KinOrgId, episode: string) {
+      return { cleared: yield* Status.clear(orgId, "last_restart", episode) };
+    },
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.mapError(() => unavailable),
+  );
+
   const freeSpace = Effect.fn("KinHostCare.freeSpace")(
     function* (orgId: KinOrgId) {
       const result = yield* clean("asked");
@@ -1500,6 +1513,7 @@ const make = Effect.gen(function* () {
     postOfflineNotice,
     status,
     statusList,
+    restartHandled,
     freeSpace,
     backUpNow,
     retry,

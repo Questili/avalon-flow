@@ -45,7 +45,6 @@ import * as KinHostCare from "./host/KinHostCare.ts";
 import * as OfflineCatchUp from "./host/offlineCatchUp.ts";
 import { recordSkips } from "./host/offlineSkips.ts";
 import { offlineCatchUpWords } from "./host/offlineWords.ts";
-import * as Status from "./host/statusRows.ts";
 import { troubleCause, troubleDetail } from "./host/troubleCauses.ts";
 import * as HostBackup from "./hostBackup.ts";
 import * as KinEventQueue from "./lead/KinEventQueue.ts";
@@ -1438,33 +1437,54 @@ it.effect("keeps skipped-work status through quiet restarts", () =>
   }).pipe(Effect.provide(daytimeServices)),
 );
 
-it.effect("clears the restart action only when its exact episode is handled", () =>
+it.effect("Mark as handled clears only the named restart, once, and never a newer one", () =>
   Effect.gen(function* () {
     yield* seed;
     const care = yield* KinHostCare.KinHostCare;
     const from = DAY_START - 4 * HOUR;
     const notice = { from, to: DAY_START, caughtUp: 0, older: 1 };
     yield* care.postOfflineNotice(orgId, notice);
+    assert.deepInclude(yield* statusFor("last_restart"), {
+      state: "needs_attention",
+      episode: String(from),
+    });
     yield* TestClock.adjust("1 minute");
-    yield* Status.clear(orgId, "last_restart", String(from - HOUR));
+    assert.deepStrictEqual(yield* care.restartHandled(orgId, String(from - HOUR)), {
+      cleared: false,
+    });
     assert.propertyVal(yield* statusFor("last_restart"), "state", "needs_attention");
 
-    yield* Status.clear(orgId, "last_restart", String(from));
+    // A newer restart that also skipped work replaces the episode; the older one's tap misses it.
+    const newer = { from: DAY_START, to: DAY_START + 60_000, caughtUp: 0, scheduled: 1 };
+    yield* care.postOfflineNotice(orgId, newer);
+    assert.deepStrictEqual(yield* care.restartHandled(orgId, String(from)), { cleared: false });
     assert.deepInclude(yield* statusFor("last_restart"), {
-      state: "ok",
-      sentence: "Avalon Flow started.",
-      action: null,
+      state: "needs_attention",
+      episode: String(DAY_START),
     });
+
+    assert.deepStrictEqual(yield* care.restartHandled(orgId, String(DAY_START)), {
+      cleared: true,
+    });
+    const handled = yield* statusFor("last_restart");
+    assert.deepInclude(handled, { state: "ok", sentence: "Avalon Flow started.", action: null });
+    assert.notProperty(handled, "episode");
+    assert.deepStrictEqual(yield* care.restartHandled(orgId, String(DAY_START)), {
+      cleared: false,
+    });
+    assert.deepStrictEqual(yield* statusFor("last_restart"), handled);
+
     yield* TestClock.adjust("1 minute");
     yield* OfflineCatchUp.markStarted();
     yield* care.postOfflineNotice(orgId, notice);
     assert.deepInclude(yield* statusFor("last_restart"), {
       state: "ok",
       since: DateTime.formatIso(DateTime.makeUnsafe(DAY_START + 2 * 60_000)),
+      checkedAt: DateTime.formatIso(DateTime.makeUnsafe(DAY_START + 2 * 60_000)),
       sentence: "Avalon Flow started.",
       action: null,
     });
-    assert.lengthOf(yield* notices, 1);
+    assert.lengthOf(yield* notices, 2);
   }).pipe(Effect.provide(daytimeServices)),
 );
 

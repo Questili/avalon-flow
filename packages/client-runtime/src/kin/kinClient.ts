@@ -338,6 +338,12 @@ export function makeKinClient<R, ER>(
   const readHostStatus = kinGuardedRead(
     createKinRpcCommand(runtime, { label: "kin:host:status:read", tag: "kin.host.status" }),
   );
+  const readHostStatusList = kinGuardedRead(
+    createKinRpcCommand(runtime, {
+      label: "kin:host:status-list:read",
+      tag: "kin.host.statusList",
+    }),
+  );
   const readAppRequirement = kinGuardedRead(
     createKinRpcCommand(runtime, { label: "kin:app:requirement:read", tag: "kin.app.requirement" }),
   );
@@ -1582,9 +1588,20 @@ export function makeKinClient<R, ER>(
       // Space and failures change on their own; a minute is fresh enough for a glance.
       refreshIntervalMs: 60_000,
     }),
-    hostStatusList: createKinRpcCommand(runtime, {
-      label: "kin:host:status-list:read",
-      tag: "kin.host.statusList",
+    /** The host page's Status part: one row per area. Read on open, on focus and on Refresh. */
+    hostStatusList: createKinQueryAtomFamily(runtime, {
+      label: "kin:host:status-list",
+      execute: Effect.fn("KinClient.hostStatusList")(function* (input: KinHostInput) {
+        return yield* readHostStatusList(input);
+      }),
+      staleTimeMs: 0,
+      // A mailbox signed in again moves this topic; the other areas have none.
+      refreshTrigger: kinRefreshOn("connections"),
+    }),
+    hostRestartHandled: createKinRpcCommand(runtime, {
+      label: "kin:host:restart-handled",
+      tag: "kin.host.restartHandled",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
     /** Its `permissionAtom` is whether Settings shows Kin's computer. */
     hostFreeSpace: createKinRpcCommand(runtime, {
@@ -2460,8 +2477,10 @@ export function makeKinClient<R, ER>(
   };
 
   /** After a tap on Kin's computer, so the page shows what it changed. */
-  const refreshKinHost = (environmentId: EnvironmentId, orgId: KinOrgId) =>
+  const refreshKinHost = (environmentId: EnvironmentId, orgId: KinOrgId) => {
     registry.refresh(kinClient.hostStatus({ environmentId, input: { orgId } }));
+    registry.refresh(kinClient.hostStatusList({ environmentId, input: { orgId } }));
+  };
 
   /** Usage's refresh: today's cache figure is still filling. A host that would refuse isn't asked. */
   const refreshKinCacheDays = (environmentId: EnvironmentId) => {

@@ -225,6 +225,7 @@ describe("KinStop", () => {
           postOfflineNotice: () => Effect.die("no startup pass here"),
           status: () => Effect.die("not read here"),
           statusList: () => Effect.die("not read here"),
+          restartHandled: () => Effect.die("not used here"),
           freeSpace: () => Effect.die("not tapped here"),
           backUpNow: () => Effect.die("not tapped here"),
           retry: () => Effect.die("not tapped here"),
