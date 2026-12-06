@@ -5,6 +5,7 @@ import {
   hang,
   inbox,
   inboxRows,
+  mainChat,
   orgs,
   reject,
   replace,
@@ -13,7 +14,18 @@ import {
   waitingRules,
 } from "../../../scenarios/chat-shell/fixture.ts";
 import type { SimHandle } from "../../../types.ts";
-import { area, ownerAccess, setupOffline, shot, tap, unavailable, type Recipe } from "./shared.ts";
+import {
+  area,
+  company,
+  ownerAccess,
+  setupOffline,
+  shot,
+  tap,
+  type,
+  unavailable,
+  wait,
+  type Recipe,
+} from "./shared.ts";
 
 const decodeDirectory = Schema.decodeUnknownSync(KinOrgsListResult);
 const home = (text: string, extras: Partial<Omit<Recipe, "route">> = {}) =>
@@ -79,6 +91,60 @@ const waiting = async (sim: SimHandle, noRows: boolean) => {
   );
 };
 
+const armWaiting = async (sim: SimHandle) => {
+  if (!sim.events) throw new Error("Waiting setup requires the simulator event stream");
+  const requestText = "Hold the Ambermill print proof";
+  const controller = new AbortController();
+  const events = await sim.events(
+    AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+  );
+  const accepted = async () => {
+    let request: { id: string; conn: string } | undefined;
+    for await (const event of events) {
+      if (event.method !== "kin.messages.send") continue;
+      if (
+        event.kind === "request" &&
+        event.conn &&
+        event.id &&
+        typeof event.payload === "object" &&
+        event.payload !== null &&
+        "body" in event.payload &&
+        typeof event.payload.body === "string" &&
+        event.payload.body.includes(requestText)
+      ) {
+        request = { id: event.id, conn: event.conn };
+      }
+      if (
+        event.kind === "exit" &&
+        request &&
+        request.id === event.id &&
+        request.conn === event.conn
+      ) {
+        if (!event.ok) throw new Error("The fixture did not accept the scripted hold");
+        return;
+      }
+    }
+    throw new Error("No acknowledged message started the scripted hold");
+  };
+  try {
+    await Promise.race([
+      accepted(),
+      sim
+        .agentSay({
+          person: "meera",
+          agent: "chief",
+          say: requestText,
+          reply: "The Ambermill print proof is ready.",
+          holdSeconds: 60,
+        })
+        .then(() => {
+          throw new Error("The scripted hold finished before capture was armed");
+        }),
+    ]);
+  } finally {
+    controller.abort();
+  }
+};
 const ensureCompany = async (sim: SimHandle) => {
   const seed = await seedFor(sim);
   await sim.rpc("owner", "kin.groups.setCompany", { leadAgentId: seed.agents.chief!.agentId });
@@ -132,6 +198,18 @@ export const chatRecipes = area("chats", {
       text: "Waiting on you",
       alongside: [{ text: "Chief of staff, inViewport: true }, { text: agent", inViewport: true }],
       aboveDock: true,
+    },
+  }),
+  "joined-name-banner": row("Joined as Meera Iyer", {
+    as: "co-owner",
+    freshJoin: true,
+    witness: {
+      text: "Joined as Meera Iyer",
+      aboveDock: true,
+      alongside: [
+        { text: "Keep this name", inViewport: true },
+        { text: "Change name", inViewport: true },
+      ],
     },
   }),
   "out-of-dock": row("Clients", {
@@ -224,6 +302,21 @@ export const chatRecipes = area("chats", {
         }),
       );
     },
+  }),
+  "row.waiting": shot(company + "/chats", "1 waiting", {
+    as: "co-owner",
+    freshJoin: true,
+    setup: armWaiting,
+    resolveRoute: async (sim, base) =>
+      base + "/" + encodeURIComponent(await mainChat(sim, "co-owner")),
+    steps: [
+      wait("Stop"),
+      type("Message Chief of staff", "Use recycled paper for the fixture proof."),
+      { do: "longpress", target: 'label="Send"', ms: 800 },
+      tap("Send after the reply"),
+      tap("Back"),
+    ],
+    witness: { text: "1 waiting", aboveDock: true },
   }),
   "row.working": row("Working.", { setup: transform((source) => ({ ...source, working: true })) }),
   "row.author-prefix": row("Dev Malhotra: Ambermill printer proof", {

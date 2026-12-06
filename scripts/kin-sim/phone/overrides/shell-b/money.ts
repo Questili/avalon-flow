@@ -177,6 +177,10 @@ export const moneyRecipes = {
     }),
   }),
   ...area("entry-edit", {
+    loading: unavailable(
+      "The editor has no deep link, and the only normal navigation opens it from a Work item that already holds the identical workItem query. The editor's initial-loading branch has no cold phone entry point.",
+    ),
+
     gone: unavailable(
       "KinEntryEdit has no deep link. The route-level invalid-key check cannot be reached from any public entry editor launcher.",
     ),

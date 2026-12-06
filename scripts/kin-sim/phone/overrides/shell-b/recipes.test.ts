@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import { describe, expect, it } from "vite-plus/test";
 import { capture, parsePhonePoses } from "../../../capture/run.ts";
+import joinedName from "../../../scenarios/chat-shell/phone/chats/joined-name-banner.ts";
 import type { SimScenario } from "../../../types.ts";
 import { planPhone } from "../../plan.ts";
 import { requireWitness } from "../../witness.ts";
@@ -12,14 +13,8 @@ const screens =
     " ",
   );
 const scenarios = new URL("../../../scenarios/chat-shell/phone/", import.meta.url);
-const blocked = new Set([
-  "chat-shell.phone.chats.joined-name-banner",
-  "chat-shell.phone.chats.row.waiting",
-  "chat-shell.phone.entry-edit.loading",
-]);
-
 describe("shell-b native recipes", () => {
-  it("registers only its slice and leaves the unresolved states explicit", async () => {
+  it("registers a recipe or explicit unavailability for every assigned state", async () => {
     const assigned = (
       await Promise.all(
         screens.map(async (screen) => {
@@ -49,7 +44,7 @@ describe("shell-b native recipes", () => {
       }
       return [];
     });
-    expect(new Set(withoutRecipe)).toEqual(blocked);
+    expect(withoutRecipe).toEqual([]);
   });
 
   it("does not accept a mere row label for a disabled control or an off-dock companion", () => {
@@ -83,6 +78,14 @@ describe("shell-b native recipes", () => {
       requireWitness({ nodes: [loading, section, node("Retry", 500), dock] }, witness),
     ).toThrow("Unexpected phone control");
     expect(() => requireWitness({ nodes: [loading, section, dock] }, witness)).not.toThrow();
+  });
+
+  it("uses the invite-based fixture role for the join banner", () => {
+    const plan = planPhone(joinedName, "t3code-dev");
+    expect(plan.freshJoin).toBe(true);
+    expect(plan.scenario.as).toBe("co-owner");
+    expect(plan.witness).toMatchObject({ text: "Joined as Meera Iyer" });
+    expect(planPhone({ ...joinedName, as: "owner" }, "t3code-dev").scenario.as).toBe("co-owner");
   });
 
   it("rejects unsupported camera matrices before it starts a capture", async () => {
