@@ -79,17 +79,15 @@ export function listRow(
               );
             },
           }
-        : stateAction
+        : mode === "failed"
           ? {
               rules: [
                 rule(
                   "kin.work.update",
-                  mode === "pending"
-                    ? { kind: "hang" }
-                    : {
-                        kind: "fail",
-                        error: { _tag: "KinChatError", reason: "invalid_state", message: gone },
-                      },
+                  {
+                    kind: "fail",
+                    error: { _tag: "KinChatError", reason: "invalid_state", message: gone },
+                  },
                   { key, state: "done" },
                 ),
               ],
