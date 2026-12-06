@@ -229,6 +229,11 @@ const StoredAnswer = Schema.Struct({
   attachmentId: Schema.optionalKey(Schema.String),
   outcome: Schema.optionalKey(Schema.String),
 });
+/** What the person typed on the card: their words, else the values they filled in. */
+const answerTyped = (answer: {
+  readonly words?: string | undefined;
+  readonly values?: Readonly<Record<string, string>> | undefined;
+}) => answer.words?.trim() || Object.values(answer.values ?? {}).join(", ");
 const encodePlan = Schema.encodeEffect(CardPlan);
 const AnswerJson = Schema.fromJsonString(StoredAnswer);
 const encodeAnswer = Schema.encodeEffect(AnswerJson);
@@ -552,9 +557,9 @@ const make = Effect.gen(function* () {
             ? {}
             : {
                 ...(toldTo === undefined ? {} : { toldTo }),
-                ...(answer.saved.words === undefined
+                ...(answerTyped(answer.saved) === ""
                   ? {}
-                  : { answerWords: capText(answer.saved.words, 2000) }),
+                  : { answerWords: capText(answerTyped(answer.saved), 2000) }),
                 decidedBy: {
                   personId: answer.saved.personId,
                   name: capText(answer.saved.name, 200),
@@ -1313,7 +1318,7 @@ const make = Effect.gen(function* () {
         clientActionId: input.via === "tap" ? input.clientActionId : null,
       },
     });
-    const typed = input.words?.trim() || Object.values(values ?? {}).join(", ");
+    const typed = answerTyped({ words: input.words, values });
     return {
       replayed: false as const,
       said: typed === "" ? option.label : typed,

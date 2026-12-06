@@ -885,6 +885,32 @@ it("an ended ask keeps what was asked and says who chose it; words keep the pers
   expect(screen.text("Correct the Juniper Cold Chain payment?")).not.toBeNull();
   expect(screen.text("You replied: “Leave it, the fee is theirs to cover.”")).not.toBeNull();
   expect(screen.text("Replied in words")).toBeNull();
+
+  const tappedBy = (optionId: string, more: Record<string, unknown>) =>
+    ended({
+      answer: {
+        optionId,
+        personId: "rhea",
+        via: "tap",
+        emoji: null,
+        answeredAt: "2026-11-30T09:00:00.000Z",
+      },
+      decidedBy: { personId: "rhea", name: "Rhea Kapoor" },
+      ...more,
+    });
+  screen.render(card(tappedBy("dismiss", { outcome: { title: "Answered", text: "Dismissed" } })));
+  expect(screen.text("You dismissed this.")).not.toBeNull();
+  expect(screen.text("Correct the Juniper Cold Chain payment?")).not.toBeNull();
+
+  screen.render(
+    card(
+      tappedBy("leave", {
+        answerWords: "₹1,16,820",
+        outcome: { title: "Answered", text: "Leave it as recorded" },
+      }),
+    ),
+  );
+  expect(screen.text("You answered: “₹1,16,820”")).not.toBeNull();
 });
 
 it("Zoya's tap on the line in the group opens the ask in a sheet; Arjun's line has no tap target", async () => {

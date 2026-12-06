@@ -1297,6 +1297,11 @@ it.effect("submit stores only fields the card actually solicits", () =>
       value: { button: "submit", values: { date: "Monday" } },
     });
     assert.propertyVal(JSON.parse(filled.body), "answer", "Monday");
+    // The settled card keeps what was filled in, so it reads "You answered: “Monday”".
+    assert.strictEqual(
+      decode((yield* asks.read(first.askId, [rhea])).widget.state).answerWords,
+      "Monday",
+    );
     assert.match(
       (yield* askTurnText({
         orgId,

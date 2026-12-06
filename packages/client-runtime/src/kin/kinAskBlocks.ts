@@ -2,6 +2,7 @@ import {
   decodeKinAskBlocks,
   formatKinWhen,
   KIN_ASK_BLOCKS_VERSION,
+  KIN_CHOICE_DISMISS_ACTION,
   KIN_ASK_SUBMIT_ACTION,
   kinOwnerLevel,
   type KinAskBlock,
@@ -17,6 +18,7 @@ import {
   type KinWidgetsActInput,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import { mFallback, msg, type M } from "gt-i18n";
 
 import { kinChoiceActInput, kinChoiceCardState } from "./kinChoicePresentation.ts";
 
@@ -112,6 +114,8 @@ export type KinAskView =
       readonly question: string;
       /** An answer in words: the person's own, as the host took them. */
       readonly answerWords: string | null;
+      /** How it was answered: Dismiss, a tap on the card (with any words filled in), or a reply. */
+      readonly answeredHow: "dismissed" | "card" | "reply" | null;
     })
   /** Draw the card's question, detail and options as before (`kinChoiceCardView`). */
   | (KinAskWho & { readonly kind: "legacy" });
@@ -309,6 +313,14 @@ export function kinAskView(
       : (blocks.status?.text ?? null),
     question: oneLine(state.question),
     answerWords: state.answerWords?.trim() || null,
+    answeredHow:
+      state.answer?.optionId === KIN_CHOICE_DISMISS_ACTION
+        ? "dismissed"
+        : state.answer !== null
+          ? "card"
+          : state.answerWords !== undefined
+            ? "reply"
+            : null,
   };
 }
 
@@ -325,6 +337,13 @@ export interface KinAskEndedView {
   readonly outcome: string;
 }
 
+const KIN_ASK_ENDED_COPY = {
+  youDismissed: msg("You dismissed this."),
+  theyDismissed: (name: string) => msg`${{ name }} dismissed this.`,
+  youAnswered: (value: string) => msg`You answered: “${{ value }}”`,
+  theyAnswered: (name: string, value: string) => msg`${{ name }} answered: “${{ value }}”`,
+} as const;
+
 /**
  * The ended card's two lines. `settled` is what the choice card already knows: the chosen label
  * and whose it was, the host's outcome, and its closed line ("Withdrawn by Finance.").
@@ -337,23 +356,34 @@ export function kinAskEnded(
     readonly outcome: { readonly text: string; readonly refused: boolean } | null;
     readonly closedLine: string;
   },
+  resolve: M = mFallback,
 ): KinAskEndedView {
   const by =
     view.answeredBy ?? (settled.answer === null ? null : { ...settled.answer, name: null });
-  const who = by === null ? null : by.personId === viewerPersonId ? "You" : (by.name ?? "Someone");
+  const mine = by !== null && by.personId === viewerPersonId;
+  const who = by === null ? null : mine ? "You" : (by.name ?? "Someone");
   const outcome =
-    view.answerWords !== null && who !== null
-      ? `${who} replied: “${view.answerWords}”`
-      : settled.outcome?.refused === true
-        ? settled.outcome.text
-        : settled.answer !== null && who !== null
-          ? [
-              `${who} chose “${oneLine(settled.answer.label)}”.`,
-              ...(settled.outcome === null || settled.outcome.text.trim() === settled.answer.label
-                ? []
-                : [settled.outcome.text.trim()]),
-            ].join(" ")
-          : settled.closedLine;
+    view.answeredHow === "dismissed" && who !== null
+      ? resolve(mine ? KIN_ASK_ENDED_COPY.youDismissed : KIN_ASK_ENDED_COPY.theyDismissed(who))
+      : view.answeredHow === "card" && view.answerWords !== null && who !== null
+        ? resolve(
+            mine
+              ? KIN_ASK_ENDED_COPY.youAnswered(view.answerWords)
+              : KIN_ASK_ENDED_COPY.theyAnswered(who, view.answerWords),
+          )
+        : view.answerWords !== null && who !== null
+          ? `${who} replied: “${view.answerWords}”`
+          : settled.outcome?.refused === true
+            ? settled.outcome.text
+            : settled.answer !== null && who !== null
+              ? [
+                  `${who} chose “${oneLine(settled.answer.label)}”.`,
+                  ...(settled.outcome === null ||
+                  settled.outcome.text.trim() === settled.answer.label
+                    ? []
+                    : [settled.outcome.text.trim()]),
+                ].join(" ")
+              : settled.closedLine;
   return { question: view.question, outcome };
 }
 

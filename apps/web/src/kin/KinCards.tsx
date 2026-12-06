@@ -755,6 +755,7 @@ function KinChoiceCard(props: {
 }) {
   const { choice, environmentId } = props;
   const blocks = props.ask?.kind === "blocks" && choice.send === null ? props.ask : null;
+  const m = useMessages();
   const [filled, setFilled] = useState<KinAskFilled>({});
   const wordsOnTap = blocks === null ? null : kinAskWordsOnTap(blocks);
   const [wordsOpen, setWordsOpen] = useState(false);
@@ -946,19 +947,24 @@ function KinChoiceCard(props: {
   // An ended ask is two quiet lines: what was asked, and what came of it.
   const ended =
     blocks !== null && phase !== "dismissed" && (answered !== null || phase === "expired")
-      ? kinAskEnded(blocks, props.viewerPersonId, {
-          answer:
-            choice.answer !== null
-              ? { label: choice.answer.label, personId: choice.answer.personId }
-              : sentLabel !== null && props.viewerPersonId !== null
-                ? { label: sentLabel, personId: props.viewerPersonId }
-                : null,
-          outcome:
-            choice.outcome === null
-              ? null
-              : { text: choice.outcome.text, refused: choice.outcome.refused },
-          closedLine: kinChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs)),
-        })
+      ? kinAskEnded(
+          blocks,
+          props.viewerPersonId,
+          {
+            answer:
+              choice.answer !== null
+                ? { label: choice.answer.label, personId: choice.answer.personId }
+                : sentLabel !== null && props.viewerPersonId !== null
+                  ? { label: sentLabel, personId: props.viewerPersonId }
+                  : null,
+            outcome:
+              choice.outcome === null
+                ? null
+                : { text: choice.outcome.text, refused: choice.outcome.refused },
+            closedLine: kinChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs)),
+          },
+          m,
+        )
       : null;
   if (ended !== null)
     return (
