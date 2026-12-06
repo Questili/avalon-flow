@@ -1680,3 +1680,76 @@ it.effect(
       assert.strictEqual((yield* cardRow)[0]!.chatId, lead!.ownerChatId);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect("owner-level group management keeps membership and private-chat boundaries", () =>
+  Effect.gen(function* () {
+    const { groups, chats, owner, orgId, sql, tech, growth, priya, sam } = yield* seed;
+    yield* sql`UPDATE kin_people SET access = 'co_owner'
+      WHERE org_id = ${orgId} AND person_id = ${priya.personId}`;
+    const privateChat = yield* chats.createDirect(owner, { orgId, agentId: tech });
+    const probe = <A, E extends { readonly message: string }>(action: Effect.Effect<A, E>) =>
+      action.pipe(
+        Effect.match({ onFailure: (error) => error.message, onSuccess: () => "allowed" }),
+      );
+    const results = [];
+    for (const actor of [owner, priya, sam]) {
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Shipping",
+        agentIds: [tech, growth],
+        personIds: [priya.personId, sam.personId],
+      });
+      const { members } = yield* groups.members([owner], { chatId });
+      const memberId = members.find(
+        (row) => row.principal._tag === "agent" && row.principal.agentId === tech,
+      )!.memberId;
+      results.push({
+        rename: yield* probe(groups.rename([actor], { chatId, title: "Dispatch" })),
+        setLead: yield* probe(groups.setLead([actor], { chatId, agentId: growth })),
+        removeMember: yield* probe(groups.removeMember([actor], { chatId, memberId })),
+        addMember: yield* probe(
+          groups.addMember([actor], { chatId, principal: { _tag: "agent", agentId: tech } }),
+        ),
+        clear: yield* probe(chats.clear([actor], { chatId, preview: true })),
+        delete: yield* probe(groups.remove([actor], { chatId })),
+        privateHistory: yield* probe(
+          chats.history([actor], { chatId: privateChat.chatId, beforeSeq: 100, limit: 10 }),
+        ),
+      });
+    }
+    const pair = yield* groups.withPerson([owner], { orgId, personId: priya.personId });
+    for (const actor of [owner, priya]) {
+      assert.equal(
+        yield* probe(groups.rename([actor], { chatId: pair.chatId, title: "Not a company group" })),
+        "A direct chat stays between the two of you. Make a group instead.",
+      );
+      assert.equal(
+        yield* probe(chats.clear([actor], { chatId: pair.chatId, preview: true })),
+        // Neither of the two holds the chat's owner role, so neither clears it for the other.
+        "Only the owner can clear this chat.",
+      );
+    }
+    const groupRefusal = "Only the owner or a co-owner can change this group.";
+    const opened = {
+      rename: "allowed",
+      setLead: "allowed",
+      removeMember: "allowed",
+      addMember: "allowed",
+      clear: "allowed",
+      delete: "allowed",
+    };
+    const closed = {
+      rename: groupRefusal,
+      setLead: groupRefusal,
+      removeMember: groupRefusal,
+      addMember: groupRefusal,
+      clear: "Only the owner or a co-owner can clear this group.",
+      delete: groupRefusal,
+    };
+    assert.deepStrictEqual(results, [
+      { ...opened, privateHistory: "allowed" },
+      { ...opened, privateHistory: "Avalon Flow record not found." },
+      { ...closed, privateHistory: "Avalon Flow record not found." },
+    ]);
+  }).pipe(Effect.provide(layer)),
+);

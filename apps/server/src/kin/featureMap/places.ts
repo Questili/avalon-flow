@@ -556,7 +556,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Anyone in the group reads it; only its owner changes it.",
+    "note": "Anyone in the group reads it. The host lets an owner or co-owner who belongs to the group manage it; the web and phone controls still show only for the group creator.",
     "form": false
   },
   {
