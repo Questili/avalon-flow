@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
 import { type OrchestrationV2Subagent, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -119,6 +120,7 @@ export const make = Effect.gen(function* () {
 
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
+    if (yield* isSealed) return;
     const tasks = yield* make;
     const threads = yield* ThreadManagement.ThreadManagementService;
     yield* threads.streamDomainEvents.pipe(

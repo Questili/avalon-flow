@@ -1,3 +1,4 @@
+import { unlessSealed } from "../replay/sealed.ts";
 import { projectSchedulePause } from "../scheduled/cardState.ts";
 import { rememberSchedule } from "../scheduled/rows.ts";
 import { scheduledMoved } from "../scheduled/wait.ts";
@@ -414,7 +415,7 @@ const make = Effect.gen(function* () {
     }
   });
 
-  yield* KinSchedules.watchStrayTasks().pipe(Effect.forkScoped);
+  yield* unlessSealed(KinSchedules.watchStrayTasks().pipe(Effect.forkScoped));
   const seeded = new Set<string>();
   const lastMinutely = new Map<string, number>();
   yield* ticks.register(

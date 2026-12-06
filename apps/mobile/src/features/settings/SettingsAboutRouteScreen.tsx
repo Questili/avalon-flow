@@ -3,6 +3,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
+import { isEmbeddedLaunch, updateId } from "expo-updates";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -62,6 +63,7 @@ function AppSettingsSection() {
   const build = Application.nativeBuildVersion;
   const versionWithBuild = build ? `${version} (${build})` : version;
   const versionLabel = variantLabel ? `${versionWithBuild} · ${variantLabel}` : versionWithBuild;
+  const update = !isEmbeddedLaunch && updateId ? updateId.slice(0, 8) : gt`Built-in`;
   const updateCheckAvailable = isAppUpdateCheckAvailable();
   const busy =
     updateState === "checking" || updateState === "downloading" || updateState === "restarting";
@@ -158,6 +160,7 @@ function AppSettingsSection() {
       ) : (
         versionRow
       )}
+      <Text className="px-4 pb-4 text-sm text-foreground-muted">{gt`Running update: ${{ update }}`}</Text>
     </SettingsSection>
   );
 }

@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import * as SecretScan from "./secretScan.ts";
 import { shortHash } from "../shortHash.ts";
 import {
@@ -2051,7 +2052,7 @@ const make = Effect.gen(function* () {
     retryAudit: boolean,
   ) {
     integrity.set(orgId, checked);
-    if (checked._tag === "Success" || !retryAudit) return;
+    if (checked._tag === "Success" || !retryAudit || (yield* isSealed)) return;
     yield* Effect.sleep("30 seconds").pipe(
       Effect.andThen(
         Effect.gen(function* () {

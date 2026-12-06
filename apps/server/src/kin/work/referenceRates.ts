@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import { isCalendarDay, type KinCurrencyRate, type KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -272,7 +273,7 @@ export const HostFetches = Context.Reference<boolean>("t3/kin/work/referenceRate
 /** The host's own timer, at start and hourly; a failed run is logged and the next one runs. */
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
-    if (!(yield* HostFetches)) return Layer.empty;
+    if (!(yield* HostFetches) || (yield* isSealed)) return Layer.empty;
     return Layer.effectDiscard(
       tick().pipe(
         Effect.catchCause((cause) =>

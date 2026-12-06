@@ -1,3 +1,4 @@
+import { isSealed } from "../replay/sealed.ts";
 import {
   KIN_SCHEDULED_TASK_CARD_ACTIONS,
   KinChatError,
@@ -94,6 +95,7 @@ export const applyScheduledTaskTap = Effect.fn("KinScheduledTasks.applyTap")(fun
   now: number,
   personId: KinPersonId,
 ) {
+  if (yield* isSealed) return yield* invalid("Scheduled is read-only in a sealed replay.");
   const sql = yield* SqlClient.SqlClient;
   const orgId = widget.orgId;
   const { card, action } = tap;
