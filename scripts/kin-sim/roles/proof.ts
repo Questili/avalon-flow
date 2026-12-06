@@ -3,13 +3,13 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { chromium, type Browser, type BrowserContext } from "playwright-core";
 import { gitHead } from "../../kin-verify/instance.ts";
-import { requireFreeDisk } from "../capture/host-audit.ts";
+import { hostAudit, requireFreeDisk } from "../capture/host-audit.ts";
 import { chromePath } from "../../kin-verify/web.ts";
 import { readHost, applyControls, type Host } from "../capture/host.ts";
 import { checkAnchor, webAction } from "../capture/web-actions.ts";
 import { webUrl } from "../capture/web-route.ts";
 import type { ScenarioModule } from "../core/scenarios.ts";
-import type { Role } from "../types.ts";
+import type { Role, WebAnchor } from "../types.ts";
 import { lifecycle, personas } from "./seed.ts";
 
 type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
@@ -59,6 +59,8 @@ async function proveOne(
   { scenario, path }: ScenarioModule,
   out: string,
   width: number,
+  audit: Awaited<ReturnType<typeof hostAudit>>,
+  rejected?: WebAnchor,
 ) {
   if (!scenario.open.web || !scenario.webProof) throw new Error("Not a witnessed web recipe");
   const proof = scenario.webProof;
@@ -118,7 +120,13 @@ async function proveOne(
     for (const anchor of anchors) if (!anchor.hidden) await checkAnchor(page, anchor, false);
     for (const anchor of anchors) if (anchor.scroll) await checkAnchor(page, anchor, false);
     for (const anchor of anchors) await checkAnchor(page, anchor);
-    if (new URL(page.url()).origin !== url.origin || new URL(page.url()).pathname !== url.pathname)
+    const painted = new URL(page.url());
+    if (
+      painted.origin !== url.origin ||
+      painted.pathname !== url.pathname ||
+      ((scenario.id.startsWith("roles.sweep-") || scenario.id.startsWith("roles.control-")) &&
+        [...url.searchParams].some(([key, value]) => painted.searchParams.get(key) !== value))
+    )
       throw new Error("Witness appeared on the wrong route");
     const state = await host.sim.state();
     const actor = (await lifecycle(host.sim)).people[personas[scenario.as]]?.personId;
@@ -131,9 +139,30 @@ async function proveOne(
     const expected = proof.expectedRules ?? armed;
     const missing = expected.filter((id) => !(state.ruleHits?.[id] || initialHits[id]));
     if (missing.length) throw new Error(`Rules did not hit: ${missing.join(", ")}`);
+    if (rejected) {
+      page.setDefaultTimeout(750);
+      let rejection: string | undefined;
+      try {
+        await checkAnchor(page, rejected, false);
+      } catch (failure) {
+        if (!(failure instanceof Error) || failure.name !== "TimeoutError") throw failure;
+        rejection = rejected.target;
+      }
+      if (!rejection) throw new Error(`Wrong-role control passed: ${rejected.target}`);
+    }
     const shot = NodePath.join(out, `${scenario.id}-${width}.png`);
-    await page.screenshot({ path: shot, animations: "disabled", caret: "hide" });
-    return { id: scenario.id, role: scenario.as, width, anchors, expected, shot };
+    const pixels = await page.screenshot({ animations: "disabled", caret: "hide" });
+    await audit(pixels);
+    await NodeFSP.writeFile(shot, pixels);
+    return {
+      id: scenario.id,
+      role: scenario.as,
+      width,
+      anchors,
+      expected,
+      shot,
+      ...(rejected ? { rejected } : {}),
+    };
   } catch (error) {
     const body = await page
       .locator("body")
@@ -155,10 +184,14 @@ export async function prove(
   modules: ReadonlyArray<ScenarioModule>,
   widths: ReadonlyArray<number>,
   log: (line: string) => void,
+  reject: ReadonlyMap<string, WebAnchor> = new Map(),
 ) {
   await requireFreeDisk(10);
   const commit = gitHead();
   const host = await readHost(name, process.env, true);
+  if (host.brand?.variant !== "avalon-flow")
+    throw new Error("Role proof needs a branded Avalon Flow instance");
+  const audit = await hostAudit();
   await NodeFSP.mkdir(out, { recursive: true });
   const browser = await chromium.launch({ executablePath: chromePath(), headless: true });
   const passed: Array<Awaited<ReturnType<typeof proveOne>>> = [];
@@ -171,7 +204,18 @@ export async function prove(
       for (const module of selected ?? []) {
         for (const width of widths) {
           try {
-            passed.push(await proveOne(browser, host, storage, module, out, width));
+            passed.push(
+              await proveOne(
+                browser,
+                host,
+                storage,
+                module,
+                out,
+                width,
+                audit,
+                reject.get(module.scenario.id),
+              ),
+            );
             log(`ok ${module.scenario.id} ${width}`);
           } catch (error) {
             failed.push({ id: module.scenario.id, width, error: String(error) });
@@ -185,7 +229,7 @@ export async function prove(
     await browser.close();
     await NodeFSP.writeFile(
       NodePath.join(out, "proof.json"),
-      JSON.stringify({ commit, passed, failed }, null, 2) + "\n",
+      JSON.stringify({ commit, brand: host.brand, passed, failed }, null, 2) + "\n",
     );
   }
 }

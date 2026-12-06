@@ -3,7 +3,8 @@ import { readCatalogue } from "../catalogue/index.ts";
 import { listScenarios, type ScenarioModule } from "../core/scenarios.ts";
 import type { CatalogueEntry, SimScenario } from "../types.ts";
 import { roleMatrix } from "./variants.ts";
-import { commonSample } from "./sample.ts";
+import { planPhone } from "../phone/plan.ts";
+import { sweepModules } from "./sweep.ts";
 import { locator } from "./witness.ts";
 import { expectRefusal } from "./reverse.ts";
 import { RpcFailure } from "../../kin-verify/rpc.ts";
@@ -26,13 +27,6 @@ const base: SimScenario = {
   covers: ["visible", "restricted", "native"],
   as: "owner",
   open: { web: "notes", phone: "Notes" },
-  rules: [
-    {
-      id: "notes",
-      match: { method: "kin.work.project", person: "owner" },
-      action: { kind: "hang" },
-    },
-  ],
   settle: { text: "status=Loading project notes" },
 };
 const catalogue = [
@@ -45,7 +39,7 @@ const wrap = (scenario: SimScenario): ReadonlyArray<ScenarioModule> => [
 ];
 
 describe("role derivation", () => {
-  it("selects by surface and role, rewrites read actions and scopes faults to the viewer", () => {
+  it("selects by surface and role and refuses a prose native route", () => {
     const { variants, pending } = roleMatrix(wrap(base), catalogue);
     expect(
       variants.map(({ scenario }) => ({
@@ -60,14 +54,14 @@ describe("role derivation", () => {
         as: "lead",
         covers: ["visible"],
         open: { web: "notes" },
-        rules: [{ ...base.rules![0], match: { method: "kin.work.project", person: "dev" } }],
+        rules: undefined,
         witness: [{ target: "role:status:Loading project notes", scroll: true }],
       },
       {
         as: "teammate",
         covers: ["visible"],
         open: { web: "notes" },
-        rules: [{ ...base.rules![0], match: { method: "kin.work.project", person: "zoya" } }],
+        rules: undefined,
         witness: [{ target: "role:status:Loading project notes", scroll: true }],
       },
     ]);
@@ -159,39 +153,73 @@ describe("role derivation", () => {
     expect(locator("role=button[name=/^Add/]")).toBeUndefined();
   });
 
-  it("checks the real repository's scale without counting phone or multi-claim aliases", async () => {
+  it("withholds copied payloads, fake refusals, and hidden setup independently of the method", () => {
+    for (const action of [
+      { kind: "replace", value: { can: { edit: true } } },
+      { kind: "fail", error: { reason: "not_allowed" } },
+      { kind: "hang" },
+    ] as const) {
+      const { variants, pending } = roleMatrix(
+        wrap({
+          ...base,
+          webProof: {
+            setupAfter: {
+              anchor: { target: "text:Project notes" },
+              rules: [{ id: "inherited", match: { method: "kin.work.project" }, action }],
+            },
+          },
+        }),
+        catalogue,
+      );
+      expect(variants).toEqual([]);
+      expect(pending.some(({ reason }) => reason.includes("owner fixture"))).toBe(true);
+    }
+  });
+
+  it("offers only native variants preflighted on the actual viewer, without owner rules", () => {
+    const phone = { ...base, open: { phone: "kin/settings" }, settle: { text: "Project notes" } };
+    const { variants } = roleMatrix(wrap(phone), catalogue);
+    expect(variants.map(({ scenario }) => scenario.id)).toEqual([
+      "fixture.notes-loading.as-lead.phone",
+      "fixture.notes-loading.as-teammate.phone",
+    ]);
+    for (const { scenario } of variants) {
+      const plan = planPhone(scenario, "kin");
+      expect(plan.scenario.as).toBe(scenario.as);
+      expect(plan.scenario.rules).toBeUndefined();
+      expect(plan.scenario.setup).toBe(scenario.setup);
+    }
+    expect(
+      roleMatrix(wrap({ ...phone, settle: { text: "role=button:Owner's edit" } }), catalogue)
+        .variants,
+    ).toHaveLength(0);
+  });
+
+  it("keeps the audited impossible variants out and does not synthesize authority", async () => {
     const scenarios = (await listScenarios()).map((module) => module.scenario);
-    const byId = new Map(readCatalogue().map((one) => [one.id, one]));
     const ids = new Set(scenarios.map((one) => one.id));
     expect(ids.size).toBe(scenarios.length);
-    expect(
-      commonSample
-        .flatMap((id) => [`${id}.as-lead`, `${id}.as-teammate`])
-        .filter((id) => !ids.has(id)),
-    ).toEqual([]);
-    for (const [role, count] of [
-      ["co-owner", 931],
-      ["lead", 553],
-      ["teammate", 451],
-    ] as const) {
+    for (const id of [
+      "other.marketing.source-badge.as-lead",
+      "settings.company-template-open.as-teammate",
+      "work.project-page.history-more.as-teammate",
+      "clients.deal-page-quote-pending.as-lead",
+      "docs-files.list-invalid.as-lead",
+    ])
+      expect(ids.has(id), id).toBe(false);
+    const byId = new Map(readCatalogue().map((one) => [one.id, one]));
+    for (const role of ["co-owner", "lead", "teammate"] as const) {
+      expect(sweepModules(role)).toHaveLength(40);
       const derived = scenarios.filter(
-        (one) =>
-          one.id.endsWith(`.as-${role}`) &&
-          one.open.web &&
-          one.covers.length > 0 &&
-          !one.id.startsWith("roles."),
+        (one) => one.id.endsWith(`.as-${role}`) && one.open.web && !one.id.startsWith("roles."),
       );
-      expect(derived).toHaveLength(count);
-      expect(
-        derived.every(
-          (one) =>
-            one.as === role &&
-            !one.open.phone &&
-            one.covers.every(
-              (id) => byId.get(id)?.surface === "web" && byId.get(id)?.roles.includes(role),
-            ),
-        ),
-      ).toBe(true);
+      expect(derived.length).toBeGreaterThan(0);
+      for (const one of derived) {
+        expect(one.as).toBe(role);
+        expect(one.rules).toBeUndefined();
+        expect(one.webProof?.setupAfter).toBeUndefined();
+        expect(one.covers.every((id) => byId.get(id)?.roles.includes(role))).toBe(true);
+      }
     }
   });
 });

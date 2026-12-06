@@ -45,6 +45,10 @@ export const visible = (n: Visible) =>
 const stable = (n: ts.Node): string =>
   ts.isFunctionDeclaration(n) && n.name ? n.name.text : `line ${lineOf(n)}`;
 
+export function enclosingComponent(node: ts.Node | undefined) {
+  for (let parent = node?.parent; parent; parent = parent.parent)
+    if (ts.isFunctionDeclaration(parent) && parent.name) return parent.name.text;
+}
 export function predicates(node: ts.Node): Predicate[] {
   const out: Predicate[] = [];
   for (let child = node, p = node.parent; p; child = p, p = p.parent) {
