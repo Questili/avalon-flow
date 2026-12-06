@@ -53,14 +53,11 @@ export function projectForm(state: "billing" | "retainer" | "people" | "campaign
       ],
       campaign: ["web.work-forms-client-project-contact-milestone.variant-draft-campaign"],
       saving: [
-        "web.work-forms-client-project-contact-milestone.pending-7",
-        "web.work-forms-client-project-contact-milestone.pending-8",
         "web.work-forms-client-project-contact-milestone.pending-9",
         "web.work-forms-client-project-contact-milestone.badge-outline-kin-project-people-remove",
         "web.work-forms-client-project-contact-milestone.pending-10",
         "web.work-forms-client-project-contact-milestone.pending-kin-project-people-add",
         "web.work-forms-client-project-contact-milestone.pending-12",
-        "web.work-forms-client-project-contact-milestone.pending-13",
       ],
     }[state],
     ...(state === "saving" ? { rules: [rule("kin.work.createProject", { kind: "hang" })] } : {}),
@@ -72,7 +69,7 @@ export function projectForm(state: "billing" | "retainer" | "people" | "campaign
           : state === "retainer"
             ? { text: "Renews on", inDialog: true }
             : state === "people"
-              ? { text: "Meera Iyer" }
+              ? { text: "Everyone else · 4" }
               : { text: "Audience", inDialog: true },
   });
 }
