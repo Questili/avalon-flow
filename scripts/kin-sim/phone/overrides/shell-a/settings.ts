@@ -5,13 +5,13 @@ import askFixture from "../../../scenarios/chat-messages/ask-in-place.ts";
 import { hang, reject, replace } from "../../../scenarios/chat-shell/fixture.ts";
 import { problemRule } from "../../../scenarios/chat-shell/phone.ts";
 import type { PhoneOverride } from "../chat-shell.ts";
+import { freshChief } from "./chats.ts";
 import {
   accessMethod,
   bills,
   chief,
   company,
   failureWords,
-  findText,
   org,
   recipe,
   refuseOwnerControls,
@@ -100,10 +100,9 @@ const readErrorTypes = {
   conflict: "failed:conflict",
   invalid: "failed:invalid",
 } as const;
-const openAsk = steps(
-  waitFor("I asked you a question about the proofs."),
-  findText("I asked you a question about the proofs."),
-);
+const askCue = "I asked you a question about the proofs.";
+const openAsk = steps(waitFor(askCue), scrollToLabel(askCue), tapLabel(askCue));
+const askRoute = freshChief("private-question", "ask-in-place");
 const askSetup =
   (key: keyof typeof readErrorTypes | "loading") =>
   async (sim: Parameters<NonNullable<typeof askFixture.setup>>[0]) => {
@@ -155,8 +154,9 @@ const askErrors = Object.fromEntries(
       {
         setup: askSetup(key as keyof typeof readErrorTypes),
         rules: null,
+        resolveRoute: askRoute,
         steps: openAsk,
-        ruleHits: [problemRule(askMethod, error).id],
+        ruleHits: ["ask-in-place", problemRule(askMethod, error).id],
       },
     ),
   ]),
@@ -171,14 +171,16 @@ export const settingsRecipes: Readonly<Record<string, PhoneOverride>> = {
     {
       setup: askSetup("loading"),
       rules: null,
+      resolveRoute: askRoute,
       steps: openAsk,
-      ruleHits: [askMethod + ":hang"],
+      ruleHits: ["ask-in-place", askMethod + ":hang"],
     },
   ),
   "ask-sheet.ready": recipe(chief, show("Matte cream stock"), {
     ...(askFixture.setup ? { setup: askFixture.setup } : {}),
+    resolveRoute: askRoute,
     steps: openAsk,
-    ruleHits: ["read-private-paper-question"],
+    ruleHits: ["ask-in-place", "read-private-paper-question"],
   }),
   "away.section": recipe(profile, show("Set away…")),
   "away.problem": recipe(profile, "An away date couldn't be saved in this fixture.", {

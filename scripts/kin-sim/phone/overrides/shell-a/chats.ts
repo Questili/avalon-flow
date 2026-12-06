@@ -200,7 +200,7 @@ const actualFace = (pose: "idle" | "reading" | "failed") => ({
   type: "Button",
   rendered: { facePose: pose },
 });
-const freshChief =
+export const freshChief =
   (key: string, from?: string, readOnly = false) =>
   async (sim: SimHandle, link: string) => {
     const seed = await seedFor(sim);

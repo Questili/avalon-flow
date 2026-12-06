@@ -34,7 +34,6 @@ export const tapWithin = (label: string, group: string) =>
 export const tapLabel = (label: string) => ({ do: "tap", target: `ax-contains:${label}` }) as const;
 export const scrollToLabel = (label: string, direction = 1) =>
   ({ do: "scroll", target: tapLabel(label).target, value: String(340 * direction) }) as const;
-export const findText = (target: string) => ({ do: "find-text", target }) as const;
 export const waitFor = (target: string) => ({ do: "wait", target }) as const;
 export const scrollTo = (label: string, direction = 1) =>
   ({ do: "scroll", target: tap(label).target, value: String(direction) }) as const;
