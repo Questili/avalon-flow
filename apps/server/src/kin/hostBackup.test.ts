@@ -45,6 +45,7 @@ import * as KinHostCare from "./host/KinHostCare.ts";
 import * as OfflineCatchUp from "./host/offlineCatchUp.ts";
 import { recordSkips } from "./host/offlineSkips.ts";
 import { offlineCatchUpWords } from "./host/offlineWords.ts";
+import * as Status from "./host/statusRows.ts";
 import { troubleCause, troubleDetail } from "./host/troubleCauses.ts";
 import * as HostBackup from "./hostBackup.ts";
 import * as KinEventQueue from "./lead/KinEventQueue.ts";
@@ -316,14 +317,29 @@ it.effect(
       yield* TestClock.adjust(11 * HOUR);
       yield* HostBackupCheck.check();
       yield* HostBackupCheck.check();
-      assert.deepStrictEqual(yield* told, []);
+      const body =
+        "Avalon Flow's nightly memory update has failed three nights in a row\n\nEach night it reads the day and writes down what is worth remembering. That has not finished for three nights, so nothing new was remembered from them. Nothing it already remembered was lost, and tonight it will read those days again.\n\nFor whoever looks after it, the last night stopped on: A memory note claims agent from kin-dream; the source was owner from rhea.";
+      assert.deepStrictEqual(yield* told, [{ body, resolvedAt: null }]);
       yield* night(14, "failed", "The dream session failed");
       yield* HostBackupCheck.check();
-      assert.deepStrictEqual(yield* told, []);
+      assert.deepStrictEqual(yield* told, [{ body, resolvedAt: null }]);
       yield* night(15, "succeeded", null);
       yield* HostBackupCheck.check();
-      assert.deepStrictEqual(yield* told, []);
+      assert.deepStrictEqual(
+        (yield* told).map((row) => row.resolvedAt !== null),
+        [true],
+      );
       assert.propertyVal(yield* statusFor("memory_nightly"), "state", "ok");
+      for (const day of [16, 17, 18]) yield* night(day, "failed", failure);
+      yield* HostBackupCheck.check();
+      yield* HostBackupCheck.check();
+      assert.deepStrictEqual(
+        (yield* told).map((row) => ({ body: row.body, open: row.resolvedAt === null })),
+        [
+          { body, open: false },
+          { body, open: true },
+        ],
+      );
     }).pipe(Effect.provide(services.pipe(withFixtureClock(DAY_START + 13 * HOUR)))),
 );
 
@@ -1316,7 +1332,7 @@ it.effect("clears temporary files below 20% free and tells the owner once if it 
   }).pipe(Effect.provide(services.pipe(withFixtureClock(NOW)))),
 );
 
-it.effect("posts once for actionable skips and keeps a later quiet restart in status", () =>
+it.effect("keeps skipped-work status through quiet restarts", () =>
   Effect.gen(function* () {
     const minute = 60_000;
     yield* seed;
@@ -1392,21 +1408,63 @@ it.effect("posts once for actionable skips and keeps a later quiet restart in st
       since: DateTime.formatIso(DateTime.makeUnsafe(start)),
     });
 
+    const observation = sql`SELECT state, episode, since_at, checked_at, action FROM kin_host_status
+      WHERE org_id = ${orgId} AND area = 'last_restart' AND source = ''`;
+    const unhandled = yield* observation;
+    assert.deepStrictEqual(unhandled, [
+      {
+        state: "needs_attention",
+        episode: String(from),
+        since_at: start,
+        checked_at: start,
+        action: "Open the affected chat or scheduled task to try the work again.",
+      },
+    ]);
+
     yield* TestClock.adjust(minute / 2);
     yield* OfflineCatchUp.markStarted();
     yield* OfflineCatchUp.deliverPending();
     assert.deepStrictEqual(yield* notices, [first]);
 
+    assert.deepStrictEqual(yield* observation, unhandled);
+
     yield* TestClock.adjust(4 * HOUR);
     yield* OfflineCatchUp.markStarted();
     yield* OfflineCatchUp.deliverPending();
     assert.deepStrictEqual(yield* notices, [first]);
-    assert.deepInclude(yield* statusFor("last_restart"), {
-      state: "ok",
-      sentence: "Avalon Flow restarted after being offline.",
-    });
+    assert.deepStrictEqual(yield* observation, unhandled);
     assert.deepStrictEqual(yield* cards, []);
     assert.lengthOf(yield* sql`SELECT event_id FROM kin_events`, 4);
+  }).pipe(Effect.provide(daytimeServices)),
+);
+
+it.effect("clears the restart action only when its exact episode is handled", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const care = yield* KinHostCare.KinHostCare;
+    const from = DAY_START - 4 * HOUR;
+    const notice = { from, to: DAY_START, caughtUp: 0, older: 1 };
+    yield* care.postOfflineNotice(orgId, notice);
+    yield* TestClock.adjust("1 minute");
+    yield* Status.clear(orgId, "last_restart", String(from - HOUR));
+    assert.propertyVal(yield* statusFor("last_restart"), "state", "needs_attention");
+
+    yield* Status.clear(orgId, "last_restart", String(from));
+    assert.deepInclude(yield* statusFor("last_restart"), {
+      state: "ok",
+      sentence: "Avalon Flow started.",
+      action: null,
+    });
+    yield* TestClock.adjust("1 minute");
+    yield* OfflineCatchUp.markStarted();
+    yield* care.postOfflineNotice(orgId, notice);
+    assert.deepInclude(yield* statusFor("last_restart"), {
+      state: "ok",
+      since: DateTime.formatIso(DateTime.makeUnsafe(DAY_START + 2 * 60_000)),
+      sentence: "Avalon Flow started.",
+      action: null,
+    });
+    assert.lengthOf(yield* notices, 1);
   }).pipe(Effect.provide(daytimeServices)),
 );
 

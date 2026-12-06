@@ -713,6 +713,8 @@ const make = Effect.gen(function* () {
           const at = yield* noticeWhen(orgId);
           const body = offlineCatchUpWords(at(notice.from), at(notice.to), notice);
           const actionable = (notice.older ?? 0) + (notice.scheduled ?? 0) > 0;
+          // Use notice.to so the checked_at guard rejects a delayed notice if markStarted
+          // already recorded a newer restart.
           yield* Status.record(
             orgId,
             "last_restart",
@@ -727,7 +729,11 @@ const make = Effect.gen(function* () {
                     : "Avalon Flow restarted after being offline.",
               action: actionable ? retryAction : null,
             },
-            { at: notice.to, episode: String(notice.from) },
+            {
+              at: notice.to,
+              episode: String(notice.from),
+              ...(actionable ? {} : { keepAttention: true }),
+            },
           );
           if (!actionable) return true;
           const messageId = KinMessageId.make(`kin-offline:${notice.from}`);

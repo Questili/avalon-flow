@@ -269,8 +269,15 @@ export const checkLeadNotice = Effect.fn("KinHostBackup.checkLeadNotice")(functi
 });
 
 const DREAM_NIGHTS_NOTICE = 3;
+/** The first failing check, in words a person reads: the file it names means nothing to them. */
+const dreamReason = (failure: string) =>
+  (failure.split("\n")[0] ?? "")
+    .replace(/^\S+\.md\b/, "A memory note")
+    .replace(/\bdream\.json\b/, "The night's report")
+    .trim();
+
 /**
- * Actionable writer refusals are told outside quiet hours. A streak of other failures is shown in host status.
+ * A writer refusal is told on the next check outside quiet hours. Other nightly failures are told after three nights.
  */
 export const checkDreamNotice = Effect.fn("KinHostBackup.checkDreamNotice")(function* (
   orgId: KinOrgId,
@@ -315,7 +322,21 @@ export const checkDreamNotice = Effect.fn("KinHostBackup.checkDreamNotice")(func
   }
   if (!failing && latest?.status !== "succeeded") return;
   yield* recordNightlyMemory(orgId, failing ? "nightly-streak" : undefined);
-  if (!failing) yield* episodeNotice(orgId, prefix, undefined, { rememberUntilRecovery: true });
+  const first = runs.at(-1);
+  const reason = dreamReason(latest?.failure ?? "");
+  yield* episodeNotice(
+    orgId,
+    prefix,
+    failing && first !== undefined
+      ? {
+          id: first.ownerDate,
+          outsideQuietHours: true,
+          scope: "nightly-streak",
+          body: `Avalon Flow's nightly memory update has failed three nights in a row\n\nEach night it reads the day and writes down what is worth remembering. That has not finished for three nights, so nothing new was remembered from them. Nothing it already remembered was lost, and tonight it will read those days again.${reason === "" ? "" : `\n\nFor whoever looks after it, the last night stopped on: ${reason}${/[.!?]$/.test(reason) ? "" : "."}`}`,
+        }
+      : undefined,
+    { rememberUntilRecovery: true },
+  );
 });
 
 /**

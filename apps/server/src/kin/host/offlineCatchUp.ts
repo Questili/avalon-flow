@@ -70,6 +70,7 @@ const recordRestart = Effect.fn("KinOfflineCatchUp.recordRestart")(function* (no
     yield* Status.record(orgId, "last_restart", Status.healthyStatus("last_restart"), {
       at: now,
       episode: String(now),
+      keepAttention: true,
     });
 });
 

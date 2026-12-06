@@ -33,6 +33,7 @@ export const record = Effect.fn("KinHostStatus.record")(function* (
     readonly episode?: string;
     readonly at?: number;
     readonly expiresAt?: number;
+    readonly keepAttention?: true;
   } = {},
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -54,6 +55,7 @@ export const record = Effect.fn("KinHostStatus.record")(function* (
           AND (kin_host_status.expires_at IS NULL OR kin_host_status.expires_at > excluded.checked_at)
         THEN kin_host_status.since_at ELSE excluded.since_at END
     WHERE kin_host_status.checked_at <= excluded.checked_at
+      AND (NOT ${options.keepAttention ?? false} OR kin_host_status.state <> 'needs_attention')
       AND (excluded.expires_at IS NULL
         OR kin_host_status.expires_at IS NOT excluded.expires_at
         OR kin_host_status.state IS NOT excluded.state
@@ -62,12 +64,16 @@ export const record = Effect.fn("KinHostStatus.record")(function* (
   return row;
 });
 
-export const clear = Effect.fn("KinHostStatus.clear")(function* (orgId: KinOrgId, area: Area) {
+export const clear = Effect.fn("KinHostStatus.clear")(function* (
+  orgId: KinOrgId,
+  ...[area, episode]: [Exclude<Area, "last_restart">] | ["last_restart", string]
+) {
   const sql = yield* SqlClient.SqlClient;
   const at = yield* Clock.currentTimeMillis;
   yield* sql`UPDATE kin_host_status SET state = 'ok', sentence = ${healthy[area].sentence},
       since_at = ${at}, checked_at = ${at}, action = NULL, told_at = NULL
-    WHERE org_id = ${orgId} AND area = ${area} AND source = '' AND state <> 'ok'`;
+    WHERE org_id = ${orgId} AND area = ${area} AND source = '' AND state <> 'ok'
+      AND episode = COALESCE(${episode ?? null}, episode)`;
 });
 
 export const markTold = Effect.fn("KinHostStatus.markTold")(function* (
