@@ -98,3 +98,58 @@ it("finds visual and accessible upstream signals without treating hidden markup 
     await browser.close();
   }
 });
+
+it("finds text only in canvas and raster pixels, but not in the clean DOM or image", async () => {
+  const browser = await chromium.launch({ executablePath: chromePath(), headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 650, height: 280 } });
+    await page.setContent(
+      '<title>Avalon Flow</title><canvas width="620" height="100"></canvas><img alt="">',
+    );
+    const draw = (leak: boolean) =>
+      page.evaluate(async (upstream) => {
+        const canvas = document.querySelector("canvas")!;
+        const image = document.querySelector("img")!;
+        const ctx = canvas.getContext("2d")!;
+        ctx.clearRect(0, 0, 620, 100);
+        ctx.font = "bold 52px Arial";
+        ctx.fillText(upstream ? "Visit app.t3.codes" : "Visit Avalon Flow", 12, 76);
+        image.src = canvas.toDataURL();
+        await image.decode();
+        ctx.clearRect(0, 0, 620, 100);
+        ctx.fillText(upstream ? "Launch T3 Code" : "Launch Avalon Flow", 12, 76);
+      }, leak);
+    await draw(true);
+    const result = await checkBrandLeaks(page, await page.screenshot());
+    expect(result.findings).toEqual([
+      expect.objectContaining({ kind: "ocr", text: "T3 Code" }),
+      expect.objectContaining({ kind: "ocr", text: "app.t3.codes" }),
+    ]);
+    await draw(false);
+    expect((await checkBrandLeaks(page, await page.screenshot())).findings).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
+it("finds an upstream link behind a neutral label and never stores query or fragment", async () => {
+  const browser = await chromium.launch({ executablePath: chromePath(), headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/help.md?ignored=private#token">
+        More info
+      </a>
+      <a href="https://app.avalonflow.app">Avalon Flow</a>
+    `);
+    const result = await checkBrandLeaks(page, await page.screenshot());
+    expect(result.findings).toEqual([
+      expect.objectContaining({
+        kind: "link",
+        text: "https://github.com/pingdotgg/t3code/blob/main/docs/user/help.md",
+      }),
+    ]);
+  } finally {
+    await browser.close();
+  }
+});
