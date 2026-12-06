@@ -88,6 +88,12 @@
         const THEME_KEY = "kin-sim-gallery:theme";
         const OVERLAYS = [
           ["findings", "Findings"],
+          ["rows", "Rows"],
+          ["feedback", "Feedback"],
+          ["typeScale", "Type scale"],
+          ["groups", "Groups"],
+          ["fills", "Fills"],
+          ["size", "Too small"],
           ["targets", "Targets"],
           ["layers", "Layers"],
           ["type", "Type sizes"],
@@ -114,7 +120,10 @@
         const $ = (sel) => /** @type {HTMLElement} */ (document.querySelector(sel));
 
         const ui = {
-          overlays: new Set(["findings"]),
+          overlay: "findings",
+          pinnedFinding: null,
+          hoverFinding: null,
+          scoreSort: { key: "worst", dir: -1 },
           overlaysOn: true,
           compare: "single",
           focus: 0,
@@ -149,6 +158,7 @@
           const parts = (path || "/").split("/").filter(Boolean);
           if (parts[0] === "s" && parts[1])
             return { view: "detail", key: decodeURIComponent(parts.slice(1).join("/")), params };
+          if (parts[0] === "scores") return { view: "scores", params };
           if (parts[0] === "coverage") return { view: "coverage", params };
           if (parts[0] === "marks") return { view: "marks", params };
           return { view: "grid", params };
@@ -220,6 +230,7 @@
               "/coverage",
               `Coverage${missing ? ` <span class="num" style="color:var(--high)">${missing} missing</span>` : ""}`,
             ],
+            ["scores", "/scores", "Scorecards"],
             ["marks", "/marks", `Marked <span class="num">${n}</span>`],
           ]
             .map(([view, path, label]) => {
@@ -480,33 +491,114 @@
           return modes;
         };
 
-        const rectSvg = (r, cls, label) =>
-          `<rect class="${cls}" x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}"></rect>${label ? `<text x="${r[0] + 2}" y="${Math.max(10, r[1] - 3)}">${esc(label)}</text>` : ""}`;
-        const overlaySvg = (c) => {
+        const checks = Object.fromEntries(DATA.scores.checks.map((c) => [c.key, c.label]));
+        const findingOverlays = new Set([
+          "findings",
+          "rows",
+          "feedback",
+          "typeScale",
+          "groups",
+          "fills",
+          "size",
+        ]);
+        const boxesOf = (finding) => finding.boxes ?? (finding.box ? [finding.box] : []);
+        const numberedFindings = (c, layer = ui.overlay) =>
+          c.findings
+            .map((finding, index) => ({ finding, index }))
+            .filter(
+              ({ finding }) =>
+                !findingOverlays.has(layer) || layer === "findings" || finding.check === layer,
+            );
+        const rectSvg = (r, cls) =>
+          `<rect class="${cls}" x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}"></rect>`;
+
+        const overlaySvg = (c, displayWidth) => {
           if (!ui.overlaysOn || !c.viewport) return "";
           const ov = c.overlays;
           const [w, h] = [c.viewport.width, c.viewport.height];
           const parts = [];
-          if (ui.overlays.has("empty"))
-            for (const r of ov.empty) parts.push(rectSvg(r, "o-empty", ""));
-          if (ui.overlays.has("layers"))
-            for (const l of ov.layers) parts.push(rectSvg(l.box, "o-layer", l.label));
-          if (ui.overlays.has("spacing"))
+          const selected = c.key === current?.key ? (ui.hoverFinding ?? ui.pinnedFinding) : null;
+          const scale = w / Math.max(1, displayWidth);
+          const badgeW = 26 * scale,
+            badgeH = 20 * scale;
+          const occupied = [];
+          const badge = (r, index, severity) => {
+            const x0 = Math.max(badgeW / 2, Math.min(w - badgeW / 2, r[0] + badgeW / 2));
+            const y0 = Math.max(badgeH / 2, Math.min(h - badgeH / 2, r[1] - badgeH / 2));
+            for (let ring = 0; ring <= 5; ring++) {
+              for (let dy = -ring; dy <= ring; dy++)
+                for (let dx = -ring; dx <= ring; dx++) {
+                  if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
+                  const x = x0 + dx * badgeW,
+                    y = y0 + dy * badgeH;
+                  if (
+                    x < badgeW / 2 ||
+                    x > w - badgeW / 2 ||
+                    y < badgeH / 2 ||
+                    y > h - badgeH / 2 ||
+                    occupied.some(([u, v]) => Math.abs(u - x) < badgeW && Math.abs(v - y) < badgeH)
+                  )
+                    continue;
+                  occupied.push([x, y]);
+                  const leader =
+                    ring > 0
+                      ? `<line class="leader" x1="${x}" y1="${y}" x2="${x0}" y2="${r[1]}"/>`
+                      : "";
+                  return `<g class="marker ${severity}" data-marker="${index}">${leader}<rect x="${x - badgeW * 0.45}" y="${y - badgeH * 0.43}" width="${badgeW * 0.9}" height="${badgeH * 0.86}" rx="${4 * scale}"/><text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central">${index + 1}</text></g>`;
+                }
+            }
+            return "";
+          };
+          if (selected !== null) {
+            const finding = c.findings[selected];
+            if (finding && boxesOf(finding)[0]) {
+              const r = boxesOf(finding)[0];
+              parts.push(
+                rectSvg(r, `o-finding selected ${finding.severity}`),
+                badge(r, selected, finding.severity),
+              );
+            }
+          } else if (findingOverlays.has(ui.overlay)) {
+            const order = { high: 0, medium: 1, low: 2 };
+            const draw = numberedFindings(c).sort(
+              (a, b) => order[a.finding.severity] - order[b.finding.severity],
+            );
+            const seen = new Set();
+            const outlines = [],
+              markers = [];
+            for (const { finding, index } of draw) {
+              const r = boxesOf(finding)[0];
+              if (!r || markers.length >= (displayWidth < 400 ? 18 : 42)) continue;
+              const key = JSON.stringify(r.map(Math.round));
+              if (seen.has(key)) continue;
+              const label = badge(r, index, finding.severity);
+              if (!label) continue;
+              seen.add(key);
+              outlines.push(rectSvg(r, `o-finding ${finding.severity}`));
+              markers.push(label);
+            }
+            parts.push(...outlines, ...markers);
+          } else if (ui.overlay === "empty") {
+            for (const r of ov.empty) parts.push(rectSvg(r, "o-empty"));
+          } else if (ui.overlay === "layers") {
+            for (const l of ov.layers) parts.push(rectSvg(l.box, "o-layer"));
+          } else if (ui.overlay === "spacing") {
             for (const x of ov.spacing)
               parts.push(`<line class="o-edge" x1="${x}" x2="${x}" y1="0" y2="${h}"></line>`);
-          if (ui.overlays.has("type"))
-            for (const t of ov.type) parts.push(rectSvg(t.box, "o-type", t.label));
-          if (ui.overlays.has("targets"))
+          } else if (ui.overlay === "type") {
+            for (const t of ov.type) parts.push(rectSvg(t.box, "o-type"));
+          } else if (ui.overlay === "targets") {
             for (const t of ov.targets) {
-              parts.push(rectSvg(t.box, t.bad ? "o-target bad" : "o-target", t.bad ? t.label : ""));
-              if (t.hit) parts.push(rectSvg(t.hit, "o-hit", ""));
+              parts.push(rectSvg(t.box, t.bad ? "o-target bad" : "o-target"));
+              if (t.hit) parts.push(rectSvg(t.hit, "o-hit"));
             }
-          if (ui.overlays.has("findings"))
-            for (const f of ov.findings) parts.push(rectSvg(f.box, `o-finding ${f.severity}`, ""));
-          const font = Math.max(9, Math.round(w / 110));
+          }
           return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><style>
-rect{fill:none;stroke-width:${Math.max(1, w / 600)};vector-effect:non-scaling-stroke}
-text{font:600 ${font}px -apple-system,system-ui,sans-serif;fill:#fff;paint-order:stroke;stroke:rgb(0 0 0 / 70%);stroke-width:3px}
+rect{fill:none;stroke-width:1;vector-effect:non-scaling-stroke}
+.marker rect{fill:#171c25;stroke:#fff;stroke-width:1.25}
+.marker.high rect{fill:#9c2533}.marker.medium rect{fill:#804b06}
+.marker text{font:700 ${11 * scale}px -apple-system,system-ui,sans-serif;fill:#fff}
+.leader{stroke:#171c25;stroke-width:1;vector-effect:non-scaling-stroke}
 .o-empty{fill:rgb(14 165 233 / 14%);stroke:rgb(14 165 233);stroke-dasharray:4 3}
 .o-layer{stroke:rgb(168 85 247)}
 .o-edge{stroke:rgb(236 0 140 / 70%);stroke-width:1;vector-effect:non-scaling-stroke}
@@ -514,8 +606,9 @@ text{font:600 ${font}px -apple-system,system-ui,sans-serif;fill:#fff;paint-order
 .o-target{stroke:rgb(34 197 94)}
 .o-target.bad{stroke:rgb(239 68 68);fill:rgb(239 68 68 / 14%)}
 .o-hit{stroke:rgb(250 204 21);stroke-dasharray:3 2}
-.o-finding{stroke-width:2.5}
-.o-finding.high{stroke:rgb(239 68 68)}.o-finding.medium{stroke:rgb(245 158 11)}.o-finding.low{stroke:rgb(161 161 170)}
+.o-finding{stroke-width:1.4}
+.o-finding.high{stroke:rgb(239 68 68)}.o-finding.medium{stroke:rgb(245 158 11)}.o-finding.low{stroke:rgb(115 120 140)}
+.o-finding.selected{stroke-width:3;fill:rgb(245 158 11 / 13%)}
 </style>${parts.join("")}</svg>`;
         };
 
@@ -524,7 +617,7 @@ text{font:600 ${font}px -apple-system,system-ui,sans-serif;fill:#fff;paint-order
           const h = stageHeight();
           const ratio = c.picture.height ? c.picture.width / c.picture.height : 1.6;
           const width = Math.min(maxW, h * ratio);
-          return `<div class="frame" style="width:${Math.round(width)}px"><img src="${esc(src)}" alt="${esc(`${c.screen}, ${c.state}`)}">${withOverlay ? overlaySvg(c) : ""}</div>`;
+          return `<div class="frame" style="width:${Math.round(width)}px"><img src="${esc(src)}" alt="${esc(`${c.screen}, ${c.state}`)}">${withOverlay ? overlaySvg(c, width) : ""}</div>`;
         };
 
         const renderStage = (c) => {
@@ -601,9 +694,16 @@ text{font:600 ${font}px -apple-system,system-ui,sans-serif;fill:#fff;paint-order
         const renderSide = (c) => {
           const entries = c.covers.map((id) => DATA.catalogueById[id] || { id, missing: true });
           const mark = marks[c.key];
-          const findings = c.findings.length
-            ? `<ul>${c.findings.map((f) => `<li><span class="sev ${f.severity}"><i></i></span><span>${esc(f.message)}</span></li>`).join("")}</ul>`
-            : `<p class="meta">${c.kitMissing ? "No kit.json was written for this capture." : "The kit found nothing to flag."}</p>`;
+          const items = numberedFindings(c);
+          const findings = items.length
+            ? `<p class="meta">Focus or hover a finding to locate it. Select it to keep the highlight. Overlapping markers are shown one at a time.</p><ol class="finding-list">${items.map(({ finding: f, index }) => `<li><button data-finding="${index}" aria-pressed="${ui.pinnedFinding === index}" ${boxesOf(f).length ? "" : "disabled"}><b class="finding-number ${f.severity}">${index + 1}</b><span>${esc(f.message)}</span></button></li>`).join("")}</ol>`
+            : `<p class="meta">${c.kitMissing ? "No kit.json was written for this capture." : "No findings in this layer."}</p>`;
+          const score = Object.entries(c.scorecard)
+            .map(
+              ([key, counts]) =>
+                `<dt>${esc(checks[key])}</dt><dd>${sevBadges(counts) || "None"}</dd>`,
+            )
+            .join("");
           const motion = c.motion
             ? `<section><h3>Motion</h3>${c.motion.video ? `<video src="${esc(c.motion.video)}" controls muted playsinline style="width:100%;border-radius:6px"></video>` : ""}${
                 c.motion.filmstrip.length
@@ -627,7 +727,8 @@ ${c.against ? `<div class="meta">${c.against.share === 0 ? "No pixel changed" : 
 <div class="key">${esc(c.key)}</div>
 <section><div class="markbox${mark ? " on" : ""}"><label><input type="checkbox" id="mark" ${mark ? "checked" : ""}> Looks wrong <kbd>x</kbd></label>
 <input type="text" id="mark-note" placeholder="One line: what is wrong" value="${esc(mark ? mark.note : "")}" ${mark ? "" : "hidden"} aria-label="What looks wrong"></div></section>
-<section><h3>Findings</h3>${findings}</section>
+<section><h3>${esc(findingOverlays.has(ui.overlay) && ui.overlay !== "findings" ? checks[ui.overlay] : "Findings")}</h3>${findings}</section>
+${c.kitMissing ? "" : `<section><h3>Scorecard</h3><dl class="screen-score">${score}</dl></section>`}
 ${c.sentences.length ? `<section><h3>Measurements</h3><ul>${c.sentences.map((s) => `<li>${esc(s)}</li>`).join("")}</ul></section>` : ""}
 ${motion}
 <section><h3>Catalogue</h3>${catalogue}</section>
@@ -638,11 +739,9 @@ ${motion}
         const renderStageBar = (c) => {
           const modes = compareModes(c);
           const has = (name) =>
-            name === "findings"
-              ? c.overlays.findings.length
-              : name === "spacing"
-                ? c.overlays.spacing.length
-                : c.overlays[name].length;
+            findingOverlays.has(name)
+              ? numberedFindings(c, name).some(({ finding }) => boxesOf(finding).length)
+              : c.overlays[name].length;
           const at = list.findIndex((o) => o.key === c.key);
           $("#stage-bar").innerHTML = `<div class="row">${[
             `<button class="quiet" data-act="close" title="Back to the grid (Esc)">Back</button>`,
@@ -658,7 +757,7 @@ ${motion}
             `<button class="quiet" data-act="overlays" aria-pressed="${ui.overlaysOn && !!c.viewport}" title="Show the kit's marks (o)" ${c.viewport ? "" : "disabled"}>${c.viewport ? "Overlays" : "No kit overlays"}</button>`,
             ...OVERLAYS.map(
               ([name, label]) =>
-                `<button class="quiet small" data-overlay="${name}" aria-pressed="${ui.overlays.has(name) && ui.overlaysOn}" ${c.viewport && has(name) && ui.overlaysOn ? "" : "disabled"}>${label}</button>`,
+                `<button class="quiet small" data-overlay="${name}" aria-pressed="${ui.overlay === name && ui.overlaysOn}" ${c.viewport && has(name) && ui.overlaysOn ? "" : "disabled"}>${label}</button>`,
             ),
           ].join("")}</div>`;
         };
@@ -674,6 +773,10 @@ ${motion}
             $("#stage-view").innerHTML = "";
             $("#stage-bar").innerHTML = `<button class="quiet" data-act="close">Back</button>`;
             return;
+          }
+          if (current?.key !== c.key) {
+            ui.pinnedFinding = ui.hoverFinding = null;
+            ui.overlay = "findings";
           }
           current = c;
           const at = list.findIndex((o) => o.key === c.key);
@@ -698,9 +801,9 @@ ${motion}
           if (el.dataset.act === "next") return step(1);
           if (el.dataset.act === "overlays") ui.overlaysOn = !ui.overlaysOn;
           if (el.dataset.overlay) {
-            const name = el.dataset.overlay;
-            if (ui.overlays.has(name)) ui.overlays.delete(name);
-            else ui.overlays.add(name);
+            ui.overlay = el.dataset.overlay;
+            ui.pinnedFinding = ui.hoverFinding = null;
+            renderSide(current);
           }
           if (el.dataset.compare) ui.compare = el.dataset.compare;
           rerenderDetail();
@@ -714,6 +817,37 @@ ${motion}
           if (!box || (event.buttons === 0 && event.pointerType !== "mouse")) return;
           const rect = box.getBoundingClientRect();
           setSwipe(((event.clientX - rect.left) / rect.width) * 100);
+        });
+        const findingButton = (event) => event.target.closest("[data-finding]:not(:disabled)");
+        for (const start of ["pointerover", "focusin"])
+          $("#side").addEventListener(start, (event) => {
+            const button = findingButton(event);
+            if (!button || !current) return;
+            ui.hoverFinding = Number(button.dataset.finding);
+            renderStage(current);
+          });
+        for (const end of ["pointerout", "focusout"])
+          $("#side").addEventListener(end, (event) => {
+            const button = findingButton(event);
+            if (!button || !current || button.contains(event.relatedTarget)) return;
+            ui.hoverFinding = null;
+            renderStage(current);
+          });
+        $("#side").addEventListener("click", (event) => {
+          const button = findingButton(event);
+          if (!button || !current) return;
+          const index = Number(button.dataset.finding);
+          ui.pinnedFinding = ui.pinnedFinding === index ? null : index;
+          ui.hoverFinding = null;
+          ui.overlaysOn = true;
+          if (ui.compare === "diff" || ui.compare === "swipe") ui.compare = "single";
+          for (const one of $("#side").querySelectorAll("[data-finding]"))
+            one.setAttribute(
+              "aria-pressed",
+              String(Number(one.dataset.finding) === ui.pinnedFinding),
+            );
+          renderStageBar(current);
+          renderStage(current);
         });
         $("#side").addEventListener("change", (event) => {
           const el = /** @type {HTMLInputElement} */ (event.target);
@@ -765,6 +899,43 @@ ${motion}
           });
         const th = (label, key, sort, table, numeric = false) =>
           `<th class="${numeric ? "n" : ""}" ${sort.key === key ? `aria-sort="${sort.dir > 0 ? "ascending" : "descending"}"` : ""}><button data-sort="${key}" data-table="${table}">${label}${sort.key === key ? (sort.dir > 0 ? " ↑" : " ↓") : ""}</button></th>`;
+        const total = (counts) => counts.high + counts.medium + counts.low;
+        const renderScores = () => {
+          const scores = DATA.scores;
+          const check = route.params.get("check");
+          const checkKey = scores.checks.some((c) => c.key === check) ? check : null;
+          const sort = ui.scoreSort;
+          const findCounts = (c) => (checkKey ? c.scorecard[checkKey] : c.counts);
+          const score = (c, key) => {
+            if (key === "screen") return c.screen;
+            if (c.kitMissing) return -1;
+            const counts = findCounts(c);
+            return key === "worst"
+              ? 1000000 * counts.high + 1000 * counts.medium + counts.low
+              : counts[key];
+          };
+          const ranked = sortRows(ALL, sort, score);
+          $("#page").innerHTML = `<h2>Scorecards</h2>
+<p class="lead">${scores.measured} measured captures across ${scores.screens} screens. A screen counts once per surface in the run summary, even when several poses flag it.</p>
+<h3>Run summary</h3>
+<div class="score-table"><table class="data num"><thead><tr><th>Check</th><th class="n">Screens flagged</th><th class="n">Captures flagged</th><th>Findings by severity</th></tr></thead><tbody>
+${scores.checks.map((c) => `<tr><td><button class="quiet small" data-check="${esc(c.key)}" aria-pressed="${checkKey === c.key}">${esc(c.label)}</button></td><td class="n">${c.screens} / ${scores.screens}</td><td class="n">${c.captures}</td><td>${sevBadges(c.counts) || "None"}</td></tr>`).join("")}
+</tbody></table></div>
+<h3>Primary placement</h3>
+<p class="lead">Groups with one primary. These are counts across captures, not a rule that one position is always right.</p>
+<div class="score-table"><table class="data num"><thead><tr><th>Group direction</th><th class="n">First</th><th class="n">Middle</th><th class="n">Last</th></tr></thead><tbody>
+${scores.order.map((c) => `<tr><td>${esc(c.axis)}</td><td class="n">${c.first}</td><td class="n">${c.middle}</td><td class="n">${c.last}</td></tr>`).join("")}
+</tbody></table></div>
+<h3>${checkKey ? esc(checks[checkKey]) + " by capture" : "All findings by capture"}${checkKey ? ' <button class="quiet small" data-check="">Clear check</button>' : ""}</h3>
+<div class="score-table"><table class="data num"><thead><tr>${th("Screen", "screen", sort, "score")}<th>Pose</th>${th("Worst first", "worst", sort, "score", true)}${th("High", "high", sort, "score", true)}${th("Medium", "medium", sort, "score", true)}${th("Low", "low", sort, "score", true)}</tr></thead><tbody>
+${ranked
+  .map((c) => {
+    const counts = findCounts(c);
+    return `<tr><td><a href="#/s/${encodeURIComponent(c.key)}">${esc(c.screen)}</a></td><td>${esc([c.surface, c.theme, c.size].join(" "))}</td>${c.kitMissing ? '<td colspan="4">Not measured</td>' : `<td class="n">${total(counts)}</td><td class="n">${counts.high}</td><td class="n">${counts.medium}</td><td class="n">${counts.low}</td>`}</tr>`;
+  })
+  .join("")}
+</tbody></table></div>`;
+        };
         const renderCoverage = () => {
           const rows = DATA.coverage.rows;
           const missing = rows.filter((r) => r.captures === 0).length;
@@ -803,15 +974,28 @@ ${shown
 </tbody></table>`;
         };
         $("#page").addEventListener("click", (event) => {
+          const filter = event.target.closest("[data-check]");
+          if (filter && route.view === "scores") {
+            const key = filter.dataset.check;
+            setParam("check", route.params.get("check") === key ? "" : key);
+            renderScores();
+            return;
+          }
           const el = /** @type {HTMLElement} */ (event.target).closest("[data-sort]");
           if (!el) return;
-          const sort = el.dataset.table === "screens" ? ui.screensSort : ui.coverageSort;
+          const score = el.dataset.table === "score";
+          const sort = score
+            ? ui.scoreSort
+            : el.dataset.table === "screens"
+              ? ui.screensSort
+              : ui.coverageSort;
           if (sort.key === el.dataset.sort) sort.dir *= -1;
           else {
             sort.key = el.dataset.sort || "";
-            sort.dir = 1;
+            sort.dir = score && sort.key !== "screen" ? -1 : 1;
           }
-          renderCoverage();
+          if (score) renderScores();
+          else renderCoverage();
         });
 
         const markedList = () =>
@@ -1006,7 +1190,7 @@ ${items.length === 0 ? `<p class="lead">Nothing is marked yet. Open a capture an
           renderFilters();
           $("#detail").hidden = route.view !== "detail";
           $("#scroller").hidden = route.view !== "grid" && route.view !== "detail";
-          $("#page").hidden = route.view !== "coverage" && route.view !== "marks";
+          $("#page").hidden = !["coverage", "marks", "scores"].includes(route.view);
           if (route.view === "detail") renderDetail();
           else current = null;
           if (route.view === "grid") {
@@ -1014,6 +1198,7 @@ ${items.length === 0 ? `<p class="lead">Nothing is marked yet. Open a capture an
             if (prev === "detail") moveFocus("none");
           }
           if (route.view === "coverage") renderCoverage();
+          if (route.view === "scores") renderScores();
           if (route.view === "marks") renderMarks();
         };
         window.addEventListener("hashchange", onRoute);

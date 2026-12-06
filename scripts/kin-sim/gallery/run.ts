@@ -2,9 +2,9 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { checkOf, reviewChecks, scorecard, type ReviewedKit } from "../kit/web/review.ts";
 import type {
   CatalogueEntry,
-  KitFile,
   KitFinding,
   MotionFile,
   Box,
@@ -45,7 +45,9 @@ export interface Capture {
   readonly dir: string;
   readonly viewport: { readonly width: number; readonly height: number } | null;
   readonly counts: Readonly<Record<Severity, number>>;
-  readonly findings: ReadonlyArray<KitFinding>;
+  readonly findings: ReadonlyArray<KitFinding & { readonly check: ReturnType<typeof checkOf> }>;
+  readonly scorecard: ReturnType<typeof scorecard>;
+  readonly groupOrder: ReadonlyArray<{ readonly axis: string; readonly order: string }>;
   readonly sentences: ReadonlyArray<string>;
   readonly overlays: Overlays;
   readonly motion: {
@@ -151,7 +153,7 @@ const describePairs = (pairs: ReadonlyArray<[number, number]>) =>
         .map(([a, b]) => `${a} and ${b}`)
         .join(", ")}`;
 
-type KitMetrics = Omit<KitFile, "version" | "surface">;
+type KitMetrics = Omit<ReviewedKit, "version" | "surface">;
 
 const smallTarget = (box: Box) => box[2] < 44 || box[3] < 44;
 
@@ -363,10 +365,10 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
     const kitPath = one.kit;
     if (NodePath.isAbsolute(kitPath) || kitPath.split(/[\\/]/).includes(".."))
       throw new Error(`Kit path leaves the run: ${kitPath}`);
-    const raw = readJson(NodePath.join(dir, kitPath)) as Partial<KitFile> | undefined;
+    const raw = readJson(NodePath.join(dir, kitPath)) as Partial<ReviewedKit> | undefined;
     const kit: KitMetrics =
       raw?.version === 1 && raw.surface === one.surface ? raw : { pending: true };
-    const findings = findingsOf(kit);
+    const findings = findingsOf(kit).map((f) => ({ ...f, check: checkOf(f) }));
     const covered = one.covers.map((id) => entries.get(id)).filter((entry) => entry !== undefined);
     const screen =
       one.screen ?? covered[0]?.screen ?? titleCase(one.scenario.split(".")[1] ?? one.scenario);
@@ -391,6 +393,12 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
         low: findings.filter((finding) => finding.severity === "low").length,
       },
       findings,
+      scorecard: raw?.scorecard ?? scorecard(findings),
+      groupOrder: (raw?.review?.groups ?? []).flatMap(({ axis, primaryOrder }) =>
+        primaryOrder === "first" || primaryOrder === "last" || primaryOrder === "middle"
+          ? [{ axis, order: primaryOrder }]
+          : [],
+      ),
       sentences: describeKit(kit),
       overlays: overlaysOf(kit, findings),
       motion: motionOf(captureDir, relative),
@@ -459,4 +467,36 @@ export function coverageOf(
     (id) => !known.has(id),
   );
   return { rows, screens: [...screens.values()], unknownCovers };
+}
+
+export function scoreRun(captures: ReadonlyArray<Capture>) {
+  const measured = captures.filter((c) => !c.kitMissing);
+  const screenKey = (capture: Capture) => JSON.stringify([capture.surface, capture.screen]);
+  const screens = new Set(measured.map(screenKey)).size;
+  const checks = (Object.keys(reviewChecks) as Array<keyof typeof reviewChecks>)
+    .map((key) => {
+      const flagged = measured.filter((c) => Object.values(c.scorecard[key]).some(Boolean));
+      const counts = { high: 0, medium: 0, low: 0 };
+      for (const c of flagged)
+        for (const s of ["high", "medium", "low"] as const) counts[s] += c.scorecard[key][s];
+      return {
+        key,
+        label: reviewChecks[key],
+        screens: new Set(flagged.map(screenKey)).size,
+        captures: flagged.length,
+        counts,
+      };
+    })
+    .toSorted((a, b) => b.screens - a.screens || b.captures - a.captures);
+  const order = (["horizontal", "vertical"] as const).map((axis) => {
+    const counts = { first: 0, middle: 0, last: 0 };
+    for (const capture of measured)
+      for (const group of capture.groupOrder) {
+        if (group.axis !== axis) continue;
+        if (group.order === "first" || group.order === "middle" || group.order === "last")
+          counts[group.order]++;
+      }
+    return { axis, ...counts };
+  });
+  return { screens, measured: measured.length, checks, order };
 }

@@ -191,6 +191,8 @@ def analyze(tree, ax, shot):
                     covered.add(lower["id"])
     visible, layers, targets, texts, occupied = {}, [], [], [], []
     styles = {}
+    review_text = []
+    source = tree.get("reviewSource", {})
     sx, sy = shot.width / w, shot.height / h
     pixels = np.asarray(shot).astype(np.int16)
 
@@ -198,8 +200,8 @@ def analyze(tree, ax, shot):
         findings.append({"kind": kind, "box": bounds(r), **details})
 
     def label(n, r):
-        if n.get("label") or n.get("testID"):
-            return n.get("label") or n["testID"]
+        if n.get("label") or n.get("text"):
+            return n.get("label") or n["text"]
         return next((a.get("label") for a in ax_nodes if a.get("label") and a.get("kind") in ACTIONS
                      and area(intersect(r, box(a.get("rect")))) >= area(r) * 0.9), n["host"])
 
@@ -303,6 +305,25 @@ def analyze(tree, ax, shot):
                     and area(intersect(underbox, surface["box"])) >= area(underbox)*0.98):
                 find("opaque-over-translucent-fill-candidate", underbox, id=surface["id"], underneath=underneath["id"])
 
+    def review_node(n, r, name=None, default_role="region"):
+        ident = n.get("id")
+        facts = source.get(str(n.get("nativeTag")), {})
+        role = n.get("role") or default_role
+        name = name or n.get("label") or n.get("text")
+        if not name and ident in nodes:
+            queue = list(children[ident])
+            while queue:
+                child = queue.pop(0)
+                if child["id"] not in visible:
+                    continue
+                name = child.get("label") or child.get("text")
+                if name:
+                    break
+                queue.extend(children[child["id"]])
+        return {"name": " ".join(str(name or "").split())[:100], "role": role,
+                "box": bounds((r[0], r[1], r[2]-r[0], r[3]-r[1])),
+                "primary": facts.get("primary", False), "destructive": facts.get("destructive", False)}
+
     def text_metrics(n, r, shown, alpha, measured=True):
         text = n["text"]
         style = styles[n["id"]]
@@ -318,6 +339,25 @@ def analyze(tree, ax, shot):
                  "fontWeight": style.get("fontWeight") or "normal", "fontFamily": style.get("fontFamily") or "platform-default"}
         census[json.dumps(entry, sort_keys=True)] += 1
         details = {"id": n["id"], "text": text[:100]}
+        if size_known:
+            role = source.get(str(n.get("nativeTag")), {}).get("textRole")
+            heading = {"display": 1, "largeTitle": 1, "title": 2, "headline": 3}.get(role)
+            if not heading and n.get("role") in {"header", "heading"}:
+                heading = 2
+            element = review_node(n, shown, text, "text")
+            if heading:
+                element["role"] = f"heading level {heading}"
+            face = font(round(effective * 3))
+            _, top, _, bottom = face.getbbox("H", anchor="ls")
+            element["capHeight"] = round((bottom - top) / 3, 1)
+            if measured and needed_lines(text, r[2]-r[0], effective) == 1:
+                ascent, descent = face.getmetrics()
+                element["baseline"] = round((r[1] + r[3]) / 2 + (ascent - descent) / 6, 1)
+            review_text.append((n, {"element": element, "size": effective, "baseSize": size_known,
+                "weight": entry["fontWeight"], "color": style.get("color", "unknown"),
+                **({"heading": heading} if heading else {}),
+                "badge": role == "micro" and bool((n.get("testID") or "").lower().find("badge") >= 0)}))
+
         if size_known and effective < 12:
             find("small-text", shown, **details, sizePtEstimate=effective)
         if not measured:
@@ -392,8 +432,88 @@ def analyze(tree, ax, shot):
     for top, bottom in heights:
         total += max(0, bottom-max(top,end))
         end = max(end,bottom)
+    text_by_id = {n["id"]: t["element"] for n, t in review_text if n.get("textContainer") is None}
+    target_by_id, feedback = {}, []
+    for t in targets:
+        ident, r = t["id"], t["visibleBox"]
+        n = nodes.get(ident, {})
+        name = t["label"] if t["label"] not in {n.get("host"), n.get("testID")} else None
+        element = review_node(n, r, name, "text input" if n.get("input") else "control")
+        if not n:
+            element["role"] = next((a.get("kind") for a in ax_nodes
+                if "ax:" + a.get("ref", "") == ident), None) or "control"
+        facts = source.get(str(n.get("nativeTag")), {})
+        element["control"] = True
+        element["iconOnly"] = not any(c["id"] in text_by_id for c in children[ident]) and not n.get("input")
+        target_by_id[ident] = element
+        feedback.append({"element": element, "pressed": facts.get("pressed", "unknown"),
+                         "hover": facts.get("hover", "not applicable"),
+                         "focusVisible": facts.get("focusVisible", "not applicable"),
+                         "longPress": facts.get("longPress", "unknown" if "onLongPress" in n.get("onPressLike", []) else None),
+                         "evidence": facts.get("evidence", "Native or recorded frame without component source")})
+
+    def representative(n):
+        ident = n["id"]
+        if ident in target_by_id:
+            return target_by_id[ident]
+        if ident in text_by_id:
+            return text_by_id[ident]
+        kids = [c for c in children[ident] if c["id"] in visible]
+        if len(kids) == 1 and not color(n["style"].get("backgroundColor")):
+            return representative(kids[0])
+        return review_node(n, visible[ident])
+
+    review_rows, review_groups, icons, fills = [], [], [], []
+    for ident, r in visible.items():
+        n = nodes[ident]
+        kids = [c for c in children[ident] if c["id"] in visible and c["style"].get("position") != "absolute"]
+        members = [representative(c) for c in kids]
+        if len(members) > 1:
+            parent = review_node(n, r)
+            review_rows.append({"parent": parent, "members": members})
+            review_groups.append({"parent": parent, "members": [m for m in members if m.get("control") and
+                m["role"] in {"button", "control", "link"}]})
+        if ("SymbolView" in n["host"] or "SymbolModule" in n["host"] or n["host"] in {"RNSVGSvgView", "RNSVGSvgViewAndroid", "RNSVGSvgViewIOS"}):
+            parent_target = target_by_id.get(n["parent"], {})
+            icons.append(review_node(n, r, parent_target.get("name"), "icon"))
+
+    scrolls = [(ident, shown) for ident, shown in visible.items() if "ScrollView" in nodes[ident]["host"]
+               and any((b := box(c.get("rect"))) and b[3] > shown[3] + 2 for c in children[ident])]
+    for layer in layers:
+        ident, r = layer["id"], layer["box"]
+        n = nodes[ident]
+        if not (fill := color(layer["fill"])) or fill[3] < 255 or layer["opacity"] < 1:
+            continue
+        native_bar = next((b for b in bars if b["kind"] != "status-bar" and
+                           area(intersect(b["box"], r)) >= 0.98 * max(area(r), area(b["box"]))), None)
+        is_sheet = n.get("role") == "dialog" and r[3] >= h - 3 and (r[3]-r[1]) < h * 0.8
+        is_bar = native_bar or n.get("role") == "toolbar"
+        if (is_sheet or is_bar) and any(key != ident and area(intersect(shown, r)) >= area(r) * .5
+                                        for key, shown in scrolls):
+            fills.append({"kind": "opaque-scroll-fill",
+                          "element": review_node(n, r, (native_bar or {}).get("label"), "toolbar" if is_bar else "sheet"),
+                          "detail": "solid bar or sheet overlaps a scroll viewport; check whether the background should show through"})
+        outer = layers_by_id.get(n["parent"])
+        radius = layer.get("borderRadius") or 0
+        if (outer and 4 <= radius < min(r[2]-r[0], r[3]-r[1]) / 2 and not ident in target_by_id
+                and not outer.get("borderRadius") and fill != color(outer["fill"])
+                and sum(abs(a-b) for a,b in zip(r, outer["box"])) <= 4):
+            fills.append({"kind": "square-corner-fill", "element": review_node(n, r),
+                          "detail": f"{radius} pt rounded surface sits in an equally sized square, differently painted wrapper"})
+
+    for f in findings:
+        ident = f.get("id")
+        if f.get("box") and ident in nodes:
+            f["reviewElement"] = review_node(nodes[ident], f["box"], f.get("target") or f.get("text"))
+        elif ident in target_by_id:
+            f["reviewElement"] = target_by_id[ident]
+
+    review = {"siblingSets": review_rows, "groupSets": review_groups,
+              "text": [t for _, t in review_text], "controls": list(target_by_id.values()),
+              "icons": icons, "feedback": feedback, "fills": fills}
     return {
         "version": 1, "surface": "phone", "viewportPoints": [w,h], "theme": tree.get("theme"),
+        "reviewInput": review,
         "fontScale": (tree.get("window") or {}).get("fontScale"), "safeAreaInsetsPt": safe,
         "keyboardBox": bounds(key_box), "reactHosts": len(nodes), "visibleReactHosts": len(visible),
         "occludedStackScreenIds": sorted(covered),

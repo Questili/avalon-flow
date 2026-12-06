@@ -49,6 +49,47 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual([n["id"] for n in report["hierarchy"]], [0, 3])
         self.assertEqual(report["targets"], [])
 
+    def test_review_input_keeps_native_evidence_distinct_from_unknown(self):
+        def r(x, y, w, h):
+            return dict(x=x, y=y, width=w, height=h)
+        def node(ident, parent, rect, **kwargs):
+            return dict(id=ident, parent=parent, rect=rect,
+                        host=kwargs.pop("host", "RCTView"), style=kwargs.pop("style", {}), **kwargs)
+        tree = {"window": {"fontScale": 2}, "nodes": [
+            node(0, None, r(0, 0, 180, 200)),
+            node(1, 0, r(0, 0, 180, 50), label="Toolbar"),
+            node(2, 1, r(8, 14, 70, 18), text="Title", host="RCTText", nativeTag=2,
+                 allowFontScaling=False, style={"fontSize": 10, "color": "#000"}),
+            node(3, 1, r(90, 2, 24, 24), label="Approve", action=True, role="button", nativeTag=3),
+            node(4, 1, r(116, 0, 44, 44), label="Delete", action=True, role="button", nativeTag=4),
+            node(5, 4, r(130, 8, 14, 14), host="RNSVGSvgView"),
+            node(6, 0, r(0, 50, 180, 70), style={"backgroundColor": "#444"}),
+            node(7, 6, r(0, 50, 180, 70), label="Panel",
+                 style={"backgroundColor": "#eee", "borderRadius": 12}),
+            node(8, 0, r(0, 125, 180, 70), host="RCTScrollView"),
+            node(9, 8, r(0, 125, 180, 150), host="RCTText", text="List", style={"fontSize": 13}),
+            node(10, 0, r(0, 170, 180, 25), role="toolbar", label="Actions",
+                 style={"backgroundColor": "#fff"}),
+            node(11, 0, r(0, 195, 100, 20), label="Hidden action", action=True, disabled=True),
+        ], "reviewSource": {
+            "2": {"textRole": "title"},
+            "3": {"pressed": "none", "hover": "none", "focusVisible": "none",
+                  "longPress": "none", "primary": True},
+            "4": {"pressed": "scale or motion", "hover": "none", "focusVisible": "none",
+                  "longPress": "haptic", "destructive": True},
+        }}
+        report = analyze(tree, {"viewport": {"width": 180, "height": 200}, "nodes": []},
+                         Image.new("RGB", (180, 200), "white"))
+        review = report["reviewInput"]
+        self.assertEqual([c["name"] for c in review["controls"]], ["Approve", "Delete"])
+        self.assertEqual([t["size"] for t in review["text"]], [10, 26])
+        self.assertEqual(review["text"][0]["heading"], 2)
+        self.assertEqual(review["icons"][0]["box"], [130, 8, 14, 14])
+        self.assertEqual([f["kind"] for f in review["fills"]],
+                         ["square-corner-fill", "opaque-scroll-fill"])
+        self.assertEqual([f["pressed"] for f in review["feedback"]], ["none", "scale or motion"])
+        self.assertEqual([f["longPress"] for f in review["feedback"]], ["none", "haptic"])
+
     def test_empty_rectangle_excludes_occupancy(self):
         self.assertEqual(empty_rectangles((0, 0, 40, 40), [(0, 0, 40, 20)], 1),
                          [{"box": [0, 20, 40, 40], "areaPt2": 800}])

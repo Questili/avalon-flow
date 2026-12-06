@@ -5,6 +5,9 @@ import * as NodePath from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
 import sharp from "sharp";
+import { chromium } from "playwright-core";
+import * as NodeURL from "node:url";
+import { chromePath } from "../../kin-verify/web.ts";
 
 import { build } from "./build.ts";
 import { writeFixture } from "./fixture.ts";
@@ -18,6 +21,7 @@ import {
   readCatalogue,
   readManifest,
   readRun,
+  scoreRun,
 } from "./run.ts";
 import type { CatalogueEntry } from "../types.ts";
 
@@ -231,4 +235,85 @@ describe("kin-sim gallery", () => {
     const again = readRun(runA, readCatalogue([NodePath.join(runA, "catalogue")]));
     assert.strictEqual(again.commit, "fixture-a");
   });
+});
+
+it("renders a collision-free numbered layer, one highlighted box, and sortable scorecards", async () => {
+  const dir = temp();
+  const variants = ["web-light-1440", "web-dark-1440"] as const;
+  try {
+    for (const [k, variant] of variants.entries()) {
+      const out = NodePath.join(dir, "dense", variant);
+      NodeFS.mkdirSync(out, { recursive: true });
+      await sharp({ create: { width: 1440, height: 900, channels: 3, background: "#fafafa" } })
+        .png()
+        .toFile(NodePath.join(out, "shot.png"));
+      NodeFS.writeFileSync(
+        NodePath.join(out, "kit.json"),
+        JSON.stringify({
+          version: 1,
+          surface: "web",
+          viewport: { width: 1440, height: 900 },
+          findings: Array.from({ length: k === 0 ? 12 : 1 }, (_, i) => ({
+            kind: i % 2 ? "no-interaction-feedback" : "row-alignment",
+            severity: i % 2 ? "medium" : "high",
+            message: `Control ${i + 1}`,
+            boxes: [[32 + i * 2, 200 + i, 90, 28]],
+          })),
+        }),
+      );
+    }
+    const built = await build({ runDir: dir });
+    const scores = scoreRun(built.run.captures);
+    assert.strictEqual(scores.screens, 1);
+    assert.strictEqual(scores.checks.find((c) => c.key === "rows")?.captures, 2);
+    assert.strictEqual(scores.checks.find((c) => c.key === "rows")?.screens, 1);
+    const browser = await chromium.launch({ executablePath: chromePath() });
+    try {
+      for (const width of [1440, 390]) {
+        const page = await browser.newPage({ viewport: { width, height: 900 } });
+        const index = NodeURL.pathToFileURL(built.page).href;
+        await page.goto(index + "#/s/" + encodeURIComponent("dense/web-light-1440"));
+        const markers = page.locator("svg .marker rect");
+        await markers.first().waitFor();
+        assert.isAbove(await markers.count(), 3);
+        assert.isTrue(
+          await markers.evaluateAll((nodes) => {
+            const boxes = nodes.map((el) => el.getBoundingClientRect());
+            return boxes.every((a, i) =>
+              boxes
+                .slice(i + 1)
+                .every(
+                  (b) =>
+                    a.right <= b.left ||
+                    b.right <= a.left ||
+                    a.top >= b.bottom ||
+                    b.top >= a.bottom,
+                ),
+            );
+          }),
+        );
+        await page.getByRole("button", { name: "Rows", exact: true }).click();
+        assert.strictEqual(await page.locator("[data-overlay][aria-pressed=true]").count(), 1);
+        const entries = page.locator("[data-finding]");
+        assert.strictEqual(await entries.count(), 6);
+        await entries.first().hover();
+        assert.strictEqual(await page.locator("svg .o-finding").count(), 1);
+        await entries.first().click();
+        await page.mouse.move(0, 0);
+        assert.strictEqual(await entries.first().getAttribute("aria-pressed"), "true");
+        assert.strictEqual(await page.locator("svg .o-finding").count(), 1);
+        await page.goto(index + "#/scores");
+        await page.getByRole("heading", { name: "Scorecards", exact: true }).waitFor();
+        const poses = page.locator("#page table").last().locator("tbody tr td:nth-child(2)");
+        assert.strictEqual(await poses.first().innerText(), "web light 1440");
+        await page.getByRole("button", { name: /Worst first/ }).click();
+        assert.strictEqual(await poses.first().innerText(), "web dark 1440");
+        await page.close();
+      }
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  }
 });

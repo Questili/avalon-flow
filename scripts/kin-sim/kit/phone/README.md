@@ -17,9 +17,18 @@ python3 -B scripts/kin-sim/kit/phone/motion.py video.mp4 /tmp/phone-analysis --e
 
 `events.json` is an array of objects such as `{"kind":"back","tMs":1240}`. Include `--telemetry video.gesture-telemetry.json` for other, timed taps. `--metadata recording.json` supplies viewport and keyboard region when reprocessing an existing recording. Without telemetry or an externally timed event, the CLI labels host-dispatch and runner-uptime alignment as estimates, not input latency.
 
-Screen output is `shot.png`, `tree.json` (raw dev React/Fabric evidence), `ax.json`, `kit.json` and `annotated.png`. Geometry in `kit.json` is in points; boxes are `[left, top, right, bottom]`. Red outlines call out geometry or contrast to check, green outlines show modeled hit rectangles or AX boundaries, and orange marks the harder-to-reach top third.
+Screen output is `shot.png`, `tree.json` (raw dev React/Fabric evidence), `ax.json`, `kit.json` and `annotated.png`. The shared `kit.json` uses viewport points and `[x, y, width, height]` boxes. The underlying `phone-measurement.json` uses `[left, top, right, bottom]` for its original Fabric geometry. Red outlines call out geometry or contrast to check, green outlines show modeled hit rectangles or AX boundaries, and orange marks the harder-to-reach top third.
 
 A Fabric hit rectangle applies declared hit slop and parent clipping. It does not prove dispatch through UIKit gesture recognizers or overlapping siblings. AX-only controls expose their visible rectangle, not their native hit area. Native tab/header text may have no style data, and text wrapping, opacity compositing, contrast on heterogeneous backgrounds, and stacked fill findings are candidates for review, not pixel-accurate diagnoses. The raw tree retains mounted hosts even when native stacking excludes them from the visible census. Use captures with invented data only; the raw evidence can contain visible chat text.
+
+The review in `kit.json` lists rows, type scale, feedback, and action groups along with the per-check severity counts. The type scale comes from `apps/mobile/src/lib/typography.ts`; off-scale checks use unscaled sizes. Native baselines and cap height are estimates. Press feedback is read from the rendered React component props and known source, not measured as input latency. A native-only AX target or a recording without component source reports unknown feedback, not no feedback. A ripple counts as press feedback only on Android. The kit does not invoke target handlers.
+
+Reanalyse an existing invented-data capture without a device:
+
+```sh
+python3 -B scripts/kin-sim/kit/phone/targets.py /tmp/recorded/tree.json /tmp/recorded/ax.json /tmp/recorded/shot.png /tmp/phone-analysis
+node --input-type=module -e 'import {readFileSync} from "node:fs"; import {phoneReviewKit} from "./scripts/kin-sim/kit/phone/measure.ts"; console.log(JSON.stringify(phoneReviewKit(JSON.parse(readFileSync(process.argv[1], "utf8"))), null, 2))' /tmp/phone-analysis/phone-measurement.json > /tmp/phone-analysis/kit.json
+```
 
 Motion output adds `video.mp4`, `recording.json`, `motion.json`, a timeline and per-action filmstrips. The analyzer uses encoded frame timestamps: use raw recording for clean frames, but check the measured rate rather than assuming the simulator delivered 60 fps. Repeated frames are not evidence of an app frame drop without a render trace. Scroll matching reports its sample coverage.
 

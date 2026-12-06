@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import type { Against, Picture } from "./images.ts";
-import { type Capture, coverageOf, type Run } from "./run.ts";
+import { type Capture, coverageOf, scoreRun, type Run } from "./run.ts";
 import type { CatalogueEntry } from "../types.ts";
 
 const HERE = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
@@ -36,6 +36,7 @@ export function pageData({ run, catalogue, pictures, against }: PageInput) {
       screens: coverage.screens,
       unknownCovers: coverage.unknownCovers,
     },
+    scores: scoreRun(run.captures),
     failed: run.failed,
   };
 }

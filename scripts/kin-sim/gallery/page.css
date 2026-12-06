@@ -763,3 +763,55 @@ kbd {
     transition: background-color 80ms linear;
   }
 }
+
+.finding-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.finding-list button {
+  align-items: start;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: inherit;
+  cursor: pointer;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 2.2em 1fr;
+  padding: 6px 5px;
+  text-align: left;
+  width: 100%;
+}
+
+.finding-list button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  background: var(--bg);
+  border-color: var(--line);
+}
+
+.finding-list button:disabled {
+  cursor: default;
+}
+
+.finding-number {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.finding-number.high {
+  color: var(--high);
+}
+.finding-number.medium {
+  color: var(--medium);
+}
+
+.screen-score dd {
+  min-height: 20px;
+}
+
+.score-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
