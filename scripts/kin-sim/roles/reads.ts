@@ -1,4 +1,4 @@
-import { CLIENT_GUARDED_RPC_SCOPES, WsRpcGroup } from "@t3tools/contracts";
+import { CLIENT_GUARDED_RPC_SCOPES, KIN_MONEY_PARTS, WsRpcGroup } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 // @effect-diagnostics nodeBuiltinImport:off -- reads the server policy declarations, not the server runtime.
 import * as NodeFS from "node:fs";
@@ -130,7 +130,7 @@ export const guardedReads = [...new Set([...readerRpcs, ...otherReads])]
 
 const parameters: Readonly<Record<string, object>> = {
   "kin.money.subscribe": {
-    parts: ["summary", "cash", "outlook", "budgets", "receipts", "goals", "lists"],
+    parts: KIN_MONEY_PARTS,
   },
   "kin.approvals.get": { actionId: "sim-read-only-action" },
   "kin.asks.get": { askId: "ASK-999" },
@@ -148,7 +148,12 @@ const parameters: Readonly<Record<string, object>> = {
   "kin.work.contactList": { tag: "sim-read-only-tag" },
   "kin.work.dates": { from: "2026-12-01", to: "2026-12-31" },
   "kin.work.history": { key: "P-1" },
-  "kin.work.statementRows": { statementId: "sim-read-only-statement", hash: "sim-read-only-hash" },
+  "kin.work.statementRows": {
+    statementId: "sim-read-only-statement",
+    hash: "sim-read-only-hash",
+    section: "unmatched",
+    offset: 0,
+  },
   "kin.chat.history": { beforeSeq: 100000, limit: 10 },
   "kin.files.search": { query: "Ambermill" },
   "kin.search": { text: "Ambermill" },

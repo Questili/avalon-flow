@@ -1,5 +1,6 @@
 import { KinPartyPage } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { cashProjectionMethod } from "../catalogue/causes.ts";
 import type { ScenarioModule } from "../core/scenarios.ts";
 import type { Role, SimScenario, WebAction, WebAnchor } from "../types.ts";
 import { expectRefusal, projectTitle } from "./reverse.ts";
@@ -20,6 +21,8 @@ const tasks = [
   "Beta release to two pilot clinics",
 ];
 const party = Schema.decodeUnknownSync(KinPartyPage);
+const cashProjection = cashProjectionMethod.split(".").at(-1)!;
+const projectionRoute = `money?money=${cashProjection}`;
 
 const text = (label: string): WebAnchor => ({ target: `text:${label}` });
 const contains = (label: string): WebAnchor => ({ target: `contains:${label}` });
@@ -179,9 +182,11 @@ function subjects(role: Role): Subject[] {
     ...(runsCompany
       ? [
           make("money-bank", "money?money=bank", text("Send a statement")),
-          make("money-outlook", "money?money=outlook", text("Coming in"), text("Going out")),
+          make(`money-${cashProjection}`, projectionRoute, text("Coming in"), text("Going out")),
         ]
-      : [make("money-outlook-refused", "money?money=outlook", text("Money isn't open to you"))]),
+      : [
+          make(`money-${cashProjection}-refused`, projectionRoute, text("Money isn't open to you")),
+        ]),
     {
       ...setting(
         "profile",
