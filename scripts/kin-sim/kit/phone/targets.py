@@ -344,6 +344,9 @@ def analyze(tree, ax, shot):
                   blocked or s.get("pointerEvents") in {"none", "box-only"}, alpha)
 
     visit(None, screen, False, 1)
+    if front is not None and modal_offset is None:
+        # Local sheet frames cannot be joined to screen-space AX targets.
+        targets.clear()
 
     bars, native_text = [], []
     for a in ax_nodes:

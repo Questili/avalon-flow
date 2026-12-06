@@ -123,6 +123,14 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual([t["label"] for t in got["targets"]], ["Front", "Sheet Grabber"])
         self.assertEqual(got["targets"][0]["visibleBox"], [8, 103, 52, 129])
 
+        # A mismatched AX size cannot anchor Fabric coordinates; keep only AX targets.
+        ax["nodes"][2]["rect"]["height"] = 36
+        unanchored = analyze(tree, ax, Image.new("RGB", (100, 200), "white"))
+        self.assertTrue(unanchored["design"]["geometryUnknown"])
+        self.assertEqual([t["label"] for t in unanchored["targets"]], ["Sheet Grabber", "Front"])
+        self.assertTrue(all(t["hitBox"] is None for t in unanchored["targets"]))
+
+
     def test_empty_rectangle_excludes_occupancy(self):
         self.assertEqual(empty_rectangles((0, 0, 40, 40), [(0, 0, 40, 20)], 1),
                          [{"box": [0, 20, 40, 40], "areaPt2": 800}])
