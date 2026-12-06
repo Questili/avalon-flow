@@ -2,10 +2,12 @@
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 import type { KinPeopleListDevicesResult } from "@t3tools/contracts";
+
 import { deviceInvite, personIdOf } from "../../../kin-verify/actors.ts";
 import { ORG } from "../../../kin-verify/instance.ts";
 import type { DesktopSession } from "../../capture/desktop-runtime.ts";
-import type { Host } from "../../capture/host.ts";
+import { personFor, type Host } from "../../capture/host.ts";
+import type { Role } from "../../types.ts";
 
 export async function listener(handler: NodeHttp.RequestListener) {
   const server = NodeHttp.createServer(handler);
@@ -33,15 +35,20 @@ export const paste = async ({ page }: DesktopSession, link: string) => {
   await page.getByRole("button", { name: "Join", exact: true }).click();
 };
 
-const person = "zoya";
-export const deviceLink = async (host: Host, origin = host.sim.web) =>
-  `${origin}/kin/invite#${await deviceInvite(host.instance, person)}`;
+export const waitForJoin = ({ page }: DesktopSession) =>
+  page.getByRole("heading", { name: "Paste your join link" }).waitFor();
+
+export const deviceLink = async (host: Host, role: Role) =>
+  role === "owner"
+    ? (await host.signIn("owner")).pairingUrl()
+    : `${host.sim.web}/kin/invite#${await deviceInvite(host.instance, personFor(role))}`;
 
 export const invitePost = "/api/kin/invites/accept";
 
-function watchRedeem({ page }: DesktopSession) {
+function watchRedeem({ page }: DesktopSession, route = invitePost) {
   const response = page.waitForResponse(
-    (reply) => new URL(reply.url()).pathname === invitePost && reply.request().method() === "POST",
+    (reply) => new URL(reply.url()).pathname === route && reply.request().method() === "POST",
+    { timeout: 20_000 },
   );
   void response.catch(() => undefined);
   return response;
@@ -53,13 +60,13 @@ async function requireStatus(response: ReturnType<typeof watchRedeem>, expected:
     throw new Error(`Expected invite redemption HTTP ${expected}; got ${actual}`);
 }
 
-export const listDevices = async (host: Host) => {
+export const listDevices = async (host: Host, person = "zoya") => {
   const personId = personIdOf(host.instance, person);
   const result = await host.sim.rpc(person, "kin.people.listDevices", { orgId: ORG, personId });
   return (result as KinPeopleListDevicesResult).devices.map(({ sessionId }) => sessionId);
 };
 
-export async function revokeDevice(host: Host, sessionId: string) {
+export async function revokeDevice(host: Host, sessionId: string, person = "zoya") {
   const personId = personIdOf(host.instance, person);
   const result = await host.sim.rpc(person, "kin.people.revokeDevice", {
     orgId: ORG,
@@ -70,30 +77,51 @@ export async function revokeDevice(host: Host, sessionId: string) {
     throw new Error("The simulator did not revoke the fixture device");
 }
 
-export async function disposableDevices(host: Host) {
-  const before = new Set(await listDevices(host));
-  const added = async () => (await listDevices(host)).filter((id) => !before.has(id));
+export async function disposableDevices(host: Host, role: Role = "teammate") {
+  const person = personFor(role);
+  const before = new Set(await listDevices(host, person));
+  const added = async () => (await listDevices(host, person)).filter((id) => !before.has(id));
   return {
     added,
     close: async () => {
-      for (const id of await added()) await revokeDevice(host, id);
+      for (const id of await added()) await revokeDevice(host, id, person);
     },
   };
 }
 
-export async function joinTeam(session: DesktopSession, host: Host, origin = host.sim.web) {
-  const response = watchRedeem(session);
-  await paste(session, await deviceLink(host, origin));
-  await requireStatus(response, 200);
-  const url = await teamPage(session, origin);
-  return [`Invite accepted by simulator; authenticated renderer at ${url.pathname}`];
+export async function joinTeam(
+  session: DesktopSession,
+  host: Host,
+  role: Role = "teammate",
+  useLink = paste,
+) {
+  await waitForJoin(session);
+  const response = watchRedeem(
+    session,
+    role === "owner" ? "/api/auth/browser-session" : invitePost,
+  );
+  await useLink(session, await deviceLink(host, role));
+  await requireStatus(response, role === "owner" ? 200 : 204);
+  const url = await teamPage(session, host.sim.web);
+  await session.page.locator("#root > :not(#boot-shell)").first().waitFor({ state: "attached" });
+  if (await session.page.locator("#boot-error").isVisible())
+    throw new Error("Team renderer did not boot");
+  return [`Invite accepted by simulator as ${role}; authenticated renderer at ${url.pathname}`];
+}
+
+export function deliverDesktopLink({ app }: DesktopSession, link: string) {
+  const url = new URL("kin-dev://kin/join");
+  url.searchParams.set("link", link);
+  return app.evaluate(({ app }, value) => {
+    app.emit("second-instance", {}, ["electron", value], process.cwd(), {});
+  }, url.href);
 }
 
 export async function teamPage({ page }: DesktopSession, origin: string) {
   await page.waitForURL(
     (url) =>
       url.origin === origin &&
-      url.pathname.startsWith("/kin/") &&
+      (url.pathname === "/kin" || url.pathname.startsWith("/kin/")) &&
       !url.pathname.startsWith("/kin/invite"),
   );
   return new URL(page.url());

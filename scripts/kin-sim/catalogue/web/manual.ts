@@ -843,6 +843,21 @@ const KS = (
     NOT_OWNER,
   );
 KS("join", "page:join", 5, "teammate desktop without a team yet: paste a join link");
+desk(
+  "kin-shell.owner-joined",
+  "Avalon Flow desktop shell",
+  "page:owner-connected",
+  `${D}/kin/KinShell.ts:347`,
+  "The seeded owner redeems a browser pairing link in the shell",
+  ["owner"],
+);
+KS(
+  "deep-link",
+  "dialog:outside-device-link",
+  42,
+  "OS handoff opens a device link",
+  "kin/KinOsLinks.ts",
+);
 KS("join.not-a-link", "failed:not-a-link", 14, "pasted text isn't a join link");
 KS("join.spent", "failed:link-spent", 15, "join link used or expired (host refuses)");
 KS("join.limit", "refused:device-limit", 16, "host refuses: KIN_DEVICE_LIMIT devices already");
