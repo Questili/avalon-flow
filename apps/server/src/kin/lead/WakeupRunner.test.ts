@@ -2672,6 +2672,7 @@ describe("WakeupRunner", () => {
             checkBackup: () => Effect.void,
             postOfflineNotice: () => Effect.die("no startup pass here"),
             status: () => Effect.die("not read here"),
+            statusList: () => Effect.die("not read here"),
             freeSpace: () => Effect.die("not tapped here"),
             backUpNow: () => Effect.die("not tapped here"),
             retry: () => Effect.die("not tapped here"),
@@ -2741,6 +2742,7 @@ describe("WakeupRunner", () => {
             checkBackup: () => Effect.void,
             postOfflineNotice: () => Effect.die("no startup pass here"),
             status: () => Effect.die("not read here"),
+            statusList: () => Effect.die("not read here"),
             freeSpace: () => Effect.die("not tapped here"),
             backUpNow: () => Effect.die("not tapped here"),
             retry: () => Effect.die("not tapped here"),
@@ -8966,10 +8968,20 @@ describe("WakeupRunner", () => {
           [{ quiet_since: null }],
         );
         assert.strictEqual((yield* (yield* Budget.KinBudget).get(orgId)).leadUnits, 111);
-        assert.deepStrictEqual(
-          yield* sql`SELECT provider_instance_id FROM kin_provider_plan_notices WHERE org_id = ${orgId}`,
-          turnStarted ? [{ provider_instance_id: continuationRoute.instanceId }] : [],
-        );
+        const planStatus = yield* sql<{ state: string; source: string; sentence: string }>`
+          SELECT state, source, sentence FROM kin_host_status
+          WHERE org_id = ${orgId} AND area = 'provider_plan'`;
+        if (turnStarted) {
+          assert.lengthOf(planStatus, 1);
+          assert.include(planStatus[0], { state: "needs_attention" });
+          assert.match(planStatus[0]!.source, /^fixture-continuation-account:/);
+          assert.match(
+            planStatus[0]!.sentence,
+            /^Continuation account has used 85% of this week's plan/,
+          );
+        } else {
+          assert.isEmpty(planStatus);
+        }
         const planNotices = yield* sql<{ body: string }>`SELECT body FROM kin_messages
           WHERE org_id = ${orgId} AND message_id LIKE 'kin-plan-warning:%'`;
         if (turnStarted) {
@@ -10573,6 +10585,7 @@ describe("WakeupRunner", () => {
             checkBackup: () => Effect.void,
             postOfflineNotice: () => Effect.die("no startup pass here"),
             status: () => Effect.die("not read here"),
+            statusList: () => Effect.die("not read here"),
             freeSpace: () => Effect.die("not tapped here"),
             backUpNow: () => Effect.die("not tapped here"),
             retry: () => Effect.die("not tapped here"),

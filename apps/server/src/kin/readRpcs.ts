@@ -33,6 +33,7 @@ const READS = [
   "kin.org.get",
   "kin.leads.list",
   "kin.asks.get",
+  "kin.host.statusList",
   // The owner's developer panel.
   "kin.blocks.top",
   "kin.blocks.recent",

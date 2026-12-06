@@ -231,11 +231,16 @@ describe("sealed replay import", () => {
         const db = new NodeSqlite.DatabaseSync(source);
         try {
           seed(db);
+          db.exec(`
+            INSERT INTO kin_host_status (org_id, area, source, state, episode, since_at, checked_at, sentence)
+            VALUES ('kin-default', 'disk_space', '', 'needs_attention', '', 1, 2, 'Fixture host warning.')
+          `);
           const home = NodePath.join(dir, "sealed");
           const result = importSnapshot(source, home);
           expect(result.counts.auth_pairing_links).toBe(1);
           expect(result.counts.kin_push_devices).toBe(1);
           expect(result.counts.kin_tasks_keys).toBe(1);
+          expect(result.counts.kin_host_status).toBe(1);
           expect(result.counts.kin_memory_labels).toBe(1);
           expect(db.prepare("SELECT credential FROM auth_pairing_links").get()?.credential).toBe(
             "fake-pair-credential",
@@ -315,6 +320,7 @@ describe("sealed replay import", () => {
     ["ALTER TABLE auth_sessions ADD COLUMN future_session_data TEXT", "future_session_data"],
     ["ALTER TABLE kin_push_outcomes ADD COLUMN provider_payload TEXT", "provider_payload"],
     ["ALTER TABLE kin_gate_hits ADD COLUMN tool_arguments TEXT", "tool_arguments"],
+    ["ALTER TABLE kin_host_status ADD COLUMN future_host_details TEXT", "future_host_details"],
     ["CREATE TABLE future_work (id TEXT PRIMARY KEY)", "table future_work"],
   ] as const)("refuses unreviewed snapshot schema (%s) before publishing", ([statement, refused]) =>
     Effect.gen(function* () {

@@ -13,9 +13,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import { forkParked } from "../../serverActivation.ts";
 import { HOUR_MS, MINUTE_MS } from "../durations.ts";
+import { isSealed } from "../replay/sealed.ts";
 import { KinHostCare } from "./KinHostCare.ts";
 import { SKIP_KEEP_MS } from "./offlineSkips.ts";
-import { isSealed } from "../replay/sealed.ts";
+import * as Status from "./statusRows.ts";
 
 const OFFLINE_MS = 3 * HOUR_MS;
 
@@ -60,12 +61,26 @@ const pruneSkips = Effect.fn("KinOfflineCatchUp.pruneSkips")(function* (
     AND (kind = 'message') = ${messages} ${excludeFailedOrgs(sql, failedOrgs)}`;
 });
 
+const recordRestart = Effect.fn("KinOfflineCatchUp.recordRestart")(function* (now: number) {
+  const sql = yield* SqlClient.SqlClient;
+  const orgs = yield* sql<{
+    orgId: KinOrgId;
+  }>`SELECT org_id AS "orgId" FROM kin_orgs ORDER BY org_id`;
+  for (const { orgId } of orgs)
+    yield* Status.record(orgId, "last_restart", Status.healthyStatus("last_restart"), {
+      at: now,
+      episode: String(now),
+      keepAttention: true,
+    });
+});
+
 export const markStarted = Effect.fn("KinOfflineCatchUp.markStarted")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
   yield* sql.withTransaction(
     recordOfflineWindow(now).pipe(
       Effect.andThen(writeHeartbeat(now)),
+      Effect.andThen(recordRestart(now)),
       Effect.andThen(pruneSkips(now, false)),
       Effect.andThen(pruneSkips(now, true)),
     ),
@@ -246,6 +261,7 @@ const initialPassLayer = (reportOffline: boolean) =>
             (reportOffline ? recordOfflineWindow(now) : Effect.void).pipe(
               Effect.andThen(saveChatWindow(now)),
               Effect.andThen(writeHeartbeat(now)),
+              Effect.andThen(reportOffline ? recordRestart(now) : Effect.void),
               Effect.andThen(pruneSkips(now, false)),
             ),
           )
