@@ -32,12 +32,21 @@ export function planMotion(scenario: SimScenario, width: number) {
       switchToTasks,
     );
   }
+  if (scenario.id === "chat-messages.visual-full-screen")
+    poseSteps.unshift({
+      do: "wait",
+      target: "frame:Press pickup timeline",
+      value: "Thursday at the workshop",
+    });
   if (scenario.id === "other.agent-sheet.ready") {
     open = { ...open, web: "chat:chief" };
     poseSteps.splice(0, 1);
   }
   if (scenario.id === "other.group-sheet.ready")
-    poseSteps[0] = { do: "tap", target: 'css:nav a[aria-label^="Winter catalogue workshop,"]' };
+    poseSteps[0] = {
+      do: "tap",
+      target: 'css:a[data-active]:has-text("Winter catalogue workshop")',
+    };
   if (scenario.id === "other.waiting.full-card")
     poseSteps[0] = {
       do: "tap",

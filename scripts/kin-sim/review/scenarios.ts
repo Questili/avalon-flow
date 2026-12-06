@@ -3,7 +3,7 @@ import { backlogScene, sendSteps } from "../scenarios/chat-messages/fixtures.ts"
 import { statementScene } from "../scenarios/chat-messages/statement-fixtures.ts";
 
 const tasks = "/kin/$environmentId/$orgId/tasks";
-const chatTrigger = 'css:nav a[aria-label^="Chief of staff, agent."]';
+const chatTrigger = 'css:a[data-active][aria-label^="Chief of staff, agent."]';
 const chatDetails = "role:button:Chief of staff: open details";
 const newTask = "role:button:New task";
 const taskName = "role:textbox:What needs doing";
@@ -58,7 +58,11 @@ export const reviewScenarios: readonly SimScenario[] = [
     "Open Chief of staff from Chats",
     "home",
     [wait(chatTrigger), absent(chatDetails), tap(chatTrigger)],
-    [{ target: chatDetails }, { target: "text:Wrote the brief." }],
+    [
+      { target: chatDetails },
+      { target: "role:textbox:Message Chief of staff" },
+      { target: "css:main article" },
+    ],
   ),
   scene(
     "open-task-form",
@@ -119,7 +123,7 @@ export const reviewScenarios: readonly SimScenario[] = [
     "Open W-1 from the Tasks list",
     tasks,
     [absent(recordPane), tap(taskRow)],
-    [{ target: recordPane }],
+    [{ target: recordPane }, { target: `text:${taskTitle}`, within: recordPane }],
   ),
   {
     ...closeRecord,
