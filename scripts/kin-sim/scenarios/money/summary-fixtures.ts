@@ -6,7 +6,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-import type { SimHandle } from "../../types.ts";
+import type { SimHandle, SimRule } from "../../types.ts";
 import { plainMoney, replace } from "./fixtures.ts";
 
 const decodeMe = Schema.decodeUnknownSync(KinAccessMeResult);
@@ -41,7 +41,10 @@ export function countryFirst(person: "owner" | "teammate") {
   };
 }
 
-export function moneySummary(kind: "spent" | "no-owed" | "suggested") {
+export function moneySummary(
+  kind: "spent" | "no-owed" | "suggested",
+  ...rules: ReadonlyArray<SimRule>
+) {
   return async (sim: SimHandle) => {
     const method = "kin.work.money";
     const raw = await sim.rpc("owner", method, { upcomingRows: false });
@@ -109,6 +112,6 @@ export function moneySummary(kind: "spent" | "no-owed" | "suggested") {
       ],
       suggestedLists: [{ list: "expenses", listName: "Expenses", count: 1 }],
     });
-    await sim.setRules([plainMoney, replace(method, encodeSummary(suggested))]);
+    await sim.setRules([plainMoney, replace(method, encodeSummary(suggested)), ...rules]);
   };
 }

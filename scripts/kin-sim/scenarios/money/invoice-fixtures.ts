@@ -87,7 +87,7 @@ export function invoiceRows(count: number) {
 }
 
 export function partPayment(
-  kind: "unreceipted" | "receipt" | "taken-back" | "credit",
+  kind: "unreceipted" | "receipt" | "taken-back" | "credit" | "split",
   ...rules: ReadonlyArray<SimRule>
 ) {
   return invoiceShape((invoice) => {
@@ -110,6 +110,9 @@ export function partPayment(
           recordedAt: "2026-12-01T10:00:00.000Z",
           voidedAt: voided ? "2026-12-02T10:00:00.000Z" : null,
           ...(kind === "credit" ? { fromCredit: true, appliedCredit: "RCT-50" } : {}),
+          ...(kind === "split"
+            ? { splitCredit: "B-28", source: { _tag: "statement" as const } }
+            : {}),
           receipt:
             kind === "receipt"
               ? {

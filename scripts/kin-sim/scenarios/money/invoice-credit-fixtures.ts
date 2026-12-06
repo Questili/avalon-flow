@@ -1,20 +1,30 @@
 import { KIN_DEFAULT_HOME_CURRENCY, KinRecordDetail } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
+import type { SimRule } from "../../types.ts";
 import { invoiceShape } from "./invoice-fixtures.ts";
 
 const decodeDetail = Schema.decodeUnknownSync(KinRecordDetail);
 
-export const withCredit = invoiceShape((invoice) =>
-  decodeDetail({
-    ...invoice,
-    creditOffer: {
-      receipt: "RCT-50",
-      amount: { minor: 120_000, currency: invoice.amount?.currency ?? KIN_DEFAULT_HOME_CURRENCY },
-      receivedOn: "2026-12-01",
-    },
-  }),
-);
+export function creditOffer(...rules: ReadonlyArray<SimRule>) {
+  return invoiceShape(
+    (invoice) =>
+      decodeDetail({
+        ...invoice,
+        creditOffer: {
+          receipt: "RCT-50",
+          amount: {
+            minor: 120_000,
+            currency: invoice.amount?.currency ?? KIN_DEFAULT_HOME_CURRENCY,
+          },
+          receivedOn: "2026-12-01",
+        },
+      }),
+    rules,
+  );
+}
+
+export const withCredit = creditOffer();
 
 export function invoiceHistory(count: number) {
   return invoiceShape((invoice) =>

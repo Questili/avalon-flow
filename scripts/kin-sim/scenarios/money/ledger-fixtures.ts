@@ -16,7 +16,7 @@ export const newSenderFields = [
   type("Account endings", "4816, 6308"),
 ] as const;
 
-const address = {
+export const singleBank = {
   address: "balance-notifications@cedar-mutual.example",
   bankName: "Cedar Mutual",
   state: "approved",
@@ -30,9 +30,9 @@ const address = {
 
 export const banks = replace(bankSenders, {
   rows: [
-    address,
+    singleBank,
     {
-      ...address,
+      ...singleBank,
       address: "alerts@north-orchard-credit-union-international-operations.example",
       bankName: "North Orchard Credit Union",
       state: "waiting",
@@ -42,7 +42,7 @@ export const banks = replace(bankSenders, {
       askedInChat: true,
     },
     {
-      ...address,
+      ...singleBank,
       address: "alert@juniper-card.example",
       bankName: "Juniper Card",
       state: "declined",
