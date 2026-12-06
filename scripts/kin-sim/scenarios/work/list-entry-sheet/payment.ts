@@ -1,6 +1,9 @@
+import { formatKinMoney, KIN_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 import { fixture, rule, type Fixture } from "../read-states.ts";
 import invoice from "./invoice.ts";
 
+const partial = formatKinMoney(125_000, KIN_DEFAULT_HOME_CURRENCY, { cents: "always" });
+const recordPartial = `Record ${partial} received`;
 const decline = "This invoice changed before the payment could be recorded.";
 
 export function payment(state: "form" | "invalid" | "saving" | "failed") {
@@ -13,7 +16,7 @@ export function payment(state: "form" | "invalid" | "saving" | "failed") {
       { do: "type", target: "role:textbox:Amount received", value: invalid ? "several" : "1250" },
       {
         do: "tap",
-        target: invalid ? "role:button:Record payment" : "role:button:Record ₹1,250.00 received",
+        target: invalid ? "role:button:Record payment" : `role:button:${recordPartial}`,
       },
     );
   }
@@ -21,7 +24,7 @@ export function payment(state: "form" | "invalid" | "saving" | "failed") {
   const scroll = {
     form: "Tax withheld",
     invalid: amountError,
-    saving: "role:button:Record ₹1,250.00 received",
+    saving: `role:button:${recordPartial}`,
     failed: decline,
   }[state];
   steps.push({ do: "scroll", target: scroll });
@@ -66,7 +69,7 @@ export function payment(state: "form" | "invalid" | "saving" | "failed") {
         : state === "invalid"
           ? { text: amountError }
           : state === "saving"
-            ? { button: "Record ₹1,250.00 received", disabled: true }
+            ? { button: recordPartial, disabled: true }
             : { text: decline },
   });
 }

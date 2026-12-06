@@ -1,7 +1,9 @@
+import { formatKinMoney, KIN_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 import { fixture, rule, type Fixture } from "../read-states.ts";
 import { shapedAnswer } from "../shaped-answers.ts";
 import quote from "./quote.ts";
 
+const amount = formatKinMoney(35_400_000, KIN_DEFAULT_HOME_CURRENCY, { cents: "always" });
 const error = "This quote amount could not be changed.";
 
 export function quoteEdit(state: "amount" | "saving" | "failed" | "no-amount" | "client-menu") {
@@ -66,7 +68,7 @@ export function quoteEdit(state: "amount" | "saving" | "failed" | "no-amount" | 
       state === "client-menu"
         ? { text: "Lumen Grove Clinics" }
         : state === "amount"
-          ? { button: "Amount: ₹3,54,000.00. Edit" }
+          ? { button: `Amount: ${amount}. Edit` }
           : state === "no-amount"
             ? { text: "Add amount", inDialog: true }
             : state === "saving"
