@@ -285,3 +285,33 @@ it("uses the action descended from the alert and leaves the duplicate background
     ["press", "@e10~s2", "--json"],
   ]);
 });
+
+it("targets the header action rather than the matching empty-state action", async () => {
+  const calls: unknown[][] = [];
+  const rect = { x: 0, y: 62, width: 402, height: 54 };
+  const action = { type: "Button", label: "New agent", rect };
+  const device = agentDevice(["agent-device"], "com.example.dev", async (_, args) => {
+    calls.push([...args]);
+    if (args[0] === "snapshot")
+      return {
+        refsGeneration: 2,
+        nodes: [
+          {
+            type: "NavigationBar",
+            identifier: "Agents",
+            rect,
+            index: 1,
+            parentIndex: 0,
+            ref: "e2",
+          },
+          { ...action, index: 2, parentIndex: 1, ref: "e3" },
+          { ...action, index: 10, parentIndex: 5, ref: "e11" },
+        ],
+      };
+  });
+  await device.tap('ax-within:["New agent","Agents"]');
+  expect(calls).toEqual([
+    ["snapshot", "--json"],
+    ["press", "@e3~s2", "--json"],
+  ]);
+});

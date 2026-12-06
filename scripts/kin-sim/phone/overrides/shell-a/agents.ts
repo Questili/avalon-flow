@@ -16,7 +16,6 @@ import {
   steps,
   tap,
   tapLabel,
-  tapBelow,
   tapWithin,
   type,
   waitFor,
@@ -148,7 +147,7 @@ const editRead =
     ]);
   };
 const create = steps(waitFor("New agent"), tap("New agent"));
-const createFirst = steps(waitFor("No agents yet"), tapBelow("New agent", "No agents yet"));
+const createFirst = steps(waitFor("No agents yet"), tapWithin("New agent", "Agents"));
 const edit = steps(waitFor("Edit Chief of staff"), tap("Edit Chief of staff"));
 const make = steps(...create, type("Name", "Print desk"), tap("Create"));
 const makeFirst = steps(...createFirst, type("Name", "Print desk"), tap("Create"));

@@ -77,8 +77,11 @@ export function agentDevice(
     });
     let candidates = visible;
     if (anchor !== undefined) {
-      const anchors = visible.filter(
-        (node) => node.label === anchor && (relation === "below" || node.type === "Group"),
+      const anchors = visible.filter((node) =>
+        relation === "below"
+          ? node.label === anchor
+          : (node.type === "Group" && node.label === anchor) ||
+            (node.type === "NavigationBar" && node.identifier === anchor),
       );
       if (anchors.length !== 1) throw new Error(`No unique visible phone section: ${anchor}`);
       const parent = anchors[0]!;
