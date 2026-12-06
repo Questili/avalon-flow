@@ -1,11 +1,14 @@
-import type { KinCash, KinNamedFigure } from "@t3tools/contracts";
+import { KIN_DEFAULT_HOME_CURRENCY, KinCash, type KinNamedFigure } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+
+import type { SimHandle } from "../../types.ts";
 
 import { plainMoney, replace } from "./fixtures.ts";
 
 const asOf = "2026-12-01T18:29:59.999Z";
 const day = "2026-12-01";
 const account = "Cedar Mutual ••4816";
-const amount = (minor: number) => ({ currency: "INR", minor });
+const amount = (minor: number) => ({ currency: KIN_DEFAULT_HOME_CURRENCY, minor });
 const balance = {
   name: "cash.balance",
   label: account,
@@ -26,10 +29,9 @@ export const partner = {
   behind: { _tag: "entries", keys: [], rows: [], more: 0 },
 } satisfies typeof KinNamedFigure.Encoded;
 
-const cash: typeof KinCash.Encoded = {
+const cash: Omit<typeof KinCash.Encoded, "timeZone"> = {
   asOf,
   today: day,
-  timeZone: "Asia/Kolkata",
   known: true,
   accounts: [
     {
@@ -78,16 +80,22 @@ const estimate = {
   basis: "estimate",
 } satisfies typeof KinNamedFigure.Encoded;
 
+const decodeCash = Schema.decodeUnknownSync(KinCash);
+
 export function cashRules(figures: "exact" | "estimated" | "partner") {
-  return [
-    plainMoney,
-    replace("kin.work.cash", {
-      ...cash,
-      figures: [
-        balance,
-        ...(figures === "estimated" ? [movement, estimate] : []),
-        ...(figures === "partner" ? [partner] : []),
-      ],
-    } satisfies typeof KinCash.Encoded),
-  ];
+  return async (sim: SimHandle) => {
+    const { timeZone } = decodeCash(await sim.rpc("owner", "kin.work.cash"));
+    await sim.setRules([
+      plainMoney,
+      replace("kin.work.cash", {
+        ...cash,
+        timeZone,
+        figures: [
+          balance,
+          ...(figures === "estimated" ? [movement, estimate] : []),
+          ...(figures === "partner" ? [partner] : []),
+        ],
+      } satisfies typeof KinCash.Encoded),
+    ]);
+  };
 }

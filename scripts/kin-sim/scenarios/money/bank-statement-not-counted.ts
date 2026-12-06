@@ -8,7 +8,7 @@ export default scene(
   "Not counted yet",
   {
     phone: "Money → In the bank",
-    rules: cashRules("exact"),
+    setup: cashRules("exact"),
     covers: [
       "web.money-pages.variant-detail-hero-state-read",
       "web.money-pages.variant-detail-hero-state-read-2",

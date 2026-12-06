@@ -8,7 +8,7 @@ export default scene(
   "Estimate",
   {
     phone: "Money",
-    rules: cashRules("estimated"),
+    setup: cashRules("estimated"),
     covers: [
       "web.money-home.variant-props-estimate",
       "web.money-home.badge-warning-kin-money-home-estimate",
