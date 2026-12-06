@@ -1,3 +1,17 @@
+const measuredFacePoses = [
+  "idle",
+  "dozing",
+  "thinking",
+  "reading",
+  "writing",
+  "tool",
+  "waiting",
+  "failed",
+  "done",
+  "noticed",
+] as const;
+export type MeasuredFacePose = (typeof measuredFacePoses)[number];
+
 export const collectExpression = String.raw`(() => {
   if (typeof __DEV__ === "undefined" || !__DEV__) throw Error("Development app required");
   const hook = globalThis.__REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -51,7 +65,7 @@ export const collectExpression = String.raw`(() => {
     }
     return null;
   }
-  const facePoses = new Set(["idle", "dozing", "thinking", "reading", "writing", "tool", "waiting", "failed", "done", "noticed"]);
+  const facePoses = new Set(${JSON.stringify(measuredFacePoses)});
   function renderedFacePose(fiber) {
     for (let f = fiber.return; f; f = f.return) {
       if (f.type?.name !== "LiveFace") continue;

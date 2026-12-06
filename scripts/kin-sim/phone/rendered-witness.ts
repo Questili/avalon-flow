@@ -1,4 +1,4 @@
-import type { KinFacePose } from "../../../packages/client-runtime/src/kin/kinFaceMotion.ts";
+import type { MeasuredFacePose } from "../kit/phone/collect.ts";
 
 type Frame = {
   readonly x: number;
@@ -10,7 +10,7 @@ type Frame = {
 type RenderedNode = {
   readonly host: string;
   readonly component?: string;
-  readonly facePose?: KinFacePose;
+  readonly facePose?: MeasuredFacePose;
   readonly hidden?: boolean;
   readonly rect?: Frame | null;
 };
@@ -18,11 +18,11 @@ type RenderedNode = {
 export type RenderedPhoneWitness = (
   | { readonly host: string }
   | { readonly component: string }
-  | { readonly facePose: KinFacePose }
+  | { readonly facePose: MeasuredFacePose }
 ) & {
   readonly host?: string;
   readonly component?: string;
-  readonly facePose?: KinFacePose;
+  readonly facePose?: MeasuredFacePose;
 };
 
 export function requireRenderedWitness(

@@ -67,6 +67,7 @@ const decodeLeads = Schema.decodeUnknownSync(KinLeadsListResult);
 const list =
   (
     kind: "one" | "two" | "retired" | "contact" | "single-team" | "tracking",
+    ...extra: ReadonlyArray<SimRule>
   ): NonNullable<SimScenario["setup"]> =>
   async (sim) => {
     const seed = await seedFor(sim);
@@ -112,10 +113,14 @@ const list =
           };
     if (kind === "retired") {
       const page = decodePage(await sim.rpc("owner", pageMethod, { agentId: finance.agentId }));
-      await sim.setRules([replace(leads, shaped), replace(pageMethod, { ...page, profile: left })]);
+      await sim.setRules([
+        replace(leads, shaped),
+        replace(pageMethod, { ...page, profile: left }),
+        ...extra,
+      ]);
       return;
     }
-    await sim.setRules([replace(leads, shaped)]);
+    await sim.setRules([replace(leads, shaped), ...extra]);
   };
 
 const editRead =
@@ -135,7 +140,11 @@ const create = steps(waitFor("New agent"), tap("New agent"));
 const edit = steps(waitFor("Edit Chief of staff"), tap("Edit Chief of staff"));
 const make = steps(...create, type("Name", "Print desk"), tap("Create"));
 const clear = steps(scrollTo("Clear chat"), tap("Clear chat"));
-const pause = steps(scrollTo("Pause Chief of staff"), tap("Pause Chief of staff"));
+const pause = steps(
+  waitFor("Responsible for"),
+  scrollTo("Pause Chief of staff"),
+  tap("Pause Chief of staff"),
+);
 const reveal = (label: string) => steps(scrollTo(label), tap(label));
 const retired = "Finance";
 
@@ -156,7 +165,8 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
     finance,
     { text: "Finance comes back to its chats", rendered: { host: "ActivityIndicatorView" } },
     {
-      setup: list("retired"),
+      setup: list("retired", delay("kin.lead.restore")),
+      rules: null,
       ruleHits: ["kin.lead.restore:delay"],
       steps: steps(waitFor("Restore agent"), tap("Restore agent")),
     },
@@ -251,12 +261,16 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
       steps: reveal("Changed lately. 2 changes"),
     },
   ),
-  "agent.changed.undoing": recipe(agent, "Undoing…", {
-    setup: shapePage("changes", delay("kin.lead.undoChange")),
-    rules: null,
-    steps: steps(...reveal("Changed lately. 2 changes"), ...reveal("Undo")),
-    ruleHits: ["kin.lead.undoChange:delay"],
-  }),
+  "agent.changed.undoing": recipe(
+    agent,
+    { text: "Check the print proofs", rendered: { host: "ActivityIndicatorView" } },
+    {
+      setup: shapePage("changes", delay("kin.lead.undoChange")),
+      rules: null,
+      steps: steps(...reveal("Changed lately. 2 changes"), ...reveal("Undo")),
+      ruleHits: ["kin.lead.undoChange:delay"],
+    },
+  ),
   "agent.changed.undo-failed": recipe(agent, "Check the details and try again.", {
     setup: shapePage(
       "changes",
@@ -360,7 +374,9 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
     steps: reveal("Retired. 1 agent"),
   }),
   "agents.restoring": recipe(agents, "Restoring…", {
-    setup: list("retired"),
+    setup: list("retired", delay("kin.lead.restore")),
+    rules: null,
+    ruleHits: ["kin.lead.restore:delay"],
     steps: steps(...reveal("Retired. 1 agent"), tap(retired)),
   }),
   "agents.team-agent": recipe(
