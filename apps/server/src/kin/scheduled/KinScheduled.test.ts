@@ -325,22 +325,93 @@ it.effect("records the pauser, locks a member out of owner pauses, but lets them
       (yield* Effect.flip(service.get(member, key(reminderId)))).reason,
       "not_found",
     );
-    yield* service.pause(owner, key(nativeId));
-    assert.include(
-      (yield* Effect.flip(service.resume(coOwner, key(nativeId)))).message,
-      "Only the owner",
-    );
-    yield* service.resume(owner, key(nativeId));
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`UPDATE kin_schedules SET said_by = ${coOwner.personId}
-      WHERE org_id = ${orgId} AND schedule_id = 'sch-native'`;
-    yield* service.pause(owner, key(nativeId));
-    assert.include(
-      (yield* Effect.flip(service.resume(coOwner, key(nativeId)))).message,
-      "another co-owner",
-    );
-    yield* service.resume(owner, key(nativeId));
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "lets a co-owner resume company items and lift owner pauses, but leaves the owner's own to him",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const room = "company-room";
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+        VALUES (${room}, ${orgId}, 'team_group', 0, ${timestamp})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('room-owner', ${orgId}, ${room}, 'person', ${owner.personId}, 'owner', ${timestamp}),
+          ('room-co-owner', ${orgId}, ${room}, 'person', ${coOwner.personId}, 'member', ${timestamp}),
+          ('room-member', ${orgId}, ${room}, 'person', ${member.personId}, 'member', ${timestamp})`;
+      const native = (setter: typeof owner, chat: string) =>
+        sql`UPDATE kin_schedules SET said_by = ${setter.personId}, chat_id = ${chat}
+          WHERE org_id = ${orgId} AND schedule_id = 'sch-native'`;
+      const once = (setter: typeof owner, chat: string) =>
+        sql`UPDATE kin_scheduled_memory SET owner_person_id = ${setter.personId}, chat_id = ${chat}
+          WHERE org_id = ${orgId} AND id = ${reminderId}`;
+      // Viewers in order owner, co-owner, member; "-" is an item the viewer can't see.
+      const cells = [
+        [
+          "owner's private routine",
+          nativeId,
+          owner,
+          native(owner, "chat-a"),
+          "yes yes -",
+          "yes no -",
+        ],
+        [
+          "owner's reminder to himself",
+          reminderId,
+          owner,
+          once(owner, room),
+          "yes yes -",
+          "yes no -",
+        ],
+        ["company routine", nativeId, owner, native(owner, room), "yes yes -", "yes yes -"],
+        ["co-owner's routine", nativeId, coOwner, native(coOwner, room), "yes yes -", "yes yes -"],
+        [
+          "teammate's reminder",
+          reminderId,
+          member,
+          once(member, office),
+          "yes yes no",
+          "yes yes yes",
+        ],
+      ] as const;
+      const got: Array<string> = [];
+      const want: Array<string> = [];
+      for (const [name, id, setter, place, byOtherOwner, bySetter] of cells) {
+        yield* place;
+        for (const [pause, expected] of [
+          ["owner-level pause", byOtherOwner],
+          ["own pause", bySetter],
+        ] as const) {
+          const pauser = pause === "own pause" ? setter : setter === owner ? coOwner : owner;
+          const cells: Array<string> = [];
+          for (const viewer of [owner, coOwner, member]) {
+            yield* sql`DELETE FROM kin_scheduled_control WHERE org_id = ${orgId} AND id = ${id}`;
+            yield* service.pause(pauser, key(id));
+            const shown = yield* service.get(viewer, key(id)).pipe(Effect.option);
+            const refusal = yield* service.resume(viewer, key(id)).pipe(Effect.flip, Effect.option);
+            if (Option.isNone(shown)) cells.push("-");
+            else if (Option.isNone(refusal)) cells.push(shown.value.item.can.resume ? "yes" : "?");
+            else {
+              assert.include(
+                refusal.value.message,
+                viewer === member ? "Only the owner or a co-owner" : "the owner's own",
+              );
+              cells.push(shown.value.item.can.resume ? "?" : "no");
+            }
+          }
+          got.push(`${name}, ${pause}: ${cells.join(" ")}`);
+          want.push(`${name}, ${pause}: ${expected}`);
+        }
+      }
+      assert.deepEqual(got, want);
+      yield* once(owner, room);
+      yield* sql`DELETE FROM kin_scheduled_control WHERE org_id = ${orgId} AND id = ${reminderId}`;
+      yield* service.pause(owner, key(reminderId));
+      const card = yield* service.get(coOwner, key(reminderId));
+      assert.deepInclude(card.item.can, { pause: false, resume: false, delete: true });
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(

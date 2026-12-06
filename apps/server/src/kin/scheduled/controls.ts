@@ -18,6 +18,13 @@ export const paused = (row: SourceRow) =>
   Boolean(row.ownerLeft) ||
   (!row.on && !row.completed);
 
+/**
+ * The owner's own item that stays his: a reminder to himself, or one landing in a chat the viewer
+ * doesn't read (his private chats, as chat reads decide). `row` must be read with `reader`.
+ */
+export const ownersPersonal = (row: SourceRow) =>
+  row.ownerAccess === "owner" && (!row.readerIn || !row.agentRuns);
+
 export function canResume(viewer: { personId: string; access: KinPersonAccess }, row: SourceRow) {
   const own = viewer.personId === row.ownerId;
   const owner = kinOwnerLevel(viewer.access);
@@ -27,8 +34,8 @@ export function canResume(viewer: { personId: string; access: KinPersonAccess },
     !row.completed &&
     !row.setupMissing &&
     !row.ownerLeft &&
-    (!row.pausedByOwner || (owner && (!own || viewer.access === "owner"))) &&
-    (row.ownerAccess !== "owner" || own)
+    (!row.pausedByOwner || owner) &&
+    (own || !ownersPersonal(row) || row.pausedBy === viewer.personId)
   );
 }
 
