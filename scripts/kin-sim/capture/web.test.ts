@@ -6,6 +6,7 @@ import type { SimHandle, SimScenario } from "../types.ts";
 import { checkAnchor, webAction } from "./web-actions.ts";
 import {
   captureRuleHits,
+  measureNavigation,
   preflightWeb,
   rejectBaseWitness,
   runWeb,
@@ -69,6 +70,18 @@ describe("web proof", () => {
     expect(captureRuleHits(["once"], sim.state().ruleHits!, before, after.ruleHits)).toEqual({
       once: 1,
     });
+  });
+
+  it("keeps an offline document only when the device was cut off", () => {
+    expect(measureNavigation({ end: "limit" }, false)).toBeNull();
+    expect(measureNavigation({ end: "limit" }, true)).toBeNull();
+    expect(
+      measureNavigation({ end: "navigated", navigatedTo: "chrome-error://chromewebdata/" }, true),
+    ).toBeNull();
+    expect(measureNavigation({ end: "navigated", navigatedTo: "/kin/other" }, false)).toContain(
+      "navigated while measuring, to /kin/other",
+    );
+    expect(measureNavigation({ end: "navigated" }, false)).toContain("another document");
   });
 
   it("refuses a virtual timeline for motion before changing the host or creating a context", async () => {

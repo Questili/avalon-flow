@@ -148,6 +148,8 @@ export interface SimState {
   readonly clock: { readonly scale: number };
   readonly connections: ReadonlyArray<SimConnection>;
   readonly offlineUntil: number | null;
+  /** The device-network intent the runner applies; absent on an older panel snapshot. */
+  readonly clientNetwork?: { readonly offline: boolean; readonly revision: number };
   readonly methods: ReadonlyArray<string>;
 }
 

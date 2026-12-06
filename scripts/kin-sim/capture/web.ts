@@ -177,6 +177,18 @@ async function blankPdf(page: Page) {
   return false;
 }
 
+/**
+ * A document that left while it was measured only represents the state when the device was cut
+ * off; while connected, a navigation means the picture belongs to another screen.
+ */
+export function measureNavigation(
+  focus: { readonly end: string; readonly navigatedTo?: string | undefined },
+  disconnected: boolean,
+) {
+  if (focus.end !== "navigated" || disconnected) return null;
+  return `The page navigated while measuring, to ${focus.navigatedTo ?? "another document"}; the picture is stale`;
+}
+
 export function captureRuleHits(
   expected: ReadonlyArray<string>,
   last: Readonly<Record<string, number>>,
@@ -440,6 +452,9 @@ export async function runWeb(
       recording = undefined;
       if (motion) await motion.stop();
       const { kit, brandLeakCount } = await measureBrandedWeb(page, dir, shot);
+      const disconnected = (await host.sim.state()).clientNetwork?.offline === true;
+      const navigation = measureNavigation(kit.focus, disconnected);
+      if (navigation) throw new Error(navigation);
       const designChecks = { version: 1, ...screenDesign(kit.design) };
       const file = NodePath.join(dir, "kit.json");
       const raw = JSON.parse(await NodeFSP.readFile(file, "utf8")) as Record<string, unknown>;
