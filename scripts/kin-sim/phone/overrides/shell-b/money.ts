@@ -28,15 +28,18 @@ const list = async (sim: SimHandle, listId: string) =>
       list: listId,
     }),
   ).records;
-const invoice = async (sim: SimHandle) => {
+const invoiceEntry = async (sim: SimHandle) => {
   const entry = (await list(sim, "invoices")).find((row) => row.title === seedInvoice);
   if (!entry) throw new Error("No seeded Orbit Dental invoice");
-  return entry.key;
+  return entry;
 };
+const invoice = async (sim: SimHandle) => (await invoiceEntry(sim)).key;
 const note = async (sim: SimHandle) => {
+  const source = await invoiceEntry(sim);
+  if (!source.amount) throw new Error("The seeded invoice has no amount");
   const result = await sim.rpc("owner", "kin.work.draftCreditNote", {
-    invoice: await invoice(sim),
-    amount: { minor: 2500, currency: "INR" },
+    invoice: source.key,
+    amount: { minor: 2500, currency: source.amount.currency },
     reason: "Ambermill paper adjustment",
     originKey: "phone-shell-b-ambermill-adjustment",
   });
