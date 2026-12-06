@@ -36,7 +36,7 @@ export function chatTask(state: keyof typeof labels) {
       const previous = messages.findLast((message) => object(message.author)._tag === "agent");
       if (previous === undefined || typeof previous.createdAt !== "string")
         throw new Error("Expected the Chief of staff's seeded reply");
-      const at = new Date(Date.parse(previous.createdAt) + 1000).toISOString();
+      const at = previous.createdAt;
       const seq = backlog.lastSeq + 1;
       const messageId = "work-card-fixture-message";
       const widgetId = `task:work-card-fixture-${state}`;
