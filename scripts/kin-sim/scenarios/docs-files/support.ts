@@ -1,7 +1,52 @@
-import type { SimRule, SimScenario } from "../../types.ts";
+import type { SimRule, SimScenario, WebAction } from "../../types.ts";
 
-export const scenario = (definition: Omit<SimScenario, "as"> & Pick<Partial<SimScenario>, "as">) =>
-  ({ as: "owner", ...definition }) satisfies SimScenario;
+const selector = /^(button|combobox|heading|link|menuitem|option|searchbox|status|textbox)=(.+)$/;
+
+function webTarget(target: string) {
+  if (target.startsWith("partial=")) return `contains:${target.slice(8)}`;
+  const match = selector.exec(target);
+  return match ? `role:${match[1]}:${match[2]}` : target;
+}
+
+export function upload(name: string) {
+  const csv = name.endsWith(".csv");
+  return Promise.resolve({
+    name,
+    mimeType: csv ? "text/csv" : "text/plain",
+    buffer: Buffer.from(
+      csv
+        ? "Company,Email\nSilverleaf Printworks,hello@silverleaf.example\n"
+        : "Starlit Archive exhibit checklist.\n",
+    ),
+  });
+}
+
+export function scenario(
+  definition: Omit<SimScenario, "as"> & Pick<Partial<SimScenario>, "as">,
+): SimScenario {
+  const authored = { as: "owner", ...definition } as const;
+  const { open, settle, steps, webProof } = authored;
+  if (!open.web || typeof settle !== "object" || !("text" in settle)) return authored;
+  return {
+    ...authored,
+    webProof: {
+      witness: [{ target: webTarget(settle.text), scroll: true }],
+      ...(steps
+        ? {
+            steps: steps.map((step): WebAction =>
+              step.do === "type" &&
+              step.target?.startsWith('css=input[type="file"]') &&
+              step.value !== undefined
+                ? { do: "files", target: step.target, names: [step.value] }
+                : { ...step, ...(step.target ? { target: webTarget(step.target) } : {}) },
+            ),
+            file: upload,
+          }
+        : {}),
+      ...webProof,
+    },
+  };
+}
 
 export const rule = (
   method: string,

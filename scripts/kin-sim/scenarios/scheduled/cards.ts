@@ -217,6 +217,7 @@ export function deferral(phase: Phase) {
     setup: (sim) => stage(sim, { phase }),
     open: { web, phone },
     settle: text(settles[phase]),
+    webProof: { expectedRules: ["scheduled-card-owner"] },
     proof: {
       selector: cardSelector,
       ...(countdown ? { visible: [phase === "confirmed" ? "Due " : "Starting in "] } : {}),
@@ -233,6 +234,7 @@ export function reminder(status: ReminderStatus) {
     setup: (sim) => stage(sim, { reminder: status }),
     open: { web, phone },
     settle: text(reminderTitle),
+    webProof: { expectedRules: ["scheduled-card-owner"] },
     proof: {
       selector: reminderSelector,
       visible: [detail, ...(status === "done" ? [] : ["Snooze 10 min", "Snooze 1 hour", "Change"])],
@@ -268,6 +270,7 @@ export function cardAction(outcome: Outcome) {
     },
     steps: [tap(verb)],
     settle: outcome === "pending" ? moment : text(notice),
+    webProof: { expectedRules: ["scheduled-card-owner", "scheduled-card-action-owner"] },
     proof: {
       selector: outcome === "pending" ? `${reminderSelector} [aria-busy="true"]` : reminderSelector,
       ...(outcome === "pending" || outcome === "holding"

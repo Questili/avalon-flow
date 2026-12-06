@@ -33,7 +33,7 @@ import {
   writeManifest,
 } from "./manifest.ts";
 import type { SimScenario, CaptureSurface, Theme, Variant } from "../types.ts";
-import { runWeb, signInWeb, webSizes } from "./web.ts";
+import { runWeb, webSizes } from "./web.ts";
 import { hostAudit, requireFreeDisk } from "./host-audit.ts";
 
 const authoredSetup = (scenario: SimScenario) =>
@@ -196,16 +196,6 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       throw error;
     }
   }
-  const signIns = new WeakMap<Host, Map<string, Awaited<ReturnType<typeof signInWeb>>>>();
-  async function signIn(host: Host, scenario: SimScenario) {
-    const cache = signIns.get(host) ?? new Map();
-    signIns.set(host, cache);
-    const existing = cache.get(scenario.as);
-    if (existing?.browser.isConnected()) return existing;
-    const session = await signInWeb(host, scenario);
-    cache.set(scenario.as, session);
-    return session;
-  }
   const phone: Array<() => Promise<void>> = [];
   const reused =
     options.reuseInstance === undefined
@@ -291,7 +281,6 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
           if (surface === "web") await checkDisk();
           const onHost = async (host: Host) => {
             try {
-              const signedIn = surface === "web" ? await signIn(host, scenario) : undefined;
               for (const pose of group) {
                 options.signal?.throwIfAborted();
                 if (surface === "web") await checkDisk();
@@ -305,11 +294,10 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                   const dir = await ensureOutsideProtected(NodePath.join(out, path));
                   let proof: Pick<CaptureEntry, "kitSummary" | "note" | "witness" | "ruleHits">;
                   let motion = scenario.motion === true;
-                  if (signedIn) {
+                  if (surface === "web") {
                     const size = webSizes.find(({ width }) => width === pose.size)!;
                     proof = await runWeb(
                       host,
-                      signedIn,
                       scenario,
                       source,
                       { ...size, theme: pose.theme },
@@ -337,7 +325,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                     shot: `${path}/shot.png`,
                     kit: `${path}/kit.json`,
                     ...proof,
-                    ...(signedIn && audit ? { hostNameAudit: "passed" as const } : {}),
+                    ...(surface === "web" && audit ? { hostNameAudit: "passed" as const } : {}),
                     ...(motion ? { motion: `${path}/motion/motion.json` } : {}),
                   };
                   entries.set(path, entry);

@@ -1,12 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off -- writes verified browser captures.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import type { BrowserContext, Page } from "playwright-core";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { TIME_ZONE } from "../../kin-lookbook/capture.ts";
 import { SIZES } from "../../kin-lookbook/manifest.ts";
-import { openWeb } from "../../kin-verify/web.ts";
+import { chromePath } from "../../kin-verify/web.ts";
 import { fixBrowserDate } from "./browser-clock.ts";
 import { applyControls, type Host, personFor } from "./host.ts";
+import { withCleanup } from "./lifecycle.ts";
 import { measure } from "../kit/web/measure.ts";
 import { scorecard } from "../kit/web/review.ts";
 import { startMotion } from "./motion.ts";
@@ -24,15 +25,56 @@ export interface WebPose {
   readonly height: number;
 }
 
-export async function signInWeb(host: Host, scenario: SimScenario) {
+type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
+const storageByHost = new WeakMap<Host, Map<string, StorageState>>();
+
+async function signInWeb(browser: Browser, host: Host, scenario: SimScenario) {
+  if (scenario.webProof?.public) return undefined;
   const person = personFor(scenario.as);
-  // Public scenarios borrow the browser, not its authenticated storage.
-  const session = await openWeb(host.instance, person, await host.signIn(person));
-  const browser = session.page.context().browser();
-  if (!browser) throw new Error("Verify-kin did not return a connected browser");
-  const storageState = await session.page.context().storageState({ indexedDB: true });
-  await session.page.close();
-  return { session, browser, storageState };
+  const cache = storageByHost.get(host) ?? new Map<string, StorageState>();
+  storageByHost.set(host, cache);
+  const held = cache.get(person);
+  if (held) return held;
+
+  const signIn = await host.signIn(person);
+  const context = await browser.newContext();
+  return withCleanup(
+    async () => {
+      const page = await context.newPage();
+      try {
+        if (person === "owner") {
+          await page.goto(signIn.pairingUrl(), { waitUntil: "commit" });
+          await page.waitForURL((url) => !url.pathname.startsWith("/pair"), {
+            timeout: 30_000,
+            waitUntil: "commit",
+          });
+        } else {
+          await page.goto(`${host.sim.web}/kin/invite#${await signIn.inviteSecret()}`, {
+            waitUntil: "commit",
+          });
+          const leaveInvite = page.waitForURL((url) => !url.pathname.startsWith("/kin/invite"), {
+            timeout: 30_000,
+            waitUntil: "commit",
+          });
+          await Promise.race([
+            leaveInvite,
+            page
+              .getByRole("button", { name: "Continue in the browser" })
+              .click({ timeout: 15_000 })
+              .catch(() => leaveInvite),
+          ]);
+          await leaveInvite;
+        }
+      } catch {
+        throw new Error(`Browser sign-in for ${person} stopped on ${new URL(page.url()).pathname}`);
+      }
+      const storage = await context.storageState({ indexedDB: true });
+      cache.set(person, storage);
+      return storage;
+    },
+    () => context.close(),
+    "Sign-in and browser context cleanup failed",
+  );
 }
 
 async function reset(host: Host) {
@@ -88,7 +130,23 @@ export function captureRuleHits(
 
 export async function runWeb(
   host: Host,
-  signedIn: Awaited<ReturnType<typeof signInWeb>>,
+  scenario: SimScenario,
+  source: string,
+  pose: WebPose,
+  dir: string,
+  audit?: (shot: Buffer) => Promise<void>,
+) {
+  const browser = await chromium.launch({ executablePath: chromePath(), headless: true });
+  return withCleanup(
+    () => captureWeb(browser, host, scenario, source, pose, dir, audit),
+    () => browser.close(),
+    "Web pose and browser cleanup failed",
+  );
+}
+
+async function captureWeb(
+  browser: Browser,
+  host: Host,
   scenario: SimScenario,
   source: string,
   pose: WebPose,
@@ -103,6 +161,7 @@ export async function runWeb(
     throw new Error("No positive web witness was declared");
 
   await reset(host);
+  const storageState = await signInWeb(browser, host, scenario);
   const preparation = proof?.setupAfter ? undefined : await scenario.setup?.(host.sim);
   const url = await webUrl(
     host,
@@ -111,8 +170,8 @@ export async function runWeb(
     preparation?.routeValues ?? {},
   );
   await NodeFSP.mkdir(dir, { recursive: true });
-  const context: BrowserContext = await signedIn.browser.newContext({
-    ...(proof?.public ? {} : { storageState: signedIn.storageState }),
+  const context = await browser.newContext({
+    ...(storageState ? { storageState } : {}),
     viewport: { width: pose.width, height: pose.height },
     colorScheme: pose.theme,
     reducedMotion: scenario.motion ? "no-preference" : "reduce",

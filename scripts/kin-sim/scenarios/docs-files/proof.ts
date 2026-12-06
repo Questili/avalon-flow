@@ -8,6 +8,7 @@ import { openWeb, routeUrl, type WebSession } from "../../../kin-verify/web.ts";
 import { simHandle } from "../../core/handle.ts";
 import { applyScenario, listScenarios } from "../../core/scenarios.ts";
 import type { SimScenario } from "../../types.ts";
+import { upload } from "./support.ts";
 
 const people = { owner: "owner", "co-owner": "meera", lead: "dev", teammate: "zoya" };
 const timeout = 14_000;
@@ -48,18 +49,7 @@ async function stepThrough(session: WebSession, steps: SimScenario["steps"]) {
         if (target === undefined || step.value === undefined)
           throw new Error("Typing needs a target and value");
         if (step.target?.startsWith('css=input[type="file"]') === true) {
-          await target.setInputFiles(
-            {
-              name: step.value,
-              mimeType: step.value.endsWith(".csv") ? "text/csv" : "text/plain",
-              buffer: Buffer.from(
-                step.value.endsWith(".csv")
-                  ? "Company,Email\nSilverleaf Printworks,hello@silverleaf.example\n"
-                  : "Starlit Archive exhibit checklist.\n",
-              ),
-            },
-            { timeout },
-          );
+          await target.setInputFiles(await upload(step.value), { timeout });
         } else {
           await target.fill(step.value, { timeout });
         }

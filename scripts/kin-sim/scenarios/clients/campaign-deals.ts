@@ -41,6 +41,9 @@ export const loading = scene("campaign-deals-loading", {
   steps: [...steps, { do: "wait", target: 'css=[role="dialog"] [data-slot="skeleton"]' }],
   setup: campaign(hold("kin.work.deals", scope)),
   settle: "idle",
+  webProof: {
+    witness: [{ target: 'css=[role="dialog"] [data-slot="skeleton"]' }],
+  },
 });
 
 export const ready = scene("campaign-deals-ready", {

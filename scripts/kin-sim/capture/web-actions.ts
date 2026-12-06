@@ -28,6 +28,7 @@ export function targetOf(root: Root, target: string, action: Step["do"] = "wait"
     );
   }
   if (target.startsWith("css:") || target.startsWith("css=")) return root.locator(target.slice(4));
+  if (target.startsWith("role=")) return root.locator(target);
   if (target.startsWith("label=")) return root.getByLabel(target.slice(6), { exact: true });
   if (target.startsWith("text:")) return root.getByText(target.slice(5), { exact: true });
   if (target.startsWith("prefix:"))
@@ -166,6 +167,10 @@ export async function webAction(page: Page, sim: SimHandle, step: WebAction, pro
     if (!proof?.file || !step.target) throw new Error("File action needs a fixture");
     const names = step.do === "files" ? step.names : step.value!.split("\n");
     const files = await Promise.all(names.map(proof.file));
+    if (step.target.startsWith("css:") || step.target.startsWith("css=")) {
+      await targetOf(page, step.target).first().setInputFiles(files);
+      return;
+    }
     const [chooser] = await Promise.all([
       page.waitForEvent("filechooser"),
       page.getByRole("button", { name: step.target, exact: true }).click(),
