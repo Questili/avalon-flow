@@ -63,7 +63,12 @@ async function steps(session: Web.WebSession, scenario: SimScenario) {
       const preferred = exact.filter({ visible: true });
       await ((await preferred.count()) === 1 ? preferred : any).click({ timeout: 10_000 });
     } else if (step.do === "type" && step.target !== undefined && step.value !== undefined) {
-      await Web.type(session, step.value, { name: step.target, enter: false });
+      const field = session.page.getByLabel(step.target, { exact: true }).filter({ visible: true });
+      if ((await field.count()) === 1) {
+        await field.fill(step.value);
+      } else {
+        await Web.type(session, step.value, { name: step.target, enter: false });
+      }
     } else if (step.do === "wait" && step.target !== undefined) {
       await witness(session.page, step.target).waitFor({ timeout: step.ms ?? 15_000 });
     } else if (step.do === "scroll" && step.target !== undefined) {
@@ -107,25 +112,23 @@ async function main() {
     }
     const route = await routeFor(instance, person, scenario.open.web);
     const { page } = session;
-    let width: number = SIZES[0].width;
-    try {
-      await page.goto("about:blank");
-      await page.setViewportSize(SIZES[0]);
-      await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-      await applyScenario(sim, fixture);
-      if (scenario.settle === "idle" || "ms" in scenario.settle) {
-        await Web.open(session, route);
-      } else {
-        await page.goto(Web.routeUrl(session, route), { waitUntil: "domcontentloaded" });
-      }
-      await steps(session, scenario);
-      if (scenario.settle !== "idle" && "ms" in scenario.settle) {
-        const { ms } = scenario.settle;
-        await new Promise((resolve) => setTimeout(resolve, ms));
-      }
-      for (const size of SIZES) {
-        width = size.width;
+    for (const size of SIZES) {
+      const { width } = size;
+      try {
+        await page.goto("about:blank");
         await page.setViewportSize(size);
+        await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+        await applyScenario(sim, fixture);
+        if (scenario.settle === "idle" || "ms" in scenario.settle) {
+          await Web.open(session, route);
+        } else {
+          await page.goto(Web.routeUrl(session, route), { waitUntil: "domcontentloaded" });
+        }
+        await steps(session, scenario);
+        if (scenario.settle !== "idle" && "ms" in scenario.settle) {
+          const { ms } = scenario.settle;
+          await new Promise((resolve) => setTimeout(resolve, ms));
+        }
         if (scenario.settle !== "idle" && "text" in scenario.settle) {
           const anchor = witness(page, scenario.settle.text);
           await anchor.waitFor({ timeout: 25_000 });
@@ -134,12 +137,12 @@ async function main() {
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
         const path = NodePath.join(out, `${id}-${width}.png`);
         await page.screenshot({ path, animations: "disabled" });
-        console.log(`${id} ${size.width}: ${path}`);
+        console.log(`${id} ${width}: ${path}`);
+      } catch (error) {
+        failed++;
+        console.error(`${id} ${width}: ${error instanceof Error ? error.message : String(error)}`);
+        console.error(await Web.snapshot(session, false).catch(() => "No accessible snapshot"));
       }
-    } catch (error) {
-      failed++;
-      console.error(`${id} ${width}: ${error instanceof Error ? error.message : String(error)}`);
-      console.error(await Web.snapshot(session, false).catch(() => "No accessible snapshot"));
     }
   }
   return failed;

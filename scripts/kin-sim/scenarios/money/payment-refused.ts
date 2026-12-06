@@ -1,4 +1,4 @@
-import { failure, scene, tap, type } from "./fixtures.ts";
+import { failure, moneyAmount, scene, tap, type } from "./fixtures.ts";
 import { invoice, phoneInvoice } from "./invoice-fixtures.ts";
 
 export default scene(
@@ -12,7 +12,7 @@ export default scene(
     steps: [
       tap("Record payment"),
       type("Amount received", "1200"),
-      tap("Record ₹1,200.00 received"),
+      tap(`Record ${moneyAmount(120_000)} received`),
     ],
     covers: ["phone.entry.problem"],
   },

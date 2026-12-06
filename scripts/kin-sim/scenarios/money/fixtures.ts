@@ -1,4 +1,4 @@
-import { KIN_MONEY_PARTS } from "@t3tools/contracts";
+import { KIN_DEFAULT_HOME_CURRENCY, KIN_MONEY_PARTS } from "@t3tools/contracts";
 
 import { faultMatrix } from "../../faults/index.ts";
 import type { SimRule, SimScenario } from "../../types.ts";
@@ -95,3 +95,10 @@ export function deviceRefused(method: string, payloadContains?: unknown): SimRul
     match: { method, ...(payloadContains === undefined ? {} : { payloadContains }) },
   };
 }
+
+export const moneyAmount = (minor: number) =>
+  new Intl.NumberFormat("en", {
+    style: "currency",
+    currency: KIN_DEFAULT_HOME_CURRENCY,
+    currencyDisplay: "narrowSymbol",
+  }).format(minor / 100);
