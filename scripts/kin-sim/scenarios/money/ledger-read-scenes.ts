@@ -1,8 +1,9 @@
+import { KIN_MONEY_PARTS } from "@t3tools/contracts";
+
 import { busy, disconnectedRead, failure, plainMoney, scene, tap } from "./fixtures.ts";
 import { invoice, phoneInvoice } from "./invoice-fixtures.ts";
 import { budgetRead, morePage, receiptsRead } from "./ledger-fixtures.ts";
 
-const missing = "Couldn't load the {section}. Check your connection to the server and try again.";
 const changed =
   "This changed while you were looking at it. Here is the latest, so check it and try again.";
 const invalid = "This money request did not complete.";
@@ -18,7 +19,7 @@ type Fault = keyof typeof fault;
 
 const receiptText = (kind: Exclude<Fault, "busy">) =>
   kind === "offline"
-    ? missing.replace("the {section}", "receipts")
+    ? "Couldn't load receipts. Check your connection to the server and try again."
     : kind === "conflict"
       ? changed
       : invalid;
@@ -56,15 +57,16 @@ export function cashReadFailure(kind: Exclude<Fault, "busy">) {
 }
 
 export function outlookReadFailure(kind: Fault) {
+  const [, , forecast] = KIN_MONEY_PARTS;
   return scene(
-    `outlook.read-${kind}`,
+    `${forecast}.read-${kind}`,
     `Next 30 days: ${kind}`,
-    "money?money=outlook",
+    `money?money=${forecast}`,
     "Couldn't load the next 30 days.",
     {
-      rules: [plainMoney, fault[kind]("kin.work.outlook")],
+      rules: [plainMoney, fault[kind](`kin.work.${forecast}`)],
       phone: "Money → Next 30 days",
-      covers: [`phone.money.outlook.outlook-failed-${kind}`],
+      covers: [`phone.money.${forecast}.${forecast}-failed-${kind}`],
     },
   );
 }
