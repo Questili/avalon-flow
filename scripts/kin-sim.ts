@@ -4,7 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import type { SimState } from "./kin-sim/types.ts";
 import { instanceOf } from "./kin-verify/instance.ts";
-import { addresses, controlRequest, down, up } from "./kin-sim/core/instance.ts";
+import { addresses, controlRequest, down, panelFileSource, up } from "./kin-sim/core/instance.ts";
 
 const HELP = `kin-sim [--instance name] <command>
   up [--seed lifecycle]         start the isolated simulator
@@ -14,7 +14,10 @@ const HELP = `kin-sim [--instance name] <command>
   clock <scale>                 set simulation speed (0 pauses)
   offline <ms> | online | drop [conn]
   scenario list | scenario apply <id>
+  panel [--file new.html]        print the control panel URL or write a local panel
+  capture [--only ids] [--surface web|phone] [--out dir] [--reuse-instance name]
   coverage                       catalogue coverage by area and state
+  gallery <run dir> [--against <run dir>] [--sheets]
   state | methods               show simulator state or RPC contracts`;
 
 export async function main(argv: ReadonlyArray<string>) {
@@ -81,6 +84,14 @@ export async function main(argv: ReadonlyArray<string>) {
     const { proveSynth } = await import("./kin-sim/core/prove-synth.ts");
     return proveSynth(instance, NodePath.resolve(action));
   }
+  if (command === "capture") {
+    const { runCaptureCli } = await import("./kin-sim/capture/run.ts");
+    return runCaptureCli(args.slice(1));
+  }
+  if (command === "gallery") {
+    const { runGalleryCli } = await import("./kin-sim/gallery/build.ts");
+    return runGalleryCli(args.slice(1));
+  }
   if (command === "coverage") {
     const { coverageByKind, readCatalogue } = await import("./kin-sim/catalogue/index.ts");
     const { listScenarios } = await import("./kin-sim/core/scenarios.ts");
@@ -96,6 +107,20 @@ export async function main(argv: ReadonlyArray<string>) {
     return;
   }
   const { control } = addresses(instance);
+  if (command === "panel") {
+    if (action !== undefined && (action !== "--file" || path === undefined))
+      throw new Error("Use panel or panel --file <new-path.html>");
+    if (action === "--file" && path !== undefined) {
+      const { standalonePanel } = await import("./kin-sim/panel/serve.ts");
+      const destination = NodePath.resolve(path);
+      NodeFS.writeFileSync(destination, standalonePanel(panelFileSource(instance)), {
+        flag: "wx",
+        mode: 0o600,
+      });
+      console.log(destination);
+    } else console.log(`${control}/sim/panel`);
+    return;
+  }
   if (command === "tape") {
     if (action === "record" || action === "stop") {
       const state = await controlRequest<SimState>(
