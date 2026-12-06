@@ -2,6 +2,7 @@
 import { KinChatStreamEvent } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { blankChat, inboxRows, seedFor, snapshot } from "../../../scenarios/chat-shell/fixture.ts";
+import type { SimHandle } from "../../../types.ts";
 import type { PhoneStep } from "../chat-shell.ts";
 import { at, chief, fill, reject, returnValue, tap, wait } from "./recipe.ts";
 
@@ -9,13 +10,11 @@ const decodeFeed = Schema.decodeUnknownSync(KinChatStreamEvent);
 const message = (index: number) => `Check paper batch ${index + 1} before the next proof.`;
 const send = "kin.messages.send";
 const body = "Message Chief of staff";
+let queueNonce = 0;
 
 function queue(count: number, failSend = false) {
   return {
-    resolveRoute: async (
-      sim: Parameters<NonNullable<ReturnType<typeof at>["resolveRoute"]>>[0],
-      link: string,
-    ) => {
+    resolveRoute: async (sim: SimHandle, link: string) => {
       const seed = await seedFor(sim);
       const agent = seed.agents.chief;
       const person = seed.people.owner;
@@ -23,7 +22,7 @@ function queue(count: number, failSend = false) {
       const rows = await inboxRows(sim);
       const original = rows.find((row) => row.chatId === agent.ownerChatId);
       if (!original) throw new Error("The queue fixture needs the seeded chief's chat");
-      const chatId = crypto.randomUUID();
+      const chatId = `sim-phone-queue-${Date.now()}-${++queueNonce}`;
       const wakeupId = "sim-held-proof";
       const at = new Date().toISOString();
       await sim.setRules([

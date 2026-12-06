@@ -13,13 +13,14 @@ const decode = Schema.decodeUnknownSync(KinProjectPage);
 const project = org + "/projects/" + projectKey;
 const client = org + "/clients/C-1";
 const results = "Results so far. 2 prospects · 3 clients · 4 deals · 1 won · 2 contacts";
-const resultsSteps = [{ do: "scroll", target: `label="${results}"` } as const, tap(results)];
+const resultsSteps = [wait("Results so far"), tap(results)];
 const dealSteps = [...resultsSteps, tap("Deals from them")];
 const audienceSteps = [...resultsSteps, tap("People on its list")];
 const noContacts = returnValue(contacts, { contacts: [], total: 0, details: true });
 
 function campaign(...controls: ReadonlyArray<SimRule>) {
   return {
+    rules: null,
     setup: async (sim: SimHandle) => {
       const current = decode(await sim.rpc("owner", projectMethod, { key: projectKey }));
       await sim.setRules([

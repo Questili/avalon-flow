@@ -28,6 +28,7 @@ type Kind = "plain" | "approval" | "question" | "ask" | "asking" | "other" | "op
 
 function fixture(kind: Kind, count = 1, action?: SimRule) {
   return {
+    rules: null,
     setup: async (sim: SimHandle) => {
       const seed = await seedFor(sim);
       const chatId = seed.agents.chief?.ownerChatId;
@@ -58,7 +59,7 @@ function fixture(kind: Kind, count = 1, action?: SimRule) {
             ? question
             : `Paper batch ${index + 1}: Choose stock for the new Ambermill exhibition proof.`,
         ...(kind === "approval"
-          ? { reason: "approval", widgetId: "approval:sim-paper-proof" }
+          ? { reason: "approval", widgetId: "kin-approval:sim-paper-proof" }
           : {}),
         ...(kind === "question" || kind === "asking" || kind === "other"
           ? { reason: "question" }

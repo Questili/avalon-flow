@@ -15,6 +15,7 @@ it("registers deliberate native routes under the authored scenario catalogue key
     expect(planned.link).toBe("test-dev://" + recipe.route);
     expect(planned.witness).toEqual(recipe.witness);
     if (recipe.rules) expect(decodeRules(recipe.rules)).toEqual(recipe.rules);
+    else if (recipe.rules === null) expect(planned.scenario.rules).toBeUndefined();
     if (recipe.setup) expect(planned.scenario.setup).toBe(recipe.setup);
   }
 });
