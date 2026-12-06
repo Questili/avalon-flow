@@ -2,6 +2,7 @@ import type { PhoneSession } from "./connection.ts";
 
 export type PhoneWitness = ({ readonly text: string } | { readonly id: string }) & {
   readonly type?: string;
+  readonly enabled?: boolean;
   readonly value?: string;
   readonly absentText?: string;
   readonly aboveDock?: true;
@@ -20,6 +21,7 @@ export function requireWitness(
     (node) =>
       node.type !== "Application" &&
       (witness.type === undefined || witness.type === node.type) &&
+      (witness.enabled === undefined || witness.enabled === node.enabled) &&
       (witness.value === undefined || witness.value === node.value) &&
       node.rect !== undefined &&
       node.rect.width > 0 &&
