@@ -14,12 +14,12 @@ import { Argument, Command, Flag } from "effect/cli";
 import { build as buildGallery } from "../gallery/build.ts";
 import { listScenarios as authoredScenarios } from "../core/scenarios.ts";
 import { gitHead } from "../../kin-verify/instance.ts";
-import { measurePhoneFrame } from "../kit/phone/measure.ts";
-import { device as measuringDevice, safePort } from "../kit/phone/device.ts";
+import { capturePhonePose } from "../phone/capture.ts";
+import { phoneSession } from "../phone/connection.ts";
 import examples from "./examples/index.ts";
-import { agentDevice, parseDeviceArgv } from "./agent-device.ts";
-import { applyControls, personFor, readHost, usingHost } from "./host.ts";
-import { phoneSizes, runPhone } from "./phone.ts";
+import { readHost, usingHost } from "./host.ts";
+import { withCleanup } from "./lifecycle.ts";
+import { phoneSizes } from "./phone.ts";
 import {
   type CaptureEntry,
   type CaptureIdentity,
@@ -27,10 +27,15 @@ import {
   capturePath,
   compareRuns,
   ensureOutsideProtected,
+  readManifest,
+  validatedResumeEntries,
   writeManifest,
 } from "./manifest.ts";
 import type { SimScenario, CaptureSurface, Theme, Variant } from "../types.ts";
 import { runWeb, signInWeb, webSizes } from "./web.ts";
+
+const authoredSetup = (scenario: SimScenario) =>
+  scenario.setup !== undefined || scenario.rules !== undefined;
 
 const themes: ReadonlyArray<Theme> = ["light", "dark"];
 const idPattern = /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/;
@@ -63,6 +68,7 @@ export interface CaptureOptions {
   readonly surface?: CaptureSurface;
   readonly jobs?: number;
   readonly reuseInstance?: string;
+  readonly resume?: boolean;
   readonly signal?: AbortSignal;
   readonly log?: (message: string) => void;
 }
@@ -82,9 +88,30 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   );
   if (missing.length) throw new Error(`Unknown scenarios: ${missing.join(", ")}`);
   const selected = all.filter(({ scenario }) => !options.only || options.only.has(scenario.id));
+  if (options.surface === "phone")
+    selected.sort((a, b) => Number(authoredSetup(b.scenario)) - Number(authoredSetup(a.scenario)));
   const capturedAt = new Date().toISOString();
-  const entries: CaptureEntry[] = [];
-  const failed: CaptureManifest["failed"][number][] = [];
+  const prior = options.resume
+    ? await readManifest(out).catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      })
+    : undefined;
+  const entries = new Map<string, CaptureEntry>();
+  const failed = new Map<string, CaptureManifest["failed"][number]>();
+  if (prior) {
+    for (const item of await validatedResumeEntries(out, prior))
+      entries.set(capturePath(item), item);
+    for (const item of prior.failed) failed.set(capturePath(item), item);
+  }
+  const sort = (a: CaptureIdentity, b: CaptureIdentity) =>
+    capturePath(a).localeCompare(capturePath(b));
+  const manifest = (): CaptureManifest => ({
+    version: 1,
+    commit: prior?.commit ?? commit,
+    capturedAt: prior?.capturedAt ?? capturedAt,
+    captures: [...entries.values()].sort(sort),
+    failed: [...failed.values()].sort(sort),
+  });
   const nonce = NodeCrypto.randomBytes(4).toString("hex");
   let index = 0;
   const web: Array<() => Promise<void>> = [];
@@ -95,6 +122,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       : await readHost(options.reuseInstance, process.env, true);
   if (
     reused &&
+    options.surface !== "phone" &&
     (options.surface !== "web" ||
       selected.some(
         ({ scenario }) =>
@@ -116,17 +144,11 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     reused === undefined ? usingHost(name, body) : body(reused);
   const needsDevice =
     options.surface !== "web" && selected.some(({ scenario }) => scenario.open.phone);
-  const launcher = process.env.KIN_SIM_AGENT_DEVICE;
-  const app = process.env.KIN_SIM_APP_ID;
-  if (needsDevice && (!launcher || !app))
+  if (needsDevice && (options.surface !== "phone" || !reused))
     throw new Error(
-      "Phone captures require KIN_SIM_AGENT_DEVICE from device_open and KIN_SIM_APP_ID for the installed dev client",
+      "Run native captures separately: --surface phone --reuse-instance <running isolated name>",
     );
-  const device =
-    needsDevice && launcher && app ? agentDevice(parseDeviceArgv(launcher), app) : undefined;
-  const platform = process.env.KIN_SIM_PHONE_PLATFORM ?? "ios";
-  if (needsDevice && !["ios", "android"].includes(platform))
-    throw new Error("KIN_SIM_PHONE_PLATFORM must be ios or android");
+  const device = needsDevice ? phoneSession() : undefined;
 
   for (const { scenario, source } of selected) {
     const simulation =
@@ -160,11 +182,12 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         as: scenario.as,
         covers: scenario.covers,
       });
+      if (group.every((pose) => entries.has(capturePath(identity(pose))))) continue;
       (surface === "web" ? web : phone).push(async () => {
         const complete = new Set<string>();
         let operationError: unknown;
         try {
-          options.signal?.throwIfAborted();
+          if (options.signal?.aborted) return;
           await useHost(name, async (host) => {
             try {
               const signedIn = surface === "web" ? await signInWeb(host, scenario) : undefined;
@@ -173,9 +196,14 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                 options.signal?.throwIfAborted();
                 const item = identity(pose);
                 const path = capturePath(item);
+                if (entries.has(path)) {
+                  complete.add(path);
+                  continue;
+                }
                 try {
                   const dir = await ensureOutsideProtected(NodePath.join(out, path));
                   let kitSummary;
+                  let motion = scenario.motion === true;
                   if (signedIn) {
                     const size = webSizes.find(({ width }) => width === pose.size)!;
                     kitSummary = await runWeb(
@@ -189,51 +217,32 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                   } else {
                     if (!device || typeof pose.size === "number" || !scenario.open.phone)
                       throw new Error("Phone capture is not configured");
-                    const link = host.route(scenario.open.phone);
-                    const kit = await runPhone({
-                      device,
+                    const phone = await capturePhonePose({
+                      host,
+                      phone: device,
                       scenario,
+                      source,
                       theme: pose.theme,
                       size: pose.size,
-                      out: dir,
-                      link,
-                      measure: (_device, dir) =>
-                        measurePhoneFrame(
-                          dir,
-                          measuringDevice(launcher!),
-                          safePort(process.env.KIN_SIM_METRO_PORT ?? "8081"),
-                          process.env.KIN_SIM_METRO_TARGET,
-                          true,
-                        ),
-                      prepare: async () => {
-                        const pairing = await host.verify([
-                          "phone",
-                          "pair",
-                          "--as",
-                          personFor(scenario.as),
-                          ...(platform === "android" ? ["--android"] : []),
-                        ]);
-                        await device.open(pairing.split("\n")[0]!);
-                        await device.settle("idle");
-                        await scenario.setup?.(host.sim);
-                        await applyControls(host.sim, scenario, source);
-                      },
+                      dir,
                     });
-                    kitSummary = kit.pending
-                      ? { pending: true as const }
-                      : { findings: kit.findings?.length ?? 0, targets: kit.targets?.length ?? 0 };
+                    motion = phone.motion;
+                    kitSummary = { findings: phone.findings, targets: phone.targets };
                   }
-                  entries.push({
+                  const entry = {
                     ...item,
+                    commit,
                     shot: `${path}/shot.png`,
                     kit: `${path}/kit.json`,
                     kitSummary,
-                    ...(scenario.motion ? { motion: `${path}/motion/motion.json` } : {}),
-                  });
+                    ...(motion ? { motion: `${path}/motion/motion.json` } : {}),
+                  };
+                  entries.set(path, entry);
+                  failed.delete(path);
                   options.log?.(path);
                 } catch (error) {
                   const message = String(error).replace(/#(?:token=)?[\w-]{8,}/g, "#[redacted]");
-                  failed.push({ ...item, error: message });
+                  failed.set(path, { ...item, error: message });
                   options.log?.(`${path} FAILED: ${message}`);
                 }
                 complete.add(path);
@@ -248,7 +257,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
           options.log?.(`${name} FAILED: ${message}`);
           for (const pose of group) {
             const item = identity(pose);
-            if (!complete.has(capturePath(item))) failed.push({ ...item, error: message });
+            const path = capturePath(item);
+            if (!complete.has(path) && !entries.has(path))
+              failed.set(path, { ...item, error: message });
           }
           if (
             error instanceof AggregateError ||
@@ -259,12 +270,18 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       });
     }
   }
-  if (!web.length && !phone.length) throw new Error("No scenarios name a requested surface");
+  if (!web.length && !phone.length && !prior)
+    throw new Error("No scenarios name a requested surface");
   await NodeFSP.mkdir(out, { recursive: true });
-  if ((await NodeFSP.readdir(out)).length > 0)
-    throw new Error(`Output directory is not empty: ${out}; choose a fresh --out`);
-  await (await NodeFSP.open(NodePath.join(out, ".capture-run"), "wx", 0o600)).close();
+  const files = await NodeFSP.readdir(out);
+  if (files.length > 0 && (!options.resume || !files.includes(".capture-run")))
+    throw new Error(`Output is not a resumable capture directory: ${out}; choose a fresh --out`);
+  if (!files.includes(".capture-run"))
+    await (await NodeFSP.open(NodePath.join(out, ".capture-run"), "wx", 0o600)).close();
+  const lock = NodePath.join(out, ".capture-active");
+  await (await NodeFSP.open(lock, "wx", 0o600)).close();
   const workerFailures: unknown[] = [];
+  let checkpoint = Promise.resolve();
   const runQueue = async (queue: Array<() => Promise<void>>, concurrency: number) => {
     const pending = queue.values();
     await Promise.all(
@@ -275,25 +292,26 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
           } catch (error) {
             workerFailures.push(error);
           }
+          checkpoint = checkpoint.then(() => writeManifest(out, manifest()));
+          await checkpoint;
         }
       }),
     );
   };
-  await runQueue(web, reused === undefined ? jobs : 1);
-  await runQueue(phone, 1);
-  const sort = (a: CaptureIdentity, b: CaptureIdentity) =>
-    capturePath(a).localeCompare(capturePath(b));
-  const manifest: CaptureManifest = {
-    version: 1,
-    commit,
-    capturedAt,
-    captures: entries.sort(sort),
-    failed: failed.sort(sort),
-  };
-  await writeManifest(out, manifest);
-  options.log?.(`${entries.length} captured, ${failed.length} failed · ${out}/manifest.json`);
-  if (workerFailures.length) throw new AggregateError(workerFailures, "Capture workers failed");
-  return manifest;
+  return withCleanup(
+    async () => {
+      await writeManifest(out, manifest());
+      await runQueue(web, reused === undefined ? jobs : 1);
+      await runQueue(phone, 1);
+      const result = manifest();
+      options.log?.(`${entries.size} captured, ${failed.size} failed · ${out}/manifest.json`);
+      if (workerFailures.length) throw new AggregateError(workerFailures, "Capture workers failed");
+      options.signal?.throwIfAborted();
+      return result;
+    },
+    () => NodeFSP.unlink(lock),
+    "Capture and output lock release failed",
+  );
 }
 
 class CaptureError extends Schema.TaggedError<CaptureError>()("CaptureError", {
@@ -314,8 +332,13 @@ async function captureCli(options: CaptureOptions) {
       });
       options.log?.(`gallery: ${result.page}`);
     }
-    if (manifest.failed.length)
-      throw new Error(`${manifest.failed.length} captures failed; see manifest.json`);
+    const selectedFailures = manifest.failed.filter(
+      (failure) =>
+        (!options.surface || failure.surface === options.surface) &&
+        (!options.only || options.only.has(failure.scenario)),
+    );
+    if (selectedFailures.length)
+      throw new Error(`${selectedFailures.length} requested captures failed; see manifest.json`);
   } finally {
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
@@ -337,8 +360,9 @@ const command = Command.make(
     out: Flag.String("out").pipe(Flag.optional),
     jobs: Flag.Int("jobs").pipe(Flag.withDefault(4)),
     reuseInstance: Flag.String("reuse-instance").pipe(Flag.optional),
+    resume: Flag.Boolean("resume").pipe(Flag.withDefault(false)),
   },
-  ({ only, surface, out, jobs, reuseInstance }) =>
+  ({ only, surface, out, jobs, reuseInstance, resume }) =>
     Effect.tryPromise({
       try: () =>
         captureCli({
@@ -348,6 +372,7 @@ const command = Command.make(
           ...(Option.isSome(surface) ? { surface: surface.value } : {}),
           ...(Option.isSome(out) ? { out: out.value } : {}),
           jobs,
+          resume,
           ...(Option.isSome(reuseInstance) ? { reuseInstance: reuseInstance.value } : {}),
           log: console.log,
         }),
@@ -365,7 +390,43 @@ export const compareCommand = Command.make(
     }),
 );
 
-export const captureCommand = command.pipe(Command.withSubcommands([compareCommand]));
+const phoneCommand = Command.make(
+  "phone",
+  {
+    action: Argument.String("action"),
+    name: Flag.String("name").pipe(Flag.withDefault("simphone")),
+    as: Flag.String("as").pipe(Flag.withDefault("owner")),
+    cold: Flag.Boolean("cold").pipe(Flag.withDefault(false)),
+    out: Flag.String("out").pipe(Flag.optional),
+    only: Flag.String("only").pipe(Flag.optional),
+  },
+  ({ action, name, as, cold, out, only }) =>
+    Effect.tryPromise({
+      try: async () => {
+        if (action === "connect" || action === "disconnect") {
+          const { runPhoneCli } = await import("../phone/run.ts");
+          await runPhoneCli([action, "--instance", name, "--as", as, ...(cold ? ["--cold"] : [])]);
+        } else if (action === "prove" && Option.isSome(out)) {
+          const { provePhone } = await import("../phone/prove.ts");
+          await provePhone(
+            name,
+            out.value,
+            new Set(Option.isSome(only) ? only.value.split(",") : []),
+          );
+        } else if (action === "report" && Option.isSome(out)) {
+          const { reportPhone } = await import("../phone/report.ts");
+          process.stdout.write(await reportPhone(out.value));
+        } else {
+          throw new Error(
+            "Use phone connect, disconnect, prove --out <dir>, or report --out <run>",
+          );
+        }
+      },
+      catch: (error) => new CaptureError({ message: String(error) }),
+    }),
+);
+
+export const captureCommand = command.pipe(Command.withSubcommands([compareCommand, phoneCommand]));
 
 export const runCaptureCli = (argv: ReadonlyArray<string>) =>
   Command.runWith(captureCommand, { version: "1.0.0" })(argv).pipe(

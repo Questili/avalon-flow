@@ -1,22 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- wraps exactly the device session command supplied by the caller.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
-import * as NodePath from "node:path";
 import type { CaptureDevice } from "./phone.ts";
-
-export function parseDeviceArgv(value: string): readonly [string, ...string[]] {
-  const raw = value.trimStart().startsWith("[") ? (JSON.parse(value) as unknown) : [value];
-  if (
-    !Array.isArray(raw) ||
-    !raw.every((part): part is string => typeof part === "string") ||
-    !raw[0] ||
-    !NodePath.isAbsolute(raw[0])
-  )
-    throw new Error(
-      "KIN_SIM_AGENT_DEVICE must be an absolute command path or a JSON argv array with its exact target flags",
-    );
-  return [raw[0], ...raw.slice(1)];
-}
+export { parseDeviceArgv } from "../kit/phone/device.ts";
 
 export async function invokeAgentDevice(
   command: string,
@@ -32,7 +18,7 @@ export async function invokeAgentDevice(
         maxBuffer: 16 * 1024 * 1024,
       },
       (error, output) => {
-        if (error === null) resolve(output);
+        if (error === null || output.trimStart().startsWith("{")) resolve(output);
         // Failed child-process errors can include a disposable pairing link in their argv.
         else
           reject(
@@ -58,15 +44,16 @@ export function agentDevice(
   app: string,
   invoke = invokeAgentDevice,
 ): CaptureDevice {
+  const result = (...args: string[]) => invoke(command, [...args, ...target, "--json"]);
   const run = async (...args: string[]) => {
-    await invoke(command, [...args, ...target, "--json"]);
+    await result(...args);
   };
   const file = async (path: string) => {
     if (!(await NodeFSP.stat(path)).isFile())
       throw new Error(`agent-device produced no local artifact: ${path}`);
   };
   return {
-    open: (link) => run("open", app, link, "--relaunch"),
+    open: (link) => run("open", app, link),
     tap: (name) => run("press", name),
     type: async (value, name) => {
       if (name) await run("press", name);
@@ -77,10 +64,11 @@ export function agentDevice(
       await file(path);
     },
     record: async (path) => {
-      await run("record", "start", path);
+      await run("record", "start", path, "--scope", "app", "--hide-touches");
       return async () => {
-        await run("record", "stop");
+        const stopped = (await result("record", "stop")) as { telemetryPath?: string } | undefined;
         await file(path);
+        return stopped?.telemetryPath;
       };
     },
     setAppearance: (theme) => run("settings", "appearance", theme),
@@ -92,9 +80,9 @@ export function agentDevice(
       ),
     settle: (condition) =>
       condition === "idle"
-        ? run("wait", "stable", "500", "30000")
+        ? run("wait", "stable", "300", "12000")
         : "text" in condition
-          ? run("wait", "text", condition.text, "30000")
+          ? run("wait", "text", condition.text, "12000")
           : run("wait", String(condition.ms)),
     scroll: (pixels, name) =>
       run(
