@@ -2030,6 +2030,26 @@ export const KIN_PLACES = [
     "form": true
   },
   {
+    "id": "developer-panel",
+    "name": "Developer mode, what Avalon Flow's rules stopped and why a reply, notification or scheduled run didn't happen",
+    "web": [
+      "settings",
+      "section:Developer"
+    ],
+    "phone": [
+      "SettingsKin",
+      "KinDeveloper"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Off until turned on per device. The web opens it from a corner marker, the palette, its shortcut and a hint beside a reply; the phone from Settings and a reply's or message's long-press sheet.",
+    "form": false
+  },
+  {
     "id": "kins-computer",
     "name": "Avalon Flow's computer, its space and backups, what stops agents now, and the fixes",
     "web": [
