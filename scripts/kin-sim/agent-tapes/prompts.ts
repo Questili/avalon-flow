@@ -55,6 +55,27 @@ export const fixtureTools = [
   },
 ] as const;
 
+export const chartTool = {
+  name: "kin_chart",
+  description: "Stage a chart using only the invented figures supplied in the request.",
+  parameters: object(
+    {
+      chart: { enum: ["bar", "line"] },
+      title: string,
+      caption: string,
+      unit: object({ kind: { const: "count" } }),
+      labels: { type: "array", items: string },
+      series: {
+        type: "array",
+        items: object({ name: string, values: { type: "array", items: { type: "number" } } }),
+      },
+      target: object({ name: string, value: { type: "number" } }),
+      valueLabels: { type: "boolean" },
+    },
+    ["chart", "title", "unit", "labels", "series"],
+  ),
+} as const;
+
 export type TurnMode = "direct" | "group" | "interrupt" | "overlap";
 export interface Prompt {
   readonly id: string;
@@ -343,6 +364,57 @@ export const prompts: ReadonlyArray<Prompt> = [
     "overlap",
   ),
 ];
+
+export const stressPrompts = [
+  p(
+    "paragraph-wall",
+    "very-long",
+    "Write one continuous paragraph of around 750 words about the invented Orbit Dental launch rehearsal. No headings, breaks or list.",
+    "one dense paragraph",
+  ),
+  p(
+    "dense-proof-table",
+    "markdown",
+    "Write a 35-row Markdown table of invented print proofs. Include eight columns, with a full sentence in the final column. No ellipses or omissions.",
+    "long and wide table",
+  ),
+  p(
+    "long-js-fixture",
+    "markdown",
+    "Write a 90-line fenced JavaScript fixture of invented print orders under the heading Ambermill fixture. Only data and simple formatting; no filesystem or network code.",
+    "long code fence",
+  ),
+  p(
+    "lookup-train",
+    "several-tools",
+    "Propose ten separate record_get calls in one @kin-tools line, keys W-1 to W-10. State that the data hasn't been returned.",
+    "ten independent small reads",
+  ),
+  p(
+    "card-then-rationale",
+    "choice",
+    "Start with 'The mockups are ready.' Then propose a kin_ask with Print proof and Review PDF. After the directive, give three short reasons why checking both would help.",
+    "card between visible segments",
+  ),
+  p(
+    "quote-then-answer",
+    "quote",
+    "Quote my exact words ‘Keep the blue cover, but wait for Anita’ as a blockquote, then answer with a short confirmation and a separate question.",
+    "quoted human text followed by a reply",
+  ),
+  p(
+    "mixed-direction-wall",
+    "rtl-emoji",
+    "Write 12 alternating Arabic and English bullets for Ambermill Studio. Mix Arabic digits, W-4, emoji 🪴👩🏽‍💻 and inline code. Keep the alternating order.",
+    "dense bidirectional spans",
+  ),
+  p(
+    "cover-proofs-chart",
+    "chart",
+    "Propose kin_chart titled Cover proofs completed, a bar count chart of North 9, Central 5 and South 3, with value labels. No other data. Note North is highest.",
+    "actual chart with three supplied values",
+  ),
+] as const;
 
 export const instructions = (agent: Prompt["agent"]) =>
   `You are ${agent === "chief" ? "Chief of staff" : "Finance"} in Avalon Flow at Ambermill Studio, an invented fixture. Only discuss invented people and companies. Don't invent tool outcomes, promise sends, confirm proposals, or claim writes completed. Use only the supplied tools. This is one model response: call any tools now, but do not claim their results before you receive them.`;

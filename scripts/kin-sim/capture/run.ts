@@ -101,7 +101,11 @@ export const parseWebPoses = (input: string) =>
     "web",
   );
 
-export function assertReusableWebBrand(brand: SimBrand | undefined, unbranded = false) {
+export function assertReusableCaptureBrand(
+  brand: SimBrand | undefined,
+  { surface, unbranded }: Pick<CaptureOptions, "surface" | "unbranded">,
+) {
+  if (surface === "phone") return;
   if (unbranded) {
     if (brand?.variant !== "unbranded" || brand.profile !== "web")
       throw new Error("--unbranded needs an instance started with up --unbranded");
@@ -191,15 +195,20 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       (!options.onlyAuthored || !examples.includes(scenario)) &&
       (!options.only || options.only.has(scenario.id)),
   );
-  if (options.surface === "phone")
-    selected.sort((a, b) => Number(authoredSetup(b.scenario)) - Number(authoredSetup(a.scenario)));
+  if (options.surface === "phone") {
+    const roles = ["owner", "co-owner", "lead", "teammate"];
+    selected.sort(
+      (a, b) =>
+        roles.indexOf(phoneRole(a.scenario)) - roles.indexOf(phoneRole(b.scenario)) ||
+        Number(authoredSetup(b.scenario)) - Number(authoredSetup(a.scenario)),
+    );
+  }
   const capturedAt = new Date().toISOString();
   const reused =
     options.reuseInstance === undefined
       ? undefined
       : await readHost(options.reuseInstance, process.env, true);
-  if (reused && options.surface !== "phone")
-    assertReusableWebBrand(reused.brand, options.unbranded);
+  if (reused) assertReusableCaptureBrand(reused.brand, options);
   const expectedWebBrand = reused
     ? reused.brand
     : options.surface === "phone"

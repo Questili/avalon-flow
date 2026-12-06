@@ -1,3 +1,5 @@
+import type { MeasuredFacePose } from "../kit/phone/collect.ts";
+
 type Frame = {
   readonly x: number;
   readonly y: number;
@@ -10,6 +12,7 @@ type RenderedNode = {
   readonly parent?: number | null;
   readonly host: string;
   readonly component?: string;
+  readonly facePose?: MeasuredFacePose;
   readonly hidden?: boolean;
   readonly action?: boolean;
   readonly disabled?: boolean;
@@ -23,9 +26,11 @@ export type RenderedPhoneWitness = (
   | { readonly component: string }
   | { readonly text: string }
   | { readonly label: string }
+  | { readonly facePose: MeasuredFacePose }
 ) & {
   readonly host?: string;
   readonly component?: string;
+  readonly facePose?: MeasuredFacePose;
   readonly text?: string;
   readonly label?: string;
   readonly minimumHeight?: number;
@@ -77,7 +82,7 @@ export function requireRenderedWitness(tree: RenderedTree, witness: RenderedPhon
     );
   };
   const match = nodes.find(
-    ({ id, host, component, rect, hidden, text, label }) =>
+    ({ id, host, component, facePose, rect, hidden, text, label }) =>
       frame &&
       rect &&
       !hidden &&
@@ -89,6 +94,7 @@ export function requireRenderedWitness(tree: RenderedTree, witness: RenderedPhon
       (witness.host === undefined || host === witness.host) &&
       (witness.component === undefined || component === witness.component) &&
       containsLayers(id, rect) &&
+      (witness.facePose === undefined || facePose === witness.facePose) &&
       rect.x >= frame.x + (inset?.left ?? 0) &&
       rect.y >= frame.y + (inset?.top ?? 0) &&
       rect.x + rect.width <= frame.x + frame.width - (inset?.right ?? 0) + 1 &&
@@ -96,7 +102,7 @@ export function requireRenderedWitness(tree: RenderedTree, witness: RenderedPhon
   );
   if (!match?.rect)
     throw new Error(
-      `No visible rendered phone witness: ${witness.text ?? witness.label ?? witness.component ?? witness.host}`,
+      `No visible rendered phone witness: ${witness.text ?? witness.label ?? witness.facePose ?? witness.component ?? witness.host}`,
     );
   return match.rect;
 }

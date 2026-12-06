@@ -90,39 +90,86 @@ export function agentDevice(
       throw new Error(`No unique phone confirmation button: ${label} in ${title}`);
     return `@${matches[0]!.ref}${screen.refsGeneration === undefined ? "" : `~s${screen.refsGeneration}`}`;
   };
-  const matchingRef = async (cue: string, actionable: boolean) => {
+  const belowPrefix = "ax-below:";
+  const withinPrefix = "ax-within:";
+  const matchingRef = async (
+    cue: string,
+    anchor?: string,
+    relation: "below" | "within" = "below",
+  ) => {
     const screen = (await result("snapshot")) as Awaited<ReturnType<PhoneSession["snapshot"]>>;
     const frame = screen.nodes.find((node) => node.type === "Application")?.rect;
-    const matches = screen.nodes.filter((node) => {
+    const visible = screen.nodes.filter((node) => {
       const rect = node.rect;
       return (
         node.type !== "Application" &&
-        node.label?.includes(cue) &&
         rect !== undefined &&
         rect.width > 0 &&
         rect.height > 0 &&
-        (!actionable || node.hittable !== false) &&
         (frame === undefined ||
           (rect.y >= frame.y && rect.y + rect.height <= frame.y + frame.height))
       );
     });
+    let candidates = visible;
+    if (anchor !== undefined) {
+      const anchors = visible.filter((node) =>
+        relation === "below"
+          ? node.label === anchor
+          : (node.type === "Group" && node.label === anchor) ||
+            (node.type === "NavigationBar" && node.identifier === anchor),
+      );
+      if (anchors.length !== 1) throw new Error(`No unique visible phone section: ${anchor}`);
+      const parent = anchors[0]!;
+      if (relation === "below") {
+        candidates = visible.filter((node) => node.rect!.y >= parent.rect!.y + parent.rect!.height);
+      } else {
+        const parents = new Map(screen.nodes.map(({ index, parentIndex }) => [index, parentIndex]));
+        candidates = visible.filter((node) => {
+          let index = node.parentIndex;
+          const visited = new Set<number>();
+          while (index !== undefined && !visited.has(index)) {
+            if (index === parent.index) return true;
+            visited.add(index);
+            index = parents.get(index);
+          }
+          return false;
+        });
+      }
+    }
+    const matches = candidates.filter(
+      (node) =>
+        (anchor === undefined ? node.label?.includes(cue) : node.label === cue) &&
+        node.hittable !== false,
+    );
     const exact = matches.filter((node) => node.label === cue);
     const nodes = exact.length ? exact : matches;
-    if (nodes.length > 1 && actionable) throw new Error(`Ambiguous phone label: ${cue}`);
+    if (nodes.length > 1) throw new Error(`Ambiguous phone label: ${cue}`);
     const node = nodes[0];
     if (!node) return undefined;
     return `@${node.ref}${screen.refsGeneration === undefined ? "" : `~s${screen.refsGeneration}`}`;
   };
   const resolveTarget = async (selector: string) => {
     if (selector.startsWith(dialogPrefix)) return dialogButton(selector);
-    if (!selector.startsWith(labelPrefix)) return selector;
-    const cue = selector.slice(labelPrefix.length);
-    const found = await matchingRef(cue, true);
+    const prefix = [labelPrefix, belowPrefix, withinPrefix].find((value) =>
+      selector.startsWith(value),
+    );
+    if (!prefix) return selector;
+    const encoded = selector.slice(prefix.length);
+    const target: unknown = prefix === labelPrefix ? [encoded] : JSON.parse(encoded);
+    if (
+      !Array.isArray(target) ||
+      target.length !== (prefix === labelPrefix ? 1 : 2) ||
+      !target.every((value) => typeof value === "string" && value.length > 0)
+    )
+      throw new Error("Invalid phone label target");
+    const [cue, anchor] = target as [string, string?];
+    const found = await matchingRef(cue, anchor, prefix === withinPrefix ? "within" : "below");
     if (found === undefined) throw new Error(`No actionable phone label: ${cue}`);
     return found;
   };
   return {
     open: (link) => run("open", app, link),
+    findText: (name) => run("find", "text", name, "click"),
     longpress: async (name, ms = 650) => run("longpress", await resolveTarget(name), String(ms)),
     tap: async (name) => run("press", await resolveTarget(name)),
     type: async (value, name) => {
@@ -163,10 +210,35 @@ export function agentDevice(
       }
       const cue = name.slice(labelPrefix.length);
       for (let pass = 0; pass <= 6; pass++) {
-        if ((await matchingRef(cue, false)) !== undefined) return;
+        if ((await matchingRef(cue)) !== undefined) return;
         if (pass < 6) await run("scroll", direction, "--pixels", distance);
       }
-      throw new Error(`Phone label did not scroll into view: ${cue}`);
+      throw new Error(`Phone action did not scroll into view: ${cue}`);
+    },
+  };
+}
+
+export function cachePoseSettings(source: CaptureDevice) {
+  let theme: Parameters<CaptureDevice["setAppearance"]>[0] | undefined;
+  let size: Parameters<CaptureDevice["setTextSize"]>[0] | undefined;
+  const device: CaptureDevice = {
+    ...source,
+    setAppearance: async (next) => {
+      if (theme === next) return;
+      await source.setAppearance(next);
+      theme = next;
+    },
+    setTextSize: async (next) => {
+      if (size === next) return;
+      await source.setTextSize(next);
+      size = next;
+    },
+  };
+  return {
+    device,
+    reset: () => {
+      theme = undefined;
+      size = undefined;
     },
   };
 }

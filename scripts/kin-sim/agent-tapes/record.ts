@@ -12,7 +12,7 @@ import { captureHostLabel } from "../core/instance.ts";
 import type { TapeEntry } from "../types.ts";
 import { plan } from "./plan.ts";
 import type { Prompt } from "./prompts.ts";
-import type { FreeModel, Generation } from "./provider.ts";
+import type { HostedModel, Generation } from "./provider.ts";
 
 export const methods = {
   list: "kin.chats.subscribe",
@@ -28,8 +28,8 @@ export interface AgentTapeHeader {
   readonly seed: string;
   readonly recordedAt: string;
   readonly agentTape: {
-    readonly model: FreeModel | null;
-    readonly source: "opencode" | "offline-fixture";
+    readonly model: HostedModel | null;
+    readonly source: "hosted" | "offline-fixture";
     readonly prompt: Prompt;
     readonly chatId: string;
     readonly host: string;
@@ -38,6 +38,7 @@ export interface AgentTapeHeader {
     readonly rejected: ReadonlyArray<ReturnType<typeof plan>["rejected"]>;
     readonly outcomes: ReadonlyArray<ReadonlyArray<{ name: string; status: string }>>;
     readonly concurrentWriters: number;
+    readonly observations?: ReadonlyArray<string>;
   };
 }
 
@@ -120,7 +121,7 @@ export async function assertRecordingInstance(instance: Instance) {
 export async function recordTape(
   instance: Instance,
   prompt: Prompt,
-  model: FreeModel | null,
+  model: HostedModel | null,
   generations: ReadonlyArray<Generation>,
   destination: string,
 ) {
@@ -223,7 +224,7 @@ export async function recordTape(
       methods.chat,
       { chatId },
       {
-        timeoutMs: 95_000,
+        timeoutMs: 32_000,
         until: (items) => {
           for (const event of items as ReadonlyArray<Event>) {
             if (event._tag === "backlog" || event._tag === "reset") ready();
@@ -289,7 +290,7 @@ export async function recordTape(
       return rpc.call("kin.messages.send", {
         chatId,
         clientMessageId: ids[index],
-        body: `[kv:${ids[index]}] ${prompt.text}`,
+        body: `[kv:${ids[index]}] ${mention === undefined ? "" : `@${agents[index]!.name} `}${prompt.text}`,
         ...(mention === undefined ? {} : { mentions: [mention] }),
       });
     };
@@ -318,7 +319,7 @@ export async function recordTape(
       recordedAt: standard.recordedAt,
       agentTape: {
         model,
-        source: model === null ? "offline-fixture" : "opencode",
+        source: model === null ? "offline-fixture" : "hosted",
         prompt,
         chatId,
         host,
@@ -326,6 +327,29 @@ export async function recordTape(
         generations,
         rejected: plans.map((entry) => entry.rejected),
         concurrentWriters,
+        observations: generations.flatMap((generation, index) => {
+          const text = generation.chunks
+            .map((item) => item.text)
+            .join("")
+            .trim();
+          return [
+            ...(generation.proposalError === undefined ? [] : [generation.proposalError]),
+            ...(plans[index]!.rejected.length === 0 ? [] : ["At least one tool proposal rejected"]),
+            ...(text.length > 240 && prompt.shape === "one-line"
+              ? ["Rambled in a one-line prompt"]
+              : []),
+            ...(text === "" ? ["No visible model text"] : []),
+            ...(/can(?:not|'t) access|cannot provide|won't pretend|I can’t/i.test(text)
+              ? ["Refusal wording"]
+              : []),
+            ...(generation.finish !== "stop" && model !== null
+              ? [`Provider finish: ${generation.finish}`]
+              : []),
+            ...(prompt.mode === "overlap" && concurrentWriters < 2
+              ? ["No simultaneous writers observed"]
+              : []),
+          ];
+        }),
         outcomes: ids.map((id) => {
           try {
             const saved = JSON.parse(

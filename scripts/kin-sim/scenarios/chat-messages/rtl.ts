@@ -1,12 +1,9 @@
-import { backlogScene, web } from "./fixtures.ts";
+import { hostedScenario } from "../../agent-tapes/scenario.ts";
+import { web } from "./fixtures.ts";
 
-export default backlogScene("rtl", "Right-to-left message with a date and an English identifier", {
+export default hostedScenario(import.meta.url, "arabic-review", {
+  id: "chat-messages.rtl",
+  title: "Right-to-left reply with an English project name and emoji",
   covers: web("message", "rtl-body"),
-  messages: [
-    {
-      by: "viewer",
-      body: "النسخة الجديدة جاهزة للمراجعة. نلتقي يوم الخميس الساعة ٤:٣٠ مع فريق Ambermill.",
-    },
-  ],
-  settle: { text: "النسخة الجديدة جاهزة للمراجعة." },
+  witness: "contains:نقدّر وقتكم",
 });

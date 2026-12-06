@@ -91,7 +91,7 @@ export function bridge(send: (message: Message) => void, directory: string) {
           controller.signal,
           timeline.beforeTools.at(-1)?.atMs,
         );
-        await NodeTimersPromises.setTimeout(150, undefined, { signal: controller.signal });
+        await NodeTimersPromises.setTimeout(650, undefined, { signal: controller.signal });
         send(reply);
       } catch {
         send(
