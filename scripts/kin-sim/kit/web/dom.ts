@@ -126,18 +126,20 @@ export function readScreen() {
       height: el.clientHeight,
     };
     const control =
-      el.matches(
-        'button, a[href], area[href], input:not([type="hidden"]), select, textarea, summary, label, [contenteditable]:not([contenteditable="false"]), [tabindex], [onclick], [role~="button"], [role~="link"], [role~="checkbox"], [role~="radio"], [role~="tab"], [role~="switch"], [role^="menuitem"], [role~="combobox"], [role~="option"], [role~="slider"], [role~="textbox"]',
-      ) &&
+      ((el instanceof HTMLElement && el.onclick !== null) ||
+        el.matches(
+          'button, a[href], area[href], input:not([type="hidden"]), select, textarea, summary, label, [contenteditable]:not([contenteditable="false"]), [tabindex], [onclick], [role~="button"], [role~="link"], [role~="checkbox"], [role~="radio"], [role~="tab"], [role~="switch"], [role^="menuitem"], [role~="combobox"], [role~="option"], [role~="slider"], [role~="textbox"]',
+        )) &&
       !el.matches(":disabled, [aria-disabled=true]") &&
       el.closest("[inert]") === null;
     const button = el.matches(
-      'button, [role~="button"], input:is([type="button"],[type="submit"],[type="reset"])',
+      'button, [role~="button"], [data-slot="button"], input:is([type="button"],[type="submit"],[type="reset"])',
     );
     const primaryHint = el.getAttribute("data-variant") ?? el.getAttribute("data-kind") ?? "";
     const bg = color(css.backgroundColor);
     return {
       i,
+      tag: el.localName,
       parent,
       rect,
       clipRect,
@@ -163,7 +165,9 @@ export function readScreen() {
       fill: css.backgroundColor,
       control,
       button,
-      primary: /^(primary|default|solid)$/.test(primaryHint) || el.matches("[data-primary=true]"),
+      primary:
+        /^(primary|default|solid)$/.test(primaryHint) ||
+        el.matches("[data-primary=true], .bg-primary"),
       replaced: el.matches("img, svg, video, canvas, object, embed, iframe, picture"),
       display: css.display,
       float: css.cssFloat,
@@ -216,12 +220,9 @@ export function readScreen() {
     const rect = clipped(f.rect, positionedOutsideClip ? [] : chain.slice(1), true);
     return {
       ...f,
+      clippedRect: layout && visible(rect) ? rect : null,
       visibleRect: layout && visible(rect) && !occluded(rect, elements[f.i]!) ? rect : null,
       layout,
-      paint: {
-        color: f.fill,
-        image: f.image,
-      },
     };
   });
   const runs: Array<{
@@ -338,7 +339,7 @@ export function readScreen() {
     viewport,
     clientWidth,
     clientHeight,
-    pageScrollWidth: document.documentElement.scrollWidth,
+    pageScrollWidth: document.scrollingElement?.scrollWidth ?? document.documentElement.scrollWidth,
     nodes,
     runs,
   };
