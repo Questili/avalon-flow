@@ -209,6 +209,7 @@ async function prove(name: string, out: string, ids: ReadonlyArray<string>) {
               path: NodePath.join(out, `${basename}.png`),
               scale: "css",
               caret: "hide",
+              animations: scenario.motion === true ? "allow" : "disabled",
             });
             opened = true;
             console.log(`CAPTURED ${basename}`);

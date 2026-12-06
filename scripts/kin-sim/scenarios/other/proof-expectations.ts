@@ -23,6 +23,13 @@ export async function assertWebState(page: Page, id: string) {
       throw new Error("Cancel should be disabled while Create group is in flight");
     }
   }
+  if (id === "other.credit-note.issue-pending" || id === "other.credit-note.void-pending") {
+    await page.getByRole("alertdialog").waitFor({ state: "hidden" });
+  }
+  if (id === "other.agent-sheet.mute-pending") {
+    const mute = page.getByRole("switch", { name: "Mute notifications", exact: true });
+    await mute.and(page.locator(":disabled, [aria-disabled=true]")).waitFor();
+  }
   const pendingButtons: Readonly<Record<string, ReadonlyArray<string>>> = {
     "other.agent-page.pause-pending": ["Pause Finance"],
     "other.goals.mark-reached-pending": ["Mark reached", "Remove goal"],
@@ -37,7 +44,7 @@ export async function assertWebState(page: Page, id: string) {
     "other.credit-note.save-pending": ["Save draft", "Cancel"],
   };
   for (const label of pendingButtons[id] ?? []) {
-    if (!(await page.getByRole("button", { name: label, exact: true }).first().isDisabled())) {
+    if (!(await page.getByRole("button", { name: label, exact: true }).isDisabled())) {
       throw new Error(`${label} should be disabled while its write is in flight`);
     }
   }
