@@ -9,7 +9,7 @@ import type { Role, Variant } from "./types.local.ts";
 export interface CaptureIdentity extends Variant {
   readonly scenario: string;
   readonly title: string;
-  readonly role: Role;
+  readonly as: Role;
   readonly covers: ReadonlyArray<string>;
 }
 

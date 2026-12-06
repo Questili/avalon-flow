@@ -171,13 +171,33 @@ export async function startMotion(page: Page, dir: string) {
           .png()
           .toFile(NodePath.join(dir, "filmstrip.png"));
       }
+      const actions = motionNumbers(frames, observed, ended);
+      const taps = actions.flatMap((entry, index) =>
+        entry.action !== "tap" || entry.firstResponseMs === null || entry.settledMs === null
+          ? []
+          : [
+              {
+                tap: index + 1,
+                atMs: Math.round(entry.at - (frames[0]?.at ?? entry.at)),
+                firstResponseMs: entry.firstResponseMs,
+                settledMs: entry.settledMs,
+                stalledFramesAtMs: entry.stalledFramesAtMs,
+                lateChanges: entry.lateChanges.map((late) => ({
+                  fromMs: late.atMs,
+                  toMs: late.atMs,
+                  areaPct: late.changePct,
+                })),
+              },
+            ],
+      );
       await writeJson(NodePath.join(dir, "motion.json"), {
         source:
           "Chromium screencast; stalls are gaps in changed frames, not GPU presentation counts",
         discarded,
         inputs: observed.inputs,
         frames: frames.map(({ at, file }) => ({ at, file })),
-        actions: motionNumbers(frames, observed, ended),
+        actions,
+        taps,
       });
     },
   };

@@ -5,7 +5,7 @@ import * as NodePerfHooks from "node:perf_hooks";
 import * as NodeTimersPromises from "node:timers/promises";
 import { withCleanup } from "./lifecycle.ts";
 import { writeJson } from "./manifest.ts";
-import type { Settle, SimScenario, Theme } from "./types.local.ts";
+import type { Settle, SimScenario, Step, Theme } from "./types.local.ts";
 
 export type TextSize = "normal" | "largest";
 
@@ -50,7 +50,12 @@ export async function runPhone(input: {
     ? await device.record(NodePath.join(motion, "video.mp4"))
     : undefined;
   const recordedAt = NodePerfHooks.performance.now();
-  const inputs = [];
+  const inputs: Array<{
+    index: number;
+    action: Step["do"];
+    atMs: number;
+    target: string | undefined;
+  }> = [];
   await withCleanup(
     async () => {
       for (const [index, step] of (scenario.steps ?? []).entries()) {

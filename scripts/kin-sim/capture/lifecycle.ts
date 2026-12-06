@@ -3,10 +3,12 @@ export async function withCleanup<A>(
   cleanup: () => Promise<unknown>,
   onBoth: string,
 ): Promise<A> {
-  const result = await run().then(
-    (value) => ({ ok: true, value }) as const,
-    (error: unknown) => ({ ok: false, error }) as const,
-  );
+  const result = await Promise.resolve()
+    .then(run)
+    .then(
+      (value) => ({ ok: true, value }) as const,
+      (error: unknown) => ({ ok: false, error }) as const,
+    );
   try {
     await cleanup();
   } catch (error) {

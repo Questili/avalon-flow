@@ -32,7 +32,7 @@ it("compares PNG pixels independently of kit values and never treats a pending k
     const item = {
       scenario: "demo",
       title: "Demo",
-      role: "owner",
+      as: "owner",
       covers: [],
       surface: "web",
       theme: "dark",

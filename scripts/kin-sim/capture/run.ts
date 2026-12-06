@@ -138,7 +138,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         ...pose,
         scenario: scenario.id,
         title: scenario.title,
-        role: scenario.as,
+        as: scenario.as,
         covers: scenario.covers,
       });
       (surface === "web" ? web : phone).push(async () => {
@@ -327,6 +327,12 @@ export const compareCommand = Command.make(
 );
 
 export const captureCommand = command.pipe(Command.withSubcommands([compareCommand]));
+
+export const runCaptureCli = (argv: ReadonlyArray<string>) =>
+  Command.runWith(captureCommand, { version: "1.0.0" })(argv).pipe(
+    Effect.provide(NodeServices.layer),
+    Effect.runPromise,
+  );
 
 if (import.meta.main)
   Command.run(captureCommand, { version: "1.0.0" }).pipe(

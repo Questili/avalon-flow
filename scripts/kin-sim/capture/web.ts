@@ -165,6 +165,12 @@ export async function runWeb(
         await stepWeb(page, step);
       }
       await settleWeb(page, scenario.settle);
+      if (scenario.motion && (scenario.settle === "idle" || "text" in scenario.settle))
+        await page.waitForFunction(
+          "document.getAnimations().every(a => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity)",
+          null,
+          { timeout: 5_000 },
+        );
       shot = await page.screenshot({
         path: NodePath.join(dir, "shot.png"),
         scale: "css",
