@@ -67,6 +67,8 @@ function tapTarget(page: Page, target: string): Locator {
     .or(root.getByRole("tab", { name, exact: true }))
     .or(root.getByRole("option", { name, exact: true }))
     .or(root.getByRole("menuitem", { name, exact: true }))
+    .or(root.getByRole("menuitemradio", { name, exact: true }))
+    .or(root.getByRole("menuitemradio").filter({ has: page.getByText(name, { exact: true }) }))
     .or(root.getByRole("checkbox", { name, exact: true }))
     .or(root.getByRole("switch", { name, exact: true }))
     .or(root.getByRole("radio", { name, exact: true }))

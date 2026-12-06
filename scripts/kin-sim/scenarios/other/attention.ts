@@ -237,3 +237,37 @@ export const attentionOverflow = {
   ]),
   settle: { text: "12 invoices not listed here" },
 } satisfies SimScenario;
+
+const overflow = "12 more open project reminders are not listed.";
+export const attentionWorkOverflow = {
+  ...attentionOverflow,
+  id: "other.attention.project-overflow",
+  title: "Project attention: overflow is a non-interactive line",
+  covers: ["web.needs-attention-rows.empty-line-open-type-none"],
+  open: {
+    web: "/kin/$environmentId/$orgId/clients?project=P-1",
+    phone: "Open Clients › Lumen Grove patient booking app › Needs attention",
+  },
+  rules: pulse([
+    {
+      ...moneyFact(0),
+      sense: "entry_late",
+      family: "work",
+      sensitive: false,
+      key: "entry_late:W-1:simulator",
+      subject: { kind: "record", key: "W-1", title: "Confirm the proof delivery date" },
+      scope: { projectKey: "P-1" },
+      consequence: "The workshop needs the date before it can release the next print batch.",
+    },
+    {
+      ...moneyFact(1),
+      sense: "sense_overflow",
+      family: "work",
+      sensitive: false,
+      key: "sense_overflow:work:simulator",
+      subject: { kind: "overflow", key: "work", title: overflow },
+      scope: { projectKey: "P-1" },
+    },
+  ]),
+  settle: { text: overflow },
+} satisfies SimScenario;

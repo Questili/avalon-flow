@@ -1,4 +1,10 @@
-import { KinAgentPage, KinLeadsListResult, KinRecordKey } from "@t3tools/contracts";
+import {
+  KinAgentPage,
+  KinLeadsListResult,
+  KinRecordKey,
+  ServerConfig,
+  kinAgentDriverAllowed,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { agentOpen } from "./agent-page.ts";
 import { replace } from "./list-variants.ts";
@@ -237,3 +243,54 @@ export const agentChangeHistoryHuge = {
   ),
   setup: withPage(changedRows(150)),
 };
+
+const decodeConfig = Schema.decodeUnknownSync(Schema.toCodecJson(ServerConfig));
+const update = "kin.lead.update";
+const effortSteps = [
+  { do: "tap", target: "Finance › Medium" },
+  { do: "tap", target: "High" },
+] as const;
+
+function effortFixture(rule: SimRule): NonNullable<SimScenario["setup"]> {
+  return async (sim) => {
+    const { providers, settings } = decodeConfig(await sim.rpc("owner", "server.getConfig"));
+    for (const provider of providers) {
+      if (!provider.enabled || !kinAgentDriverAllowed(provider.driver, settings.kinNonClaudeAgents))
+        continue;
+      const choice = provider.models.flatMap((model) => {
+        const effort = model.capabilities?.optionDescriptors?.find(
+          (option) =>
+            option.type === "select" &&
+            ["medium", "high"].every((level) => option.options.some(({ id }) => id === level)),
+        );
+        return effort === undefined ? [] : [{ model, effort }];
+      })[0];
+      if (choice === undefined) continue;
+      const selection = {
+        instanceId: provider.instanceId,
+        model: choice.model.slug,
+        options: [{ id: choice.effort.id, value: "medium" }],
+      };
+      await withPage((page) => ({ ...page, model: selection, runsOn: selection }), [rule])(sim);
+      return;
+    }
+    throw new Error("Expected an offered model with Medium and High effort options");
+  };
+}
+
+export const agentModelPending = {
+  ...scene("model-pending", "an effort change remains pending", ["pending"], "Finance › Medium"),
+  setup: effortFixture(hang(update)),
+  steps: effortSteps,
+} satisfies SimScenario;
+
+export const agentModelRefused = {
+  ...scene(
+    "model-refused",
+    "an effort change is refused",
+    ["failed-asyncresult-isfailure-outcome-2"],
+    "You cannot read this part of the studio.",
+  ),
+  setup: effortFixture(readFault(update, "refused")),
+  steps: effortSteps,
+} satisfies SimScenario;

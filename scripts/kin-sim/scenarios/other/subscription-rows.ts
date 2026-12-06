@@ -148,24 +148,45 @@ export const subscriptionUndoPending = {
   steps: [{ do: "tap", target: "Not cancelled" }],
 } satisfies SimScenario;
 
-export const subscriptionCancelSucceeded = {
-  ...subscriptionRows(1),
-  id: "other.subscriptions.cancelled-notice",
-  title: "Subscriptions: a completed cancellation offers Undo",
-  covers: ["web.subscriptions.banner-success"],
-  async setup(sim) {
+const secondName = "Paper sample archive";
+
+function cancellationFixture(secondPending: boolean): NonNullable<SimScenario["setup"]> {
+  return async (sim) => {
     const currency = await fixtureCurrency(sim);
     const [definition, before] = rowsFixture(currency, 1);
     const [, after] = rowsFixture(currency, 1, true);
-    const [cancelled] = decodeRows(
-      after.action.kind === "replace" ? after.action.value : null,
-    ).records;
+    const readRows = (rule: SimRule) => {
+      if (rule.action.kind !== "replace") throw new Error("Expected the subscription rows");
+      return decodeRows(rule.action.value);
+    };
+    const [cancelled] = readRows(after).records;
     if (cancelled === undefined) throw new Error("Expected a cancelled subscription fixture");
+    const second = readRows(rowsFixture(currency, 2)[1]).records[1];
+    if (second === undefined) throw new Error("Expected another subscription fixture");
+    const withSecond = (rule: SimRule): SimRule => {
+      if (!secondPending) return rule;
+      const page = readRows(rule);
+      return {
+        ...rule,
+        action: {
+          kind: "replace",
+          value: {
+            ...page,
+            total: 2,
+            records: [...page.records, { ...second, title: secondName }],
+          },
+        },
+      };
+    };
     const update = "kin.work.update";
+    const matchUpdate = (key: string) => ({
+      method: update,
+      payloadContains: { key, state: "dropped" },
+    });
     await sim.setRules([
       definition,
-      { ...before, id: "other.subscription-before-cancel", times: 2 },
-      after,
+      { ...withSecond(before), id: "other.subscription-before-cancel", times: 2 },
+      withSecond(after),
       {
         ...replace(update, {
           ...cancelled,
@@ -177,10 +198,32 @@ export const subscriptionCancelSucceeded = {
           links: [],
           changes: [],
         }),
-        match: { method: update, payloadContains: { key: cancelled.key, state: "dropped" } },
+        match: matchUpdate(cancelled.key),
       },
+      ...(secondPending ? [{ ...hang(update), match: matchUpdate(second.key) }] : []),
     ]);
-  },
+  };
+}
+
+export const subscriptionCancelSucceeded = {
+  ...subscriptionRows(1),
+  id: "other.subscriptions.cancelled-notice",
+  title: "Subscriptions: a completed cancellation offers Undo",
+  covers: ["web.subscriptions.banner-success"],
+  setup: cancellationFixture(false),
   steps: [{ do: "tap", target: `Mark cancelled: ${name}` }],
   settle: { text: `Marked ${name} cancelled.` },
+} satisfies SimScenario;
+
+export const subscriptionNoticeUndoHeld = {
+  ...subscriptionCancelSucceeded,
+  id: "other.subscriptions.notice-undo-held",
+  title: "Subscriptions: the notice's Undo is disabled while a second cancellation is in flight",
+  covers: ["web.subscriptions.pending-undo"],
+  setup: cancellationFixture(true),
+  steps: [
+    ...subscriptionCancelSucceeded.steps,
+    { do: "wait", target: subscriptionCancelSucceeded.settle.text },
+    { do: "tap", target: `Mark cancelled: ${secondName}` },
+  ],
 } satisfies SimScenario;

@@ -88,7 +88,21 @@ export async function assertWebState(page: Page, id: string) {
       .getByRole("button", { name: "Try again", exact: true })
       .waitFor();
   }
+  if (id === "other.since-looked.first-visit") {
+    await page
+      .getByRole("heading", { name: "Lumen Grove patient booking app", exact: true })
+      .waitFor();
+    await page.locator('[data-slot="kin-since-looked"]').waitFor({ state: "hidden" });
+  }
+  if (id === "other.attention.project-overflow") {
+    await page
+      .getByText("12 more open project reminders are not listed.", { exact: true })
+      .and(page.locator("p"))
+      .waitFor();
+  }
   const pendingButtons: Readonly<Record<string, ReadonlyArray<string>>> = {
+    "other.subscriptions.notice-undo-held": ["Undo"],
+    "other.agent-page.model-pending": ["Medium", "Model"],
     "other.agent-page.pause-pending": ["Pause Finance"],
     "other.goals.mark-reached-pending": ["Mark reached", "Remove goal"],
     "other.company-time-zone.pending": ["Use UTC"],
