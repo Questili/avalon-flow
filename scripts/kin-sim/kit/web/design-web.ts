@@ -4,7 +4,6 @@
 import * as NodeFS from "node:fs";
 import type { Page } from "playwright-core";
 import { PNG } from "pngjs";
-import { KIN_INITIALS_TONES } from "../../../../packages/client-runtime/src/kin/kinFaces.ts";
 import type { Box } from "../../types.ts";
 import type { Screen } from "./dom.ts";
 import { sample, type typography } from "./type.ts";
@@ -20,6 +19,15 @@ const shadowReference = [
     ),
   ].map((match) => match[1]!),
 );
+
+const initialsTones = [
+  ...(
+    NodeFS.readFileSync(
+      new URL("../../../../packages/client-runtime/src/kin/kinFaces.ts", import.meta.url),
+      "utf8",
+    ).match(/export const KIN_INITIALS_TONES = \[([\s\S]*?)\] as const;/)?.[1] ?? ""
+  ).matchAll(/"(#[0-9a-f]{6})"/g),
+].map((match) => match[1]!);
 
 type WebSample = {
   nodes: readonly {
@@ -523,7 +531,7 @@ export function webDesignFrame(page: Page, screen: Screen, type: ReturnType<type
   return page.evaluate(readWebDesign, {
     nodes,
     shadowReference,
-    initialsTones: KIN_INITIALS_TONES,
+    initialsTones,
     text: screen.runs.flatMap((run, i) => {
       if (!shown.has(run.element)) return [];
       const { x, y, width, height } = run.ref.rect;
