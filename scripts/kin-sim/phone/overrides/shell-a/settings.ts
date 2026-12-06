@@ -1,4 +1,4 @@
-import { KIN_BILL_SENDERS } from "@t3tools/client-runtime/kin/kinBillSenders";
+import { KIN_BILL_SENDERS } from "../../../../../packages/client-runtime/src/kin/kinBillSenders.ts";
 import { KinBriefsResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import type { SimHandle } from "../../../types.ts";
