@@ -184,7 +184,7 @@ export const webKitFile = (kit: WebKit, screen: Screen): ReviewedKit => {
     ...kit.findings
       .filter(
         (f) =>
-          f.elements.at(0) !== undefined &&
+          f.elements[0] !== undefined &&
           inScope(f.elements[0].selector) &&
           ![
             "near-type-sizes",
