@@ -2,17 +2,23 @@
 import * as NodePath from "node:path";
 import { roles } from "../catalogue/model.ts";
 import { readAliases, resolveCover, type LoadedEntry } from "../catalogue/index.ts";
-import { capturePath, hasMeasuredWebArtifacts, type CaptureManifest } from "../capture/manifest.ts";
+import { capturePath, hasMeasuredArtifacts, type CaptureManifest } from "../capture/manifest.ts";
 import { listScenarios, preflightPhone } from "../capture/run.ts";
 import { isBrandedWeb, preflightWeb, webSizes } from "../capture/web.ts";
-import { desktopPlan } from "../capture/desktop.ts";
+import {
+  desktopPlan,
+  desktopPoses,
+  isBrandedDesktop,
+  preflightDesktop,
+} from "../capture/desktop.ts";
 import { phoneRole } from "../phone/plan.ts";
 import type { Role, Surface } from "../types.ts";
 
 const roleKey = (id: string, role: Role) => `${id}\0${role}`;
-const required = new Set(
+const requiredWeb = new Set(
   ["light", "dark"].flatMap((theme) => webSizes.map(({ width }) => `${theme}-${width}`)),
 );
+const requiredDesktop = new Set(desktopPoses.map(({ theme, width }) => `${theme}-${width}`));
 type CoverageCounts = {
   catalogued: number;
   authored: number;
@@ -37,11 +43,14 @@ function byRole(catalogue: ReadonlyArray<LoadedEntry>, aliases: ReturnType<typeo
   };
 }
 
-export async function provenWebClaims(
+async function provenClaims(
   catalogue: ReadonlyArray<LoadedEntry>,
   run: NamedRun,
-  aliases = readAliases(),
+  surface: "web" | "desktop",
+  aliases: ReturnType<typeof readAliases>,
 ) {
+  const required = surface === "web" ? requiredWeb : requiredDesktop;
+  const isBranded = surface === "web" ? isBrandedWeb : isBrandedDesktop;
   const claims = byRole(catalogue, aliases);
   const proven = new Set<string>();
   type Pose = CaptureManifest["captures"][number];
@@ -51,7 +60,7 @@ export async function provenWebClaims(
   for (const item of run.manifest.captures) {
     const path = capturePath(item);
     byPath.set(path, (byPath.get(path) ?? 0) + 1);
-    if (item.surface !== "web" || !required.has(`${item.theme}-${item.size}`)) continue;
+    if (item.surface !== surface || !required.has(`${item.theme}-${item.size}`)) continue;
     const key = JSON.stringify([item.scenario, item.as]);
     const poses = groups.get(key) ?? [];
     poses.push(item);
@@ -63,27 +72,28 @@ export async function provenWebClaims(
     if ([...required].some((pose) => !found.has(pose))) continue;
     const first = poses[0]!;
     const brand = first.brand;
-    if (!isBrandedWeb(brand) || !brand || !first.commit) continue;
-    const subject = claims(first.covers, "web", first.as);
+    if (!isBranded(brand) || !brand || !first.commit) continue;
+    const subject = claims(first.covers, surface, first.as);
     if (subject.length !== 1) continue;
     const entry = subject[0]!;
-    if (entry.product === "t3-coding" || (entry.builds && !entry.builds.includes("web-kin-only")))
-      continue;
+    const build = surface === "web" ? "web-kin-only" : "desktop";
+    if (entry.product === "t3-coding" || (entry.builds && !entry.builds.includes(build))) continue;
     if (
       poses.some((item) => {
         const path = capturePath(item);
-        const covered = claims(item.covers, "web", item.as);
+        const covered = claims(item.covers, surface, item.as);
         return (
           byPath.get(path) !== 1 ||
           rejected.has(path) ||
           item.commit !== first.commit ||
           item.status !== "accepted" ||
+          (surface === "desktop" && item.hostNameAudit !== "passed") ||
           item.kitSummary?.pending === true ||
           !item.witness?.length ||
           item.witnessControls?.base !== "rejected" ||
           item.witnessControls?.unbranded !== "rejected" ||
           item.note ||
-          !isBrandedWeb(item.brand) ||
+          !isBranded(item.brand) ||
           item.brand?.sourceCommit !== brand.sourceCommit ||
           item.brand?.brandingDigest !== brand.brandingDigest ||
           covered.length !== 1 ||
@@ -93,14 +103,24 @@ export async function provenWebClaims(
     )
       continue;
     if (
-      (await Promise.all(poses.map((item) => hasMeasuredWebArtifacts(run.dir, item)))).every(
-        Boolean,
-      )
+      (await Promise.all(poses.map((item) => hasMeasuredArtifacts(run.dir, item)))).every(Boolean)
     )
       proven.add(roleKey(entry.id, first.as));
   }
   return proven;
 }
+
+export const provenWebClaims = (
+  catalogue: ReadonlyArray<LoadedEntry>,
+  run: NamedRun,
+  aliases = readAliases(),
+) => provenClaims(catalogue, run, "web", aliases);
+
+export const provenDesktopClaims = (
+  catalogue: ReadonlyArray<LoadedEntry>,
+  run: NamedRun,
+  aliases = readAliases(),
+) => provenClaims(catalogue, run, "desktop", aliases);
 
 export async function coverage(
   catalogue: ReadonlyArray<LoadedEntry>,
@@ -137,9 +157,16 @@ export async function coverage(
       record(scenario.covers, "phone", phoneRole(scenario), () => preflightPhone(scenario, "kin"));
   }
   for (const { scenario } of desktopPlan())
-    if (scenario) record([scenario.id], "desktop", scenario.as, () => undefined);
+    if (scenario) record([scenario.id], "desktop", scenario.as, () => preflightDesktop(scenario));
 
-  const proven = run ? await provenWebClaims(catalogue, run, aliases) : new Set<string>();
+  const proven = new Set<string>();
+  if (run) {
+    const bySurface = await Promise.all([
+      provenWebClaims(catalogue, run, aliases),
+      provenDesktopClaims(catalogue, run, aliases),
+    ]);
+    for (const claims of bySurface) for (const key of claims) proven.add(key);
+  }
 
   const rows = catalogue.flatMap((entry) =>
     roles
