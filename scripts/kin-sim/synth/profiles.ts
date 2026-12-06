@@ -1,3 +1,5 @@
+import { KIN_CURRENCY_CODES, kinCurrency } from "@t3tools/contracts";
+
 const itemCounts = {
   empty: 0,
   one: 1,
@@ -6,6 +8,18 @@ const itemCounts = {
   huge: 2_000,
   "long-text": 3,
   rtl: 3,
+  bidi: 3,
+  cjk: 3,
+  "zero-width": 3,
+  "past-due": 3,
+  "far-future": 3,
+  midnight: 3,
+  "dst-gap": 3,
+  "dst-fold": 3,
+  "money-zero": 4,
+  "money-negative": 4,
+  "money-large": 4,
+  "all-optional-missing": 3,
   emoji: 3,
   "all-optional-present": 3,
   boundaries: 3,
@@ -45,6 +59,25 @@ const tasks = [
   "Reconcile the April invoices",
   "Schedule the handover",
 ];
+export const currencies = ["Rupees", "US Dollars", "Euros", "Dirhams"].map((major) => {
+  const code = Array.from(KIN_CURRENCY_CODES).find(
+    (candidate) => kinCurrency(candidate).major === major,
+  );
+  if (!code) throw new Error(`No fixture currency for ${major} in the currency table`);
+  return code;
+});
+export const moneyEdges = {
+  "money-zero": 0,
+  "money-negative": -987_654,
+  "money-large": 999_999_999_999_999,
+} as const;
+const edgeTimes: Partial<Record<Profile, ReadonlyArray<string>>> = {
+  "past-due": ["2026-11-03T08:00:00.000Z"],
+  "far-future": ["2099-12-31T23:59:00.000Z"],
+  midnight: ["2026-10-31T06:59:59.999Z", "2026-10-31T07:00:00.000Z"],
+  "dst-gap": ["2026-03-08T09:59:59.999Z", "2026-03-08T10:00:00.000Z"],
+  "dst-fold": ["2026-11-01T08:30:00.000Z", "2026-11-01T09:30:00.000Z"],
+};
 const amounts = [125_000, 480_000, 92_500, 765_000, 1_249_900];
 const prose = [
   "The revised brief is ready for the team to review.",
@@ -67,7 +100,9 @@ export function date(field: Field, dayOnly: boolean): string {
   const base = `2026-12-${day}T09:30:00.000Z`;
   const early = /^(since|from|created|start|earliest|first)/i.test(field.name);
   const edge = early ? "0000-01-01T00:00:00.000Z" : "9999-12-31T23:59:59.999Z";
-  return (field.profile === "boundaries" ? edge : base).slice(0, dayOnly ? 10 : undefined);
+  const times = edgeTimes[field.profile];
+  const relative = times && !(early && field.profile === "far-future") ? pick(times, field) : base;
+  return (field.profile === "boundaries" ? edge : relative).slice(0, dayOnly ? 10 : undefined);
 }
 
 const nameField = /(?:name|label)$/i;
@@ -103,7 +138,7 @@ export function stringCandidates(field: Field): ReadonlyArray<string> {
   if (/digest$|^sha256$|^idempotencyKey$/i.test(name)) return ["0".repeat(64)];
   if (/^(?:headSha|sha|commitSha)$/.test(name)) return ["0".repeat(40)];
   if (/thumbprint$|^kid$|^[xy]$/i.test(name)) return ["A".repeat(43)];
-  if (/currency/i.test(name)) return ["XXX"];
+  if (/currency/i.test(name)) return [pick(currencies, field)];
   if (/email/i.test(name)) return [`lina.alder.${index + 1}@example.test`];
   if (urlField.test(name)) return [`https://example.test/briefs/${index + 1}`];
   if (dateField.test(name)) return [date(field, false)];
@@ -112,7 +147,12 @@ export function stringCandidates(field: Field): ReadonlyArray<string> {
   if (/fileName$/i.test(name)) return [`launch-brief-${index + 1}.md`];
   if (/(?:path|directory|cwd)$/i.test(name))
     return ["/sim/blue-lantern/launch-brief.md", "docs/launch-brief.md"];
-  if (/timeZone$/i.test(name)) return ["UTC"];
+  if (/timeZone$/i.test(name))
+    return [
+      edgeTimes[profile]
+        ? "America/Los_Angeles"
+        : pick(["America/Los_Angeles", "America/New_York", "Europe/Paris", "Asia/Dubai"], field),
+    ];
   if (/color|colour/i.test(name)) return ["#375a7f"];
   if (/^(?:repo|repository)$/.test(name)) return ["blue-lantern/workshop"];
   if (/^(?:branch|ref|base|head)$/.test(name)) return ["main"];
@@ -135,6 +175,18 @@ export function stringCandidates(field: Field): ReadonlyArray<string> {
   if (profile === "rtl" && readable) {
     return [pick(["مراجعة موجز الإطلاق", "בדיקת מסמך ההשקה"], field), ordinary];
   }
+  if (profile === "bidi" && readable)
+    return [`إثبات 2026 — English 012 — ⁧תיקייה⁩ (${ordinary})`, ordinary];
+  if (profile === "cjk" && readable)
+    return [
+      pick(
+        ["請求書の控えを確認する", "检查印刷样张并确认日期", "교정쇄 검토 및 납품일 확인"],
+        field,
+      ),
+      ordinary,
+    ];
+  if (profile === "zero-width" && readable)
+    return [`Cafe\u0301\u200b Proof\u200dmark ${ordinary}`, ordinary];
   if (profile === "emoji" && readable) return [`${ordinary} 👩🏽‍💻 🧪 👨‍👩‍👧‍👦 🚀`, ordinary];
   return [ordinary, `sample-${index + 1}`, date(field, false)];
 }
@@ -147,7 +199,10 @@ export function numberCandidates(field: Field, integer: boolean): ReadonlyArray<
     const start = (hash(name) + index) % values.length;
     return [...values.slice(start), ...values.slice(0, start)];
   }
-  if (/^(?:minor|amountMinor|totalMinor|balanceMinor)$/.test(name)) return [pick(amounts, field)];
+  if (/(?:^minor$|Minor$)/.test(name)) {
+    const edge = moneyEdges[profile as keyof typeof moneyEdges];
+    return edge === undefined ? [pick(amounts, field)] : [edge, 0, 1];
+  }
   if (/^(?:seq|sequence|rev|version)$/.test(name)) return [index + 1];
   if (/^(?:total|count)$/.test(name)) return [count(profile)];
   return [profile === "empty" ? 0 : index + 1, 0, 1];

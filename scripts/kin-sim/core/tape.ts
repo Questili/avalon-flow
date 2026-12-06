@@ -129,6 +129,15 @@ export class TapeIndex {
     }
   }
 
+  private startAt = 0;
+
+  seek(at: number) {
+    this.startAt = at;
+    for (const matches of this.byMethod.values()) {
+      for (const match of matches) match.used = false;
+    }
+  }
+
   take(
     person: string | undefined,
     method: string,
@@ -137,8 +146,10 @@ export class TapeIndex {
     const candidates = this.byMethod.get(byMethod(person, method));
     if (candidates === undefined) return undefined;
     const request =
-      candidates.find((one) => !one.used && NodeUtil.isDeepStrictEqual(one.payload, payload)) ??
-      candidates.find((one) => !one.used);
+      candidates.find(
+        (one) =>
+          one.at >= this.startAt && !one.used && NodeUtil.isDeepStrictEqual(one.payload, payload),
+      ) ?? candidates.find((one) => one.at >= this.startAt && !one.used);
     if (request === undefined) return undefined;
     request.used = true;
     return request.responses;
@@ -292,7 +303,9 @@ export class TapeStore {
     const tape = this.loaded;
     if (tape === undefined) throw new Error("Load a tape before seeking");
     const end = tape.entries.at(-1)?.t ?? 0;
-    tape.anchor = position - Math.min(end, Math.max(0, at));
+    const start = Math.min(end, Math.max(0, at));
+    tape.anchor = position - start;
+    tape.index.seek(start);
   }
 
   step(position: number) {
@@ -300,7 +313,7 @@ export class TapeStore {
     if (tape === undefined) return;
     const at = this.cursor(position) ?? 0;
     const next = tape.entries.find((one) => one.t > at);
-    if (next !== undefined) this.seek(next.t, position);
+    if (next !== undefined) tape.anchor = position - next.t;
   }
 
   unload() {

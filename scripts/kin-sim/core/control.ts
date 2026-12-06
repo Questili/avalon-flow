@@ -7,7 +7,7 @@ import { panelAsset } from "../panel/serve.ts";
 import { simHandle } from "./handle.ts";
 import { applyScenario, listScenarios, publicScenario } from "./scenarios.ts";
 import { methodsWithFaults } from "./methods.ts";
-import { decodeRule, decodeRules, Millis, Text } from "./rules.ts";
+import { assertWireRule, decodeRule, decodeRules, Millis, Text } from "./rules.ts";
 import type { Simulator } from "./state.ts";
 
 const json = (res: NodeHttp.ServerResponse, status: number, body: unknown) => {
@@ -49,6 +49,8 @@ const decodeConnection = Schema.decodeUnknownSync(
     Schema.Struct({ action: Schema.Literal("offline"), ms: Millis }),
     Schema.Struct({ action: Schema.Literal("online") }),
     Schema.Struct({ action: Schema.Literal("slow-upgrade"), ms: Millis }),
+    Schema.Struct({ action: Schema.Literal("stall"), ms: Millis, conn: Schema.optionalKey(Text) }),
+    Schema.Struct({ action: Schema.Literal("client-offline"), offline: Schema.Boolean }),
   ]),
 );
 const decodeInjection = Schema.decodeUnknownSync(
@@ -213,6 +215,15 @@ export async function startControl(
             case "online":
               sim.online();
               break;
+            case "stall": {
+              const stalled = sim.stall(fault.ms, fault.conn);
+              if (stalled === 0 && fault.conn !== undefined)
+                return json(res, 404, { error: `No connection ${fault.conn}` });
+              return json(res, 200, { ...sim.state(), affected: stalled });
+            }
+            case "client-offline":
+              sim.setClientOffline(fault.offline);
+              break;
             case "slow-upgrade":
               sim.slowUpgrade(fault.ms);
               break;
@@ -247,12 +258,21 @@ export async function startControl(
             injected: await sim.inject(input.method, input.item, input.payloadContains),
           });
         }
-        case "PUT /sim/rules":
-          sim.rules.replace(decodeRules(await body(req)));
+        case "PUT /sim/http-rules":
+          sim.httpRules.replace(await body(req));
           return json(res, 200, sim.state());
-        case "POST /sim/rules":
-          sim.rules.append(decodeRule(await body(req)));
+        case "PUT /sim/rules": {
+          const rules = decodeRules(await body(req));
+          for (const rule of rules) assertWireRule(rule);
+          sim.rules.replace(rules);
           return json(res, 200, sim.state());
+        }
+        case "POST /sim/rules": {
+          const rule = decodeRule(await body(req));
+          assertWireRule(rule);
+          sim.rules.append(rule);
+          return json(res, 200, sim.state());
+        }
       }
       if (req.method === "DELETE" && url.pathname.startsWith("/sim/rules/")) {
         sim.rules.remove(decodeURIComponent(url.pathname.slice("/sim/rules/".length)));

@@ -1,4 +1,4 @@
-import { readCatalogue } from "../catalogue/index.ts";
+import { readAliases, readCatalogue, resolveCover } from "../catalogue/index.ts";
 import type { ScenarioModule } from "../core/scenarios.ts";
 import type {
   CatalogueEntry,
@@ -269,19 +269,27 @@ function webRecipe(
 export function roleMatrix(
   modules: ReadonlyArray<ScenarioModule>,
   catalogue: ReadonlyArray<CatalogueEntry>,
+  aliases = readAliases(),
 ) {
   const byId = new Map(catalogue.map((entry) => [entry.id, entry]));
+  const ids = new Set(byId.keys());
   const explicit = new Set(modules.map(({ scenario }) => scenario.id));
   const variants: ScenarioModule[] = [];
   const pending: Pending[] = [];
   for (const { scenario, path } of modules) {
+    const resolvedIds = new Set(
+      scenario.covers.flatMap((claim) => {
+        const resolved = resolveCover(claim, ids, aliases);
+        return resolved.status === "current" || resolved.status === "alias" ? [resolved.id] : [];
+      }),
+    );
     for (const role of derivedRoles) {
       if (scenario.as === role) continue;
       const id = `${scenario.id}.as-${role}`;
       if (explicit.has(id)) continue;
       for (const surface of ["web", "phone", "desktop"] as const) {
-        const claims = scenario.covers.flatMap((claim) => {
-          const entry = byId.get(claim);
+        const claims = [...resolvedIds].flatMap((id) => {
+          const entry = byId.get(id);
           return entry?.surface === surface && entry.roles.includes(role) ? [entry] : [];
         });
         if (!claims.length) continue;

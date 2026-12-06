@@ -19,14 +19,27 @@ export interface SimRule {
   };
   readonly action:
     | { readonly kind: "delay"; readonly ms: number; readonly jitterMs?: number }
-    | { readonly kind: "fail"; readonly error: unknown }
+    | {
+        readonly kind: "fail";
+        readonly error: unknown;
+        readonly afterMs?: number;
+        readonly afterItems?: number;
+        readonly itemMs?: number;
+      }
     | { readonly kind: "defect"; readonly message: string }
     | { readonly kind: "hang" }
     | { readonly kind: "pace"; readonly itemMs: number }
+    | { readonly kind: "bandwidth"; readonly bytesPerSecond: number }
     | { readonly kind: "cut"; readonly afterItems: number }
     | { readonly kind: "drop"; readonly afterItems: number }
-    | { readonly kind: "replace"; readonly value: unknown }
-    | { readonly kind: "synth"; readonly profile: string }
+    | { readonly kind: "replace"; readonly value: unknown; readonly end?: boolean }
+    | { readonly kind: "malformed"; readonly value: unknown; readonly end?: boolean }
+    | {
+        readonly kind: "synth";
+        readonly profile: string;
+        readonly end?: boolean;
+        readonly errorIndex?: number;
+      }
     | { readonly kind: "tape" };
   readonly times?: number;
 }
@@ -94,6 +107,9 @@ export interface ScenarioPreparation {
 }
 
 export interface SimScenario {
+  readonly at?: string;
+  readonly timeZone?: string;
+  readonly locale?: string;
   readonly id: string;
   readonly title: string;
   readonly covers: ReadonlyArray<string>;
@@ -327,6 +343,8 @@ export interface CaptureEntry extends CaptureIdentity {
   readonly motion?: string;
   readonly note?: string;
   readonly hostNameAudit?: "passed";
+  readonly brand?: import("./brand/state.ts").SimBrand;
+  readonly brandLeakCount?: number;
   readonly witness?: ReadonlyArray<string>;
   readonly ruleHits?: Readonly<Record<string, number>>;
   readonly commit?: string;

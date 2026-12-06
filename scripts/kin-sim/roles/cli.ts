@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
-import { readCatalogue } from "../catalogue/index.ts";
+import { readAliases, readCatalogue, resolveCover } from "../catalogue/index.ts";
 import { listScenarios } from "../core/scenarios.ts";
 import { prove } from "./proof.ts";
 import { commonSample } from "./sample.ts";
@@ -19,10 +19,11 @@ const derivedId = /\.as-(?:lead|teammate|co-owner)$/;
 
 export async function coverage() {
   const catalogue = readCatalogue();
+  const aliases = readAliases();
   const webIds = new Set(catalogue.filter((row) => row.surface === "web").map(({ id }) => id));
   const all = await listScenarios();
   const authored = all.filter(({ scenario }) => !derivedId.test(scenario.id));
-  const { variants, pending } = roleMatrix(authored, catalogue);
+  const { variants, pending } = roleMatrix(authored, catalogue, aliases);
   return {
     roles: ["owner", ...derivedRoles].map((role) => {
       const recipes = variants.filter(({ scenario }) => scenario.as === role);
@@ -33,9 +34,17 @@ export async function coverage() {
       const original = authored.filter(
         ({ scenario }) => scenario.as === role && scenario.open.web !== undefined,
       );
-      const originalClaims = new Set(
-        original.flatMap(({ scenario }) => scenario.covers.filter((id) => eligible.has(id))),
-      );
+      const webClaims = original.flatMap(({ scenario }) => [
+        ...new Set(
+          scenario.covers.flatMap((id) => {
+            const resolved = resolveCover(id, webIds, aliases);
+            return resolved.status === "current" || resolved.status === "alias"
+              ? [resolved.id]
+              : [];
+          }),
+        ),
+      ]);
+      const originalClaims = new Set(webClaims.filter((id) => eligible.has(id)));
       const variantClaims = new Set(recipes.flatMap(({ scenario }) => scenario.covers));
       const needs = pending.filter((entry) => entry.as === role);
       const runnableIds = new Set(recipes.map(({ scenario }) => scenario.id));
@@ -43,9 +52,7 @@ export async function coverage() {
         role,
         catalogueWebIds: eligible.size,
         authoredWebScenarios: original.length,
-        authoredNonmatchingWebClaims: original.flatMap(({ scenario }) =>
-          scenario.covers.filter((id) => webIds.has(id) && !eligible.has(id)),
-        ).length,
+        authoredNonmatchingWebClaims: webClaims.filter((id) => !eligible.has(id)).length,
         authoredWebIds: originalClaims.size,
         derivedWebRecipes: recipes.length,
         derivedWebIds: variantClaims.size,

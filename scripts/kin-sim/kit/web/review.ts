@@ -69,6 +69,7 @@ export interface Feedback {
   readonly focusVisible: Response;
   readonly longPress: Response | null;
   readonly evidence: string;
+  readonly inferred?: boolean;
 }
 export interface ReviewInput {
   readonly unit: "px" | "pt";
@@ -278,6 +279,7 @@ export function reviewScreen(input: ReviewInput) {
       );
 
   for (const state of input.feedback) {
+    const inferred = state.inferred === true;
     if (
       state.pressed === "none" &&
       (state.hover === "none" || state.hover === "not applicable") &&
@@ -288,7 +290,7 @@ export function reviewScreen(input: ReviewInput) {
         "no-interaction-feedback",
         "medium",
         [state.element],
-        `no visible feedback in tested states; ${state.evidence}`,
+        `no visible feedback ${inferred ? "indicated" : "in tested states"}; ${state.evidence}`,
       );
     else if (
       (input.unit === "pt" || input.touchLayout) &&
@@ -300,7 +302,7 @@ export function reviewScreen(input: ReviewInput) {
         "no-press-feedback",
         "low",
         [state.element],
-        `no immediate pressed-state change; hover or focus is separate. ${state.evidence}`,
+        `${inferred ? "no immediate pressed-state change indicated" : "no immediate pressed-state change"}; hover or focus is separate. ${state.evidence}`,
       );
     if (state.longPress === "none")
       add(
@@ -308,7 +310,7 @@ export function reviewScreen(input: ReviewInput) {
         "no-long-press-feedback",
         "low",
         [state.element],
-        `long-press target without distinct press feedback; ${state.evidence}`,
+        `long-press target ${inferred ? "with no distinct press feedback indicated" : "without distinct press feedback"}; ${state.evidence}`,
       );
   }
 
@@ -469,6 +471,7 @@ export function reviewScreen(input: ReviewInput) {
 
 export type ScreenReview = Omit<ReturnType<typeof reviewScreen>, "findings">;
 export type ReviewedKit = KitFile & {
+  readonly design?: import("./design.ts").DesignFrame;
   readonly review?: ScreenReview;
   readonly scorecard?: ReturnType<typeof scorecard>;
 };
