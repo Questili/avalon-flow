@@ -4,10 +4,12 @@ import { rpcAs } from "../../kin-verify/actors.ts";
 import { ORG, type Instance } from "../../kin-verify/instance.ts";
 import { addresses, controlEvents, controlRequest } from "./instance.ts";
 import type { SimEvent, SimRule } from "../types.ts";
+import { payloadMatches } from "./rules.ts";
 
 export async function proveWire(instance: Instance) {
   const { control } = addresses(instance);
   const events = await controlEvents(control, AbortSignal.timeout(30_000));
+  const input = { orgId: ORG, acceptRows: false, afterSeq: 91_234_567 };
   const rule = (action?: SimRule["action"]) =>
     controlRequest(
       control,
@@ -15,9 +17,14 @@ export async function proveWire(instance: Instance) {
       "PUT",
       action === undefined
         ? []
-        : [{ id: "wire-proof", match: { method: "kin.work.subscribe" }, action }],
+        : [
+            {
+              id: "wire-proof",
+              match: { method: "kin.work.subscribe", payloadContains: input },
+              action,
+            },
+          ],
     );
-  const input = { orgId: ORG };
   const live = await rpcAs(instance, "owner");
   const nextEvent = async (matches: (event: SimEvent) => boolean) => {
     for (;;) {
@@ -26,17 +33,22 @@ export async function proveWire(instance: Instance) {
       if (matches(event.value)) return event.value;
     }
   };
-  const find = (kind: SimEvent["kind"], method: string) =>
-    nextEvent((event) => event.kind === kind && event.method === method);
+  const find = (kind: SimEvent["kind"], method: string, conn: string | undefined) =>
+    nextEvent((event) => event.kind === kind && event.method === method && event.conn === conn);
   try {
     await rule({ kind: "cut", afterItems: 1 });
     const stream = "kin.work.subscribe";
     const rows = await live.call(stream, input, { until: () => false, timeoutMs: 5_000 });
     NodeAssert.ok(Array.isArray(rows) && rows.length === 1, JSON.stringify(rows));
-    NodeAssert.equal((await find("request", stream)).person, "kin-default-owner");
-    NodeAssert.equal((await find("rule", stream)).note, "cut");
-    await find("item", stream);
-    NodeAssert.equal((await find("exit", stream)).ok, true);
+    const { conn, person } = await nextEvent(
+      (event) =>
+        event.kind === "request" && event.method === stream && payloadMatches(event.payload, input),
+    );
+    NodeAssert.ok(conn);
+    NodeAssert.equal(person, "kin-default-owner");
+    NodeAssert.equal((await find("rule", stream, conn)).note, "cut");
+    await find("item", stream, conn);
+    NodeAssert.equal((await find("exit", stream, conn)).ok, true);
     console.log("cut: one real Work item, then clean Exit; SSE carried request, hit, item, exit");
 
     await rule();
@@ -54,7 +66,7 @@ export async function proveWire(instance: Instance) {
       return value;
     });
     void checked.catch(() => undefined);
-    const liveEvent = await find("item", stream);
+    await find("item", stream, conn);
     const miss = await controlRequest<{ injected: number }>(control, "inject", "POST", {
       method: stream,
       payloadContains: { orgId: "no-match" },
@@ -76,9 +88,10 @@ export async function proveWire(instance: Instance) {
     await controlRequest(control, "clock", "POST", { scale: 0 });
     const paused = live.call(stream, input, { timeoutMs: 5_000 });
     void paused.catch(() => undefined);
-    await find("request", stream);
+    await find("request", stream, conn);
     const injected = await controlRequest<{ injected: number }>(control, "inject", "POST", {
       method: stream,
+      payloadContains: input,
       item: extra,
     });
     NodeAssert.equal(injected.injected, 1);
@@ -90,12 +103,11 @@ export async function proveWire(instance: Instance) {
 
     const dropped = await controlRequest<{ dropped: number }>(control, "connection", "POST", {
       action: "drop",
-      conn: liveEvent.conn,
+      conn,
     });
     NodeAssert.equal(dropped.dropped, 1);
     await nextEvent(
-      (event) =>
-        event.kind === "connection" && event.note === "close" && event.conn === liveEvent.conn,
+      (event) => event.kind === "connection" && event.note === "close" && event.conn === conn,
     );
     await controlRequest(control, "connection", "POST", { action: "offline", ms: 60_000 });
     await NodeAssert.rejects(rpcAs(instance, "owner"), /websocket failed/);
