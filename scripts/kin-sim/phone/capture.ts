@@ -8,11 +8,13 @@ import { withCleanup } from "../capture/lifecycle.ts";
 import { writeJson } from "../capture/manifest.ts";
 import { runPhone, type CaptureDevice, type TextSize } from "../capture/phone.ts";
 import { applyScenario } from "../core/scenarios.ts";
+import { collectExpression } from "../kit/phone/collect.ts";
+import { inspect } from "../kit/phone/inspector.ts";
 import { device as measuringDevice } from "../kit/phone/device.ts";
 import { measurePhoneFrame } from "../kit/phone/measure.ts";
 import type { SimScenario, Theme } from "../types.ts";
 import { connectPhone, phoneConnection, type PhoneSession } from "./connection.ts";
-import { requireRenderedWitness } from "./rendered-witness.ts";
+import { requireRenderedAction, requireRenderedWitness } from "./rendered-witness.ts";
 import { planPhone } from "./plan.ts";
 import { requireWitness, type PhoneWitness } from "./witness.ts";
 
@@ -30,7 +32,33 @@ export async function capturePhonePose(input: {
   const { host, phone, source, theme, size, dir } = input;
   const plan = planPhone(input.scenario, phone.scheme);
   const { scenario, witness, link, startWithShelfClosed } = plan;
-  const device = agentDevice(phone.argv, phone.app);
+  const native = agentDevice(phone.argv, phone.app);
+  const renderedAction = "rendered-action:";
+  const device: CaptureDevice = {
+    ...native,
+    tap: async (selector) => {
+      if (!selector.startsWith(renderedAction)) return native.tap(selector);
+      const label = selector.slice(renderedAction.length);
+      await native.settle("idle");
+      const screen = await phone.snapshot();
+      const keyboard = screen.nodes.find((node) => node.type === "Keyboard")?.rect;
+      const dock = screen.nodes.find((node) => node.type === "TabBar")?.rect;
+      const header = screen.nodes.find((node) => node.type === "NavigationBar")?.rect;
+      const frame = await inspect(phone.port, collectExpression, process.env.KIN_SIM_METRO_TARGET);
+      const rect = requireRenderedAction(frame, label);
+      if (
+        rect.y < (header ? header.y + header.height : 0) ||
+        rect.y + rect.height > Math.min(keyboard?.y ?? Infinity, dock?.y ?? Infinity)
+      ) {
+        throw new Error(`Rendered phone action is covered: ${label}`);
+      }
+      await phone.run(
+        "press",
+        String(Math.round(rect.x + rect.width / 2)),
+        String(Math.round(rect.y + rect.height / 2)),
+      );
+    },
+  };
   const parent = NodePath.dirname(dir);
   await NodeFSP.mkdir(parent, { recursive: true });
   await using staged = await NodeFSP.mkdtempDisposable(NodePath.join(parent, ".phone-pose-"));

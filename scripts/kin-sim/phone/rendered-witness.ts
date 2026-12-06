@@ -9,6 +9,8 @@ type RenderedNode = {
   readonly host: string;
   readonly component?: string;
   readonly hidden?: boolean;
+  readonly action?: boolean;
+  readonly disabled?: boolean;
   readonly text?: string;
   readonly label?: string;
   readonly rect?: Frame | null;
@@ -27,21 +29,20 @@ export type RenderedPhoneWitness = (
   readonly minimumHeight?: number;
 };
 
-export function requireRenderedWitness(
-  tree: {
-    readonly safeAreaFrame?: Frame | undefined;
-    readonly safeArea?:
-      | {
-          readonly top: number;
-          readonly right: number;
-          readonly bottom: number;
-          readonly left: number;
-        }
-      | undefined;
-    readonly nodes?: ReadonlyArray<RenderedNode> | undefined;
-  },
-  witness: RenderedPhoneWitness,
-) {
+type RenderedTree = {
+  readonly safeAreaFrame?: Frame | undefined;
+  readonly safeArea?:
+    | {
+        readonly top: number;
+        readonly right: number;
+        readonly bottom: number;
+        readonly left: number;
+      }
+    | undefined;
+  readonly nodes?: ReadonlyArray<RenderedNode> | undefined;
+};
+
+export function requireRenderedWitness(tree: RenderedTree, witness: RenderedPhoneWitness) {
   const frame = tree.safeAreaFrame;
   const inset = tree.safeArea;
   const match = tree.nodes?.find(
@@ -66,4 +67,23 @@ export function requireRenderedWitness(
       `No visible rendered phone witness: ${witness.text ?? witness.label ?? witness.component ?? witness.host}`,
     );
   return match.rect;
+}
+
+/** Fallback for a visible control omitted from AX by its accessible container. */
+export function requireRenderedAction(value: unknown, label: string) {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    !("measurable" in value) ||
+    typeof value.measurable !== "number" ||
+    value.measurable <= 0
+  )
+    throw new Error("No measurable phone frame for rendered action");
+  const tree = value as RenderedTree;
+  if (!Array.isArray(tree.nodes)) throw new Error("No measurable phone controls");
+  const nodes = tree.nodes.filter(
+    (node: RenderedNode) => node.action === true && !node.disabled && node.label === label,
+  );
+  if (nodes.length !== 1) throw new Error(`Expected one enabled rendered phone action: ${label}`);
+  return requireRenderedWitness({ ...tree, nodes }, { label, minimumHeight: 12 })!;
 }

@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import { useJavaScriptBundle } from "./metro-manifest.ts";
 import { planPhone, phoneRole } from "./plan.ts";
-import { requireRenderedWitness } from "./rendered-witness.ts";
+import { requireRenderedAction, requireRenderedWitness } from "./rendered-witness.ts";
 import { requireWitness } from "./witness.ts";
 import type { SimScenario } from "../types.ts";
 
@@ -214,4 +214,24 @@ it("can require a readable rendered label hidden by accessibility grouping", () 
   expect(() => requireRenderedWitness(tree, { text: "For a different reader" })).toThrow(
     "No visible rendered phone witness",
   );
+});
+
+it("resolves a rendered action only when it is unique and readable", () => {
+  const label = "Copy text";
+  const rect = { x: 20, y: 160, width: 100, height: 24 };
+  const node = { host: "RCTView", action: true, label, rect };
+  const tree = {
+    measurable: 1,
+    safeAreaFrame: { x: 0, y: 0, width: 402, height: 874 },
+  };
+  expect(requireRenderedAction({ ...tree, nodes: [node] }, label)).toEqual(rect);
+  expect(() => requireRenderedAction({ ...tree, nodes: [node, node] }, label)).toThrow(
+    "Expected one enabled rendered phone action",
+  );
+  expect(() =>
+    requireRenderedAction({ ...tree, nodes: [{ ...node, disabled: true }] }, label),
+  ).toThrow("Expected one enabled rendered phone action");
+  expect(() =>
+    requireRenderedAction({ ...tree, nodes: [{ ...node, hidden: true }] }, label),
+  ).toThrow("No visible rendered phone witness");
 });
