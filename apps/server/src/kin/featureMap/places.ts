@@ -2070,7 +2070,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Space with what uses it, the last good backup, turns running and what fails with its cause, the version and the last restart, with Free up space now, Back up now and Try again. The same taps sit on the one notice per cause in the owner's chat with Chief of staff, which closes itself when the cause clears. A server that is not an Avalon Flow host hides Free up space now and Backups.",
+    "note": "Status first: each area (memory, backups, space, last restart, AI account plans, agents, connections) as fine, needs attention or failing, attention first, or one line when all is fine; it also shows what no longer reaches chat, such as quiet restarts and retrying failures. A restart that skipped work has Mark as handled. Then space with what uses it, the last good backup, turns running and what fails with its cause, the version and the last restart, with Free up space now, Back up now and Try again. The same taps sit on the one notice per cause in the owner's chat with Chief of staff, which closes itself when the cause clears. A server that is not an Avalon Flow host hides Free up space now and Backups. The web developer panel's Allowances header links here.",
     "form": false
   },
   {

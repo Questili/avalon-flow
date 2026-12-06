@@ -31,6 +31,7 @@ import {
 } from "./KinSettingsLayout";
 import { KinPhoneAppsSection } from "./KinPhoneAppsSection";
 import { KinDeveloperSetting } from "../KinDeveloper";
+import { KinHostStatusPart, type KinHostPageTap } from "./KinHostStatusPart";
 import type { KinSettingsTarget } from "./kinSettingsTarget";
 
 type Tap = { readonly busy: boolean; readonly done: string | null; readonly failed: string | null };
@@ -66,6 +67,14 @@ function useHostTap<A>(
   return { tap, go };
 }
 
+const shared = (one: { tap: Tap; go: () => Promise<void> }, busyLabel: string): KinHostPageTap => ({
+  busy: one.tap.busy,
+  busyLabel,
+  line: one.tap.failed ?? one.tap.done,
+  failed: one.tap.failed !== null,
+  go: () => void one.go(),
+});
+
 /** Settings › Kin's computer, for the owner and co-owners. A teammate's read is refused: nothing. */
 export function KinHostPage(props: KinSettingsTarget) {
   const canRead = useAtomValue(kinClient.hostFreeSpace.permissionAtom(props.environmentId));
@@ -90,6 +99,7 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
   if (status === null)
     return (
       <KinSettingsPage purpose={KIN_HOST_COPY.purpose}>
+        <KinHostStatusPart {...props} can={null} taps={null} />
         <KinSettingsSection title={KIN_HOST_COPY.space}>
           {AsyncResult.isFailure(result) ? (
             <KinSettingsLoadFailed onRetry={refresh}>
@@ -106,6 +116,19 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
   const view = kinHostPageView(status, now);
   return (
     <KinSettingsPage purpose={KIN_HOST_COPY.purpose}>
+      <KinHostStatusPart
+        {...props}
+        can={{
+          canFreeSpace: view.canFreeSpace,
+          canBackUp: view.backup?.canBackUp === true,
+          canRetry: view.canRetry,
+        }}
+        taps={{
+          free_space: shared(free, KIN_HOST_COPY.freeing),
+          back_up: shared(backup, KIN_HOST_COPY.backingUp),
+          retry: shared(again, KIN_HOST_COPY.retrying),
+        }}
+      />
       {/* Every open trouble with its own taps, whether or not a notice reached a chat. */}
       {view.failing.length === 0 && troubleDone === null ? null : (
         <div className="flex flex-col gap-2">

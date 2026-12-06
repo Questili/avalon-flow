@@ -284,6 +284,11 @@ export class KinHostCare extends Context.Service<
     readonly freeSpace: (orgId: KinOrgId) => Effect.Effect<KinHostFreeSpaceResult, KinChatError>;
     readonly backUpNow: (orgId: KinOrgId) => Effect.Effect<KinHostBackUpResult, KinChatError>;
     readonly retry: (orgId: KinOrgId) => Effect.Effect<{ readonly requeued: number }, KinChatError>;
+    /** Mark as handled: clears that restart's attention, never a newer restart's. */
+    readonly restartHandled: (
+      orgId: KinOrgId,
+      episode: string,
+    ) => Effect.Effect<{ readonly cleared: boolean }, KinChatError>;
   }
 >()("t3/kin/host/KinHostCare") {}
 
@@ -1321,7 +1326,9 @@ const make = Effect.gen(function* () {
             FROM kin_troubles WHERE org_id = ${orgId} AND closed_at IS NOT NULL
           ) WHERE latest = 1
         )) ORDER BY opened_at, trouble_id`;
-      const live: Array<Omit<KinHostStatusRow, "since"> & { sinceAt: number }> = [];
+      const live: Array<
+        Omit<KinHostStatusRow, "since" | "checkedAt" | "episode"> & { sinceAt: number }
+      > = [];
       const storageSince = storageSeen.get(orgId);
       if (storageSince !== undefined)
         live.push({
@@ -1402,6 +1409,14 @@ const make = Effect.gen(function* () {
         }),
       );
     },
+    Effect.mapError(() => unavailable),
+  );
+
+  const restartHandled = Effect.fn("KinHostCare.restartHandled")(
+    function* (orgId: KinOrgId, episode: string) {
+      return { cleared: yield* Status.clear(orgId, "last_restart", episode) };
+    },
+    Effect.provideService(SqlClient.SqlClient, sql),
     Effect.mapError(() => unavailable),
   );
 
@@ -1500,6 +1515,7 @@ const make = Effect.gen(function* () {
     postOfflineNotice,
     status,
     statusList,
+    restartHandled,
     freeSpace,
     backUpNow,
     retry,
