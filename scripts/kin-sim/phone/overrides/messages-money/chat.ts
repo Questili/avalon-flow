@@ -140,7 +140,13 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     ruleHits: ["mint-attachment-pending"],
   },
   "upload-refused": {
-    ...scene(option(swatchRetry), pickSwatch()),
+    ...scene(
+      {
+        ...option(swatchRetry),
+        rendered: { text: "Retry or remove the failed attachment.", minimumHeight: 14 },
+      },
+      pickSwatch(),
+    ),
     ruleHits: ["refuse-attachment-upload"],
   },
   "send-pending-file": {
