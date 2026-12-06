@@ -59,6 +59,8 @@ export interface Capture {
     readonly video: string | null;
   } | null;
   readonly kitMissing: boolean;
+  readonly brand?: CaptureManifest["captures"][number]["brand"];
+  readonly brandLeakCount?: number;
 }
 
 export interface Run {
@@ -411,6 +413,8 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
       overlays: overlaysOf(kit, findings),
       motion: motionOf(captureDir, relative),
       kitMissing: kit.pending === true,
+      ...(one.brand ? { brand: one.brand } : {}),
+      ...(one.brandLeakCount !== undefined ? { brandLeakCount: one.brandLeakCount } : {}),
     };
   });
   const rank = (capture: Capture) =>

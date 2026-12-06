@@ -307,7 +307,12 @@ export async function startServer(
           process.execPath,
           ...args,
         ],
-    { cwd: ROOT, env, detached: true, stdio: ["ignore", log, log] },
+    {
+      cwd: env.KIN_SIM_INSTANCE === instance.name ? (env.KIN_SIM_APP_ROOT ?? ROOT) : ROOT,
+      env,
+      detached: true,
+      stdio: ["ignore", log, log],
+    },
   );
   NodeFS.closeSync(log);
   child.unref();

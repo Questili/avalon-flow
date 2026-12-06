@@ -11,6 +11,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag } from "effect/cli";
 
+import { sourceBrand } from "../brand/copy.ts";
+import { sameBrand } from "../brand/state.ts";
+import { metroBrand } from "../brand/metro.ts";
 import { build as buildGallery } from "../gallery/build.ts";
 import { listScenarios as authoredScenarios } from "../core/scenarios.ts";
 import { gitHead, instanceOf } from "../../kin-verify/instance.ts";
@@ -99,6 +102,7 @@ export interface CaptureOptions {
   readonly surface?: CaptureSurface;
   readonly jobs?: number;
   readonly reuseInstance?: string;
+  readonly unbranded?: boolean;
   readonly resume?: boolean;
   readonly onlyAuthored?: boolean;
   readonly auditHost?: boolean;
@@ -138,6 +142,15 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   if (options.surface === "phone")
     selected.sort((a, b) => Number(authoredSetup(b.scenario)) - Number(authoredSetup(a.scenario)));
   const capturedAt = new Date().toISOString();
+  const reused =
+    options.reuseInstance === undefined
+      ? undefined
+      : await readHost(options.reuseInstance, process.env, true);
+  const expectedWebBrand = reused
+    ? reused.brand
+    : options.surface === "phone"
+      ? undefined
+      : sourceBrand("web", options.unbranded);
   const prior = options.resume
     ? await readManifest(out).catch((error: unknown) => {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
@@ -147,7 +160,13 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   const failed = new Map<string, CaptureManifest["failed"][number]>();
   if (prior) {
     for (const item of await validatedResumeEntries(out, prior))
-      if (!options.auditHost || item.surface !== "web" || item.hostNameAudit === "passed")
+      if (
+        item.surface !== "web" ||
+        options.surface === "phone" ||
+        (item.brandLeakCount !== undefined &&
+          sameBrand(item.brand, expectedWebBrand) &&
+          (!options.auditHost || item.hostNameAudit === "passed"))
+      )
         entries.set(capturePath(item), item);
     for (const item of prior.failed) failed.set(capturePath(item), item);
   }
@@ -207,10 +226,6 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     return session;
   }
   const phone: Array<() => Promise<void>> = [];
-  const reused =
-    options.reuseInstance === undefined
-      ? undefined
-      : await readHost(options.reuseInstance, process.env, true);
   if (
     reused &&
     options.surface !== "phone" &&
@@ -231,6 +246,8 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       ))
   )
     throw new Error("Reuse only supports read-only web scenarios");
+  if (reused && options.unbranded && reused.brand?.variant !== "unbranded")
+    throw new Error("--unbranded needs an instance started with up --unbranded");
   if (reused) {
     const state = await reused.sim.state();
     if (state.rules.length > 0 || state.clock.scale !== 1 || state.offlineUntil !== null)
@@ -239,7 +256,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   let seedFrom: string | undefined;
   const useHost: typeof usingHost = (name, body) =>
     reused === undefined
-      ? usingHost(name, body, seedFrom ? { from: seedFrom } : undefined)
+      ? usingHost(name, body, seedFrom ? { from: seedFrom } : undefined, options.unbranded)
       : body(reused);
   const needsDevice =
     options.surface !== "web" && selected.some(({ scenario }) => scenario.open.phone);
@@ -248,6 +265,11 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       "Run native captures separately: --surface phone --reuse-instance <running isolated name>",
     );
   const device = needsDevice ? phoneSession() : undefined;
+  const phoneBrand = device ? await metroBrand(device) : undefined;
+  if (phoneBrand) {
+    for (const [path, entry] of entries)
+      if (entry.surface === "phone" && !sameBrand(entry.brand, phoneBrand)) entries.delete(path);
+  }
 
   for (const { scenario, source } of selected) {
     const freshPerPose =
@@ -303,7 +325,10 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                 }
                 try {
                   const dir = await ensureOutsideProtected(NodePath.join(out, path));
-                  let proof: Pick<CaptureEntry, "kitSummary" | "note" | "witness" | "ruleHits">;
+                  let proof: Pick<
+                    CaptureEntry,
+                    "kitSummary" | "note" | "witness" | "ruleHits" | "brandLeakCount"
+                  >;
                   let motion = scenario.motion === true;
                   if (signedIn) {
                     const size = webSizes.find(({ width }) => width === pose.size)!;
@@ -331,12 +356,14 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                     motion = phone.motion;
                     proof = { kitSummary: { findings: phone.findings, targets: phone.targets } };
                   }
+                  const brand = signedIn ? host.brand : phoneBrand;
                   const entry = {
                     ...item,
                     commit,
                     shot: `${path}/shot.png`,
                     kit: `${path}/kit.json`,
                     ...proof,
+                    ...(brand ? { brand } : {}),
                     ...(signedIn && audit ? { hostNameAudit: "passed" as const } : {}),
                     ...(motion ? { motion: `${path}/motion/motion.json` } : {}),
                   };
@@ -438,7 +465,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
           NodePath.join(directory, "webrun-snapshot-"),
         );
         await checkDisk();
-        await usingHost(name, async () => undefined, { saveTo: snapshot.path });
+        await usingHost(name, async () => undefined, { saveTo: snapshot.path }, options.unbranded);
         seedFrom = snapshot.path;
         await captureWeb();
         seedFrom = undefined;
@@ -512,6 +539,7 @@ const command = Command.make(
     jobs: Flag.Int("jobs").pipe(Flag.withDefault(3)),
     reuseInstance: Flag.String("reuse-instance").pipe(Flag.optional),
     poses: Flag.String("poses").pipe(Flag.optional),
+    unbranded: Flag.Boolean("unbranded").pipe(Flag.withDefault(false)),
     resume: Flag.Boolean("resume").pipe(Flag.withDefault(false)),
     onlyAuthored: Flag.Boolean("only-authored").pipe(Flag.withDefault(false)),
     auditHost: Flag.Boolean("audit-host").pipe(Flag.withDefault(false)),
@@ -525,6 +553,7 @@ const command = Command.make(
     out,
     jobs,
     reuseInstance,
+    unbranded,
     resume,
     onlyAuthored,
     auditHost,
@@ -542,6 +571,7 @@ const command = Command.make(
           ...(Option.isSome(surface) ? { surface: surface.value } : {}),
           ...(Option.isSome(out) ? { out: out.value } : {}),
           jobs,
+          unbranded,
           resume,
           onlyAuthored,
           auditHost,
