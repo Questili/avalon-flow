@@ -554,7 +554,7 @@ it.effect(
         assert.deepStrictEqual(yield* hits, [
           {
             rule: "session.outside",
-            attempted: "item/commandExecution/requestApproval",
+            attempted: "shell",
             place: "owner",
           },
         ]);

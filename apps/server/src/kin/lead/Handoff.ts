@@ -1088,6 +1088,8 @@ const make = Effect.gen(function* () {
           body: input.text,
           audience: "chat",
           at: next.fallbackAt,
+          deferred: "check_in",
+          wakeupId: ctx.wakeupId,
           agentId: ctx.agentId,
           ...sentBy,
         }).pipe(access);
@@ -1107,6 +1109,7 @@ const make = Effect.gen(function* () {
           body: input.text,
           intent: "answer",
           urgent: input.urgent,
+          heldWords: unseen === undefined ? "relay_delivery" : "recipient_not_signed_in",
           ...sentBy,
         },
       );
@@ -1208,6 +1211,8 @@ const make = Effect.gen(function* () {
             body,
             audience: "chat",
             at: next.fallbackAt,
+            deferred: "check_in",
+            wakeupId: ctx.wakeupId,
             waits: true,
             agentId: ctx.agentId,
             relay,
@@ -1240,6 +1245,7 @@ const make = Effect.gen(function* () {
             audience: "chat",
             at: held.at,
             quiet: held.why,
+            told: unseen === undefined ? "relay_waiting" : "recipient_not_signed_in",
             wakeupId: ctx.wakeupId,
             waits: true,
             agentId: ctx.agentId,

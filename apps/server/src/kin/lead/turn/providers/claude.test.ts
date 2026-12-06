@@ -1373,6 +1373,9 @@ it.effect(
             agent_id: agentId,
             person_id: null,
             wakeup_id: "wake-full",
+            chat_id: `${orgId}:owner-chat`,
+            detail: null,
+            release_at: null,
           },
         ],
       );

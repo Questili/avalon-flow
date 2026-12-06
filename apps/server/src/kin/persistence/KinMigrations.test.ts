@@ -456,6 +456,9 @@ describe("Kin migrations", () => {
           { name: "idx_kin_floor_notices_rate" },
           { name: "idx_kin_floor_open" },
           { name: "idx_kin_gate_hits_at" },
+          { name: "idx_kin_gate_hits_org_at" },
+          { name: "idx_kin_gate_hits_org_chat_at" },
+          { name: "idx_kin_gate_hits_org_wakeup_at" },
           { name: "idx_kin_lead_access_person" },
           { name: "idx_kin_lead_deliveries_pending" },
           { name: "idx_kin_leads_org_domain" },
@@ -3366,7 +3369,7 @@ describe("Kin migrations", () => {
           yield* sql`SELECT why_wakeup_id, wakeup_id FROM kin_events WHERE event_id = 'event'`,
           [{ why_wakeup_id: "wake", wakeup_id: null }],
         );
-        yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 261`;
+        yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 261`;
         assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(261));
         assert.deepStrictEqual(
           yield* sql`SELECT why_chat_id FROM kin_wakeups WHERE wakeup_id = 'wake'`,
@@ -3446,6 +3449,35 @@ describe("Kin migrations", () => {
         WHERE org_id = 'schedule-fixture' ORDER BY fire_id`,
         [{ fire_id: "fixture-fire", reason: null }],
       );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("K262 upgrades the existing block ledger and preserves details on replay", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DROP INDEX idx_kin_gate_hits_org_at`;
+      yield* sql`DROP INDEX idx_kin_gate_hits_org_chat_at`;
+      yield* sql`DROP INDEX idx_kin_gate_hits_org_wakeup_at`;
+      yield* sql`ALTER TABLE kin_gate_hits DROP COLUMN chat_id`;
+      yield* sql`ALTER TABLE kin_gate_hits DROP COLUMN detail`;
+      yield* sql`ALTER TABLE kin_gate_hits DROP COLUMN release_at`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 262`;
+      yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES ('fixture', 'Fixture', 1)`;
+      yield* sql`INSERT INTO kin_gate_hits (at, rule, attempted, place, org_id)
+        VALUES (123, 'role', 'kin.example', 'member', 'fixture')`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(262));
+      const rows = sql`SELECT chat_id, detail, release_at FROM kin_gate_hits ORDER BY rowid`;
+      assert.deepStrictEqual(yield* rows, [{ chat_id: null, detail: null, release_at: null }]);
+      yield* sql`INSERT INTO kin_gate_hits (at, rule, attempted, place, org_id, chat_id, detail, release_at)
+        VALUES (124, 'hold.quiet', 'notice', 'chat', 'fixture', 'test-chat', 'silent', 456)`;
+      const schema = yield* kinSchema;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 262`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(262));
+      assert.deepStrictEqual(yield* kinSchema, schema);
+      assert.deepStrictEqual(yield* rows, [
+        { chat_id: null, detail: null, release_at: null },
+        { chat_id: "test-chat", detail: "silent", release_at: 456 },
+      ]);
     }).pipe(Effect.provide(layer)),
   );
 

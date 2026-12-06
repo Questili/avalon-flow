@@ -1,3 +1,4 @@
+import * as KinBlocks from "../blocks/KinBlocks.ts";
 import {
   KinAgentId,
   type KinChatId,
@@ -343,6 +344,18 @@ const make = Effect.gen(function* () {
       WHERE org_id = ${message.orgId} AND dedupe_key = ${dedupeKey} LIMIT 1`;
     if (known.length > 0) return null;
     const access = Effect.provideService(SqlClient.SqlClient, sql);
+    const blocked = (
+      rule: "wake.reach" | "cap.teammate_turns",
+      detail?: "silent" | "notice_direct" | "notice_group",
+    ) =>
+      KinBlocks.record({
+        ...pair,
+        chatId: message.chatId,
+        attempted: "turn",
+        place: "teammate",
+        rule,
+        detail,
+      }).pipe(access);
     if (
       !(yield* Reach.reaches(
         message.orgId,
@@ -351,6 +364,7 @@ const make = Effect.gen(function* () {
       ).pipe(access))
     ) {
       yield* rememberNoTurn(message, "reach_restricted").pipe(access);
+      yield* blocked("wake.reach");
       if (catchingUp)
         yield* catchUpRefusal(
           message,
@@ -365,11 +379,15 @@ const make = Effect.gen(function* () {
     if (used.turns < dailyTurns || !(yield* teammatesLimited(message.orgId).pipe(access)))
       return null;
     yield* rememberNoTurn(message, "person_turn_limit").pipe(access);
-    if (cardTap) return "limit";
+    if (cardTap) {
+      yield* blocked("cap.teammate_turns", "silent");
+      return "limit";
+    }
     if (catchingUp) {
       const body =
         "Your message wasn't answered because you've reached your daily limit for agent turns.";
       yield* catchUpRefusal(message, body);
+      yield* blocked("cap.teammate_turns", target.direct ? "notice_direct" : "notice_group");
       return body;
     }
     // Everyone in a group reads the line, so there it names who it is about.
@@ -387,11 +405,17 @@ const make = Effect.gen(function* () {
       WHERE org_id = ${message.orgId} AND chat_id = ${message.chatId} AND author_kind = 'system'
         AND substr(message_id, 1, ${LIMIT_ID.length}) = ${LIMIT_ID} AND body = ${body}
       ORDER BY seq DESC LIMIT 1`;
-    if (said !== undefined && now - Date.parse(said.at) < HOUR_MS) return body;
+    if (said !== undefined && now - Date.parse(said.at) < HOUR_MS) {
+      yield* blocked("cap.teammate_turns", "silent");
+      return body;
+    }
     const messageId = KinMessageId.make(
       `${LIMIT_ID}${shortHash(`${personId}:${message.chatId}:${used.oldestAt}:${now}`, 32)}`,
     );
-    if (Option.isSome(yield* repo.getMessage({ orgId: message.orgId, messageId }))) return body;
+    if (Option.isSome(yield* repo.getMessage({ orgId: message.orgId, messageId }))) {
+      yield* blocked("cap.teammate_turns", "silent");
+      return body;
+    }
     const notice = yield* repo.insertMessage({
       orgId: message.orgId,
       chatId: message.chatId,
@@ -412,6 +436,7 @@ const make = Effect.gen(function* () {
       createdAt: DateTime.formatIso(yield* DateTime.now),
       editedAt: null,
     });
+    yield* blocked("cap.teammate_turns", person === undefined ? "notice_direct" : "notice_group");
     yield* sql.afterCommit(
       hub.publish({ type: "message.posted", orgId: message.orgId, message: notice }),
     );

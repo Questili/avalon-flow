@@ -549,12 +549,7 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
         assert.deepStrictEqual(yield* hits, [
           {
             rule: "session.approved",
-            attempted:
-              driver === "codex"
-                ? "item/commandExecution/requestApproval"
-                : driver === "claudeAgent"
-                  ? "Bash"
-                  : "terminal/create",
+            attempted: driver === "claudeAgent" ? "Bash" : "shell",
             place: "owner",
           },
         ]);

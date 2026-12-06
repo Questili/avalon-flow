@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import { kinMigrations } from "../persistence/KinMigrations.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinWhy from "./KinWhy.ts";
 import { whyHealthState } from "./healthState.ts";
@@ -62,7 +63,7 @@ it.effect(
       );
       assert.include(
         entries.find((one) => one.kind === "migration"),
-        { used: 261, code: "migration_applied" },
+        { used: Math.max(...kinMigrations.map(([id]) => id)), code: "migration_applied" },
       );
       assert.include(
         entries.find((one) => one.kind === "github_guard"),

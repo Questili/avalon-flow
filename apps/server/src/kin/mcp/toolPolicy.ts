@@ -1,3 +1,4 @@
+import type { KinBlockDetail } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
@@ -18,10 +19,12 @@ class ToolCallRefused extends Schema.Error<ToolCallRefused>("t3/mcp/ToolCallRefu
   code: Schema.tag(-32003),
 }) {}
 
+export type ToolRefusal = string | { readonly message: string; readonly detail: KinBlockDetail };
+
 const toolCallGateFn =
   <R>(
-    refusal: (name: string, args: unknown) => Effect.Effect<string | undefined, never, R>,
-    record?: (name: string) => Effect.Effect<void>,
+    refusal: (name: string, args: unknown) => Effect.Effect<ToolRefusal | undefined, never, R>,
+    record?: (name: string, refusal: ToolRefusal) => Effect.Effect<void>,
   ): McpServer.middleware.Fn<never, McpSchema.McpErrorBase | ToolCallRefused, R> =>
   (effect, { method, target, payload }) =>
     method !== "tools/call"
@@ -31,10 +34,16 @@ const toolCallGateFn =
           Predicate.hasProperty(payload, "arguments") ? payload.arguments : undefined,
         ).pipe(
           Effect.tap((message) =>
-            message === undefined ? Effect.void : (record?.(target) ?? Effect.void),
+            message === undefined ? Effect.void : (record?.(target, message) ?? Effect.void),
           ),
           Effect.flatMap((message) =>
-            message === undefined ? effect : Effect.fail(new ToolCallRefused({ message })),
+            message === undefined
+              ? effect
+              : Effect.fail(
+                  new ToolCallRefused({
+                    message: typeof message === "string" ? message : message.message,
+                  }),
+                ),
           ),
         );
 
@@ -49,7 +58,7 @@ export const toolCallAround = <E extends McpSchema.McpErrorBase, R>(
 export const toolCallGate = <R>(
   admit: (name: string, args: unknown) => Effect.Effect<boolean, never, R>,
   refusal: string | ((args: unknown, name: string) => string),
-  record?: (name: string) => Effect.Effect<void>,
+  record?: (name: string, refusal: ToolRefusal) => Effect.Effect<void>,
 ) =>
   McpServer.middleware()(
     toolCallGateFn(
@@ -64,11 +73,11 @@ export const toolCallGate = <R>(
 
 export const toolCallRefusal = <R, CallR>(
   make: Effect.Effect<
-    (name: string, args: unknown) => Effect.Effect<string | undefined, never, CallR>,
+    (name: string, args: unknown) => Effect.Effect<ToolRefusal | undefined, never, CallR>,
     never,
     R
   >,
-  record?: (name: string) => Effect.Effect<void>,
+  record?: (name: string, refusal: ToolRefusal) => Effect.Effect<void>,
 ) =>
   McpServer.middleware()(
     Effect.map(make, (refusal) => toolCallGateFn(refusal, record)),

@@ -761,7 +761,7 @@ const make = Effect.gen(function* () {
     }, Effect.mapError(mapError)),
     defer: Effect.fn("KinBudget.defer")(
       function* (input) {
-        if (input.events.length === 0) return;
+        if (input.events.length === 0) return [];
         const { now } = yield* period(input.orgId);
         const cardTaps = yield* trackedCardTapIds(
           input.orgId,
@@ -786,6 +786,10 @@ const make = Effect.gen(function* () {
         const [lead] = yield* sql<{ name: string; ownerChatId: string }>`
         SELECT name, owner_chat_id AS "ownerChatId" FROM kin_leads
         WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} ORDER BY agent_id`;
+        const affected = Map.groupBy(input.events, (event) =>
+          "chatId" in event && event.chatId !== undefined ? event.chatId : lead?.ownerChatId,
+        );
+        const notified = new Set<string>();
         if (lead !== undefined) {
           const why =
             input.heldBy === "teammates"
@@ -799,14 +803,12 @@ const make = Effect.gen(function* () {
             if (event._tag === "bills.read" || cardTaps.includes(event.eventId)) continue;
             const chatId =
               "chatId" in event && event.chatId !== undefined ? event.chatId : lead.ownerChatId;
-            const asker =
-              "provenance" in event && event.provenance._tag === "human"
-                ? event.provenance.personId
-                : undefined;
+            const asker = event.provenance._tag === "human" ? event.provenance.personId : undefined;
             if (!chats.has(chatId) || chats.get(chatId) === undefined) chats.set(chatId, asker);
           }
           for (const [chatId, asker] of chats) {
             const { text: at, when } = yield* clock(input.orgId, input.nextReset, asker);
+            notified.add(chatId);
             yield* system({
               orgId: input.orgId,
               chatId: KinChatId.make(chatId),
@@ -819,22 +821,39 @@ const make = Effect.gen(function* () {
           }
         }
         yield* ownerNotice(input.orgId, input.heldBy);
+        return Array.from(affected, ([chatId, events]) => ({
+          chatId: chatId === undefined ? undefined : KinChatId.make(chatId),
+          personId: KinBlocks.onlyAsker(events.map(KinBlocks.eventAsker)),
+          detail: events.every((event) => cardTaps.includes(event.eventId))
+            ? ("expired_tap" as const)
+            : chatId !== undefined && notified.has(chatId)
+              ? ("reset" as const)
+              : ("silent" as const),
+          releaseAt: events.some((event) => !cardTaps.includes(event.eventId))
+            ? input.nextReset
+            : undefined,
+        }));
       },
       (effect, input) =>
         sql.withTransaction(effect).pipe(
           Effect.mapError(mapError),
-          Effect.tap(() =>
-            input.events.length === 0
-              ? Effect.void
-              : KinBlocks.record({
+          Effect.tap((affected) =>
+            Effect.forEach(
+              affected,
+              (one) =>
+                KinBlocks.record({
+                  ...one,
                   orgId: input.orgId,
                   agentId: input.agentId,
                   wakeupId: input.wakeupId,
                   rule: input.heldBy === "teammates" ? "cap.daily_teammates" : "cap.daily",
                   attempted: "turn",
                   place: input.heldBy === "teammates" ? "teammate" : "owner",
-                }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+                }),
+              { discard: true },
+            ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
           ),
+          Effect.asVoid,
         ),
     ),
     notifyOwner: Effect.fn("KinBudget.notifyOwner")(
