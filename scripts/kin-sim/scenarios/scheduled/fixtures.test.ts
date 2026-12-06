@@ -7,6 +7,8 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
+import phoneCatalogue from "../../catalogue/phone.json" with { type: "json" };
+import webCatalogue from "../../catalogue/web.json" with { type: "json" };
 import { makeCard } from "./cards.ts";
 import { proofModules } from "./prove.ts";
 
@@ -16,14 +18,17 @@ const replacementDecoders = new Map<string, (value: unknown) => unknown>([
   ["kin.checkIns.list", Schema.decodeUnknownSync(KinCheckInsResult)] as const,
 ]);
 
+const catalogue = new Map([...webCatalogue, ...phoneCatalogue].map((entry) => [entry.id, entry]));
+
 describe("Scheduled scenario fixtures", () => {
   it("loads through CORE, with a route for each claimed surface and unique rule ids", async () => {
     const modules = await proofModules([]);
     expect(modules.length).toBeGreaterThan(50);
     for (const { scenario } of modules) {
-      const coveredSurfaces = scenario.covers.map((id) => id.split(".", 1)[0]);
-      for (const surface of coveredSurfaces) {
-        expect(surface === "web" ? scenario.open.web : scenario.open.phone).toBeTruthy();
+      for (const id of scenario.covers) {
+        const entry = catalogue.get(id);
+        expect(entry?.roles).toContain(scenario.as);
+        expect(entry?.surface === "web" ? scenario.open.web : scenario.open.phone).toBeTruthy();
       }
       const rules = scenario.rules ?? [];
       expect(new Set(rules.map(({ id }) => id)).size).toBe(rules.length);

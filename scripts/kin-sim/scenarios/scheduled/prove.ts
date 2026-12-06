@@ -8,7 +8,13 @@ import * as NodeUtil from "node:util";
 import type { Page } from "playwright-core";
 import { SIZES } from "../../../kin-lookbook/manifest.ts";
 import { agentOf, deviceInvite, directChat, rpcAs } from "../../../kin-verify/actors.ts";
-import { instanceOf, mintPairing, readSeed, readState } from "../../../kin-verify/instance.ts";
+import {
+  instanceOf,
+  mintPairing,
+  readSeed,
+  readState,
+  stopTree,
+} from "../../../kin-verify/instance.ts";
 import { openWeb, routeUrl, snapshot, type WebSession } from "../../../kin-verify/web.ts";
 import { simHandle } from "../../core/handle.ts";
 import { applyScenario, listScenarios } from "../../core/scenarios.ts";
@@ -127,6 +133,12 @@ async function capture(
       NodeAssert.ok(await control.isDisabled(), `${name} is enabled`);
     }
     if (proof?.scroll) await target(page, proof.scroll).scrollIntoViewIfNeeded({ timeout: 12_000 });
+    const hostFreezeToast = page.locator("[data-position]").filter({
+      has: page.locator('[data-slot="toast-title"]').filter({ hasText: / froze for \d+s$/ }),
+    });
+    const dismiss = hostFreezeToast.getByRole("button", { name: "Dismiss notification" }).first();
+    if (await dismiss.isVisible()) await dismiss.click({ timeout: 3000 });
+    await hostFreezeToast.first().waitFor({ state: "hidden", timeout: 5000 });
     await page.evaluate(() => document.fonts.ready);
     const name = `${scenario.id}${role === scenario.as ? "" : `-${role}`}-${width}`;
     if (withKit) {
@@ -195,6 +207,7 @@ async function main() {
           `${web}/pair#token=${mintPairing(instance, "Scheduled scenario proof").token}`,
         inviteSecret: () => deviceInvite(instance, person),
       });
+      const browserPid = readState(instance)?.chrome?.[person];
       try {
         for (const { module, scenario } of scenes) {
           try {
@@ -231,9 +244,7 @@ async function main() {
           }
         }
       } finally {
-        await session.page
-          .goto("about:blank", { waitUntil: "commit", timeout: 10_000 })
-          .catch(() => {});
+        await stopTree(browserPid);
       }
     }
   } finally {
