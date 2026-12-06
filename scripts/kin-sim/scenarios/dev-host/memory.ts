@@ -153,7 +153,7 @@ export const memories = {
     {
       rules: [forgotten(0), items([item(1, "team")]), hang(team)],
       steps: [tap(role("switch", teamLabel))],
-      expect: css(`[role="switch"][aria-label="${teamLabel}"]:disabled`),
+      expect: css(`[role="switch"][aria-label="${teamLabel}"][data-disabled]`),
     },
   ),
   switchFailed: memory(
