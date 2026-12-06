@@ -1,3 +1,5 @@
+import { KIN_MONEY_PARTS } from "@t3tools/contracts";
+
 import { faultMatrix } from "../../faults/index.ts";
 import type { SimRule, SimScenario } from "../../types.ts";
 
@@ -38,7 +40,7 @@ export function failure(method: string, reason: Reason, payloadContains?: unknow
 }
 
 export const summaryStream = { parts: ["summary"] };
-export const pageStream = { parts: ["cash", "outlook", "budgets", "receipts", "goals", "lists"] };
+export const pageStream = { parts: KIN_MONEY_PARTS.filter((part) => part !== "summary") };
 export const moneyStream = "kin.money.subscribe";
 export const companyProfile = "kin.work.companyProfile";
 export const bankSenders = "kin.bankSenders.list";

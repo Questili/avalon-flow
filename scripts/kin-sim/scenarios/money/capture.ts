@@ -95,41 +95,40 @@ async function main() {
       inviteSecret: () => deviceInvite(instance, person),
     });
     const route = await routeFor(instance, person, scenario.open.web);
-    for (const size of SIZES) {
-      const { page } = session;
+    const { page } = session;
+    let width: number = SIZES[0].width;
+    try {
       await page.goto("about:blank");
-      await page.setViewportSize({ width: size.width, height: size.height });
+      await page.setViewportSize(SIZES[0]);
       await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
       await applyScenario(sim, fixture);
-      try {
-        if (scenario.settle === "idle" || "ms" in scenario.settle) {
-          await Web.open(session, route);
-        } else {
-          await page.goto(Web.routeUrl(session, route), { waitUntil: "domcontentloaded" });
-        }
-        await steps(session, scenario);
-        if (scenario.settle !== "idle") {
-          if ("text" in scenario.settle) {
-            const anchor = witness(page, scenario.settle.text);
-            await anchor.waitFor({ timeout: 25_000 });
-            await anchor.scrollIntoViewIfNeeded();
-          } else {
-            const { ms } = scenario.settle;
-            await new Promise((resolve) => setTimeout(resolve, ms));
-          }
+      if (scenario.settle === "idle" || "ms" in scenario.settle) {
+        await Web.open(session, route);
+      } else {
+        await page.goto(Web.routeUrl(session, route), { waitUntil: "domcontentloaded" });
+      }
+      await steps(session, scenario);
+      if (scenario.settle !== "idle" && "ms" in scenario.settle) {
+        const { ms } = scenario.settle;
+        await new Promise((resolve) => setTimeout(resolve, ms));
+      }
+      for (const size of SIZES) {
+        width = size.width;
+        await page.setViewportSize(size);
+        if (scenario.settle !== "idle" && "text" in scenario.settle) {
+          const anchor = witness(page, scenario.settle.text);
+          await anchor.waitFor({ timeout: 25_000 });
+          await anchor.scrollIntoViewIfNeeded();
         }
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
-        const path = NodePath.join(out, `${id}-${size.width}.png`);
+        const path = NodePath.join(out, `${id}-${width}.png`);
         await page.screenshot({ path, animations: "disabled" });
         console.log(`${id} ${size.width}: ${path}`);
-      } catch (error) {
-        failed++;
-        console.error(
-          `${id} ${size.width}: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        console.error(await Web.snapshot(session, false).catch(() => "No accessible snapshot"));
-        break;
       }
+    } catch (error) {
+      failed++;
+      console.error(`${id} ${width}: ${error instanceof Error ? error.message : String(error)}`);
+      console.error(await Web.snapshot(session, false).catch(() => "No accessible snapshot"));
     }
   }
   return failed;
