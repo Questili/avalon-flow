@@ -2,6 +2,7 @@ import {
   KIN_WHY_PAGE_SIZE,
   KinChatId,
   KinPersonId,
+  KIN_WHY_NO_TURN_CODES,
   KinWhyCode,
   KinWhyEntry,
   KinWhySubject,
@@ -337,7 +338,9 @@ const read = Effect.fnUntraced(function* (input: WhyFilter, section: WhySection 
             : triggerSources(window);
   if (sources.length === 0) return { entries: [], next: null };
   const rows = yield* sql<Row>`WITH entries AS (${sql.join(" UNION ALL ", false)(sources)}),
-      page AS (SELECT * FROM entries ORDER BY at DESC, kind DESC, id DESC LIMIT ${KIN_WHY_PAGE_SIZE + 1})
+      page AS (SELECT * FROM entries
+        ${input.noTurn === true ? sql`WHERE kind = 'message' OR code IN ${sql.in(KIN_WHY_NO_TURN_CODES)}` : sql``}
+        ORDER BY at DESC, kind DESC, id DESC LIMIT ${KIN_WHY_PAGE_SIZE + 1})
     SELECT page.*, a.display_name AS agentName, p.display_name AS personName,
       t.display_name AS targetAgentName
     FROM page

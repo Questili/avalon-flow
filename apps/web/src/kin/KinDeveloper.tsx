@@ -45,6 +45,8 @@ const CORNER_CLASS: Readonly<Record<KinDeveloperCorner, string>> = {
   "bottom-left": "bottom-36 left-3",
 };
 const DRAG_START_PX = 6;
+// The host signals no change for blocks, so a window left focused still reads the count now and then.
+const KIN_DEVELOPER_MARKER_REFRESH_MS = 5 * 60_000;
 const noPermission = Atom.make(false);
 
 const usePermitted = (environmentId: EnvironmentId | null) =>
@@ -155,6 +157,28 @@ function Marker(props: { readonly atom: ReturnType<typeof kinClient.blocksTop> }
   const dropped = useRef(false);
   const [offset, setOffset] = useState<{ x: number; y: number } | null>(null);
   const count = AsyncResult.isSuccess(result) ? kinBlocksTotal(result.value.groups) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- no change signal exists for blocks; a slow timer, only while the tab is visible, keeps the count from going stale.
+  useEffect(() => {
+    let timer: number | null = null;
+    const sync = () => {
+      const visible = document.visibilityState === "visible";
+      if (visible && timer === null)
+        timer = window.setInterval(
+          () => appAtomRegistry.refresh(props.atom),
+          KIN_DEVELOPER_MARKER_REFRESH_MS,
+        );
+      if (!visible && timer !== null) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      document.removeEventListener("visibilitychange", sync);
+      if (timer !== null) window.clearInterval(timer);
+    };
+  }, [props.atom]);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;

@@ -104,7 +104,7 @@ export function kinDeveloperAtoms(
       return [kinClient.blocksTop({ environmentId, input: { orgId, days } })];
     case "turns":
     case "messages":
-      return [kinClient.whyTurns({ environmentId, input: { orgId } })];
+      return [kinClient.whyTurns({ environmentId, input: turnsInput(orgId, panel.section) })];
     case "notifications":
       return [kinClient.whyPush({ environmentId, input: { orgId } })];
     case "scheduled":
@@ -123,6 +123,10 @@ function chatFocus(target: KinDeveloperTarget, focus: KinDeveloperFocus | null):
   if (focus !== null && focus.environmentId === target.environmentId) return focus;
   return target.chatId === null ? null : { chatId: target.chatId, wakeupId: null, messageId: null };
 }
+
+/** No turn reads only its own rows, so a busy page of turns can't hide a refused message. */
+const turnsInput = (orgId: KinOrgId, section: "turns" | "messages") =>
+  section === "messages" ? { orgId, noTurn: true } : { orgId };
 
 const chatWhyInput = (orgId: KinOrgId, focus: ChatFocus) => ({
   orgId,
@@ -379,7 +383,7 @@ function TurnsFeed(props: {
 }) {
   const { environmentId, orgId } = props.target;
   const read = useAtomCommand(kinClient.whyTurnsRead, { reportFailure: false });
-  const input = { orgId };
+  const input = turnsInput(orgId, props.section);
   return (
     <WhyFeed
       target={props.target}

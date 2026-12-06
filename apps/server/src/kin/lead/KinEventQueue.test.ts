@@ -1977,6 +1977,12 @@ it.effect("finds an unanswered message by chat after a failed turn gives the eve
     yield* sql`UPDATE kin_messages SET why_no_turn = 'reach_restricted'
       WHERE org_id = ${orgId} AND message_id = ${blockedId}`;
     assert.deepStrictEqual(yield* companyMessages(), [[blockedId, "reach_restricted"]]);
+    const codes = function* (noTurn?: true) {
+      const input = noTurn === undefined ? { orgId } : { orgId, noTurn };
+      return (yield* diagnostics.turns(input)).entries.map(({ kind, code }) => [kind, code]);
+    };
+    assert.deepInclude(yield* codes(), ["turn", "usage_limit"]);
+    assert.deepStrictEqual(yield* codes(true), [["message", "reach_restricted"]]);
     assert.deepStrictEqual(
       (yield* diagnostics.turns({ orgId, messageId: blockedId })).entries.map(
         ({ kind, chatId, messageId, code }) => [kind, chatId, messageId, code],

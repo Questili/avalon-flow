@@ -118,6 +118,7 @@ import {
   type KinReactionEmoji,
   type KinWaitingItem,
   type KinWakeupId,
+  kinHasActiveWakeup,
   kinWhenFormat,
 } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -1067,7 +1068,9 @@ function KinChatFeed(props: {
   };
 
   const developerHints = useKinDeveloperHints(props.environmentId);
-  const unanswered = developerHints ? kinDeveloperUnanswered(props.chat.value.messages) : null;
+  const unanswered = developerHints
+    ? kinDeveloperUnanswered(props.chat.value.messages, props.presence.some(kinHasActiveWakeup))
+    : null;
   const renderMessage = (
     item: Extract<KinFeedRow, { readonly type: "message" }>,
     group?: Extract<KinChatRow, { readonly type: "cards" }>,

@@ -74,9 +74,11 @@ export function KinDeveloperFeed<Row, Cursor>(props: {
     );
   const all = [...result.value.rows, ...(more?.rows ?? [])];
   const select = props.select ?? ((rows: ReadonlyArray<Row>) => rows);
-  const rows = select(all).slice(0, KIN_DEVELOPER_ROW_CAP);
+  const shown = select(all);
+  const rows = shown.slice(0, KIN_DEVELOPER_ROW_CAP);
   const next = more === null ? result.value.next : more.next;
-  const capped = all.length >= KIN_DEVELOPER_ROW_CAP;
+  // The cap bounds what is drawn, so rows another section keeps don't count toward it.
+  const capped = shown.length >= KIN_DEVELOPER_ROW_CAP;
   const showMore = async () => {
     if (next === null || more?.busy === true) return;
     const kept = more?.rows ?? [];
@@ -91,7 +93,9 @@ export function KinDeveloperFeed<Row, Cursor>(props: {
   return (
     <div className="flex flex-col gap-2">
       {rows.length === 0 ? (
-        <KinDeveloperQuiet>{props.empty}</KinDeveloperQuiet>
+        <KinDeveloperQuiet>
+          {next === null ? props.empty : PANEL.noneInNewest(all.length)}
+        </KinDeveloperQuiet>
       ) : (
         <ul className="flex flex-col divide-y rounded-lg border">
           {rows.map((row) => (

@@ -71,15 +71,30 @@ describe("the developer panel's words", () => {
 
   it("finds people's messages no agent answered before the next one", () => {
     expect([
-      ...kinDeveloperUnanswered([
-        said("m-1", person),
-        said("m-2", agent),
-        said("m-3", person),
-        said("m-4", person),
-        said("m-5", agent),
-        said("m-6", person),
-      ]),
+      ...kinDeveloperUnanswered(
+        [
+          said("m-1", person),
+          said("m-2", agent),
+          said("m-3", person),
+          said("m-4", person),
+          said("m-5", agent),
+          said("m-6", person),
+        ],
+        false,
+      ),
     ]).toEqual(["m-3", "m-6"]);
-    expect(kinDeveloperUnanswered([said("m-1", agent)]).size).toBe(0);
+    expect(kinDeveloperUnanswered([said("m-1", agent)], false).size).toBe(0);
+  });
+
+  it("leaves out the messages since the last reply while an agent is working on them", () => {
+    const feed = [
+      said("m-1", person),
+      said("m-2", person),
+      said("m-3", agent),
+      said("m-4", person),
+      said("m-5", person),
+    ];
+    expect([...kinDeveloperUnanswered(feed, true)]).toEqual(["m-1"]);
+    expect([...kinDeveloperUnanswered(feed, false)]).toEqual(["m-1", "m-4", "m-5"]);
   });
 });

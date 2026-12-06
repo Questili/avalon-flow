@@ -121,6 +121,14 @@ export const KinWhyCode = Schema.Union([
   ]),
 ]);
 export type KinWhyCode = typeof KinWhyCode.Type;
+/** Codes for a message that started no turn; across the company one comes as its expired event. */
+export const KIN_WHY_NO_TURN_CODES = [
+  "no_turn",
+  "reach_restricted",
+  "person_turn_limit",
+  "agent_retired",
+  "expired",
+] as const satisfies ReadonlyArray<KinWhyCode>;
 export const KinWhyCursor = Schema.Struct({
   at: NonNegativeInt,
   kind: KinWhyKind,
@@ -186,6 +194,9 @@ export const KinWhyTurnsInput = Schema.Struct({
   ...Filter,
   messageId: Schema.optionalKey(KinMessageId),
   wakeupId: Schema.optionalKey(KinWakeupId),
+  // Only messages that started no turn, so busy turns don't push them past a page. An older host
+  // ignores it and sends everything, which the client narrows.
+  noTurn: Schema.optionalKey(Schema.Boolean),
 });
 export type KinWhyTurnsInput = typeof KinWhyTurnsInput.Type;
 export const KinWhyTriggersInput = Schema.Struct(Filter);

@@ -1,10 +1,11 @@
-import type {
-  KinMessage,
-  KinMessageId,
-  KinWhyCode,
-  KinWhyEntry,
-  KinWhyHealthEntry,
-  KinWhyPushOutcome,
+import {
+  KIN_WHY_NO_TURN_CODES,
+  type KinMessage,
+  type KinMessageId,
+  type KinWhyCode,
+  type KinWhyEntry,
+  type KinWhyHealthEntry,
+  type KinWhyPushOutcome,
 } from "@t3tools/contracts";
 
 import { KIN_RETRY } from "./kinAnswers.ts";
@@ -95,6 +96,8 @@ export const KIN_DEVELOPER_PANEL_COPY = {
   messageHint: "Why no reply",
   more: "Show more",
   capped: (shown: number) => `Showing the newest ${shown}. Narrow it to a chat to see more.`,
+  noneInNewest: (read: number) =>
+    `None in the newest ${read} records read so far. Show more to look further back.`,
   failed: "Couldn't read these records.",
   unsupported: "This server is older and doesn't keep these records yet.",
   retry: KIN_RETRY,
@@ -202,14 +205,7 @@ export function kinWhySectionRows(
   );
 }
 
-// Across the company the read gives a refused message as its expired event, not as a message row.
-const NO_TURN: ReadonlySet<string> = new Set<KinWhyCode>([
-  "no_turn",
-  "reach_restricted",
-  "person_turn_limit",
-  "agent_retired",
-  "expired",
-]);
+const NO_TURN: ReadonlySet<string> = new Set<KinWhyCode>(KIN_WHY_NO_TURN_CODES);
 
 /** The longest list a section draws before asking for a narrower view. */
 export const KIN_DEVELOPER_ROW_CAP = 200;
@@ -218,19 +214,22 @@ type FeedMessage = Pick<KinMessage, "messageId" | "author">;
 
 /**
  * People's messages that no agent message follows before the next person's message: where a
- * developer asks "why no reply?". Read only from what the chat already holds.
+ * developer asks "why no reply?". Read only from what the chat already holds. While an agent is
+ * working in the chat, the messages since its last reply may still get one, so none of them count.
  */
 export function kinDeveloperUnanswered(
   messages: ReadonlyArray<FeedMessage>,
+  working: boolean,
 ): ReadonlySet<KinMessageId> {
   const unanswered = new Set<KinMessageId>();
-  let waiting: KinMessageId | null = null;
+  let sinceReply: Array<KinMessageId> = [];
   for (const message of messages) {
-    if (message.author._tag === "human") {
-      if (waiting !== null) unanswered.add(waiting);
-      waiting = message.messageId;
-    } else if (message.author._tag === "agent") waiting = null;
+    if (message.author._tag === "human") sinceReply.push(message.messageId);
+    else if (message.author._tag === "agent") {
+      for (const earlier of sinceReply.slice(0, -1)) unanswered.add(earlier);
+      sinceReply = [];
+    }
   }
-  if (waiting !== null) unanswered.add(waiting);
+  if (!working) for (const waiting of sinceReply) unanswered.add(waiting);
   return unanswered;
 }

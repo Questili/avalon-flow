@@ -17,7 +17,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
-import { render } from "../../test/render";
+import { act, fakeTimers, render } from "../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import {
   KinDeveloperHost,
@@ -30,6 +30,7 @@ import {
   kinDeveloperMarkerHiddenAtom,
   kinDeveloperOnAtom,
   kinDeveloperPanelAtom,
+  openKinDeveloperPanel,
   setKinDeveloperOn,
   toggleKinDeveloperPanel,
 } from "./kinDeveloperState";
@@ -46,6 +47,8 @@ const host = vi.hoisted(() => ({
   why: {} as Record<string, ReadonlyArray<KinWhyEntry>>,
   health: [] as ReadonlyArray<KinWhyHealthEntry>,
   asked: [] as Array<{ readonly read: string; readonly input: unknown }>,
+  whyNext: {} as Record<string, unknown>,
+  topReads: 0,
   permissionReads: 0,
 }));
 
@@ -76,7 +79,10 @@ vi.mock(import("./kinClient"), () => {
     return Atom.make(AsyncResult.success(value));
   };
   const why = (read: string) => (request: { input: { chatId?: string } }) =>
-    answer(read, request.input, { entries: host.why[read] ?? [], next: null });
+    answer(read, request.input, {
+      entries: host.why[read] ?? [],
+      next: host.whyNext[read] ?? null,
+    });
   return {
     kinClient: {
       blocksTopRead: {
@@ -85,7 +91,14 @@ vi.mock(import("./kinClient"), () => {
           return Atom.make(host.permitted);
         },
       },
-      blocksTop: ({ input }: { input: unknown }) => answer("top", input, { groups: host.groups }),
+      blocksTop: ({ input }: { input: unknown }) => {
+        host.asked.push({ read: "top", input });
+        // Read again on every refresh, so a test can count how often the marker asks.
+        return Atom.make(() => {
+          host.topReads++;
+          return AsyncResult.success({ groups: host.groups });
+        });
+      },
       blocksRecent: ({ input }: { input: unknown }) =>
         answer("recent", input, { blocks: host.blocks, next: null }),
       blocksRecentRead: {},
@@ -156,6 +169,8 @@ function seed(permitted = true) {
   host.permitted = permitted;
   host.connected = true;
   host.asked = [];
+  host.whyNext = {};
+  host.topReads = 0;
   host.permissionReads = 0;
   host.groups = [
     { rule: "session.outside", attempted: "shell", place: "shared", count: 2 },
@@ -334,6 +349,61 @@ describe("the developer panel", () => {
     await expect.element(allowances).not.toBeInTheDocument();
     toggleKinDeveloperPanel();
     await expect.element(page.getByRole("region", { name: "Allowances" })).toBeVisible();
+  });
+
+  it("reads No turn on its own, and says so honestly when a busy page holds none", async () => {
+    using _reset = seed();
+    host.why.turns = Array.from({ length: 200 }, (_, index) =>
+      row(`t-${index}`, { kind: "turn", code: "no_reply", agentName: "Growth" }),
+    );
+    host.whyNext.turns = { at: 1, kind: "turn", id: "t-199" };
+    setKinDeveloperOn(true);
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <KinDeveloperHost />
+      </AppAtomRegistryProvider>,
+    );
+    openKinDeveloperPanel({ section: "messages" });
+    const messages = page.getByRole("region", { name: "No turn" });
+    await expect
+      .element(
+        messages.getByText(
+          "None in the newest 200 records read so far. Show more to look further back.",
+        ),
+      )
+      .toBeVisible();
+    await expect.element(messages.getByRole("button", { name: "Show more" })).toBeVisible();
+    expect(asked("turns")).toContainEqual({ orgId, noTurn: true });
+
+    await pickSection("Turns");
+    const turns = page.getByRole("region", { name: "Turns" });
+    await expect.element(turns.getByText(/^Showing the newest 200\./)).toBeVisible();
+    expect(asked("turns")).toContainEqual({ orgId });
+  });
+
+  it("reads the marker's count every five minutes, only while the tab is visible", async () => {
+    using _reset = seed();
+    setKinDeveloperOn(true);
+    using _timers = fakeTimers();
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <KinDeveloperHost />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(page.getByRole("button", { name: "3 blocks in the last 24 hours" }))
+      .toBeVisible();
+    const before = host.topReads;
+    await act(() => vi.advanceTimersByTime(5 * 60_000));
+    expect(host.topReads).toBe(before + 1);
+
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    using _shown = {
+      [Symbol.dispose]: () => void Reflect.deleteProperty(document, "visibilityState"),
+    };
+    document.dispatchEvent(new Event("visibilitychange"));
+    await act(() => vi.advanceTimersByTime(15 * 60_000));
+    expect(host.topReads).toBe(before + 1);
   });
 
   it("opens on one reply or one unanswered message from its hint", async () => {
