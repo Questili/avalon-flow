@@ -91,32 +91,79 @@ function layersOf(screen: Screen, paint: Paint | null) {
 }
 
 function barsOf(screen: Screen, findings: Array<Finding>) {
-  const barNodes = screen.nodes.filter((n) => {
+  const scrollSiblings = new Map<number, Map<number, ScreenNode>>();
+  const inputShells = new Set<number>();
+  for (const node of screen.nodes) {
+    if (!node.visibleRect) continue;
+    if (node.textInput) {
+      // A bottom control region can be a composer without a footer landmark.
+      for (
+        let current: ScreenNode | undefined = node;
+        current;
+        current = screen.nodes[current.parent]
+      )
+        inputShells.add(current.i);
+    }
+    if (!/^(auto|scroll|overlay)$/.test(node.overflowY)) continue;
+    for (
+      let pane = node, parent = screen.nodes[pane.parent];
+      parent?.display.endsWith("flex") && /^column/.test(parent.flexDirection);
+      pane = parent, parent = screen.nodes[pane.parent]
+    ) {
+      if (!pane.visibleRect) break;
+      const group = scrollSiblings.get(parent.i) ?? new Map<number, ScreenNode>();
+      group.set(pane.i, pane);
+      scrollSiblings.set(parent.i, group);
+    }
+  }
+  const edgeOf = (n: ScreenNode) => {
     const r = n.visibleRect;
-    if (r === null || (n.position !== "sticky" && n.position !== "fixed")) return false;
-    if (r.height < 12 || r.width < 3 * r.height || r.width < screen.viewport.width * 0.32)
-      return false;
-    if (n.top === "auto" && n.bottom === "auto") return false;
-    const edge =
-      n.top !== "auto" && (n.bottom === "auto" || r.y < screen.viewport.height - bottom(r))
-        ? "top"
-        : "bottom";
-    if (edge === "top")
-      return r.y < Math.min(0.35 * screen.viewport.height, Number.parseFloat(n.top) + 140);
-    return (
-      screen.viewport.height - bottom(r) <
-      Math.min(0.35 * screen.viewport.height, Number.parseFloat(n.bottom) + 140)
-    );
-  });
-  const bars = barNodes
-    .map((n) => {
+    if (
+      r === null ||
+      r.height < 12 ||
+      r.width < 3 * r.height ||
+      r.width < screen.viewport.width * 0.32
+    )
+      return undefined;
+    if (n.position === "sticky" || n.position === "fixed") {
+      if (n.top === "auto" && n.bottom === "auto") return undefined;
+      const top =
+        n.top !== "auto" && (n.bottom === "auto" || r.y < screen.viewport.height - bottom(r));
+      const inset = Number.parseFloat(top ? n.top : n.bottom);
+      const distance = top ? r.y : screen.viewport.height - bottom(r);
+      if (distance < Math.min(0.35 * screen.viewport.height, inset + 140))
+        return top ? "top" : "bottom";
+      return undefined;
+    }
+    const parent = screen.nodes[n.parent];
+    if (
+      !parent?.display.endsWith("flex") ||
+      !/^column/.test(parent.flexDirection) ||
+      (!["header", "footer", "toolbar", "navigation"].includes(n.role) && !inputShells.has(n.i))
+    )
+      return undefined;
+    for (const pane of scrollSiblings.get(n.parent)?.values() ?? []) {
+      if (pane.i === n.i) continue;
+      const s = pane.visibleRect!;
+      const sharedWidth = Math.min(right(r), right(s)) - Math.max(r.x, s.x);
+      if (sharedWidth < Math.min(r.width, s.width) * 0.8) continue;
+      if (
+        ["header", "toolbar", "navigation"].includes(n.role) &&
+        r.y < screen.viewport.height * 0.35 &&
+        Math.abs(s.y - bottom(r)) <= 8
+      )
+        return "top";
+      if (bottom(r) > screen.viewport.height * 0.65 && Math.abs(r.y - bottom(s)) <= 8)
+        return "bottom";
+    }
+    return undefined;
+  };
+  const bars = screen.nodes
+    .flatMap((n) => {
+      const edge = edgeOf(n);
+      if (!edge) return [];
       const element = ref(n);
-      const edge =
-        n.top !== "auto" &&
-        (n.bottom === "auto" || element.rect.y < screen.viewport.height - bottom(element.rect))
-          ? ("top" as const)
-          : ("bottom" as const);
-      return { element, edge, height: round(element.rect.height) };
+      return [{ element, edge, height: round(element.rect.height) }];
     })
     .sort((a, b) => a.element.rect.y - b.element.rect.y);
   let end = 0;
