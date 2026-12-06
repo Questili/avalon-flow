@@ -113,7 +113,13 @@ export function requireRenderedAction(value: unknown, label: string, near?: stri
     throw new Error("No measurable phone frame for rendered action");
   const tree = value as RenderedTree;
   if (!Array.isArray(tree.nodes)) throw new Error("No measurable phone controls");
-  const heading = near === undefined ? null : requireRenderedWitness(tree, { text: near });
+  const heading =
+    near === undefined
+      ? null
+      : requireRenderedWitness(
+          tree,
+          near.startsWith("label:") ? { label: near.slice("label:".length) } : { text: near },
+        );
   const nodes = tree.nodes.filter(
     (node: RenderedNode) =>
       node.action === true &&

@@ -323,3 +323,29 @@ it("treats a coincident rendered menu and its child as one control, not coincide
     requireRenderedAction({ ...frame, nodes: [menu, { ...child, parent: 19 }] }, "Add attachment"),
   ).toThrow("Expected one enabled rendered phone action");
 });
+
+it("uses a visible field label to disambiguate two same-labelled rendered Send actions", () => {
+  const field = {
+    host: "RCTTextView",
+    label: "What should the printer change?",
+    rect: { x: 40, y: 348, width: 322, height: 76 },
+  };
+  const send = {
+    host: "RCTView",
+    label: "Send",
+    action: true,
+    rect: { x: 278, y: 434, width: 72, height: 34 },
+  };
+  const composer = { ...send, rect: { ...send.rect, y: 580 } };
+  const frame = {
+    measurable: 3,
+    safeAreaFrame: { x: 0, y: 0, width: 402, height: 874 },
+    nodes: [field, send, composer],
+  };
+  expect(requireRenderedAction(frame, "Send", "label:What should the printer change?")).toEqual(
+    send.rect,
+  );
+  expect(() => requireRenderedAction(frame, "Send")).toThrow(
+    "Expected one enabled rendered phone action",
+  );
+});
