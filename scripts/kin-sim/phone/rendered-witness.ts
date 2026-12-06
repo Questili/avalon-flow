@@ -6,6 +6,8 @@ type Frame = {
 };
 
 type RenderedNode = {
+  readonly id?: number;
+  readonly parent?: number | null;
   readonly host: string;
   readonly component?: string;
   readonly hidden?: boolean;
@@ -27,6 +29,7 @@ export type RenderedPhoneWitness = (
   readonly text?: string;
   readonly label?: string;
   readonly minimumHeight?: number;
+  readonly descendants?: { readonly host: string; readonly atLeast: number };
 };
 
 type RenderedTree = {
@@ -45,8 +48,36 @@ type RenderedTree = {
 export function requireRenderedWitness(tree: RenderedTree, witness: RenderedPhoneWitness) {
   const frame = tree.safeAreaFrame;
   const inset = tree.safeArea;
-  const match = tree.nodes?.find(
-    ({ host, component, rect, hidden, text, label }) =>
+  const nodes = tree.nodes ?? [];
+  const byId = witness.descendants ? new Map(nodes.map((node) => [node.id, node])) : undefined;
+  const containsLayers = (id: number | undefined, bounds: Frame) => {
+    const required = witness.descendants;
+    if (!required) return true;
+    if (id === undefined || !byId) return false;
+    return (
+      nodes.filter((node) => {
+        const rect = node.rect;
+        if (
+          node.host !== required.host ||
+          node.hidden ||
+          !rect ||
+          rect.x + rect.width <= bounds.x ||
+          rect.x >= bounds.x + bounds.width ||
+          rect.y + rect.height <= bounds.y ||
+          rect.y >= bounds.y + bounds.height
+        )
+          return false;
+        let parent = node.parent;
+        while (parent != null) {
+          if (parent === id) return true;
+          parent = byId.get(parent)?.parent;
+        }
+        return false;
+      }).length >= required.atLeast
+    );
+  };
+  const match = nodes.find(
+    ({ id, host, component, rect, hidden, text, label }) =>
       frame &&
       rect &&
       !hidden &&
@@ -57,6 +88,7 @@ export function requireRenderedWitness(tree: RenderedTree, witness: RenderedPhon
       (witness.label === undefined || label === witness.label) &&
       (witness.host === undefined || host === witness.host) &&
       (witness.component === undefined || component === witness.component) &&
+      containsLayers(id, rect) &&
       rect.x >= frame.x + (inset?.left ?? 0) &&
       rect.y >= frame.y + (inset?.top ?? 0) &&
       rect.x + rect.width <= frame.x + frame.width - (inset?.right ?? 0) + 1 &&

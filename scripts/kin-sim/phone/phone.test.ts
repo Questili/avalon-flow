@@ -235,3 +235,22 @@ it("resolves a rendered action only when it is unique and readable", () => {
     requireRenderedAction({ ...tree, nodes: [{ ...node, hidden: true }] }, label),
   ).toThrow("No visible rendered phone witness");
 });
+
+it("scopes layered rendered witnesses to the visible surface that owns them", () => {
+  const rect = { x: 72, y: 62, width: 151, height: 44 };
+  const tree = {
+    safeAreaFrame: { x: 0, y: 0, width: 402, height: 874 },
+    nodes: [
+      { id: 0, parent: null, host: "RCTView", label: "Chief of staff.", rect },
+      { id: 1, parent: 0, host: "RNSVGSvgView", rect: { ...rect, y: 53 } },
+      { id: 2, parent: 0, host: "RCTView", rect },
+      { id: 3, parent: 2, host: "RNSVGSvgView", rect: { ...rect, y: 53 } },
+      { id: 4, parent: null, host: "RNSVGSvgView", rect },
+    ],
+  };
+  const witness = { label: "Chief of staff.", descendants: { host: "RNSVGSvgView", atLeast: 2 } };
+  expect(requireRenderedWitness(tree, witness)).toEqual(rect);
+  expect(() =>
+    requireRenderedWitness({ ...tree, nodes: tree.nodes.filter((n) => n.id !== 3) }, witness),
+  ).toThrow("No visible rendered phone witness");
+});
