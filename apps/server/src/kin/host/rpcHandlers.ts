@@ -64,6 +64,7 @@ export const makeKinHostHandlers = Effect.fn("makeKinHostHandlers")(function* (
             Effect.mapError(() => unavailable),
           ),
     "kin.host.status": (input) => run(input.orgId, (care) => care.status(input.orgId)),
+    "kin.host.statusList": (input) => run(input.orgId, (care) => care.statusList(input.orgId)),
     "kin.host.freeSpace": (input) => run(input.orgId, (care) => care.freeSpace(input.orgId)),
     "kin.host.backUpNow": (input) => run(input.orgId, (care) => care.backUpNow(input.orgId)),
     "kin.host.retry": (input) => run(input.orgId, (care) => care.retry(input.orgId)),

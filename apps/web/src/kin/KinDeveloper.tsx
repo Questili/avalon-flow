@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_DEVELOPER_COPY, kinBlocksTotal } from "@t3tools/client-runtime/kin/kinBlocks";
-import { KIN_DEVELOPER_PANEL_COPY as PANEL } from "@t3tools/client-runtime/kin/kinDeveloper";
+import {
+  KIN_DEVELOPER_PANEL_COPY as PANEL,
+  kinDeveloperAtoms,
+  type KinDeveloperTarget,
+} from "@t3tools/client-runtime/kin/kinDeveloper";
 import type { KinRouteHost } from "@t3tools/client-runtime/kin/kinHost";
 import {
   EnvironmentId,
@@ -19,7 +23,7 @@ import { Switch } from "../components/ui/switch";
 import { cn } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { kinClient } from "./kinClient";
-import { kinDeveloperAtoms, KinDeveloperSheet, type KinDeveloperTarget } from "./KinDeveloperPanel";
+import { KinDeveloperSheet } from "./KinDeveloperPanel";
 import {
   kinDeveloperCornerAtom,
   kinDeveloperDaysAtom,
@@ -33,6 +37,7 @@ import {
   setKinDeveloperOn,
   type KinDeveloperCorner,
 } from "./kinDeveloperState";
+import { kinKeyListed } from "./kinNoCode";
 import { KinSettingsRow, KinSettingsSection } from "./settings/KinSettingsLayout";
 import { kinRouteHostAtom, useKinHost } from "./useKinHost";
 
@@ -126,7 +131,8 @@ function PermittedHost(props: { readonly target: KinDeveloperTarget }) {
   const reread = () => {
     appAtomRegistry.refresh(markerAtom);
     if (panel === null) return;
-    for (const atom of kinDeveloperAtoms(target, panel, days)) appAtomRegistry.refresh(atom);
+    for (const atom of kinDeveloperAtoms(kinClient, target, panel, days))
+      appAtomRegistry.refresh(atom);
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host pushes no change for blocks and most why reads, so coming back to the window reads them again.
   useEffect(() => {
@@ -248,6 +254,13 @@ function Marker(props: { readonly atom: ReturnType<typeof kinClient.blocksTop> }
       </Button>
     </div>
   );
+}
+
+/** Which commands Keybindings lists here: the developer shortcut only for the owner and co-owners. */
+export function useKinKeyListed(): (command: string) => boolean {
+  const host = useKinHost();
+  const developer = usePermitted(host._tag === "host" ? host.environmentId : null);
+  return (command) => kinKeyListed(command, developer);
 }
 
 /** Whether this chat's rows draw developer hints: developer mode on and the owner level here. */

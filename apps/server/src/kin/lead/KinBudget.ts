@@ -43,6 +43,7 @@ import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "./orgLeads.ts";
 import { isOrgOwner } from "./orgState.ts";
 import { trackedCardTapIds } from "./cardTapDeliveries.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
+import * as Status from "../host/statusRows.ts";
 import { shortHash } from "../shortHash.ts";
 import { type PlanRoute, providerPlanReading } from "./providerPlanWindows.ts";
 
@@ -555,7 +556,7 @@ const make = Effect.gen(function* () {
     if (dailyLimitWarnAtPercent !== "off" && ownerSpent >= (dailyLimitWarnAtPercent / 100) * limit)
       yield* ownerNotice(orgId, dailyLimitWarnAtPercent);
   });
-  const planNotices = Effect.fn("KinBudget.planNotices")(
+  const recordPlanStatus = Effect.fn("KinBudget.recordPlanStatus")(
     function* (orgId: KinOrgId, route: PlanRoute) {
       const registry = yield* Effect.serviceOption(ProviderRegistry);
       if (Option.isNone(registry)) return;
@@ -570,13 +571,33 @@ const make = Effect.gen(function* () {
       if (reading === undefined)
         return yield* Effect.logDebug("Kin provider plan reading unavailable");
       const { accountKey, providerName } = reading;
-      if (
-        reading.windows.every(
-          ({ usedPercent }) => usedPercent < KIN_COMPANY_SETTINGS.planWarnAtPercent.floor,
-        )
-      )
-        return;
+      if (reading.windows.length === 0) return;
       const { planWarnAtPercent } = yield* warningSettings(orgId);
+      const zone = yield* cache.ownerTimeZone(orgId);
+      for (const { id, kind, usedPercent, resetsAt } of reading.windows) {
+        const exhausted = usedPercent >= 100;
+        const nearLimit = planWarnAtPercent !== "off" && usedPercent >= planWarnAtPercent;
+        const period = kind === "weekly" ? "week" : "month";
+        const text = formatKinWhen(resetsAt, "dayTime", { zone, locale: KIN_TEXT_LOCALE });
+        yield* Status.record(
+          orgId,
+          "provider_plan",
+          !exhausted && !nearLimit
+            ? Status.healthyStatus("provider_plan")
+            : {
+                state: exhausted ? "failing" : "needs_attention",
+                sentence: `${providerName} has used ${Math.floor(usedPercent)}% of this ${period}'s plan and it resets ${text}.`,
+                action: null,
+              },
+          { source: `${route.instanceId}:${accountKey}:${kind}:${id}`, expiresAt: resetsAt },
+        ).pipe(
+          Effect.catchCauseIf(
+            (cause) => !Cause.hasInterruptsOnly(cause),
+            () => Effect.logWarning("Kin could not record provider plan status"),
+          ),
+        );
+      }
+
       if (planWarnAtPercent === "off") return;
       const warnings = reading.windows.filter(
         ({ usedPercent }) => usedPercent >= planWarnAtPercent,
@@ -596,7 +617,6 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
           if (lead === undefined) return;
-          const zone = yield* cache.ownerTimeZone(orgId);
           for (const window of pending) {
             if (yield* isMarked(window)) continue;
             const { kind, usedPercent, resetsAt, resetMinute } = window;
@@ -619,6 +639,7 @@ const make = Effect.gen(function* () {
         }),
       );
     },
+    Effect.provideService(SqlClient.SqlClient, sql),
     Effect.catchCauseIf(
       (cause) => !Cause.hasInterruptsOnly(cause),
       () => Effect.logWarning("Kin could not post a provider plan warning"),
@@ -913,7 +934,7 @@ const make = Effect.gen(function* () {
         }),
       );
       if (input.planRoute !== undefined && input.usage.length > 0)
-        yield* planNotices(input.orgId, input.planRoute);
+        yield* recordPlanStatus(input.orgId, input.planRoute);
       return charged;
     }, Effect.mapError(mapError)),
     chargeDream: Effect.fn("KinBudget.chargeDream")(function* (input) {
@@ -946,7 +967,7 @@ const make = Effect.gen(function* () {
         }),
       );
       if (input.planRoute !== undefined && input.usage.length > 0)
-        yield* planNotices(input.orgId, input.planRoute);
+        yield* recordPlanStatus(input.orgId, input.planRoute);
       return charged;
     }, Effect.mapError(mapError)),
     chargeTask: Effect.fn("KinBudget.chargeTask")(function* (input) {

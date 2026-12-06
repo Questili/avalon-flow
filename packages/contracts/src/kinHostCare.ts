@@ -359,6 +359,27 @@ export const KinHostStatus = Schema.Struct({
 });
 export type KinHostStatus = typeof KinHostStatus.Type;
 
+export const KinHostStatusArea = Schema.Literals([
+  "memory_online",
+  "memory_writes",
+  "memory_nightly",
+  "backup",
+  "disk_space",
+  "last_restart",
+  "provider_plan",
+  "agents",
+  "connections",
+]);
+
+export const KinHostStatusRow = Schema.Struct({
+  area: KinHostStatusArea,
+  state: Schema.Literals(["ok", "needs_attention", "failing"]),
+  since: IsoDateTime,
+  sentence: Schema.String,
+  action: Schema.NullOr(Schema.String),
+});
+export type KinHostStatusRow = typeof KinHostStatusRow.Type;
+
 export const KinHostFreeSpaceResult = Schema.Struct({
   /** False on a server with no clean to run (not a Kin host). */
   ran: Schema.Boolean,
@@ -447,6 +468,7 @@ export type KinCacheDailyResult = typeof KinCacheDailyResult.Type;
 
 const KIN_HOST_WS_METHODS = {
   status: "kin.host.status",
+  statusList: "kin.host.statusList",
   freeSpace: "kin.host.freeSpace",
   backUpNow: "kin.host.backUpNow",
   retry: "kin.host.retry",
@@ -457,6 +479,11 @@ const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 
 export const KinHostRpcs = [
   Rpc.make(KIN_HOST_WS_METHODS.status, { payload: KinHostInput, success: KinHostStatus, error }),
+  Rpc.make(KIN_HOST_WS_METHODS.statusList, {
+    payload: KinHostInput,
+    success: Schema.Array(KinHostStatusRow),
+    error,
+  }),
   Rpc.make(KIN_HOST_WS_METHODS.freeSpace, {
     payload: KinHostInput,
     success: KinHostFreeSpaceResult,
@@ -481,6 +508,7 @@ export const KinHostRpcs = [
 
 export const KIN_HOST_RPC_SCOPES = {
   [KIN_HOST_WS_METHODS.status]: AuthKinChatScope,
+  [KIN_HOST_WS_METHODS.statusList]: AuthKinChatScope,
   [KIN_HOST_WS_METHODS.freeSpace]: AuthKinChatScope,
   [KIN_HOST_WS_METHODS.backUpNow]: AuthKinChatScope,
   [KIN_HOST_WS_METHODS.retry]: AuthKinChatScope,

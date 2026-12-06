@@ -50,7 +50,7 @@ export function fixture<E = never>(
   options: {
     query?: (sql: SqlClient.SqlClient) => Memory.Memory["Service"]["query"];
     register?: Scheduler.Scheduler["Service"]["register"];
-    sqlite?: typeof Sqlite.layerMemory;
+    sqlite?: Layer.Layer<SqlClient.SqlClient, Layer.Error<ReturnType<typeof Sqlite.layerFromPath>>>;
     /** Replaces the mock, e.g. with the real layer over a fake repository. */
     memory?: Layer.Layer<Memory.Memory, E, SqlClient.SqlClient | Repository.KinChatRepository>;
   } = {},

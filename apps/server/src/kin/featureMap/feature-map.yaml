@@ -1413,6 +1413,20 @@ features:
       - apps/server/src/kin/connections/MailEndToEnd.test.ts
       - apps/web/src/kin/settings/KinBillSendersSection.browser.test.tsx
 
+  - id: developer-panel
+    name: Developer mode, what Avalon Flow's rules stopped and why a reply, notification or scheduled run didn't happen
+    tab: settings
+    web: [settings, section:Developer]
+    phone: [SettingsKin, KinDeveloper]
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    note: >-
+      Off until turned on per device. The web opens it from a corner marker, the palette, its shortcut
+      and a hint beside a reply; the phone from Settings and a reply's or message's long-press sheet.
+    proof:
+      - apps/web/src/kin/KinDeveloper.browser.test.tsx
+      - apps/mobile/src/features/chats/KinDeveloperScreen.test.tsx
+      - packages/client-runtime/src/kin/kinDeveloper.test.ts
+
   - id: kins-computer
     name: Avalon Flow's computer, its space and backups, what stops agents now, and the fixes
     tab: settings

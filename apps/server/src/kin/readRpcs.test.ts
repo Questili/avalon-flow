@@ -188,6 +188,7 @@ const cases = (
   "kin.watches.log": { payload: { orgId }, member: true },
   "kin.org.get": { payload: { orgId }, member: true },
   "kin.leads.list": { payload: { orgId }, member: true },
+  "kin.host.statusList": { payload: { orgId }, member: false },
   "kin.asks.get": { payload: { askId: "ASK-999" satisfies KinAskId }, member: true },
   "kin.blocks.top": { payload: { orgId, days: 7 }, member: false },
   "kin.blocks.recent": { payload: { orgId, days: 7 }, member: false },
@@ -234,7 +235,8 @@ it.live("serves every routed method on a reader, for the owner and a teammate", 
     const sql = yield* SqlClient.SqlClient;
     const hits = sql`SELECT rule, attempted, place, person_id, detail FROM kin_gate_hits ORDER BY rowid`;
     assert.isEmpty(yield* hits);
-    for (const tag of ["kin.work.cash", "kin.money.subscribe"] as const) {
+    const ownerOnly = ["kin.work.cash", "kin.money.subscribe", "kin.host.statusList"] as const;
+    for (const tag of ownerOnly) {
       const denied = firstAnswer(tag, call(member, tag, cases(orgId)[tag].payload));
       const refusal = yield* Effect.match(denied, {
         onFailure: (error) => error,
@@ -244,7 +246,7 @@ it.live("serves every routed method on a reader, for the owner and a teammate", 
     }
     assert.deepStrictEqual(
       yield* hits,
-      ["kin.work.cash", "kin.money.subscribe"].map((attempted) => ({
+      ownerOnly.map((attempted) => ({
         rule: "role",
         attempted,
         place: "member",

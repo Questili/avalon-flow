@@ -87,13 +87,13 @@ it("requires the Usage grant and the owner level for daily cache figures, with a
     expect(accepts({ localDate })).toBe(false);
 });
 
-it.each(["kin.memory.readRules", "kin.memory.saveRules"])(
+it.each(["kin.memory.readRules", "kin.memory.saveRules", "kin.host.statusList"])(
   "requires the chat scope and the owner level for %s",
   (tag) => {
     expect(clientRpcRequiredScopes(tag, {})).toEqual([AuthKinChatScope]);
     const access = kinRpcAccess(tag);
     expect(access).toBe("owner_level");
-    if (access === undefined) throw new Error("Missing rules access entry");
+    if (access === undefined) throw new Error("Missing owner-level access entry");
     expect(kinAccessAllows("owner", access)).toBe(true);
     expect(kinAccessAllows("co_owner", access)).toBe(true);
     expect(kinAccessAllows("member", access)).toBe(false);

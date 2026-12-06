@@ -1,42 +1,31 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  KIN_DEVELOPER_COPY,
-  kinBlockAttempt,
-  kinBlockPlace,
-  kinBlockRule,
-} from "@t3tools/client-runtime/kin/kinBlocks";
-import {
   KIN_DEVELOPER_PANEL_COPY as PANEL,
   KIN_DEVELOPER_ROW_CAP,
-  kinWhyHealthLabel,
-  kinWhyKindLabel,
-  kinWhyPushOutcomeLabel,
-  kinWhySubjectLabel,
-  kinWhyWords,
+  kinBlockRowView,
+  kinDeveloperFeedView,
+  kinWhyHealthRowView,
+  kinWhyRowView,
+  type KinDeveloperFact,
 } from "@t3tools/client-runtime/kin/kinDeveloper";
 import { kinHostLacksCall } from "@t3tools/client-runtime/kin/kinHost";
-import {
-  formatKinWhen,
-  KIN_BLOCK_NOTE_RULES,
-  type EnvironmentId,
-  type KinBlock,
-  type KinChatId,
-  type KinOrgId,
-  type KinWhyEntry,
-  type KinWhyHealthEntry,
+import type {
+  EnvironmentId,
+  KinBlock,
+  KinChatId,
+  KinOrgId,
+  KinWhyEntry,
+  KinWhyHealthEntry,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
 import { useState, type ReactNode } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Skeleton } from "../components/ui/skeleton";
+import { cn } from "../lib/utils";
 import { kinClient } from "./kinClient";
-
-const when = (at: DateTime.Utc) => formatKinWhen(DateTime.toEpochMillis(at), "dateTime");
-const notes: ReadonlySet<string> = new Set(KIN_BLOCK_NOTE_RULES);
 
 /** One page of a feed, the pages read after it, and a way to read the next. */
 export interface KinDeveloperPage<Row, Cursor> {
@@ -73,12 +62,13 @@ export function KinDeveloperFeed<Row, Cursor>(props: {
       <KinDeveloperLoading />
     );
   const all = [...result.value.rows, ...(more?.rows ?? [])];
-  const select = props.select ?? ((rows: ReadonlyArray<Row>) => rows);
-  const shown = select(all);
-  const rows = shown.slice(0, KIN_DEVELOPER_ROW_CAP);
   const next = more === null ? result.value.next : more.next;
-  // The cap bounds what is drawn, so rows another section keeps don't count toward it.
-  const capped = shown.length >= KIN_DEVELOPER_ROW_CAP;
+  const view = kinDeveloperFeedView({
+    read: all,
+    hasNext: next !== null,
+    ...(props.select === undefined ? {} : { select: props.select }),
+    empty: props.empty,
+  });
   const showMore = async () => {
     if (next === null || more?.busy === true) return;
     const kept = more?.rows ?? [];
@@ -92,13 +82,11 @@ export function KinDeveloperFeed<Row, Cursor>(props: {
   };
   return (
     <div className="flex flex-col gap-2">
-      {rows.length === 0 ? (
-        <KinDeveloperQuiet>
-          {next === null ? props.empty : PANEL.noneInNewest(all.length)}
-        </KinDeveloperQuiet>
+      {view.quiet !== null ? (
+        <KinDeveloperQuiet>{view.quiet}</KinDeveloperQuiet>
       ) : (
         <ul className="flex flex-col divide-y rounded-lg border">
-          {rows.map((row) => (
+          {view.rows.map((row) => (
             <li key={props.rowKey(row)} className="px-3 py-2.5">
               {props.renderRow(row)}
             </li>
@@ -110,9 +98,9 @@ export function KinDeveloperFeed<Row, Cursor>(props: {
           {PANEL.failed}
         </p>
       ) : null}
-      {capped ? (
+      {view.capped ? (
         <p className="text-xs text-muted-foreground">{PANEL.capped(KIN_DEVELOPER_ROW_CAP)}</p>
-      ) : next === null ? null : (
+      ) : !view.showMore ? null : (
         <Button
           size="xs"
           variant="outline"
@@ -150,15 +138,29 @@ function KinDeveloperChat(props: {
   );
 }
 
-type Fact = readonly [key: string, part: ReactNode];
-
-function Facts(props: { readonly facts: ReadonlyArray<Fact> }) {
-  const shown = props.facts.filter(([, part]) => part !== null && part !== undefined);
-  if (shown.length === 0) return null;
+function Facts(props: {
+  readonly facts: ReadonlyArray<KinDeveloperFact>;
+  readonly chat?: ReactNode;
+  readonly turn?: string | null;
+}) {
+  const parts: ReadonlyArray<readonly [string, ReactNode]> = [
+    ...props.facts.map((fact) => [fact.key, fact.text] as const),
+    ...(props.chat === undefined || props.chat === null ? [] : [["chat", props.chat] as const]),
+    ...(props.turn === undefined || props.turn === null
+      ? []
+      : [["turn", <span className="break-all">{props.turn}</span>] as const]),
+  ];
+  if (parts.length === 0) return null;
   return (
     <p className="flex flex-wrap gap-x-1.5 text-xs break-words text-muted-foreground">
-      {shown.map(([key, part]) => (
-        <span key={key} className="after:ps-1.5 after:content-['·'] last:after:content-none">
+      {parts.map(([key, part]) => (
+        <span
+          key={key}
+          className={cn(
+            "after:ps-1.5 after:content-['·'] last:after:content-none",
+            key === "id" && "break-all",
+          )}
+        >
           {part}
         </span>
       ))}
@@ -172,125 +174,54 @@ export function KinWhyRow(props: {
   readonly orgId: KinOrgId;
   readonly showKind: boolean;
 }) {
-  const { entry } = props;
-  const words = kinWhyWords(entry.code);
-  const minutes =
-    entry.startedAt !== null && entry.endedAt !== null
-      ? Math.round(
-          (DateTime.toEpochMillis(entry.endedAt) - DateTime.toEpochMillis(entry.startedAt)) /
-            60_000,
-        )
-      : null;
-  const asked = entry.targetAgentName ?? entry.targetAgentId ?? null;
+  const view = kinWhyRowView(props.entry, props.showKind);
   return (
     <div className="flex flex-col gap-0.5">
       <div className="flex items-start gap-2">
-        <span className="min-w-0 flex-1 text-sm font-medium text-foreground">{words.title}</span>
-        {entry.subject !== null ? (
-          <Badge variant="outline">{kinWhySubjectLabel(entry.subject)}</Badge>
-        ) : props.showKind ? (
-          <Badge variant="outline">{kinWhyKindLabel(entry.kind)}</Badge>
-        ) : null}
+        <span className="min-w-0 flex-1 text-sm font-medium text-foreground">{view.title}</span>
+        {view.badge === null ? null : <Badge variant="outline">{view.badge}</Badge>}
       </div>
-      {words.explanation === null ? null : (
-        <p className="text-xs text-foreground">{words.explanation}</p>
+      {view.explanation === null ? null : (
+        <p className="text-xs text-foreground">{view.explanation}</p>
       )}
-      {entry.pushOutcome === null ? null : (
-        <p className="text-xs text-foreground">
-          {kinWhyPushOutcomeLabel(entry.pushOutcome)}
-          {entry.platform === null ? "" : ` · ${entry.platform === "ios" ? "iOS" : "Android"}`}
-          {entry.httpStatus === null ? "" : ` · ${PANEL.httpStatus(entry.httpStatus)}`}
+      {view.push === null ? null : <p className="text-xs text-foreground">{view.push}</p>}
+      {view.until === null ? null : (
+        <p
+          className={cn("text-xs", view.until.muted ? "text-muted-foreground" : "text-foreground")}
+        >
+          {view.until.text}
         </p>
       )}
-      {entry.until === null ? (
-        entry.kind === "held_post" || entry.kind === "event" || entry.kind === "ask" ? (
-          <p className="text-xs text-muted-foreground">{PANEL.noSetTime}</p>
-        ) : null
-      ) : (
-        <p className="text-xs text-foreground">{PANEL.heldUntil(when(entry.until))}</p>
-      )}
       <Facts
-        facts={[
-          ["at", when(entry.at)],
-          ["agent", entry.agentName ?? entry.agentId],
-          ["asked", asked === null ? null : PANEL.asked(asked)],
-          ["person", entry.personName ?? entry.personId],
-          [
-            "attempts",
-            entry.attempts !== null && entry.attempts > 1 ? PANEL.attempts(entry.attempts) : null,
-          ],
-          ["took", minutes === null ? null : PANEL.took(minutes)],
-          [
-            "chat",
-            entry.chatId === null ? null : (
-              <KinDeveloperChat
-                environmentId={props.environmentId}
-                orgId={props.orgId}
-                chatId={entry.chatId}
-              />
-            ),
-          ],
-        ]}
+        facts={view.facts}
+        chat={
+          view.chatId === null ? null : (
+            <KinDeveloperChat
+              environmentId={props.environmentId}
+              orgId={props.orgId}
+              chatId={view.chatId}
+            />
+          )
+        }
       />
     </div>
   );
 }
 
-const amount = (value: number) =>
-  Number.isInteger(value) ? value.toLocaleString() : value.toFixed(1);
-
-/** Allowance rows say it all in their figure; their code's words would only repeat it. */
-const FIGURE_ONLY: ReadonlySet<string> = new Set(["allowance", "no_allowance_limit"]);
-/** Rows that are one of several of a kind, told apart by what they count. */
-const NAMED_BY_ID: ReadonlySet<string> = new Set([
-  "background_errors",
-  "hidden_model",
-  "provider_plan",
-]);
-
 export function KinWhyHealthRow(props: { readonly entry: KinWhyHealthEntry }) {
-  const { entry } = props;
-  const words = kinWhyWords(entry.code);
-  const figure =
-    entry.used === null
-      ? null
-      : entry.kind === "migration"
-        ? PANEL.version(amount(entry.used))
-        : entry.limit === null
-          ? entry.code === "no_allowance_limit"
-            ? `${PANEL.used(amount(entry.used))}, ${PANEL.noLimit}`
-            : PANEL.used(amount(entry.used))
-          : PANEL.usedOf(amount(entry.used), amount(entry.limit));
-  const full = entry.used !== null && entry.limit !== null && entry.used >= entry.limit;
-  const label = kinWhyHealthLabel(entry.kind);
-  const said = [words.title === label ? null : words.title, words.explanation]
-    .filter((part) => part !== null)
-    .join(": ");
+  const view = kinWhyHealthRowView(props.entry);
   return (
     <div className="flex flex-col gap-0.5">
       <div className="flex items-start gap-2">
-        <span className="min-w-0 flex-1 text-sm font-medium text-foreground">{label}</span>
-        {figure === null ? null : (
-          <Badge variant={full ? "warning" : "outline"}>
-            <span className="tabular-nums">{figure}</span>
+        <span className="min-w-0 flex-1 text-sm font-medium text-foreground">{view.label}</span>
+        {view.figure === null ? null : (
+          <Badge variant={view.full ? "warning" : "outline"}>
+            <span className="tabular-nums">{view.figure}</span>
           </Badge>
         )}
       </div>
-      {FIGURE_ONLY.has(entry.code) || said === "" ? null : (
-        <p className="text-xs text-foreground">{said}</p>
-      )}
-      <Facts
-        facts={[
-          [
-            "id",
-            NAMED_BY_ID.has(entry.kind) ? <span className="break-all">{entry.id}</span> : null,
-          ],
-          ["person", entry.personName ?? entry.personId],
-          ["provider", entry.providerId],
-          ["resets", entry.resetsAt === null ? null : PANEL.resets(when(entry.resetsAt))],
-          ["at", entry.at === null ? null : when(entry.at)],
-        ]}
-      />
+      {view.said === null ? null : <p className="text-xs text-foreground">{view.said}</p>}
+      <Facts facts={view.facts} />
     </div>
   );
 }
@@ -301,55 +232,34 @@ export function KinBlockRow(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
 }) {
-  const { block } = props;
-  const rule = kinBlockRule(block.rule, block.detail);
-  const releaseAt = block.releaseAt ?? null;
-  const held = block.rule.startsWith("hold.") || block.rule.startsWith("cap.");
+  const view = kinBlockRowView(props.block);
   return (
     <div className="flex flex-col gap-0.5 text-xs">
       {props.showRule ? (
         <span className="flex items-start gap-2">
-          <span className="min-w-0 flex-1 text-sm font-medium text-foreground">{rule.name}</span>
-          {notes.has(block.rule) ? <Badge variant="outline">{PANEL.note}</Badge> : null}
+          <span className="min-w-0 flex-1 text-sm font-medium text-foreground">{view.name}</span>
+          {view.note ? <Badge variant="outline">{PANEL.note}</Badge> : null}
         </span>
       ) : null}
-      <span className="text-foreground">
-        {kinBlockAttempt(block.attempted)} in {kinBlockPlace(block.place)}
-      </span>
-      {props.showRule ? (
-        <span className="text-muted-foreground">
-          {rule.shown === null
-            ? KIN_DEVELOPER_COPY.silent
-            : `${KIN_DEVELOPER_COPY.shown}: “${rule.shown}”`}
+      <span className="text-foreground">{view.line}</span>
+      {props.showRule ? <span className="text-muted-foreground">{view.shown}</span> : null}
+      {view.release === null ? null : (
+        <span className={view.release.muted ? "text-muted-foreground" : "text-foreground"}>
+          {view.release.text}
         </span>
-      ) : null}
-      {releaseAt !== null ? (
-        <span className="text-foreground">{PANEL.releasesAt(when(releaseAt))}</span>
-      ) : held ? (
-        <span className="text-muted-foreground">{PANEL.noSetTime}</span>
-      ) : null}
+      )}
       <Facts
-        facts={[
-          ["at", when(block.at)],
-          ["agent", block.agent === null ? null : (block.agent.name ?? block.agent.agentId)],
-          ["person", block.person === null ? null : (block.person.name ?? block.person.personId)],
-          [
-            "chat",
-            block.chatId == null ? null : (
-              <KinDeveloperChat
-                environmentId={props.environmentId}
-                orgId={props.orgId}
-                chatId={block.chatId}
-              />
-            ),
-          ],
-          [
-            "turn",
-            block.wakeupId === null ? null : (
-              <span className="break-all">{`${PANEL.turn} ${block.wakeupId}`}</span>
-            ),
-          ],
-        ]}
+        facts={view.facts}
+        turn={view.turn}
+        chat={
+          view.chatId === null ? null : (
+            <KinDeveloperChat
+              environmentId={props.environmentId}
+              orgId={props.orgId}
+              chatId={view.chatId}
+            />
+          )
+        }
       />
     </div>
   );

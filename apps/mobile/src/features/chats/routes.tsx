@@ -13,6 +13,7 @@ import { KinBillSenderAddScreen } from "./KinBillSenders";
 import { KinCompanyScreen } from "./KinCompanyScreen";
 import { KinHostScreen } from "./KinHostScreen";
 import { KinWatchLogScreen } from "./KinWatchLogScreen";
+import { KinDeveloperScreen } from "./KinDeveloperScreen";
 import { KinDealEditScreen } from "./KinDealEditScreen";
 import { KinDealNewScreen } from "./KinDealNewScreen";
 import { KinDealScreen } from "./KinDealScreen";
@@ -208,6 +209,11 @@ export const KIN_SCREENS = {
     screen: KinWatchLogScreen,
     linking: "kin/:environmentId/:orgId/watches",
     options: pageRoute({ title: "What Avalon Flow checked" }),
+  }),
+  KinDeveloper: createNativeStackScreen({
+    screen: KinDeveloperScreen,
+    linking: "kin/:environmentId/:orgId/developer",
+    options: pageRoute({ title: "Developer" }),
   }),
   KinCompany: createNativeStackScreen({
     screen: KinCompanyScreen,

@@ -1,3 +1,4 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
@@ -23,6 +24,11 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import { stringify } from "yaml";
+import * as Sqlite from "../../persistence/Sqlite.ts";
+import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -57,7 +63,8 @@ import { applyScheduledTaskTap, describeScheduledTaskTap } from "../widgets/sche
 import * as Scheduled from "./KinScheduled.ts";
 import { ALLOWANCE_WAIT, failurePause, markAdmission, recordRun, scheduledGate } from "./runs.ts";
 import { scheduledId } from "./rows.ts";
-import { recordPersonalSetup } from "./personal.ts";
+import { LOST_SETUP, privateDirectChat, recordPersonalSetup } from "./personal.ts";
+import { runKinMigrations } from "../persistence/KinMigrations.ts";
 import { PERSONAL_RUN_REFUSAL } from "./personalTools.ts";
 import { GIVE_UP_MS } from "../handler/stale.ts";
 
@@ -128,13 +135,16 @@ const reminderId = scheduledId("once", reminder.id);
 const repeatId = scheduledId("memory", repeat.id);
 const key = (id: typeof nativeId) => ({ orgId, id });
 const bindNative = nativeScheduler(orgId, "lead-a", { launches: [], sends: [] }, new Map());
-const layersFor = (items: ReadonlyArray<MemoryItemHead>) =>
+const layersFor = (
+  items: ReadonlyArray<MemoryItemHead>,
+  sqlite?: NonNullable<Parameters<typeof fixture>[1]>["sqlite"],
+) =>
   Layer.mergeAll(Scheduled.layer, Handler.layer, TriggerService.layer).pipe(
     Layer.provideMerge(DeferralFlow.layer),
     Layer.provideMerge(LeadDelivery.layer),
     Layer.provideMerge(Budget.layer.pipe(Layer.provide(MemoryCache.layer))),
     Layer.provideMerge(Native.layer.pipe(Layer.provideMerge(bindNative))),
-    Layer.provideMerge(fixture(items)),
+    Layer.provideMerge(fixture(items, sqlite === undefined ? {} : { sqlite })),
   );
 const seedItems = [reminder, repeat, decision, ...selfFollowUps];
 const layer = layersFor(seedItems);
@@ -906,6 +916,7 @@ it.effect.each([
   "runs both there",
   "stops both when their setup records are missing",
   "gives up and notices only the setter",
+  "skips when the company is paused and notices only the setter",
   "settles without a notice when the chat is no longer private",
   "replaces a reminder at the item cap",
 ] as const)(
@@ -1066,6 +1077,50 @@ it.effect.each([
           lead.defer(invocation, { ...request, what: "Still at the cap" }),
         );
         assert.include(extra.message, "You already have 20 scheduled items");
+        return;
+      }
+
+      if (scenario === "skips when the company is paused and notices only the setter") {
+        yield* (yield* NativeTasks.KinScheduledTasks).reconcile(orgId);
+        const fire: KinTriggerFired = {
+          orgId,
+          fireId: KinTriggerFireId.make("native-slot:company-pause"),
+          dueAt: timestamp,
+          firedAt: timestamp,
+          lateByMs: 0,
+          payload: {
+            kind: "time",
+            triggerId: KinTriggerId.make(scheduleId),
+            subject: { type: "scheduled_task", itemId: schedule.itemId },
+          },
+        };
+        yield* sql`INSERT INTO kin_trigger_inbox (org_id, fire_id, payload_json, received_at)
+          VALUES (${orgId}, ${fire.fireId}, ${JSON.stringify(fire)}, ${at})`;
+        yield* sql`INSERT INTO kin_org_state (org_id, paused, paused_at, paused_by)
+          VALUES (${orgId}, 1, ${at}, ${owner.personId})`;
+        yield* handler.drainNative(orgId);
+        const note = "Avalon Flow is paused.";
+        assert.deepEqual((yield* service.get(member, key(scheduleId))).runs, [
+          { at: timestamp, outcome: "could_not_run", reason: note },
+        ]);
+        assert.deepEqual(
+          yield* sql`SELECT chat_id FROM kin_messages
+            WHERE org_id = ${orgId} AND body LIKE ${`%${note}`} ORDER BY seq`,
+          [{ chat_id: office }],
+        );
+        assert.deepEqual(
+          yield* sql`SELECT counts_as_failure FROM kin_scheduled_results WHERE org_id = ${orgId}
+            AND id = ${scheduleId} ORDER BY fire_id`,
+          [{ counts_as_failure: 0 }],
+        );
+        const card = yield* (yield* Repository.KinChatRepository).getWidget({
+          orgId,
+          widgetId: KinWidgetId.make(kinScheduledTaskWidgetId(orgId, schedule.itemId)),
+        });
+        assert.deepInclude(decodeScheduleCard(Option.getOrThrow(card).state).lastRun, {
+          status: "skipped",
+          note,
+        });
         return;
       }
 
@@ -1444,4 +1499,215 @@ it.effect("lists at most the 50 most recently finished items", () =>
       Array.from({ length: 50 }, (_, n) => scheduledId("once", `def-cap-${55 - n}`)),
     );
   }).pipe(Effect.provide(layer)),
+);
+
+const legacySource = KinEventId.make("legacy-member-request");
+const legacy = item("def-legacy", {
+  ...reminder,
+  id: KinMemoryItemId.make("def-legacy"),
+  path: "deferrals/def-legacy.md",
+  title: "Bring the sample",
+  what: "Bring the sample",
+  recorded_at: timestamp,
+  trust: "member",
+  said_by: "member",
+  source_event: legacySource,
+});
+const legacyId = scheduledId("once", legacy.id);
+
+const withLegacyHost = <A, E, R>(
+  test: Effect.Effect<A, E, R>,
+  extra: readonly MemoryItemHead[] = [],
+  sourceChat = office,
+) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const vcs = yield* VcsProcess.VcsProcess;
+    const state = yield* fs.makeTempDirectoryScoped({ prefix: "kin-k264-" });
+    const repo = path.join(state, "kin", orgId, "memory");
+    yield* fs.makeDirectory(path.join(repo, "deferrals"), { recursive: true });
+    const git = (args: readonly string[]) =>
+      vcs.run({ operation: "K264 test", command: "git", cwd: repo, args });
+    yield* git(["init", "-b", "main"]);
+    for (const { orgId: _org, path: file, ...frontMatter } of [legacy, ...extra])
+      yield* fs.writeFileString(
+        path.join(repo, file),
+        `---\n${stringify(frontMatter)}---\nFixture\n`,
+      );
+    yield* git(["add", "--", "deferrals"]);
+    yield* git([
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@example.invalid",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-m",
+      "Legacy memory",
+    ]);
+    const { stdout } = yield* git(["rev-parse", "HEAD"]);
+    const sqlite = Sqlite.layerFromPath(path.join(state, "statev2.sqlite")).pipe(
+      Layer.provide(NodeServices.layer),
+    );
+    return yield* Effect.gen(function* () {
+      const service = yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      // K264 is data-only; with no rows on first boot, dropping its journal entry is a K262 host.
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 264`;
+      yield* sql`INSERT INTO kin_memory_heads (org_id, branch, head) VALUES (${orgId}, 'main', ${stdout.trim()})`;
+      const wake = "legacy-member-wake";
+      yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, event_ids, model, status, started_at, audience)
+        VALUES (${orgId}, ${wake}, 'lead-a', ${JSON.stringify([legacySource, "another-message"])},
+          'fixture', 'completed', ${at}, 'shared')`;
+      yield* sql`INSERT INTO kin_events (org_id, event_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+        VALUES (${orgId}, ${legacySource}, 'lead-a', 'chat.message', 'P0',
+          ${JSON.stringify({ provenance: { _tag: "human", personId: member.personId }, chatId: sourceChat })},
+          ${at}, ${at}, 'done', ${wake})`;
+      const triggers = yield* TriggerService.KinTriggerService;
+      if (sourceChat === legacyGroup || extra.some(({ chat }) => chat === legacyGroup))
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+          VALUES (${legacyGroup}, ${orgId}, 'team_group', 0, ${timestamp})`;
+      yield* triggers.syncOrg(orgId, [...seedItems, legacy, ...extra]);
+      yield* sql`UPDATE kin_deferral_runs SET snapshot_json = json_remove(snapshot_json, '$.source')
+        WHERE org_id = ${orgId}`;
+      assert.isEmpty(
+        yield* sql`SELECT call_key FROM kin_lead_tool_calls WHERE call_key LIKE 'personal-%'`,
+      );
+      return yield* test.pipe(Effect.provideService(Scheduled.KinScheduled, service));
+    }).pipe(Effect.provide(layersFor([...seedItems, legacy, ...extra], sqlite)));
+  }).pipe(Effect.provide(VcsProcess.layer.pipe(Layer.provideMerge(NodeServices.layer))));
+
+const legacyGroup = KinChatId.make("legacy-group");
+const sharedLegacy = {
+  ...legacy,
+  id: KinMemoryItemId.make("def-legacy-shared"),
+  path: "deferrals/def-legacy-shared.md",
+  chat: legacyGroup,
+  for_chat: true as const,
+};
+const ownerLegacy = {
+  ...legacy,
+  id: KinMemoryItemId.make("def-legacy-owner"),
+  path: "deferrals/def-legacy-owner.md",
+  chat: KinChatId.make("chat-a"),
+  said_by: "owner",
+  trust: "owner" as const,
+  source_event: KinEventId.make("legacy-owner-source"),
+};
+const legacyScheduleId = scheduledId("native", "sch-legacy");
+
+it.effect(
+  "K264 binds only eligible pre-change items, agrees with the private-chat check, and is idempotent",
+  () =>
+    withLegacyHost(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const save = (id: string, chatId: KinChatId, personId: KinPersonId) =>
+          Effect.flatMap(Native.KinSchedules, (schedules) =>
+            schedules.save({
+              orgId,
+              agentId: KinAgentId.make("lead-a"),
+              scheduleId: KinMemoryItemId.make(id),
+              existing: false,
+              chatId,
+              sourceEvent: legacySource,
+              saidBy: personId,
+              title: id,
+              prompt: "Count the samples.",
+              every: hostTime(ownerTime),
+              ownerTime,
+              now: at,
+            }),
+          );
+        yield* save("sch-legacy", office, member.personId);
+        yield* save("sch-legacy-shared", legacyGroup, member.personId);
+
+        const chats = [
+          { chat: office, person: member.personId, expected: true },
+          { chat: legacyGroup, person: member.personId, expected: false },
+          { chat: KinChatId.make("chat-a"), person: owner.personId, expected: true },
+        ];
+        for (const { chat, person, expected } of chats)
+          assert.strictEqual(
+            yield* privateDirectChat(sql, orgId, chat, person, "lead-a"),
+            expected,
+          );
+
+        const calls = () => sql`SELECT call_key, request_hash, wakeup_id FROM kin_lead_tool_calls
+      WHERE call_key LIKE 'personal-%' ORDER BY call_key`;
+        yield* runKinMigrations();
+        const bindings = [
+          {
+            call_key: `personal-deferral:${legacy.id}:${legacySource}`,
+            request_hash: member.personId,
+            wakeup_id: "legacy-member-wake",
+          },
+          {
+            call_key: `personal-schedule:sch-legacy:${legacySource}`,
+            request_hash: member.personId,
+            wakeup_id: "legacy-member-wake",
+          },
+        ];
+        assert.deepEqual(yield* calls(), bindings);
+        assert.deepEqual(yield* runKinMigrations(), []);
+        yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 264`;
+        yield* runKinMigrations();
+        assert.deepEqual(yield* calls(), bindings);
+        yield* (yield* TriggerService.KinTriggerService).syncItem(legacy);
+        const scheduled = yield* Scheduled.KinScheduled;
+        for (const id of [legacyId, legacyScheduleId]) {
+          const { item } = yield* scheduled.get(member, key(id));
+          assert.isNull(item.pause);
+          assert.isTrue(item.can.runNow);
+        }
+        assert.strictEqual(
+          (yield* scheduled.get(member, key(scheduledId("native", "sch-legacy-shared")))).item.pause
+            ?.note,
+          LOST_SETUP,
+        );
+        assert.isNull((yield* scheduled.get(owner, key(nativeId))).item.pause);
+
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+          VALUES ('extra-person', ${orgId}, ${office}, 'person', ${coOwner.personId}, 'member', ${timestamp})`;
+        assert.isFalse(yield* privateDirectChat(sql, orgId, office, member.personId, "lead-a"));
+        yield* save("sch-legacy-joined", office, member.personId);
+        yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 264`;
+        yield* runKinMigrations();
+        assert.deepEqual(yield* calls(), bindings);
+      }),
+      [sharedLegacy, ownerLegacy],
+    ),
+);
+
+it.effect.each([
+  "posts only to the setter after K264",
+  "posts only to the setter after K264 when first asked in a group",
+  "skips with LOST_SETUP without K264",
+] as const)("a pre-change direct reminder %s", (scenario) =>
+  withLegacyHost(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const migrated = scenario !== "skips with LOST_SETUP without K264";
+      if (migrated) yield* runKinMigrations();
+      const service = yield* Scheduled.KinScheduled;
+      yield* TestClock.setTime(Date.parse(legacy.due!));
+      yield* (yield* TriggerScheduler.KinTriggerScheduler).runDue();
+      yield* (yield* Handler.KinHandler).drain(orgId);
+      assert.deepEqual(
+        yield* sql`SELECT chat_id FROM kin_messages WHERE org_id = ${orgId}
+        AND body LIKE '%Bring the sample%' ORDER BY chat_id, seq`,
+        migrated ? [{ chat_id: office }] : [],
+      );
+      assert.deepInclude(
+        (yield* service.get(member, key(legacyId))).runs[0],
+        migrated ? { outcome: "posted" } : { outcome: "could_not_run", reason: LOST_SETUP },
+      );
+    }),
+    [],
+    scenario.endsWith("asked in a group") ? legacyGroup : office,
+  ),
 );

@@ -3452,6 +3452,16 @@ describe("Kin migrations", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("registers the K264 personal schedule backfill without changing the Kin schema", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const before = yield* kinSchema;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 264`;
+      assert.deepStrictEqual(yield* runKinMigrations(), [[264, "PersonalScheduleBackfill"]]);
+      assert.deepStrictEqual(yield* kinSchema, before);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("K262 upgrades the existing block ledger and preserves details on replay", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -3478,6 +3488,24 @@ describe("Kin migrations", () => {
         { chat_id: null, detail: null, release_at: null },
         { chat_id: "test-chat", detail: "silent", release_at: 456 },
       ]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("K263 upgrades the host observations and preserves an episode on rerun", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DROP TABLE kin_host_status`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 263`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(263));
+      yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES ('tidewater', 'Tidewater Freight', 1)`;
+      yield* sql`INSERT INTO kin_host_status
+        (org_id, area, source, state, episode, since_at, checked_at, told_at, sentence)
+        VALUES ('tidewater', 'disk_space', '', 'needs_attention', '', 1, 2, 2, 'Low disk space.')`;
+      const rows = sql`SELECT state, since_at, told_at FROM kin_host_status`;
+      const before = yield* rows;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 263`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(263));
+      assert.deepStrictEqual(yield* rows, before);
     }).pipe(Effect.provide(layer)),
   );
 

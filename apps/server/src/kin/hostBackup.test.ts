@@ -5,6 +5,7 @@ import {
   KinAgentId,
   KinEventId,
   KinHostTroubleCard,
+  KinChatId,
   KinOrgId,
   KinPersonId,
   KinTriggerFireId,
@@ -13,6 +14,7 @@ import {
   KinWakeupId,
   KinWaitingId,
   type KinTroubleCause,
+  type KinHostStatusRow,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -43,6 +45,7 @@ import * as KinHostCare from "./host/KinHostCare.ts";
 import * as OfflineCatchUp from "./host/offlineCatchUp.ts";
 import { recordSkips } from "./host/offlineSkips.ts";
 import { offlineCatchUpWords } from "./host/offlineWords.ts";
+import * as Status from "./host/statusRows.ts";
 import { troubleCause, troubleDetail } from "./host/troubleCauses.ts";
 import * as HostBackup from "./hostBackup.ts";
 import * as KinEventQueue from "./lead/KinEventQueue.ts";
@@ -52,7 +55,6 @@ import { MemoryError, MemoryRecoveryHooks } from "./memory/Memory.ts";
 import * as OwnerNotices from "./lead/OwnerNotices.ts";
 import { makeMigratedSqliteLayer } from "./persistence/migratedSqlite.testkit.ts";
 import { withFixtureClock } from "./fixtureClock.testkit.ts";
-import { MEMORY_WRITE_FAILURE_WORDS } from "./memory/writeFailure.ts";
 
 const HOUR = 60 * 60 * 1000;
 const NOW = 1794009600000;
@@ -165,6 +167,11 @@ const seed = Effect.gen(function* () {
       VALUES (${agent}, ${orgId}, ${name}, 0, '{}', '[]', ${chat})`;
   }
 });
+
+const statusFor = (area: KinHostStatusRow["area"]) =>
+  Effect.flatMap(KinHostCare.KinHostCare, (care) =>
+    Effect.map(care.statusList(orgId), (rows) => rows.find((row) => row.area === area)!),
+  );
 
 const notices = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -296,6 +303,8 @@ it.effect(
       const failure =
         "relationships/kestrel.md claims agent from kin-dream; the source was owner from rhea\nrelationships/kestrel.md quote: invented";
       yield* night(10, "succeeded", null);
+      yield* HostBackupCheck.check();
+      assert.propertyVal(yield* statusFor("memory_nightly"), "state", "ok");
       yield* night(11, "failed", failure);
       yield* night(12, "failed", failure);
       yield* HostBackupCheck.check();
@@ -303,6 +312,7 @@ it.effect(
       yield* night(13, "failed", failure);
       yield* HostBackupCheck.check();
       assert.deepStrictEqual(yield* told, []);
+      assert.deepInclude(yield* statusFor("memory_nightly"), { state: "failing", action: null });
       // 10:00 the next morning.
       yield* TestClock.adjust(11 * HOUR);
       yield* HostBackupCheck.check();
@@ -319,11 +329,22 @@ it.effect(
         (yield* told).map((row) => row.resolvedAt !== null),
         [true],
       );
+      assert.propertyVal(yield* statusFor("memory_nightly"), "state", "ok");
+      for (const day of [16, 17, 18]) yield* night(day, "failed", failure);
+      yield* HostBackupCheck.check();
+      yield* HostBackupCheck.check();
+      assert.deepStrictEqual(
+        (yield* told).map((row) => ({ body: row.body, open: row.resolvedAt === null })),
+        [
+          { body, open: false },
+          { body, open: true },
+        ],
+      );
     }).pipe(Effect.provide(services.pipe(withFixtureClock(DAY_START + 13 * HOUR)))),
 );
 
 it.effect.each(["recovered", "cutoff", "consumed"] as const)(
-  "holds the nightly writer warning until no retry remains (%s)",
+  "shows a failed nightly update once no retry remains (%s)",
   (outcome) =>
     Effect.gen(function* () {
       yield* seed;
@@ -364,14 +385,15 @@ it.effect.each(["recovered", "cutoff", "consumed"] as const)(
           WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
       if (outcome !== "consumed") yield* TestClock.adjust("1 hour");
       yield* HostBackupCheck.check();
-      assert.deepStrictEqual(
-        yield* told,
-        outcome === "recovered" ? [] : [{ body: MEMORY_WRITE_FAILURE_WORDS["dream-remote"] }],
-      );
+      assert.deepStrictEqual(yield* told, []);
+      assert.deepInclude(yield* statusFor("memory_nightly"), {
+        state: outcome === "recovered" ? "ok" : "failing",
+        action: null,
+      });
     }).pipe(Effect.provide(services.pipe(withFixtureClock(Date.parse("2026-11-11T01:30:00Z"))))),
 );
 
-it.effect("a memory write the writer refuses every night tells the owner once per cause", () =>
+it.effect("a nightly memory refusal tells the owner once per actionable cause", () =>
   Effect.gen(function* () {
     yield* seed;
     const sql = yield* SqlClient.SqlClient;
@@ -388,14 +410,14 @@ it.effect("a memory write the writer refuses every night tells the owner once pe
       WHERE m.org_id = ${orgId} AND m.message_id LIKE 'kin-dream-failed:%'
       ORDER BY m.seq`;
     const checkout = "MemoryCheckoutInvalid: fixture private path";
-    const scanner = "memory-write:scanner";
+    const setup = "memory-write:setup";
     yield* night(11, checkout);
     yield* HostBackupCheck.check();
     assert.lengthOf(yield* told, 1);
     yield* night(12, checkout);
     yield* HostBackupCheck.check();
     assert.lengthOf(yield* told, 1);
-    yield* night(13, scanner);
+    yield* night(13, setup);
     yield* HostBackupCheck.check();
     assert.deepStrictEqual(
       (yield* told).map(({ resolvedAt }) => resolvedAt === null),
@@ -410,7 +432,7 @@ it.effect("a memory write the writer refuses every night tells the owner once pe
       (yield* told).map(({ resolvedAt }) => resolvedAt === null),
       [false, false],
     );
-    yield* night(16, scanner);
+    yield* night(16, setup);
     yield* HostBackupCheck.check();
     const rows = yield* told;
     assert.deepStrictEqual(
@@ -418,7 +440,7 @@ it.effect("a memory write the writer refuses every night tells the owner once pe
       [false, false, true],
     );
     assert.include(rows[0]?.body, "copy of memory on this server");
-    assert.include(rows[1]?.body, "check for passwords and keys");
+    assert.include(rows[1]?.body, "isn't set up");
     for (const { body } of rows) {
       assert.notInclude(body, "fixture private");
       assert.notInclude(body, "Error");
@@ -435,7 +457,17 @@ it.effect.each(["deleted-quotes", "online-copy"] as const)(
       const sql = yield* SqlClient.SqlClient;
       const { writeEpisode } = yield* MemoryRecoveryHooks;
       if (writeEpisode === undefined) return assert.fail("Missing memory notices");
-      const refusal = operation === "online-copy" ? "direct-push-refused" : "remote";
+      const refusal = operation === "online-copy" ? "direct-push-refused" : "storage";
+      const area = operation === "online-copy" ? "memory_online" : "memory_writes";
+      assert.propertyVal(yield* statusFor(area), "state", "ok");
+      const at = yield* Clock.currentTimeMillis;
+      yield* writeEpisode(orgId, operation, "remote");
+      assert.deepInclude(yield* statusFor(area), {
+        state: "failing",
+        since: DateTime.formatIso(DateTime.makeUnsafe(at)),
+        action: null,
+      });
+      assert.isEmpty(yield* notices);
       yield* Effect.all(
         [writeEpisode(orgId, operation, refusal), writeEpisode(orgId, operation, refusal)],
         { concurrency: "unbounded", discard: true },
@@ -460,7 +492,6 @@ it.effect.each(["deleted-quotes", "online-copy"] as const)(
       ORDER BY m.seq`;
       assert.deepStrictEqual(yield* rows, [
         { chatId: "rhea-chief", person: "rhea", silent: 1, open: 1 },
-        { chatId: "rhea-chief", person: "rhea", silent: 1, open: 1 },
       ]);
       const chat = yield* Chat.KinChatService;
       const [answered] = yield* sql<{ waitingId: string }>`SELECT waiting_id AS "waitingId"
@@ -474,17 +505,22 @@ it.effect.each(["deleted-quotes", "online-copy"] as const)(
       yield* writeEpisode(orgId, operation, refusal);
       assert.deepStrictEqual(
         (yield* rows).map(({ open }) => open),
-        [0, 1],
+        [0],
       );
+      yield* TestClock.adjust("1 minute");
       yield* writeEpisode(orgId, operation, undefined);
+      assert.deepInclude(yield* statusFor(area), {
+        state: "ok",
+        since: DateTime.formatIso(DateTime.makeUnsafe(at + 60_000)),
+      });
       assert.deepStrictEqual(
         (yield* rows).map(({ open }) => open),
-        [0, 0],
+        [0],
       );
       yield* writeEpisode(orgId, operation, refusal);
       assert.deepStrictEqual(
         (yield* rows).map(({ open }) => open),
-        [0, 0, 1],
+        [0, 1],
       );
     }).pipe(
       Effect.provide(
@@ -519,8 +555,17 @@ it.effect(
         (yield* ServerConfig.ServerConfig).stateDir,
         HostBackup.BACKUP_STATUS_FILE,
       );
-      // 05:30 in the owner's zone: it waits for the morning.
+      yield* fs.writeFileString(file, status({ ok: true, lastGoodAt: NOW }));
       yield* HostBackupCheck.check();
+      assert.propertyVal(yield* statusFor("backup"), "state", "ok");
+      yield* fs.writeFileString(file, status({ ok: false, lastGoodAt: null }));
+      // The status changes in quiet hours and the chat notice waits until morning.
+      yield* TestClock.adjust("1 minute");
+      yield* HostBackupCheck.check();
+      assert.deepInclude(yield* statusFor("backup"), {
+        state: "failing",
+        since: DateTime.formatIso(DateTime.makeUnsafe(NOW + 60_000)),
+      });
       assert.lengthOf(yield* cards, 0);
       yield* TestClock.setTime(DAY_START);
       yield* HostBackupCheck.check();
@@ -554,6 +599,7 @@ it.effect(
         (yield* cards).map((card) => card.open),
         [false],
       );
+      assert.propertyVal(yield* statusFor("backup"), "state", "ok");
       assert.lengthOf(yield* notices, 1);
     }).pipe(Effect.provide(services.pipe(withFixtureClock(NOW)))),
 );
@@ -821,6 +867,37 @@ it.effect("makes one notice per cause whose count goes up, and closes it when a 
   }).pipe(Effect.provide(daytimeServices)),
 );
 
+it.effect("tells the owner once when a quiet retry becomes work they must restart", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const care = yield* KinHostCare.KinHostCare;
+    const sql = yield* SqlClient.SqlClient;
+    const eventId = yield* queued("out-of-retries", "chief");
+    const failure = {
+      orgId,
+      agentId: KinAgentId.make("chief"),
+      cause: "unknown" as const,
+      eventIds: [eventId],
+    };
+    assert.propertyVal(yield* statusFor("agents"), "state", "ok");
+    yield* care.failed(failure);
+    assert.isEmpty(yield* notices);
+    assert.deepInclude(yield* statusFor("agents"), { state: "failing", action: null });
+
+    yield* sql`UPDATE kin_events SET state = 'failed' WHERE org_id = ${orgId} AND event_id = ${eventId}`;
+    yield* care.failed(failure);
+    yield* care.failed(failure);
+    assert.lengthOf(yield* notices, 1);
+    assert.deepInclude((yield* cards)[0], { open: true, stopped: 1 });
+    assert.isNotNull((yield* statusFor("agents")).action);
+
+    assert.deepStrictEqual(yield* care.retry(orgId), { requeued: 1 });
+    yield* care.succeeded(orgId, failure.agentId);
+    assert.lengthOf(yield* notices, 1);
+    assert.propertyVal(yield* statusFor("agents"), "state", "ok");
+  }).pipe(Effect.provide(daytimeServices)),
+);
+
 it.effect("commits a trouble notice with its card, and repairs a legacy bare notice", () =>
   Effect.gen(function* () {
     yield* seed;
@@ -1010,10 +1087,7 @@ it.effect(
       assert.isTrue(transactions.every((tx) => tx !== undefined));
       assert.deepStrictEqual(
         (yield* cards).map((card) => [card.cause, card.open]),
-        [
-          ["signin", false],
-          ["unreachable", false],
-        ],
+        [["signin", false]],
       );
       // Only the turn that finished counts as run.
       assert.strictEqual((yield* cards)[0]!.closed?.ran, 1);
@@ -1122,53 +1196,49 @@ it.effect(
     }).pipe(Effect.provide(daytimeServices)),
 );
 
-it.effect(
-  "a storage failure before any turn claimed cleans once, and becomes a told space trouble once writes work",
-  () => {
-    let cleans = 0;
-    const runner = Layer.succeed(
-      ProcessRunner.ProcessRunner,
-      ProcessRunner.ProcessRunner.of({
-        run: (input) =>
-          Effect.sync(() => {
-            if (input.command === "bash") cleans += 1;
-            return {
-              stdout: "kin-clean removed=1 freed_kb=4096 failed=0\n",
-              stderr: "",
-              code: 0 as never,
-              timedOut: false,
-              stdoutTruncated: false,
-              stderrTruncated: false,
-              stdoutInvalidUtf8: false,
-              stderrInvalidUtf8: false,
-            };
-          }),
-      }),
-    );
-    return Effect.gen(function* () {
-      yield* seed;
-      const care = yield* KinHostCare.KinHostCare;
-      yield* care.storageFailed(orgId);
-      yield* care.storageFailed(orgId);
-      assert.strictEqual(cleans, 1);
-      yield* care.storageRecovered(orgId);
-      // Told what happened; this test's disk has room, so it says it is over too.
-      assert.deepStrictEqual(
-        (yield* cards).map((card) => [card.cause, card.open]),
-        [["space", false]],
-      );
-      assert.lengthOf(yield* notices, 1);
-      yield* care.storageRecovered(orgId);
-      assert.lengthOf(yield* cards, 1);
-    }).pipe(
-      Effect.provide(
-        servicesWith({ KIN_CHECKOUT: "/srv/kin-current" }, runner).pipe(
-          withFixtureClock(DAY_START),
-        ),
-      ),
-    );
-  },
-);
+it.effect("a storage failure before a turn cleans once and reports recovery quietly", () => {
+  let cleans = 0;
+  const runner = Layer.succeed(
+    ProcessRunner.ProcessRunner,
+    ProcessRunner.ProcessRunner.of({
+      run: (input) =>
+        Effect.sync(() => {
+          if (input.command === "bash") cleans += 1;
+          return {
+            stdout: "kin-clean removed=1 freed_kb=4096 failed=0\n",
+            stderr: "",
+            code: 0 as never,
+            timedOut: false,
+            stdoutTruncated: false,
+            stderrTruncated: false,
+            stdoutInvalidUtf8: false,
+            stderrInvalidUtf8: false,
+          };
+        }),
+    }),
+  );
+  return Effect.gen(function* () {
+    yield* seed;
+    const care = yield* KinHostCare.KinHostCare;
+    assert.propertyVal(yield* statusFor("disk_space"), "state", "ok");
+    yield* TestClock.adjust("1 minute");
+    yield* care.storageFailed(orgId);
+    yield* care.storageFailed(orgId);
+    assert.strictEqual(cleans, 1);
+    assert.propertyVal(yield* statusFor("disk_space"), "state", "failing");
+    yield* TestClock.adjust("1 minute");
+    yield* care.storageRecovered(orgId);
+    assert.propertyVal(yield* statusFor("disk_space"), "state", "ok");
+    assert.deepStrictEqual(yield* notices, []);
+    assert.deepStrictEqual(yield* cards, []);
+    yield* care.storageRecovered(orgId);
+    assert.deepStrictEqual(yield* notices, []);
+  }).pipe(
+    Effect.provide(
+      servicesWith({ KIN_CHECKOUT: "/srv/kin-current" }, runner).pipe(withFixtureClock(DAY_START)),
+    ),
+  );
+});
 
 it.effect("Back up now says why it can't start, and a good backup closes the notice at once", () =>
   Effect.gen(function* () {
@@ -1204,58 +1274,65 @@ const space =
   (folder: string): Effect.Effect<Option.Option<HostBackup.SpaceReading>> =>
     Effect.succeedSome({ folder, freeBytes: left[folder] ?? 100, totalBytes: 100 });
 
-it.effect(
-  "clears temporary files at once when a disk is under 20% free, and tells the owner once a day only when that wasn't enough",
-  () =>
-    Effect.gen(function* () {
-      yield* seed;
-      let cleans = 0;
-      const clean = Effect.sync(() => {
-        cleans += 1;
-        return { ran: true };
-      });
-      yield* HostBackup.warnIfLowOnSpace(
-        orgId,
-        ["/kin-tmp", "/home"],
-        space({ "/kin-tmp": 20 }),
-        clean,
-      );
-      assert.strictEqual(cleans, 0);
-      // The clean gave enough back: nobody hears of it.
-      let left = 5;
-      const freed = Effect.sync(() => {
-        left = 50;
-        return { ran: true };
-      });
-      yield* HostBackup.warnIfLowOnSpace(
-        orgId,
-        ["/home"],
-        (folder) => space({ "/home": left })(folder),
-        freed,
-      );
-      assert.lengthOf(yield* notices, 0);
-      yield* HostBackup.warnIfLowOnSpace(
-        orgId,
-        ["/kin-tmp", "/home"],
-        space({ "/home": 19 }),
-        clean,
-      );
-      yield* HostBackup.warnIfLowOnSpace(
-        orgId,
-        ["/kin-tmp", "/home"],
-        space({ "/home": 5 }),
-        clean,
-      );
-      assert.strictEqual(cleans, 2);
-      assert.deepStrictEqual(yield* notices, [HostBackup.LOW_ON_SPACE]);
-      yield* TestClock.adjust(24 * HOUR);
-      const missing = (yield* Path.Path).join((yield* ServerConfig.ServerConfig).stateDir, "gone");
-      yield* HostBackup.warnIfLowOnSpace(orgId, [missing]);
-      assert.lengthOf(yield* notices, 1);
-    }).pipe(Effect.provide(services.pipe(withFixtureClock(NOW)))),
+it.effect("clears temporary files below 20% free and tells the owner once if it stays low", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    let cleans = 0;
+    const clean = Effect.sync(() => {
+      cleans += 1;
+      return { ran: true };
+    });
+    yield* HostBackup.warnIfLowOnSpace(
+      orgId,
+      ["/kin-tmp", "/home"],
+      space({ "/kin-tmp": 20 }),
+      clean,
+    );
+    assert.strictEqual(cleans, 0);
+    // The clean gave enough back: nobody hears of it.
+    let left = 5;
+    const freed = Effect.sync(() => {
+      left = 50;
+      return { ran: true };
+    });
+    yield* HostBackup.warnIfLowOnSpace(
+      orgId,
+      ["/home"],
+      (folder) => space({ "/home": left })(folder),
+      freed,
+    );
+    assert.lengthOf(yield* notices, 0);
+    yield* HostBackup.warnIfLowOnSpace(orgId, ["/kin-tmp", "/home"], space({ "/home": 19 }), clean);
+    yield* HostBackup.warnIfLowOnSpace(orgId, ["/kin-tmp", "/home"], space({ "/home": 5 }), clean);
+    assert.strictEqual(cleans, 2);
+    assert.deepStrictEqual(yield* notices, [HostBackup.LOW_ON_SPACE]);
+    const missing = (yield* Path.Path).join((yield* ServerConfig.ServerConfig).stateDir, "gone");
+    yield* HostBackup.warnIfLowOnSpace(orgId, [missing]);
+    assert.propertyVal(yield* statusFor("disk_space"), "state", "needs_attention");
+    yield* HostBackup.warnIfLowOnSpace(orgId, ["/home"], space({ "/home": 50 }), clean);
+    assert.propertyVal(yield* statusFor("disk_space"), "state", "ok");
+    yield* HostBackup.warnIfLowOnSpace(orgId, ["/home"], space({ "/home": 5 }), clean);
+    assert.lengthOf(yield* notices, 1);
+    yield* TestClock.adjust(24 * HOUR);
+    yield* HostBackup.warnIfLowOnSpace(orgId, ["/home"], space({ "/home": 5 }), clean);
+    assert.lengthOf(yield* notices, 1);
+    yield* HostBackup.warnIfLowOnSpace(orgId, ["/home"], space({ "/home": 50 }), clean);
+    yield* HostBackup.warnIfLowOnSpace(orgId, ["/home"], space({ "/home": 5 }), clean);
+    assert.lengthOf(yield* notices, 2);
+    const repo = yield* Repository.KinChatRepository;
+    const at = yield* Clock.currentTimeMillis;
+    yield* repo.clearChat({
+      orgId,
+      chatId: KinChatId.make("rhea-chief"),
+      clearedAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
+      clearedAtMs: at,
+    });
+    yield* HostBackup.warnIfLowOnSpace(orgId, ["/home"], space({ "/home": 5 }), clean);
+    assert.isEmpty(yield* notices);
+  }).pipe(Effect.provide(services.pipe(withFixtureClock(NOW)))),
 );
 
-it.effect("posts once after more than three hours, then once for a separate downtime", () =>
+it.effect("keeps skipped-work status through quiet restarts", () =>
   Effect.gen(function* () {
     const minute = 60_000;
     yield* seed;
@@ -1324,23 +1401,70 @@ it.effect("posts once after more than three hours, then once for a separate down
         ${DateTime.formatIso(DateTime.makeUnsafe(start - HOUR))}, 'TD-1')`;
     yield* OfflineCatchUp.deliverPending();
     const first =
-      "Avalon Flow was offline from 12:59 pm to 4:00 pm. Caught up 3 messages; 3 older messages, 2 scheduled runs and 1 check-in were skipped.";
+      "Avalon Flow was offline from 12:59 pm to 4:00 pm. Caught up 3 messages; 3 older messages, 2 scheduled runs and 1 check-in were skipped. Open the affected chat or scheduled task to try the work again.";
     assert.deepStrictEqual(yield* notices, [first]);
+    assert.deepInclude(yield* statusFor("last_restart"), {
+      state: "needs_attention",
+      since: DateTime.formatIso(DateTime.makeUnsafe(start)),
+    });
+
+    const observation = sql`SELECT state, episode, since_at, checked_at, action FROM kin_host_status
+      WHERE org_id = ${orgId} AND area = 'last_restart' AND source = ''`;
+    const unhandled = yield* observation;
+    assert.deepStrictEqual(unhandled, [
+      {
+        state: "needs_attention",
+        episode: String(from),
+        since_at: start,
+        checked_at: start,
+        action: "Open the affected chat or scheduled task to try the work again.",
+      },
+    ]);
 
     yield* TestClock.adjust(minute / 2);
     yield* OfflineCatchUp.markStarted();
     yield* OfflineCatchUp.deliverPending();
     assert.deepStrictEqual(yield* notices, [first]);
 
+    assert.deepStrictEqual(yield* observation, unhandled);
+
     yield* TestClock.adjust(4 * HOUR);
     yield* OfflineCatchUp.markStarted();
     yield* OfflineCatchUp.deliverPending();
-    assert.deepStrictEqual(yield* notices, [
-      first,
-      "Avalon Flow was offline from 4:00 pm to 8:00 pm. Nothing arrived while it was off.",
-    ]);
+    assert.deepStrictEqual(yield* notices, [first]);
+    assert.deepStrictEqual(yield* observation, unhandled);
     assert.deepStrictEqual(yield* cards, []);
     assert.lengthOf(yield* sql`SELECT event_id FROM kin_events`, 4);
+  }).pipe(Effect.provide(daytimeServices)),
+);
+
+it.effect("clears the restart action only when its exact episode is handled", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const care = yield* KinHostCare.KinHostCare;
+    const from = DAY_START - 4 * HOUR;
+    const notice = { from, to: DAY_START, caughtUp: 0, older: 1 };
+    yield* care.postOfflineNotice(orgId, notice);
+    yield* TestClock.adjust("1 minute");
+    yield* Status.clear(orgId, "last_restart", String(from - HOUR));
+    assert.propertyVal(yield* statusFor("last_restart"), "state", "needs_attention");
+
+    yield* Status.clear(orgId, "last_restart", String(from));
+    assert.deepInclude(yield* statusFor("last_restart"), {
+      state: "ok",
+      sentence: "Avalon Flow started.",
+      action: null,
+    });
+    yield* TestClock.adjust("1 minute");
+    yield* OfflineCatchUp.markStarted();
+    yield* care.postOfflineNotice(orgId, notice);
+    assert.deepInclude(yield* statusFor("last_restart"), {
+      state: "ok",
+      since: DateTime.formatIso(DateTime.makeUnsafe(DAY_START + 2 * 60_000)),
+      sentence: "Avalon Flow started.",
+      action: null,
+    });
+    assert.lengthOf(yield* notices, 1);
   }).pipe(Effect.provide(daytimeServices)),
 );
 
@@ -1350,8 +1474,12 @@ it.effect("holds the offline notice during the same quiet hours as the backup no
     yield* OfflineCatchUp.markStarted();
     yield* TestClock.setTime(NOW);
     yield* OfflineCatchUp.markStarted();
+    yield* recordSkips(orgId, "message", [
+      { ref: "older", reason: "older_than_a_day", at: NOW - HOUR },
+    ]);
     yield* OfflineCatchUp.deliverPending();
     assert.lengthOf(yield* notices, 0);
+    assert.propertyVal(yield* statusFor("last_restart"), "state", "needs_attention");
     // Counted once: a skip recorded after that does not change what the held notice says.
     yield* recordSkips(orgId, "check_in", [
       { ref: "ns:late", reason: "time_passed", at: NOW - HOUR },
@@ -1368,7 +1496,9 @@ it.effect("holds the offline notice during the same quiet hours as the backup no
       (yield* notices).map((body) =>
         body.replace(/^Avalon Flow was offline from .+? to .+?\./, ""),
       ),
-      [" Nothing arrived while it was off.", " Caught up 2 messages."],
+      [
+        " 1 older message was skipped. Open the affected chat or scheduled task to try the work again.",
+      ],
     );
     assert.lengthOf(yield* cards, 0);
   }).pipe(Effect.provide(services.pipe(withFixtureClock(NOW - 4 * HOUR)))),
@@ -1449,6 +1579,10 @@ it.effect("publishes the bare system line after the chat and scheduled startup p
     }>`SELECT last_alive_at AS at FROM kin_org_state WHERE org_id = ${orgId}`;
     assert.deepStrictEqual(yield* heartbeat, [{ at: DAY_START }]);
     assert.strictEqual((yield* initialPass.lastAlive)?.get(orgId), DAY_START - 4 * HOUR);
+    assert.deepInclude(yield* statusFor("last_restart"), {
+      state: "ok",
+      since: DateTime.formatIso(DateTime.makeUnsafe(DAY_START)),
+    });
     assert.deepStrictEqual(yield* oldSkip, [{ ref: "older-than-retention" }]);
     // Recorded by a first pass: the line is read only after a pass begun once they all ended.
     yield* recordSkips(orgId, "message", [
@@ -1476,7 +1610,7 @@ it.effect("publishes the bare system line after the chat and scheduled startup p
       assert.strictEqual(posted.message.widgetId, null);
       assert.strictEqual(
         posted.message.body,
-        "Avalon Flow was offline from 6:00 am to 10:00 am. Caught up 1 message; 1 older message was skipped.",
+        "Avalon Flow was offline from 6:00 am to 10:00 am. Caught up 1 message; 1 older message was skipped. Open the affected chat or scheduled task to try the work again.",
       );
     }
   }).pipe(Effect.scoped, Effect.provide(services.pipe(withFixtureClock(DAY_START - 4 * HOUR)))),
@@ -1490,6 +1624,9 @@ it.effect(
       yield* OfflineCatchUp.markStarted();
       yield* TestClock.setTime(DAY_START);
       const sql = yield* SqlClient.SqlClient;
+      yield* recordSkips(orgId, "scheduled", [
+        { ref: "during-downtime", reason: "time_passed", at: DAY_START - HOUR },
+      ]);
       const buildPass = Effect.gen(function* () {
         const context = yield* Layer.build(OfflineCatchUp.layer);
         const pass = Context.get(context, OfflineCatchUp.InitialPass);
@@ -1518,7 +1655,7 @@ it.effect(
       yield* pass.chatDone([]);
       yield* Queue.take(events);
       assert.deepStrictEqual(yield* notices, [
-        "Avalon Flow was offline from 6:00 am to 10:00 am. Nothing arrived while it was off.",
+        "Avalon Flow was offline from 6:00 am to 10:00 am. 1 scheduled run was skipped. Open the affected chat or scheduled task to try the work again.",
       ]);
     }).pipe(Effect.scoped, Effect.provide(services.pipe(withFixtureClock(DAY_START - 4 * HOUR)))),
 );
@@ -1528,13 +1665,42 @@ const stoppedMailbox = {
   connections: [{ connectionId: "dispatch", name: "Dispatch", since: DAY_START }],
 };
 
+it.effect(
+  "a mailbox retry outage clears silently and a sign-in failure still gets one notice",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const care = yield* KinHostCare.KinHostCare;
+      const transient = {
+        ...stoppedMailbox,
+        connections: [{ ...stoppedMailbox.connections[0]!, needsSignIn: false }],
+      };
+      assert.propertyVal(yield* statusFor("connections"), "state", "ok");
+      yield* care.mailboxStopped?.(transient) ?? Effect.void;
+      assert.isEmpty(yield* notices);
+      assert.deepInclude(yield* statusFor("connections"), { state: "failing", action: null });
+      yield* care.mailboxesRead?.({ orgId }) ?? Effect.void;
+      assert.isEmpty(yield* notices);
+      assert.propertyVal(yield* statusFor("connections"), "state", "ok");
+      yield* care.mailboxStopped?.(stoppedMailbox) ?? Effect.void;
+      yield* care.mailboxStopped?.(stoppedMailbox) ?? Effect.void;
+      assert.lengthOf(yield* notices, 1);
+    }).pipe(Effect.provide(daytimeServices)),
+);
+
 it.effect("a mailbox trouble reopens within a day without posting again", () =>
   Effect.gen(function* () {
     yield* seed;
     const care = yield* KinHostCare.KinHostCare;
+    assert.propertyVal(yield* statusFor("connections"), "state", "ok");
     yield* care.mailboxStopped?.(stoppedMailbox) ?? Effect.void;
     assert.lengthOf(yield* notices, 1);
+    assert.deepInclude(yield* statusFor("connections"), {
+      state: "failing",
+      action: "Sign in again in Settings › Connections.",
+    });
     yield* care.mailboxesRead?.({ orgId }) ?? Effect.void;
+    assert.propertyVal(yield* statusFor("connections"), "state", "ok");
     assert.strictEqual((yield* cards)[0]?.open, false);
     yield* TestClock.adjust("1 hour");
     yield* care.mailboxStopped?.(stoppedMailbox) ?? Effect.void;
