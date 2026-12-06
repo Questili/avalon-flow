@@ -5368,5 +5368,1945 @@
     "roles": ["owner", "co-owner"],
     "source": "apps/mobile/src/features/chats/KinRulesScreen.tsx:143",
     "cause": "saving asks first (ask.title / ask.detail)"
+  },
+  {
+    "id": "phone.place.tasks.refused",
+    "surface": "phone",
+    "screen": "Tasks tab (place frame)",
+    "reach": "Home → dock → Tasks",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:363",
+    "cause": "kin.work.subscribe refused for this session: kinWorkOnlyOwner(tasks)"
+  },
+  {
+    "id": "phone.place.tasks.offline",
+    "surface": "phone",
+    "screen": "Tasks tab (place frame)",
+    "reach": "Home → dock → Tasks",
+    "state": "offline",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:365",
+    "cause": "kin.work.subscribe not loaded and link offline: kinWorkOffline(tasks)"
+  },
+  {
+    "id": "phone.place.tasks.live-failed-offline",
+    "surface": "phone",
+    "screen": "Tasks tab (place frame)",
+    "reach": "Home → dock → Tasks",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.place.tasks.live-failed-busy",
+    "surface": "phone",
+    "screen": "Tasks tab (place frame)",
+    "reach": "Home → dock → Tasks",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.place.tasks.live-failed-device-refused",
+    "surface": "phone",
+    "screen": "Tasks tab (place frame)",
+    "reach": "Home → dock → Tasks",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.place.tasks.live-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Tasks tab (place frame)",
+    "reach": "Home → dock → Tasks",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.place.tasks.live-failed-gone",
+    "surface": "phone",
+    "screen": "Tasks tab (place frame)",
+    "reach": "Home → dock → Tasks",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.place.tasks.live-failed-conflict",
+    "surface": "phone",
+    "screen": "Tasks tab (place frame)",
+    "reach": "Home → dock → Tasks",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.place.tasks.live-failed-invalid",
+    "surface": "phone",
+    "screen": "Tasks tab (place frame)",
+    "reach": "Home → dock → Tasks",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.place.tasks.loading",
+    "surface": "phone",
+    "screen": "Tasks tab (place frame)",
+    "reach": "Home → dock → Tasks",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:369",
+    "cause": "kin.work.subscribe first item not yet received"
+  },
+  {
+    "id": "phone.place.tasks.loading-slow",
+    "surface": "phone",
+    "screen": "Tasks tab (place frame)",
+    "reach": "Home → dock → Tasks",
+    "state": "loading:slow",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinScreenState.tsx:202",
+    "cause": "kin.work.subscribe unanswered ~10 s: slow line + Try again"
+  },
+  {
+    "id": "phone.place.money.section-off",
+    "surface": "phone",
+    "screen": "Money tab (place frame)",
+    "reach": "Home → dock → Money",
+    "state": "refused:section-off",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:314",
+    "cause": "company turned the money section off (kin.shell.set / companySettings): kinSectionOffNotice for everyone"
+  },
+  {
+    "id": "phone.place.money.older-host",
+    "surface": "phone",
+    "screen": "Money tab (place frame)",
+    "reach": "Home → dock → Money",
+    "state": "refused:older-server",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:323",
+    "cause": "kin.work.subscribe summary says the host has tasks only (older server): KIN_CLIENTS_OLDER_HOST"
+  },
+  {
+    "id": "phone.place.money.refused",
+    "surface": "phone",
+    "screen": "Money tab (place frame)",
+    "reach": "Home → dock → Money",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:363",
+    "cause": "kin.work.subscribe refused for this session: kinWorkOnlyOwner(money)"
+  },
+  {
+    "id": "phone.place.money.offline",
+    "surface": "phone",
+    "screen": "Money tab (place frame)",
+    "reach": "Home → dock → Money",
+    "state": "offline",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:365",
+    "cause": "kin.work.subscribe not loaded and link offline: kinWorkOffline(money)"
+  },
+  {
+    "id": "phone.place.money.live-failed-offline",
+    "surface": "phone",
+    "screen": "Money tab (place frame)",
+    "reach": "Home → dock → Money",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.place.money.live-failed-busy",
+    "surface": "phone",
+    "screen": "Money tab (place frame)",
+    "reach": "Home → dock → Money",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.place.money.live-failed-device-refused",
+    "surface": "phone",
+    "screen": "Money tab (place frame)",
+    "reach": "Home → dock → Money",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.place.money.live-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Money tab (place frame)",
+    "reach": "Home → dock → Money",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.place.money.live-failed-gone",
+    "surface": "phone",
+    "screen": "Money tab (place frame)",
+    "reach": "Home → dock → Money",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.place.money.live-failed-conflict",
+    "surface": "phone",
+    "screen": "Money tab (place frame)",
+    "reach": "Home → dock → Money",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.place.money.live-failed-invalid",
+    "surface": "phone",
+    "screen": "Money tab (place frame)",
+    "reach": "Home → dock → Money",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.place.money.loading",
+    "surface": "phone",
+    "screen": "Money tab (place frame)",
+    "reach": "Home → dock → Money",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:369",
+    "cause": "kin.work.subscribe first item not yet received"
+  },
+  {
+    "id": "phone.place.money.loading-slow",
+    "surface": "phone",
+    "screen": "Money tab (place frame)",
+    "reach": "Home → dock → Money",
+    "state": "loading:slow",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinScreenState.tsx:202",
+    "cause": "kin.work.subscribe unanswered ~10 s: slow line + Try again"
+  },
+  {
+    "id": "phone.place.clients.section-off",
+    "surface": "phone",
+    "screen": "Clients tab (place frame)",
+    "reach": "Home → dock → Clients",
+    "state": "refused:section-off",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:314",
+    "cause": "company turned the clients section off (kin.shell.set / companySettings): kinSectionOffNotice for everyone"
+  },
+  {
+    "id": "phone.place.clients.older-host",
+    "surface": "phone",
+    "screen": "Clients tab (place frame)",
+    "reach": "Home → dock → Clients",
+    "state": "refused:older-server",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:323",
+    "cause": "kin.work.subscribe summary says the host has tasks only (older server): KIN_CLIENTS_OLDER_HOST"
+  },
+  {
+    "id": "phone.place.clients.refused",
+    "surface": "phone",
+    "screen": "Clients tab (place frame)",
+    "reach": "Home → dock → Clients",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:363",
+    "cause": "kin.work.subscribe refused for this session: kinWorkOnlyOwner(clients)"
+  },
+  {
+    "id": "phone.place.clients.offline",
+    "surface": "phone",
+    "screen": "Clients tab (place frame)",
+    "reach": "Home → dock → Clients",
+    "state": "offline",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:365",
+    "cause": "kin.work.subscribe not loaded and link offline: kinWorkOffline(clients)"
+  },
+  {
+    "id": "phone.place.clients.live-failed-offline",
+    "surface": "phone",
+    "screen": "Clients tab (place frame)",
+    "reach": "Home → dock → Clients",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.place.clients.live-failed-busy",
+    "surface": "phone",
+    "screen": "Clients tab (place frame)",
+    "reach": "Home → dock → Clients",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.place.clients.live-failed-device-refused",
+    "surface": "phone",
+    "screen": "Clients tab (place frame)",
+    "reach": "Home → dock → Clients",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.place.clients.live-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Clients tab (place frame)",
+    "reach": "Home → dock → Clients",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.place.clients.live-failed-gone",
+    "surface": "phone",
+    "screen": "Clients tab (place frame)",
+    "reach": "Home → dock → Clients",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.place.clients.live-failed-conflict",
+    "surface": "phone",
+    "screen": "Clients tab (place frame)",
+    "reach": "Home → dock → Clients",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.place.clients.live-failed-invalid",
+    "surface": "phone",
+    "screen": "Clients tab (place frame)",
+    "reach": "Home → dock → Clients",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.place.clients.loading",
+    "surface": "phone",
+    "screen": "Clients tab (place frame)",
+    "reach": "Home → dock → Clients",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:369",
+    "cause": "kin.work.subscribe first item not yet received"
+  },
+  {
+    "id": "phone.place.clients.loading-slow",
+    "surface": "phone",
+    "screen": "Clients tab (place frame)",
+    "reach": "Home → dock → Clients",
+    "state": "loading:slow",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinScreenState.tsx:202",
+    "cause": "kin.work.subscribe unanswered ~10 s: slow line + Try again"
+  },
+  {
+    "id": "phone.place.docs.older-host",
+    "surface": "phone",
+    "screen": "Docs tab (place frame)",
+    "reach": "Home → dock → Docs",
+    "state": "refused:older-server",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:323",
+    "cause": "kin.work.subscribe summary says the host has tasks only (older server): KIN_CLIENTS_OLDER_HOST"
+  },
+  {
+    "id": "phone.place.docs.refused",
+    "surface": "phone",
+    "screen": "Docs tab (place frame)",
+    "reach": "Home → dock → Docs",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:363",
+    "cause": "kin.work.subscribe refused for this session: kinWorkOnlyOwner(docs)"
+  },
+  {
+    "id": "phone.place.docs.offline",
+    "surface": "phone",
+    "screen": "Docs tab (place frame)",
+    "reach": "Home → dock → Docs",
+    "state": "offline",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:365",
+    "cause": "kin.work.subscribe not loaded and link offline: kinWorkOffline(docs)"
+  },
+  {
+    "id": "phone.place.docs.live-failed-offline",
+    "surface": "phone",
+    "screen": "Docs tab (place frame)",
+    "reach": "Home → dock → Docs",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.place.docs.live-failed-busy",
+    "surface": "phone",
+    "screen": "Docs tab (place frame)",
+    "reach": "Home → dock → Docs",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.place.docs.live-failed-device-refused",
+    "surface": "phone",
+    "screen": "Docs tab (place frame)",
+    "reach": "Home → dock → Docs",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.place.docs.live-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Docs tab (place frame)",
+    "reach": "Home → dock → Docs",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.place.docs.live-failed-gone",
+    "surface": "phone",
+    "screen": "Docs tab (place frame)",
+    "reach": "Home → dock → Docs",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.place.docs.live-failed-conflict",
+    "surface": "phone",
+    "screen": "Docs tab (place frame)",
+    "reach": "Home → dock → Docs",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.place.docs.live-failed-invalid",
+    "surface": "phone",
+    "screen": "Docs tab (place frame)",
+    "reach": "Home → dock → Docs",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:367",
+    "cause": "kin.work.subscribe (cause null → reads as no answer) fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.place.docs.loading",
+    "surface": "phone",
+    "screen": "Docs tab (place frame)",
+    "reach": "Home → dock → Docs",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:369",
+    "cause": "kin.work.subscribe first item not yet received"
+  },
+  {
+    "id": "phone.place.docs.loading-slow",
+    "surface": "phone",
+    "screen": "Docs tab (place frame)",
+    "reach": "Home → dock → Docs",
+    "state": "loading:slow",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinScreenState.tsx:202",
+    "cause": "kin.work.subscribe unanswered ~10 s: slow line + Try again"
+  },
+  {
+    "id": "phone.work-entry.summary",
+    "surface": "phone",
+    "screen": "Work entry rows (on Chats)",
+    "reach": "Home → Chats (no dock)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:199",
+    "cause": "kin.work.summary answered: Work row with summary line"
+  },
+  {
+    "id": "phone.work-entry.out-of-dock",
+    "surface": "phone",
+    "screen": "Work entry rows (on Chats)",
+    "reach": "Home → Chats (no dock)",
+    "state": "many:out-of-dock",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:104",
+    "cause": "places taken out of the phone's dock: one row per place"
+  },
+  {
+    "id": "phone.work-entry.bad-link",
+    "surface": "phone",
+    "screen": "Tasks page (KinWork route)",
+    "reach": "Home → Chats (no dock)",
+    "state": "refused:bad-link",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkScreen.tsx:234",
+    "cause": "KinWork route without environment/org: \"This link doesn't open anything\""
+  },
+  {
+    "id": "phone.tasks.offline",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "offline",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:526",
+    "cause": "list empty and link offline: kinWorkOffline(tasks)"
+  },
+  {
+    "id": "phone.tasks.loading",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:535",
+    "cause": "kin.work.list first page not yet answered"
+  },
+  {
+    "id": "phone.tasks.list-failed-offline",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:538",
+    "cause": "kin.work.list fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.tasks.list-failed-busy",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:538",
+    "cause": "kin.work.list fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.tasks.list-failed-device-refused",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:538",
+    "cause": "kin.work.list fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.tasks.list-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:538",
+    "cause": "kin.work.list fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.tasks.list-failed-gone",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:538",
+    "cause": "kin.work.list fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.tasks.list-failed-conflict",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:538",
+    "cause": "kin.work.list fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.tasks.list-failed-invalid",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:538",
+    "cause": "kin.work.list fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.tasks.nothing",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "empty",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:544",
+    "cause": "kin.work.list returns nothing for the filter: kinWorkNothing (owner wording)"
+  },
+  {
+    "id": "phone.tasks.nothing-scoped",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "empty:scoped",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:544",
+    "cause": "teammate with nothing they can see: kinNothingShown(tasks) wording"
+  },
+  {
+    "id": "phone.tasks.nothing-add",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "empty:add",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:551",
+    "cause": "nothing and kin.work.create permitted: New task button in the empty state"
+  },
+  {
+    "id": "phone.tasks.one",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:653",
+    "cause": "one task"
+  },
+  {
+    "id": "phone.tasks.many",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:653",
+    "cause": "many tasks grouped by me (Needs you / Mine / Waiting)"
+  },
+  {
+    "id": "phone.tasks.huge",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "huge",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:653",
+    "cause": "hundreds of tasks, long titles, paging with Show more"
+  },
+  {
+    "id": "phone.tasks.show-more",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "paging:available",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:567",
+    "cause": "more pages: Show more"
+  },
+  {
+    "id": "phone.tasks.show-more-loading",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "paging:loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:567",
+    "cause": "kin.work.list next page in flight"
+  },
+  {
+    "id": "phone.tasks.show-more-failed",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "failed:paging",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:566",
+    "cause": "next page failed: button reads Try again"
+  },
+  {
+    "id": "phone.tasks.grouped-person",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "many:grouped",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:603",
+    "cause": "grouped by person / project / deal: headings"
+  },
+  {
+    "id": "phone.tasks.grouped-chip",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "filter:grouped",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:486",
+    "cause": "grouping chip shown when grouped"
+  },
+  {
+    "id": "phone.tasks.narrowed-chip",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "filter:narrowed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:495",
+    "cause": "narrowed to a party/project: chip with clear"
+  },
+  {
+    "id": "phone.tasks.scope-picker",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "filter:scope",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:476",
+    "cause": "Mine / Everyone / a person scope picker"
+  },
+  {
+    "id": "phone.tasks.closed-view",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "filter:closed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:276",
+    "cause": "Open / Closed view chip set to Closed"
+  },
+  {
+    "id": "phone.tasks.filter-menu",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "menu:filter",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:411",
+    "cause": "filter menu in the bar"
+  },
+  {
+    "id": "phone.tasks.search",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "filter:search",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:573",
+    "cause": "search text typed: search hits with include-closed toggle"
+  },
+  {
+    "id": "phone.tasks.search-empty",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "empty:no-match",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:588",
+    "cause": "search typed with no hits"
+  },
+  {
+    "id": "phone.tasks.all-clear",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "empty:all-clear",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:613",
+    "cause": "nothing needs this person: all clear row"
+  },
+  {
+    "id": "phone.tasks.done-row",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "many:done",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:614",
+    "cause": "recently done row"
+  },
+  {
+    "id": "phone.tasks.fact",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "row:fact",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:627",
+    "cause": "deal facts from kin.pulse.read (owner level): fact rows linking records"
+  },
+  {
+    "id": "phone.tasks.stale",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "offline:stale",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:452",
+    "cause": "list shown from cache while kin.work.subscribe is stale / disconnected: KinWorkStaleNotice"
+  },
+  {
+    "id": "phone.tasks.change-notice",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "banner:changed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:514",
+    "cause": "a change made from this list: notice line"
+  },
+  {
+    "id": "phone.tasks.change-failed",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:514",
+    "cause": "a change from this list fails (kin.work.update / confirm / nudge): danger notice"
+  },
+  {
+    "id": "phone.tasks.undo-toast",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "toast:undo",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinTasksUndoToast.tsx:11",
+    "cause": "a change with undo (done, moved): undo toast"
+  },
+  {
+    "id": "phone.tasks.add",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "ready:add",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:166",
+    "cause": "kin.work.create permitted: + in the bar"
+  },
+  {
+    "id": "phone.tasks.no-add",
+    "surface": "phone",
+    "screen": "Tasks",
+    "reach": "Home → dock → Tasks (or KinWork route)",
+    "state": "refused:not-allowed",
+    "roles": ["teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:166",
+    "cause": "kin.work.create not permitted: no +"
+  },
+  {
+    "id": "phone.tasks.row.plain",
+    "surface": "phone",
+    "screen": "Tasks: task row",
+    "reach": "Tasks",
+    "state": "row:open",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:442",
+    "cause": "open task"
+  },
+  {
+    "id": "phone.tasks.row.tick",
+    "surface": "phone",
+    "screen": "Tasks: task row",
+    "reach": "Tasks",
+    "state": "row:tickable",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:474",
+    "cause": "task the viewer may tick (kin.work.tickStep / confirm)"
+  },
+  {
+    "id": "phone.tasks.row.no-tick",
+    "surface": "phone",
+    "screen": "Tasks: task row",
+    "reach": "Tasks",
+    "state": "row:read-only",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:474",
+    "cause": "task the viewer cannot act on"
+  },
+  {
+    "id": "phone.tasks.row.urgent",
+    "surface": "phone",
+    "screen": "Tasks: task row",
+    "reach": "Tasks",
+    "state": "row:urgent",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:512",
+    "cause": "urgent line (due soon / overdue)"
+  },
+  {
+    "id": "phone.tasks.row.lead-rest",
+    "surface": "phone",
+    "screen": "Tasks: task row",
+    "reach": "Tasks",
+    "state": "row:waits-for",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:550",
+    "cause": "waits-for line naming the lead"
+  },
+  {
+    "id": "phone.tasks.row.step-done",
+    "surface": "phone",
+    "screen": "Tasks: task row",
+    "reach": "Tasks",
+    "state": "row:done",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:579",
+    "cause": "step ticked: done state"
+  },
+  {
+    "id": "phone.tasks.row.step-busy",
+    "surface": "phone",
+    "screen": "Tasks: task row",
+    "reach": "Tasks",
+    "state": "pending:tick",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:588",
+    "cause": "tick in flight"
+  },
+  {
+    "id": "phone.tasks.row.step-failed",
+    "surface": "phone",
+    "screen": "Tasks: task row",
+    "reach": "Tasks",
+    "state": "failed:tick",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:594",
+    "cause": "tick failed: retry line"
+  },
+  {
+    "id": "phone.tasks.row.suggested",
+    "surface": "phone",
+    "screen": "Tasks: task row",
+    "reach": "Tasks",
+    "state": "row:suggested",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:605",
+    "cause": "suggested task (from an agent) with Accept / Dismiss"
+  },
+  {
+    "id": "phone.tasks.row.give",
+    "surface": "phone",
+    "screen": "Tasks: task row",
+    "reach": "Tasks",
+    "state": "row:give",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:657",
+    "cause": "a step to give to someone"
+  },
+  {
+    "id": "phone.tasks.row.private",
+    "surface": "phone",
+    "screen": "Tasks: task row",
+    "reach": "Tasks",
+    "state": "row:private",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:259",
+    "cause": "private task: private mark"
+  },
+  {
+    "id": "phone.tasks.row.all-clear",
+    "surface": "phone",
+    "screen": "Tasks: task row",
+    "reach": "Tasks",
+    "state": "empty:all-clear",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:723",
+    "cause": "KinTasksAllClear"
+  },
+  {
+    "id": "phone.task.bad-link",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "refused:bad-link",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:266",
+    "cause": "route without a valid key: kinWorkGone(null)"
+  },
+  {
+    "id": "phone.task.gate-loading",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "loading:gate",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1066",
+    "cause": "kin.access.me (session grants) not yet answered: spinner"
+  },
+  {
+    "id": "phone.task.gate-offline",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "offline",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1064",
+    "cause": "permission unknown and host link offline: offline page copy"
+  },
+  {
+    "id": "phone.task.gate-failed",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "failed:gate",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1065",
+    "cause": "kin.access.me / session read failed by transport: \"Couldn't load this page\" + Retry"
+  },
+  {
+    "id": "phone.task.gate-refused",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:288",
+    "cause": "kin.work.get permission refused for this session: kinWorkOnlyOwner(tasks)"
+  },
+  {
+    "id": "phone.task.loading",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:389",
+    "cause": "kin.work.get not yet answered"
+  },
+  {
+    "id": "phone.task.gone",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:391",
+    "cause": "kin.work.get not_found / not shared: kinWorkGone + Back to the place"
+  },
+  {
+    "id": "phone.task.failed",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "failed:load",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:403",
+    "cause": "kin.work.get fails otherwise: kinWorkItemFailed + Retry"
+  },
+  {
+    "id": "phone.task.kind-task",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:799",
+    "cause": "kin.work.get for a task key: record page with its own heading and chips"
+  },
+  {
+    "id": "phone.task.kind-milestone",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:799",
+    "cause": "kin.work.get for a milestone key: record page with its own heading and chips"
+  },
+  {
+    "id": "phone.task.kind-invoice",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:799",
+    "cause": "kin.work.get for a invoice key: record page with its own heading and chips"
+  },
+  {
+    "id": "phone.task.kind-quote",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:799",
+    "cause": "kin.work.get for a quote key: record page with its own heading and chips"
+  },
+  {
+    "id": "phone.task.kind-expense",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:799",
+    "cause": "kin.work.get for a expense key: record page with its own heading and chips"
+  },
+  {
+    "id": "phone.task.kind-receipt",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:799",
+    "cause": "kin.work.get for a receipt key: record page with its own heading and chips"
+  },
+  {
+    "id": "phone.task.kind-credit-note",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:799",
+    "cause": "kin.work.get for a credit note key: record page with its own heading and chips"
+  },
+  {
+    "id": "phone.task.kind-bank-transaction",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:799",
+    "cause": "kin.work.get for a bank transaction key: record page with its own heading and chips"
+  },
+  {
+    "id": "phone.task.kind-date",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:799",
+    "cause": "kin.work.get for a date key: record page with its own heading and chips"
+  },
+  {
+    "id": "phone.task.kind-goal",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:799",
+    "cause": "kin.work.get for a goal key: record page with its own heading and chips"
+  },
+  {
+    "id": "phone.task.status-chips",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "row:chips",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:820",
+    "cause": "record chips (state, private, money)"
+  },
+  {
+    "id": "phone.task.urgent",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "row:urgent",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:825",
+    "cause": "urgent and not closed: urgent flag"
+  },
+  {
+    "id": "phone.task.closed",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "card:done",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:825",
+    "cause": "task done/closed: closed chip, no urgent flag"
+  },
+  {
+    "id": "phone.task.watch-line",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "row:watch",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:853",
+    "cause": "a watch on this record (kin.watches.look): KinWatchLine"
+  },
+  {
+    "id": "phone.task.since-looked",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "row:since-looked",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:854",
+    "cause": "changes since this person last looked (kin.work.looked): line to history"
+  },
+  {
+    "id": "phone.task.editing",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "editing",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:855",
+    "cause": "Edit tapped: title / brief fields"
+  },
+  {
+    "id": "phone.task.edit-saving",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "pending:save",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:917",
+    "cause": "kin.work.update in flight"
+  },
+  {
+    "id": "phone.task.edit-empty-title",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "disabled",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:918",
+    "cause": "title cleared: Save disabled"
+  },
+  {
+    "id": "phone.task.next-step",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:931",
+    "cause": "KinNextStep: who holds it, due date"
+  },
+  {
+    "id": "phone.task.due-field",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "ready:due",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:951",
+    "cause": "due date opens the day field (reword)"
+  },
+  {
+    "id": "phone.task.notice",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "banner:changed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:986",
+    "cause": "a change on this record: KinWorkNoticeLine"
+  },
+  {
+    "id": "phone.task.notice-failed",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:1640",
+    "cause": "a change fails: danger notice"
+  },
+  {
+    "id": "phone.task.steps",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "many:steps",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:993",
+    "cause": "task with steps: KinTaskSteps with ticks"
+  },
+  {
+    "id": "phone.task.more-fold",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "fold:closed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:1009",
+    "cause": "More fold (people, place, client, milestone, audience)"
+  },
+  {
+    "id": "phone.task.with-row",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "row:with",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:1012",
+    "cause": "task worked with someone: with row"
+  },
+  {
+    "id": "phone.task.milestone-tasks-empty",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "empty",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:1134",
+    "cause": "milestone with no tasks"
+  },
+  {
+    "id": "phone.task.milestone-tasks",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:1133",
+    "cause": "milestone with tasks"
+  },
+  {
+    "id": "phone.task.brief",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "one:brief",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:1152",
+    "cause": "task with a brief and who wrote it"
+  },
+  {
+    "id": "phone.task.notes-versions",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "many:versions",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:1190",
+    "cause": "notes with earlier versions: restore"
+  },
+  {
+    "id": "phone.task.activity",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "many:activity",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:1204",
+    "cause": "KinActivity: comments and history"
+  },
+  {
+    "id": "phone.task.activity-empty",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "empty",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:1518",
+    "cause": "no activity yet"
+  },
+  {
+    "id": "phone.task.activity-earlier",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "paging:available",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:1512",
+    "cause": "older comments: Earlier (kin.work.comments)"
+  },
+  {
+    "id": "phone.task.comment-files",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "attachment:file",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:1580",
+    "cause": "comment with files"
+  },
+  {
+    "id": "phone.task.before-after",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "row:change",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:1603",
+    "cause": "history entry with before/after"
+  },
+  {
+    "id": "phone.task.linked",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "many:linked",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:1722",
+    "cause": "linked records section"
+  },
+  {
+    "id": "phone.task.linked-unlisted",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "many:unlisted",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:1738",
+    "cause": "linked records the viewer cannot see: unlisted footer"
+  },
+  {
+    "id": "phone.task.history",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "many:history",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:1859",
+    "cause": "record history"
+  },
+  {
+    "id": "phone.task.menu-hand-back",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "menu:hand-back",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:698",
+    "cause": "task given to this person: Hand back in the menu"
+  },
+  {
+    "id": "phone.task.menu-give",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "menu:give",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:317",
+    "cause": "kin.work.assign permitted: Give to someone"
+  },
+  {
+    "id": "phone.task.read-only",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "refused:read-only",
+    "roles": ["teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:318",
+    "cause": "kin.work.update not permitted: no edit controls"
+  },
+  {
+    "id": "phone.task.section-off-line",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "banner:section-off",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:510",
+    "cause": "record's section turned off: off line"
+  },
+  {
+    "id": "phone.task.action-failed",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:434",
+    "cause": "kin.work.* action fails: Dialog.alert with kinFailureText"
+  },
+  {
+    "id": "phone.task.confirm-delete-comment",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:469",
+    "cause": "remove comment / link: confirm"
+  },
+  {
+    "id": "phone.task.confirm-close",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:749",
+    "cause": "closing with open items: confirm"
+  },
+  {
+    "id": "phone.task.pin-sheet",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "sheet:pin-to-chat",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:1230",
+    "cause": "Pin to chat sheet"
+  },
+  {
+    "id": "phone.task.note-composer",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:776",
+    "cause": "comment composer at the foot (kin.work.comment permitted)"
+  },
+  {
+    "id": "phone.task.no-comment",
+    "surface": "phone",
+    "screen": "Task (record page)",
+    "reach": "Tasks → a task (kin/:env/:org/work/:task)",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkItemScreen.tsx:319",
+    "cause": "kin.work.comment not permitted: no composer"
+  },
+  {
+    "id": "phone.task.note.empty",
+    "surface": "phone",
+    "screen": "Task: note composer",
+    "reach": "Task → foot",
+    "state": "empty",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinTaskNoteComposer.tsx:252",
+    "cause": "nothing typed: send disabled"
+  },
+  {
+    "id": "phone.task.note.sending",
+    "surface": "phone",
+    "screen": "Task: note composer",
+    "reach": "Task → foot",
+    "state": "pending:send",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinTaskNoteComposer.tsx:227",
+    "cause": "kin.work.comment in flight"
+  },
+  {
+    "id": "phone.task.note.upload-failed",
+    "surface": "phone",
+    "screen": "Task: note composer",
+    "reach": "Task → foot",
+    "state": "failed:upload",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinTaskNoteComposer.tsx:139",
+    "cause": "attachment upload fails"
+  },
+  {
+    "id": "phone.task.note.send-failed",
+    "surface": "phone",
+    "screen": "Task: note composer",
+    "reach": "Task → foot",
+    "state": "failed:send",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinTaskNoteComposer.tsx:177",
+    "cause": "kin.work.comment fails"
+  },
+  {
+    "id": "phone.task.note.attachments",
+    "surface": "phone",
+    "screen": "Task: note composer",
+    "reach": "Task → foot",
+    "state": "attachment:draft",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinTaskNoteComposer.tsx:173",
+    "cause": "note with attachments"
+  },
+  {
+    "id": "phone.pin-to-chat.loading",
+    "surface": "phone",
+    "screen": "Pin to chat (sheet)",
+    "reach": "Task → menu → Pin to chat",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinPinToChatSheet.tsx:81",
+    "cause": "chats not yet loaded"
+  },
+  {
+    "id": "phone.pin-to-chat.empty",
+    "surface": "phone",
+    "screen": "Pin to chat (sheet)",
+    "reach": "Task → menu → Pin to chat",
+    "state": "empty",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinPinToChatSheet.tsx:86",
+    "cause": "no chats to pin to"
+  },
+  {
+    "id": "phone.pin-to-chat.many",
+    "surface": "phone",
+    "screen": "Pin to chat (sheet)",
+    "reach": "Task → menu → Pin to chat",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinPinToChatSheet.tsx:95",
+    "cause": "chats listed"
+  },
+  {
+    "id": "phone.pin-to-chat.pinning",
+    "surface": "phone",
+    "screen": "Pin to chat (sheet)",
+    "reach": "Task → menu → Pin to chat",
+    "state": "pending:pin",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinPinToChatSheet.tsx:103",
+    "cause": "kin.chat.pin in flight on one chat"
+  },
+  {
+    "id": "phone.pin-to-chat.failed",
+    "surface": "phone",
+    "screen": "Pin to chat (sheet)",
+    "reach": "Task → menu → Pin to chat",
+    "state": "failed:pin",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinPinToChatSheet.tsx:76",
+    "cause": "kin.chat.pin fails: ErrorBanner"
+  },
+  {
+    "id": "phone.task-new.bad-link",
+    "surface": "phone",
+    "screen": "New task (sheet)",
+    "reach": "Tasks → +",
+    "state": "refused:bad-link",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkNewScreen.tsx:109",
+    "cause": "route without environment/org"
+  },
+  {
+    "id": "phone.task-new.gate-loading",
+    "surface": "phone",
+    "screen": "New task (sheet)",
+    "reach": "Tasks → +",
+    "state": "loading:gate",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1066",
+    "cause": "kin.access.me (session grants) not yet answered: spinner"
+  },
+  {
+    "id": "phone.task-new.gate-offline",
+    "surface": "phone",
+    "screen": "New task (sheet)",
+    "reach": "Tasks → +",
+    "state": "offline",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1064",
+    "cause": "permission unknown and host link offline: offline page copy"
+  },
+  {
+    "id": "phone.task-new.gate-failed",
+    "surface": "phone",
+    "screen": "New task (sheet)",
+    "reach": "Tasks → +",
+    "state": "failed:gate",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1065",
+    "cause": "kin.access.me / session read failed by transport: \"Couldn't load this page\" + Retry"
+  },
+  {
+    "id": "phone.task-new.gate-refused",
+    "surface": "phone",
+    "screen": "New task (sheet)",
+    "reach": "Tasks → +",
+    "state": "refused:not-allowed",
+    "roles": ["teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkNewScreen.tsx:109",
+    "cause": "session lacks the scope this page needs: the page's own refusal copy"
+  },
+  {
+    "id": "phone.task-new.empty",
+    "surface": "phone",
+    "screen": "New task (sheet)",
+    "reach": "Tasks → +",
+    "state": "empty",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkNewScreen.tsx:286",
+    "cause": "nothing typed: Save disabled"
+  },
+  {
+    "id": "phone.task-new.ready",
+    "surface": "phone",
+    "screen": "New task (sheet)",
+    "reach": "Tasks → +",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkNewScreen.tsx:286",
+    "cause": "title typed"
+  },
+  {
+    "id": "phone.task-new.people",
+    "surface": "phone",
+    "screen": "New task (sheet)",
+    "reach": "Tasks → +",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkNewScreen.tsx:593",
+    "cause": "people picker rows, invited rows disabled, full list"
+  },
+  {
+    "id": "phone.task-new.people-full",
+    "surface": "phone",
+    "screen": "New task (sheet)",
+    "reach": "Tasks → +",
+    "state": "disabled",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkNewScreen.tsx:593",
+    "cause": "group full: unpicked rows disabled"
+  },
+  {
+    "id": "phone.task-new.saving",
+    "surface": "phone",
+    "screen": "New task (sheet)",
+    "reach": "Tasks → +",
+    "state": "pending:save",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkNewScreen.tsx:569",
+    "cause": "kin.work.create (+ kin.work.assign) in flight"
+  },
+  {
+    "id": "phone.task-new.problem",
+    "surface": "phone",
+    "screen": "New task (sheet)",
+    "reach": "Tasks → +",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkNewScreen.tsx:521",
+    "cause": "kin.work.create / assign fails: ErrorBanner"
+  },
+  {
+    "id": "phone.task-new.discard",
+    "surface": "phone",
+    "screen": "New task (sheet)",
+    "reach": "Tasks → +",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:84",
+    "cause": "close with typed text: ask before discard"
+  },
+  {
+    "id": "phone.task-assign.bad-link",
+    "surface": "phone",
+    "screen": "Give a task (sheet)",
+    "reach": "Task → Give",
+    "state": "refused:bad-link",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkAssignScreen.tsx:76",
+    "cause": "route without a task key"
+  },
+  {
+    "id": "phone.task-assign.gate-loading",
+    "surface": "phone",
+    "screen": "Give a task (sheet)",
+    "reach": "Task → Give",
+    "state": "loading:gate",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1066",
+    "cause": "kin.access.me (session grants) not yet answered: spinner"
+  },
+  {
+    "id": "phone.task-assign.gate-offline",
+    "surface": "phone",
+    "screen": "Give a task (sheet)",
+    "reach": "Task → Give",
+    "state": "offline",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1064",
+    "cause": "permission unknown and host link offline: offline page copy"
+  },
+  {
+    "id": "phone.task-assign.gate-failed",
+    "surface": "phone",
+    "screen": "Give a task (sheet)",
+    "reach": "Task → Give",
+    "state": "failed:gate",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/components/KinWorkPieces.tsx:1065",
+    "cause": "kin.access.me / session read failed by transport: \"Couldn't load this page\" + Retry"
+  },
+  {
+    "id": "phone.task-assign.gate-refused",
+    "surface": "phone",
+    "screen": "Give a task (sheet)",
+    "reach": "Task → Give",
+    "state": "refused:not-allowed",
+    "roles": ["teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkAssignScreen.tsx:144",
+    "cause": "session lacks the scope this page needs: the page's own refusal copy"
+  },
+  {
+    "id": "phone.task-assign.loading",
+    "surface": "phone",
+    "screen": "Give a task (sheet)",
+    "reach": "Task → Give",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkAssignScreen.tsx:179",
+    "cause": "kin.work.get / people not yet answered"
+  },
+  {
+    "id": "phone.task-assign.gone",
+    "surface": "phone",
+    "screen": "Give a task (sheet)",
+    "reach": "Task → Give",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkAssignScreen.tsx:182",
+    "cause": "task gone"
+  },
+  {
+    "id": "phone.task-assign.failed",
+    "surface": "phone",
+    "screen": "Give a task (sheet)",
+    "reach": "Task → Give",
+    "state": "failed:load",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkAssignScreen.tsx:184",
+    "cause": "read failed"
+  },
+  {
+    "id": "phone.task-assign.pick",
+    "surface": "phone",
+    "screen": "Give a task (sheet)",
+    "reach": "Task → Give",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkAssignScreen.tsx:315",
+    "cause": "people to give to"
+  },
+  {
+    "id": "phone.task-assign.none-picked",
+    "surface": "phone",
+    "screen": "Give a task (sheet)",
+    "reach": "Task → Give",
+    "state": "disabled",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkAssignScreen.tsx:315",
+    "cause": "nothing picked: Give disabled"
+  },
+  {
+    "id": "phone.task-assign.saving",
+    "surface": "phone",
+    "screen": "Give a task (sheet)",
+    "reach": "Task → Give",
+    "state": "pending:save",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkAssignScreen.tsx:315",
+    "cause": "kin.work.assign in flight"
+  },
+  {
+    "id": "phone.task-assign.problem",
+    "surface": "phone",
+    "screen": "Give a task (sheet)",
+    "reach": "Task → Give",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkAssignScreen.tsx:221",
+    "cause": "kin.work.assign fails: ErrorBanner"
+  },
+  {
+    "id": "phone.task-assign.handover-gate",
+    "surface": "phone",
+    "screen": "Give a task (sheet)",
+    "reach": "Task → Give",
+    "state": "loading:gate",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkAssignScreen.tsx:244",
+    "cause": "hand over several tasks: second gate"
+  },
+  {
+    "id": "phone.task-assign.handover-problem",
+    "surface": "phone",
+    "screen": "Give a task (sheet)",
+    "reach": "Task → Give",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkAssignScreen.tsx:320",
+    "cause": "kin.work.handOver fails"
+  },
+  {
+    "id": "phone.task-hand-back.bad-link",
+    "surface": "phone",
+    "screen": "Hand back (sheet)",
+    "reach": "Task → menu → Hand back",
+    "state": "refused:bad-link",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkHandBackScreen.tsx:76",
+    "cause": "route without a task"
+  },
+  {
+    "id": "phone.task-hand-back.ready",
+    "surface": "phone",
+    "screen": "Hand back (sheet)",
+    "reach": "Task → menu → Hand back",
+    "state": "ready",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkHandBackScreen.tsx:109",
+    "cause": "reason field and Hand back"
+  },
+  {
+    "id": "phone.task-hand-back.pending",
+    "surface": "phone",
+    "screen": "Hand back (sheet)",
+    "reach": "Task → menu → Hand back",
+    "state": "pending:save",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkHandBackScreen.tsx:109",
+    "cause": "kin.work.handBack in flight"
+  },
+  {
+    "id": "phone.task-hand-back.failed",
+    "surface": "phone",
+    "screen": "Hand back (sheet)",
+    "reach": "Task → menu → Hand back",
+    "state": "failed:save",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinWorkHandBackScreen.tsx:84",
+    "cause": "kin.work.handBack fails: KIN_WORK_HAND_BACK.failed"
   }
 ]
