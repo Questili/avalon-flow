@@ -3,7 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import sharp, { type OverlayOptions } from "sharp";
 import { writeJson } from "./manifest.ts";
-import { diff, motionNumbers, thumbnail, type Frame } from "./motion-analysis.ts";
+import { diff, motionNumbers, selectTrajectory, thumbnail, type Frame } from "./motion-analysis.ts";
 import { frameTrace, type MotionTrace } from "./motion-trace.ts";
 
 type Action = ReturnType<typeof motionNumbers>[number];
@@ -109,11 +109,41 @@ export async function packet(
     timeOrigin: action.activation,
     tracks: action.trajectories,
   });
-  const track = [...action.trajectories].sort(
-    (a, b) =>
-      Number(b.quality === "sampled") - Number(a.quality === "sampled") ||
-      b.changedIntervals - a.changedIntervals,
-  )[0];
+  const narration = await summarizeMotion(action, store);
+  await NodeFSP.writeFile(
+    NodePath.join(dir, "narration.txt"),
+    `${action.action} ${action.label}: ${narration}.\n`,
+  );
+  await NodeFSP.writeFile(
+    NodePath.join(dir, "a11y-walk.txt"),
+    [
+      "Browser accessibility snapshot order; not spoken order or actual Tab traversal.",
+      "",
+      "Before action",
+      axBefore ?? "(not sampled)",
+      "",
+      "After recording",
+      axAfter,
+      "",
+    ].join("\n"),
+  );
+  await writeJson(NodePath.join(dir, "timeline.json"), {
+    ...action,
+    narration,
+    frameTiming: { dropped: timing.dropped, alignmentErrorMs: timing.alignmentErrorMs },
+    diffBoxUnits: `${thumbnail.width} × ${thumbnail.height} analysis raster`,
+    targetBoxCssPx: box,
+    note: "Screencast samples pixels, not every physical display frame. Pixel attribution is a candidate, not proof of application state. Quick-tap timing does not include a held probe. A touch-down still is present only if a local pixel change was sampled before release.",
+  });
+  return NodePath.basename(dir);
+}
+
+export async function summarizeMotion(
+  action: Action,
+  store: (name: string, image: Buffer) => Promise<void>,
+) {
+  const late = action.lateChanges;
+  const track = selectTrajectory(action.trajectories);
   const series =
     action.scroll.samples.length > 1
       ? {
@@ -216,36 +246,11 @@ export async function packet(
     action.scroll.input
       ? `${action.scroll.input}: ${action.scroll.changedFrames} moving samples, ${action.scroll.momentumFrames} more than 34 ms after touch release`
       : track?.quality === "sampled"
-        ? `renderer trajectory: ${track.changedIntervals} moving intervals, max ${track.maxGapMs?.toFixed(1)} ms between moving samples`
+        ? `renderer trajectory (${track.label}): ${track.changedIntervals} moving intervals, max ${track.maxGapMs?.toFixed(1)} ms between moving samples`
         : "too coarse or no finite moving track; do not infer an easing curve",
     `${action.layoutShifts.length} reported layout shift(s); ${action.longTasks.length} renderer long task(s)`,
   ].join("; ");
-  await NodeFSP.writeFile(
-    NodePath.join(dir, "narration.txt"),
-    `${action.action} ${action.label}: ${narration}.\n`,
-  );
-  await NodeFSP.writeFile(
-    NodePath.join(dir, "a11y-walk.txt"),
-    [
-      "Browser accessibility snapshot order; not spoken order or actual Tab traversal.",
-      "",
-      "Before action",
-      axBefore ?? "(not sampled)",
-      "",
-      "After recording",
-      axAfter,
-      "",
-    ].join("\n"),
-  );
-  await writeJson(NodePath.join(dir, "timeline.json"), {
-    ...action,
-    narration,
-    frameTiming: { dropped: timing.dropped, alignmentErrorMs: timing.alignmentErrorMs },
-    diffBoxUnits: `${thumbnail.width} × ${thumbnail.height} analysis raster`,
-    targetBoxCssPx: box,
-    note: "Screencast samples pixels, not every physical display frame. Pixel attribution is a candidate, not proof of application state. Quick-tap timing does not include a held probe. A touch-down still is present only if a local pixel change was sampled before release.",
-  });
-  return NodePath.basename(dir);
+  return narration;
 }
 
 async function strips(

@@ -3,6 +3,7 @@ import {
   diff,
   motionNumbers,
   scrollNumbers,
+  selectTrajectory,
   thumbnail,
   trajectory,
   type Input,
@@ -101,7 +102,7 @@ it("reports a scroll stall only when movement resumes and detects a sampled over
     maxY: 1000,
   });
   const trace = scrollNumbers(
-    [sample(100, 0), sample(116, -3), sample(180, -3), sample(196, 0), sample(212, 0)],
+    [sample(116, -3), sample(100, 0), sample(180, -3), sample(196, 0), sample(212, 0)],
     100,
   );
   expect(trace.returnedWithinBounds).toBe(true);
@@ -165,4 +166,23 @@ it("rejects gappy trajectories and does not call a one-frame jump an easing curv
       0,
     )[0]?.quality,
   ).toBe("too coarse");
+});
+
+it("does not chart an ambient avatar instead of an entering sheet", () => {
+  const tracks = trajectory(
+    [1, 2].flatMap((id) =>
+      Array.from({ length: id === 1 ? 55 : 9 }, (_, i) => ({
+        index: 0,
+        id,
+        label: id === 1 ? "SPAN" : "sheet-popup",
+        at: i * 16,
+        box: [0, i, 100, 100] as const,
+        opacity: 1,
+        transform: "none",
+      })),
+    ),
+    0,
+  );
+  expect(selectTrajectory(tracks)?.label).toBe("sheet-popup");
+  expect(selectTrajectory(tracks.slice(0, 1))).toBeUndefined();
 });

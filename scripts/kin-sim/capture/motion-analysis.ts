@@ -107,6 +107,20 @@ export function trajectory(observed: ReadonlyArray<Animated>, origin: number) {
   });
 }
 
+export function selectTrajectory(tracks: ReturnType<typeof trajectory>) {
+  const foreground = /(?:popup|sheet|panel|popover|menu|calendar)/i;
+  return tracks
+    .filter(
+      ({ label, quality }) =>
+        quality === "sampled" && !/^[A-Z][A-Z-]+$/.test(label) && !/backdrop/i.test(label),
+    )
+    .sort(
+      (a, b) =>
+        Number(foreground.test(b.label)) - Number(foreground.test(a.label)) ||
+        b.changedIntervals - a.changedIntervals,
+    )[0];
+}
+
 export interface Frame {
   readonly at: number;
   readonly pixels: Buffer;
