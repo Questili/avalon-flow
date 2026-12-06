@@ -44,11 +44,23 @@ const sayWho = [...money, ...reveal("Say who paid"), tap("Meera Iyer")];
 const namePartner = [...sayWho, tap("Still owed")];
 const alert = (text: string): PhoneWitness => ({ text, type: "Alert" });
 
-const bankList = on(company, [seek("Couldn't load bank alert addresses")]);
-const bankAdd = [...reveal("Add address")];
+const bankList = on(company, [seek("Couldn't load bank alert addresses")], {
+  text: "Couldn't load bank alert addresses",
+  type: "Button",
+  alongside: [{ text: "Try again", type: "Button", inViewport: true }],
+});
+const bankAdd = [seek("Add address"), tap("Add address")];
 const invoiceDeclares = on(invoice, []);
 const preview = on(invoice, [...invoicePdf, tap("Preview")]);
 const entryList = on(invoices, []);
+const invoiceListRetry = (detail: string) =>
+  on(invoices, [], {
+    text: detail,
+    alongside: [
+      { text: "Couldn't load this list", inViewport: true },
+      { text: "Try again", type: "Button", inViewport: true },
+    ],
+  });
 const quoted = (key: string, steps: readonly PhoneStep[] = [], witness?: string | PhoneWitness) =>
   on(`${root}/work/${key}`, steps, witness);
 
@@ -178,6 +190,10 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
     [...reveal("Any client"), ...reveal("Orbit Dental Care")],
     "Showing Orbit Dental Care",
   ),
+  "list.invoices-busy": invoiceListRetry(
+    "Avalon Flow isn't answering right now. Try again in a moment.",
+  ),
+  "list.invoices-offline": invoiceListRetry("Check your connection to the server and try again."),
   "list.invoices-by-month": on(invoices, [tap("Filters"), tap("Group by"), tap("Month")]),
   "list.invoices-loading": on(invoices, [], {
     text: "Loading entries",
@@ -292,5 +308,13 @@ export function moneyOverride(scenario: SimScenario): PhoneOverride | undefined 
     return authoredRecipe(scenario, onMoney([...rates, ...edit], held("Save rate")));
   }
   const view = exactViews[name] ?? sharedView(name);
-  return view && authoredRecipe(scenario, view);
+  const recipe = view && authoredRecipe(scenario, view);
+  if (
+    recipe &&
+    "route" in recipe &&
+    (name === "bank-senders.busy" || name === "bank-senders.offline")
+  ) {
+    return { ...recipe, ruleHits: scenario.rules?.map(({ id }) => id) ?? [] };
+  }
+  return recipe;
 }
