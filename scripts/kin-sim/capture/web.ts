@@ -7,7 +7,7 @@ import { SIZES } from "../../kin-lookbook/manifest.ts";
 import { openWeb } from "../../kin-verify/web.ts";
 import { fixBrowserDate } from "./browser-clock.ts";
 import { applyControls, type Host, personFor } from "./host.ts";
-import { measure } from "../kit/web/measure.ts";
+import { measureBrandedWeb } from "../brand/kit.ts";
 import { scorecard } from "../kit/web/review.ts";
 import { startMotion } from "./motion.ts";
 import { motionBrowser } from "./motion-browser.ts";
@@ -238,7 +238,7 @@ export async function runWeb(
       await audit?.(shot);
       recording = undefined;
       if (motion) await motion.stop();
-      const kit = await measure(page, dir, { shot });
+      const { kit, brandLeakCount } = await measureBrandedWeb(page, dir, shot);
       if (note) {
         const file = NodePath.join(dir, "kit.json");
         const raw = JSON.parse(await NodeFSP.readFile(file, "utf8")) as Record<string, unknown>;
@@ -248,6 +248,7 @@ export async function runWeb(
         );
       }
       return {
+        brandLeakCount,
         kitSummary: {
           findings: note ? 0 : kit.findings.length,
           targets: kit.targets.targets.length,

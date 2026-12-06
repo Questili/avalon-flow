@@ -14,7 +14,7 @@ import {
   readState,
   ROOT,
 } from "../../kin-verify/instance.ts";
-import { captureHostLabel } from "../core/instance.ts";
+import { captureHostLabel, instanceBrand } from "../core/instance.ts";
 import { simHandle } from "../core/handle.ts";
 import { withCleanup } from "./lifecycle.ts";
 import { copySeed } from "./seed-snapshot.ts";
@@ -49,6 +49,7 @@ export async function readHost(name: string, env: NodeJS.ProcessEnv = process.en
 
   return {
     instance,
+    brand: instanceBrand(instance),
     sim: simHandle(instance),
     screenAt: reuse ? undefined : FROZEN_AT + 30 * 60_000,
     signIn: async (person: string) => {
@@ -108,6 +109,7 @@ export async function usingHost<A>(
   name: string,
   body: (host: Host) => Promise<A>,
   seed?: { readonly from: string } | { readonly saveTo: string },
+  unbranded = false,
 ) {
   if (!name.startsWith("webrun") && !name.startsWith("simcap"))
     throw new Error("Capture instances must start with webrun or simcap");
@@ -140,10 +142,22 @@ export async function usingHost<A>(
       owned = true;
       if (seed && "from" in seed) await copySeed(seed.from, instance.home, false);
       else await NodeFSP.mkdir(instance.meta);
-      await exec(process.execPath, [core, "up", "--instance", name, "--seed", "lifecycle"], {
-        cwd: ROOT,
-        env,
-      });
+      await exec(
+        process.execPath,
+        [
+          core,
+          "up",
+          "--instance",
+          name,
+          "--seed",
+          "lifecycle",
+          ...(unbranded ? ["--unbranded"] : []),
+        ],
+        {
+          cwd: ROOT,
+          env,
+        },
+      );
       const host = await readHost(name, env);
       ready = true;
       return await body(host);
