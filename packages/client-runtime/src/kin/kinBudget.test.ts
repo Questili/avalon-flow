@@ -1,4 +1,5 @@
 import { KinAgentId, KinOrgId, type KinBudget } from "@t3tools/contracts";
+import { mFallback, type M } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -6,6 +7,7 @@ import {
   kinDailyLimitChoices,
   kinDailyLimitUsed,
   kinDailyLimitWaiting,
+  kinDailyLimitWaitingFor,
 } from "./kinBudget.ts";
 
 const budget = (leadUnits: number | null, workerUnits: number | null): KinBudget => ({
@@ -40,6 +42,30 @@ describe("the daily limit", () => {
       "Twice the usual (1M units a day)",
       "Five times the usual (2.5M units a day)",
     ]);
+  });
+
+  it("words every choice and today's use through the resolver it is given", () => {
+    const loud = ((message, options) => String(mFallback(message, options)).toUpperCase()) as M;
+    const scaled = {
+      ...budget(1_000_000, null),
+      leadUnits: 250_000,
+      workerUnits: 40_000,
+      usual: { leadUnits: 500_000, workerUnits: 2_000_000 },
+    };
+    expect(kinDailyLimitChoices(scaled, loud).choices.map((choice) => choice.label)).toEqual([
+      "1M UNITS A DAY",
+      "NO LIMIT",
+      "HALF THE USUAL (250K UNITS A DAY)",
+      "THE USUAL (500K UNITS A DAY)",
+      "TWICE THE USUAL (1M UNITS A DAY)",
+      "FIVE TIMES THE USUAL (2.5M UNITS A DAY)",
+    ]);
+    expect(kinDailyLimitUsed(scaled, loud)).toBe(
+      "AGENTS 25% OF THE LIMIT, TASKS THEY STARTED 40K UNITS",
+    );
+    expect(kinDailyLimitWaitingFor("Finance, Sales")).toBe(
+      "Waiting until tomorrow: Finance, Sales",
+    );
   });
 
   it.each([

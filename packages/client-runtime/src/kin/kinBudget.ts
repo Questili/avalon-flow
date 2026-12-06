@@ -4,27 +4,46 @@ import {
   type KinBudget,
   type KinBudgetLimits,
 } from "@t3tools/contracts";
+import { mFallback, msg, type M, type Msg } from "gt-i18n";
+
 import { kinCount } from "./kinCount.ts";
 
 // What a host that doesn't send its own usual limit means by it; choices scale both.
 const FALLBACK_USUAL = { leadUnits: 5_000_000, workerUnits: 6_000_000 };
 
 export const KIN_DAILY_LIMIT = {
-  title: "Daily limit",
-  detail:
+  title: msg("Daily limit"),
+  detail: msg(
     "How much work your agents do each day. Once they reach it, only your urgent messages run until midnight.",
-  none: "No limit",
+  ),
+  none: msg("No limit"),
   noneAsk: {
-    title: "Set no daily limit?",
-    detail:
+    title: msg("Set no daily limit?"),
+    detail: msg(
       "With no limit, Avalon Flow never pauses agents for cost. You can see today's use here and set a limit again any time.",
-    confirm: "Set no limit",
+    ),
+    confirm: msg("Set no limit"),
+    cancel: msg("Cancel"),
   },
-  custom: "Set elsewhere",
-  failed: "Couldn't change the daily limit.",
-  waiting: "Waiting until tomorrow",
-  reached: "Reached",
-  used: "Used today",
+  custom: msg("Set elsewhere"),
+  failed: msg("Couldn't change the daily limit."),
+  waiting: msg("Waiting until tomorrow"),
+  reached: msg("Reached"),
+  used: msg("Used today"),
+};
+
+/** The phone's footer while work waits for tomorrow: the agents held, by name. */
+export const kinDailyLimitWaitingFor = (agents: string, resolve: M = mFallback) =>
+  resolve(msg`Waiting until tomorrow: ${{ agents }}`);
+
+// Each step's label with its amount, one sentence per step so a language can order it freely.
+const STEP_LABELS: Readonly<
+  Record<(typeof KIN_DAILY_LIMIT_STEPS)[number]["times"], (units: string) => string | Msg>
+> = {
+  0.5: (units) => msg`Half the usual (${{ units }} units a day)`,
+  1: (units) => msg`The usual (${{ units }} units a day)`,
+  2: (units) => msg`Twice the usual (${{ units }} units a day)`,
+  5: (units) => msg`Five times the usual (${{ units }} units a day)`,
 };
 
 export interface KinDailyLimitChoice {
@@ -39,7 +58,10 @@ const NO_LIMIT = "none";
 export const kinDailyLimitAsks = (choice: KinDailyLimitChoice) => choice.value === NO_LIMIT;
 
 /** The limits on offer, with the host's current one first named if it is none of them. */
-export function kinDailyLimitChoices(budget: KinBudget | null): {
+export function kinDailyLimitChoices(
+  budget: KinBudget | null,
+  resolve: M = mFallback,
+): {
   readonly choices: ReadonlyArray<KinDailyLimitChoice>;
   readonly current: string | null;
 } {
@@ -50,14 +72,14 @@ export function kinDailyLimitChoices(budget: KinBudget | null): {
   const choices: Array<KinDailyLimitChoice> = [
     {
       value: NO_LIMIT,
-      label: KIN_DAILY_LIMIT.none,
+      label: resolve(KIN_DAILY_LIMIT.none),
       limits: { leadUnits: null, workerUnits: null, teammateUnits: null },
     },
-    ...KIN_DAILY_LIMIT_STEPS.map(({ times, label }) => {
+    ...KIN_DAILY_LIMIT_STEPS.map(({ times }) => {
       const leadUnits = Math.round(usual.leadUnits * times);
       return {
         value: String(times),
-        label: `${label} (${formatKinBudgetUnits(leadUnits)} units a day)`,
+        label: resolve(STEP_LABELS[times](formatKinBudgetUnits(leadUnits))),
         limits: { leadUnits, workerUnits: Math.round(usual.workerUnits * times), ...kept },
       };
     }),
@@ -75,8 +97,8 @@ export function kinDailyLimitChoices(budget: KinBudget | null): {
     value: "custom",
     label:
       leadUnits === null
-        ? KIN_DAILY_LIMIT.custom
-        : `${formatKinBudgetUnits(leadUnits)} units a day`,
+        ? resolve(KIN_DAILY_LIMIT.custom)
+        : resolve(msg`${{ units: formatKinBudgetUnits(leadUnits) }} units a day`),
     limits: budget.limits,
   };
   return { choices: [custom, ...choices], current: custom.value };
@@ -102,14 +124,28 @@ export function kinDailyLimitWaiting(budget: KinBudget | null): ReadonlyArray<{
 
 const share = (used: number, limit: number | null) =>
   limit === null
-    ? `${formatKinBudgetUnits(used)} units`
-    : `${Math.round((used / Math.max(limit, 1)) * 100)}% of the limit`;
+    ? { units: formatKinBudgetUnits(used) }
+    : { percent: String(Math.round((used / Math.max(limit, 1)) * 100)) };
 
 /** Today's spend against each limit: "agents 40% of the limit, tasks they started 1.2M units". */
-export function kinDailyLimitUsed(budget: KinBudget | null): string | null {
+export function kinDailyLimitUsed(budget: KinBudget | null, resolve: M = mFallback): string | null {
   if (budget === null) return null;
-  return `agents ${share(budget.leadUnits, budget.limits.leadUnits)}, tasks they started ${share(
-    budget.workerUnits,
-    budget.limits.workerUnits,
-  )}`;
+  const agents = share(budget.leadUnits, budget.limits.leadUnits);
+  const tasks = share(budget.workerUnits, budget.limits.workerUnits);
+  // Whole sentences, one per pair, so no language has to join fragments.
+  if ("percent" in agents)
+    return "percent" in tasks
+      ? resolve(
+          msg`agents ${{ agents: agents.percent }}% of the limit, tasks they started ${{ tasks: tasks.percent }}% of the limit`,
+        )
+      : resolve(
+          msg`agents ${{ agents: agents.percent }}% of the limit, tasks they started ${{ tasks: tasks.units }} units`,
+        );
+  return "percent" in tasks
+    ? resolve(
+        msg`agents ${{ agents: agents.units }} units, tasks they started ${{ tasks: tasks.percent }}% of the limit`,
+      )
+    : resolve(
+        msg`agents ${{ agents: agents.units }} units, tasks they started ${{ tasks: tasks.units }} units`,
+      );
 }

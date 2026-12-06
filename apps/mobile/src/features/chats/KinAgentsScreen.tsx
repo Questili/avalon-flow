@@ -110,7 +110,7 @@ function KinAgentsBody(props: { readonly environmentId: EnvironmentId; readonly 
   const result = useAtomValue(atom);
   const canAdd = useAtomValue(kinClient.leadCreate.permissionAtom(environmentId));
   const retire = useKinAgentRetire(environmentId);
-  // Work the daily limit holds shows on its agent's row; the limit itself is set on the computer.
+  // Work the daily limit holds shows on its agent's row; the limit itself is set in Settings.
   const budget = useAtomValue(
     canAdd ? kinClient.budget({ environmentId, input: { orgId } }) : noBudgetAtom,
   );
