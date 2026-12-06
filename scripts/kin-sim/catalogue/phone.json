@@ -16318,5 +16318,1005 @@
     "roles": ["co-owner", "lead", "teammate"],
     "source": "apps/mobile/src/features/chats/KinJoinScreen.tsx:252",
     "cause": "link names a team: target line"
+  },
+  {
+    "id": "phone.connections-missing.bad-link",
+    "surface": "phone",
+    "screen": "Connections: bad link",
+    "reach": "kin/:env/:org/connections…, old link only on the phone (connections are set up on the computer)",
+    "state": "refused:bad-link",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/kinConnectionTarget.tsx:47",
+    "cause": "route without environment/org"
+  },
+  {
+    "id": "phone.connections.stopped",
+    "surface": "phone",
+    "screen": "Connections",
+    "reach": "kin/:env/:org/connections (old link only on the phone (connections are set up on the computer))",
+    "state": "banner:stopped",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionsScreen.tsx:121",
+    "cause": "a connection stopped (needs sign-in): notice naming it"
+  },
+  {
+    "id": "phone.connections.failed",
+    "surface": "phone",
+    "screen": "Connections",
+    "reach": "kin/:env/:org/connections (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:load",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionsScreen.tsx:147",
+    "cause": "kin.connections.list fails: danger notice + Retry"
+  },
+  {
+    "id": "phone.connections.loading",
+    "surface": "phone",
+    "screen": "Connections",
+    "reach": "kin/:env/:org/connections (old link only on the phone (connections are set up on the computer))",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionsScreen.tsx:153",
+    "cause": "kin.connections.list loading"
+  },
+  {
+    "id": "phone.connections.empty",
+    "surface": "phone",
+    "screen": "Connections",
+    "reach": "kin/:env/:org/connections (old link only on the phone (connections are set up on the computer))",
+    "state": "empty",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionsScreen.tsx:157",
+    "cause": "no connections"
+  },
+  {
+    "id": "phone.connections.many",
+    "surface": "phone",
+    "screen": "Connections",
+    "reach": "kin/:env/:org/connections (old link only on the phone (connections are set up on the computer))",
+    "state": "many",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionsScreen.tsx:160",
+    "cause": "connections with status"
+  },
+  {
+    "id": "phone.connections.not-allowed",
+    "surface": "phone",
+    "screen": "Connections",
+    "reach": "kin/:env/:org/connections (old link only on the phone (connections are set up on the computer))",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionsScreen.tsx:42",
+    "cause": "lead / teammate following an old link: host refuses kin.connections.list"
+  },
+  {
+    "id": "phone.connection.connection-failed-offline",
+    "surface": "phone",
+    "screen": "Connection",
+    "reach": "kin/:env/:org/connections/:connectionId (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx:133",
+    "cause": "kin.connections.get fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.connection.connection-failed-busy",
+    "surface": "phone",
+    "screen": "Connection",
+    "reach": "kin/:env/:org/connections/:connectionId (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx:133",
+    "cause": "kin.connections.get fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.connection.connection-failed-device-refused",
+    "surface": "phone",
+    "screen": "Connection",
+    "reach": "kin/:env/:org/connections/:connectionId (old link only on the phone (connections are set up on the computer))",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx:133",
+    "cause": "kin.connections.get fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.connection.connection-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Connection",
+    "reach": "kin/:env/:org/connections/:connectionId (old link only on the phone (connections are set up on the computer))",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx:133",
+    "cause": "kin.connections.get fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.connection.connection-failed-gone",
+    "surface": "phone",
+    "screen": "Connection",
+    "reach": "kin/:env/:org/connections/:connectionId (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx:133",
+    "cause": "kin.connections.get fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.connection.connection-failed-conflict",
+    "surface": "phone",
+    "screen": "Connection",
+    "reach": "kin/:env/:org/connections/:connectionId (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx:133",
+    "cause": "kin.connections.get fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.connection.connection-failed-invalid",
+    "surface": "phone",
+    "screen": "Connection",
+    "reach": "kin/:env/:org/connections/:connectionId (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx:133",
+    "cause": "kin.connections.get fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.connection.loading",
+    "surface": "phone",
+    "screen": "Connection",
+    "reach": "kin/:env/:org/connections/:connectionId (old link only on the phone (connections are set up on the computer))",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx:139",
+    "cause": "kin.connections.get loading"
+  },
+  {
+    "id": "phone.connection.ready",
+    "surface": "phone",
+    "screen": "Connection",
+    "reach": "kin/:env/:org/connections/:connectionId (old link only on the phone (connections are set up on the computer))",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx:63",
+    "cause": "connection detail: account, tools, reach, send-from, mailboxes, calls"
+  },
+  {
+    "id": "phone.connection.problem",
+    "surface": "phone",
+    "screen": "Connection",
+    "reach": "kin/:env/:org/connections/:connectionId (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx:245",
+    "cause": "update / setReach / setToolModes / refreshTools fails"
+  },
+  {
+    "id": "phone.connection.confirm",
+    "surface": "phone",
+    "screen": "Connection",
+    "reach": "kin/:env/:org/connections/:connectionId (old link only on the phone (connections are set up on the computer))",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx:162",
+    "cause": "tool changes accept confirm"
+  },
+  {
+    "id": "phone.connection.remove-confirm",
+    "surface": "phone",
+    "screen": "Connection",
+    "reach": "kin/:env/:org/connections/:connectionId (old link only on the phone (connections are set up on the computer))",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx:184",
+    "cause": "remove connection confirm"
+  },
+  {
+    "id": "phone.connection.move-mailbox",
+    "surface": "phone",
+    "screen": "Connection",
+    "reach": "kin/:env/:org/connections/:connectionId (old link only on the phone (connections are set up on the computer))",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx:199",
+    "cause": "move mailbox (kin.connections.moveMailbox) confirm"
+  },
+  {
+    "id": "phone.connection.calls-loading",
+    "surface": "phone",
+    "screen": "Connection",
+    "reach": "kin/:env/:org/connections/:connectionId (old link only on the phone (connections are set up on the computer))",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx:508",
+    "cause": "kin.connections.calls loading"
+  },
+  {
+    "id": "phone.connection.can-move",
+    "surface": "phone",
+    "screen": "Connection",
+    "reach": "kin/:env/:org/connections/:connectionId (old link only on the phone (connections are set up on the computer))",
+    "state": "ready:move",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx:93",
+    "cause": "mailbox move permitted"
+  },
+  {
+    "id": "phone.connection-service.ready",
+    "surface": "phone",
+    "screen": "Connection service",
+    "reach": "Connections → a service (old link only on the phone (connections are set up on the computer))",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionServiceScreen.tsx:39",
+    "cause": "a service's connections and sections (GitHub / social / pictures / others)"
+  },
+  {
+    "id": "phone.connection-service.others",
+    "surface": "phone",
+    "screen": "Connection service",
+    "reach": "Connections → a service (old link only on the phone (connections are set up on the computer))",
+    "state": "many",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionServiceScreen.tsx:74",
+    "cause": "other connections of the service"
+  },
+  {
+    "id": "phone.connection-add.services-failed-offline",
+    "surface": "phone",
+    "screen": "Add connection (sheet)",
+    "reach": "Connections → Add (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:148",
+    "cause": "kin.connections.list fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.connection-add.services-failed-busy",
+    "surface": "phone",
+    "screen": "Add connection (sheet)",
+    "reach": "Connections → Add (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:148",
+    "cause": "kin.connections.list fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.connection-add.services-failed-device-refused",
+    "surface": "phone",
+    "screen": "Add connection (sheet)",
+    "reach": "Connections → Add (old link only on the phone (connections are set up on the computer))",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:148",
+    "cause": "kin.connections.list fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.connection-add.services-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Add connection (sheet)",
+    "reach": "Connections → Add (old link only on the phone (connections are set up on the computer))",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:148",
+    "cause": "kin.connections.list fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.connection-add.services-failed-gone",
+    "surface": "phone",
+    "screen": "Add connection (sheet)",
+    "reach": "Connections → Add (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:148",
+    "cause": "kin.connections.list fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.connection-add.services-failed-conflict",
+    "surface": "phone",
+    "screen": "Add connection (sheet)",
+    "reach": "Connections → Add (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:148",
+    "cause": "kin.connections.list fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.connection-add.services-failed-invalid",
+    "surface": "phone",
+    "screen": "Add connection (sheet)",
+    "reach": "Connections → Add (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:148",
+    "cause": "kin.connections.list fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.connection-add.loading",
+    "surface": "phone",
+    "screen": "Add connection (sheet)",
+    "reach": "Connections → Add (old link only on the phone (connections are set up on the computer))",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:150",
+    "cause": "loading services"
+  },
+  {
+    "id": "phone.connection-add.ready",
+    "surface": "phone",
+    "screen": "Add connection (sheet)",
+    "reach": "Connections → Add (old link only on the phone (connections are set up on the computer))",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:49",
+    "cause": "service picker, key field"
+  },
+  {
+    "id": "phone.connection-add.problem",
+    "surface": "phone",
+    "screen": "Add connection (sheet)",
+    "reach": "Connections → Add (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:157",
+    "cause": "kin.connections.add / setKey / signInStart fails"
+  },
+  {
+    "id": "phone.connection-edit.problem",
+    "surface": "phone",
+    "screen": "Edit connection (sheet)",
+    "reach": "Connection → Edit (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:443",
+    "cause": "kin.connections.update fails"
+  },
+  {
+    "id": "phone.connection-edit.connection-failed-offline",
+    "surface": "phone",
+    "screen": "Edit connection (sheet)",
+    "reach": "Connection → Edit (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:446",
+    "cause": "kin.connections.get fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.connection-edit.connection-failed-busy",
+    "surface": "phone",
+    "screen": "Edit connection (sheet)",
+    "reach": "Connection → Edit (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:446",
+    "cause": "kin.connections.get fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.connection-edit.connection-failed-device-refused",
+    "surface": "phone",
+    "screen": "Edit connection (sheet)",
+    "reach": "Connection → Edit (old link only on the phone (connections are set up on the computer))",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:446",
+    "cause": "kin.connections.get fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.connection-edit.connection-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Edit connection (sheet)",
+    "reach": "Connection → Edit (old link only on the phone (connections are set up on the computer))",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:446",
+    "cause": "kin.connections.get fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.connection-edit.connection-failed-gone",
+    "surface": "phone",
+    "screen": "Edit connection (sheet)",
+    "reach": "Connection → Edit (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:446",
+    "cause": "kin.connections.get fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.connection-edit.connection-failed-conflict",
+    "surface": "phone",
+    "screen": "Edit connection (sheet)",
+    "reach": "Connection → Edit (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:446",
+    "cause": "kin.connections.get fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.connection-edit.connection-failed-invalid",
+    "surface": "phone",
+    "screen": "Edit connection (sheet)",
+    "reach": "Connection → Edit (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:446",
+    "cause": "kin.connections.get fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.connection-edit.loading",
+    "surface": "phone",
+    "screen": "Edit connection (sheet)",
+    "reach": "Connection → Edit (old link only on the phone (connections are set up on the computer))",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:448",
+    "cause": "loading"
+  },
+  {
+    "id": "phone.connection-edit.ready",
+    "surface": "phone",
+    "screen": "Edit connection (sheet)",
+    "reach": "Connection → Edit (old link only on the phone (connections are set up on the computer))",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:372",
+    "cause": "edit form"
+  },
+  {
+    "id": "phone.connection-edit.problem-2",
+    "surface": "phone",
+    "screen": "Edit connection (sheet)",
+    "reach": "Connection → Edit (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinConnectionFormScreens.tsx:533",
+    "cause": "second section save fails"
+  },
+  {
+    "id": "phone.my-mailbox.problem",
+    "surface": "phone",
+    "screen": "Your mailbox",
+    "reach": "Settings → Your mailbox (kin/:env/:org/mailbox)",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/connections/KinMyMailboxScreen.tsx:137",
+    "cause": "kin.connections.mineSignInStart / mineRemove / mineCalendar fails"
+  },
+  {
+    "id": "phone.my-mailbox.failed",
+    "surface": "phone",
+    "screen": "Your mailbox",
+    "reach": "Settings → Your mailbox (kin/:env/:org/mailbox)",
+    "state": "failed:load",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/connections/KinMyMailboxScreen.tsx:140",
+    "cause": "kin.connections.mine fails: notice + Retry"
+  },
+  {
+    "id": "phone.my-mailbox.loading",
+    "surface": "phone",
+    "screen": "Your mailbox",
+    "reach": "Settings → Your mailbox (kin/:env/:org/mailbox)",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/connections/KinMyMailboxScreen.tsx:146",
+    "cause": "loading"
+  },
+  {
+    "id": "phone.my-mailbox.none",
+    "surface": "phone",
+    "screen": "Your mailbox",
+    "reach": "Settings → Your mailbox (kin/:env/:org/mailbox)",
+    "state": "empty",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/connections/KinMyMailboxScreen.tsx:148",
+    "cause": "no mailbox connected: services to sign in with"
+  },
+  {
+    "id": "phone.my-mailbox.connected",
+    "surface": "phone",
+    "screen": "Your mailbox",
+    "reach": "Settings → Your mailbox (kin/:env/:org/mailbox)",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/connections/KinMyMailboxScreen.tsx:150",
+    "cause": "mailbox connected with calendar and remove"
+  },
+  {
+    "id": "phone.my-mailbox.confirm",
+    "surface": "phone",
+    "screen": "Your mailbox",
+    "reach": "Settings → Your mailbox (kin/:env/:org/mailbox)",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/connections/KinMyMailboxScreen.tsx:106",
+    "cause": "remove mailbox confirm"
+  },
+  {
+    "id": "phone.my-mailbox.can-move",
+    "surface": "phone",
+    "screen": "Your mailbox",
+    "reach": "Settings → Your mailbox (kin/:env/:org/mailbox)",
+    "state": "ready:move",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinMyMailboxScreen.tsx:57",
+    "cause": "mailbox move permitted"
+  },
+  {
+    "id": "phone.mail-rules.section.loading",
+    "surface": "phone",
+    "screen": "Mail rules section",
+    "reach": "Connection / Settings",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinMailRules.tsx:157",
+    "cause": "kin.mailRules.list loading"
+  },
+  {
+    "id": "phone.mail-rules.section.removed-loading",
+    "surface": "phone",
+    "screen": "Mail rules section",
+    "reach": "Connection / Settings",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinMailRules.tsx:178",
+    "cause": "removed rules loading"
+  },
+  {
+    "id": "phone.mail-rules.section.row",
+    "surface": "phone",
+    "screen": "Mail rules section",
+    "reach": "Connection / Settings",
+    "state": "one",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinMailRules.tsx:195",
+    "cause": "Mail rules settings row"
+  },
+  {
+    "id": "phone.mail-rules.loading",
+    "surface": "phone",
+    "screen": "Mail rules",
+    "reach": "Settings → Mail rules (kin/:env/:org/mail-rules)",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinMailRules.tsx:284",
+    "cause": "loading"
+  },
+  {
+    "id": "phone.mail-rules.empty",
+    "surface": "phone",
+    "screen": "Mail rules",
+    "reach": "Settings → Mail rules (kin/:env/:org/mail-rules)",
+    "state": "empty",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinMailRules.tsx:297",
+    "cause": "no mail rules"
+  },
+  {
+    "id": "phone.mail-rules.many",
+    "surface": "phone",
+    "screen": "Mail rules",
+    "reach": "Settings → Mail rules (kin/:env/:org/mail-rules)",
+    "state": "many",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinMailRules.tsx:210",
+    "cause": "rules with status and limits"
+  },
+  {
+    "id": "phone.mail-rule.loading",
+    "surface": "phone",
+    "screen": "Mail rule",
+    "reach": "Mail rules → a rule",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinMailRules.tsx:435",
+    "cause": "kin.mailRules.history loading"
+  },
+  {
+    "id": "phone.mail-rule.ready",
+    "surface": "phone",
+    "screen": "Mail rule",
+    "reach": "Mail rules → a rule",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinMailRules.tsx:354",
+    "cause": "rule detail: what it does, history, pause/resume, run now, limit"
+  },
+  {
+    "id": "phone.mail-rule.pause-confirm",
+    "surface": "phone",
+    "screen": "Mail rule",
+    "reach": "Mail rules → a rule",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinMailRules.tsx:466",
+    "cause": "pause / remove confirm"
+  },
+  {
+    "id": "phone.mail-rule.run-confirm",
+    "surface": "phone",
+    "screen": "Mail rule",
+    "reach": "Mail rules → a rule",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinMailRules.tsx:474",
+    "cause": "run now confirm"
+  },
+  {
+    "id": "phone.mail-rule.problem",
+    "surface": "phone",
+    "screen": "Mail rule",
+    "reach": "Mail rules → a rule",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinMailRules.tsx:550",
+    "cause": "a rule action fails"
+  },
+  {
+    "id": "phone.mail-rule.preview-loading",
+    "surface": "phone",
+    "screen": "Mail rule",
+    "reach": "Mail rules → a rule",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinMailRules.tsx:631",
+    "cause": "kin.mailRules.preview loading"
+  },
+  {
+    "id": "phone.github.notice",
+    "surface": "phone",
+    "screen": "GitHub section",
+    "reach": "Connection service: GitHub (old link only on the phone (connections are set up on the computer))",
+    "state": "banner:info",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:105",
+    "cause": "GitHub notice (signed in as / app)"
+  },
+  {
+    "id": "phone.github.disconnect",
+    "surface": "phone",
+    "screen": "GitHub section",
+    "reach": "Connection service: GitHub (old link only on the phone (connections are set up on the computer))",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:115",
+    "cause": "disconnect confirm"
+  },
+  {
+    "id": "phone.github.problem",
+    "surface": "phone",
+    "screen": "GitHub section",
+    "reach": "Connection service: GitHub (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:129",
+    "cause": "kin.github.disconnect fails"
+  },
+  {
+    "id": "phone.github.app-not-allowed",
+    "surface": "phone",
+    "screen": "GitHub section",
+    "reach": "Connection service: GitHub (old link only on the phone (connections are set up on the computer))",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:291",
+    "cause": "kin.github.app.look not permitted"
+  },
+  {
+    "id": "phone.github.said",
+    "surface": "phone",
+    "screen": "GitHub section",
+    "reach": "Connection service: GitHub (old link only on the phone (connections are set up on the computer))",
+    "state": "banner:changed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:311",
+    "cause": "after a GitHub change"
+  },
+  {
+    "id": "phone.github.app-confirm",
+    "surface": "phone",
+    "screen": "GitHub section",
+    "reach": "Connection service: GitHub (old link only on the phone (connections are set up on the computer))",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:337",
+    "cause": "app disconnect confirm"
+  },
+  {
+    "id": "phone.github.app-disconnected",
+    "surface": "phone",
+    "screen": "GitHub section",
+    "reach": "Connection service: GitHub (old link only on the phone (connections are set up on the computer))",
+    "state": "dialog:done",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:346",
+    "cause": "app disconnected"
+  },
+  {
+    "id": "phone.github.app-problem",
+    "surface": "phone",
+    "screen": "GitHub section",
+    "reach": "Connection service: GitHub (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:374",
+    "cause": "app action fails"
+  },
+  {
+    "id": "phone.github.watch-problem",
+    "surface": "phone",
+    "screen": "GitHub section",
+    "reach": "Connection service: GitHub (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:hook",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:403",
+    "cause": "webhook problem notice"
+  },
+  {
+    "id": "phone.github.loading",
+    "surface": "phone",
+    "screen": "GitHub section",
+    "reach": "Connection service: GitHub (old link only on the phone (connections are set up on the computer))",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:456",
+    "cause": "kin.github.app.look loading"
+  },
+  {
+    "id": "phone.github.guard-notice",
+    "surface": "phone",
+    "screen": "GitHub section",
+    "reach": "Connection service: GitHub (old link only on the phone (connections are set up on the computer))",
+    "state": "banner:info",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:531",
+    "cause": "guard set notice"
+  },
+  {
+    "id": "phone.github.repos-loading",
+    "surface": "phone",
+    "screen": "GitHub section",
+    "reach": "Connection service: GitHub (old link only on the phone (connections are set up on the computer))",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:630",
+    "cause": "kin.github.repos loading"
+  },
+  {
+    "id": "phone.github.repos-read-only",
+    "surface": "phone",
+    "screen": "GitHub section",
+    "reach": "Connection service: GitHub (old link only on the phone (connections are set up on the computer))",
+    "state": "refused:read-only",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:604",
+    "cause": "kin.github.repos.set not permitted"
+  },
+  {
+    "id": "phone.github-connect.load-failed",
+    "surface": "phone",
+    "screen": "Connect GitHub (sheet)",
+    "reach": "Connection service → GitHub → Connect (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:load",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:753",
+    "cause": "kin.github.connect.status fails"
+  },
+  {
+    "id": "phone.github-connect.loading",
+    "surface": "phone",
+    "screen": "Connect GitHub (sheet)",
+    "reach": "Connection service → GitHub → Connect (old link only on the phone (connections are set up on the computer))",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:755",
+    "cause": "loading"
+  },
+  {
+    "id": "phone.github-connect.problem",
+    "surface": "phone",
+    "screen": "Connect GitHub (sheet)",
+    "reach": "Connection service → GitHub → Connect (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:762",
+    "cause": "connect start / cancel fails"
+  },
+  {
+    "id": "phone.github-connect.step-failed",
+    "surface": "phone",
+    "screen": "Connect GitHub (sheet)",
+    "reach": "Connection service → GitHub → Connect (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:device-flow",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:764",
+    "cause": "device flow step failed"
+  },
+  {
+    "id": "phone.github-connect.waiting",
+    "surface": "phone",
+    "screen": "Connect GitHub (sheet)",
+    "reach": "Connection service → GitHub → Connect (old link only on the phone (connections are set up on the computer))",
+    "state": "pending:device-flow",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:790",
+    "cause": "waiting for the code to be entered on GitHub"
+  },
+  {
+    "id": "phone.github-connect.done",
+    "surface": "phone",
+    "screen": "Connect GitHub (sheet)",
+    "reach": "Connection service → GitHub → Connect (old link only on the phone (connections are set up on the computer))",
+    "state": "card:confirmed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:797",
+    "cause": "connected: step detail"
+  },
+  {
+    "id": "phone.github-connect.ready",
+    "surface": "phone",
+    "screen": "Connect GitHub (sheet)",
+    "reach": "Connection service → GitHub → Connect (old link only on the phone (connections are set up on the computer))",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinGitHubConnect.tsx:685",
+    "cause": "start connecting"
+  },
+  {
+    "id": "phone.social.notice",
+    "surface": "phone",
+    "screen": "Social accounts section",
+    "reach": "Connection service: social (old link only on the phone (connections are set up on the computer))",
+    "state": "banner:info",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinSocialConnect.tsx:98",
+    "cause": "social account notice / broken connection says why"
+  },
+  {
+    "id": "phone.social.remove",
+    "surface": "phone",
+    "screen": "Social accounts section",
+    "reach": "Connection service: social (old link only on the phone (connections are set up on the computer))",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinSocialConnect.tsx:107",
+    "cause": "remove confirm"
+  },
+  {
+    "id": "phone.social.problem",
+    "surface": "phone",
+    "screen": "Social accounts section",
+    "reach": "Connection service: social (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinSocialConnect.tsx:126",
+    "cause": "kin.social.remove / refresh fails"
+  },
+  {
+    "id": "phone.social-connect.load-failed",
+    "surface": "phone",
+    "screen": "Connect social (sheet)",
+    "reach": "Social → Connect (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:load",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinSocialConnect.tsx:263",
+    "cause": "kin.social.list fails"
+  },
+  {
+    "id": "phone.social-connect.loading",
+    "surface": "phone",
+    "screen": "Connect social (sheet)",
+    "reach": "Social → Connect (old link only on the phone (connections are set up on the computer))",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinSocialConnect.tsx:265",
+    "cause": "loading"
+  },
+  {
+    "id": "phone.social-connect.connected",
+    "surface": "phone",
+    "screen": "Connect social (sheet)",
+    "reach": "Social → Connect (old link only on the phone (connections are set up on the computer))",
+    "state": "card:confirmed",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinSocialConnect.tsx:268",
+    "cause": "connected notice"
+  },
+  {
+    "id": "phone.social-connect.problem",
+    "surface": "phone",
+    "screen": "Connect social (sheet)",
+    "reach": "Social → Connect (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinSocialConnect.tsx:274",
+    "cause": "kin.social.connect fails"
+  },
+  {
+    "id": "phone.social-connect.ready",
+    "surface": "phone",
+    "screen": "Connect social (sheet)",
+    "reach": "Social → Connect (old link only on the phone (connections are set up on the computer))",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinSocialConnect.tsx:175",
+    "cause": "key form"
+  },
+  {
+    "id": "phone.social-link.loading",
+    "surface": "phone",
+    "screen": "Link social profile (sheet)",
+    "reach": "Social → Link (old link only on the phone (connections are set up on the computer))",
+    "state": "loading",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinSocialConnect.tsx:406",
+    "cause": "loading profiles"
+  },
+  {
+    "id": "phone.social-link.problem",
+    "surface": "phone",
+    "screen": "Link social profile (sheet)",
+    "reach": "Social → Link (old link only on the phone (connections are set up on the computer))",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinSocialConnect.tsx:412",
+    "cause": "kin.social.link fails"
+  },
+  {
+    "id": "phone.social-link.ready",
+    "surface": "phone",
+    "screen": "Link social profile (sheet)",
+    "reach": "Social → Link (old link only on the phone (connections are set up on the computer))",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinSocialConnect.tsx:346",
+    "cause": "profile picker"
+  },
+  {
+    "id": "phone.pictures.notice",
+    "surface": "phone",
+    "screen": "Pictures service section",
+    "reach": "Settings → Connections → Pictures",
+    "state": "banner:info",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinPicturesConnect.tsx:47",
+    "cause": "pictures service notice"
+  },
+  {
+    "id": "phone.pictures.no-limit",
+    "surface": "phone",
+    "screen": "Pictures service section",
+    "reach": "Settings → Connections → Pictures",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinPicturesConnect.tsx:69",
+    "cause": "no spending limit confirm"
+  },
+  {
+    "id": "phone.pictures.disconnect",
+    "surface": "phone",
+    "screen": "Pictures service section",
+    "reach": "Settings → Connections → Pictures",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinPicturesConnect.tsx:81",
+    "cause": "disconnect confirm"
+  },
+  {
+    "id": "phone.pictures.problem",
+    "surface": "phone",
+    "screen": "Pictures service section",
+    "reach": "Settings → Connections → Pictures",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinPicturesConnect.tsx:92",
+    "cause": "kin.pictures.set fails"
+  },
+  {
+    "id": "phone.pictures.ready",
+    "surface": "phone",
+    "screen": "Pictures service section",
+    "reach": "Settings → Connections → Pictures",
+    "state": "ready",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinPicturesConnect.tsx:29",
+    "cause": "pictures service on/off and limit"
   }
 ]
