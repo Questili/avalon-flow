@@ -1,4 +1,4 @@
-import { KinFilesChangeResult, KinFilesListResult } from "@t3tools/contracts";
+import { type KinFileItem, KinFilesChangeResult, KinFilesListResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import type { SimHandle } from "../../types.ts";
 import { rule } from "./support.ts";
@@ -58,7 +58,7 @@ export function paper(index: number, name: string) {
   };
 }
 
-export function folderRows(items: ReadonlyArray<ReturnType<typeof paper>>) {
+export function folderRows(items: ReadonlyArray<typeof KinFileItem.Encoded>) {
   return rule("kin.files.list", {
     kind: "replace",
     value: { folder: fixtureRoot, path: [], items },
@@ -72,7 +72,7 @@ export const manyPapers = Array.from({ length: 160 }, (_, index) =>
   ),
 );
 
-export function trashRows(items: ReadonlyArray<ReturnType<typeof paper>>) {
+export function trashRows(items: ReadonlyArray<typeof KinFileItem.Encoded>) {
   return rule(
     "kin.files.list",
     {

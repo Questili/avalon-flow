@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - standalone browser proof command.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { SIZES } from "../../../kin-lookbook/manifest.ts";
@@ -9,7 +10,7 @@ import { applyScenario, listScenarios } from "../../core/scenarios.ts";
 import type { SimScenario } from "../../types.ts";
 
 const people = { owner: "owner", "co-owner": "meera", lead: "dev", teammate: "zoya" };
-const timeout = 7_000;
+const timeout = 14_000;
 
 function locator(page: WebSession["page"], target: string) {
   const [role, ...name] = target.split("=");
@@ -126,6 +127,7 @@ async function capture(out: string, ids: string[], instanceName: string) {
             path: NodePath.join(out, scenario.id + "-" + width + ".png"),
             scale: "css",
             caret: "hide",
+            animations: "disabled",
           });
           console.log(scenario.id, width, "captured");
         }
@@ -153,7 +155,10 @@ if (import.meta.main) {
   const [instance, out, ...ids] = process.argv.slice(2);
   if (instance !== "scdocs" || out === undefined)
     throw new Error(
-      "Usage: node scripts/kin-sim/scenarios/docs-files/proof.mts scdocs <out> [scenario ids]",
+      "Usage: node scripts/kin-sim/scenarios/docs-files/proof.ts scdocs <out> [scenario ids]",
     );
-  await capture(out, ids, instance);
+  void capture(out, ids, instance).catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  });
 }
