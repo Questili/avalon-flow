@@ -2,11 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import * as NodeUtil from "node:util";
 import type { CaptureDevice } from "./phone.ts";
-
-const exec = NodeUtil.promisify(NodeChildProcess.execFile);
-const DEFAULT_APP = "com.t3tools.t3code.dev";
 
 export function parseDeviceArgv(value: string): readonly [string, ...string[]] {
   const raw = value.trimStart().startsWith("[") ? (JSON.parse(value) as unknown) : [value];
@@ -26,10 +22,26 @@ export async function invokeAgentDevice(
   command: string,
   args: ReadonlyArray<string>,
 ): Promise<unknown> {
-  const { stdout } = await exec(command, args, {
-    encoding: "utf8",
-    timeout: 180_000,
-    maxBuffer: 16 * 1024 * 1024,
+  const stdout = await new Promise<string>((resolve, reject) => {
+    NodeChildProcess.execFile(
+      command,
+      args,
+      {
+        encoding: "utf8",
+        timeout: 180_000,
+        maxBuffer: 16 * 1024 * 1024,
+      },
+      (error, output) => {
+        if (error === null) resolve(output);
+        // Failed child-process errors can include a disposable pairing link in their argv.
+        else
+          reject(
+            new Error(
+              `agent-device ${args[0]} exited with ${error.code ?? error.signal ?? "an unknown error"}`,
+            ),
+          );
+      },
+    );
   });
   const response = JSON.parse(stdout) as {
     success?: boolean;
@@ -43,23 +55,11 @@ export async function invokeAgentDevice(
 
 export function agentDevice(
   [command, ...target]: readonly [string, ...string[]],
-  app = DEFAULT_APP,
+  app: string,
   invoke = invokeAgentDevice,
 ): CaptureDevice {
   const run = async (...args: string[]) => {
-    try {
-      await invoke(command, [...args, ...target, "--json"]);
-    } catch (error) {
-      // The child-process error embeds the argv, including a one-use link or a session credential.
-      const detail =
-        typeof error === "object" && error !== null && "stderr" in error
-          ? String(error.stderr).trim().split("\n")[0]
-          : undefined;
-      const safeCause = error instanceof Error ? error.name : typeof error;
-      throw new Error(`agent-device ${args[0]} failed${detail ? `: ${detail}` : ""}`, {
-        cause: safeCause,
-      });
-    }
+    await invoke(command, [...args, ...target, "--json"]);
   };
   const file = async (path: string) => {
     if (!(await NodeFSP.stat(path)).isFile())

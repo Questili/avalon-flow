@@ -3,7 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { agentDevice, parseDeviceArgv } from "./agent-device.ts";
+import { agentDevice, invokeAgentDevice, parseDeviceArgv } from "./agent-device.ts";
 import { type CaptureDevice, phoneSizes, runPhone } from "./phone.ts";
 import type { SimScenario } from "./types.local.ts";
 
@@ -142,4 +142,14 @@ it("passes the exact device target argv and keeps a path containing spaces as on
     [launcher, ["press", "label=Name", ...target, "--json"]],
     [launcher, ["type", "x y", ...target, "--json"]],
   ]);
+});
+
+it("does not expose the invoked command's link on process failure", async () => {
+  await expect(
+    invokeAgentDevice(process.execPath, [
+      "-e",
+      "process.stderr.write(process.argv[1]); process.exit(9);",
+      "private-pairing-token",
+    ]),
+  ).rejects.toThrow(/^agent-device -e exited with 9$/);
 });

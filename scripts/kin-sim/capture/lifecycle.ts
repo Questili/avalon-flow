@@ -12,7 +12,7 @@ export async function withCleanup<A>(
   try {
     await cleanup();
   } catch (error) {
-    if (!result.ok) throw new AggregateError([result.error, error], onBoth);
+    if (!result.ok) throw new AggregateError([result.error, error], onBoth, { cause: error });
     throw error;
   }
   if (!result.ok) throw result.error;

@@ -175,6 +175,7 @@ export async function usingHost<A>(
     TZ: TIME_ZONE,
     KIN_VERIFY_REAL_MODELS: "0",
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
+    T3CODE_ENVIRONMENT_LABEL: "Ambermill test server",
     T3CODE_TELEMETRY_ENABLED: "false",
     NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${capturePreload}`]
       .filter(Boolean)

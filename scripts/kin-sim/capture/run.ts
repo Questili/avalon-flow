@@ -99,12 +99,13 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   const needsDevice =
     options.surface !== "web" && selected.some(({ scenario }) => scenario.open.phone);
   const launcher = process.env.KIN_SIM_AGENT_DEVICE;
-  if (needsDevice && !launcher)
-    throw new Error("Phone captures require KIN_SIM_AGENT_DEVICE from device_open");
+  const app = process.env.KIN_SIM_APP_ID;
+  if (needsDevice && (!launcher || !app))
+    throw new Error(
+      "Phone captures require KIN_SIM_AGENT_DEVICE from device_open and KIN_SIM_APP_ID for the installed dev client",
+    );
   const device =
-    needsDevice && launcher
-      ? agentDevice(parseDeviceArgv(launcher), process.env.KIN_SIM_APP_ID)
-      : undefined;
+    needsDevice && launcher && app ? agentDevice(parseDeviceArgv(launcher), app) : undefined;
   const platform = process.env.KIN_SIM_PHONE_PLATFORM ?? "ios";
   if (needsDevice && !["ios", "android"].includes(platform))
     throw new Error("KIN_SIM_PHONE_PLATFORM must be ios or android");
