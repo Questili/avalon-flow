@@ -43,6 +43,7 @@ const senders = ["waiting", "approved", "declined"].map((state, index) => ({
   askedInChat: state === "waiting",
 }));
 const senderRules = [replace(senderList, { rows: senders })];
+const emptySenders = replace(senderList, { rows: [] });
 const show = (text: string) => ({ text, scroll: "down", inViewport: true }) as const;
 const waitTap = (label: string) => steps(waitFor(label), tap(label));
 const billingSenders = "Billing senders";
@@ -83,7 +84,7 @@ const hand = steps(
 );
 const choose = steps(...hand, tap(handOver));
 const handCount = replace(handMethod, { keys: ["W-1"], kept: 0 });
-const confirmHand = steps(...choose, ...waitTap("Arjun Rao"));
+const confirmHand = steps(...choose, waitFor("Arjun Rao"), tapLabel("Arjun Rao"));
 const askMethod = "kin.asks.get";
 const readErrorTypes = {
   offline: "failed:no-answer",
@@ -187,8 +188,10 @@ export const settingsRecipes: Readonly<Record<string, PhoneOverride>> = {
   "away.loading": recipe(
     team,
     {
-      type: "ActivityIndicator",
-      alongside: [{ text: handOver, exact: true }],
+      text: handOver,
+      exact: true,
+      inViewport: false,
+      rendered: { host: "ActivityIndicatorView" },
     },
     { rules: [hang(handMethod)], steps: choose, ruleHits: [handMethod + ":hang"] },
   ),
@@ -209,11 +212,16 @@ export const settingsRecipes: Readonly<Record<string, PhoneOverride>> = {
     steps: steps(...confirmHand, tap("Give it")),
   }),
   "bill-sender-add.ready": recipe(company, "Use the exact From address on the bill emails.", {
+    rules: [emptySenders],
     steps: add,
   }),
-  "bill-sender-add.confirm": recipe(company, `Read bills from ${newSender}?`, { steps: fill }),
+  "bill-sender-add.confirm": recipe(company, `Read bills from ${newSender}?`, {
+    rules: [emptySenders],
+    steps: fill,
+  }),
   "bill-sender-add.added": recipe(company, "Billing sender approved", {
     rules: [
+      emptySenders,
       replace(addSender, { message: "Avalon Flow will read bills from the Ambermill paper desk." }),
     ],
     steps: approve,
@@ -223,12 +231,15 @@ export const settingsRecipes: Readonly<Record<string, PhoneOverride>> = {
     company,
     { text: "Company details aren't open to you", absentLabels: ["Email address"] },
     {
+      rules: [emptySenders],
       steps: steps(...add, waitFor("Use the exact From address on the bill emails.")),
       afterSteps: refuseOwnerControls,
       ruleHits: [accessMethod + ":replace"],
     },
   ),
   "bill-sender-add.problem": recipe(company, "Check the details and try again.", {
+    rules: [emptySenders, problemRule(addSender, "failed:invalid")],
+    ruleHits: [addSender + ":invalid_state"],
     steps: approve,
   }),
   "bill-senders.loading": recipe(company, show("Loading billing senders")),
