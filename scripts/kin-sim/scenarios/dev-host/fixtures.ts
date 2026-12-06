@@ -43,6 +43,23 @@ export function defect(method: string, message = "The simulated read failed."): 
   return { id: `${method}.defect`, match: { method }, action: { kind: "defect", message } };
 }
 
+export const awaitRule =
+  (rule: SimRule): NonNullable<WebProof["afterSteps"]> =>
+  async (sim) => {
+    const signal = AbortSignal.timeout(8000);
+    const events = await sim.events?.(signal);
+    try {
+      if (((await sim.state()).ruleHits?.[rule.id] ?? 0) > 0) return;
+      if (events)
+        for await (const event of events) {
+          if (event.kind === "rule" && event.rule === rule.id) return;
+        }
+      throw new Error(`Rule did not hit: ${rule.id}`);
+    } finally {
+      await events?.return(undefined);
+    }
+  };
+
 export const older = (method: string) => defect(method, `Unknown request tag: ${method}`);
 
 export function fail(

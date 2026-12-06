@@ -2,6 +2,7 @@ import type { SimScenario } from "../../types.ts";
 import {
   as,
   at,
+  awaitRule,
   button,
   css,
   defect,
@@ -285,6 +286,7 @@ export const hosts = {
     {
       rules: [replace(status, hostStatus), replace(statusList, [disk]), hang(free)],
       steps: [tap(button("Free up space now"))],
+      webProof: { afterSteps: awaitRule(hang(free)) },
       expect: button("Clearing…"),
     },
   ),
