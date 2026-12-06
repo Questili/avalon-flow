@@ -24,6 +24,7 @@ import {
 export interface DesktopPreparation {
   readonly remembered?: string;
   readonly fixtureOrigin?: string;
+  readonly receipt?: () => ReadonlyArray<string>;
   readonly close?: () => Promise<void>;
 }
 
@@ -84,9 +85,10 @@ const replyScenario = (id: string, title: string, copy: string, status: number) 
   teammate(`kin-shell.join.${id}`, title, [join, { target: `text:${copy}` }, noBack], {
     prepare: async () => {
       const fixture = await fixtureInviteReply(status);
-      return { fixtureOrigin: fixture.origin, close: fixture.close };
+      return { fixtureOrigin: fixture.origin, close: fixture.close, receipt: fixture.receipt };
     },
-    drive: (session, _host, prep) => faultInvite(session, prep.fixtureOrigin!, status),
+    drive: (session, _host, prep) => faultInvite(session, prep.fixtureOrigin!),
+    afterCapture: async (_session, prep) => prep.receipt!(),
   });
 
 export const supplementalDesktopEntries = [
@@ -136,7 +138,7 @@ export const desktopCases: ReadonlyArray<DesktopCase> = [
     {
       base: "joined",
       native: "dialog",
-      ink: "Sign In Again",
+      ink: "already signed in there",
       prepare: disposableDevices,
       drive: async (session, host) => {
         const proof = await joinTeam(session, host);
@@ -184,7 +186,7 @@ export const desktopCases: ReadonlyArray<DesktopCase> = [
     {
       base: "joined",
       native: "dialog",
-      ink: "Sign out of your team's Avalon Flow",
+      ink: "To come back, you'll need a new join link",
       prepare: disposableDevices,
       drive: async (session, host) => {
         const proof = await joinTeam(session, host);

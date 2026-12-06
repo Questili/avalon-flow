@@ -106,6 +106,7 @@ export async function joinTeam(
   await session.page.locator("#root > :not(#boot-shell)").first().waitFor({ state: "attached" });
   if (await session.page.locator("#boot-error").isVisible())
     throw new Error("Team renderer did not boot");
+  await session.page.getByText("Chief of staff", { exact: true }).first().waitFor();
   return [`Invite accepted by simulator as ${role}; authenticated renderer at ${url.pathname}`];
 }
 
@@ -128,8 +129,12 @@ export async function teamPage({ page }: DesktopSession, origin: string) {
 }
 
 export async function fixtureInviteReply(status: number) {
+  let observedStatus: number | undefined;
   const fixture = await listener((req, res) => {
     if (req.method === "POST" && req.url === invitePost) {
+      res.once("finish", () => {
+        observedStatus = res.statusCode;
+      });
       res
         .writeHead(status, { "Content-Type": "application/json" })
         .end(JSON.stringify({ message: "Fixture reply" }));
@@ -141,13 +146,17 @@ export async function fixtureInviteReply(status: number) {
       res.writeHead(404).end();
     }
   });
-  return fixture;
+  return {
+    ...fixture,
+    receipt: () => {
+      if (observedStatus !== status)
+        throw new Error(`Fixture redeem endpoint did not send HTTP ${status}`);
+      return [`Loopback redeem endpoint sent HTTP ${observedStatus}`];
+    },
+  };
 }
 
-export async function faultInvite(session: DesktopSession, origin: string, status: number) {
+export async function faultInvite(session: DesktopSession, origin: string) {
   await paste(session, `${origin}/kin/invite#invented-invite`);
-  const response = watchRedeem(session);
   await session.page.getByRole("button", { name: "Send fixture invite response" }).click();
-  await requireStatus(response, status);
-  return [`Observed loopback HTTP ${status} on the redeem endpoint`];
 }

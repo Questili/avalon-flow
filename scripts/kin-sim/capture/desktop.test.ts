@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- checks the unavailable manifest on disk.
+// @effect-diagnostics nodeBuiltinImport:off globalFetch:off -- checks the unavailable manifest on disk.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -9,6 +9,7 @@ import {
   desktopUnavailable,
   supplementalDesktopEntries,
 } from "../scenarios/desktop/matrix.ts";
+import { fixtureInviteReply, invitePost } from "../scenarios/desktop/fixtures.ts";
 import { desktopScratch, loopbackOrigin } from "./desktop-runtime.ts";
 import {
   assertDesktopInk,
@@ -100,6 +101,19 @@ describe("desktop capture", () => {
       ]);
     } finally {
       unavailable.mockRestore();
+    }
+  });
+
+  it("requires the loopback fixture to send the declared invite response", async () => {
+    const fixture = await fixtureInviteReply(409);
+    try {
+      expect(() => fixture.receipt()).toThrow("did not send HTTP 409");
+      const response = await fetch(fixture.origin + invitePost, { method: "POST" });
+      expect(response.status).toBe(409);
+      await response.body?.cancel();
+      expect(fixture.receipt()).toEqual(["Loopback redeem endpoint sent HTTP 409"]);
+    } finally {
+      await fixture.close();
     }
   });
 
