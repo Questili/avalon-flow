@@ -11,7 +11,11 @@ it("discovers each chat fixture once and assigns each catalogue entry to one sce
   for (const { path, scenario } of loaded) {
     expect(scenario.id).toBe(`chat-messages.${NodePath.basename(path, ".ts")}`);
     expect(scenario.covers.length).toBeGreaterThan(0);
-    expect(scenario.open.web).toMatch(/^chat:|^\/kin/);
+    if (scenario.open.web === undefined) {
+      expect(scenario.covers.every((id) => id.startsWith("phone."))).toBe(true);
+    } else {
+      expect(scenario.open.web).toMatch(/^chat:|^\/kin/);
+    }
     if (scenario.covers.some((id) => id.startsWith("phone."))) {
       expect(scenario.open.phone).toContain("Chats");
     }

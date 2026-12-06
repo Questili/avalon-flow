@@ -1,14 +1,18 @@
-// @effect-diagnostics globalFetch:off - sends invented bytes to this isolated verify instance.
+// @effect-diagnostics globalFetch:off nodeBuiltinImport:off - sends invented bytes to this isolated verify instance.
+import * as NodeCrypto from "node:crypto";
 import {
   AttachmentCreateUploadUrlResult,
   ChatAttachmentId,
   KinChat,
+  KinChatHistoryResult,
+  KinMessage,
   KinOrgsListResult,
   type KinAttachment,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import sharp from "sharp";
 import type { SimHandle } from "../../types.ts";
+import { backlogRule } from "./fixtures.ts";
 
 export const attachmentName = "Cover stock pickup notes.txt";
 export const longName =
@@ -17,6 +21,8 @@ export const longName =
 const decodeUpload = Schema.decodeUnknownSync(AttachmentCreateUploadUrlResult);
 const decodeOrgs = Schema.decodeUnknownSync(KinOrgsListResult);
 const decodeChat = Schema.decodeUnknownSync(KinChat);
+const decodeMessage = Schema.decodeUnknownSync(KinMessage);
+const decodeHistory = Schema.decodeUnknownSync(KinChatHistoryResult);
 
 export async function madeUpFile(name: string) {
   if (name.endsWith(".png")) {
@@ -60,9 +66,22 @@ export async function postAttachments(sim: SimHandle, names: ReadonlyArray<strin
   const orgs = decodeOrgs(await sim.rpc(who, "kin.orgs.list"));
   const finance = orgs.orgs[0]?.agents.find((agent) => agent.displayName === "Finance");
   if (finance === undefined) throw new Error("The lifecycle seed must provide Finance");
-  const { chatId } = decodeChat(
+  const { chatId, lastSeq } = decodeChat(
     await sim.rpc(who, "kin.chats.createDirect", { agentId: finance.agentId }),
   );
+  const clientMessageId = `sim-files-${NodeCrypto.createHash("sha256")
+    .update(JSON.stringify([names, body]))
+    .digest("hex")
+    .slice(0, 20)}`;
+  if (lastSeq > 0) {
+    const history = decodeHistory(
+      await sim.rpc(who, "kin.chat.history", { chatId, beforeSeq: lastSeq + 1, limit: 100 }),
+    );
+    const existing = history.messages.find(
+      (message) => message.clientMessageId === clientMessageId,
+    );
+    if (existing !== undefined) return existing;
+  }
   const attachments: KinAttachment[] = [];
   for (const name of names) {
     const file = await madeUpFile(name);
@@ -86,10 +105,32 @@ export async function postAttachments(sim: SimHandle, names: ReadonlyArray<strin
         : { id, type, ...descriptor },
     );
   }
-  await sim.rpc(who, "kin.messages.send", {
-    chatId,
-    body,
-    clientMessageId: `sim-files-${attachments[0]?.id ?? "empty"}`,
-    attachments,
-  });
+  return decodeMessage(
+    await sim.rpc(who, "kin.messages.send", {
+      chatId,
+      body,
+      clientMessageId,
+      attachments,
+    }),
+  );
+}
+
+export async function showPostedAttachments(
+  sim: SimHandle,
+  id: string,
+  rows: ReadonlyArray<KinMessage>,
+) {
+  const last = rows.at(-1);
+  if (last === undefined || rows.some((row) => row.chatId !== last.chatId)) {
+    throw new Error("The attachment proof needs messages from one chat");
+  }
+  await sim.setRules([
+    backlogRule(id, last.chatId, {
+      _tag: "backlog",
+      messages: rows,
+      widgets: [],
+      lastSeq: last.seq,
+      readSeq: last.seq,
+    }),
+  ]);
 }

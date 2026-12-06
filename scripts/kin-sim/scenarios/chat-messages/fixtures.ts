@@ -70,13 +70,21 @@ export function sendSteps(body: string) {
 }
 
 type MessageSpec = { readonly body: string; readonly by?: "viewer" | "agent" | "system" } & Partial<
-  Omit<KinMessage, "chatId" | "orgId" | "messageId" | "seq" | "author" | "authorRole" | "body">
+  Omit<KinMessage, "chatId" | "orgId" | "seq" | "author" | "authorRole" | "body">
 >;
 type Backlog = Extract<KinChatStreamEvent, { _tag: "backlog" }>;
 type WidgetSpec = Pick<KinWidget, "type" | "state"> &
   Partial<Pick<KinWidget, "widgetId" | "widgetClass" | "closedAt" | "updatedAt">>;
 
 const encodeEvent = Schema.encodeSync(KinChatStreamEvent);
+
+export function backlogRule(id: string, chatId: string, event: Backlog): SimRule {
+  return {
+    id,
+    match: { method, payloadContains: { chatId } },
+    action: { kind: "replace", value: encodeEvent(event) },
+  };
+}
 const decodeOrgs = Schema.decodeUnknownSync(KinOrgsListResult);
 const decodeChat = Schema.decodeUnknownSync(KinChat);
 const decodeMembers = Schema.decodeUnknownSync(KinChatMembersResult);
@@ -223,14 +231,7 @@ export function backlogScene(
               drafts: [{ draftId: `sim-${name}-draft`, agentId: agent.agentId, text: draft }],
             }),
       };
-      await sim.setRules([
-        {
-          id: name,
-          match: { method, payloadContains: { chatId } },
-          action: { kind: "replace", value: encodeEvent(backlog) },
-        },
-        ...rules,
-      ]);
+      await sim.setRules([backlogRule(name, chatId, backlog), ...rules]);
     },
   });
 }

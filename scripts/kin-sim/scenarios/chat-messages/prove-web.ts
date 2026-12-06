@@ -2,8 +2,14 @@
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { SIZES } from "../../../kin-lookbook/manifest.ts";
-import { agentOf, deviceInvite, directChat, rpcAs } from "../../../kin-verify/actors.ts";
-import { instanceOf, mintPairing } from "../../../kin-verify/instance.ts";
+import {
+  agentOf,
+  deviceInvite,
+  directChat,
+  personIdOf,
+  rpcAs,
+} from "../../../kin-verify/actors.ts";
+import { instanceOf, mintPairing, ORG } from "../../../kin-verify/instance.ts";
 import * as Web from "../../../kin-verify/web.ts";
 import { simHandle } from "../../core/handle.ts";
 import { applyScenario, listScenarios } from "../../core/scenarios.ts";
@@ -15,6 +21,20 @@ const people = { owner: "owner", "co-owner": "meera", lead: "dev", teammate: "zo
 async function chatRoute(instance: ReturnType<typeof instanceOf>, person: string, alias: string) {
   const rpc = await rpcAs(instance, person);
   try {
+    if (alias.startsWith("person/")) {
+      const chat = await rpc.call("kin.chats.withPerson", {
+        orgId: ORG,
+        personId: personIdOf(instance, alias.slice(7)),
+      });
+      if (
+        typeof chat === "object" &&
+        chat !== null &&
+        "chatId" in chat &&
+        typeof chat.chatId === "string"
+      )
+        return chat.chatId;
+      throw new Error("The peer route did not return a chat");
+    }
     return await directChat(rpc, agentOf(instance, alias).agentId);
   } finally {
     rpc.close();
@@ -67,8 +87,16 @@ async function perform(
           .and(page.locator('[aria-busy="true"]'))
           .waitFor();
       } else if (step.target?.startsWith("frame:") && step.value !== undefined) {
-        const frame = page.frameLocator(`iframe[title=${JSON.stringify(step.target.slice(6))}]`);
+        const frame = page
+          .locator(`iframe[title=${JSON.stringify(step.target.slice(6))}]`)
+          .last()
+          .contentFrame();
         await frame.getByText(step.value).first().waitFor();
+      } else if (step.target?.startsWith("image:")) {
+        const image = page.getByRole("img", { name: step.target.slice(6), exact: true });
+        await image.evaluate((value) =>
+          (value as unknown as { decode: () => Promise<void> }).decode(),
+        );
       } else if (step.target?.startsWith("broken-image:")) {
         const image = page.getByRole("img", { name: step.target.slice(13), exact: true });
         await image.evaluate(async (value) => {
@@ -90,7 +118,7 @@ async function perform(
       break;
     case "scroll":
       if (step.target === undefined) throw new Error("A scroll needs a visible text target");
-      await page.getByText(step.target).filter({ visible: true }).first().scrollIntoViewIfNeeded();
+      await page.getByText(step.target).filter({ visible: true }).last().scrollIntoViewIfNeeded();
       break;
   }
 }

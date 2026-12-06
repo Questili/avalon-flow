@@ -1,10 +1,7 @@
 import { at, backlogScene, phone, web } from "./fixtures.ts";
 
 export default backlogScene("withdrawn-owner", "Owner can read what a withdrawn message said", {
-  covers: [
-    ...web("message", "withdrawn", "withdrawn:show-what-it-said"),
-    ...phone("message.withdrawn"),
-  ],
+  covers: [...web("message", "withdrawn:show-what-it-said"), ...phone("message.withdrawn")],
   messages: [
     {
       body: "",
