@@ -161,21 +161,21 @@ export function work(profile: Stress, shape: Shape, ledger = false): SimScenario
     shape,
     profile,
     shape === "list" ? where : `${where}${ledger ? "&" : "?"}task=$key`,
-    minor === undefined ? named(profile) : `text:${formatKinMoney(minor, currencies[0]!)}`,
+    minor === undefined
+      ? named(profile)
+      : `text:${formatKinMoney(minor, currencies[0]!, { minus: "−" })}`,
     async (sim) => {
-      const page = await read(sim, workListWire, "kin.work.list", { list, limit: 1 });
-      const first = page.records[0];
-      if (!first && !ledger) throw new Error(`Lifecycle seed lacks ${list} records`);
-      const seedKey =
-        first?.key ??
-        (
-          await read(sim, expenseResult, "kin.work.newExpense", {
-            clientRequestId: "sim-indigo-expense",
-            title: "Indigo ink payment",
-            amount: { currency: currencies[0]!, minor: 125_000 },
-            paidOn: "2030-06-02",
-          })
-        ).expense;
+      const seedKey = ledger
+        ? (
+            await read(sim, expenseResult, "kin.work.newExpense", {
+              clientRequestId: "sim-indigo-expense",
+              title: "Indigo ink payment",
+              amount: { currency: currencies[0]!, minor: 125_000 },
+              paidOn: "2030-06-02",
+            })
+          ).expense
+        : (await read(sim, workListWire, "kin.work.list", { list, limit: 1 })).records[0]?.key;
+      if (!seedKey) throw new Error(`Lifecycle seed lacks ${list} records`);
       const seed = await read(sim, workRecordWire, "kin.work.get", { key: seedKey });
       const fixture = recordDomain(seed, {
         size: sizeOf(profile),
