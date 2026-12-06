@@ -2,13 +2,17 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import type { Page } from "playwright-core";
+import type { CDPSession, Page } from "playwright-core";
 import { SIZES } from "../../../kin-lookbook/manifest.ts";
 import { agentOf, deviceInvite, directChat, rpcAs } from "../../../kin-verify/actors.ts";
-import { instanceOf, mintPairing, readSeed, readState } from "../../../kin-verify/instance.ts";
+import { instanceOf, mintPairing, ORG, readSeed, readState } from "../../../kin-verify/instance.ts";
 import * as Web from "../../../kin-verify/web.ts";
 import { simHandle } from "../../core/handle.ts";
 import { applyScenario, listScenarios } from "../../core/scenarios.ts";
+import type { SimHandle, SimScenario } from "../../types.ts";
+
+type Size = (typeof SIZES)[number];
+type CaptureStep = NonNullable<SimScenario["steps"]>[number];
 
 function locate(page: Page, target: string) {
   if (target.startsWith("css=")) {
@@ -23,6 +27,65 @@ function locate(page: Page, target: string) {
   return page.getByText(target, { exact: true }).filter({ visible: true }).first();
 }
 
+async function drive(page: Page, step: CaptureStep, sim: SimHandle, size: Size) {
+  const { target, ms } = step;
+  if (target === undefined) {
+    await page.waitForTimeout(ms ?? 100);
+    return;
+  }
+  if (target === "narrow section picker") {
+    if (size.width === 390) await locate(page, "role=combobox:Section").click();
+    return;
+  }
+  if (target.startsWith("key=")) {
+    await page.keyboard.press(target.slice(4));
+    return;
+  }
+  if (target === "sim=offline") {
+    await sim.offline(ms ?? 60_000);
+    return;
+  }
+  const control = locate(page, target);
+  switch (step.do) {
+    case "tap":
+      await control.click();
+      break;
+    case "type":
+      await control.fill(step.value ?? "");
+      break;
+    case "scroll":
+      await control.scrollIntoViewIfNeeded();
+      break;
+    case "wait":
+      await control.waitFor({ state: "visible", ...(ms === undefined ? {} : { timeout: ms }) });
+      break;
+  }
+}
+
+async function sizePage(page: Page, cdp: CDPSession, size: Size) {
+  await page.setViewportSize({ width: size.width, height: size.height });
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: size.width === 390 });
+}
+
+async function settle(page: Page, until: SimScenario["settle"]) {
+  if (until === "idle") {
+    await page.waitForLoadState("networkidle");
+  } else if ("ms" in until) {
+    await page.waitForTimeout(until.ms);
+  } else {
+    const target = locate(page, until.text);
+    await target.waitFor({ state: "visible" });
+    await target.scrollIntoViewIfNeeded();
+  }
+  await page.evaluate(async () => void (await document.fonts.ready));
+}
+
+const exists = (path: string) =>
+  NodeFSP.access(path).then(
+    () => true,
+    () => false,
+  );
+
 async function main() {
   const { values } = NodeUtil.parseArgs({
     options: {
@@ -31,6 +94,7 @@ async function main() {
       only: { type: "string", multiple: true },
       width: { type: "string" },
       theme: { type: "string", default: "light" },
+      missing: { type: "boolean", default: false },
     },
   });
   if (values.out === undefined) throw new Error("Pass --out <proof directory>.");
@@ -56,127 +120,114 @@ async function main() {
   await NodeFSP.mkdir(out, { recursive: true });
 
   const sessions = new Map<string, Web.WebSession>();
-  for (const entry of modules) {
-    const actor = aliases[entry.scenario.as];
-    let session = sessions.get(actor);
-    if (session === undefined) {
-      await sim.online();
-      await sim.setRules([]);
-      session = await Web.openWeb(instance, actor, {
-        pairingUrl: () => web + "/pair#token=" + mintPairing(instance, "dev-host proof").token,
-        inviteSecret: () => deviceInvite(instance, actor),
-      });
-      sessions.set(actor, session);
-      const { page } = session;
-      await page.addInitScript(
-        ({ origin, theme }) => {
-          if (location.origin !== origin) return;
-          localStorage.setItem("t3code:theme-appearance-mode", theme);
-          for (const key of ["developer", "developer-corner", "developer-section"])
-            localStorage.removeItem(`t3code:kin:${key}`);
-        },
-        { origin: web, theme },
-      );
-      page.setDefaultTimeout(8_000);
-    }
-    const { page } = session;
-    const cdp = await page.context().newCDPSession(page);
-    try {
+  try {
+    for (const entry of modules) {
+      const { scenario } = entry;
+      const targets = [];
       for (const size of sizes) {
-        let file = NodePath.join(out, `${entry.scenario.id}-${size.width}.png`);
-        try {
-          await page.goto("about:blank");
-          await page.setViewportSize({ width: size.width, height: size.height });
-          await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-          await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: size.width === 390 });
-          const requiresChat = entry.scenario.open.web!.includes(":chiefChatId");
-          let chatId = seed.agents.chief!.ownerChatId;
-          if (requiresChat && actor !== "owner") {
-            await sim.online();
-            await sim.setRules([]);
-            const rpc = await rpcAs(instance, actor);
-            try {
-              chatId = await directChat(rpc, agentOf(instance, "chief").agentId);
-            } finally {
-              rpc.close();
-            }
-          }
-          const applied = await applyScenario(sim, entry);
-          const route = applied.open
-            .web!.replaceAll(":environmentId", seed.environmentId)
-            .replaceAll(":orgId", "kin-default")
-            .replaceAll(":chiefChatId", chatId);
-          await page.goto(Web.routeUrl(session, route), { waitUntil: "domcontentloaded" });
-          for (const step of applied.steps ?? []) {
-            if (step.target === "narrow section picker" && size.width !== 390) continue;
-            if (step.target === "narrow section picker") {
-              await locate(page, "role=combobox:Section").click();
-              continue;
-            }
-            if (step.target?.startsWith("key=") && step.do === "tap") {
-              await page.keyboard.press(step.target.slice(4));
-              continue;
-            }
-            if (step.target === "sim=offline" && step.do === "tap") {
-              await sim.offline(step.ms ?? 60_000);
-              continue;
-            }
-            if (step.target?.startsWith("goto=") && step.do === "tap") {
-              const link = step.target.slice(5).replaceAll(":chiefChatId", chatId);
-              await page.goto(Web.routeUrl(session, link), { waitUntil: "domcontentloaded" });
-              continue;
-            }
-            if (step.target === undefined) {
-              await page.waitForTimeout(step.ms ?? 100);
-              continue;
-            }
-            const target = locate(page, step.target);
-            switch (step.do) {
-              case "tap":
-                await target.click();
-                break;
-              case "type":
-                await target.fill(step.value ?? "");
-                break;
-              case "scroll":
-                await target.scrollIntoViewIfNeeded();
-                break;
-              case "wait":
-                await target.waitFor({ state: "visible", timeout: step.ms ?? 8_000 });
-                break;
-            }
-          }
-          if (applied.settle === "idle") {
-            await page.waitForLoadState("networkidle");
-          } else if ("ms" in applied.settle) {
-            await page.waitForTimeout(applied.settle.ms);
-          } else {
-            const target = locate(page, applied.settle.text);
-            await target.waitFor({ state: "visible" });
-            await target.scrollIntoViewIfNeeded();
-          }
-          await page.evaluate(async () => void (await document.fonts.ready));
-          await page.screenshot({ path: file, animations: "disabled", timeout: 10_000 });
-          console.log(`OK ${entry.scenario.id} ${size.width} ${file}`);
-        } catch (error) {
-          process.exitCode = 1;
-          file = file.replace(/\.png$/, ".failed.png");
-          await page
-            .screenshot({ path: file, animations: "disabled", timeout: 3_000 })
-            .catch(() => undefined);
-          const snapshot = await Web.snapshot(session, true).catch(() => "");
-          console.error(
-            `FAIL ${entry.scenario.id} ${size.width} ${String(error).split("Call log:")[0]} ${file}`,
-          );
-          await NodeFSP.writeFile(file.replace(/\.png$/, ".txt"), snapshot);
-        }
+        const path = NodePath.join(out, `${scenario.id}-${size.width}`);
+        if (!values.missing || !(await exists(path + ".png"))) targets.push({ size, path });
       }
-    } finally {
-      await cdp.detach();
+      if (targets.length === 0) continue;
+      const actor = aliases[scenario.as];
+      let session = sessions.get(actor);
+      if (session === undefined) {
+        await sim.online();
+        await sim.setRules([]);
+        session = await Web.openWeb(instance, actor, {
+          pairingUrl: () => web + "/pair#token=" + mintPairing(instance, "dev-host proof").token,
+          inviteSecret: () => deviceInvite(instance, actor),
+        });
+        sessions.set(actor, session);
+        const { page } = session;
+        await page.addInitScript(
+          ({ origin, theme }) => {
+            if (location.origin !== origin) return;
+            localStorage.setItem("t3code:theme-appearance-mode", theme);
+            for (const key of ["developer", "developer-corner", "developer-section"])
+              localStorage.removeItem(`t3code:kin:${key}`);
+          },
+          { origin: web, theme },
+        );
+        page.setDefaultTimeout(12_000);
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+      }
+      const { page } = session;
+      const cdp = await page.context().newCDPSession(page);
+      let prepared = false;
+      const keepPickerOpen = scenario.steps?.at(-1)?.target === "narrow section picker";
+      try {
+        for (const { size, path } of targets) {
+          let operation = "open route";
+          try {
+            if (!prepared || keepPickerOpen) {
+              await page.goto("about:blank");
+              await sizePage(page, cdp, keepPickerOpen ? size : SIZES[0]);
+              const routeTemplate = scenario.open.web!;
+              let chatId = seed.agents.chief!.ownerChatId;
+              if (routeTemplate.includes(":chiefChatId") && actor !== "owner") {
+                await sim.online();
+                await sim.setRules([]);
+                const rpc = await rpcAs(instance, actor);
+                try {
+                  chatId = await directChat(rpc, agentOf(instance, "chief").agentId);
+                } finally {
+                  rpc.close();
+                }
+              }
+              await applyScenario(sim, entry);
+              const route = routeTemplate
+                .replaceAll(":environmentId", seed.environmentId)
+                .replaceAll(":orgId", ORG)
+                .replaceAll(":chiefChatId", chatId);
+              await page.goto(Web.routeUrl(session, route), { waitUntil: "domcontentloaded" });
+              for (const step of scenario.steps ?? []) {
+                operation = `${step.do} ${step.target ?? ""}`;
+                await drive(page, step, sim, keepPickerOpen ? size : SIZES[0]);
+              }
+              prepared = true;
+            }
+            await sizePage(page, cdp, size);
+            operation = "settle";
+            await settle(page, scenario.settle);
+            if (keepPickerOpen && size.width === 390)
+              await locate(page, "role=option:Allowances").waitFor({ state: "visible" });
+            operation = "screenshot";
+            const hostNotice = page
+              .locator(
+                '[data-position]:has([data-slot="toast-title"]:text-matches("froze for [0-9]+s")) [data-slot="toast-close"]',
+              )
+              .filter({ visible: true })
+              .first();
+            if (await hostNotice.isVisible()) {
+              await hostNotice.click();
+              await hostNotice.waitFor({ state: "hidden" });
+            }
+            await page.screenshot({ path: path + ".png", animations: "disabled", timeout: 10_000 });
+            await NodeFSP.rm(path + ".failed.png", { force: true });
+            await NodeFSP.rm(path + ".failed.txt", { force: true });
+            console.log(`OK ${scenario.id} ${size.width} ${path}.png`);
+          } catch (error) {
+            process.exitCode = 1;
+            const failurePath = path + ".failed";
+            await page
+              .screenshot({ path: failurePath + ".png", animations: "disabled", timeout: 3_000 })
+              .catch(() => undefined);
+            const snapshot = await Web.snapshot(session, true).catch(() => "");
+            console.error(
+              `FAIL ${scenario.id} ${size.width} ${operation} ${String(error).split("Call log:")[0]}`,
+            );
+            await NodeFSP.writeFile(failurePath + ".txt", snapshot);
+          }
+        }
+      } finally {
+        await cdp.detach();
+      }
     }
+  } finally {
+    await sim.online();
+    await sim.setRules([]);
   }
-  await sim.online();
-  await sim.setRules([]);
 }
 
 if (import.meta.main) {
