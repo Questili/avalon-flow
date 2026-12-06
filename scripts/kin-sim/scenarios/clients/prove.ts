@@ -82,6 +82,8 @@ async function prove(out: string, filters: ReadonlyArray<string>) {
 
   for (const { scenario } of selected) {
     const person = actors[scenario.as];
+    const route = scenario.open.web;
+    if (route === undefined) continue;
     let session = sessions.get(person);
     if (session === undefined) {
       session = await Web.openWeb(instance, person, {
@@ -89,33 +91,29 @@ async function prove(out: string, filters: ReadonlyArray<string>) {
           web + "/pair#token=" + mintPairing(instance, "clients simulator proof").token,
         inviteSecret: () => deviceInvite(instance, person),
       });
+      session.page.setDefaultTimeout(15_000);
+      session.page.setDefaultNavigationTimeout(20_000);
+      await session.page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+      await session.page.addInitScript((origin) => {
+        if (location.origin === origin)
+          localStorage.setItem("t3code:theme-appearance-mode", "light");
+      }, web);
       sessions.set(person, session);
     }
     const { page } = session;
     const cdp = await page.context().newCDPSession(page);
     try {
-      NodeChildProcess.execFileSync(
-        process.execPath,
-        ["scripts/kin-sim.ts", "--instance", instance.name, "scenario", "apply", scenario.id],
-        {
-          cwd: ROOT,
-          stdio: ["ignore", "pipe", "inherit"],
-        },
-      );
-      await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-      await page.addInitScript((origin) => {
-        if (location.origin === origin)
-          localStorage.setItem("t3code:theme-appearance-mode", "light");
-      }, web);
       for (const { width, height } of SIZES) {
         try {
+          NodeChildProcess.execFileSync(
+            process.execPath,
+            ["scripts/kin-sim.ts", "--instance", instance.name, "scenario", "apply", scenario.id],
+            { cwd: ROOT, stdio: ["ignore", "pipe", "inherit"], timeout: 25_000 },
+          );
           await page.setViewportSize({ width, height });
           await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: width === 390 });
-          await Web.open(session, scenario.open.web!);
+          await page.goto(Web.routeUrl(session, route), { waitUntil: "domcontentloaded" });
           await play(page, scenario);
-          await page.evaluate(async () => {
-            await document.fonts.ready;
-          });
           await page.screenshot({
             path: NodePath.join(out, `${scenario.id}-${width}.png`),
             scale: "css",
@@ -129,10 +127,17 @@ async function prove(out: string, filters: ReadonlyArray<string>) {
             `${scenario.id} ${width}: ${error instanceof Error ? error.message : error}`,
           );
           console.error(
-            (await page.locator("body").ariaSnapshot({ timeout: 3000 })).slice(0, 4500),
+            (
+              await page
+                .locator("body")
+                .ariaSnapshot({ timeout: 3000 })
+                .catch(() => "")
+            ).slice(0, 4500),
           );
         } finally {
-          await page.goto("about:blank");
+          await page
+            .goto("about:blank", { timeout: 5000, waitUntil: "commit" })
+            .catch(() => undefined);
         }
       }
     } finally {

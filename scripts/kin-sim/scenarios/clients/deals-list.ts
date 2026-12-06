@@ -1,3 +1,5 @@
+import { KinPersonId } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import {
   alternateValue,
   concerned,
@@ -25,7 +27,10 @@ const manyRows = Array.from({ length: 160 }, (_, index) =>
 
 export const one = scene("deals-one", {
   title: "One deal, one currency and a next step",
-  covers: [...list("empty-empty.one", "empty-header-values-length-0.one"), "phone.deals.next-line"],
+  covers: [
+    ...list("empty-empty.one", "empty-header-values-length-0.one", "empty-rows-length-0"),
+    "phone.deals.next-line",
+  ],
   open,
   rules: [listReply([deal(0, { next: step() })])],
   settle: dealTitle,
@@ -33,7 +38,7 @@ export const one = scene("deals-one", {
 
 export const many = scene("deals-huge", {
   title: "A full pipeline with long deal titles in two currencies",
-  covers: [...list("empty-empty.huge", "variant-board"), "phone.deals.many"],
+  covers: [...list("empty-empty.huge", "variant-board"), "phone.deals.many", "phone.deals.pinned"],
   open,
   rules: [reply("kin.work.deals", dealList(manyRows, { more: 250 }))],
   settle: "250 more not shown; narrow the filters to see them.",
@@ -57,11 +62,39 @@ export const which = scene("deals-which-menu", {
   settle: "role=menuitemradio[name=Won]",
 });
 
+const identity = Schema.decodeUnknownSync(Schema.Struct({ personId: KinPersonId }));
+
 export const teammate = scene("deals-teammate", {
   title: "A teammate starts on their own deals",
   covers: ["phone.deals.mine-switch"],
   as: "teammate",
   open,
-  rules: [listReply(concerned)],
+  setup: async (sim) => {
+    const { personId } = identity(await sim.rpc("teammate", "kin.access.me"));
+    const owner = { _tag: "person", personId } as const;
+    const rows = concerned.map((item) => ({
+      ...item,
+      owner,
+      can: { ...item.can, give: false, mark: false },
+    }));
+    const result = dealList(rows);
+    if (result.numbers === undefined) throw new Error("Expected deal numbers");
+    const {
+      winRate: _winRate,
+      wonLastMonth: _wonLastMonth,
+      lostLastMonth: _lostLastMonth,
+      lostThisMonth: _lostThisMonth,
+      ...numbers
+    } = result.numbers;
+    await sim.setRules([
+      reply("kin.work.deals", {
+        ...result,
+        numbers: {
+          ...numbers,
+          people: [{ owner, open: result.open, wonThisMonth: numbers.wonThisMonth, late: 0 }],
+        },
+      }),
+    ]);
+  },
   settle: "Whose deals: Me",
 });
