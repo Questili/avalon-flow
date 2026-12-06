@@ -197,6 +197,10 @@ describe("kin-sim gallery", () => {
     );
     assert.strictEqual(data.captures.length, manifest.captures.length);
     assert.strictEqual(data.failed.length, 3);
+    assert.deepStrictEqual(
+      data.coverage.rows.map((row: { entry: CatalogueEntry }) => row.entry.id),
+      readCatalogue().map(({ id }) => id),
+    );
     assert.isAbove(
       data.coverage.rows.filter((row: { captures: number }) => row.captures === 0).length,
       0,

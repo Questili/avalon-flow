@@ -131,6 +131,7 @@ export async function main(argv: ReadonlyArray<string>) {
       await import("./kin-sim/catalogue/index.ts");
     const { authoredSummary } = await import("./kin-sim/catalogue/summary.ts");
     const { listScenarios } = await import("./kin-sim/core/scenarios.ts");
+    const { desktopCases } = await import("./kin-sim/scenarios/desktop/matrix.ts");
     const scenarios = await listScenarios();
     const manifest =
       action === undefined
@@ -145,7 +146,10 @@ export async function main(argv: ReadonlyArray<string>) {
     );
     const entries = readCatalogue().filter((entry) => surfaces.has(entry.surface));
     const authored = canonicalCovers(
-      scenarios.flatMap(({ scenario }) => scenario.covers),
+      [
+        ...scenarios.flatMap(({ scenario }) => scenario.covers),
+        ...desktopCases.map(({ id }) => id),
+      ],
       entries,
     );
     const captured = canonicalCovers(

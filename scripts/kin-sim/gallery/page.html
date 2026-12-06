@@ -1062,7 +1062,7 @@ ${page.rows
               ? ` ${DATA.coverage.unknownCovers.length} catalogue ids named by scenarios do not exist: ${esc(DATA.coverage.unknownCovers.join(", "))}.`
               : ""
           }</p>
-${rows.length === 0 ? `<p class="lead">No catalogue was found. Pass <span class="mono">--catalogue &lt;dir&gt;</span> to build.ts, or put web.json and phone.json in the run's catalogue folder.</p>` : ""}
+${rows.length === 0 ? `<p class="lead">No catalogue was found. For a historical or custom inventory, pass <span class="mono">--catalogue &lt;dir&gt;</span> with its catalogue directory.</p>` : ""}
 <h2>By screen</h2>
 <table class="data num"><thead><tr>${th("Screen", "screen", ui.screensSort, "screens")}${th("Surface", "surface", ui.screensSort, "screens")}${th("Entries", "entries", ui.screensSort, "screens", true)}${th("Captured", "captured", ui.screensSort, "screens", true)}${th("Missing", "missing", ui.screensSort, "screens", true)}</tr></thead><tbody>
 ${screens.map((s) => `<tr class="${s.captured < s.entries ? "missing" : ""}"><td>${esc(s.screen)}</td><td>${esc(s.surface)}</td><td class="n">${s.entries}</td><td class="n">${s.captured}</td><td class="n${s.captured < s.entries ? " miss" : ""}">${s.entries - s.captured}</td></tr>`).join("")}
