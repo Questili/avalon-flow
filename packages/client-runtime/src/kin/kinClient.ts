@@ -133,6 +133,7 @@ import { makeKinMailRules } from "./kinMailRules.ts";
 import { makeKinBillSenders } from "./kinBillSenders.ts";
 import { makeKinWatches } from "./kinWatches.ts";
 import { makeKinBlocks } from "./kinBlocks.ts";
+import { makeKinWhy } from "./kinWhyClient.ts";
 
 /** A dropped connection can leave a read pending; "Load earlier" fails after this and offers Retry. */
 const KIN_HISTORY_PAGE_TIMEOUT = Duration.seconds(20);
@@ -674,6 +675,7 @@ export function makeKinClient<R, ER>(
     ...makeKinBillSenders(runtime, kinGuardedRead),
     ...makeKinWatches(runtime, kinGuardedRead),
     ...makeKinBlocks(runtime, kinGuardedRead),
+    ...makeKinWhy(runtime, kinGuardedRead),
     orgs: createKinQueryAtomFamily(runtime, {
       label: "kin:orgs",
       execute: Effect.fn("KinClient.orgs")(function* (input: KinOrgsListInput) {

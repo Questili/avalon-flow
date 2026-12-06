@@ -100,6 +100,7 @@ const dispatching = Effect.gen(function* () {
         Layer.mock(KinPushSender)({
           status: "ready",
           statusFor: () => "ready",
+          noteDecision: () => Effect.void,
           settle: (_, what) => Queue.offer(settled, what).pipe(Effect.asVoid),
           notify: (notification) =>
             Queue.offer(asked, notification).pipe(

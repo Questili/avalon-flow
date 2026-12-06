@@ -102,7 +102,7 @@ export const replayColumns = new Map([
   ["kin_event_outside", "event_id org_id outside_from"],
   [
     "kin_events",
-    "agent_id attempts budget_deferred dedupe_key event_id held_by json not_before org_id priority queued_at received_at replied_at state tag wakeup_id",
+    "agent_id attempts budget_deferred dedupe_key event_id held_by json not_before org_id priority queued_at received_at replied_at state tag wakeup_id why_wakeup_id",
   ],
   [
     "kin_executions",
@@ -143,7 +143,7 @@ export const replayColumns = new Map([
   ],
   [
     "kin_held_posts",
-    "agent_id audience body chat_id deliver_at delivered_at held_at hold_id kind org_id person_id relay_json waits",
+    "agent_id audience body chat_id deliver_at delivered_at held_at hold_id kind org_id person_id relay_json waits why_code why_wakeup_id",
   ],
   [
     "kin_holds",
@@ -191,7 +191,7 @@ export const replayColumns = new Map([
   ["kin_message_names", "message_id names_json org_id"],
   [
     "kin_messages",
-    "ask_ref_json attachments_json author_agent_id author_kind author_member_id author_owner_person_id author_person_id author_role author_thread_id body change_seq chat_id client_message_id created_at discussion_id edited_at embeds_json file_refs_json floor_run_id form intent kind lapsed_question_json mentions_json message_id org_id origin_json refs_json relay_json reply_to sent_by seq silent source_wakeup_id status when_json widget_id withdrawn_json",
+    "ask_ref_json attachments_json author_agent_id author_kind author_member_id author_owner_person_id author_person_id author_role author_thread_id body change_seq chat_id client_message_id created_at discussion_id edited_at embeds_json file_refs_json floor_run_id form intent kind lapsed_question_json mentions_json message_id org_id origin_json refs_json relay_json reply_to sent_by seq silent source_wakeup_id status when_json why_no_turn widget_id withdrawn_json",
   ],
   [
     "kin_money_budget_receipts",
@@ -259,6 +259,10 @@ export const replayColumns = new Map([
   ["kin_pulse_seeds", "org_id seed seeded_at"],
   ["kin_pulse_told", "event_id fact_key org_id person_id sig told_at"],
   ["kin_push_about", "at key org_id ref"],
+  [
+    "kin_push_outcomes",
+    "at chat_id http_status message_id org_id outcome person_id platform reason seq",
+  ],
   ["kin_push_rings", "org_id person_id rang_at"],
   ["kin_push_sent", "chat_id message_id org_id person_id sent_at seq topic version withdrawn_at"],
   [
@@ -372,7 +376,7 @@ export const replayColumns = new Map([
   ["kin_wakeup_sensitive_reads", "org_id read_at wakeup_id"],
   [
     "kin_wakeups",
-    "aborted_at agent_id audience cache_measurement cache_part cache_request_started_at carry_json context_tokens delta_json ended_at ending enqueued_at event_ids first_token_at kind last_request_at last_request_kin_at launched_at memory_commit model org_id posted_at prepared_at prompt_index quiet_since resumed retired_at run_id settled_at shared_since standing_key started_at status thread_id tokens_json tools_json wakeup_id",
+    "aborted_at agent_id audience cache_measurement cache_part cache_request_started_at carry_json context_tokens delta_json ended_at ending enqueued_at event_ids first_token_at kind last_request_at last_request_kin_at launched_at memory_commit model org_id posted_at prepared_at prompt_index quiet_since resumed retired_at run_id settled_at shared_since standing_key started_at status thread_id tokens_json tools_json wakeup_id why_chat_id why_code",
   ],
   [
     "kin_watch_looks",
