@@ -23,6 +23,8 @@ export async function startMotion(
   const cdp = await page.context().newCDPSession(page);
   const raw: Array<{ at: number; jpg: Buffer }> = [];
   const axe = new Map<number, string>();
+  const holds = new Map<number, { jpg: Buffer; before: number; after: number }>();
+  let stepIndex = -1;
   const limit = 600;
   let discarded = 0;
   let ended = false;
@@ -43,6 +45,7 @@ export async function startMotion(
   });
   return {
     step: async (index: number, action: WebAction["do"]) => {
+      stepIndex = index;
       if (action === "tap" || action === "scroll" || action === "type")
         axe.set(index, await page.locator("body").ariaSnapshot({ timeout: 5000 }));
       const observed = action === "tap" || action === "scroll" || action === "type";
@@ -61,24 +64,36 @@ export async function startMotion(
         return fallback();
       const hold = Math.min(step.ms, 1200);
       const target = targetOf(page, step.target, "tap").filter({ visible: true }).first();
+      await page.evaluate("globalThis.kinSimMotion.step = undefined");
       await target.click({ trial: true });
       const box = await target.boundingBox();
       if (!box) throw new Error("Motion tap target disappeared before dispatch");
       const x = box.x + box.width / 2;
       const y = box.y + box.height / 2;
       const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);
+      if (!touch) await page.mouse.move(x, y);
+      await page.evaluate(
+        `globalThis.kinSimMotion.step = ${JSON.stringify({ index: stepIndex, action: step.do })}`,
+      );
+      const drawHeld = async () => {
+        await page.waitForTimeout(hold);
+        const now = () => page.evaluate(() => performance.timeOrigin + performance.now());
+        const before = await now();
+        const { data } = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 95 });
+        const after = await now();
+        holds.set(stepIndex, { jpg: Buffer.from(data, "base64"), before, after });
+      };
       if (touch) {
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
         try {
-          await page.waitForTimeout(hold);
+          await drawHeld();
         } finally {
           await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         }
       } else {
-        await page.mouse.move(x, y);
         await page.mouse.down();
         try {
-          await page.waitForTimeout(hold);
+          await drawHeld();
         } finally {
           await page.mouse.up();
         }

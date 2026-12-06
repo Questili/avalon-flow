@@ -40,7 +40,7 @@ export const motionBrowser = `(() => {
       const target = event.target.closest("button, a, input, textarea, [role]") || event.target;
       const at = epoch + event.timeStamp;
       const item = {
-        ...step, at, type, label: label(target),
+        ...step, at, observedAt: epoch + started, type, label: label(target),
         ...(type.startsWith("pointer") || type === "wheel" ? { x: event.clientX, y: event.clientY } : {}),
         ...(type === "wheel" ? { dx: event.deltaX, dy: event.deltaY, deltaMode: event.deltaMode } : {}),
         ...(type === "pointerdown" ? { box: box(target) } : {}),
@@ -48,15 +48,22 @@ export const motionBrowser = `(() => {
       observations.inputs.push(item);
       if (type === "wheel" || type === "pointerdown") {
         const scroll = type === "wheel" ? scrollRoot(event.target, event.deltaX, event.deltaY) : null;
+        globalThis.kinSimMotion.lastInput = step.index;
         const end = started + 1500;
-        const sample = (time) => {
-          if (time > end || globalThis.kinSimMotion.step?.index !== step.index) return;
-          if (scroll?.isConnected) observations.scroll.push({
+        const rtl = scroll && getComputedStyle(scroll).direction === "rtl";
+        const scrollPosition = (time) => {
+          if (!scroll?.isConnected) return;
+          const maxX = scroll.scrollWidth - scroll.clientWidth;
+          observations.scroll.push({
             index: step.index, at: epoch + time, x: scroll.scrollLeft, y: scroll.scrollTop,
-            minX: getComputedStyle(scroll).direction === "rtl" ? scroll.clientWidth - scroll.scrollWidth : 0,
-            maxX: getComputedStyle(scroll).direction === "rtl" ? 0 : scroll.scrollWidth - scroll.clientWidth,
+            minX: rtl ? -maxX : 0, maxX: rtl ? 0 : maxX,
             maxY: scroll.scrollHeight - scroll.clientHeight,
           });
+        };
+        scrollPosition(started);
+        const sample = (time) => {
+          if (time > end || globalThis.kinSimMotion.lastInput !== step.index) return;
+          scrollPosition(time);
           if (!scroll) observations.geometry.push({
             index: step.index, at: epoch + time, box: target.isConnected ? box(target) : null,
           });

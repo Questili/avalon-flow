@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- bounds the Chromium inspector stream.
+// @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- bounds the Chromium inspector stream.
 import * as NodeTimers from "node:timers";
 import type { CDPSession, Page } from "playwright-core";
 
