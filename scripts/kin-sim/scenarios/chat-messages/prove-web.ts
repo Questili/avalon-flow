@@ -87,11 +87,20 @@ async function perform(
           .and(page.locator('[aria-busy="true"]'))
           .waitFor();
       } else if (step.target?.startsWith("frame:") && step.value !== undefined) {
-        const frame = page
-          .locator(`iframe[title=${JSON.stringify(step.target.slice(6))}]`)
-          .last()
-          .contentFrame();
-        await frame.getByText(step.value).first().waitFor();
+        const iframe = page.locator(`iframe[title=${JSON.stringify(step.target.slice(6))}]`).last();
+        await iframe.scrollIntoViewIfNeeded();
+        const frame = iframe.contentFrame();
+        try {
+          await frame.getByText(step.value, { exact: true }).first().waitFor();
+        } catch (cause) {
+          const body = await frame
+            .locator("body")
+            .innerText({ timeout: 1000 })
+            .catch(() => "(no frame body)");
+          throw new Error(`Visual frame did not render ${step.value}: ${body.slice(0, 240)}`, {
+            cause,
+          });
+        }
       } else if (step.target?.startsWith("image:")) {
         const image = page.getByRole("img", { name: step.target.slice(6), exact: true });
         await image.evaluate((value) =>
@@ -203,9 +212,11 @@ async function main() {
               .innerText({ timeout: 800 })
               .catch(() => "No chat main region")
           ).slice(-550);
-          throw new Error(`State not reached at ${route}: ${body.replaceAll("\n", " | ")}`, {
-            cause,
-          });
+          const detail = cause instanceof Error ? cause.message.split("\n")[0] : String(cause);
+          throw new Error(
+            `State not reached at ${route}: ${detail}; page: ${body.replaceAll("\n", " | ")}`,
+            { cause },
+          );
         }
         const touch = await context.newCDPSession(page);
         for (const size of SIZES) {

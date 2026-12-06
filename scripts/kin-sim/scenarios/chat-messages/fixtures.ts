@@ -74,7 +74,7 @@ type MessageSpec = { readonly body: string; readonly by?: "viewer" | "agent" | "
 >;
 type Backlog = Extract<KinChatStreamEvent, { _tag: "backlog" }>;
 type WidgetSpec = Pick<KinWidget, "type" | "state"> &
-  Partial<Pick<KinWidget, "widgetId" | "widgetClass" | "closedAt" | "updatedAt">>;
+  Partial<Pick<KinWidget, "widgetId" | "widgetClass" | "closedAt" | "updatedAt" | "awaiting">>;
 
 const encodeEvent = Schema.encodeSync(KinChatStreamEvent);
 

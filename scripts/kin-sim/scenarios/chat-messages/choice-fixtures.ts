@@ -23,9 +23,14 @@ type ChoiceScene = Pick<SimScenario, "covers" | "steps" | "settle"> & {
   readonly as?: SimScenario["as"];
   readonly state?: Partial<KinChoiceCardState>;
   readonly closed?: boolean;
+  readonly awaitsOwner?: boolean;
 };
 
-export function choiceScene(name: string, title: string, { state, closed, ...scene }: ChoiceScene) {
+export function choiceScene(
+  name: string,
+  title: string,
+  { state, closed, awaitsOwner, ...scene }: ChoiceScene,
+) {
   return backlogScene(name, title, {
     ...scene,
     messages: [{ body: "" }],
@@ -34,6 +39,7 @@ export function choiceScene(name: string, title: string, { state, closed, ...sce
         row: 0,
         widget: {
           type: "choice",
+          awaiting: awaitsOwner === true ? [owner] : [],
           closedAt: closed === true ? at : null,
           state: {
             question: choiceQuestion,
