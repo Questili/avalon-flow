@@ -357,6 +357,20 @@ it("renders a collision-free numbered layer, one highlighted box, and sortable s
         await page.getByRole("heading", { name: "Coverage", exact: true }).waitFor();
         const summary = await page.locator("#page .lead").first().innerText();
         assert.include(summary, built.catalogue.length.toLocaleString("en") + " catalogue entries");
+        const accounting = page.locator("#page .score-table").first();
+        assert.deepStrictEqual(await accounting.getByRole("columnheader").allTextContents(), [
+          "Product",
+          "Surface",
+          "Role",
+          "Catalogued",
+          "Authored",
+          "Executable",
+          "Proven",
+        ]);
+        const proven = await accounting.locator("tbody td:last-child").allTextContents();
+        assert.isNotEmpty(proven);
+        assert.isTrue(proven.every((count) => count === "0"));
+
         await page.close();
       }
     } finally {

@@ -91,28 +91,13 @@ it("requires four accepted measured poses from the same branded scenario and rol
     expect(
       await measure([{ ...captures[0]!, ...patch }, ...captures.slice(1)]),
       Object.keys(patch).join(),
-    ).toEqual([
-      ["owner", 0],
-      ["lead", 0],
-    ]);
+    ).toEqual([]);
   const { witnessControls: _, ...legacy } = captures[0]!;
-  expect(await measure([legacy, ...captures.slice(1)])).toEqual([
-    ["owner", 0],
-    ["lead", 0],
-  ]);
-  expect(await measure(captures.slice(1))).toEqual([
-    ["owner", 0],
-    ["lead", 0],
-  ]);
-  expect(await measure([...captures, captures[0]!])).toEqual([
-    ["owner", 0],
-    ["lead", 0],
-  ]);
+  expect(await measure([legacy, ...captures.slice(1)])).toEqual([]);
+  expect(await measure(captures.slice(1))).toEqual([]);
+  expect(await measure([...captures, captures[0]!])).toEqual([]);
   expect(await measure(captures, [{ ...captures[0]!, status: "unproven", error: "weak" }])).toEqual(
-    [
-      ["owner", 0],
-      ["lead", 0],
-    ],
+    [],
   );
   await writeJson(NodePath.join(temp.path, captures[0]!.kit), {
     version: 1,
@@ -127,8 +112,5 @@ it("requires four accepted measured poses from the same branded scenario and rol
     surface: "web",
     pending: true,
   });
-  expect(await measure(captures)).toEqual([
-    ["owner", 0],
-    ["lead", 0],
-  ]);
+  expect(await measure(captures)).toEqual([]);
 });
