@@ -21,7 +21,16 @@ const productReview: Record<DesignFrame["surface"], Readonly<Record<string, Verd
     "small-target": { useful: 2, noise: 8 },
     "body-line-length": { useful: 2, noise: 3 },
   },
-  phone: {},
+  phone: {
+    "body-widow": { useful: 0, noise: 10 },
+    "disabled-explanation-legibility": { useful: 8, noise: 0 },
+    "off-scale-gap": { useful: 0, noise: 1 },
+    "off-scale-palette": { useful: 0, noise: 4 },
+    "off-scale-radius": { useful: 0, noise: 10 },
+    "off-scale-spacing": { useful: 0, noise: 1 },
+    "off-scale-type": { useful: 0, noise: 1 },
+    "safe-area-intersection": { useful: 0, noise: 8 },
+  },
 };
 
 export function calibrationFor(surface: DesignFrame["surface"], check: string) {

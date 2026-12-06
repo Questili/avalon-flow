@@ -238,9 +238,16 @@ def token_reference():
     def sizes(source, name, unit):
         return {float(n) for n in re.findall(r"^\s*--" + name + r":\s*([.0-9]+)" + unit + r"\s*;", source, re.M)}
     spacing = sizes(tailwind, "spacing", "rem")
-    rhythm = sorted({rem * step * index / 2 for step in spacing for index in range(1, 97)}) if rem else []
-    radii = sorted({rem * step for step in sizes(tailwind, "radius-[a-z0-9]+", "rem")}) if rem else []
-    return {"spacing": rhythm, "gap": rhythm, "radius": [*radii, "pill"],
+    utilities = {rem * step * index / 2 for step in spacing for index in range(1, 97)} if rem else set()
+    forms = (MOBILE / "src/features/chats/connections/KinConnectionFormScreens.tsx").read_text()
+    form_gaps = {float(n) for n in re.findall(r"contentContainerStyle=\{\{[^}]*\bgap:\s*([.0-9]+)", forms)}
+    rhythm = sorted(utilities)
+    authored = set()
+    for path in ("components/ui/FormSection.tsx", "features/chats/components/KinMessageBubble.tsx"):
+        primitive = (MOBILE / "src" / path).read_text()
+        authored.update(float(n) for n in re.findall(r"rounded-\[([.0-9]+)px\]", primitive))
+    radii = sorted(authored | ({rem * step for step in sizes(tailwind, "radius-[a-z0-9]+", "rem")} if rem else set()))
+    return {"spacing": rhythm, "gap": sorted(utilities | form_gaps), "radius": [*radii, "pill"],
             "type": sorted(sizes(css, "text-[a-z0-9]+", "px")),
             "weight": sorted({400, *map(int, re.findall(r"font-weight:\s*(\d+);", css))})}
 

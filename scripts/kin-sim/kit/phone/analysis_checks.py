@@ -178,6 +178,20 @@ class ScreenTest(unittest.TestCase):
         ax["nodes"][1]["role"] = "ordinary group"
         self.assertEqual([t["label"] for t in analyze(tree, ax, shot)["targets"]], ["Background", "Cancel"])
 
+    def test_reference_includes_authored_card_and_form_scales_not_adjacent_values(self):
+        def layer(ident, y, radius):
+            return {"id": ident, "parent": None, "host": "RCTView",
+                    "rect": {"x": 10, "y": y, "width": 80, "height": 60},
+                    "style": {"borderRadius": radius, "backgroundColor": "#eee"}}
+        tree = {"nodes": [layer(1, 10, 20), layer(2, 75, 19)]}
+        ax = {"viewport": {"width": 100, "height": 200}, "nodes": []}
+        design = analyze(tree, ax, Image.new("RGB", (100, 200), "white"))["design"]
+        self.assertEqual({item["value"] for item in design["scales"] if item["scale"] == "radius"}, {19, 20})
+        self.assertIn(20, design["tokens"]["radius"])
+        self.assertNotIn(19, design["tokens"]["radius"])
+        self.assertIn(20, design["tokens"]["gap"])
+        self.assertNotIn(19, design["tokens"]["gap"])
+
     def test_empty_rectangle_excludes_occupancy(self):
         self.assertEqual(empty_rectangles((0, 0, 40, 40), [(0, 0, 40, 20)], 1),
                          [{"box": [0, 20, 40, 40], "areaPt2": 800}])
