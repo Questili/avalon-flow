@@ -12,10 +12,12 @@ import type {
   Variant,
 } from "../types.ts";
 import type { WebBrand, WebVariant, WitnessKind } from "./web-variant.ts";
+import type { WebTier } from "./web-priority.ts";
 
 export type CaptureIdentity = SharedCaptureIdentity & {
   readonly webVariant?: WebVariant;
   readonly webBrand?: WebBrand;
+  readonly tier?: WebTier;
 };
 export type CaptureEntry = SharedCaptureEntry &
   CaptureIdentity & {
@@ -36,6 +38,12 @@ type Unavailable = Pick<CaptureIdentity, "scenario" | "title" | "as" | "covers">
 export type CaptureManifest = Omit<SharedCaptureManifest, "captures" | "failed"> & {
   readonly webVariant?: WebVariant;
   readonly webBrand?: WebBrand;
+  readonly webPriority?: {
+    readonly evidenceCommit: string;
+    readonly ownerStates: number;
+    readonly roleViews: number;
+    readonly poses: ReadonlyArray<{ readonly tier: WebTier; readonly planned: number }>;
+  };
   readonly rejected?: ReadonlyArray<
     CaptureIdentity &
       Pick<CaptureEntry, "witness" | "witnessKind" | "expectedRules" | "ruleHits" | "commit"> & {

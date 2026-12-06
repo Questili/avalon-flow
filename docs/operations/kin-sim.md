@@ -71,6 +71,11 @@ browser after every pose. Ctrl+C lets an in-flight pose and its host clean up. R
 command to finish a stopped run. A missing artifact is recaptured. Pass `--retry-rejected` after
 fixing a witness that also appeared with the rules off.
 
+To order a full sweep by catalogue state, add `--priority-evidence <earlier branded run dir>`.
+The runner picks an owner recipe per state, preferring a recipe that passed the rule-off comparison
+in that run. It then takes the two light widths for roles named in role-specific catalogue states
+and finishes the remaining poses. The manifest records the tier of each attempt.
+
 The manifest keeps the rule receipts, baseline verdict, role, variant and brand per pose. Coverage
 credits four successful poses for the same scenario, role, build and recorded commit. For a
 web recipe claiming multiple catalogue entries, set `webProof.sharedWitness` to explain how the

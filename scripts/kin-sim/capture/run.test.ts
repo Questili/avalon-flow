@@ -19,6 +19,47 @@ import { completePoseClaims, coveragePairs } from "./coverage.ts";
 import { motionNumbers, thumbnail } from "./motion-analysis.ts";
 import { fixBrowserDate } from "./browser-clock.ts";
 import { listScenarios, parsePhonePoses } from "./run.ts";
+import { recipeRoleKey, webPriority } from "./web-priority.ts";
+import type { CatalogueEntry, SimScenario } from "../types.ts";
+
+it("chooses one owner recipe per state and prioritizes only the light role views", () => {
+  const make = (id: string, as: SimScenario["as"], covers: ReadonlyArray<string>): SimScenario => ({
+    id,
+    title: id,
+    covers,
+    as,
+    open: { web: "/kin" },
+    settle: { text: "Example" },
+  });
+  const catalogue = [
+    { id: "web.demo.normal", state: "empty", roles: ["owner", "co-owner"] },
+    { id: "web.demo.read-only", state: "role:readonly", roles: ["owner", "co-owner", "lead"] },
+  ].map((entry): CatalogueEntry => ({
+    ...entry,
+    surface: "web",
+    roles: entry.roles as CatalogueEntry["roles"],
+    screen: "Example",
+    reach: "/kin",
+    source: "",
+    cause: "",
+  }));
+  const plan = webPriority(
+    [
+      make("also-owner", "owner", ["web.demo.normal"]),
+      make("proven-owner", "owner", ["web.demo.normal"]),
+      make("co-owner", "co-owner", ["web.demo.normal"]),
+      make("lead-only", "lead", ["web.demo.read-only"]),
+    ],
+    catalogue,
+    new Set([recipeRoleKey("proven-owner", "owner")]),
+  );
+  expect([...plan.owner]).toEqual([["web.demo.normal", "proven-owner"]]);
+  expect(plan.tier("also-owner", "light")).toBe("remaining");
+  expect(plan.tier("proven-owner", "dark")).toBe("owner");
+  expect(plan.tier("co-owner", "light")).toBe("remaining");
+  expect(plan.tier("lead-only", "light")).toBe("role-views");
+  expect(plan.tier("lead-only", "dark")).toBe("remaining");
+});
 
 it("accepts a comma-separated subset of native poses, not browser sizes or empty selections", () => {
   expect([...parsePhonePoses("light-normal, dark-largest, light-normal")]).toEqual([

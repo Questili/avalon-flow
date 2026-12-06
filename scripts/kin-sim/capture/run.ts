@@ -38,6 +38,7 @@ import {
 import type { SimScenario, CaptureSurface, Theme, Variant } from "../types.ts";
 import { isWitnessNotStateSpecific, runWebPose, webSizes } from "./web.ts";
 import { hostAudit, requireFreeDisk } from "./host-audit.ts";
+import { recipeRoleKey, webPriority, webTiers, type WebTier } from "./web-priority.ts";
 
 const authoredSetup = (scenario: SimScenario) =>
   scenario.setup !== undefined || scenario.rules !== undefined;
@@ -102,6 +103,7 @@ export interface CaptureOptions {
   readonly out?: string;
   readonly webVariant?: WebVariant;
   readonly webPoses?: ReadonlySet<string>;
+  readonly priorityEvidence?: string;
   readonly retryRejected?: boolean;
   readonly surface?: CaptureSurface;
   readonly jobs?: number;
@@ -128,6 +130,8 @@ const defaultOut = (commit: string, variant?: WebVariant) =>
 export async function capture(options: CaptureOptions): Promise<CaptureManifest> {
   if (options.webPoses && options.surface !== "web")
     throw new Error("--web-poses requires --surface web");
+  if (options.priorityEvidence && options.surface !== "web")
+    throw new Error("--priority-evidence requires --surface web");
   if (options.poses && options.surface !== "phone")
     throw new Error("--poses requires --surface phone");
   process.env.KIN_VERIFY_HEADLESS ??= "1";
@@ -236,6 +240,32 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     ),
   );
   const catalogue = readCatalogue().filter((entry) => coverageSurfaces.has(entry.surface));
+  const evidence = options.priorityEvidence
+    ? await readManifest(options.priorityEvidence)
+    : undefined;
+  if (evidence && (evidence.webVariant !== webVariant || evidence.webBrand !== webBrand))
+    throw new Error("Priority evidence must use the same web variant and brand");
+  const priority = evidence
+    ? webPriority(
+        selected
+          .filter(({ scenario }) => !unavailable.has(scenario.id))
+          .map(({ scenario }) => scenario),
+        catalogue,
+        new Set(
+          evidence.captures
+            .filter((item) => item.surface === "web" && item.baseline === "absent" && !item.note)
+            .map((item) => recipeRoleKey(item.scenario, item.as)),
+        ),
+      )
+    : undefined;
+  const tierSizes = new Map<WebTier, number>();
+  const tierFor = (item: CaptureIdentity) =>
+    item.surface === "web" ? priority?.tier(item.scenario, item.theme) : undefined;
+  if (priority) {
+    for (const ledger of [entries, rejected, failed] as const)
+      for (const item of ledger.values())
+        if (item.surface === "web") Object.assign(item, { tier: tierFor(item) });
+  }
   const authored = authoredClaims(
     all.filter(({ scenario }) => !examples.includes(scenario)).map(({ scenario }) => scenario),
     recordingVariant,
@@ -252,6 +282,16 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         }
       : {}),
     rejected: [...rejected.values()].sort(sort),
+    ...(priority && evidence
+      ? {
+          webPriority: {
+            evidenceCommit: evidence.commit,
+            ownerStates: priority.owner.size,
+            roleViews: priority.roleViews.size,
+            poses: webTiers.map((tier) => ({ tier, planned: tierSizes.get(tier) ?? 0 })),
+          },
+        }
+      : {}),
     ...(unavailable.size ? { notInHostedWeb: [...unavailable.values()] } : {}),
     coverage: coveragePairs(
       catalogue,
@@ -266,8 +306,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   const nonce = NodeCrypto.randomBytes(4).toString("hex");
   let index = 0;
   type Job = (host?: Host) => Promise<void>;
-  const web: Job[] = [];
-  const shared: Job[] = [];
+  const web = new Map(webTiers.map((tier) => [tier, { owned: [] as Job[], shared: [] as Job[] }]));
   let lastDiskCheck = -Infinity;
   let diskError: unknown;
   async function checkDisk() {
@@ -335,22 +374,31 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       webActions(scenario).some(
         (step) => step.do === "files" || step.do === "tap" || step.do === "type",
       );
-    const groups: Array<ReadonlyArray<Variant>> = [];
+    const groups: Array<{ poses: ReadonlyArray<Variant>; tier?: WebTier }> = [];
     if (
       scenario.open.web !== undefined &&
       options.surface !== "phone" &&
       !unavailable.has(scenario.id)
     ) {
-      groups.push(...(freshPerPose ? chosenWebPoses.map((pose) => [pose]) : [chosenWebPoses]));
+      for (const tier of webTiers) {
+        const poses = chosenWebPoses.filter(
+          (pose) => (priority?.tier(scenario.id, pose.theme) ?? "remaining") === tier,
+        );
+        if (!poses.length) continue;
+        tierSizes.set(tier, (tierSizes.get(tier) ?? 0) + poses.length);
+        groups.push(
+          ...(freshPerPose ? poses.map((pose) => ({ poses: [pose], tier })) : [{ poses, tier }]),
+        );
+      }
     }
     if (scenario.open.phone !== undefined && options.surface !== "web") {
       groups.push(
         ...phonePoses
           .filter(({ theme, size }) => !options.poses || options.poses.has(`${theme}-${size}`))
-          .map((pose) => [pose]),
+          .map((pose) => ({ poses: [pose] })),
       );
     }
-    for (const group of groups) {
+    for (const { poses: group, tier } of groups) {
       const name = `webrun-${nonce}-${++index}`;
       const surface = group[0]!.surface;
       const identity = (pose: Variant): CaptureIdentity => ({
@@ -360,11 +408,13 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         as: pose.surface === "phone" ? phoneRole(scenario) : scenario.as,
         covers: scenario.covers,
         ...(surface === "web" ? { webVariant, webBrand } : {}),
+        ...(priority && tier ? { tier } : {}),
       });
       const isDone = (path: string) =>
         entries.has(path) || (!options.retryRejected && rejected.has(path));
       if (group.every((pose) => isDone(capturePath(identity(pose))))) continue;
-      (surface === "web" ? (freshPerPose ? web : shared) : phone).push(async (lane?: Host) => {
+      const queue = tier ? web.get(tier)![freshPerPose ? "owned" : "shared"] : phone;
+      queue.push(async (lane?: Host) => {
         for (const pose of group) {
           if (options.signal?.aborted || diskError) return;
           if (surface === "web") await checkDisk();
@@ -465,7 +515,8 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       });
     }
   }
-  if (!web.length && !shared.length && !phone.length && !prior && !unavailable.size)
+  const hasWebJobs = [...web.values()].some(({ owned, shared }) => owned.length || shared.length);
+  if (!hasWebJobs && !phone.length && !prior && !unavailable.size)
     throw new Error("No scenarios name a requested surface");
   await NodeFSP.mkdir(out, { recursive: true });
   const files = await NodeFSP.readdir(out);
@@ -511,12 +562,15 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   return withCleanup(
     async () => {
       await writeManifest(out, manifest());
-      if (web.length || shared.length) await checkDisk();
+      if (hasWebJobs) await checkDisk();
       const captureWeb = async () => {
-        await runQueue(shared, reused === undefined ? jobs : 1, true);
-        await runQueue(web, reused === undefined ? jobs : 1);
+        for (const { owned, shared } of web.values()) {
+          if (diskError || options.signal?.aborted) break;
+          await runQueue(shared, reused === undefined ? jobs : 1, true);
+          await runQueue(owned, reused === undefined ? jobs : 1);
+        }
       };
-      if ((web.length || shared.length) && options.snapshotSeed && !reused) {
+      if (hasWebJobs && options.snapshotSeed && !reused) {
         const name = `webrun-${nonce}-seed`;
         const directory = NodePath.dirname(instanceOf(name).home);
         await NodeFSP.mkdir(directory, { recursive: true });
@@ -605,6 +659,7 @@ const command = Command.make(
     reuseInstance: Flag.String("reuse-instance").pipe(Flag.optional),
     poses: Flag.String("poses").pipe(Flag.optional),
     webPoses: Flag.String("web-poses").pipe(Flag.optional),
+    priorityEvidence: Flag.String("priority-evidence").pipe(Flag.optional),
     retryRejected: Flag.Boolean("retry-rejected").pipe(Flag.withDefault(false)),
     resume: Flag.Boolean("resume").pipe(Flag.withDefault(false)),
     onlyAuthored: Flag.Boolean("only-authored").pipe(Flag.withDefault(false)),
@@ -628,6 +683,7 @@ const command = Command.make(
     minFreeGiB,
     poses,
     webPoses,
+    priorityEvidence,
     retryRejected,
   }) =>
     Effect.tryPromise({
@@ -647,6 +703,7 @@ const command = Command.make(
           snapshotSeed,
           minFreeGiB,
           retryRejected,
+          ...(Option.isSome(priorityEvidence) ? { priorityEvidence: priorityEvidence.value } : {}),
           ...(Option.isSome(webPoses)
             ? { webPoses: new Set(webPoses.value.split(",").map((value) => value.trim())) }
             : {}),
