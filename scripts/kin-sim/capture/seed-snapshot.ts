@@ -63,15 +63,23 @@ function relocateDatabase(source: string, target: string, database: string) {
   const to = target + NodePath.sep;
   const jsonPath = (path: string) => JSON.stringify(path).slice(1, -1);
   try {
+    const tables = new Set(
+      db
+        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table'")
+        .all()
+        .map(({ name }) => name),
+    );
     db.exec("BEGIN");
-    db.prepare(
-      "UPDATE projection_projects SET workspace_root = ? || substr(workspace_root, length(?) + 1) WHERE substr(workspace_root, 1, length(?)) = ?",
-    ).run(to, from, from, from);
+    if (tables.has("projection_projects"))
+      db.prepare(
+        "UPDATE projection_projects SET workspace_root = ? || substr(workspace_root, length(?) + 1) WHERE substr(workspace_root, 1, length(?)) = ?",
+      ).run(to, from, from, from);
     for (const table of [
       "orchestration_events",
       "orchestration_v2_projection_provider_sessions",
       "orchestration_v2_projection_checkpoint_scopes",
     ]) {
+      if (!tables.has(table)) continue;
       db.prepare(
         `UPDATE ${table} SET payload_json = replace(payload_json, ?, ?) WHERE instr(payload_json, ?) > 0`,
       ).run(jsonPath(from), jsonPath(to), jsonPath(from));
