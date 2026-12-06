@@ -12,9 +12,10 @@ import { measure } from "../../kit/web/measure.ts";
 import { type Check, ownerOf } from "./fixture.ts";
 import { webCases } from "./web-cases.ts";
 import { detailCases } from "./web-detail-cases.ts";
+import { feedCases } from "./web-feed-cases.ts";
 import { rowCases } from "./web-row-cases.ts";
 
-const cases = { ...webCases, ...detailCases, ...rowCases };
+const cases = { ...webCases, ...detailCases, ...rowCases, ...feedCases };
 
 function locate(page: Page, check: Check) {
   if ("label" in check) return page.getByLabel(check.label, { exact: true });
@@ -108,14 +109,37 @@ export async function proveWeb(
               else if (step.ms) await new Promise((done) => setTimeout(done, step.ms));
             }
           }
-          await locate(page, proof.check)
-            .filter({ visible: true })
-            .first()
-            .waitFor({ timeout: 20_000 });
+          const witness = locate(page, proof.check).filter({ visible: true }).first();
+          await witness.waitFor({ timeout: 20_000 });
           if (new URL(page.url()).pathname !== target.pathname) {
             throw new Error("The client navigated away from the requested proof route.");
           }
-          await page.evaluate(() => document.fonts.ready.then(() => undefined));
+          await page.evaluate(async () => {
+            await document.fonts.ready;
+            await new Promise<number>((done) => requestAnimationFrame(done));
+            await Promise.all(
+              document
+                .getAnimations()
+                .filter(
+                  (animation) =>
+                    animation.playState === "running" &&
+                    Number.isFinite(animation.effect?.getComputedTiming().endTime),
+                )
+                .map((animation) => animation.finished.catch(() => undefined)),
+            );
+          });
+          const inViewport = await witness.evaluate(
+            (element) =>
+              new Promise<boolean>((done) => {
+                const observer = new IntersectionObserver(([entry]) => {
+                  observer.disconnect();
+                  done(entry !== undefined && entry.isIntersecting && entry.intersectionRatio > 0);
+                });
+                observer.observe(element);
+              }),
+          );
+          if (!inViewport)
+            throw new Error("The expected state is outside the screenshot viewport.");
           const pressure = page.locator("[data-host-pressure]").filter({ visible: true }).first();
           if (await pressure.isVisible()) {
             const dismiss = pressure.locator("..").getByRole("button", { name: "Dismiss notice" });
@@ -133,10 +157,20 @@ export async function proveWeb(
           const shot = NodePath.resolve(output, name + ".png");
           if (kit) {
             const kitDirectory = NodePath.resolve(output, "kit", name);
-            await measure(page, kitDirectory);
+            const buffer = await page.screenshot({
+              scale: "css",
+              caret: "hide",
+              animations: "disabled",
+            });
+            await measure(page, kitDirectory, { shot: buffer });
             await NodeFSP.copyFile(NodePath.resolve(kitDirectory, "shot.png"), shot);
           } else {
-            await page.screenshot({ path: shot, scale: "css", caret: "hide" });
+            await page.screenshot({
+              path: shot,
+              scale: "css",
+              caret: "hide",
+              animations: "disabled",
+            });
           }
           console.log(name + ": captured");
         } catch (error) {

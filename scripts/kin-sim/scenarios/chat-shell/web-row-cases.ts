@@ -1,14 +1,28 @@
 import { Schema } from "effect";
-import { KinChatListEvent, KinOrgsListResult } from "@t3tools/contracts";
-import { inbox, inboxRows, mainChat, orgs, replace, seedFor, toChat, webCase } from "./fixture.ts";
+import { KinOrgsListResult } from "@t3tools/contracts";
+import {
+  hang,
+  inbox,
+  inboxRows,
+  mainChat,
+  orgs,
+  replace,
+  seedFor,
+  snapshot,
+  toChat,
+  waitingRules,
+  webCase,
+} from "./fixture.ts";
 import type { SimHandle } from "./types.local.ts";
 
-const decodeListEvent = Schema.decodeUnknownSync(KinChatListEvent);
 const decodeDirectory = Schema.decodeUnknownSync(KinOrgsListResult);
 const list = (id: string) => "web.chat-list-kin-sidebar." + id;
 const when = "2026-12-01T09:00:00.000Z";
 
-async function paneRow(sim: SimHandle, kind: "unread" | "muted" | "fresh" | "pinned" | "waiting") {
+async function paneRow(
+  sim: SimHandle,
+  kind: "unread" | "muted" | "fresh" | "pinned" | "waiting" | "waits-for",
+) {
   const selected =
     kind === "pinned" ? await mainChat(sim, "owner", "finance") : await mainChat(sim);
   const row = (await inboxRows(sim)).find(({ chatId }) => chatId === selected);
@@ -27,7 +41,7 @@ async function paneRow(sim: SimHandle, kind: "unread" | "muted" | "fresh" | "pin
       : member,
   );
   const waiting =
-    kind !== "waiting"
+    kind !== "waiting" && kind !== "waits-for"
       ? []
       : [
           {
@@ -42,21 +56,30 @@ async function paneRow(sim: SimHandle, kind: "unread" | "muted" | "fresh" | "pin
             resolvedAt: null,
             resolution: null,
             question: "Which paper sample should the printers use?",
+            ...(kind === "waits-for"
+              ? {
+                  waitsFor: {
+                    personId: seed.people.meera!.personId,
+                    name: seed.people.meera!.displayName,
+                  },
+                }
+              : {}),
           },
         ];
-  const answer = decodeListEvent({
-    _tag: "snapshot",
-    chats: [{ ...row, members, unread: kind === "unread" ? 27 : 0, fresh: kind === "fresh" }],
-    waiting,
-  });
-  await sim.setRules([replace(inbox, answer)]);
+  const chats = [{ ...row, members, unread: kind === "unread" ? 27 : 0, fresh: kind === "fresh" }];
+  await sim.setRules(
+    waiting.length ? waitingRules(chats, waiting) : [replace(inbox, snapshot(chats))],
+  );
   return "/kin";
 }
 
 const withRow = (kind: Parameters<typeof paneRow>[1]) => ({
   setup: (sim: SimHandle) => paneRow(sim, kind),
   route: "/kin",
-  hits: [inbox + ":replace"],
+  hits:
+    kind === "waiting" || kind === "waits-for"
+      ? [inbox + ":replace", "kin.open.subscribe:replace"]
+      : [inbox + ":replace"],
 });
 
 const menu = {
@@ -65,6 +88,44 @@ const menu = {
 } as const;
 
 export const rowCases = {
+  "list-waiting-for-teammate": webCase(
+    "list-waiting-for-teammate",
+    "The waiting banner has a read-only fold for Meera's question",
+    [list("variant-open-3")],
+    { css: 'button[aria-label^="Waiting for Meera Iyer"]' },
+    {
+      ...withRow("waits-for"),
+      steps: [
+        { do: "tap", target: 'css:button[aria-expanded="false"]:has-text("Waiting on you")' },
+      ],
+    },
+  ),
+  "list-empty-pending-directory": webCase(
+    "list-empty-pending-directory",
+    "Read inbox with no rows while the team directory is still pending",
+    [list("loading-mine-null"), list("empty-kin-chats-empty-title")],
+    { text: "No chats yet" },
+    { rules: [hang(orgs), replace(inbox, snapshot())] },
+  ),
+  "list-row-title-loading": webCase(
+    "list-row-title-loading",
+    "An inbox row waits for the directory to supply its agent's name",
+    [list("loading-2")],
+    { css: 'a[aria-label^="Chat"] [data-slot="skeleton"]' },
+    {
+      route: "/kin",
+      setup: async (sim) => {
+        const row = (await inboxRows(sim)).find(
+          ({ kind, title }) => kind === "direct" && title === null,
+        );
+        if (!row) throw new Error("No untitled seeded direct chat.");
+        await sim.setRules([hang(orgs), replace(inbox, snapshot([{ ...row, unread: 1 }]))]);
+        return "/kin";
+      },
+      hits: [orgs + ":hang", inbox + ":replace"],
+    },
+  ),
+
   "list-unread-badge": webCase(
     "list-unread-badge",
     "Unread chat has a count on the row",
@@ -168,10 +229,10 @@ export const rowCases = {
     "list-new-person",
     "Lead can choose a teammate for a private conversation",
     [],
-    { text: "New chat with a teammate" },
+    { text: "Message someone" },
     {
       as: "lead",
-      steps: [menu, { do: "tap", target: "New chat with a teammate" }],
+      steps: [menu, { do: "tap", target: "Message someone" }],
     },
   ),
   "list-invite": webCase(

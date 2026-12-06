@@ -1,3 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off - stages a local reconnect tape from invented fixture data.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import { DateTime, Schema } from "effect";
 import { KinChatStreamEvent } from "@t3tools/contracts";
 import {
@@ -8,6 +12,7 @@ import {
   hang,
   inbox,
   inboxRows,
+  mainChat,
   printableGroup,
   reject,
   replace,
@@ -20,6 +25,7 @@ import {
 import type { SimHandle, SimScenario } from "./types.local.ts";
 
 const decodeChatEvent = Schema.decodeUnknownSync(KinChatStreamEvent);
+const decodeChatEvents = Schema.decodeUnknownSync(Schema.Array(KinChatStreamEvent));
 const screen = (id: string) => "web.kin-chat.screen." + id;
 const view = (id: string) => "web.kin-chat." + id;
 const pin = (id: string) => "web.chat-pins-strip." + id;
@@ -37,9 +43,59 @@ const offline = async (sim: SimHandle) => {
   await sim.drop();
 };
 const reconnect = async (sim: SimHandle) => {
-  await sim.addRule(hang(chat));
+  await sim.setRules([hang(chat)]);
+  await sim.unloadTape();
   await sim.drop();
 };
+
+async function beforeReconnect(sim: SimHandle) {
+  const chatId = await mainChat(sim);
+  const seed = await seedFor(sim);
+  const [backlog] = decodeChatEvents(await sim.rpc("owner", chat, { chatId }));
+  if (backlog?._tag !== "backlog" || backlog.messages.length === 0) {
+    throw new Error("The reconnect tape needs the live invented chat backlog.");
+  }
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kin-sim-chat-reconnect-"));
+  const path = NodePath.join(dir, "disabled.ndjson");
+  const entry = { conn: "one", id: "chat", person: seed.people.owner!.personId };
+  const tape = [
+    { tape: 1, commit: "chat-shell-fixture", seed: seed.name, recordedAt: seed.seededAt },
+    { ...entry, kind: "request", t: 0, method: chat, payload: { chatId } },
+    { ...entry, kind: "item", t: 0, payload: backlog },
+    {
+      ...entry,
+      kind: "exit",
+      t: 10,
+      payload: {
+        _tag: "Failure",
+        cause: [
+          {
+            _tag: "Fail",
+            error: { _tag: "KinChatError", reason: "disabled", message: "Chat disabled" },
+          },
+        ],
+      },
+    },
+  ];
+  try {
+    await NodeFSP.writeFile(path, tape.map((frame) => JSON.stringify(frame)).join("\n") + "\n", {
+      flag: "wx",
+      mode: 0o600,
+    });
+    await sim.loadTape(path);
+    await sim.setRules([
+      {
+        id: "chat-disabled-once",
+        match: { method: chat, person: "owner", payloadContains: { chatId } },
+        action: { kind: "tape" },
+      },
+    ]);
+  } finally {
+    await NodeFSP.rm(path, { force: true });
+    await NodeFSP.rmdir(dir);
+  }
+  return toChat(sim, chatId);
+}
 
 const taskRoute = async (sim: SimHandle) => (await toChat(sim, "tasks")) + "?task=W-1";
 const openPinDialog = [tap('css:button[aria-label="More"]'), tap("Pin to a chat")];
@@ -88,7 +144,7 @@ async function feedAt(sim: SimHandle, count: number, firstSeq: number) {
             seq +
             ": the cotton-paper sample is ready to compare. " +
             "Check the registration marks, the three weights of grey, and the edge bleed. ".repeat(
-              5,
+              count <= 2 ? 1 : 5,
             ),
       widgetId: null,
       createdAt: DateTime.formatIso(
@@ -260,7 +316,11 @@ export const detailCases = {
     "Earlier history has not been read yet",
     [view("variant-canloadearlier")],
     { text: "Load earlier" },
-    { setup: (sim) => feedAt(sim, 2, 50), hits: [chat + ":replace"] },
+    {
+      setup: (sim) => feedAt(sim, 2, 50),
+      hits: [chat + ":replace"],
+      steps: [{ do: "scroll", target: "Load earlier" }],
+    },
   ),
   "chat-earlier-loading": webCase(
     "chat-earlier-loading",
@@ -338,9 +398,10 @@ export const detailCases = {
     [screen("stale:reconnecting-updating")],
     { css: 'p[role="status"]:has-text("Updating")' },
     {
-      setup: toMainChat,
-      when: { text: "Wrote the brief." },
+      setup: beforeReconnect,
+      when: { text: "Avalon Flow is turned off on this server" },
       onPage: reconnect,
+      hits: [chat + ":hang"],
     },
   ),
   "chat-failed-over-cache": webCase(
@@ -496,7 +557,7 @@ export const detailCases = {
     "A bad link does not open an unrelated list",
     ["web.kin-routes.notice-kin-place-path"],
     { text: "This link doesn't open a list" },
-    { setup: (sim) => toChat(sim, "list/invalid") },
+    { setup: (sim) => toChat(sim, "list/NOT-A-LIST") },
   ),
   "invite-malformed": webCase(
     "invite-malformed",

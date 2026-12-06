@@ -5,6 +5,7 @@ import webCatalogue from "../../catalogue/web.json" with { type: "json" };
 import { phoneCase, problemRule } from "./phone.ts";
 import { webCases } from "./web-cases.ts";
 import { detailCases } from "./web-detail-cases.ts";
+import { feedCases } from "./web-feed-cases.ts";
 import { rowCases } from "./web-row-cases.ts";
 
 it("discovers each phone entry once with a role and a native path or steps, never a web URL", async () => {
@@ -58,7 +59,7 @@ it("keeps each web fixture individually discoverable with its assigned catalogue
   const web = (await listScenarios(import.meta.dirname)).filter(
     ({ scenario }) => scenario.open.web,
   );
-  const fixtures = Object.values({ ...webCases, ...detailCases, ...rowCases }).map(
+  const fixtures = Object.values({ ...webCases, ...detailCases, ...rowCases, ...feedCases }).map(
     ({ scenario }) => scenario,
   );
   expect(web.map(({ scenario }) => scenario.id).toSorted()).toEqual(

@@ -1,10 +1,20 @@
 import { Schema } from "effect";
-import { AuthKinChatScope, KinChat, KinChatListEvent, KinOrgsListResult } from "@t3tools/contracts";
+import {
+  AuthKinChatScope,
+  KinChat,
+  KinChatListEvent,
+  KinOpenEvent,
+  KinOrgsListResult,
+  type KinChatSummary,
+  type KinWaitingItem,
+} from "@t3tools/contracts";
 import { instanceOf, ORG, readSeed } from "../../../kin-verify/instance.ts";
 import type { SimHandle, SimRule, SimScenario } from "./types.local.ts";
 
 const decodeChat = Schema.decodeUnknownSync(KinChat);
 const decodeInbox = Schema.decodeUnknownSync(Schema.Array(KinChatListEvent));
+const decodeOpen = Schema.decodeUnknownSync(KinOpenEvent);
+const decodeListEvent = Schema.decodeUnknownSync(KinChatListEvent);
 const decodeDirectory = Schema.decodeUnknownSync(KinOrgsListResult);
 
 export const inbox = "kin.chats.subscribe";
@@ -61,6 +71,29 @@ export const snapshot = (chats: ReadonlyArray<unknown> = []) => ({
   chats,
   waiting: [],
 });
+
+export function waitingRules(
+  chats: ReadonlyArray<KinChatSummary>,
+  waiting: ReadonlyArray<unknown>,
+) {
+  const list = decodeListEvent({ ...snapshot(chats), waiting });
+  if (list._tag !== "snapshot") throw new Error("Expected a waiting inbox snapshot.");
+  const unassigned = list.waiting.filter((item) => item.waitsFor === undefined).length;
+  const open = decodeOpen({
+    _tag: "snapshot",
+    hash: "chat-shell-waiting",
+    read: {
+      asOf: "2026-12-06T09:05:00.000Z",
+      counts: { needsYou: unassigned, waiting: unassigned },
+      rows: list.waiting.map((item: KinWaitingItem) => ({
+        id: "waiting:" + item.waitingId,
+        late: false,
+        item: { _tag: "waiting", waiting: item },
+      })),
+    },
+  });
+  return [replace(inbox, list), replace("kin.open.subscribe", open)];
+}
 
 export const seedFor = async (sim: SimHandle) => {
   const { instance } = await sim.state();
