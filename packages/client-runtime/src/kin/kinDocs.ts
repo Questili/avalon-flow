@@ -244,8 +244,15 @@ export const KIN_SEARCH = {
   narrow: (count: number) => `These are the best ${count}. Add a word to narrow.`,
 } as const;
 
-/** What search looks through, as the company's sections have it: "tasks, patients, docs". */
-function searchKinds(shell: KinShell | null | undefined, detailed: boolean): ReadonlyArray<string> {
+/**
+ * What search looks through, as the company's sections have it: "tasks, patients, docs". Money is
+ * named only to someone who can open it, since the host finds none for a teammate without it.
+ */
+function searchKinds(
+  shell: KinShell | null | undefined,
+  detailed: boolean,
+  seesMoney: boolean,
+): ReadonlyArray<string> {
   const clients = kinSectionOn(shell, "clients");
   return [
     "tasks",
@@ -255,7 +262,7 @@ function searchKinds(shell: KinShell | null | undefined, detailed: boolean): Rea
         ? [kinSectionNamed(shell, "clients"), "contacts", "projects"]
         : [kinSectionNamed(shell, "clients")]),
     "docs",
-    ...(kinSectionOn(shell, "money") ? ["money"] : []),
+    ...(seesMoney && kinSectionOn(shell, "money") ? ["money"] : []),
   ];
 }
 
@@ -263,12 +270,12 @@ const andList = (parts: ReadonlyArray<string>) =>
   parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 
 /** The search box's placeholder, naming only the sections the company has on. */
-export const kinSearchPlaceholder = (shell?: KinShell | null) =>
-  `Search ${andList(searchKinds(shell, false))}`;
+export const kinSearchPlaceholder = (shell?: KinShell | null, seesMoney = true) =>
+  `Search ${andList(searchKinds(shell, false, seesMoney))}`;
 
 /** What the empty search box says it looks through: the owner level finds what memory keeps too. */
-export const kinSearchHint = (scope: KinViewerScope, shell?: KinShell | null) => {
-  const kinds = searchKinds(shell, true);
+export const kinSearchHint = (scope: KinViewerScope, shell?: KinShell | null, seesMoney = true) => {
+  const kinds = searchKinds(shell, true, seesMoney);
   const listed = kinds.map((kind, index) => (index === 0 ? upperFirst(kind) : kind));
   return scope.all
     ? {
