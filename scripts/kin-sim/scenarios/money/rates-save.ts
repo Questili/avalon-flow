@@ -3,7 +3,7 @@ import { KIN_CURRENCY_CODES, KIN_DEFAULT_HOME_CURRENCY } from "@t3tools/contract
 import { hang, scene, tap, type } from "./fixtures.ts";
 import { rateProfile, setCompany } from "./rate-fixtures.ts";
 
-const [currency] = KIN_CURRENCY_CODES.filter((code) => code !== KIN_DEFAULT_HOME_CURRENCY);
+const [currency] = [...KIN_CURRENCY_CODES].filter((code) => code !== KIN_DEFAULT_HOME_CURRENCY);
 
 export default scene(
   "rates.save-pending",
