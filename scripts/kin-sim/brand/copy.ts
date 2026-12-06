@@ -5,13 +5,19 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { vitePlusCommand } from "../../check-changed-command.ts";
-import { ROOT, gitHead, isInside } from "../../kin-verify/instance.ts";
+import { LIVE_T3, ROOT, gitHead, isInside } from "../../kin-verify/instance.ts";
 import { brandState, type BrandProfile, type SimBrand } from "./state.ts";
 
 export const BRAND_CACHE = NodePath.resolve(
   process.env.KIN_SIM_BRAND_CACHE ?? "/Volumes/Files & Device Backups/kin-work/brand-cache",
 );
 const marker = ".kin-sim-build.json";
+
+export function brandCacheDirectory(override = process.env.KIN_SIM_BRAND_CACHE) {
+  if (override === undefined) return BRAND_CACHE;
+  if (!NodePath.isAbsolute(override)) throw new Error("KIN_SIM_BRAND_CACHE must be absolute");
+  return NodePath.resolve(override);
+}
 
 export function digestBranding(directory: string) {
   const digest = NodeCrypto.createHash("sha256");
@@ -86,11 +92,19 @@ export function brandCopy(profile: BrandProfile, unbranded = false) {
   const brand = sourceBrand(profile, unbranded);
   if (unbranded) return { root: ROOT, brand };
   const key = brandCacheKey(brand);
-  if (!NodeFS.existsSync(NodePath.dirname(BRAND_CACHE)))
-    throw new Error(`Mount the external simulator drive first: ${BRAND_CACHE}`);
-  NodeFS.mkdirSync(BRAND_CACHE, { recursive: true, mode: 0o700 });
-  const root = NodePath.join(BRAND_CACHE, key);
-  if (isInside(root, ROOT) || !isInside(root, BRAND_CACHE))
+  const cache = brandCacheDirectory();
+  if (!NodeFS.existsSync(NodePath.dirname(cache)))
+    throw new Error(`Simulator brand cache parent is unavailable: ${cache}`);
+  const parent = NodeFS.realpathSync(NodePath.dirname(cache));
+  const destination = NodeFS.existsSync(cache)
+    ? NodeFS.realpathSync(cache)
+    : NodePath.join(parent, NodePath.basename(cache));
+  if (isInside(destination, ROOT) || isInside(destination, LIVE_T3))
+    throw new Error("Simulator brand cache must stay outside the checkout and live T3 state");
+  NodeFS.mkdirSync(cache, { recursive: true, mode: 0o700 });
+  const resolvedCache = NodeFS.realpathSync(cache);
+  const root = NodePath.join(resolvedCache, key);
+  if (isInside(root, ROOT) || !isInside(root, resolvedCache))
     throw new Error("Simulator brand copy must stay in the external cache");
   if (NodeFS.existsSync(NodePath.join(root, marker))) return { root, brand };
 
@@ -149,7 +163,7 @@ export function brandCopy(profile: BrandProfile, unbranded = false) {
   try {
     if (NodeFS.existsSync(NodePath.join(root, marker))) return { root, brand };
     NodeFS.writeFileSync(NodePath.join(lock, "pid"), String(process.pid));
-    scratch = NodeFS.mkdtempSync(NodePath.join(BRAND_CACHE, ".staging-"));
+    scratch = NodeFS.mkdtempSync(NodePath.join(resolvedCache, ".staging-"));
     const build = NodePath.join(scratch, "build");
     run(
       process.execPath,

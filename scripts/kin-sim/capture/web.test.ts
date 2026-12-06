@@ -4,8 +4,10 @@ import { chromePath } from "../../kin-verify/web.ts";
 import { Simulator } from "../core/state.ts";
 import type { SimHandle, SimScenario } from "../types.ts";
 import { checkAnchor, webAction } from "./web-actions.ts";
+import { checkDeviceOffline, focusOfflineReload, networkErrorPageRefusal } from "./web-offline.ts";
 import {
   captureRuleHits,
+  measureNavigation,
   preflightWeb,
   rejectBaseWitness,
   rulesOffWitnessPresent,
@@ -70,6 +72,74 @@ describe("web proof", () => {
     expect(captureRuleHits(["once"], sim.state().ruleHits!, before, after.ruleHits)).toEqual({
       once: 1,
     });
+  });
+
+  it("keeps an offline document only when the device was cut off", () => {
+    expect(measureNavigation({ end: "limit" }, false)).toBeNull();
+    expect(measureNavigation({ end: "limit" }, true)).toBeNull();
+    expect(
+      measureNavigation({ end: "navigated", navigatedTo: "chrome-error://chromewebdata/" }, true),
+    ).toBeNull();
+    expect(measureNavigation({ end: "navigated", navigatedTo: "/kin/other" }, false)).toContain(
+      "navigated while measuring, to /kin/other",
+    );
+    expect(measureNavigation({ end: "navigated" }, false)).toContain("another document");
+  });
+
+  it("keeps an offline picture only when the browser itself replaced the app", () => {
+    expect(
+      measureNavigation({ end: "navigated", navigatedTo: "chrome-error://chromewebdata/" }, true),
+    ).toBeNull();
+    expect(measureNavigation({ end: "navigated", navigatedTo: "/kin/tasks" }, true)).toContain(
+      "navigated while measuring, to /kin/tasks",
+    );
+    expect(measureNavigation({ end: "navigated", navigatedTo: "about:blank" }, true)).toContain(
+      "about:blank",
+    );
+    expect(measureNavigation({ end: "navigated" }, true)).toContain("another document");
+  });
+
+  it("reports the offline reload recipe unavailable on Chrome Headless Shell", () => {
+    expect(
+      networkErrorPageRefusal("/Applications/Google Chrome for Testing.app/Contents/MacOS/chrome"),
+    ).toBeUndefined();
+    expect(
+      networkErrorPageRefusal(
+        "/tmp/ms-playwright/chromium-1200/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+      ),
+    ).toContain("Chrome Headless Shell renders it blank");
+  });
+
+  it("accepts only an offline main-frame reload of the witnessed route", async () => {
+    const browser = await chromium.launch({ executablePath: chromePath(), headless: true });
+    try {
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      const url = new URL("http://127.0.0.1:1/chat");
+      for (const destination of [url.href, new URL("/other", url).href]) {
+        await page.route(url.href, (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<a href="#" tabindex="1" onfocus="location.href='${destination}'">Preload</a>`,
+          }),
+        );
+        await context.setOffline(false);
+        await page.goto(url.href);
+        await page.unroute(url.href);
+        await expect(checkDeviceOffline(page)).rejects.toThrow("Chromium was not isolated");
+        await context.setOffline(true);
+        await expect(checkDeviceOffline(page)).resolves.toBeUndefined();
+        const result = focusOfflineReload(page, url, "role:link:Preload");
+        if (destination === url.href) {
+          await expect(result).resolves.toBeUndefined();
+          expect(page.url()).toBe("chrome-error://chromewebdata/");
+        } else {
+          await expect(result).rejects.toThrow("Unexpected offline navigation");
+        }
+      }
+    } finally {
+      await browser.close();
+    }
   });
 
   it("refuses a virtual timeline for motion before changing the host or creating a context", async () => {

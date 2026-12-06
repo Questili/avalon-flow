@@ -96,6 +96,11 @@ export interface WebProof {
   readonly beforeNavigation?: (page: import("playwright-core").Page) => void;
   readonly preparePage?: (page: import("playwright-core").Page) => Promise<void>;
   readonly afterPaint?: (sim: SimHandle) => Promise<void>;
+  /**
+   * Records the app's own reload after keyboard focus preloads a route while the device is cut
+   * off: the capture measures the browser's no-internet page the reload lands on.
+   */
+  readonly offlineReload?: { readonly focus: string; readonly narrowFocus: string };
   readonly afterSteps?: (sim: SimHandle) => Promise<void>;
   readonly setupAfter?: { readonly anchor: WebAnchor; readonly rules?: ReadonlyArray<SimRule> };
   readonly check?: (page: import("playwright-core").Page) => Promise<void>;
@@ -148,6 +153,8 @@ export interface SimState {
   readonly clock: { readonly scale: number };
   readonly connections: ReadonlyArray<SimConnection>;
   readonly offlineUntil: number | null;
+  /** The device-network intent the runner applies; absent on an older panel snapshot. */
+  readonly clientNetwork?: { readonly offline: boolean; readonly revision: number };
   readonly methods: ReadonlyArray<string>;
 }
 
@@ -336,6 +343,7 @@ export interface CaptureIdentity extends Variant {
   readonly screen?: string;
   readonly state?: string;
   readonly tier?: "owner" | "role-views" | "remaining";
+  readonly phonePlatform?: "android";
 }
 
 export type WebWitnessReceipt = {
@@ -361,6 +369,7 @@ export interface CaptureEntry extends CaptureIdentity {
   readonly status?: "accepted";
   readonly ruleHits?: Readonly<Record<string, number>>;
   readonly commit?: string;
+  readonly timing?: { readonly renderer: string; readonly milliseconds: number };
 }
 
 export interface CaptureManifest {
@@ -382,6 +391,8 @@ export interface CaptureManifest {
     CaptureIdentity & {
       readonly error: string;
       readonly status?: "failed" | "unproven" | "unavailable";
+      readonly refused?: true;
+      readonly timing?: CaptureEntry["timing"];
     }
   >;
 }

@@ -5,6 +5,9 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import type { DesignFrame } from "../web/design.ts";
+import { androidAxInPoints, requireAndroidForeground } from "../../phone/android-ax.ts";
+import type { AxSnapshot } from "../../phone/connection.ts";
+import { phonePlatform, type PhonePlatform } from "../../phone/platform.ts";
 import { collectExpression } from "./collect.ts";
 import { device, safePort } from "./device.ts";
 import { inspect } from "./inspector.ts";
@@ -238,6 +241,7 @@ export async function measurePhoneFrame(
   port: number,
   target?: string,
   keepShot = false,
+  platform: PhonePlatform = phonePlatform(),
 ) {
   const capabilities = phoneSourceCapabilities(
     await NodeFSP.readFile(new URL(sourceRoot + bubblePath, import.meta.url), "utf8"),
@@ -250,11 +254,15 @@ export async function measurePhoneFrame(
   const snapshot = NodePath.join(out, "ax.json");
   const treePath = NodePath.join(out, "tree.json");
   await NodeFSP.writeFile(treePath, JSON.stringify(tree, null, 2) + "\n");
-  await NodeFSP.writeFile(
-    snapshot,
-    JSON.stringify(JSON.parse(run(["snapshot", "-i", "--json"])), null, 2) + "\n",
-  );
-  if (!keepShot) run(["screenshot", shot, "--pixel-density", "3"]);
+  const native = JSON.parse(run(["snapshot", "-i", "--json"])) as {
+    readonly data: AxSnapshot;
+  };
+  if (platform === "android") requireAndroidForeground(native.data);
+  const frame = (tree as { safeAreaFrame?: { width: number; height: number } }).safeAreaFrame;
+  const ax =
+    platform === "android" ? { ...native, data: androidAxInPoints(native.data, frame) } : native;
+  await NodeFSP.writeFile(snapshot, JSON.stringify(ax, null, 2) + "\n");
+  if (!keepShot) run(["screenshot", shot, ...(platform === "ios" ? ["--pixel-density", "3"] : [])]);
   NodeChildProcess.execFileSync(
     "python3",
     [NodePath.join(import.meta.dirname, "targets.py"), treePath, snapshot, shot, out],

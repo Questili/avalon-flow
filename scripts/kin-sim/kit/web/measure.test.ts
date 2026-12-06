@@ -1,5 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - scopes browser artifacts to a temporary directory.
 import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
+import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { chromium, type Page } from "playwright-core";
@@ -175,6 +177,53 @@ it("walks real Tab order and compares pixel-level focus indicators", async () =>
       expect(await page.locator(":focus").getAttribute("id")).toBe("silent");
       for (const path of Object.values(kit.artifacts))
         expect((await NodeFSP.stat(NodePath.join(out, path))).size).toBeGreaterThan(0);
+    },
+  );
+});
+
+it("stops the Tab walk at a navigation and reports where the document went", async () => {
+  const server = NodeHttp.createServer((request, response) => {
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.end(
+      request.url === "/next"
+        ? "<!doctype html><p>Next document</p>"
+        : "<!doctype html><style>a{display:inline-block;padding:8px}</style>" +
+            '<a id="leave" href="/next">Leave</a>' +
+            '<script>document.getElementById("leave").addEventListener("focus", () => location.assign("/next"), { once: true })</script>',
+    );
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const out = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kin-web-kit-"));
+  const browser = await chromium.launch({ executablePath: chromePath() });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const { port } = server.address() as NodeNet.AddressInfo;
+    await page.goto(`http://127.0.0.1:${port}/`);
+    const kit = await measure(page, out);
+    expect(kit.focus.end).toBe("navigated");
+    expect(kit.focus.navigatedTo).toContain("/next");
+    expect(kit.findings.find(({ code }) => code === "focus-navigated")?.detail).toContain("/next");
+    for (const path of Object.values(kit.artifacts))
+      expect((await NodeFSP.stat(NodePath.join(out, path))).size).toBeGreaterThan(0);
+  } finally {
+    await browser.close();
+    await new Promise<void>((done) => server.close(() => done()));
+    await NodeFSP.rm(out, { recursive: true, force: true });
+  }
+});
+
+it("keeps a page-level finding when a Tab stop leaves the document", async () => {
+  await withPage(
+    '<button id="leave" onfocus="location.href=\'about:blank\'">Leave</button><button id="first">First</button>',
+    async (page, out) => {
+      const kit = await measure(page, out);
+      expect(kit.findings.find(({ code }) => code === "focus-navigated")?.elements).toEqual([]);
+      const file = JSON.parse(
+        await NodeFSP.readFile(NodePath.join(out, "kit.json"), "utf8"),
+      ) as import("./review.ts").ReviewedKit;
+      const navigated = file.findings?.find((f) => f.kind === "focus-navigated");
+      expect(navigated?.message).toMatch(/^Page: .*about:blank/);
+      expect(navigated?.boxes).toEqual([]);
     },
   );
 });

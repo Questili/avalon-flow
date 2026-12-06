@@ -21,6 +21,7 @@ import {
   listScenarios,
   parsePhonePoses,
   parseWebPoses,
+  preflightPhone,
 } from "./run.ts";
 
 it("accepts a comma-separated subset of native poses, not browser sizes or empty selections", () => {
@@ -53,6 +54,25 @@ it("does not require a web build receipt for a native-only capture", () => {
   expect(() => assertReusableCaptureBrand(undefined, { surface: "phone" })).not.toThrow();
   expect(() => assertReusableCaptureBrand(undefined, { surface: "web" })).toThrow(
     "no Avalon Flow web brand receipt",
+  );
+});
+
+it("classifies native timing gaps before capture using the selected platform", () => {
+  const scenario = {
+    id: "timed-phone",
+    title: "Timed phone pose",
+    as: "owner",
+    covers: [],
+    open: { phone: "kin" },
+    settle: { text: "Visible" },
+    timeZone: "UTC",
+  } as const;
+  expect(() => preflightPhone(scenario, "kin-dev")).toThrow("Hermes clock adapter");
+  expect(() => preflightPhone(scenario, "kin-dev", "android")).toThrow(
+    expect.objectContaining({
+      _tag: "PhoneRecipeRefusal",
+      message: expect.stringContaining("Android has no fixture clock or locale adapter"),
+    }),
   );
 });
 
