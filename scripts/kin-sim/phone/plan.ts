@@ -43,6 +43,8 @@ function checkAndroidWitness(witness: PhoneWitness) {
   if (witness.type === "Alert") refuse("The recipe requires the iOS AX Alert role for its dialog");
   if ("id" in witness && witness.id.startsWith("workspace-tab-") && witness.value !== undefined)
     refuse("Android Compose tabs do not expose the iOS tab ID and badge value");
+  if (witness.rendered?.component === "KinFitted")
+    refuse("The Android measuring tree has no measurable KinFitted avatar host for this witness");
   for (const other of witness.alongside ?? []) checkAndroidWitness(other);
 }
 

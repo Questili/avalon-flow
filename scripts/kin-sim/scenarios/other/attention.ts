@@ -10,7 +10,9 @@ const open = {
   web: "/kin/$environmentId/$orgId/money?money=look",
   phone: "Open Money, then To look at",
 };
-const decode = Schema.decodeUnknownSync(Schema.toCodecJson(KinPulseEvent));
+const pulseCodec = Schema.toCodecJson(KinPulseEvent);
+const decode = Schema.decodeUnknownSync(pulseCodec);
+const encode = Schema.encodeSync(pulseCodec);
 const method = "kin.pulse.subscribe";
 const at = "2026-12-06T09:00:00.000Z";
 const moneyFact = (index: number) =>
@@ -45,7 +47,7 @@ function pulse(
   return [
     replace("kin.refreshes.subscribe", { streams: ["pulse", "money"] }),
     {
-      ...replace(method, read),
+      ...replace(method, encode(read)),
       match: {
         method,
         ...(options.scope === undefined ? {} : { payloadContains: { scope: options.scope } }),

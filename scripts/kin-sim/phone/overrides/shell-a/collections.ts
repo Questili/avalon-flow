@@ -20,10 +20,11 @@ const batchId = "sim-ambermill-bills";
 const batch = bills + "?batch=" + batchId;
 const at = "2026-12-06T09:05:00.000Z";
 const listBills = "kin.bills.list";
-const decodeBills = Schema.decodeUnknownSync(KinBillsListResult);
-const billBatch = (dismissed: boolean) => async (sim: SimHandle) => {
-  const { agents, people } = await seedFor(sim);
-  const chatId = agents.finance!.ownerChatId;
+const billCodec = Schema.toCodecJson(KinBillsListResult);
+const decodeBills = Schema.decodeUnknownSync(billCodec);
+const encodeBills = Schema.encodeSync(billCodec);
+
+export function billBatchRule(addedBy: string, chatId: string, dismissed: boolean) {
   const rows = [
     { name: billing, state: "unreadable", read: {}, problem: "The printed amount was too faint." },
     { name: "Ambermill bindery.pdf", state: "reading", read: {} },
@@ -31,7 +32,7 @@ const billBatch = (dismissed: boolean) => async (sim: SimHandle) => {
       name: "Ambermill card stock.pdf",
       state: "read",
       read: { vendor: "Ambermill paper", amount: "42.00" },
-      expense: { key: "EXP-1", rev: 1, title: "Ambermill card stock", state: "suggested" },
+      expense: { key: "EXP-1", rev: 1, title: "Ambermill card stock", state: "open" },
     },
   ].map((row, index) => ({
     ...row,
@@ -46,14 +47,14 @@ const billBatch = (dismissed: boolean) => async (sim: SimHandle) => {
       messageId: "sim-bill-list",
     },
   }));
-  await sim.addRule(
-    replace(
-      listBills,
+  return replace(
+    listBills,
+    encodeBills(
       decodeBills({
         batches: [
           {
             batchId,
-            addedBy: people.owner!.personId,
+            addedBy,
             addedAt: at,
             chatId,
             widgetId: "sim-bill-widget",
@@ -72,6 +73,11 @@ const billBatch = (dismissed: boolean) => async (sim: SimHandle) => {
       }),
     ),
   );
+}
+
+const billBatch = (dismissed: boolean) => async (sim: SimHandle) => {
+  const { agents, people } = await seedFor(sim);
+  await sim.addRule(billBatchRule(people.owner!.personId, agents.finance!.ownerChatId, dismissed));
 };
 const billRulesHit = [listBills + ":replace"];
 const dismissBill = "Dismiss: " + billing;
@@ -81,12 +87,14 @@ const billBatchRecipe = {
 };
 const look = steps(waitFor("Money"), tap("Money"), waitFor("To look at"), tap("To look at"));
 const moneyRules = attentionCount(1).rules ?? [];
-const decodePulse = Schema.decodeUnknownSync(KinPulseEvent);
+const pulseCodec = Schema.toCodecJson(KinPulseEvent);
+const decodePulse = Schema.decodeUnknownSync(pulseCodec);
+const encodePulse = Schema.encodeSync(pulseCodec);
 const moneySnapshot = moneyRules.find(
   (rule) => rule.match.method === "kin.pulse.subscribe",
 )?.action;
 if (moneySnapshot?.kind !== "replace") throw new Error("No seeded attention snapshot");
-const money = decodePulse(JSON.parse(JSON.stringify(moneySnapshot.value)));
+const money = decodePulse(moneySnapshot.value);
 if (money._tag !== "snapshot") throw new Error("Expected an attention snapshot");
 const fact = money.read.facts[0]!;
 const pending = "The print workshop is still waiting on this deposit";
@@ -97,18 +105,21 @@ const showAlongside = (text: string, alongside: string) => ({
 const asideRules = attentionRecordAside.rules.filter(
   (rule) => rule.match.method === "kin.pulse.subscribe",
 );
-const readOnlyFact = replace("kin.pulse.subscribe", {
-  ...money,
-  read: {
-    ...money.read,
-    facts: [
-      {
-        ...fact,
-        subject: { kind: "agent", key: "print-watch", title: "Print monitoring needs attention" },
-      },
-    ],
-  },
-});
+const readOnlyFact = replace(
+  "kin.pulse.subscribe",
+  encodePulse({
+    ...money,
+    read: {
+      ...money.read,
+      facts: [
+        {
+          ...fact,
+          subject: { kind: "agent", key: "print-watch", title: "Print monitoring needs attention" },
+        },
+      ],
+    },
+  }),
+);
 const scroll = (text: string) => ({ text, scroll: "down" as const });
 const setAside = org + "/work/" + record;
 

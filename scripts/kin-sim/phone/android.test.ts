@@ -15,6 +15,9 @@ import {
 import { requireWitness } from "./witness.ts";
 import { agentDevice } from "../capture/agent-device.ts";
 import { BRAND_CACHE, brandCacheDirectory } from "../brand/copy.ts";
+import { assertWireRule } from "../core/rules.ts";
+import { phoneCase } from "../scenarios/chat-shell/phone.ts";
+import { billBatchRule } from "./overrides/shell-a/collections.ts";
 import storeUpdate from "../scenarios/chat-shell/phone/update/store.ts";
 import agentPageGone from "../scenarios/other/agent-page-gone.ts";
 import noHost from "../scenarios/other/no-host.ts";
@@ -190,6 +193,18 @@ it("uses the store link and button for the platform without opening the link", (
   }
 });
 
+it("refuses the unmeasurable Android avatar host and keeps it as an iPhone witness", () => {
+  for (const id of ["phone.avatar.kinds", "phone.chat.bar-working"]) {
+    const scenario = phoneCase(id);
+    expect(() => planPhone(scenario, "kin-dev", "android")).toThrow(
+      "no measurable KinFitted avatar host",
+    );
+    expect(planPhone(scenario, "kin-dev", "ios").witness.rendered).toEqual({
+      component: "KinFitted",
+    });
+  }
+});
+
 it("requires the simulated read failure alongside Android's rendered copy", () => {
   for (const [scenario, androidText, iosText] of [
     [noHost, "Avalon Flow isn't on that computer", "No server with Avalon Flow"],
@@ -208,6 +223,37 @@ it("requires the simulated read failure alongside Android's rendered copy", () =
   }
   expect(planPhone(agentPageGone, "kin-dev", "android").witness.scroll).toBe("down");
   expect(planPhone(agentPageGone, "kin-dev", "ios").witness.scroll).toBeUndefined();
+});
+
+it("sends encoded attention fixtures through the simulator rule validator", () => {
+  for (const id of [
+    "phone.attention.aside-note",
+    "phone.attention.aside-liftable",
+    "phone.attention.item",
+    "phone.attention.item-no-open",
+  ]) {
+    for (const platform of ["ios", "android"] as const) {
+      const rules = planPhone(phoneCase(id), "kin-dev", platform).scenario.rules;
+      expect(rules?.some(({ match }) => match.method === "kin.pulse.subscribe")).toBe(true);
+      for (const rule of rules ?? []) expect(() => assertWireRule(rule)).not.toThrow();
+    }
+  }
+});
+
+it("sends an open draft expense through the bill-batch fixture", () => {
+  const rule = billBatchRule("kin-default-owner", "sim-finance-chat", false);
+  expect(() => assertWireRule(rule)).not.toThrow();
+  expect(rule.action).toMatchObject({
+    kind: "replace",
+    value: {
+      bills: expect.arrayContaining([
+        expect.objectContaining({ expense: expect.objectContaining({ state: "open" }) }),
+      ]),
+    },
+  });
+  const dismissed = billBatchRule("kin-default-owner", "sim-finance-chat", true);
+  expect(() => assertWireRule(dismissed)).not.toThrow();
+  expect(dismissed.action).toMatchObject({ kind: "replace", value: { bills: [] } });
 });
 
 it("checks the requested Android theme and font multiplier on the rendered tree", () => {
