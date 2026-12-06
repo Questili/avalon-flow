@@ -1,7 +1,11 @@
 import { chatScenario, phone, web } from "./fixtures.ts";
 
 export default chatScenario("chart", "Inline chart in an agent reply", {
-  covers: [...web("card", "chart.shown"), ...phone("card.chart.figure")],
+  covers: [
+    ...web("card", "chart.shown"),
+    "web.chart-inline-visual.empty-view-legend-length-0",
+    ...phone("card.chart.figure"),
+  ],
   setup: async (sim) => {
     const [call] = await sim.agentSay({
       agent: "chief",

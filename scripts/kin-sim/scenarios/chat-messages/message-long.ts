@@ -20,7 +20,11 @@ const longText = [
   .replace(" |\n\n| MockupPress", " |\n| MockupPress");
 
 export default backlogScene("message-long", "A large markdown reply with a wide table", {
-  covers: [...web("message", "huge-body"), ...phone("message.markdown-long", "message.wide-table")],
+  covers: [
+    ...web("message", "huge-body"),
+    "web.message-markdown.variant-open",
+    ...phone("message.markdown-long", "message.wide-table"),
+  ],
   messages: [{ body: longText }],
   steps: [{ do: "scroll", target: "MockupPressLargeFormatProofingRushOrder2026December" }],
   settle: { text: "MockupPressLargeFormatProofingRushOrder2026December" },
