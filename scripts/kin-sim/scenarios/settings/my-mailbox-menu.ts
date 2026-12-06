@@ -7,6 +7,6 @@ export default settings({
   page: "connections",
   covers: ["web.your-own-mailbox.menu"],
   setup: mailboxFixture("active"),
-  steps: [tap("Connect another mailbox"), scroll('css=[role=menuitem]:text-is("Google")')],
+  steps: [tap("Connect another mailbox"), scroll("css=[role=menu] [role=menuitem] >> nth=0")],
   phone: "Settings → Your mailbox",
 });
