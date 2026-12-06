@@ -3,6 +3,7 @@ import {
   KinChatMembersResult,
   KinMessageId,
   KinWidgetId,
+  KinWakeupId,
   ThreadId,
   KinChatStreamEvent,
   KinOrgsListResult,
@@ -10,7 +11,9 @@ import {
   type KinMessage,
   type KinReaction,
   type KinWidget,
+  type KinPresence,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import type { SimRule, SimScenario } from "../../types.ts";
 
@@ -104,6 +107,7 @@ export function backlogScene(
     }>;
     readonly rules?: ReadonlyArray<SimRule>;
     readonly draft?: string;
+    readonly working?: { readonly label: string; readonly state?: KinPresence["state"] };
   },
 ) {
   const {
@@ -113,6 +117,7 @@ export function backlogScene(
     cards = [],
     reactions = [],
     draft,
+    working,
     rules = [],
     ...scene
   } = options;
@@ -218,6 +223,7 @@ export function backlogScene(
           removedAt: null,
         };
       });
+      const runStarted = working === undefined ? at : DateTime.formatIso(DateTime.nowUnsafe());
       const backlog: Backlog = {
         _tag: "backlog",
         messages: rows,
@@ -225,6 +231,21 @@ export function backlogScene(
         lastSeq: rows.length,
         readSeq: rows.length,
         reactions: chips,
+        ...(working === undefined
+          ? {}
+          : {
+              presence: [
+                {
+                  agentId: agent.agentId,
+                  wakeupId: KinWakeupId.make(`sim-${name}-wake`),
+                  startedByPersonId: who.personId,
+                  state: working.state ?? "working",
+                  label: working.label,
+                  startedAt: runStarted,
+                  since: runStarted,
+                },
+              ],
+            }),
         ...(draft === undefined
           ? {}
           : {

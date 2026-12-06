@@ -96,6 +96,11 @@ async function perform(
         await sim.offline(step.ms);
       } else if (step.target === "browser:fast-forward" && step.ms !== undefined) {
         await page.clock.fastForward(step.ms);
+      } else if (step.target?.startsWith("rule:")) {
+        const id = step.target.slice(5);
+        if (!(await sim.state()).rules.some((rule) => rule.id === id && rule.hits > 0)) {
+          throw new Error(`The scenario did not exercise rule ${id}`);
+        }
       } else if (step.target?.startsWith("busy:")) {
         await page
           .getByRole("button", { name: step.target.slice(5), exact: true })
@@ -198,6 +203,13 @@ async function main() {
         storageState,
       });
       try {
+        if (
+          scenario.steps?.some(
+            ({ do: action, target }) => action === "tap" && target === "Copy text",
+          )
+        ) {
+          await context.grantPermissions(["clipboard-write"], { origin: sim.web });
+        }
         await context.addInitScript(
           ({ origin, mode }) => {
             if (location.origin === origin)
