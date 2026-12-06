@@ -1,3 +1,4 @@
+import { PERSONAL_RUN_TOOLS } from "../scheduled/personalTools.ts";
 import * as ScheduledTasks from "../triggers/scheduledTasks.ts";
 import * as DeferralFlow from "../triggers/deferralFlow.ts";
 import * as KinTriggerInbox from "../triggers/KinTriggerInbox.ts";
@@ -1837,8 +1838,13 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           // A group chat's thread lists what its rules allow of the same tools.
           const group = [];
           for (const tool of read)
-            if (yield* visibleOnKinEndpoint(tool.name, ThreadId.make("kin-shared:lead-group")))
+            if (yield* visibleOnKinEndpoint(tool.name, ThreadId.make("kin-shared:lead-group"))) {
+              assert.isTrue(
+                PERSONAL_RUN_TOOLS.has(tool.name),
+                `Unclassified personal-run tool: ${tool.name}`,
+              );
               group.push(tool);
+            }
           return {
             names,
             t3: LEAD_T3_TOOLS.filter((name) => names.includes(name)),
@@ -3013,7 +3019,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         expect
           .soft(yield* call("kin_schedule", laterRun))
           .toContain(
-            "This turn read text from a connected service, so it can't set up a schedule now. Say what you would set up and ask the owner to type a go-ahead. Don't offer a kin_ask card: a tap can't set up a schedule. The owner's next message can.",
+            "This turn read text from a connected service, so it can't set up a schedule now. Say what you would set up and ask the person to request it in their own words. Don't offer a kin_ask card: a tap can't set up a schedule.",
           );
         expect
           .soft(yield* call("kin_cancel", { itemId: "earlier-routine", sourceEventId }))

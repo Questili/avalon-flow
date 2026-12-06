@@ -43,6 +43,7 @@ import {
   askedIn,
   askersDirectChat,
   effectiveAudience,
+  turnAsker,
   turnChat,
   type TurnAudience,
 } from "./Audience.ts";
@@ -107,7 +108,14 @@ import { ownerZone } from "../work/recordRows.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
 import { DAY_MS } from "../durations.ts";
 import { keySentSql } from "../chat/keySent.ts";
-import { ownTypedSql } from "./awaySet.ts";
+import { ownTypedSql, ownTypedTurn } from "./awaySet.ts";
+import {
+  MEMBER_SCHEDULE_LIMIT,
+  dropPersonalReminderSetup,
+  memberScheduleRoom,
+  recordPersonalSetup,
+} from "../scheduled/personal.ts";
+import { personAccess } from "../scheduled/rows.ts";
 import { knownArguments } from "../mcp/knownArguments.ts";
 
 const text = Schema.String.check(Schema.isMaxLength(100_000));
@@ -195,7 +203,7 @@ export const DeferInput = Schema.Struct({
   due: deferDue,
   onDue: Schema.Literals(["remind", "start", "ask", "chase"]).annotate({
     description:
-      "What happens when it comes due. remind: you are woken to remind them of it; nothing starts. start: Avalon Flow asks on a card whether to start it, move it or cancel it; nothing starts on its own. Work meant to begin then is start, never remind.",
+      "What happens when it comes due. remind: posts a person's reminder without an agent run. start: Avalon Flow asks on a card whether to start it, move it or cancel it; nothing starts on its own. Work meant to begin then is start, never remind.",
   }),
   ask: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))).annotate({
     description:
@@ -543,7 +551,8 @@ export const authority = Layer.effect(
               (yield* sql`SELECT 1 FROM kin_lead_tool_calls WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}
                 -- A schedule is saved, and a review posted, when its call runs; neither waits for the turn's end.
                 AND call_key NOT LIKE 'schedule:%' AND call_key NOT LIKE 'github-review:%'
-                AND call_key NOT LIKE 'setup:%' LIMIT 1`).length > 0,
+                AND call_key NOT LIKE 'setup:%' AND call_key NOT LIKE 'personal-schedule:%' LIMIT 1`)
+                .length > 0,
           };
         },
         Effect.mapError((error) =>
@@ -677,40 +686,6 @@ const make = Effect.gen(function* () {
     return { chatId: input.chatId, shared: true, alone: false };
   });
   /**
-   * A turn someone else reads sets only a reminder: its asker's own, in their chat with this lead,
-   * or one for the chat it was asked in.
-   */
-  const reminderTurn = Effect.fn("LeadMemory.reminderTurn")(function* (
-    scope: McpInvocationScope,
-    input: typeof DeferInput.Type,
-  ) {
-    const { ctx, audience } = yield* turn(scope);
-    const place = yield* placeFor(ctx, input);
-    if (audience === "owner_only") return { ctx, chatId: place.chatId, forChat: place.shared };
-    // `replaces` is checked in `cancelOwn`: only a reminder this asker may change, in this chat.
-    if (
-      input.onDue !== "remind" ||
-      !(
-        place.alone ||
-        place.shared ||
-        (yield* askersDirectChat(ctx, input.chatId).pipe(provideSql))
-      )
-    )
-      return yield* invalid(SHARED_REFUSAL);
-    return { ctx, chatId: place.chatId, forChat: place.shared };
-  });
-  /** A routine: in a turn someone else reads, only for the chat it was asked in or the asker alone. */
-  const routineTurn = Effect.fn("LeadMemory.routineTurn")(function* (
-    scope: McpInvocationScope,
-    input: typeof ScheduleInput.Type,
-  ) {
-    const { ctx, audience } = yield* turn(scope);
-    const place = yield* placeFor(ctx, input);
-    if (audience !== "owner_only" && !place.alone && !place.shared)
-      return yield* invalid(SHARED_REFUSAL);
-    return { ctx, chatId: place.chatId, forChat: place.shared };
-  });
-  /**
    * A shared chat's own reminder or routine, set by this lead, changed from a turn asked in that
    * chat: by whoever asked for it, the owner or a co-owner. Anyone else is told who can.
    */
@@ -840,6 +815,104 @@ const make = Effect.gen(function* () {
         AND e.wakeup_id = ${ctx.wakeupId} AND e.event_id = ${eventId} AND e.tag = 'chat.message'
       ORDER BY e.event_id`;
     return row === undefined ? undefined : { person: KinPersonId.make(row.owner) };
+  });
+  const personalSetups = Semaphore.makeUnsafe(1);
+  // The item cap spans all leads, including a reminder still staged in a different lead's turn.
+  const lockedSetup = <A, E, R>(
+    orgId: KinOrgId,
+    agentId: KinAgentId,
+    operation: Effect.Effect<A, E, R>,
+  ) => locked(orgId, agentId, personalSetups.withPermits(1)(operation));
+  const memberOnly =
+    "Teammates can only set schedules and reminders for themselves, from their own message in their direct chat with this agent.";
+  const ownerOnly =
+    "Only the owner's own message can set up a scheduled task. Ask the owner to say what to run and when.";
+  const checkItemLimit = Effect.fn("LeadMemory.checkScheduledItemLimit")(function* (
+    ctx: Effect.Success<ReturnType<typeof resolve>>,
+    id: KinMemoryItemId,
+    kind: "schedule" | "deferral",
+    personId: KinPersonId | undefined,
+    sourceEventId: string,
+    replacing?: string,
+  ) {
+    if (
+      personId !== undefined &&
+      !(yield* memberScheduleRoom(sql, ctx, personId, id, kind, sourceEventId, replacing))
+    )
+      return yield* invalid(
+        `You already have ${MEMBER_SCHEDULE_LIMIT} scheduled items. Delete one in Scheduled before adding another.`,
+      );
+  });
+  const scheduledSetup = Effect.fn("LeadMemory.scheduledSetup")(function* (
+    scope: McpInvocationScope,
+    input: typeof ScheduleInput.Type | typeof DeferInput.Type,
+  ) {
+    const { ctx, audience } = yield* turn(scope);
+    const schedule = "days" in input;
+    const asker = yield* turnAsker(ctx).pipe(provideSql);
+    const member = asker !== null && !(yield* ownerLevel(ctx.orgId, asker).pipe(provideSql));
+    const place = member ? undefined : yield* placeFor(ctx, input);
+    if (
+      place !== undefined &&
+      audience !== "owner_only" &&
+      !(
+        place.alone ||
+        place.shared ||
+        (!schedule &&
+          input.onDue === "remind" &&
+          (yield* askersDirectChat(ctx, input.chatId).pipe(provideSql)))
+      )
+    )
+      return yield* invalid(SHARED_REFUSAL);
+    if (
+      !(yield* outsideToolAllowed(ctx, schedule ? "kin_schedule" : "kin_defer", input).pipe(
+        provideSql,
+      ))
+    )
+      return yield* invalid(schedule ? OUTSIDE_SCHEDULE_REFUSAL : OUTSIDE_REFUSAL);
+    yield* checkSource(ctx, input.sourceEventId);
+    const source = (yield* writerAuthority.resolve(ctx.orgId, ctx.wakeupId)).sources.get(
+      input.sourceEventId,
+    );
+    if (source === undefined) return yield* missing();
+    if (member) {
+      const speaker = yield* ownTypedTurn(ctx).pipe(provideSql);
+      if (
+        speaker === null ||
+        speaker.personId !== asker ||
+        speaker.chatId !== input.chatId ||
+        !speaker.eventIds.includes(input.sourceEventId) ||
+        source.trust !== "member" ||
+        (schedule ? input.checkIn === true : input.onDue !== "remind" || input.ask !== undefined)
+      )
+        return yield* invalid(memberOnly);
+      if (
+        (yield* outsideRead(ctx).pipe(provideSql)) ||
+        (yield* followsOutsideRead(ctx.orgId, ctx.wakeupId).pipe(provideSql))
+      )
+        return yield* invalid(schedule ? OUTSIDE_SCHEDULE_REFUSAL : OUTSIDE_REFUSAL);
+      const access = yield* personAccess(sql, ctx.orgId, asker);
+      if (access?.access !== "member") return yield* invalid(memberOnly);
+      return {
+        ctx,
+        chatId: KinChatId.make(speaker.chatId),
+        forChat: false,
+        source,
+        member: asker,
+        setter: asker,
+      };
+    }
+    if (place === undefined) return yield* invalid(memberOnly);
+    if (!schedule) {
+      if (audience !== "owner_only" && input.onDue !== "remind")
+        return yield* invalid(SHARED_REFUSAL);
+      if (audience !== "owner_only" && !(yield* ownerSaid(ctx, input.sourceEventId)))
+        return yield* invalid(memberOnly);
+      return { ctx, chatId: place.chatId, forChat: place.shared, source };
+    }
+    const owner = source.trust === "owner" ? yield* ownerSaid(ctx, input.sourceEventId) : undefined;
+    if (owner === undefined) return yield* invalid(ownerOnly);
+    return { ctx, chatId: place.chatId, forChat: place.shared, source, setter: owner.person };
   });
   const checkSource = Effect.fn("LeadMemory.checkSource")(function* (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
@@ -1020,6 +1093,7 @@ const make = Effect.gen(function* () {
     sourceEventId: string,
     /** `replaces` takes only an open item: one already cancelled is refused, as before. */
     replacing = false,
+    checkOnly = false,
   ) {
     yield* checkSource(ctx, sourceEventId);
     // A turn someone else reads learns nothing of an item that isn't its asker's own reminder.
@@ -1083,7 +1157,7 @@ const make = Effect.gen(function* () {
           );
           if (asked !== undefined && asked.chatId !== head.chat) return false;
         }
-        if (staged !== undefined) return { outcome: "stopped" as const };
+        if (checkOnly || staged !== undefined) return { outcome: "stopped" as const };
         const now = yield* Clock.currentTimeMillis;
         if (head.every !== undefined) {
           yield* pauseTriggers(ctx.orgId, [scheduledTaskTriggerId(itemId)], now).pipe(
@@ -1120,9 +1194,11 @@ const make = Effect.gen(function* () {
       ...(head.due === null ? {} : { due: head.due }),
       note: cancelNote(allowed),
     };
+    if (checkOnly) return { ...cancelled, told: Effect.void };
     if (staged !== undefined) {
       const digest = yield* hash({ cancel: itemId, sourceEventId });
       yield* writer.dropStagedDeferral(ctx.orgId, ctx.wakeupId, itemId);
+      yield* dropPersonalReminderSetup(sql, ctx, itemId);
       // An identical retry of the setup must not stage the cancelled deferral again.
       yield* sql`UPDATE kin_lead_tool_calls SET request_hash = ${digest}
         WHERE org_id = ${ctx.orgId} AND wakeup_id = ${ctx.wakeupId} AND call_key = ${`item:${itemId}`}`;
@@ -1156,6 +1232,17 @@ const make = Effect.gen(function* () {
     yield* checkSource(ctx, sourceEventId);
     if (schedule.deletedAt !== null && !cancelling)
       return yield* invalid(`${schedule.scheduleId} is already cancelled.`);
+    const typed = yield* ownTypedTurn(ctx).pipe(provideSql);
+    if (
+      typed !== null &&
+      typed.personId === schedule.saidBy &&
+      typed.chatId === schedule.chatId &&
+      schedule.audience === "owner_only" &&
+      schedule.checkIn === 0 &&
+      schedule.agentId === ctx.agentId &&
+      typed.eventIds.includes(sourceEventId)
+    )
+      return;
     // Checked again here: a join may have aborted the turn since `notes`.
     if (
       (yield* effectiveAudience(ctx).pipe(provideSql)) !== "owner_only" &&
@@ -1715,20 +1802,13 @@ const make = Effect.gen(function* () {
       );
     }, Effect.mapError(failure)),
     defer: Effect.fn("LeadMemory.defer")(function* (scope, input) {
-      const { ctx } = yield* reminderTurn(scope, input);
-      return yield* locked(
+      const { ctx } = yield* turn(scope);
+      return yield* lockedSetup(
         ctx.orgId,
         ctx.agentId,
         Effect.gen(function* () {
           // Again under the lock: a join may have aborted the turn since.
-          const { ctx, chatId, forChat } = yield* reminderTurn(scope, input);
-          if (!(yield* outsideToolAllowed(ctx, "kin_defer", input).pipe(provideSql)))
-            return yield* invalid(OUTSIDE_REFUSAL);
-          yield* checkSource(ctx, input.sourceEventId);
-          const source = (yield* writerAuthority.resolve(ctx.orgId, ctx.wakeupId)).sources.get(
-            input.sourceEventId,
-          );
-          if (!source) return yield* missing();
+          const { ctx, chatId, forChat, source, member } = yield* scheduledSetup(scope, input);
           const [chat] =
             yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${ctx.orgId} AND chat_id = ${chatId}`;
           if (!chat) return yield* missing();
@@ -1748,9 +1828,20 @@ const make = Effect.gen(function* () {
             input.replaces === undefined || retried
               ? undefined
               : yield* KinSchedules.readSchedule(sql, ctx.orgId, input.replaces);
-          // A native schedule is cancelled only once its replacement is staged.
+          const oldReminder =
+            input.replaces !== undefined && !retried && member !== undefined
+              ? input.replaces
+              : undefined;
+          if (oldReminder !== undefined) {
+            if (replaced !== undefined) return yield* invalid(SHARED_REFUSAL);
+            yield* cancelOwn(ctx, oldReminder, input.sourceEventId, true, true);
+          }
+          yield* checkItemLimit(ctx, id, "deferral", member, input.sourceEventId, oldReminder);
           const cut =
-            replaced === undefined && input.replaces !== undefined && !retried
+            member === undefined &&
+            replaced === undefined &&
+            input.replaces !== undefined &&
+            !retried
               ? yield* cancelOwn(ctx, input.replaces, input.sourceEventId, true)
               : undefined;
           if (replaced !== undefined && replaced.deletedAt === null)
@@ -1779,16 +1870,40 @@ const make = Effect.gen(function* () {
             // Out of the team's memory, whoever set it.
             sensitive: true,
           };
+          const stage = writer.stage(ctx.orgId, ctx.wakeupId, {
+            path: `deferrals/${id}.md`,
+            createOnly: true,
+            content: `---\n${stringify(fields)}---\n${input.what}\n`,
+            sourceEventId: input.sourceEventId,
+          });
           yield* receipt(
             ctx,
             `item:${id}`,
             { ...input, itemId: id },
-            writer.stage(ctx.orgId, ctx.wakeupId, {
-              path: `deferrals/${id}.md`,
-              createOnly: true,
-              content: `---\n${stringify(fields)}---\n${input.what}\n`,
-              sourceEventId: input.sourceEventId,
-            }),
+            member === undefined
+              ? stage
+              : Effect.acquireUseRelease(
+                  recordPersonalSetup(sql, ctx, id, "deferral", input.sourceEventId, member),
+                  () =>
+                    oldReminder === undefined
+                      ? stage
+                      : stage.pipe(
+                          Effect.andThen(
+                            cancelOwn(ctx, oldReminder, input.sourceEventId, true).pipe(
+                              Effect.onError(() =>
+                                writer
+                                  .dropStagedDeferral(ctx.orgId, ctx.wakeupId, id)
+                                  .pipe(Effect.orDie),
+                              ),
+                              Effect.asVoid,
+                            ),
+                          ),
+                        ),
+                  (recorded, exit) =>
+                    recorded.length > 0 && Exit.isFailure(exit)
+                      ? dropPersonalReminderSetup(sql, ctx, id).pipe(Effect.orDie)
+                      : Effect.void,
+                ),
           );
           yield* recordSetup(ctx, id, "deferral").pipe(provideSql);
           if (cut !== undefined) yield* cut.told;
@@ -1855,15 +1970,14 @@ const make = Effect.gen(function* () {
       );
     }, Effect.mapError(failure)),
     schedule: Effect.fn("LeadMemory.schedule")(function* (scope, input) {
-      const { ctx } = yield* routineTurn(scope, input);
-      return yield* locked(
+      const { ctx } = yield* turn(scope);
+      return yield* lockedSetup(
         ctx.orgId,
         ctx.agentId,
         Effect.gen(function* () {
           // Again under the lock: a join may have aborted the turn since.
-          const { ctx, chatId, forChat } = yield* routineTurn(scope, input);
-          if (!(yield* outsideToolAllowed(ctx, "kin_schedule", input).pipe(provideSql)))
-            return yield* invalid(OUTSIDE_SCHEDULE_REFUSAL);
+          const { ctx, chatId, forChat, setter, member } = yield* scheduledSetup(scope, input);
+          if (setter === undefined) return yield* invalid(ownerOnly);
           // A feed of watched numbers is the numbers card's to change, and its ids are its own.
           if (
             input.replaces !== undefined &&
@@ -1878,32 +1992,9 @@ const make = Effect.gen(function* () {
             return yield* invalid(
               "That id is a feed's. Leave itemId out and Avalon Flow picks one.",
             );
-          yield* checkSource(ctx, input.sourceEventId);
-          const source = (yield* writerAuthority.resolve(ctx.orgId, ctx.wakeupId)).sources.get(
-            input.sourceEventId,
-          );
-          // Mirrors kin_defer's provenance, and narrows it: a scheduled run may start work, so
-          // only the owner's own message sets one up, never a tap, reaction, event or member.
-          const [event] = yield* sql<{ json: string }>`SELECT json FROM kin_events
-            WHERE org_id = ${ctx.orgId} AND wakeup_id = ${ctx.wakeupId}
-              AND event_id = ${input.sourceEventId} ORDER BY event_id`;
-          const decoded = event === undefined ? undefined : yield* decodeEvent(event.json);
-          if (!source || decoded === undefined) return yield* missing();
-          if (source.trust !== "owner" || decoded._tag !== "chat.message")
-            return yield* invalid(
-              "Only the owner's own message can set up a scheduled task. Ask the owner to say what to run and when.",
-            );
-          const [message] = yield* sql`SELECT 1 FROM kin_messages
-            WHERE org_id = ${ctx.orgId} AND message_id = ${decoded.messageId}
-              AND chat_id = ${decoded.chatId} ORDER BY message_id`;
           const [chat] =
             yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${ctx.orgId} AND chat_id = ${chatId}`;
-          if (!chat || !message) return yield* missing();
-          const owner = yield* ownerSaid(ctx, input.sourceEventId);
-          if (owner === undefined)
-            return yield* invalid(
-              "Only the owner's own message can set up a scheduled task. Ask the owner to say what to run and when.",
-            );
+          if (!chat) return yield* missing();
           const id =
             input.itemId ??
             KinMemoryItemId.make(
@@ -1929,7 +2020,7 @@ const make = Effect.gen(function* () {
                   chatId,
                   ...(forChat ? { audience: "shared" as const } : {}),
                   sourceEvent: input.sourceEventId,
-                  saidBy: owner.person,
+                  saidBy: setter,
                   title: input.title ?? capText(input.what, 120),
                   prompt: input.what,
                   every: onHostClock(input.at, days, zone, KinSchedules.hostTimeZone(), now),
@@ -1948,6 +2039,9 @@ const make = Effect.gen(function* () {
               !(yield* setUpHere(ctx, id, "schedule").pipe(provideSql))
             )
               return yield* new Writer.MemoryConflict({ existingId: id });
+            yield* checkItemLimit(ctx, id, "schedule", member, input.sourceEventId);
+            if (member !== undefined)
+              yield* recordPersonalSetup(sql, ctx, id, "schedule", input.sourceEventId, member);
             yield* save(id, false, kept);
             yield* recordSetup(ctx, id, "schedule").pipe(provideSql);
           });
@@ -1979,7 +2073,17 @@ const make = Effect.gen(function* () {
               ctx,
               `schedule:${replaced.scheduleId}`,
               { ...input, itemId: replaced.scheduleId },
-              save(replaced.scheduleId, true, replaced),
+              (member === undefined
+                ? Effect.void
+                : recordPersonalSetup(
+                    sql,
+                    ctx,
+                    replaced.scheduleId,
+                    "schedule",
+                    input.sourceEventId,
+                    member,
+                  )
+              ).pipe(Effect.andThen(save(replaced.scheduleId, true, replaced))),
             );
             yield* snapshotSource(ctx, replaced.scheduleId, true).pipe(provideSql);
             return { itemId: replaced.scheduleId };

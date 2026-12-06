@@ -13,6 +13,7 @@ import * as Repository from "../chat/KinChatRepository.ts";
 import { iso } from "../dayText.ts";
 import { MINUTE_MS } from "../durations.ts";
 import { notice } from "../scheduled/notice.ts";
+import { nativeLane, LOST_SETUP } from "../scheduled/personal.ts";
 import { scheduledTaskWidgetId } from "../handler/kinds/task.ts";
 import { makeCardWriter } from "../lead/LeadDelivery.ts";
 import * as KinTriggerInbox from "./KinTriggerInbox.ts";
@@ -46,11 +47,13 @@ export const makeNativeTap = Effect.fn("KinSchedules.makeNativeTap")(function* (
 
   const refuse = Effect.fn("KinSchedules.refuseNativeTap")(function* (
     row: KinSchedule,
+    lane: Effect.Success<ReturnType<typeof nativeLane>>,
     pressedAt: number,
     receipt: string,
     now: number,
   ) {
     const { orgId, scheduleId } = row;
+    const why = lane === "missing" ? LOST_SETUP : refused;
     const widget = yield* repo.getWidget({
       orgId,
       widgetId: scheduledTaskWidgetId(orgId, scheduleId),
@@ -66,20 +69,30 @@ export const makeNativeTap = Effect.fn("KinSchedules.makeNativeTap")(function* (
           widget.value,
           {
             ...card.value,
-            lastRun: { at: iso(pressedAt), status: "skipped", note: refused },
+            lastRun: { at: iso(pressedAt), status: "skipped", note: why },
           },
           now,
         );
     }
-    const [chat] = yield* sql<{ chatId: string }>`SELECT c.chat_id AS "chatId"
+    if (lane === "missing" || lane === "closed") return;
+    const [chat] =
+      lane === "owner"
+        ? yield* sql<{ chatId: string }>`SELECT c.chat_id AS "chatId"
       FROM kin_leads l JOIN kin_chats c ON c.org_id = l.org_id AND c.chat_id = l.owner_chat_id
       WHERE l.org_id = ${orgId} AND l.agent_id = ${row.agentId}
         AND c.kind = 'direct' AND c.archived_at IS NULL
-      ORDER BY c.chat_id LIMIT 1`;
-    if (chat !== undefined) {
-      const message = yield* notice(orgId, KinChatId.make(chat.chatId), receipt, refused, now).pipe(
-        Effect.provideService(Repository.KinChatRepository, repo),
-      );
+      ORDER BY c.chat_id LIMIT 1`
+        : [];
+    const destination = lane === "owner" ? chat?.chatId : row.chatId;
+    if (destination !== undefined) {
+      const message = yield* notice(
+        orgId,
+        KinChatId.make(destination),
+        receipt,
+        refused,
+        now,
+        lane === "owner" ? "owner" : "chat",
+      ).pipe(Effect.provideService(Repository.KinChatRepository, repo));
       if (Option.isSome(hub))
         yield* sql.afterCommit(hub.value.publish({ type: "message.posted", orgId, message }));
     }
@@ -94,6 +107,7 @@ export const makeNativeTap = Effect.fn("KinSchedules.makeNativeTap")(function* (
     const pressedAt = row.runNowAt;
     if (row.deletedAt === null) {
       const now = yield* Clock.currentTimeMillis;
+      const lane = yield* nativeLane(sql, row);
       const run = `tap:${SecureRandom.uuidV4Unsafe()}:manual`;
       const expired = now - pressedAt >= HANDOFF_LIMIT_MS;
       const task = expired ? undefined : yield* readNativeTask(sql, row.taskId);
@@ -103,8 +117,14 @@ export const makeNativeTap = Effect.fn("KinSchedules.makeNativeTap")(function* (
         !matchesNativeTask(row, task)
           ? null
           : yield* threads.getThreadShell(row.inboxThreadId);
-      if (task === undefined || thread === null || !matchesNativeInbox(task, thread))
-        yield* refuse(row, pressedAt, `ns:${row.taskId}:${run}`, now);
+      if (
+        task === undefined ||
+        thread === null ||
+        !matchesNativeInbox(task, thread) ||
+        lane === "missing" ||
+        lane === "closed"
+      )
+        yield* refuse(row, lane, pressedAt, `ns:${row.taskId}:${run}`, now);
       else {
         const fire = yield* nativeFire(row, run, now, now);
         if (!(yield* inbox.put(fire, now)))

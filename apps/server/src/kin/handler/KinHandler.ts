@@ -9,6 +9,7 @@ import { unlessSealed } from "../replay/sealed.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import {
+  ALLOWANCE_WAIT,
   HANDED_OFF,
   clearWait,
   markAdmission,
@@ -16,6 +17,7 @@ import {
   scheduledGate,
   targetOf,
 } from "../scheduled/runs.ts";
+import { notice } from "../scheduled/notice.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -73,6 +75,7 @@ type FireError = { readonly _tag: string };
 type Committed = {
   readonly afterCommit?: Effect.Effect<void, FireError>;
   readonly settledOnHandoff?: true | "agent";
+  readonly countsAsFailure?: boolean;
   readonly hold?: true;
 };
 type Act = Effect.Effect<(typeof Outcome.Type & Committed) | undefined, FireError>;
@@ -183,6 +186,34 @@ const make = Effect.gen(function* () {
         const target = targetOf(fire);
         if (gate.kind !== "run") {
           if (gate.kind === "wait") {
+            if (gate.notice !== undefined) {
+              const { row, chatId } = gate.notice;
+              yield* recordRun(
+                results,
+                orgId,
+                row.id,
+                `${fireId}:allowance`,
+                now,
+                ALLOWANCE_WAIT,
+                false,
+              );
+              yield* updateScheduleCard(results, orgId, row.itemId, now, (card) => ({
+                ...card,
+                lastRun: { at: fire.dueAt, status: "skipped", note: ALLOWANCE_WAIT },
+              }));
+              const message = yield* notice(
+                orgId,
+                KinChatId.make(chatId),
+                `${fireId}:allowance`,
+                ALLOWANCE_WAIT,
+                now,
+                "chat",
+              ).pipe(Effect.provideService(Repository.KinChatRepository, results.repo));
+              if (results.hub._tag === "Some")
+                yield* sql.afterCommit(
+                  results.hub.value.publish({ type: "message.posted", orgId, message }),
+                );
+            }
             yield* noteOutcome(orgId, fireId, {
               outcome: "skipped",
               code: gate.until === null ? "schedule_paused" : "scheduled_limit",
@@ -221,7 +252,8 @@ const make = Effect.gen(function* () {
         const acted = yield* sql.withTransaction(act).pipe(Effect.result);
         if (acted._tag === "Success") {
           if (acted.success === undefined) return undefined;
-          const { afterCommit, hold, settledOnHandoff, ...outcome } = acted.success;
+          const { afterCommit, hold, settledOnHandoff, countsAsFailure, ...outcome } =
+            acted.success;
           if (hold === true) {
             yield* noteOutcome(orgId, fireId, {
               ...outcome,
@@ -246,6 +278,7 @@ const make = Effect.gen(function* () {
                   : settledOnHandoff === "agent"
                     ? HANDED_OFF
                     : (outcome.reason ?? "The scheduled run did not finish."),
+                countsAsFailure,
               );
           }
           yield* clearWait(sql, fire);

@@ -16,3 +16,9 @@ export const markedKey = Effect.fnUntraced(function* (writer: {
 }) {
   return writer.codingAgentKey ?? (yield* CodingAgentCall);
 });
+
+/** SQL for the name of the coding-agent key a `table` row came through; NULL when none did. */
+export const CODING_AGENT_NAME = (table: "kin_record_changes" | "kin_record_comments") =>
+  `CASE WHEN ${table}.coding_agent_key IS NULL THEN NULL
+    ELSE COALESCE((SELECT k.label FROM kin_tasks_keys k WHERE k.org_id = ${table}.org_id
+      AND k.session_id = ${table}.coding_agent_key), 'Coding agent') END`;

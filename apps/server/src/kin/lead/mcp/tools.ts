@@ -326,7 +326,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("kin_defer", {
     ...shared,
     description:
-      'Set a reminder or one-time follow-up: what, due (a time with offset, from the Owner time line), onDue and chatId. A bare number with sleep, wait or pause is seconds ("sleep for 60" is due 60 s after the message). When the owner corrects a time, pass the old reminder or follow-up as replaces so only the new one fires; never a scheduled task, whose repeats that would end (kin_schedule moves one). A step with a client (a call, a mail, a follow-up), or something a person is to do on a day with no time ("remind me to send Meera the link on Thursday"), is a record_create task due that day instead. In a chat others read, only onDue remind.',
+      "Set a reminder or one-time follow-up: what, due (a time with offset, from the Owner time line), onDue and chatId. A bare number with sleep, wait or pause is seconds (\"sleep for 60\" is due 60 s after the message). For a corrected time, pass the old one as replaces (use kin_schedule for repeats). Use record_create for a client step or an owner's dated to-do with no time, not a teammate's explicit personal reminder. Teammates: onDue remind only in their own direct chat with you.",
     parameters: Lead.DeferInput,
     success: Lead.DeferResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
@@ -341,7 +341,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("kin_schedule", {
     ...shared,
     description:
-      'Set up a recurring task, only when the owner\'s own message this turn asked: what (the instruction, in their terms), at (HH:MM in the owner\'s own time, as they said it; Avalon Flow keeps it at that hour through clock changes), days (0 Sunday to 6 Saturday) and chatId. Each run you get the instruction, do the work and post the results; a run missed by over 10 minutes is skipped. replaces swaps an existing task for this one. Edit on its card: ask what to change, then call with replaces; Delete: kin_cancel. One time only: kin_defer. A number to watch against a limit, or to fetch on a schedule: numbers_watch. A check-in: checkIn with around true; move one with its id (Your check-ins) in replaces. A plain time is exact; "around" or "-ish" is around.',
+      'Set up recurring work from a person\'s own message (teammates: only their direct chat with you): what (the instruction, in their terms), at (HH:MM in the owner\'s own time, as they said it; Avalon Flow keeps it at that hour through clock changes), days (0 Sunday to 6 Saturday) and chatId. Run with the setter\'s permissions and post in its chat. Runs over 10 minutes late skip. replaces swaps an existing task for this one. Edit on its card: ask what to change, then call with replaces; Delete: kin_cancel. One time only: kin_defer. A number to watch against a limit, or to fetch on a schedule: numbers_watch. A check-in: checkIn with around true; move one with its id (Your check-ins) in replaces. A plain time is exact; "around" or "-ish" is around.',
     parameters: Lead.ScheduleInput,
     success: Lead.ItemResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

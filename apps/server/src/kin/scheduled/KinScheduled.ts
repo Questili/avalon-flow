@@ -1,4 +1,5 @@
 import { isSealed } from "../replay/sealed.ts";
+import { LOST_SETUP } from "./personal.ts";
 import {
   kinOwnerLevel,
   type KinPersonAccess,
@@ -81,8 +82,19 @@ function permissions(viewer: Viewer, row: SourceRow, sealed: boolean) {
     resume: canResume(viewer, row),
     delete: manager,
     runNow:
-      own && !row.completed && !row.ownerLeft && !locked && (row.kind !== "native" || row.on === 1),
-    edit: own && row.kind === "native" && row.repeats === 1 && !row.completed && !row.ownerLeft,
+      own &&
+      !row.setupMissing &&
+      !row.completed &&
+      !row.ownerLeft &&
+      !locked &&
+      (row.kind !== "native" || row.on === 1),
+    edit:
+      own &&
+      !row.setupMissing &&
+      row.kind === "native" &&
+      row.repeats === 1 &&
+      !row.completed &&
+      !row.ownerLeft,
   };
 }
 const ownTiming = (row: SourceRow, schedule: KinTriggerSchedule) => {
@@ -233,7 +245,9 @@ const make = Effect.gen(function* () {
               row.pausedBy === null
                 ? null
                 : { personId: KinPersonId.make(row.pausedBy), name: row.pausedName ?? "" },
-            note: row.note ?? (row.ownerLeft === 1 ? "The person who set it has left." : null),
+            note: row.setupMissing
+              ? LOST_SETUP
+              : (row.note ?? (row.ownerLeft === 1 ? "The person who set it has left." : null)),
           },
       lastRun,
       can: {
@@ -323,6 +337,7 @@ const make = Effect.gen(function* () {
       const { row, viewer, can } = yield* lookup(actor, input);
       if (!paused(row)) return;
       if (!can.resume) {
+        if (row.setupMissing) return yield* refused(LOST_SETUP);
         if (row.ownerLeft)
           return yield* refused("No one can resume an item set by someone who has left.");
         if (row.ownerAccess === "owner" && viewer.personId !== row.ownerId)
@@ -385,13 +400,15 @@ const make = Effect.gen(function* () {
       const { row, can } = yield* lookup(actor, input);
       if (!can.runNow)
         return yield* refused(
-          row.ownerId !== actor.personId
-            ? "Only the person who set it can run it now."
-            : row.pausedByOwner === 1
-              ? "Only the owner or a co-owner can lift this pause before you can run it."
-              : row.kind === "native" && row.on === 0
-                ? "Resume this item before running it now."
-                : "This item has already finished.",
+          row.setupMissing
+            ? LOST_SETUP
+            : row.ownerId !== actor.personId
+              ? "Only the person who set it can run it now."
+              : row.pausedByOwner === 1
+                ? "Only the owner or a co-owner can lift this pause before you can run it."
+                : row.kind === "native" && row.on === 0
+                  ? "Resume this item before running it now."
+                  : "This item has already finished.",
         );
       const now = yield* Clock.currentTimeMillis;
       const { orgId } = input;

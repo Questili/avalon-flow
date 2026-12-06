@@ -295,8 +295,8 @@ features:
     roles: { owner: both, co_owner: both, lead: both, member: both }
     tools: [kin_defer, kin_schedule, kin_cancel]
     note: >-
-      Anyone sets their own reminders in their chat with an agent and gets them there; repeating
-      ones are the owner's and co-owners'.
+      Teammates set personal reminders and recurring work in their own direct chat with an agent,
+      and the results go there.
     proof:
       - apps/server/src/kin/triggers/deferrals.test.ts
       - apps/server/src/kin/lead/LeadMemory.shared.test.ts

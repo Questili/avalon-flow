@@ -6,12 +6,20 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { SALES_SHARED_TOOLS } from "../sales/policies.ts";
-import { aborted, askedIn, askersDirectChat, effectiveAudience, turnChat } from "./Audience.ts";
+import {
+  aborted,
+  askedIn,
+  askersDirectChat,
+  effectiveAudience,
+  SHARED_REFUSAL,
+  turnChat,
+} from "./Audience.ts";
 import { billToolAllowed } from "./billsOnly.ts";
 import { triageToolAllowed } from "./outsideTriage.ts";
 import { reviewToolAllowed } from "./outsideReview.ts";
 import { boundIssue } from "../github/boundIssue.ts";
 import { boundReview } from "../github/boundReview.ts";
+import { PERSONAL_RUN_REFUSAL, personalRunMayUse } from "../scheduled/personalTools.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
 
 type Turn = {
@@ -92,7 +100,12 @@ const chatReminder: Condition = Effect.fnUntraced(function* (turn, args) {
 
 /** A routine for the chat it was asked in, or the asker alone; who may set one is `LeadMemory`'s. */
 const chatRoutine: Condition = Effect.fnUntraced(function* (turn, args) {
-  return field(args, "alone") === true || (yield* sharedAsked(turn, field(args, "chatId")));
+  const chatId = field(args, "chatId");
+  return (
+    field(args, "alone") === true ||
+    (typeof chatId === "string" && (yield* askersDirectChat(turn, chatId))) ||
+    (yield* sharedAsked(turn, chatId))
+  );
 });
 
 /**
@@ -311,19 +324,25 @@ export const sharedToolAllowed = Effect.fn("KinSharedTools.allowed")(
  * what `SHARED_TOOLS` allows. The gate runs it before every call; services whose writes outlive
  * the call run it again inside them.
  */
-export const toolAdmitted = Effect.fn("KinSharedTools.admitted")(
-  function* (turn: Turn, name: string, args: unknown) {
-    if (yield* aborted(turn)) return false;
+export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
+  function* (turn: Turn, name: string, args: unknown, confined = false) {
+    if (yield* aborted(turn)) return SHARED_REFUSAL;
+    if ((yield* personalRunMayUse(turn, name, args)) === false) return PERSONAL_RUN_REFUSAL;
+    if (confined) return undefined;
+    const refusal = name === "money_in_check" ? MONEY_IN_CHECK_REFUSAL : SHARED_REFUSAL;
     const triage = yield* triageToolAllowed(turn, name);
-    if (triage !== undefined) return triage;
+    if (triage !== undefined) return triage ? undefined : refusal;
     const review = yield* reviewToolAllowed(turn, name, args);
-    if (review !== undefined) return review;
+    if (review !== undefined) return review ? undefined : refusal;
     const bills = yield* billToolAllowed(turn, name, args);
-    if (bills !== undefined) return bills;
-    if ((yield* effectiveAudience(turn)) === "owner_only") return true;
-    return yield* sharedToolAllowed(turn, name, args);
+    if (bills !== undefined) return bills ? undefined : refusal;
+    if ((yield* effectiveAudience(turn)) === "owner_only") return undefined;
+    return (yield* sharedToolAllowed(turn, name, args)) ? undefined : refusal;
   },
   Effect.catchCause((cause) =>
-    Effect.logWarning("Kin tool check failed; refusing", { cause }).pipe(Effect.as(false)),
+    Effect.logWarning("Kin tool check failed; refusing", { cause }).pipe(Effect.as(SHARED_REFUSAL)),
   ),
 );
+
+export const toolAdmitted = (turn: Turn, name: string, args: unknown) =>
+  toolRefusal(turn, name, args).pipe(Effect.map((refusal) => refusal === undefined));

@@ -304,15 +304,29 @@ const make = Effect.gen(function* () {
       scheduledId("once", item.id),
       agentReminder ? (agent ?? null) : undefined,
     ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-    return { agentReminder, agentId: agent?.agentId };
+    const personalSource =
+      plan.onDue === "remind" &&
+      item.trust === "member" &&
+      item.for_chat !== true &&
+      item.chat !== undefined &&
+      item.source_event !== undefined
+        ? { chat: item.chat, sourceEvent: item.source_event }
+        : undefined;
+    return { agentReminder, agentId: agent?.agentId, personalSource };
   });
 
   const refreshDeferralIndex = Effect.fn("KinTriggerService.refreshDeferralIndex")(function* (
     item: SyncItem,
     plan: DeferralPlan,
   ) {
-    const { agentId } = yield* indexDeferral(item, plan);
+    const { agentId, personalSource } = yield* indexDeferral(item, plan);
     const next = agentId ?? null;
+    if (personalSource !== undefined)
+      yield* sql`UPDATE kin_deferral_runs SET snapshot_json = json_set(snapshot_json, '$.source',
+        json_object('chat', ${personalSource.chat}, 'sourceEvent', ${personalSource.sourceEvent}))
+        WHERE org_id = ${item.orgId} AND item_id = ${item.id} AND json_valid(snapshot_json)
+          AND (json_extract(snapshot_json, '$.source.sourceEvent') IS NOT ${personalSource.sourceEvent}
+            OR json_extract(snapshot_json, '$.source.chat') IS NOT ${personalSource.chat})`;
     yield* sql`UPDATE kin_deferral_runs SET snapshot_json = CASE WHEN ${next} IS NULL
         THEN json_remove(snapshot_json, '$.reminderAgent')
         ELSE json_set(snapshot_json, '$.reminderAgent', ${next}) END
@@ -348,6 +362,7 @@ const make = Effect.gen(function* () {
         if (plan.armed && item !== undefined) {
           const snapshot = yield* encodeSnapshot({
             ...deferralSnapshot(item, github),
+            ...(reminder?.personalSource === undefined ? {} : { source: reminder.personalSource }),
             ...(reminder?.agentId === undefined ? {} : { reminderAgent: reminder.agentId }),
           });
           const inserted = yield* sql`

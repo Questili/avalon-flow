@@ -1,5 +1,6 @@
 import { unlessSealed } from "../replay/sealed.ts";
-import { projectSchedulePause } from "../scheduled/cardState.ts";
+import { nativeLane, LOST_SETUP } from "../scheduled/personal.ts";
+import { pausedCard, projectSchedulePause } from "../scheduled/cardState.ts";
 import { rememberSchedule } from "../scheduled/rows.ts";
 import { scheduledMoved } from "../scheduled/wait.ts";
 import {
@@ -258,6 +259,7 @@ const make = Effect.gen(function* () {
   const ticks = yield* Scheduler.Scheduler;
   const schedules = yield* KinSchedules.KinSchedules;
   const handler = yield* KinHandler.KinHandler;
+  const cards = yield* LeadDelivery.makeCardWriter;
   const stageManualFires = yield* makeNativeTap();
   const projects = yield* ProjectService.ProjectService;
   /**
@@ -297,12 +299,22 @@ const make = Effect.gen(function* () {
         );
         continue;
       }
+      const lane = yield* nativeLane(sql, row);
+      if (lane === "closed") continue;
+      if (lane === "missing") {
+        if (Option.isSome(widget) && card !== undefined && card.pauseNote !== LOST_SETUP)
+          yield* cards.update(widget.value, pausedCard(card, LOST_SETUP), now);
+        continue;
+      }
       const every = KinSchedules.everyOf(task, row.looseAt) ?? card?.every;
       if (every === undefined) continue;
       // A check-in has no card to post (`writeCard`).
       if (Option.isNone(widget) && row.checkIn === 1) continue;
       const chatOwn = yield* sharedChatOf(sql, orgId, sourceOf(row));
-      const askedBy = chatOwn === undefined ? undefined : yield* askerOf(sql, orgId, row.saidBy);
+      const askedBy =
+        chatOwn === undefined && lane === "owner"
+          ? undefined
+          : yield* askerOf(sql, orgId, row.saidBy);
       // A room's own shows its title only while everyone there could read where it was set.
       const titled = chatOwn === undefined || (yield* wordsReadable(sql, orgId, row.sourceEvent));
       const state = {
@@ -333,7 +345,25 @@ const make = Effect.gen(function* () {
           ? chatOwn.chatId
           : yield* cardChatFor(sql, orgId, row.chatId, lead?.ownerChatId ?? null);
       yield* sql.withTransaction(
-        write({ orgId, kind: "native", itemId: row.scheduleId, chatId, state, closed: false, now }),
+        Effect.gen(function* () {
+          const current = yield* KinSchedules.readSchedule(sql, orgId, row.scheduleId);
+          if (
+            current === undefined ||
+            current.deletedAt !== null ||
+            current.sourceEvent !== row.sourceEvent ||
+            (yield* nativeLane(sql, current)) !== lane
+          )
+            return;
+          yield* write({
+            orgId,
+            kind: "native",
+            itemId: row.scheduleId,
+            chatId: lane === "owner" ? chatId : row.chatId,
+            state,
+            closed: false,
+            now,
+          });
+        }),
       );
     }
   });
@@ -487,6 +517,8 @@ export const layer = Layer.effect(KinScheduledTasks, make).pipe(
   Layer.provideMerge(KinSchedules.layer),
 );
 
-export const layerWithHandler = layer.pipe(Layer.provideMerge(KinHandler.layer));
+export const layerWithHandler = layer.pipe(
+  Layer.provideMerge(Layer.suspend(() => KinHandler.layer)),
+);
 
 export { isScheduledTask, scheduledTaskWidgetId };

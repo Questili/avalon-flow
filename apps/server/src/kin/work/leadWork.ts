@@ -55,7 +55,7 @@ import {
   codingAgentTextShown,
   expenseFileRefusal,
 } from "../lead/OutsideContent.ts";
-import { inCompanyChat, toolAdmitted } from "../lead/SharedTools.ts";
+import { inCompanyChat, toolRefusal } from "../lead/SharedTools.ts";
 import { heldUntil } from "../triggers/quietHold.ts";
 import { ownerLevel, ownerLevelAsked } from "../people/KinAccess.ts";
 import { sentMail, SentMailView } from "../connections/Sending.ts";
@@ -2229,8 +2229,8 @@ export const admitted = Effect.fn("KinWorkTools.admitted")(function* (
   tool: string,
   args: unknown,
 ) {
-  if (!(yield* toolAdmitted(lead, tool, args)))
-    return yield* new KinChatError({ reason: "not_allowed", message: SHARED_REFUSAL });
+  const message = yield* toolRefusal(lead, tool, args);
+  if (message !== undefined) return yield* new KinChatError({ reason: "not_allowed", message });
 });
 
 /**

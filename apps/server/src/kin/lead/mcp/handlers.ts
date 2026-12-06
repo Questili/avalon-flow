@@ -18,8 +18,7 @@ import { linkGithubItem } from "../../github/githubLink.ts";
 import { postIssueComment } from "../../github/boundIssue.ts";
 import { readRepo } from "../../github/repoRead.ts";
 import { askReview, postReview, readReviewDiff } from "../../github/reviewAsk.ts";
-import { SHARED_REFUSAL } from "../Audience.ts";
-import { toolAdmitted } from "../SharedTools.ts";
+import { toolRefusal } from "../SharedTools.ts";
 import {
   KinReplyBridge,
   KinReplySendError,
@@ -55,11 +54,11 @@ const admitted = (
   name: string,
   args: unknown,
 ) =>
-  toolAdmitted(lead, name, args).pipe(
-    Effect.flatMap((ok) =>
-      ok
+  toolRefusal(lead, name, args).pipe(
+    Effect.flatMap((message) =>
+      message === undefined
         ? Effect.void
-        : Effect.fail(new KinChatError({ reason: "not_allowed", message: SHARED_REFUSAL })),
+        : Effect.fail(new KinChatError({ reason: "not_allowed", message })),
     ),
   );
 

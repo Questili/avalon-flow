@@ -566,6 +566,13 @@ it.effect("a teammate's turn sets their own reminder, in their own chat, and not
     const sql = yield* SqlClient.SqlClient;
     yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at, direct_key)
       VALUES ('member-direct', ${orgId}, 'direct', 0, ${at}, ${`fixture-member:${leads.a}`})`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('member-in-direct', ${orgId}, 'member-direct', 'person', 'fixture-member', 'member', ${at})`;
+    yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+      author_member_id, author_role, kind, body, mentions_json, status, created_at)
+      VALUES ('member-message', ${orgId}, 'member-direct', 1, 'human', 'fixture-member',
+        'member-in-direct', 'member', 'text', 'Remind me tomorrow', '[]', 'posted', ${at})`;
+    yield* sql`UPDATE kin_events SET wakeup_id = NULL WHERE org_id = ${orgId} AND event_id = ${`event-${leads.a}`}`;
     yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
       VALUES ('member-said', ${orgId}, ${leads.a}, 'chat.message', 'P0',
         ${JSON.stringify({
@@ -601,7 +608,11 @@ it.effect("a teammate's turn sets their own reminder, in their own chat, and not
       const refused = yield* defer({ ...other, what: `Invented ${JSON.stringify(other)}` }).pipe(
         Effect.flip,
       );
-      assert.strictEqual(refused.message, SHARED_REFUSAL, JSON.stringify(other));
+      assert.include(
+        refused.message,
+        "Teammates can only set schedules and reminders",
+        JSON.stringify(other),
+      );
     }
     assert.lengthOf(staged, 1);
 
@@ -950,7 +961,7 @@ it.effect(
 );
 
 it.effect(
-  "in a group, a reminder is for the group, or the asker alone; a routine only on an owner-level word",
+  "a teammate cannot create scheduled items from a group, but can cancel their old group reminder",
   () =>
     Effect.gen(function* () {
       yield* setup;
@@ -983,17 +994,12 @@ it.effect(
           sourceEventId: `event-${leads.a}`,
           ...fields,
         }).pipe(Effect.flatMap((input) => service.defer(scopeOf(leads.a), input)));
-      assert.isString((yield* defer()).itemId);
-      assert.include(staged[0], "chat: group-chat");
-      assert.include(staged[0], "for_chat: true");
-      assert.isString((yield* defer({ what: "Invented: mine alone", alone: true })).itemId);
-      assert.include(staged[1], "chat: member-direct");
-      // Only a reminder: a start from a chat others read stays refused.
-      assert.strictEqual(
-        (yield* defer({ what: "Invented: start it", onDue: "start" }).pipe(Effect.flip)).message,
-        SHARED_REFUSAL,
-      );
-      // Who may set a routine is unchanged: an owner-level person's own message.
+      for (const input of [{}, { alone: true }, { onDue: "start" as const }])
+        assert.include(
+          (yield* defer(input).pipe(Effect.flip)).message,
+          "Teammates can only set schedules and reminders",
+        );
+      assert.isEmpty(staged);
       const routine = yield* decodeSchedule({
         what: "Invented: post what is open here",
         at: "09:00",
@@ -1006,7 +1012,7 @@ it.effect(
       );
       assert.strictEqual(
         routine.message,
-        "Only the owner's own message can set up a scheduled task. Ask the owner to say what to run and when.",
+        "Teammates can only set schedules and reminders for themselves, from their own message in their direct chat with this agent.",
       );
 
       // Cancelling the group's: whoever asked, the owner or a co-owner; anyone else is told who.
@@ -1047,7 +1053,7 @@ it.effect(
         VALUES (${orgId}, ${`wake-${leads.a}`}, 0, 'mail:invented')`;
       assert.strictEqual(
         (yield* defer({ what: "Invented: after reading the mail" }).pipe(Effect.flip)).message,
-        OUTSIDE_REFUSAL,
+        "Teammates can only set schedules and reminders for themselves, from their own message in their direct chat with this agent.",
       );
       yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE org_id = ${orgId}`;
       // After an outside read it didn't make, a turn sets nothing for the group.
@@ -1055,7 +1061,7 @@ it.effect(
         VALUES (${orgId}, ${`follows:wake-${leads.a}`}, 'mail:invented')`;
       assert.strictEqual(
         (yield* defer({ what: "Invented: after the mail" }).pipe(Effect.flip)).message,
-        OUTSIDE_REFUSAL,
+        "Teammates can only set schedules and reminders for themselves, from their own message in their direct chat with this agent.",
       );
     }).pipe(Effect.provide(layer)),
 );

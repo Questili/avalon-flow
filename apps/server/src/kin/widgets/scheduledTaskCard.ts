@@ -1,4 +1,5 @@
 import { isSealed } from "../replay/sealed.ts";
+import { LOST_SETUP } from "../scheduled/personal.ts";
 import {
   KIN_SCHEDULED_TASK_CARD_ACTIONS,
   KinChatError,
@@ -182,6 +183,7 @@ const applyNativeTap = Effect.fn("KinScheduledTasks.applyNativeTap")(function* (
   const [state] = yield* listScheduleStates(sql, schedule.orgId, schedule.scheduleId);
   if (state?.task === undefined || state.row.deletedAt !== null)
     return yield* invalid("This scheduled task was deleted.");
+  if (state.setupMissing && action !== "delete") return yield* invalid(LOST_SETUP);
   const enabled = state.on;
   const where = sql`org_id = ${schedule.orgId} AND task_id = ${schedule.taskId}`;
   switch (action) {

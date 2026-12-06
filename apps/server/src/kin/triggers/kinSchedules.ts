@@ -160,12 +160,13 @@ export const listScheduleStates = Effect.fn("KinScheduleLive.list")(function* (
     KinSchedule &
       ({ hasNativeTask: 0 } | (NativeTask & { hasNativeTask: 1 })) & {
         configuredOn: number;
+        setupMissing: number;
         live: number;
         ownerPersonId: string | null;
         nextRunAt: string | null;
       }
   >`SELECT ${sql.literal(COLUMNS)}, has_native_task AS "hasNativeTask",
-      configured_on AS "configuredOn", live, owner_person_id AS "ownerPersonId",
+      configured_on AS "configuredOn", setup_missing AS "setupMissing", live, owner_person_id AS "ownerPersonId",
       title, prompt, native_enabled AS enabled, project_id AS "projectId", thread_id AS "threadId",
       thread_mode AS "threadMode", schedule_type AS "scheduleType", time_of_day AS "timeOfDay",
       weekdays, next_run_at AS "nextRunAt"
@@ -177,6 +178,7 @@ export const listScheduleStates = Effect.fn("KinScheduleLive.list")(function* (
     task: row.hasNativeTask === 1 ? row : undefined,
     on: row.configuredOn === 1,
     live: row.live === 1,
+    setupMissing: row.setupMissing === 1,
     nextRunAt: row.nextRunAt,
     ownerPersonId: row.ownerPersonId,
   }));

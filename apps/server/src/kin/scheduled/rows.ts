@@ -1,4 +1,5 @@
 import { isSealed } from "../replay/sealed.ts";
+import { nativeSetupMissing, reminderSetupMissing } from "./personal.ts";
 import {
   type KinScheduledId,
   KinTriggerSchedule,
@@ -92,6 +93,7 @@ export interface SourceRow {
   readonly chatName: string | null;
   readonly on: number;
   readonly completed: number;
+  readonly setupMissing: number;
   readonly repeats: number;
   readonly agentRuns: number;
   readonly schedule: string;
@@ -127,7 +129,7 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
     SELECT s.org_id, 'native:' || s.schedule_id AS id, 'native' AS kind, s.schedule_id AS item_id,
       s.said_by AS owner_id, s.agent_id, s.chat_id, n.title,
       CASE WHEN s.content_sha256 IS NULL THEN '' ELSE n.prompt END AS words,
-      COALESCE(s.pending_enabled, n.enabled) AS on_switch,
+      COALESCE(s.pending_enabled, n.enabled) AS on_switch, ${nativeSetupMissing(sql)} AS setup_missing,
       json_extract(n.schedule_json, '$.type') = 'once' AND n.next_run_at IS NULL
         AND n.last_run_at IS NOT NULL AS completed,
       json_extract(n.schedule_json, '$.type') <> 'once' AS repeats, 1 AS agent_runs,
@@ -145,7 +147,7 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
         CASE WHEN json_valid(d.snapshot_json) THEN json_extract(d.snapshot_json, '$.reminderAgent') END,
         c.lead_agent_id, l.agent_id, CASE WHEN c.kind = 'direct'
         THEN substr(c.direct_key, instr(c.direct_key, ':') + 1) END), m.chat_id, m.title, m.words,
-      CASE WHEN d.item_id IS NOT NULL THEN 1 ELSE t.enabled AND NOT k.paused END,
+      CASE WHEN d.item_id IS NOT NULL THEN 1 ELSE t.enabled AND NOT k.paused END, ${reminderSetupMissing(sql)},
       d.item_id IS NOT NULL AND d.state NOT IN ('armed','snoozed'), d.item_id IS NULL,
       d.on_due IS NULL OR d.on_due <> 'remind'
         OR CASE WHEN json_valid(d.snapshot_json) THEN json_extract(d.snapshot_json, '$.reminderAgent') IS NOT NULL ELSE 0 END,
@@ -170,7 +172,7 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
   SELECT s.id, s.kind, s.item_id AS "itemId", s.owner_id AS "ownerId", p.display_name AS "ownerName",
     ${sql.literal(accessSql("p"))} AS "ownerAccess", p.removed_at IS NOT NULL AS "ownerLeft",
     s.title, s.words, s.agent_id AS "agentId", a.name AS "agentName", s.chat_id AS "chatId",
-    COALESCE(c.title, a.name) AS "chatName", s.on_switch AS "on", s.completed, s.repeats,
+    COALESCE(c.title, a.name) AS "chatName", s.on_switch AS "on", s.completed, s.repeats, s.setup_missing AS "setupMissing",
     s.agent_runs AS "agentRuns", s.schedule, s.owner_time AS "ownerTime", s.loose_at AS "looseAt",
     s.snoozed_until AS "snoozedUntil", s.zone, s.due_at AS "dueAt", s.due_state AS "dueState",
     s.next_at AS "nextAt", s.created_at AS "createdAt", s.finished_at AS "finishedAt", x.paused_at AS "pausedAt",

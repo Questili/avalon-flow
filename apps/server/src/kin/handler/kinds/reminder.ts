@@ -1,3 +1,10 @@
+import { notice } from "../../scheduled/notice.ts";
+import {
+  LOST_SETUP,
+  ownerRoutineSetter,
+  personalSetter,
+  privateDirectChat,
+} from "../../scheduled/personal.ts";
 import {
   KinAgentId,
   KinChatId,
@@ -547,6 +554,29 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
         return { outcome: "skipped", reason: "its record is set aside" } as const;
       }
       const [scheduled] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
+      const personal = yield* personalSetter(sql, orgId, itemId, "deferral", item?.source_event);
+      if (
+        scheduled?.setupMissing ||
+        (personal === undefined &&
+          item?.trust === "member" &&
+          item.for_chat !== true &&
+          item.source_event !== undefined &&
+          (scheduled === undefined || !(yield* ownerRoutineSetter(sql, orgId, scheduled.ownerId))))
+      )
+        return { outcome: "skipped", reason: LOST_SETUP, countsAsFailure: false } as const;
+      if (
+        personal !== undefined &&
+        (scheduled?.ownerId !== personal ||
+          scheduled.agentId === null ||
+          scheduled.chatId === null ||
+          ownChat?.chatId !== scheduled.chatId ||
+          !(yield* privateDirectChat(sql, orgId, scheduled.chatId, personal, scheduled.agentId)))
+      )
+        return {
+          outcome: "skipped",
+          reason: "The reminder can't reach its original chat.",
+        } as const;
+
       const stillForPerson = item !== undefined && (yield* reminderPerson(sql, item)) !== undefined;
       if (
         forPerson !== stillForPerson ||
@@ -641,7 +671,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
   });
   const giveUp = Effect.fn("KinHandler.giveUpReminder")(function* (
     fire: KinTriggerFired,
-    _now: number,
+    now: number,
     _permanent: boolean,
     title?: string,
   ) {
@@ -657,6 +687,35 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
     if (run?.onDue !== "remind" || (run.state !== "armed" && run.state !== "snoozed")) return;
     const name =
       (title ?? payload.subject.itemId).replace(/\s+/g, " ").trim() || payload.subject.itemId;
+    const snapshot = yield* decodeSnapshot(run.snapshot);
+    const itemId = payload.subject.itemId;
+    const personal = yield* personalSetter(
+      sql,
+      orgId,
+      itemId,
+      "deferral",
+      snapshot?.source?.sourceEvent,
+    );
+    if (personal !== undefined) {
+      const [row] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
+      if (
+        row?.chatId != null &&
+        row.agentId !== null &&
+        (yield* privateDirectChat(sql, orgId, row.chatId, personal, row.agentId))
+      )
+        yield* notice(
+          orgId,
+          KinChatId.make(row.chatId),
+          fire.fireId,
+          `Reminder "${name}" did not run.`,
+          now,
+          "chat",
+        ).pipe(Effect.provideService(Repository.KinChatRepository, repo));
+      return;
+    }
+    const [row] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
+    if (row?.setupMissing || (row === undefined && snapshot.source?.sourceEvent !== undefined))
+      return;
     yield* episodeNotice(
       orgId,
       "kin-reminder-failed:",
