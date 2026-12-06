@@ -187,8 +187,8 @@ export const webKitFile = (kit: WebKit, screen: Screen): ReviewedKit => {
     ...kit.findings
       .filter(
         (f) =>
-          f.elements[0] !== undefined &&
-          inScope(f.elements[0].selector) &&
+          // A page-level finding has no element to scope; a modal cannot hide what happened to the page.
+          (f.elements[0] === undefined || inScope(f.elements[0].selector)) &&
           ![
             "near-type-sizes",
             "button-heights",
@@ -204,7 +204,7 @@ export const webKitFile = (kit: WebKit, screen: Screen): ReviewedKit => {
             : "low",
         kind: f.code,
         message:
-          [
+          ([
             ...new Set(
               f.elements.slice(0, 4).map((el) =>
                 elementName({
@@ -214,7 +214,7 @@ export const webKitFile = (kit: WebKit, screen: Screen): ReviewedKit => {
                 }),
               ),
             ),
-          ].join(", ") +
+          ].join(", ") || "Page") +
           ": " +
           f.detail,
         boxes: f.elements.map(({ rect }) => box(rect)),

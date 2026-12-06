@@ -149,7 +149,7 @@ describe("desktop capture runtime", () => {
         expect(options?.env?.KIN_HOME).toBe(NodePath.join(home!, "sandbox"));
         expect(options?.env?.NODE_OPTIONS).toBeUndefined();
         const boot = options?.args?.[0];
-        expect(await NodeFSP.readFile(boot!, "utf8")).toContain("offscreen: true");
+        expect(await NodeFSP.readFile(boot!, "utf8")).toContain("const native = false");
         return {
           process: () => ({ pid: 123, exitCode: null, signalCode: null }),
           firstWindow: async () => ({ setDefaultTimeout: vi.fn() }),

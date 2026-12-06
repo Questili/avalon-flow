@@ -64,8 +64,11 @@ type WebSample = {
 export function readWebDesign(sample: WebSample): DesignFrame {
   const root = document.documentElement;
   const rootStyle = getComputedStyle(root);
-  const theme =
-    root.classList.contains("dark") || rootStyle.colorScheme === "dark" ? "dark" : "light";
+  const dark =
+    location.protocol === "chrome-error:"
+      ? matchMedia("(prefers-color-scheme: dark)").matches
+      : root.classList.contains("dark") || rootStyle.colorScheme === "dark";
+  const theme = dark ? "dark" : "light";
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;

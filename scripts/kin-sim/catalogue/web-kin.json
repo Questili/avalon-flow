@@ -98,6 +98,20 @@
     "label": "Avalon Flow desktop shell (teammate): Back on team"
   },
   {
+    "id": "desktop.kin-shell.deep-link",
+    "surface": "desktop",
+    "screen": "Avalon Flow desktop shell (teammate)",
+    "reach": "desktop app",
+    "state": "dialog:outside-device-link",
+    "roles": ["co-owner", "lead", "teammate"],
+    "source": "apps/desktop/src/kin/KinOsLinks.ts:42",
+    "cause": "OS handoff opens a device link",
+    "builds": ["desktop"],
+    "product": "avalon-flow",
+    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "label": "Avalon Flow desktop shell (teammate): Deep link"
+  },
+  {
     "id": "desktop.kin-shell.fullscreen",
     "screen": "Avalon Flow desktop shell window",
     "reach": "Open the teammate desktop shell on a disposable profile",
@@ -280,6 +294,20 @@
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
     "label": "Avalon Flow desktop shell (teammate): Open external"
+  },
+  {
+    "id": "desktop.kin-shell.owner-joined",
+    "surface": "desktop",
+    "screen": "Avalon Flow desktop shell",
+    "reach": "desktop app",
+    "state": "variant:page-owner-connected",
+    "roles": ["owner"],
+    "source": "apps/desktop/src/kin/KinShell.ts:347",
+    "cause": "The seeded owner redeems a browser pairing link in the shell",
+    "builds": ["desktop"],
+    "product": "avalon-flow",
+    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "label": "Avalon Flow desktop shell: Owner joined"
   },
   {
     "id": "desktop.kin-shell.sign-in-again",

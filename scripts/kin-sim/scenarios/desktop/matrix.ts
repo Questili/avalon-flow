@@ -1,19 +1,30 @@
-import { clickDesktopMenu, type DesktopSession } from "../../capture/desktop-runtime.ts";
+// @effect-diagnostics globalTimers:off -- the injected Electron code runs in the owned app process.
+import {
+  clickDesktopMenu,
+  openDesktopMenu,
+  dismissDesktopOverlay,
+  rightClickDesktopLink,
+  type DesktopSession,
+} from "../../capture/desktop-runtime.ts";
 import type { Host } from "../../capture/host.ts";
 import type { Role, WebAnchor } from "../../types.ts";
 import {
   disposableDevices,
+  deliverDesktopLink,
+  deviceLink,
   faultInvite,
   fixtureInviteReply,
   joinTeam,
   listener,
   paste,
   teamPage,
+  waitForJoin,
 } from "./fixtures.ts";
 
 export interface DesktopPreparation {
   readonly remembered?: string;
   readonly fixtureOrigin?: string;
+  readonly receipt?: () => ReadonlyArray<string>;
   readonly close?: () => Promise<void>;
 }
 
@@ -23,6 +34,9 @@ export interface DesktopCase {
   readonly as: Role;
   readonly anchors: ReadonlyArray<WebAnchor>;
   readonly ink: string;
+  readonly base?: "joined";
+  readonly native?: "menu" | "dialog";
+  readonly afterShot?: (session: DesktopSession) => Promise<void>;
   readonly prepare?: (host: Host) => Promise<DesktopPreparation>;
   readonly drive?: (
     session: DesktopSession,
@@ -71,9 +85,10 @@ const replyScenario = (id: string, title: string, copy: string, status: number) 
   teammate(`kin-shell.join.${id}`, title, [join, { target: `text:${copy}` }, noBack], {
     prepare: async () => {
       const fixture = await fixtureInviteReply(status);
-      return { fixtureOrigin: fixture.origin, close: fixture.close };
+      return { fixtureOrigin: fixture.origin, close: fixture.close, receipt: fixture.receipt };
     },
-    drive: (session, _host, prep) => faultInvite(session, prep.fixtureOrigin!, status),
+    drive: (session, _host, prep) => faultInvite(session, prep.fixtureOrigin!),
+    afterCapture: async (_session, prep) => prep.receipt!(),
   });
 
 export const supplementalDesktopEntries = [
@@ -87,11 +102,112 @@ export const supplementalDesktopEntries = [
 ] as const;
 
 export const desktopCases: ReadonlyArray<DesktopCase> = [
-  teammate("kin-shell.join", "Unlinked teammate desktop", [
-    join,
-    { target: "role:button:Join", disabled: true },
-    noBack,
-  ]),
+  teammate(
+    "kin-shell.join",
+    "Unlinked teammate desktop",
+    [join, { target: "role:button:Join", disabled: true }, noBack],
+    { base: "joined" },
+  ),
+  teammate(
+    "kin-shell.owner-joined",
+    "Seeded owner connects the desktop",
+    [{ target: "text:Avalon Flow notices" }, { ...join, hidden: true }],
+    {
+      as: "owner",
+      drive: (session, host) => joinTeam(session, host, "owner"),
+    },
+  ),
+  teammate(
+    "kin-shell.deep-link",
+    "A device invite arrives through the desktop link handler",
+    [join],
+    {
+      native: "dialog",
+      ink: "A link from outside Avalon Flow",
+      drive: async (session, host) => {
+        await deliverDesktopLink(session, await deviceLink(host, "teammate"));
+        return ["Delivered through Electron’s second-instance event for the owned window"];
+      },
+      afterShot: dismissDesktopOverlay,
+    },
+  ),
+  teammate(
+    "kin-shell.sign-in-again",
+    "An outside link asks before signing in again",
+    [{ target: "css:#root" }, { ...join, hidden: true }],
+    {
+      base: "joined",
+      native: "dialog",
+      ink: "already signed in there",
+      prepare: disposableDevices,
+      drive: async (session, host) => {
+        const proof = await joinTeam(session, host);
+        await deliverDesktopLink(session, await deviceLink(host, "teammate"));
+        return proof;
+      },
+      afterShot: dismissDesktopOverlay,
+    },
+  ),
+  teammate(
+    "kin-shell.switch-team",
+    "Pasting another team link asks before switching",
+    [join, { target: "css:#back-button", disabled: false }],
+    {
+      native: "dialog",
+      ink: "Join a different team's Avalon Flow",
+      prepare: async (host) => {
+        const devices = await disposableDevices(host);
+        const fixture = await listener((_req, res) => res.writeHead(404).end());
+        return {
+          fixtureOrigin: fixture.origin,
+          close: async () => {
+            try {
+              await fixture.close();
+            } finally {
+              await devices.close();
+            }
+          },
+        };
+      },
+      drive: async (session, host, prep) => {
+        const proof = await joinTeam(session, host);
+        await clickDesktopMenu(session, menuJoin);
+        await waitForJoin(session);
+        await paste(session, `${prep.fixtureOrigin!}/kin/invite#invented-invite`);
+        return proof;
+      },
+      afterShot: dismissDesktopOverlay,
+    },
+  ),
+  teammate(
+    "kin-shell.sign-out",
+    "Native sign-out confirmation",
+    [{ target: "css:#root" }, { ...join, hidden: true }],
+    {
+      base: "joined",
+      native: "dialog",
+      ink: "To come back, you'll need a new join link",
+      prepare: disposableDevices,
+      drive: async (session, host) => {
+        const proof = await joinTeam(session, host);
+        await clickDesktopMenu(session, "Sign Out…");
+        return proof;
+      },
+      afterShot: dismissDesktopOverlay,
+    },
+  ),
+  teammate("kin-shell.menu", "Avalon Flow native File menu", [join], {
+    native: "menu",
+    ink: "Use a Different Link",
+    drive: async (session) => openDesktopMenu(session, "File"),
+    afterShot: dismissDesktopOverlay,
+  }),
+  teammate("context-menu.edit", "Editable join link context menu", [join], {
+    native: "menu",
+    ink: "Select All",
+    drive: rightClickDesktopLink,
+    afterShot: dismissDesktopOverlay,
+  }),
   teammate(
     "kin-shell.join.not-a-link",
     "Refuse pasted prose",
@@ -214,13 +330,26 @@ export const desktopCases: ReadonlyArray<DesktopCase> = [
       drive: async (session, host) => {
         await joinTeam(session, host);
         const window = await session.app.browserWindow(session.page);
-        for (let i = 0; i < 4; i++) {
-          const loaded = session.page.waitForEvent("domcontentloaded");
-          void loaded.catch(() => undefined);
-          await window.evaluate((window) => window.webContents.forcefullyCrashRenderer());
-          await loaded;
-        }
-        return ["Four real renderer crashes in the owned Electron window"];
+        await window.evaluate(async (window) => {
+          for (let attempt = 0; attempt < 4; attempt++) {
+            await new Promise<void>((resolve, reject) => {
+              const contents = window.webContents;
+              const timeout = setTimeout(() => {
+                contents.removeListener("did-finish-load", loaded);
+                reject(new Error("The shell did not recover after the renderer crash"));
+              }, 10_000);
+              const loaded = () => {
+                clearTimeout(timeout);
+                resolve();
+              };
+              contents.once("did-finish-load", loaded);
+              contents.emit("render-process-gone", {}, { reason: "crashed", exitCode: 1 });
+            });
+          }
+        });
+        return [
+          "Four simulated Electron renderer-crash events exercised the shell’s recovery and reload path",
+        ];
       },
     },
   ),
@@ -228,9 +357,9 @@ export const desktopCases: ReadonlyArray<DesktopCase> = [
 
 export const desktopUnavailable: Readonly<Record<string, string>> = {
   "desktop.chrome.titlebar":
-    "Window chrome isn’t part of the offscreen renderer; needs an isolated native desktop.",
+    "The chrome is visible in native window captures. No differential recipe for normal titlebar chrome against the same window at this pose.",
   "desktop.kin-shell.fullscreen":
-    "Entering a macOS Space would change the active desktop; the native transition and renderer chrome need an isolated desktop.",
+    "Fullscreen requires a window manager and changes the fixed window bounds; the hidden Xvfb lane launches no window manager.",
   "desktop.kin-shell.fullscreen-exit":
     "Requires a real full-screen teammate window and observing its native exit and windowed chrome; an offscreen resize does not exercise that transition.",
   "desktop.kin-shell.start-maximized":
@@ -242,25 +371,15 @@ export const desktopUnavailable: Readonly<Record<string, string>> = {
   "desktop.menu.app":
     "Full-shell app menu, not a separate screen of branded teammate desktop; offscreen capture does not render macOS menus.",
   "desktop.menu.file":
-    "Branded macOS teammate shell has no File menu; other platform menus need their own isolated native desktop.",
+    "This ID describes the full coding shell. The branded teammate shell’s File menu is covered by desktop.kin-shell.menu.",
   "desktop.menu.edit":
-    "Open Edit in the branded shell and witness Select All; the OS menu has no offscreen renderer pixels.",
+    "Edit includes full coding shell actions (Paste as Text and Speech). The teammate menu has a different set of actions.",
   "desktop.menu.view":
-    "Open View in the branded shell and witness Actual Size; the OS menu has no offscreen renderer pixels.",
+    "View includes full coding shell actions (Developer Tools). The teammate menu has a different set of actions.",
   "desktop.menu.window":
-    "Open Window in the branded shell and witness Minimize; the OS menu has no offscreen renderer pixels.",
+    "The catalogue points to the full coding shell Window menu. The teammate menu has a different set of actions.",
   "desktop.menu.help":
-    "Open Help and witness Open Your Team's Avalon Flow in the Browser; the OS menu has no offscreen renderer pixels.",
-  "desktop.kin-shell.menu":
-    "Open the Avalon Flow menu and witness Use a Different Link and Sign Out; native menu presentation is disabled offscreen.",
-  "desktop.kin-shell.sign-out":
-    "Join as a teammate, select Sign Out, and witness the cancel-default native confirmation; OS dialogs are disabled offscreen.",
-  "desktop.kin-shell.sign-in-again":
-    "Join first and deliver a same-origin kin-dev link; never dispatch to the installed app. Witness Sign In Again in the native dialog on an isolated desktop.",
-  "desktop.kin-shell.switch-team":
-    "After joining, paste a link at a second loopback origin and witness the native Join/Cancel dialog; no native dialog pixels offscreen.",
-  "desktop.context-menu.edit":
-    "Right-click the editable join-link field and witness Paste / Select All in the native context menu; popup presentation is disabled offscreen.",
+    "The catalogue points to the full coding shell Help menu with Check for Updates. The teammate menu has a different set of actions.",
   "desktop.quit-hold":
     "The quit-shortcut overlay is wired by the full DesktopWindow, not by the branded KinShell. Do not use a stock T3 screenshot as branded proof.",
   "desktop.startup-recovery":
@@ -275,7 +394,7 @@ export const desktopUnavailable: Readonly<Record<string, string>> = {
   "desktop.kin-shell.open-external":
     "Opening a system browser is blocked to protect other running clients; the redirect-confirmation case needs an explicit outside-host gesture fixture.",
   "desktop.kin-shell.back-on-team":
-    "A failed switch restores the previous team and shows a native message; needs an authenticated former-team fixture plus a second origin and native dialog evidence.",
+    "Needs a second-origin join attempt to fail after confirmation, the original authenticated team to reappear, and the recovery notice to be witnessed.",
   "desktop.kin-shell.sign-out.clear-failed":
     "Needs a real storage-clear failure after accepting the native Sign Out dialog; not safely induced by the stock shell.",
   "desktop.kin-shell.switch.clear-failed":
@@ -289,9 +408,9 @@ export const desktopUnavailable: Readonly<Record<string, string>> = {
   "desktop.preview.passkey":
     "Requires a coding Preview WebAuthn ceremony and OS credential dialog; system credential access is out of scope.",
   "desktop.kin.desktop-notice":
-    "Displaying a real OS notice would enter the developer’s Notification Center; OS delivery not tested on this shared Mac.",
+    "The private X display has no notification daemon; the shell fences OS notification delivery.",
   "desktop.splash":
-    "The current desktop startup shows the connecting splash only with WSL-only enabled; this lane runs on macOS.",
+    "The full coding shell shows the WSL-only splash. The branded teammate shell starts no local backend.",
   "desktop.update.up-to-date":
     "Updater is gated to packaged production builds; a development shell cannot check a feed.",
   "desktop.update.available":

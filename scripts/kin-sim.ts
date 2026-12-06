@@ -24,6 +24,7 @@ const HELP = `kin-sim [--instance name] <command>
   panel [--file new.html]        print the control panel URL or write a local panel
   capture [--only ids] [--surface web|phone] [--out dir] [--reuse-instance name]
   capture --surface desktop --plan
+  capture --surface desktop --execute-on-isolated-desktop --scratch dir --brand-copy dir --out dir
   multi --out <new directory> [--only ids] [--width 390|1440]
   motion-review --only ids --out dir [--width 390|1440]
   coverage [run dir]             catalogued, authored, executable, and proven by surface and role

@@ -1,10 +1,11 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- owns only the isolated development Electron child.
+// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalConsole:off -- owns only the isolated development Electron child.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { _electron, type ElectronApplication, type Page } from "playwright-core";
 import { isInside, LIVE_T3, ROOT } from "../../kin-verify/instance.ts";
+import { desktopInput, type DesktopDisplay } from "./desktop-display.ts";
 import type { Theme } from "../types.ts";
 import { ensureOutsideProtected } from "./manifest.ts";
 
@@ -12,7 +13,7 @@ export const desktopBrand = {
   name: "Avalon Flow",
   build: "desktop-teammate",
   flag: "kin-desktop:on",
-  windowMode: "offscreen",
+  windowMode: "private-x11",
 } as const;
 
 export function loopbackOrigin(value: string) {
@@ -75,6 +76,7 @@ export function desktopBootstrap(
   home: string,
   profile: string,
   theme: Theme,
+  native = false,
 ) {
   return `
 const electron = require("electron");
@@ -87,7 +89,9 @@ const inside = (p) => {
   const relative = path.relative(home, p);
   return relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative);
 };
-if (app.isReady()) throw new Error("Desktop capture must install offscreen fences before ready");
+const native = ${native};
+if (app.isReady()) throw new Error("Desktop capture must install fixture fences before ready");
+if (native) app.disableHardwareAcceleration();
 if (process.platform === "darwin") {
   app.setActivationPolicy("accessory");
   app.setActivationPolicy = (policy) => {
@@ -96,9 +100,11 @@ if (process.platform === "darwin") {
   app.dock.hide();
   app.dock.show = async () => {};
 }
-app.focus = () => {};
-for (const method of ["show", "showInactive", "focus", "moveTop", "restore", "maximize"]) {
-  BrowserWindow.prototype[method] = () => {};
+if (!native) {
+  app.focus = () => {};
+  for (const method of ["show", "showInactive", "focus", "moveTop", "restore", "maximize"]) {
+    BrowserWindow.prototype[method] = () => {};
+  }
 }
 const guardedWindow = new Proxy(BrowserWindow, {
   construct(target, [options = {}]) {
@@ -106,11 +112,10 @@ const guardedWindow = new Proxy(BrowserWindow, {
     return Reflect.construct(target, [{
       ...options,
       show: false,
-      focusable: false,
-      fullscreen: false,
+      ...(!native ? { focusable: false, fullscreen: false } : {}),
       webPreferences: {
         ...options.webPreferences,
-        offscreen: true,
+        offscreen: !native,
         backgroundThrottling: false,
       },
     }]);
@@ -148,12 +153,14 @@ app.removeAsDefaultProtocolClient = () => false;
 shell.openExternal = async () => {};
 shell.openPath = async () => "Disabled for simulator capture";
 electron.Notification.prototype.show = () => {};
-electron.Menu.prototype.popup = () => {};
-dialog.showMessageBox = async (...args) => {
-  const options = args.at(-1);
-  const { buttons = [], cancelId } = options;
-  return { response: cancelId ?? Math.max(0, buttons.length - 1), checkboxChecked: false };
-};
+if (!native) {
+  electron.Menu.prototype.popup = () => {};
+  dialog.showMessageBox = async (...args) => {
+    const options = args.at(-1);
+    const { buttons = [], cancelId } = options;
+    return { response: cancelId ?? Math.max(0, buttons.length - 1), checkboxChecked: false };
+  };
+}
 for (const key of ["showMessageBoxSync", "showOpenDialogSync", "showSaveDialogSync", "showOpenDialog", "showSaveDialog"]) {
   dialog[key] = () => { throw new Error("No OS dialogs during desktop capture"); };
 }
@@ -167,6 +174,7 @@ export interface DesktopSession {
   readonly app: ElectronApplication;
   readonly page: Page;
   readonly pid: number;
+  readonly display?: DesktopDisplay;
 }
 
 type Launch = typeof _electron.launch;
@@ -209,6 +217,7 @@ export async function usingDesktop<A>(
     readonly width: number;
     readonly height: number;
     readonly remembered?: string;
+    readonly display?: DesktopDisplay;
   },
   run: (session: DesktopSession) => Promise<A>,
   launch: Launch = launchCheckoutElectron,
@@ -223,12 +232,13 @@ export async function usingDesktop<A>(
   const profile = NodePath.join(home, "chromium");
   const boot = NodePath.join(root, "boot.cjs");
   let app: ElectronApplication | undefined;
+  let pid: number | undefined;
   try {
     await NodeFSP.mkdir(state, { recursive: true, mode: 0o700 });
     await NodeFSP.writeFile(
       NodePath.join(state, "desktop-settings.json"),
       JSON.stringify({
-        mainWindowBounds: { x: 70, y: 65, width: input.width, height: input.height },
+        mainWindowBounds: { x: 24, y: 24, width: input.width, height: input.height },
       }),
     );
     if (input.remembered !== undefined)
@@ -238,7 +248,14 @@ export async function usingDesktop<A>(
       );
     await NodeFSP.writeFile(
       boot,
-      desktopBootstrap(NodePath.join(appPath, entryPoint), appPath, home, profile, input.theme),
+      desktopBootstrap(
+        NodePath.join(appPath, entryPoint),
+        appPath,
+        home,
+        profile,
+        input.theme,
+        input.display !== undefined,
+      ),
       { mode: 0o600 },
     );
     app = await launch({
@@ -247,6 +264,9 @@ export async function usingDesktop<A>(
         `--user-data-dir=${profile}`,
         "--use-mock-keychain",
         "--disable-backgrounding-occluded-windows",
+        ...(input.display
+          ? ["--ozone-platform=x11", "--disable-gpu", "--disable-dev-shm-usage"]
+          : []),
       ],
       cwd: ROOT,
       env: {
@@ -260,18 +280,27 @@ export async function usingDesktop<A>(
         APPDATA: NodePath.join(home, "AppData"),
         SHELL: "/bin/false",
         LANG: "en_US.UTF-8",
+        ...(input.display
+          ? {
+              ...input.display.env,
+              LIBGL_ALWAYS_SOFTWARE: "1",
+              DBUS_SESSION_BUS_ADDRESS: `unix:path=${root}/no-session-bus`,
+              GTK_USE_PORTAL: "0",
+              ...(input.theme === "dark" ? { GTK_THEME: "Adwaita:dark" } : {}),
+            }
+          : {}),
         VITE_DEV_SERVER_URL: origin,
         KIN_HOME: baseDir,
         T3CODE_HOME: baseDir,
         T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
-        T3CODE_ENVIRONMENT_LABEL: "Ambermill Studio desktop fixture",
+        T3CODE_ENVIRONMENT_LABEL: "Ambermill Studio test host",
         T3CODE_TELEMETRY_ENABLED: "false",
       },
-      timeout: 20_000,
+      timeout: 40_000,
     });
-    const pid = app.process().pid;
+    pid = app.process().pid;
     if (pid === undefined) throw new Error("No owned Electron PID");
-    const page = await app.firstWindow({ timeout: 18_000 });
+    const page = await app.firstWindow({ timeout: 25_000 });
     const observed = await app.evaluate(async ({ app, BrowserWindow, protocol }) => ({
       name: app.getName(),
       scheme: await protocol.isProtocolHandled("kin-dev"),
@@ -289,19 +318,24 @@ export async function usingDesktop<A>(
       !observed.name.startsWith(desktopBrand.name) ||
       !observed.scheme ||
       observed.windows.length !== 1 ||
-      !window?.offscreen ||
-      window.visible ||
-      window.focused ||
+      !window ||
+      (input.display ? window.offscreen : !window.offscreen || window.visible || window.focused) ||
       observed.home !== home ||
       !isInside(observed.userData, home) ||
       observed.sessionData !== profile
     )
-      throw new Error("Electron did not prove the branded, offscreen, isolated runtime");
-    page.setDefaultTimeout(10_000);
-    return await run({ app, page, pid });
+      throw new Error("Electron did not prove the branded, isolated runtime");
+    page.setDefaultTimeout(8_000);
+    if (input.display) await page.emulateMedia({ colorScheme: input.theme });
+    if (input.display)
+      console.log(`Electron PID ${pid} on private display ${input.display.env.DISPLAY}`);
+    return await run({ app, page, pid, ...(input.display ? { display: input.display } : {}) });
   } finally {
     try {
-      if (app) await stopDesktop(app);
+      if (app) {
+        await stopDesktop(app);
+        if (input.display) console.log(`Electron PID ${pid} exited`);
+      }
     } finally {
       await NodeFSP.rm(root, { recursive: true, force: true });
     }
@@ -319,4 +353,46 @@ export function clickDesktopMenu(session: DesktopSession, title: string) {
     if (window === undefined) throw new Error("Fixture has no window");
     item.click(item, window, {} as Electron.KeyboardEvent);
   }, title);
+}
+
+export async function desktopWindowState(session: DesktopSession) {
+  const window = await session.app.browserWindow(session.page);
+  try {
+    return await window.evaluate((current) => ({
+      bounds: current.getBounds(),
+      minimum: current.getMinimumSize(),
+      title: current.getTitle(),
+      visible: current.isVisible(),
+      minimized: current.isMinimized(),
+    }));
+  } finally {
+    await window.dispose();
+  }
+}
+
+export function openDesktopMenu(session: DesktopSession, label: string) {
+  return session.app.evaluate(({ BrowserWindow, Menu }, title) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    const submenu = Menu.getApplicationMenu()?.items.find((item) => item.label === title)?.submenu;
+    if (!window || !submenu) throw new Error("Branded native menu is unavailable");
+    submenu.popup({ window, x: 8, y: 36 });
+  }, label);
+}
+
+export async function dismissDesktopOverlay(session: DesktopSession) {
+  if (!session.display) throw new Error("Native input requires the owned X display");
+  await desktopInput(session.display, "escape");
+}
+
+export async function rightClickDesktopLink(session: DesktopSession) {
+  if (!session.display) throw new Error("Native input requires the owned X display");
+  const field = session.page.getByLabel("Join link", { exact: true });
+  await field.fill("an invented link");
+  const rect = await field.boundingBox();
+  if (!rect) throw new Error("Join link field is not visible");
+  const { bounds } = await desktopWindowState(session);
+  await desktopInput(session.display, {
+    x: Math.round(bounds.x + rect.x + rect.width / 2),
+    y: Math.round(bounds.y + rect.y + rect.height / 2),
+  });
 }
