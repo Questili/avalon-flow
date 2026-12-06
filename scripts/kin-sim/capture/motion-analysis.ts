@@ -6,7 +6,15 @@ export interface Input {
   readonly index: number;
   readonly action: WebAction["do"];
   readonly observedAt?: number;
-  readonly type: "pointerdown" | "pointerup" | "pointercancel" | "input" | "wheel";
+  readonly type:
+    | "pointerdown"
+    | "pointerup"
+    | "pointercancel"
+    | "input"
+    | "wheel"
+    | "touchend"
+    | "touchcancel";
+  readonly pointerType?: string;
   readonly at: number;
   readonly x?: number;
   readonly y?: number;
@@ -37,13 +45,85 @@ export interface Observations {
   readonly shifts: ReadonlyArray<Entry>;
   readonly longTasks: ReadonlyArray<Entry>;
   readonly scroll: ReadonlyArray<Scroll>;
+  readonly animated?: ReadonlyArray<Animated>;
   readonly geometry: ReadonlyArray<{ index: number; at: number; box: Box | null }>;
+}
+
+interface Animated {
+  readonly index: number;
+  readonly at: number;
+  readonly id: number;
+  readonly label: string;
+  readonly box: Box;
+  readonly opacity: number;
+  readonly transform: string;
+}
+
+export const MAX_CURVE_GAP_MS = 34;
+const MAX_ONSET_WINDOW_MS = 50;
+
+export function trajectory(observed: ReadonlyArray<Animated>, origin: number) {
+  const tracks = new Map<number, Animated[]>();
+  for (const item of observed) {
+    const track = tracks.get(item.id) ?? [];
+    track.push(item);
+    tracks.set(item.id, track);
+  }
+  return Array.from(tracks, ([id, frames]) => {
+    const samples = frames.map(({ at, box, opacity, transform }, i) => {
+      const previous = frames[i - 1];
+      const gapMs = previous ? at - previous.at : null;
+      const displacement = previous
+        ? Math.hypot(...box.map((value, j) => value - previous.box[j]!))
+        : 0;
+      return {
+        atMs: round(at - origin),
+        box,
+        opacity,
+        transform,
+        gapMs,
+        pxPerSec: gapMs ? round((1000 * displacement) / gapMs) : null,
+        opacityPerSec:
+          gapMs && previous ? round((1000 * (opacity - previous.opacity)) / gapMs) : null,
+        moving:
+          displacement > 0.05 ||
+          (previous !== undefined &&
+            (Math.abs(opacity - previous.opacity) > 0.005 || transform !== previous.transform)),
+      };
+    });
+    const active = samples.filter(({ moving }) => moving);
+    const maxGapMs = active.length ? Math.max(...active.map(({ gapMs }) => gapMs ?? 0)) : null;
+    return {
+      id,
+      label: frames[0]!.label,
+      samples,
+      changedIntervals: active.length,
+      maxGapMs,
+      quality:
+        active.length >= 5 && maxGapMs !== null && maxGapMs <= MAX_CURVE_GAP_MS
+          ? "sampled"
+          : "too coarse",
+    };
+  });
+}
+
+export function selectTrajectory(tracks: ReturnType<typeof trajectory>) {
+  const foreground = /(?:popup|sheet|panel|popover|menu|calendar)/i;
+  return tracks
+    .filter(
+      ({ label, quality }) =>
+        quality === "sampled" && !/^[A-Z][A-Z-]+$/.test(label) && !/backdrop/i.test(label),
+    )
+    .sort(
+      (a, b) =>
+        Number(foreground.test(b.label)) - Number(foreground.test(a.label)) ||
+        b.changedIntervals - a.changedIntervals,
+    )[0];
 }
 
 export interface Frame {
   readonly at: number;
   readonly pixels: Buffer;
-  readonly file: string;
 }
 
 export const thumbnail = { width: 320, height: 240 };
@@ -91,13 +171,15 @@ export function diff(a: Buffer, b: Buffer, width: number, region?: Box) {
 const round = (ms: number) => Math.round(ms * 10) / 10;
 
 export function scrollNumbers(samples: ReadonlyArray<Scroll>, at: number) {
-  const trace = samples.map(({ at: time, ...sample }, i) => {
-    const previous = samples[i - 1];
+  const ordered = samples.toSorted((a, b) => a.at - b.at);
+  const trace = ordered.map(({ at: time, ...sample }, i) => {
+    const previous = ordered[i - 1];
     const dt = previous ? time - previous.at : null;
     return {
       ...sample,
       atMs: round(time - at),
-      velocityYPxSec: dt && previous ? round(((sample.y - previous.y) * 1000) / dt) : null,
+      velocityYPxSec:
+        dt !== null && dt > 0 && previous ? round(((sample.y - previous.y) * 1000) / dt) : null,
       beyondBounds:
         sample.y < -1 ||
         sample.y > sample.maxY + 1 ||
@@ -141,7 +223,22 @@ export function motionNumbers(
     const cancel = observed.inputs.find(
       (sample) => sample.index === input.index && sample.type === "pointercancel",
     );
-    const up = release?.observedAt ?? release?.at;
+    const up = release?.at;
+    const activation = input.action === "tap" ? release : input;
+    const origin = activation?.at ?? input.at;
+    const gestureEnd = observed.inputs.find(
+      ({ index, type }) => index === input.index && (type === "touchend" || type === "touchcancel"),
+    );
+    const scroll = scrollNumbers(
+      observed.scroll.filter(({ index, at }) => index === input.index && at < until),
+      input.at,
+    );
+    const changedScroll = scroll.samples.filter(({ velocityYPxSec }) => velocityYPxSec);
+    const afterRelease =
+      gestureEnd?.type === "touchend"
+        ? changedScroll.filter(({ atMs }) => atMs > gestureEnd.at - input.at + MAX_CURVE_GAP_MS)
+        : [];
+
     const rel = (at: number) => round(at - input.at);
     const r = input.box;
     const region: Box | undefined = r
@@ -177,48 +274,54 @@ export function motionNumbers(
     const moving = changes.filter(
       (entry) => entry.changePct >= SCENE_MIN * 100 || entry.localVisible,
     );
-    const first = moving.find(({ at }) => at - input.at <= RESPONSE_MS);
-    const local = changes.find((entry) => entry.localVisible && entry.at - input.at <= RESPONSE_MS);
-    const visual = (entry: typeof first) => {
-      if (!entry) return null;
-      const high = Math.max(0, entry.atMs);
-      const low = Math.max(0, rel(frames[entry.id - 1]!.at) - input.probeMs);
+    const first = activation && moving.find(({ at }) => at >= origin && at - origin <= RESPONSE_MS);
+    const press =
+      input.action === "tap"
+        ? changes.find(
+            ({ at, localVisible }) =>
+              localVisible && at >= input.at && at < (up ?? cancel?.at ?? until),
+          )
+        : undefined;
+    const visual = (entry: typeof first, event = activation) => {
+      if (!entry || !event) return null;
+      const raw: [number, number] = [
+        Math.max(0, frames[entry.id - 1]!.at - event.at),
+        Math.max(0, entry.at - event.at),
+      ];
+      const interval = raw.map((ms) => round(Math.max(0, ms - event.probeMs)));
       return {
         frame: entry.id,
-        rawMs: high,
-        probeMs: round(input.probeMs),
-        correctedMs: round(Math.max(0, high - input.probeMs)),
-        observedIntervalMs: [round(low), high],
+        rawIntervalMs: raw.map(round),
+        probeMs: round(event.probeMs),
+        observedIntervalMs: interval,
+        status: raw[1] - raw[0] > MAX_ONSET_WINDOW_MS ? "too coarse" : "sampled",
       };
     };
 
     const boundary = moving.findIndex(
       (item, i) => i > 0 && item.at - Math.max(moving[i - 1]!.at, up ?? -Infinity) > QUIET_MS,
     );
-    const burst = first ? moving.slice(0, boundary < 0 ? undefined : boundary) : [];
+    const burst = moving.slice(0, boundary < 0 ? undefined : boundary);
     const last = burst.at(-1);
     const final = moving.at(-1);
     const quiet = (entry: typeof last) => entry !== undefined && until - entry.at >= QUIET_MS;
-    const down = changes.find(({ at }) => up !== undefined && at < up);
     const firstVisual = visual(first);
-    const sampleWindow = firstVisual?.observedIntervalMs;
-    const sparse = sampleWindow !== undefined && sampleWindow[1]! - sampleWindow[0]! > 100;
     return {
       ...input,
       baseline,
       upMs: up === undefined ? null : rel(up),
       cancelMs: cancel ? rel(cancel.at) : null,
       windowMs: rel(until),
-      firstResponseMs: sparse ? null : (firstVisual?.correctedMs ?? null),
-      latencyStatus: sparse
-        ? "unknown, sparse screencast samples"
-        : firstVisual
-          ? "sampled visual change"
-          : "unknown, no visual change resolved",
+      activation: activation?.type ?? null,
+      // Legacy gallery only has a numeric field. It is the upper interval endpoint, not an exact latency.
+      firstResponseMs:
+        firstVisual?.status === "sampled" ? firstVisual.observedIntervalMs[1]! : null,
+      latencyStatus: firstVisual?.status ?? "unknown, no visual change resolved",
       firstVisual,
-      firstTargetVisual: visual(local),
-      downFrame: down?.id ?? null,
+      firstTargetVisual: visual(press, input),
+      downFrame: press?.id ?? null,
       settledMs: quiet(last) ? last!.atMs : null,
+      lastObservedFrame: changes.at(-1)?.id ?? baseline,
       finalSettledFrame: quiet(final) ? final!.id : null,
       finalSettledMs: quiet(final) ? final!.atMs : null,
       burstFrames: burst.length,
@@ -230,21 +333,31 @@ export function motionNumbers(
         frame: id,
       })),
       peakChangePct: Math.max(0, ...burst.map(({ changePct }) => changePct)),
-      lateLayoutShifts: quiet(last)
-        ? observed.shifts
-            .filter(({ at }) => at > last!.at && at < until)
-            .map(({ at, ...entry }) => ({ ...entry, atMs: rel(at) }))
-        : [],
+      layoutShifts: observed.shifts
+        .filter(({ at }) => at >= input.at && at < until)
+        .map(({ at, ...entry }) => ({ ...entry, atMs: rel(at) })),
       longTasks: observed.longTasks
         .filter(({ at, duration }) => at + duration >= input.at && at < until)
         .map(({ at, duration }) => ({ atMs: rel(at), duration })),
       geometry: observed.geometry
         .filter(({ index }) => index === input.index)
         .map(({ at, box }) => ({ atMs: rel(at), box })),
-      scroll: scrollNumbers(
-        observed.scroll.filter(({ index }) => index === input.index),
-        input.at,
+      trajectories: trajectory(
+        (observed.animated ?? []).filter(({ index, at }) => index === input.index && at < until),
+        origin,
       ),
+      scroll: {
+        ...scroll,
+        input:
+          input.action === "scroll" && input.pointerType === "touch"
+            ? "touch drag"
+            : input.type === "wheel"
+              ? "wheel burst"
+              : null,
+        releaseMs: gestureEnd?.type === "touchend" ? rel(gestureEnd.at) : null,
+        changedFrames: changedScroll.length,
+        momentumFrames: afterRelease.length,
+      },
       changes,
     };
   });
