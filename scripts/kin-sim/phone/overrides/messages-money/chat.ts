@@ -242,7 +242,15 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     tap("Show as table"),
   ]),
   "chart-complex": scene("Daily goal"),
-  "choice-answered": scene({ text: "The afternoon slot is confirmed.", scroll: "up" }),
+  "choice-answered": scene(
+    {
+      text: "The afternoon slot is confirmed.",
+      inViewport: false,
+      unobscured: true,
+      rendered: { text: "The afternoon slot is confirmed.", minimumHeight: 14 },
+    },
+    [textWait("Print job moved"), { do: "tap", target: "ax-optional-button:Scroll to end" }],
+  ),
   "choice-dismissed": scene("Dismissed"),
   "choice-draft-folded": scene({
     text: "Do you approve this catalogue draft?",
