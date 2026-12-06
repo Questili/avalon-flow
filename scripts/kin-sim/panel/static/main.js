@@ -415,6 +415,24 @@ function renderBuilder() {
         info.glob ? `${info.count} methods` : info.stream ? "stream" : "call",
       ),
     ),
+    h(
+      "div",
+      { class: "options" },
+      h("label", null, "Who", person),
+      h("label", null, "How often", times),
+      draft.payloadContains === undefined
+        ? null
+        : h(
+            "label",
+            { title: JSON.stringify(draft.payloadContains) },
+            h("input", {
+              type: "checkbox",
+              checked: draft.usePayload,
+              onchange: (event) => (draft.usePayload = event.target.checked),
+            }),
+            "Only this payload",
+          ),
+    ),
     ...[...groups.entries()].map(([group, chips]) =>
       h(
         "div",
@@ -440,24 +458,6 @@ function renderBuilder() {
           ),
         ),
       ),
-    ),
-    h(
-      "div",
-      { class: "options" },
-      h("label", null, "Who", person),
-      h("label", null, "How often", times),
-      draft.payloadContains === undefined
-        ? null
-        : h(
-            "label",
-            { title: JSON.stringify(draft.payloadContains) },
-            h("input", {
-              type: "checkbox",
-              checked: draft.usePayload,
-              onchange: (event) => (draft.usePayload = event.target.checked),
-            }),
-            "Only this payload",
-          ),
     ),
   );
   builder.hidden = false;
