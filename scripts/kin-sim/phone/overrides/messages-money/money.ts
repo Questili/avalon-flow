@@ -30,6 +30,7 @@ const rates = [...more, ...reveal("Exchange rates")];
 const budgets = [...more, ...reveal("Budgets")];
 const receipts = [...more, ...reveal("Receipts")];
 const applyReceipt = [...receipts, ...reveal("Set against invoice")];
+const newReceipt = [...receipts, ...reveal("New receipt")];
 const forecastLabel = "Next 30 days";
 const forecast = [...money, ...reveal(forecastLabel)];
 const changed = "This changed while you were looking at it.";
@@ -366,8 +367,8 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
   "quote.undecline-pending": quoted("QT-2", [...reveal("Undo declined")], held("Undo declined")),
   "rates.invalid": onMoney([...rates, tap("Save rate")]),
   "rates.remove-pending": onMoney([...rates, ...reveal("Remove")], held("Remove")),
-  "receipts.new": onMoney(add("Receipt")),
-  "receipts.new-refused": onMoney([...add("Receipt"), type("Amount", "1320"), tap("Make receipt")]),
+  "receipts.new": onMoney(newReceipt),
+  "receipts.new-refused": onMoney([...newReceipt, type("Amount", "1320"), tap("Make receipt")]),
   "subscriptions.many": on(`${root}/subscriptions`, [seek("Press scheduling")]),
 };
 

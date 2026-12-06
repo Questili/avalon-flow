@@ -48,9 +48,11 @@ export function messagesMoneyOverride(scenario: SimScenario): PhoneOverride | un
     };
   }
   // These setups encode their baseline backlog as a tape, then replace the rule with replay.
-  const setup = scenario.id.startsWith("chat-messages.mail-editor-")
-    ? scenario.setup
-    : freshChatSetup(scenario);
+  const setup =
+    recipe.setup ??
+    (scenario.id.startsWith("chat-messages.mail-editor-")
+      ? scenario.setup
+      : freshChatSetup(scenario));
   return {
     ...recipe,
     ...(setup === undefined ? {} : { setup }),

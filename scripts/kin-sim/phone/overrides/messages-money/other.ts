@@ -1,4 +1,4 @@
-import { KinPulseEvent } from "@t3tools/contracts";
+import { KinAgentPage, KinLeadsListResult, KinPulseEvent } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import type { PhoneStep } from "../chat-shell.ts";
 import type { SimScenario } from "../../../types.ts";
@@ -39,7 +39,7 @@ const results = reveal("Results so far");
 const contactList = [...results, ...reveal("People on its list")];
 const exportList = [...contactList, ...reveal("Export list")];
 const devices = `${root}/people/{ownerPerson}/devices`;
-const newReceipt = [...money, tap("Add"), tap("Receipt")];
+const newReceipt = [...receipts, ...reveal("New receipt")];
 const task = `${root}/work/W-1`;
 const invoice = `${root}/work/INV-1`;
 const seek = (label: string): PhoneStep => ({ do: "scroll", target: contains(label) });
@@ -102,12 +102,10 @@ const views: Readonly<Record<string, RecipeView>> = {
       descendants: { host: "RNSVGSvgView", atLeast: 2 },
     },
   }),
-  "agent-page.activity-empty": inView(agent, [seek("It hasn't changed anything yet.")]),
+  "agent-page.activity-empty": inView(agent, [seek("Nothing right now.")], "Nothing right now."),
   "agent-page.changes-huge": inView(agent, [seek("Changed lately")]),
-  "agent-page.character-none": inView(agent, [
-    seek("Avalon Flow gives it a character on its next start."),
-  ]),
-  "agent-page.check-ins-empty": inView(agent, [seek("No check-ins.")]),
+
+  "agent-page.check-ins-empty": inView(agent, [...reveal("Check-ins"), seek("No check-ins.")]),
   "agent-page.in-hand-one": inView(agent, [seek("Check the archive paper order")]),
   "agent-page.pause-pending": inView(
     agent,
@@ -117,6 +115,7 @@ const views: Readonly<Record<string, RecipeView>> = {
   "agent-page.pause-refused": inView(agent, [...reveal("Pause Finance")]),
   "agent-page.paused": inView(agent, [seek("Finance is paused")]),
   "agent-page.ready": inView(agent, [seek("Responsible for")]),
+  "agent-page.lead-refused": inView(agent, [], "Not one of your agents"),
   "agent-page.reach-empty": inView(
     agent,
     [...reach, seek("No outside accounts are connected.")],
@@ -215,7 +214,7 @@ const views: Readonly<Record<string, RecipeView>> = {
   ),
   "credit-note.void-pending": inView(
     `${root}/work/CN-1`,
-    [...reveal("Void"), tap("Void")],
+    [...reveal("Void"), confirm("Void CN-1?", "Void")],
     held("Void"),
   ),
   "devices.empty": inView(devices, []),
@@ -244,8 +243,11 @@ const views: Readonly<Record<string, RecipeView>> = {
   ]),
   "goals.empty": moneyMore("Goals"),
   "goals.edit-manual": home(goal),
-  "goals.edit-pin": home(goal, "Pin to a chat"),
-  "goals.edit-pin-pending": home([...goal, ...reveal("Mark reached")], held("Mark reached")),
+  "goals.edit-pin": home([...goal, seek("Pin to a chat")], "Pin to a chat"),
+  "goals.edit-pin-pending": home([...goal, ...reveal("Mark reached")], {
+    ...held("Pin to a chat"),
+    alongside: [{ text: "Edit goal", exact: true }],
+  }),
   "goals.huge": home(openGoals, { text: "150 behind", type: "Button", expanded: true }),
   "goals.mark-reached-pending": home([...goal, ...reveal("Mark reached")], held("Mark reached")),
   "goals.measure-picker": home([...goal, seek("Money received")]),
@@ -384,6 +386,7 @@ const views: Readonly<Record<string, RecipeView>> = {
   "pin.unpin-failed": home([...workshop, ...reveal("Pin to top")]),
   "pin.unpin-pending": home([...workshop, ...reveal("Pin to top")], held("Pin to top")),
   "receipts.advance-and-void": home([...receipts, seek("RC-SIM-002")]),
+  "receipts.huge": home([...receipts, seek("Show all 160")]),
   "receipts.apply-pending": home(
     [...receiptApply, tap("Set against invoice")],
     held("Set against invoice"),
@@ -405,6 +408,10 @@ const views: Readonly<Record<string, RecipeView>> = {
     ],
     held("Make receipt"),
   ),
+  "subscriptions.empty": inView(subscriptions, [], {
+    text: "No subscriptions yet",
+    withoutText: ["Loading subscriptions"],
+  }),
   "subscriptions.cancel-pending": inView(subscriptions, [...reveal(subCancel)], held(subCancel)),
   "subscriptions.cancel-refused": inView(subscriptions, [...reveal(subCancel)]),
   "subscriptions.cancelled": inView(subscriptions, [seek("Not cancelled")]),
@@ -470,9 +477,20 @@ const agentReads = new Set([
   "refused",
   "refused-device",
 ]);
-function sharedView(name: string): RecipeView | undefined {
-  if (name.startsWith("agent-page.") && agentReads.has(name.slice("agent-page.".length)))
-    return inView(agent, []);
+function sharedView(name: string, scenario: SimScenario): RecipeView | undefined {
+  if (
+    name.startsWith("agent-page.") &&
+    agentReads.has(name.slice("agent-page.".length)) &&
+    typeof scenario.settle === "object" &&
+    "text" in scenario.settle
+  ) {
+    const heading = "Couldn't load this agent";
+    return inView(agent, [], {
+      text: scenario.settle.text.replace(heading + ". ", ""),
+      scroll: "down",
+      alongside: [{ text: heading, exact: true, inViewport: true }],
+    });
+  }
   if (name.startsWith("subscriptions.")) return inView(subscriptions, []);
   if (/^receipts\.(?:busy|changed|huge|invalid|loading|offline|one)$/.test(name))
     return home(receipts);
@@ -482,6 +500,7 @@ function sharedView(name: string): RecipeView | undefined {
 const agentComputerOnly =
   "The native Agent details screen says character, model, and effort are set on the computer; it does not render this edit or result.";
 const unavailable: Readonly<Record<string, string>> = {
+  "agent-page.character-none": agentComputerOnly,
   "agent-page.character-save-pending": agentComputerOnly,
   "agent-page.character-save-refused": agentComputerOnly,
   "agent-page.edit-character": agentComputerOnly,
@@ -502,12 +521,57 @@ const requiredHits: Readonly<Record<string, readonly string[]>> = {
   "attention.got-it-pending": ["fault.kin.pulse.handle.hang"],
   "goals.empty": ["other.goal-fixture"],
   "kin-frame.no-chat": ["fault.kin.work.subscribe.hang"],
+  "credit-note.void-pending": ["fault.kin.work.void.hang"],
+  "goals.edit-pin-pending": ["fault.kin.goals.save.hang"],
+  "devices.link-pending": ["fault.kin.people.linkDevice.hang"],
   "marketing.list-loading": ["fault.kin.work.contactList.hang"],
   "nav.files-not-ready": ["fault.kin.files.list.hang"],
   "receipts.empty": ["other.receipts-fixture"],
   "since-looked.first-visit": ["other.fixture.kin.work.project"],
   "watch-line.no-watch": ["other.fixture.kin.watches.list"],
 };
+
+const decodeAgentPage = Schema.decodeUnknownSync(Schema.toCodecJson(KinAgentPage));
+const leadsCodec = Schema.toCodecJson(KinLeadsListResult);
+const decodeLeads = Schema.decodeUnknownSync(leadsCodec);
+const encodeLeads = Schema.encodeSync(leadsCodec);
+
+function phoneAgentSetup(scenario: SimScenario): SimScenario["setup"] {
+  if (!["other.agent-page.in-hand-one", "other.agent-page.retired"].includes(scenario.id))
+    return undefined;
+  const setup = scenario.setup;
+  if (!setup) return undefined;
+  return async (sim) =>
+    setup({
+      ...sim,
+      setRules: async (rules) => {
+        const page = rules.find(({ match }) => match.method === "kin.lead.page")?.action;
+        if (page?.kind !== "replace") throw new Error("Native agent fixture is missing its page");
+        const { profile } = decodeAgentPage(page.value);
+        const directory = decodeLeads(
+          await sim.rpc("owner", "kin.leads.list", { includeRetired: true }),
+        );
+        if (!directory.leads.some(({ agentId }) => agentId === profile.agentId))
+          throw new Error("Native agent fixture is missing its directory row");
+        await sim.setRules([
+          ...rules,
+          {
+            id: "phone-agent-directory-profile",
+            match: { method: "kin.leads.list", payloadContains: { includeRetired: true } },
+            action: {
+              kind: "replace",
+              value: encodeLeads({
+                ...directory,
+                leads: directory.leads.map((lead) =>
+                  lead.agentId === profile.agentId ? profile : lead,
+                ),
+              }),
+            },
+          },
+        ]);
+      },
+    });
+}
 
 const pulseCodec = Schema.toCodecJson(KinPulseEvent);
 const isEncodedPulse = Schema.is(Schema.toEncoded(pulseCodec));
@@ -532,14 +596,20 @@ export function otherOverride(scenario: SimScenario): PhoneOverride | undefined 
   const name = scenario.id.slice("other.".length);
   const reason = unavailable[name];
   if (reason) return { unavailable: reason };
-  const view = views[name] ?? sharedView(name);
+  const view = views[name] ?? sharedView(name, scenario);
   const recipe = view && authoredRecipe(scenario, view);
-  const ruleHits = requiredHits[name];
+  const ruleHits =
+    requiredHits[name] ??
+    (name.startsWith("agent-page.") && agentReads.has(name.slice("agent-page.".length))
+      ? scenario.rules?.map(({ id }) => id)
+      : undefined);
   if (!recipe || !("route" in recipe)) return recipe;
   const rules = phoneOtherRules(scenario);
+  const setup = phoneAgentSetup(scenario);
   return {
     ...recipe,
     ...(rules === undefined ? {} : { rules }),
+    ...(setup === undefined ? {} : { setup, ruleHits: ["phone-agent-directory-profile"] }),
     ...(ruleHits === undefined ? {} : { ruleHits }),
   };
 }
