@@ -1,3 +1,4 @@
+import * as KinBlocks from "../blocks/KinBlocks.ts";
 import {
   KinMailRuleMatch,
   KinMessageId,
@@ -258,9 +259,21 @@ const flush = Effect.fn("KinMailRules.flush")(function* (rule: WakeRule, at: num
     FROM kin_arrivals WHERE ${pending}
     ORDER BY noticed_at, arrival_id LIMIT ${LIST_SIZE}`;
   if (first === undefined) return;
+  const record = (id: "cap.mail_rule" | "mail.rule_paused", detail?: "first_notice" | "silent") =>
+    KinBlocks.record({
+      orgId: rule.orgId,
+      agentId: rule.agentId,
+      personId: rule.saidBy,
+      chatId: rule.chatId,
+      rule: id,
+      detail,
+      attempted: "mail_rule",
+      place: "chat",
+    });
   const destination = yield* checked(rule);
   if ("held" in destination) {
     yield* holdRuleMail(rule.orgId, [rule.ruleId], "held_paused", destination.held, at);
+    yield* record("mail.rule_paused");
     return yield* mailRulesMoved(rule.orgId);
   }
   const zone = yield* requireOwnerZone(rule.orgId);
@@ -271,6 +284,7 @@ const flush = Effect.fn("KinMailRules.flush")(function* (rule: WakeRule, at: num
     const told = yield* sql`UPDATE kin_mail_rules SET cap_told = ${limit.month}
       WHERE org_id = ${rule.orgId} AND rule_id = ${rule.ruleId} AND cap_told IS NOT ${limit.month}
       RETURNING rule_id`;
+    yield* record("cap.mail_rule", told.length > 0 ? "first_notice" : "silent");
     if (told.length > 0) {
       const reset = DateTime.makeZonedUnsafe(at, { timeZone: zone }).pipe(
         DateTime.startOf("month"),

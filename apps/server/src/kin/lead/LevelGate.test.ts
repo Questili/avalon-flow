@@ -136,5 +136,17 @@ it.effect("after reading outside text, a turn asks nobody in another chat; nothi
     assert.deepStrictEqual(bound, []);
     assert.lengthOf(yield* sql`SELECT 1 FROM kin_widgets WHERE chat_id = ${theirs.chatId}`, 0);
     assert.lengthOf(yield* sql`SELECT 1 FROM kin_held_posts`, 0);
+    assert.deepStrictEqual(
+      yield* sql`SELECT rule, attempted, agent_id, wakeup_id
+      FROM kin_gate_hits WHERE org_id = ${orgId} ORDER BY rowid`,
+      [
+        {
+          rule: "level.outside_ask",
+          attempted: "chat_write",
+          agent_id: agentId,
+          wakeup_id: wakeupId,
+        },
+      ],
+    );
   }).pipe(Effect.provide(layer)),
 );

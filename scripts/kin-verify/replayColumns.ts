@@ -123,7 +123,10 @@ export const replayColumns = new Map([
     "kin_floor_runs",
     "agent_turns chat_id last_speaker mention_queue opened_at opened_by org_id run_id spoken state",
   ],
-  ["kin_gate_hits", "agent_id at attempted org_id person_id place rule wakeup_id"],
+  [
+    "kin_gate_hits",
+    "agent_id at attempted chat_id detail org_id person_id place release_at rule wakeup_id",
+  ],
   ["kin_github_agent_pulls", "checks_etag head_sha number open org_id repo"],
   ["kin_github_branch_guards", "branch by_kin checked_at kin_ruleset_id org_id problem repo state"],
   ["kin_github_handled", "agent_id at number org_id outcome repo review_url trigger_key"],
