@@ -9,8 +9,8 @@ export default scenario({
     "web.docs-list-search-hits.failed-kin-search-failed.offline",
     "web.docs-list-search-hits.failed-state-failed",
   ],
-  open: { web: "docs?open=search" },
+  open: { web: "docs?open=search", phone: "Docs → Search → type clinic" },
   rules: [failure("kin.search", fault)],
-  steps: [type('css=[role="dialog"] input[type="search"]', "clinic")],
+  steps: [type("searchbox=Search tasks, clients, docs and money", "clinic")],
   settle: { text: failureText(fault, "Couldn't search") },
 });
