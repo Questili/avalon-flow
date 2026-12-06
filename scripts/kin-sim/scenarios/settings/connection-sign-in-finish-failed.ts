@@ -5,7 +5,7 @@ export default settings({
   name: "connection-sign-in-finish-failed",
   title: "Company mail: finishing sign-in failed",
   page: "connections",
-  covers: [],
+  covers: ["web.connection-sign-in-window.banner-error-2"],
   rules: [companySignInStarted, failed("kin.connections.signInFinish")],
   steps: [
     ...beginCompanySignIn,

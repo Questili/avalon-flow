@@ -8,6 +8,8 @@ export default {
   covers: [
     "web.connection.kin-settings:connecting",
     "web.kin-settings-view-narrow.loading-waiting",
+    "web.kin-settings-view-narrow.loading-target-null",
+    "web.kin-settings-layout.loading",
   ],
   as: "owner",
   open: { web: "/kin?settings=team" },

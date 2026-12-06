@@ -1,4 +1,4 @@
-import { settings, tap } from "./fixtures.ts";
+import { scroll, settings, tap } from "./fixtures.ts";
 
 export default settings({
   name: "agents-background-model-chosen",
@@ -8,6 +8,6 @@ export default settings({
   steps: [
     tap("Choose the model for background checks"),
     tap('css=[role=dialog] label:has-text("Another model")'),
+    scroll('css=[role=dialog] button[aria-label="Model"]'),
   ],
-  text: "Haiku 5.5",
 });

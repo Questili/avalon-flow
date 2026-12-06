@@ -2,7 +2,7 @@ import { chatFailure, scroll, settings, tap } from "./fixtures.ts";
 
 export default settings({
   name: "connections-company-add-failed",
-  title: "Connections: Google sign-in could not start",
+  title: "Connections: company mailbox sign-in could not start",
   page: "connections",
   covers: ["web.settings-connections.banner-error-2"],
   rules: [
