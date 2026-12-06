@@ -66,6 +66,7 @@ export interface CaptureOptions {
   readonly only?: ReadonlySet<string>;
   readonly out?: string;
   readonly surface?: CaptureSurface;
+  readonly poses?: ReadonlySet<string>;
   readonly jobs?: number;
   readonly reuseInstance?: string;
   readonly resume?: boolean;
@@ -80,6 +81,12 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   process.env.KIN_VERIFY_HEADLESS ??= "1";
   const jobs = options.jobs ?? 4;
   if (!Number.isSafeInteger(jobs) || jobs < 1) throw new Error("--jobs must be a positive integer");
+  if (options.poses !== undefined) {
+    if (options.surface !== "phone") throw new Error("--poses requires --surface phone");
+    const valid = themes.flatMap((theme) => phoneSizes.map((size) => `${theme}-${size}`));
+    if (options.poses.size === 0 || [...options.poses].some((pose) => !valid.includes(pose)))
+      throw new Error(`--poses must be a comma-separated list of ${valid.join(", ")}`);
+  }
   const commit = gitHead();
   const out = await ensureOutsideProtected(options.out ?? defaultOut(commit));
   const all = await listScenarios();
@@ -168,7 +175,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     if (scenario.open.phone !== undefined && options.surface !== "web") {
       groups.push(
         ...themes.flatMap((theme) =>
-          phoneSizes.map((size) => [{ surface: "phone", theme, size } as const]),
+          phoneSizes
+            .filter((size) => options.poses?.has(`${theme}-${size}`) ?? true)
+            .map((size) => [{ surface: "phone", theme, size } as const]),
         ),
       );
     }
@@ -335,7 +344,8 @@ async function captureCli(options: CaptureOptions) {
     const selectedFailures = manifest.failed.filter(
       (failure) =>
         (!options.surface || failure.surface === options.surface) &&
-        (!options.only || options.only.has(failure.scenario)),
+        (!options.only || options.only.has(failure.scenario)) &&
+        (!options.poses || options.poses.has(`${failure.theme}-${failure.size}`)),
     );
     if (selectedFailures.length)
       throw new Error(`${selectedFailures.length} requested captures failed; see manifest.json`);
@@ -360,9 +370,10 @@ const command = Command.make(
     out: Flag.String("out").pipe(Flag.optional),
     jobs: Flag.Int("jobs").pipe(Flag.withDefault(4)),
     reuseInstance: Flag.String("reuse-instance").pipe(Flag.optional),
+    poses: Flag.String("poses").pipe(Flag.optional),
     resume: Flag.Boolean("resume").pipe(Flag.withDefault(false)),
   },
-  ({ only, surface, out, jobs, reuseInstance, resume }) =>
+  ({ only, surface, out, jobs, reuseInstance, poses, resume }) =>
     Effect.tryPromise({
       try: () =>
         captureCli({
@@ -372,6 +383,9 @@ const command = Command.make(
           ...(Option.isSome(surface) ? { surface: surface.value } : {}),
           ...(Option.isSome(out) ? { out: out.value } : {}),
           jobs,
+          ...(Option.isSome(poses)
+            ? { poses: new Set(poses.value.split(",").map((pose) => pose.trim())) }
+            : {}),
           resume,
           ...(Option.isSome(reuseInstance) ? { reuseInstance: reuseInstance.value } : {}),
           log: console.log,
