@@ -144,6 +144,13 @@ it("detects the shared Android dock using tab children", () => {
   expect(requireWitness(tree, { type: "TabBar" }).rect).toEqual(dock.rect);
   expect(requireWitness(tree, { text: "Settled", aboveDock: true }).label).toBe("Settled");
   expect(androidDock(snapshot([dock, children[0]!]))).toBeUndefined();
+  const scenario = phoneCase("phone.home.docked");
+  const android = planPhone(scenario, "kin-dev", "android");
+  expect(requireWitness(tree, android.witness).rect).toEqual(dock.rect);
+  expect(planPhone(scenario, "kin-dev", "ios").witness).toMatchObject({
+    text: "Tasks",
+    type: "Button",
+  });
 });
 
 it("refuses Android-only gaps during planning without restricting the iOS plan", () => {
