@@ -140,7 +140,7 @@ export const devicesLinkLocalWarning = {
     replace(link, {
       linkId: "sim-local-link",
       secret: "not-a-real-invite",
-      expiresAt: "2029-01-06T10:00:00.000Z",
+      expiresAt: "2031-01-06T10:00:00.000Z",
     }),
   ],
   settle: {
