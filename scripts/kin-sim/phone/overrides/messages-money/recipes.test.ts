@@ -33,6 +33,22 @@ describe("native chat and money recipes", () => {
     }
   });
 
+  it("proves an offline attachment without relying on an unrelated connection banner", async () => {
+    const scenarios = await listScenarios("scripts/kin-sim/scenarios/chat-messages");
+    const row = scenarios.find(
+      ({ scenario }) => scenario.id === "chat-messages.phone-attachments-offline",
+    );
+    const plan = planPhone(row!.scenario, "t3code-dev");
+    expect(plan.steps.at(-1)).toEqual({ do: "offline", ms: 60_000 });
+    expect(plan.witness).toMatchObject({
+      text: "Attachments send once the server is connected.",
+      enabled: false,
+      inViewport: true,
+      alongside: [{ text: "Remove Ambermill-cover-swatch.png", type: "Button", inViewport: true }],
+      rendered: { text: "Attachments send once the server is connected." },
+    });
+  });
+
   it("binds the no-spinner quote pending controls to the held action, not a disabled sibling", async () => {
     const scenarios = await listScenarios("scripts/kin-sim/scenarios/money");
     for (const [id, text, rule] of [

@@ -128,13 +128,7 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
       rendered: { text: "Attachments send once the server is connected.", minimumHeight: 14 },
       withoutText: [swatchUploading, swatchRetry],
     },
-    [
-      ...pickSwatch(),
-      textWait(swatchOpen),
-      { do: "wait" },
-      { do: "offline", ms: 60_000 },
-      textWait("Offline. Last updated"),
-    ],
+    [...pickSwatch(), textWait(swatchOpen), { do: "wait" }, { do: "offline", ms: 60_000 }],
   ),
   "upload-pending": {
     ...scene(swatchUploading, pickSwatch()),
