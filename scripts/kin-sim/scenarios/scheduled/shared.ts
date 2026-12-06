@@ -30,7 +30,17 @@ function webTarget(target: string) {
   return target;
 }
 
-function captureProof({ as, open, rules, settle, steps, proof }: ScheduledScenario): WebProof {
+export const scheduledFixtureTime = "2026-12-06T11:00:00.000Z";
+
+function captureProof({
+  id,
+  as,
+  open,
+  rules,
+  settle,
+  steps,
+  proof,
+}: ScheduledScenario): WebProof & { readonly screenAt?: number } {
   const method = open.web?.startsWith("scheduled?item=")
     ? "kin.scheduled.get"
     : open.web?.startsWith("scheduled")
@@ -59,6 +69,7 @@ function captureProof({ as, open, rules, settle, steps, proof }: ScheduledScenar
     : (disabled.at(-1) ?? settled ?? selector);
   if (!primary) throw new Error("Scheduled web capture needs a painted witness");
   return {
+    ...(id === "list-live-reminder" ? {} : { screenAt: Date.parse(scheduledFixtureTime) }),
     witness: [{ ...primary, scroll: true }, ...hidden, ...retry.filter((anchor) => anchor.hidden)],
     steps:
       steps?.map((step) => (step.target ? { ...step, target: webTarget(step.target) } : step)) ??

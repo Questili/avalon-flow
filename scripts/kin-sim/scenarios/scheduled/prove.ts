@@ -19,7 +19,7 @@ import { openWeb, routeUrl, snapshot, type WebSession } from "../../../kin-verif
 import { simHandle } from "../../core/handle.ts";
 import { applyScenario, listScenarios } from "../../core/scenarios.ts";
 import { measure } from "../../kit/web/measure.ts";
-import { people, roles, type ScheduledScenario } from "./shared.ts";
+import { people, roles, scheduledFixtureTime, type ScheduledScenario } from "./shared.ts";
 
 type Role = ScheduledScenario["as"];
 
@@ -73,7 +73,7 @@ async function capture(
       const at =
         scenario.id === "scheduled.list-live-reminder"
           ? new Date()
-          : new Date("2026-12-06T11:00:00.000Z");
+          : new Date(scheduledFixtureTime);
       await page.clock.setFixedTime(at);
       let route = scenario.open.web!.replaceAll(":environmentId", env);
       if (route.startsWith("chat:")) {

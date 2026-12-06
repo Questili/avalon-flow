@@ -188,8 +188,12 @@ async function captureWeb(
     const fastForward = steps.some(
       (step) => "target" in step && step.target === "browser:fast-forward",
     );
-    if (host.screenAt !== undefined && !fastForward)
-      await context.addInitScript(fixBrowserDate(host.screenAt));
+    const screenAt =
+      proof && "screenAt" in proof && typeof proof.screenAt === "number"
+        ? proof.screenAt
+        : host.screenAt;
+    if (screenAt !== undefined && !fastForward)
+      await context.addInitScript(fixBrowserDate(screenAt));
     await context.addInitScript(
       ({ key, theme, origin }) => {
         if (location.origin === origin) localStorage.setItem(key, theme);
