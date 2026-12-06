@@ -247,14 +247,9 @@
 
         const renderTabs = () => {
           const n = Object.keys(marks).length;
-          const missing = DATA.coverage.rows.filter((r) => r.complete === 0).length;
           $("#tabs").innerHTML = [
             ["grid", "/", `Captures <span class="num">${ALL.length}</span>`],
-            [
-              "coverage",
-              "/coverage",
-              `Coverage${missing ? ` <span class="num coverage-count" style="color:var(--high)">${missing} missing</span>` : ""}`,
-            ],
+            ["coverage", "/coverage", "Coverage"],
             ["scores", "/scores", "Scorecards"],
             ["marks", "/marks", `Marked <span class="num">${n}</span>`],
           ]
@@ -393,6 +388,21 @@
             )
             .join("");
 
+        const brandLabel = (c) => {
+          if (!c.brand) return "Brand unknown";
+          const label = c.brand.variant === "avalon-flow" ? "Avalon Flow" : "Unbranded";
+          return c.brand.profile === "phone" ? label + " JS" : label;
+        };
+        const brandDetails = (c) =>
+          c.brand
+            ? [
+                c.brand.profile,
+                c.brand.scopes.join(" + ") || "no scopes",
+                ...Object.entries(c.brand.switches).map(([key, value]) => key + "=" + value),
+                c.brand.sourceCommit,
+              ].join(" · ")
+            : "Not recorded for this capture";
+
         const cellHtml = (item) => {
           const c = list[item.index];
           const changed =
@@ -405,7 +415,7 @@
           return `<button class="cell${item.index === ui.focus ? " focus" : ""}" data-i="${item.index}" style="left:${item.x}px;top:${item.y}px;width:${layout.cellW}px;height:${layout.cellH}px" title="${esc(c.key)}">
 <div class="thumb">${img}</div>
 <div class="cap1"><span class="state">${esc(route.params.get("order") === "worst" ? c.screen + ": " + c.state : c.state)}</span>${sevBadges(c.counts)}</div>
-<div class="cap2"><span class="meta">${esc(c.surface)} ${esc(c.webVariant ?? "")} ${esc(c.webBrand ?? "")} ${esc(c.theme)} ${esc(c.size)} ${esc(c.publicWeb ? "public" : c.role)}</span>${marks[c.key] ? '<span class="flag">Marked</span>' : ""}${changed}${c.note ? `<span class="meta" title="${esc(c.note)}">PDF not drawn</span>` : ""}</div></button>`;
+<div class="cap2"><span class="meta">${esc(c.surface)} ${esc(c.theme)} ${esc(c.size)} ${esc(c.role)}</span><span class="meta" title="${esc(brandDetails(c))}">${esc(brandLabel(c))}</span>${marks[c.key] ? '<span class="flag">Marked</span>' : ""}${changed}${c.note ? `<span class="meta" title="${esc(c.note)}">PDF not drawn</span>` : ""}</div></button>`;
         };
 
         let drawn = "";
@@ -734,7 +744,7 @@ rect{fill:none;stroke-width:1;vector-effect:non-scaling-stroke}
           `<div class="siblings">${items
             .map(
               (o) =>
-                `<a href="#/s/${encodeURIComponent(o.key)}${filterQuery()}" class="${o.key === here.key ? "here" : ""}" title="${esc(o.key)}"><div class="t">${o.picture.thumb ? `<img src="${esc(o.picture.thumb)}" alt="" loading="lazy">` : ""}</div><b>${esc(o.state)}</b><span>${esc(o.surface)} ${esc(o.webVariant ?? "")} ${esc(o.theme)} ${esc(o.size)}</span></a>`,
+                `<a href="#/s/${encodeURIComponent(o.key)}${filterQuery()}" class="${o.key === here.key ? "here" : ""}" title="${esc(o.key)}"><div class="t">${o.picture.thumb ? `<img src="${esc(o.picture.thumb)}" alt="" loading="lazy">` : ""}</div><b>${esc(o.state)}</b><span>${esc(o.surface)} ${esc(o.theme)} ${esc(o.size)}</span></a>`,
             )
             .join("")}</div>`;
 
@@ -769,8 +779,9 @@ rect{fill:none;stroke-width:1;vector-effect:non-scaling-stroke}
             : `<p class="meta">This scenario names no catalogue entry.</p>`;
           $("#side").innerHTML = `<h2>${esc(c.screen)}</h2>
 <div class="state-line">${esc(c.state)}</div>
-<div class="meta">${esc(c.surface)} ${esc(c.webVariant ?? "")} ${esc(c.webBrand ?? "")} ${esc(c.theme)} ${esc(c.size)} ${esc(c.publicWeb ? "public" : c.role)}</div>
-${c.witnessKind ? `<p class="meta">${esc(c.witnessKind)} witness · ${Object.keys(c.ruleHits ?? {}).length} expected rules hit</p>` : ""}
+<div class="meta">${esc(c.surface)} ${esc(c.theme)} ${esc(c.size)} ${esc(c.role)}</div>
+<div class="meta">${esc(brandLabel(c))} · ${esc(brandDetails(c))}</div>
+<div class="meta">${c.brandLeakCount === undefined ? "Brand leak check not recorded" : `${c.brandLeakCount} upstream brand signals (see kit.json)`}</div>
 ${(c.brandFindings ?? []).map((finding) => `<p class="meta">${esc(finding)}</p>`).join("")}
 ${c.against ? `<div class="meta">${c.against.share === 0 ? "No pixel changed" : `${pct(c.against.share)} of pixels changed`} since run ${esc(DATA.against.commit)}</div>` : DATA.against ? `<div class="meta">Not in run ${esc(DATA.against.commit)}</div>` : ""}
 <div class="key">${esc(c.key)}</div>
@@ -1044,16 +1055,15 @@ ${page.rows
         };
         const renderCoverage = () => {
           const rows = DATA.coverage.rows;
-          const missing = rows.filter((r) => r.complete === 0).length;
+          const missing = rows.filter((r) => r.captures === 0).length;
+          const totals = DATA.coverage.totals;
           const onlyMissing = route.params.get("missing") === "1";
           const screenGet = (s, k) => (k === "missing" ? s.entries - s.captured : s[k]);
           const screens = sortRows(DATA.coverage.screens, ui.screensSort, screenGet);
           const entryGet = (r, k) =>
-            k === "captures" || k === "complete" || k === "authored" || k === "role"
-              ? r[k]
-              : r.entry[k];
+            k === "captures" ? r.captures : k === "roles" ? r.entry.roles.join(", ") : r.entry[k];
           const shown = sortRows(
-            rows.filter((r) => !onlyMissing || r.complete === 0),
+            rows.filter((r) => !onlyMissing || r.captures === 0),
             ui.coverageSort,
             entryGet,
           );
@@ -1061,26 +1071,29 @@ ${page.rows
           const failPage = paged(failed, "failurePage");
           const entryPage = paged(shown, "entryPage");
           $("#page").innerHTML = `<h2>Coverage</h2>
-<p class="lead num">${rows.length.toLocaleString()} catalogue entry-role pairs · ${(rows.length - missing).toLocaleString()} are captured in all four poses with proof and ${missing.toLocaleString()} are incomplete. ${failed.length ? `${failed.length} ${failed.length === 1 ? "capture" : "captures"} failed.` : "No capture failed."}${
+<p class="lead num">${rows.length.toLocaleString()} catalogue entries. Proven counts refer only to ${esc(DATA.coverage.run ?? "this run")} and require four measured branded poses with a differential witness. Authored and executable describe the current recipes, not pictures. ${failed.length ? `${failed.length} requested poses were not accepted.` : ""}${
             DATA.coverage.unknownCovers.length
               ? ` ${DATA.coverage.unknownCovers.length} catalogue ids named by scenarios do not exist: ${esc(DATA.coverage.unknownCovers.join(", "))}.`
               : ""
           }</p>
-${rows.length === 0 ? `<p class="lead">No catalogue was found. Pass <span class="mono">--catalogue &lt;dir&gt;</span> to build.ts, or put web.json and phone.json in the run's catalogue folder.</p>` : ""}
-<h2>By screen</h2>
-<table class="data num"><thead><tr>${th("Screen", "screen", ui.screensSort, "screens")}${th("Surface", "surface", ui.screensSort, "screens")}${th("Entries", "entries", ui.screensSort, "screens", true)}${th("Captured", "captured", ui.screensSort, "screens", true)}${th("Missing", "missing", ui.screensSort, "screens", true)}</tr></thead><tbody>
+${rows.length === 0 ? `<p class="lead">No catalogue was found. For a historical or custom inventory, pass <span class="mono">--catalogue &lt;dir&gt;</span> with its catalogue directory.</p>` : ""}
+<h2>By surface and role</h2>
+<div class="score-table"><table class="data num coverage-tiers"><thead><tr><th class="tier-wide">Product</th><th class="tier-wide">Surface</th><th class="tier-wide">Role</th><th class="tier-compact">Surface and role</th><th class="n">Catalogued</th><th class="n">Authored</th><th class="n">Executable</th><th class="n">Proven</th></tr></thead><tbody>
+${totals.map((r) => `<tr><td class="tier-wide">${esc(r.product)}</td><td class="tier-wide">${esc(r.surface)}</td><td class="tier-wide">${esc(r.role)}</td><td class="tier-compact">${esc(r.surface)} · ${esc(r.role)}<small>${esc(r.product)}</small></td><td class="n">${r.catalogued}</td><td class="n">${r.authored}</td><td class="n">${r.executable}</td><td class="n">${r.proven}</td></tr>`).join("")}
+</tbody></table></div>
+<h2>Pictures by screen</h2>
+<p class="lead">${(rows.length - missing).toLocaleString()} entries have at least one picture. One picture is not proof.</p>
+<table class="data num"><thead><tr>${th("Screen", "screen", ui.screensSort, "screens")}${th("Surface", "surface", ui.screensSort, "screens")}${th("Entries", "entries", ui.screensSort, "screens", true)}${th("With pictures", "captured", ui.screensSort, "screens", true)}${th("Missing", "missing", ui.screensSort, "screens", true)}</tr></thead><tbody>
 ${screens.map((s) => `<tr class="${s.captured < s.entries ? "missing" : ""}"><td>${esc(s.screen)}</td><td>${esc(s.surface)}</td><td class="n">${s.entries}</td><td class="n">${s.captured}</td><td class="n${s.captured < s.entries ? " miss" : ""}">${s.entries - s.captured}</td></tr>`).join("")}
 </tbody></table>
-${failed.length ? `<h2>Failed to capture</h2>${failPage.toolbar}<table class="data"><thead><tr><th>Scenario</th><th>Variant</th><th>Error</th></tr></thead><tbody>${failPage.rows.map((f) => `<tr class="missing"><td class="mono">${esc(f.scenario)}</td><td>${esc([f.surface, f.theme, f.size].filter(Boolean).join(" "))}</td><td>${esc(f.error)}</td></tr>`).join("")}</tbody></table>` : ""}
-${DATA.notInHostedWeb.length ? `<h2>Not in the shipped web app</h2><ul>${DATA.notInHostedWeb.map((one) => `<li><code>${esc(one.scenario)}</code> ${esc(one.reason)}</li>`).join("")}</ul>` : ""}
-${DATA.rejected.length ? `<h2>Witness not state-specific</h2><p>${DATA.rejected.length} poses also showed their witness with the rules off.</p>` : ""}
-<h2>Entries by role</h2>${entryPage.toolbar}
-<div class="toolbar"><label><input type="checkbox" id="only-missing" ${onlyMissing ? "checked" : ""}> Only incomplete entry-role pairs</label><span class="num" style="color:var(--muted)">${shown.length} shown</span></div>
-<table class="data"><thead><tr>${th("Entry", "id", ui.coverageSort, "entries")}${th("Surface", "surface", ui.coverageSort, "entries")}${th("Screen", "screen", ui.coverageSort, "entries")}${th("State", "state", ui.coverageSort, "entries")}${th("Role", "role", ui.coverageSort, "entries")}${th("Authored", "authored", ui.coverageSort, "entries", true)}${th("Source", "source", ui.coverageSort, "entries")}${th("Any pose", "captures", ui.coverageSort, "entries", true)}<th class="n">State-specific</th><th class="n">Settle text</th><th class="n">Required rules hit</th>${th("4/4 with proof", "complete", ui.coverageSort, "entries", true)}</tr></thead><tbody>
+${failed.length ? `<h2>Poses not accepted</h2>${failPage.toolbar}<table class="data"><thead><tr><th>Scenario</th><th>Variant</th><th>Status</th><th>Reason</th></tr></thead><tbody>${failPage.rows.map((f) => `<tr class="missing"><td class="mono">${esc(f.scenario)}</td><td>${esc([f.surface, f.theme, f.size].filter(Boolean).join(" "))}</td><td>${esc(f.status ?? "failed")}</td><td>${esc(f.error)}</td></tr>`).join("")}</tbody></table>` : ""}
+<h2>Entries</h2>${entryPage.toolbar}
+<div class="toolbar"><label><input type="checkbox" id="only-missing" ${onlyMissing ? "checked" : ""}> Only entries with no capture</label><span class="num" style="color:var(--muted)">${shown.length} shown</span></div>
+<table class="data"><thead><tr>${th("Entry", "id", ui.coverageSort, "entries")}${th("Surface", "surface", ui.coverageSort, "entries")}${th("Screen", "screen", ui.coverageSort, "entries")}${th("State", "state", ui.coverageSort, "entries")}${th("Roles", "roles", ui.coverageSort, "entries")}${th("Source", "source", ui.coverageSort, "entries")}${th("Pictures", "captures", ui.coverageSort, "entries", true)}</tr></thead><tbody>
 ${entryPage.rows
   .map(
     (r) =>
-      `<tr class="${r.complete === 0 ? "missing" : ""}"><td class="mono">${r.captures ? `<a href="#/?q=${encodeURIComponent(r.entry.id)}&role=${encodeURIComponent(r.role)}">${esc(r.entry.id)}</a>` : esc(r.entry.id)}</td><td>${esc(r.entry.surface)}</td><td>${esc(r.entry.screen)}</td><td>${esc(r.entry.state)}</td><td>${esc(r.role)}</td><td class="n">${r.authored}</td><td class="mono">${esc(r.entry.source)}</td><td class="n num${r.complete === 0 ? " miss" : ""}">${r.captures}</td><td class="n">${r.stateSpecific}</td><td class="n">${r.settleText}</td><td class="n">${r.requiredRuleHits}</td><td class="n">${r.complete ? "Yes" : "—"}</td></tr>`,
+      `<tr class="${r.captures === 0 ? "missing" : ""}"><td class="mono">${r.captures ? `<a href="#/?q=${encodeURIComponent(r.entry.id)}">${esc(r.entry.id)}</a>` : esc(r.entry.id)}</td><td>${esc(r.entry.surface)}</td><td>${esc(r.entry.screen)}</td><td>${esc(r.entry.state)}</td><td>${esc(r.entry.roles.join(", "))}</td><td class="mono">${esc(r.entry.source)}</td><td class="n num${r.captures === 0 ? " miss" : ""}">${r.captures}</td></tr>`,
   )
   .join("")}
 </tbody></table>`;

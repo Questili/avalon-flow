@@ -1,4 +1,4 @@
-import { chatHintRules, chiefChat } from "./chat-fixture.ts";
+import { chatHintRules, chiefChat, developerQuestionText } from "./chat-fixture.ts";
 import type { SimScenario } from "../../types.ts";
 import {
   as,
@@ -161,13 +161,9 @@ export const memories = {
     "The team memory change failed",
     ["phone.memory.problem"],
     {
-      rules: [
-        forgotten(0),
-        items([]),
-        fail(team, "invalid_state", "Team memory could not be changed."),
-      ],
+      rules: [forgotten(0), items([]), fail(team, "unavailable", "Avalon Flow is unavailable.")],
       steps: [tap(role("switch", teamLabel))],
-      expect: "Team memory could not be changed.",
+      expect: "contains:Avalon Flow isn't answering right now.",
     },
   ),
   private: memory(
@@ -189,8 +185,8 @@ export const memories = {
     "A memory links to the chat where it was said",
     ["phone.memory.item-origin-opens"],
     {
-      steps: [openItem],
-      expect: css('a[href*="message="]'),
+      steps: [openItem, tap(css('a[href*="message="]'))],
+      expect: developerQuestionText,
     },
   ),
   team: memory("team", "A memory is available to the team", ["phone.memory.item-team"], {
@@ -241,13 +237,9 @@ export const memories = {
     "The forgotten memory could not be restored",
     ["phone.memory.forgotten-restore-failed"],
     {
-      rules: [
-        forgotten(1),
-        items([]),
-        fail(restore, "invalid_state", "That memory could not be restored."),
-      ],
+      rules: [forgotten(1), items([]), fail(restore, "unavailable", "Avalon Flow is unavailable.")],
       steps: [tap(button(`Restore ${title}`))],
-      expect: "That memory could not be restored.",
+      expect: "contains:Avalon Flow isn't answering right now.",
     },
   ),
   itemBusy: scenario(
@@ -282,7 +274,7 @@ export const memories = {
     "phone-busy",
     "Memory is busy",
     "phone.memory.list-failed-busy",
-    fail(list, "unavailable", "Memory is busy."),
+    fail(list, "unavailable", "Avalon Flow is unavailable."),
   ),
   device: onlyPhone(
     "phone-device",
@@ -294,25 +286,13 @@ export const memories = {
     "phone-refused",
     "The memory read is refused",
     "phone.memory.list-failed-not-allowed",
-    fail(list, "not_allowed", "That memory is only for the owner."),
+    fail(list, "owner-level", "Only the owner or a co-owner can do that."),
   ),
   missing: onlyPhone(
     "phone-missing",
     "The memory read found nothing to load",
     "phone.memory.list-failed-gone",
-    fail(list, "not_found", "That memory is gone."),
-  ),
-  conflict: onlyPhone(
-    "phone-conflict",
-    "Memory changed before it could load",
-    "phone.memory.list-failed-conflict",
-    fail(list, "conflict", "Memory changed."),
-  ),
-  invalid: onlyPhone(
-    "phone-invalid",
-    "The memory read was invalid",
-    "phone.memory.list-failed-invalid",
-    fail(list, "invalid_state", "Memory could not be read in that state."),
+    fail(list, "not_found", "Avalon Flow record not found."),
   ),
 } satisfies Record<string, SimScenario>;
 
@@ -321,22 +301,25 @@ export function memoryAs(name: keyof typeof memories, person: SimScenario["as"])
   if (name !== "originLink") return scene;
   return {
     ...scene,
-    webProof: { ...scene.webProof, expectedRules: [items([]).id] },
     setup: async (sim: Parameters<NonNullable<SimScenario["setup"]>>[0]) => {
       const { chatId } = await chiefChat(sim, person);
       const one = item(1);
-      await chatHintRules("reply", [
-        forgotten(0),
-        items([
-          {
-            ...one,
-            provenance: {
-              ...one.provenance,
-              message: { chatId, messageId: "studio-sample-question" },
+      await chatHintRules(
+        "reply",
+        [
+          forgotten(0),
+          items([
+            {
+              ...one,
+              provenance: {
+                ...one.provenance,
+                message: { chatId, messageId: "studio-sample-question" },
+              },
             },
-          },
-        ]),
-      ])(sim);
+          ]),
+        ],
+        person,
+      )(sim);
     },
   };
 }

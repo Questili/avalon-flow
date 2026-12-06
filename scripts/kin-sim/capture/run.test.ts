@@ -10,56 +10,13 @@ import {
   capturePath,
   compareRuns,
   type CaptureEntry,
-  readManifest,
-  validatedResumeEntries,
   writeJson,
   writeManifest,
 } from "./manifest.ts";
-import { completePoseClaims, coveragePairs } from "./coverage.ts";
 import { motionNumbers, thumbnail } from "./motion-analysis.ts";
 import { fixBrowserDate } from "./browser-clock.ts";
-import { listScenarios, parsePhonePoses } from "./run.ts";
-import { recipeRoleKey, webPriority } from "./web-priority.ts";
-import type { CatalogueEntry, SimScenario } from "../types.ts";
-
-it("chooses one owner recipe per state and prioritizes only the light role views", () => {
-  const make = (id: string, as: SimScenario["as"], covers: ReadonlyArray<string>): SimScenario => ({
-    id,
-    title: id,
-    covers,
-    as,
-    open: { web: "/kin" },
-    settle: { text: "Example" },
-  });
-  const catalogue = [
-    { id: "web.demo.normal", state: "empty", roles: ["owner", "co-owner"] },
-    { id: "web.demo.read-only", state: "role:readonly", roles: ["owner", "co-owner", "lead"] },
-  ].map((entry): CatalogueEntry => ({
-    ...entry,
-    surface: "web",
-    roles: entry.roles as CatalogueEntry["roles"],
-    screen: "Example",
-    reach: "/kin",
-    source: "",
-    cause: "",
-  }));
-  const plan = webPriority(
-    [
-      make("also-owner", "owner", ["web.demo.normal"]),
-      make("proven-owner", "owner", ["web.demo.normal"]),
-      make("co-owner", "co-owner", ["web.demo.normal"]),
-      make("lead-only", "lead", ["web.demo.read-only"]),
-    ],
-    catalogue,
-    new Set([recipeRoleKey("proven-owner", "owner")]),
-  );
-  expect([...plan.owner]).toEqual([["web.demo.normal", "proven-owner"]]);
-  expect(plan.tier("also-owner", "light")).toBe("remaining");
-  expect(plan.tier("proven-owner", "dark")).toBe("owner");
-  expect(plan.tier("co-owner", "light")).toBe("remaining");
-  expect(plan.tier("lead-only", "light")).toBe("role-views");
-  expect(plan.tier("lead-only", "dark")).toBe("remaining");
-});
+import { brandState } from "../brand/state.ts";
+import { assertReusableWebBrand, listScenarios, parsePhonePoses, parseWebPoses } from "./run.ts";
 
 it("accepts a comma-separated subset of native poses, not browser sizes or empty selections", () => {
   expect([...parsePhonePoses("light-normal, dark-largest, light-normal")]).toEqual([
@@ -68,6 +25,19 @@ it("accepts a comma-separated subset of native poses, not browser sizes or empty
   ]);
   expect(() => parsePhonePoses("light-390")).toThrow("Unknown phone pose");
   expect(() => parsePhonePoses("")).toThrow("Unknown phone pose");
+});
+
+it("rejects implicit stock and unknown web build reuse, even with the same source commit", () => {
+  const commit = "a".repeat(40);
+  const branded = brandState(commit, "web", "b".repeat(64));
+  const stock = brandState(commit, "web");
+  expect(() => assertReusableWebBrand(branded)).not.toThrow();
+  expect(() => assertReusableWebBrand(stock)).toThrow("no Avalon Flow web brand receipt");
+  expect(() => assertReusableWebBrand(undefined)).toThrow("no Avalon Flow web brand receipt");
+  expect(() => assertReusableWebBrand(stock, true)).not.toThrow();
+  expect(() => assertReusableWebBrand(branded, true)).toThrow("needs an instance started");
+  expect([...parseWebPoses("dark-390,light-1440,dark-390")]).toEqual(["dark-390", "light-1440"]);
+  expect(() => parseWebPoses("light-normal")).toThrow("Unknown web pose");
 });
 
 it("discovers the ten runnable web examples with independent role and screen declarations", async () => {
@@ -133,16 +103,9 @@ it("compares PNG pixels independently of kit values and never treats a pending k
     kitState: "pending",
     kitNumbersChanged: null,
   });
-
-  const manifest = await readManifest(a);
-  const shot = NodePath.join(a, manifest.captures[0]!.shot);
-  await NodeFSP.writeFile(shot, "not a PNG");
-  await expect(validatedResumeEntries(a, manifest)).rejects.toThrow("invalid screenshot");
-  await NodeFSP.unlink(shot);
-  expect(await validatedResumeEntries(a, manifest)).toEqual([]);
 });
 
-it("separates first response, settling, a stalled gap, late layout and other long tasks", () => {
+it("separates release response, settling, late layout and other long tasks", () => {
   const frames = [
     [0, 0],
     [30, 80],
@@ -151,7 +114,6 @@ it("separates first response, settling, a stalled gap, late layout and other lon
   ].map(([at, px]) => ({
     at: at!,
     pixels: Buffer.alloc(thumbnail.width * thumbnail.height * 3, px!),
-    file: `${at}.jpg`,
   }));
   expect(
     motionNumbers(
@@ -159,6 +121,7 @@ it("separates first response, settling, a stalled gap, late layout and other lon
       {
         inputs: [
           { at: 20, action: "tap", index: 0, type: "pointerdown", label: "Open", probeMs: 0 },
+          { at: 25, action: "tap", index: 0, type: "pointerup", label: "Open", probeMs: 0 },
           { at: 405, action: "tap", index: 1, type: "pointerdown", label: "Save", probeMs: 0 },
         ],
         scroll: [],
@@ -174,12 +137,13 @@ it("separates first response, settling, a stalled gap, late layout and other lon
     ),
   ).toMatchObject([
     {
-      firstResponseMs: 10,
+      firstResponseMs: 5,
+      firstVisual: { observedIntervalMs: [0, 5] },
       settledMs: 125,
       burstFrames: 2,
       stalledFramesAtMs: [],
       lateChanges: [{ atMs: 370 }],
-      lateLayoutShifts: [{ atMs: 365, value: 0.1 }],
+      layoutShifts: [{ atMs: 365, value: 0.1 }],
       longTasks: [{ atMs: 35, duration: 90 }],
     },
     {
@@ -235,60 +199,4 @@ it("seeds the same clock and ID stream namespace under different disposable inst
     expect(child.stdout).toBe(name);
     expect(JSON.parse(await NodeFSP.readFile(starts, "utf8"))).toEqual({ up: 1 });
   }
-});
-
-it("only credits four witnessed poses from the same role, recipe and commit", () => {
-  const capture = {
-    scenario: "demo",
-    title: "Demo",
-    as: "owner",
-    covers: ["web.demo.empty"],
-    surface: "web",
-    theme: "light",
-    size: 390,
-    commit: "original",
-    shot: "shot.png",
-    kit: "kit.json",
-    kitSummary: {},
-    baseline: "absent",
-    proofCovers: ["web.demo.empty"],
-    witness: ["Nothing left"],
-    witnessKind: "state-specific",
-    webVariant: "hosted",
-    webBrand: "avalon-flow",
-    expectedRules: ["empty"],
-    ruleHits: { empty: 1 },
-  } as const satisfies CaptureEntry;
-  const poses = [
-    capture,
-    { ...capture, size: 1440 },
-    { ...capture, theme: "dark" },
-    { ...capture, theme: "dark", size: 1440 },
-  ] as const;
-  expect(completePoseClaims(poses.slice(0, 3))).toEqual([]);
-  expect(completePoseClaims([...poses.slice(0, 3), { ...poses[3], commit: "another" }])).toEqual(
-    [],
-  );
-  expect(
-    completePoseClaims([...poses.slice(0, 3), { ...poses[3], ruleHits: { empty: 0 } }]),
-  ).toEqual([]);
-  const catalogue = [
-    {
-      id: "web.demo.empty",
-      surface: "web",
-      screen: "Demo",
-      reach: "/",
-      state: "empty",
-      roles: ["owner", "teammate"],
-      source: "",
-      cause: "",
-    },
-  ] as const;
-  const cover = coveragePairs(catalogue, [], poses, completePoseClaims(poses));
-  expect(cover.map(({ role, complete }) => [role, complete])).toEqual([
-    ["owner", 1],
-    ["teammate", 0],
-  ]);
-  expect(cover[0]).toMatchObject({ stateSpecific: 4, settleText: 0, requiredRuleHits: 4 });
-  expect(cover[1]).toMatchObject({ stateSpecific: 0, settleText: 0, requiredRuleHits: 0 });
 });

@@ -58,7 +58,7 @@ export const earlierLogRefused = [
       error: {
         _tag: "KinChatError",
         reason: "unavailable",
-        message: "The earlier log did not load.",
+        message: "Avalon Flow is unavailable.",
       },
     },
   },

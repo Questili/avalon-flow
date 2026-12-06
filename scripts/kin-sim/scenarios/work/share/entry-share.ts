@@ -26,8 +26,8 @@ export function entryShare(state: "pending" | "refused") {
               kind: "fail",
               error: {
                 _tag: "KinChatError",
-                reason: "not_allowed",
-                message: "Only the project lead and owner can see the quote.",
+                reason: "unavailable",
+                message: "Avalon Flow is unavailable.",
               },
             },
         { keys: ["QT-2"], shared: true },

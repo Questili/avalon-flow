@@ -13,7 +13,7 @@ export default fixture({
     repeat: { every: "days", days: 7 },
   })),
   steps: [
-    { do: "tap", target: "role:button:More With, project, client and more" },
+    { do: "tap", target: "With, project, client and more" },
     { do: "scroll", target: "Every week" },
   ],
   marker: { text: "Every week" },

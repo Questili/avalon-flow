@@ -1,15 +1,13 @@
 import type { KinChatError } from "@t3tools/contracts";
-import type { SimRule, SimScenario, WebAnchor, WebProof } from "../../types.ts";
+import type { SimRule, SimScenario, WebAnchor } from "../../types.ts";
 
 export const roles = ["owner", "co-owner", "lead", "teammate"] as const;
-export const ownerRoles = ["owner", "co-owner"] as const;
 export const people = { owner: "owner", "co-owner": "meera", lead: "dev", teammate: "zoya" };
 
 type Role = SimScenario["as"];
 type Step = NonNullable<SimScenario["steps"]>[number];
 
 export interface Proof {
-  readonly roles?: ReadonlyArray<Role>;
   readonly visible?: ReadonlyArray<string>;
   readonly hidden?: ReadonlyArray<string>;
   readonly selector?: string;
@@ -23,80 +21,61 @@ export interface ScheduledScenario extends SimScenario {
   readonly proof?: Proof;
 }
 
-function webTarget(target: string) {
-  if (target.startsWith("dialog-button:"))
-    return `css=[role="alertdialog"] >> role=button[name=${JSON.stringify(target.slice(14))}s]`;
-  if (/^(switch|menuitem|combobox):/.test(target)) return `role:${target}`;
-  return target;
-}
-
-export const scheduledFixtureTime = "2026-12-06T11:00:00.000Z";
-
-function captureProof({
-  id,
-  as,
-  open,
-  rules,
-  settle,
-  steps,
-  proof,
-}: ScheduledScenario): WebProof & { readonly screenAt?: number } {
-  const method = open.web?.startsWith("scheduled?item=")
-    ? "kin.scheduled.get"
-    : open.web?.startsWith("scheduled")
-      ? "kin.scheduled.list"
-      : "kin.checkIns.list";
-  const reads = rules?.filter((rule) => rule.match.method === method);
-  const read =
-    reads?.find((rule) => rule.match.person === people[as]) ??
-    reads?.find((rule) => rule.match.person === undefined);
-  const expected = proof?.ruleHit ?? read?.id;
-  const disabled = (proof?.disabled ?? []).map((target): WebAnchor => ({
-    target: webTarget(target),
-    disabled: true,
-  }));
-  const retry =
-    proof?.retry === undefined ? [] : [{ target: "role:button:Try again", hidden: !proof.retry }];
-  const hidden = (proof?.hidden ?? []).map((target) => ({
-    target: `text:${target}`,
-    hidden: true,
-  }));
-  const selector = proof?.selector ? { target: `css=${proof.selector}` } : undefined;
-  const settled =
-    typeof settle === "object" && "text" in settle ? { target: `text:${settle.text}` } : undefined;
-  const primary = proof?.scroll
-    ? { target: webTarget(proof.scroll) }
-    : (disabled.at(-1) ?? settled ?? selector);
-  if (!primary) throw new Error("Scheduled web capture needs a painted witness");
-  return {
-    ...(id === "list-live-reminder" ? {} : { screenAt: Date.parse(scheduledFixtureTime) }),
-    witness: [{ ...primary, scroll: true }, ...hidden, ...retry.filter((anchor) => anchor.hidden)],
-    steps:
-      steps?.map((step) => (step.target ? { ...step, target: webTarget(step.target) } : step)) ??
-      [],
-    after: [
-      ...(settled && primary.target !== settled.target ? [settled] : []),
-      ...(selector ? [selector] : []),
-      ...(proof?.visible ?? []).map((target) => ({ target: `contains:${target}` })),
-      ...disabled,
-      ...retry.filter((anchor) => !anchor.hidden),
-    ].map((anchor) => ({ do: "check" as const, anchor })),
-    ...(expected ? { expectedRules: [expected] } : {}),
-  };
-}
-
 export function scene({
   id,
   as = "owner",
+  proof,
+  steps,
   ...rest
-}: Omit<ScheduledScenario, "as"> & { readonly as?: Role }): ScheduledScenario {
+}: Omit<ScheduledScenario, "as"> & { readonly as?: Role }): SimScenario {
+  const cues: WebAnchor[] = [
+    ...(proof?.selector ? [{ target: `css=${proof.selector}`, scroll: true }] : []),
+    ...(proof?.disabled ?? []).map((name) => ({
+      target: name.startsWith("role:") ? name : `button:${name}`,
+      disabled: true,
+    })),
+    ...(rest.settle !== "idle" && "text" in rest.settle
+      ? [{ target: rest.settle.text, scroll: !proof?.selector && !proof?.disabled?.length }]
+      : []),
+  ];
+  const assertions: WebAnchor[] = [
+    ...(proof?.visible ?? []).map((name) => ({ target: `contains:${name}` })),
+    ...(proof?.hidden ?? []).map((name) => ({ target: name, hidden: true })),
+    ...(proof?.retry === undefined ? [] : [{ target: "button:Try again", hidden: !proof.retry }]),
+  ];
+  const after = [
+    ...(proof?.scroll ? [{ do: "scroll" as const, target: proof.scroll }] : []),
+    ...assertions.map((anchor) => ({ do: "check" as const, anchor })),
+  ];
+  const scopedList = rest.rules?.find(
+    ({ match }) => match.method === "kin.scheduled.list" && match.person === people[as],
+  );
+  const expectedRules = proof?.ruleHit
+    ? [proof.ruleHit]
+    : scopedList && rest.rules
+      ? rest.rules
+          .filter(
+            ({ match, id }) => match.method !== scopedList.match.method || id === scopedList.id,
+          )
+          .map(({ id }) => id)
+      : undefined;
   return {
     id: `scheduled.${id}`,
     as,
     ...rest,
-    ...(rest.open.web
-      ? { webProof: { ...captureProof({ id, as, ...rest }), ...rest.webProof } }
-      : {}),
+    ...(rest.open.web === undefined
+      ? steps
+        ? { steps }
+        : {}
+      : {
+          webProof: {
+            ...rest.webProof,
+            ...(steps ? { steps } : {}),
+            ...(after.length ? { after } : {}),
+            ...(cues.length ? { witness: cues } : {}),
+            ...(expectedRules ? { expectedRules } : {}),
+          },
+        }),
   };
 }
 

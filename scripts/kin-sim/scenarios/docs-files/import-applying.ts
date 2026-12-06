@@ -1,5 +1,5 @@
 import { importCsv, importPhone, importWeb } from "./import-fixtures.ts";
-import { rule, scenario } from "./support.ts";
+import { fixtureFile, rule, scenario } from "./support.ts";
 
 export default scenario({
   id: "docs-files.import-applying",
@@ -13,6 +13,7 @@ export default scenario({
     phone: importPhone + " → choose Silverleaf clients.csv → Check → Import",
   },
   rules: [rule("kin.import.apply", { kind: "hang" })],
+  webProof: { file: fixtureFile },
   steps: importCsv,
   settle: { text: 'css=button:disabled:text-is("Import")' },
 });

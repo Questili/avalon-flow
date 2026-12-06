@@ -8,5 +8,5 @@ export default scenario({
   open: { web: docWeb + "&v=1", phone: docPhone + " → History → version 1 → Restore" },
   setup: reviseBrief,
   steps: [tap(button("Restore this version"))],
-  settle: { text: "heading=Restore version 1?" },
+  settle: { text: "role:heading:Restore version 1?" },
 });

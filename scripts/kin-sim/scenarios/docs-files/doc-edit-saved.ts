@@ -9,5 +9,5 @@ export default scenario({
   open: { web: docWeb, phone: docPhone + " → Goal → Change this → change text → Save" },
   setup: resetGoal,
   steps: saveGoal,
-  settle: { text: "partial=Saved as version" },
+  settle: { text: "contains:Saved as version" },
 });

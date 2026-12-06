@@ -80,8 +80,8 @@ export const devicesRenewFailed = {
   id: "other.devices.renew-failed",
   title: "Your devices: the renewal is refused",
   covers: ["web.your-devices.banner-error"],
-  rules: [{ ...expiredLink, times: 1 }, readFault(link, "refused")],
-  settle: { text: "Your account can't link devices here." },
+  rules: [{ ...expiredLink, times: 1 }, readFault(link, "busy")],
+  settle: { text: "Avalon Flow is unavailable." },
 } satisfies SimScenario;
 
 const decodeDevices = Schema.decodeUnknownSync(Schema.toCodecJson(KinPeopleListDevicesResult));
@@ -140,7 +140,7 @@ export const devicesLinkLocalWarning = {
     replace(link, {
       linkId: "sim-local-link",
       secret: "not-a-real-invite",
-      expiresAt: "2031-01-06T10:00:00.000Z",
+      expiresAt: "2029-01-06T10:00:00.000Z",
     }),
   ],
   settle: {

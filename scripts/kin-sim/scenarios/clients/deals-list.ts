@@ -62,7 +62,7 @@ export const which = scene("deals-which-menu", {
   open,
   rules: [listReply(concerned)],
   steps: [tap("Which deals: Open")],
-  settle: "role=menuitemradio[name=Won]",
+  settle: "role:menuitemradio:Won",
 });
 
 const identity = Schema.decodeUnknownSync(Schema.Struct({ personId: KinPersonId }));

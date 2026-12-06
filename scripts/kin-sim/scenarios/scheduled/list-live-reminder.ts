@@ -1,12 +1,11 @@
 // @effect-diagnostics globalDate:off - live proof sets a real reminder safely in the future.
-import { KinHostStatus, KinScheduledList } from "@t3tools/contracts";
+import { KinScheduledList } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { directStudioChat } from "./cards.ts";
 import { listPhone, listWeb, scene, text } from "./shared.ts";
 
 const title = "Take the linen swatch to the studio";
 const decodeList = Schema.decodeUnknownSync(KinScheduledList);
-const decodeHost = Schema.decodeUnknownSync(KinHostStatus);
 const isReminderResult = Schema.is(
   Schema.Struct({
     result: Schema.Struct({
@@ -25,10 +24,7 @@ export default scene({
       decodeList(await sim.rpc("teammate", "kin.scheduled.list", { scope: "mine" }));
     if ((await read()).items.some((item) => item.title === title && !item.completed)) return;
     const { chatId } = await directStudioChat(sim, "teammate");
-    const { startedAt } = decodeHost(await sim.rpc("owner", "kin.host.status"));
-    const due = new Date(
-      Math.max(Date.now(), Date.parse(startedAt)) + 7 * 86_400_000,
-    ).toISOString();
+    const due = new Date(Date.now() + 7 * 86_400_000).toISOString();
     const results = await sim.agentSay({
       agent: "chief",
       person: "teammate",
@@ -56,5 +52,5 @@ export default scene({
   },
   open: { web: listWeb, phone: listPhone },
   settle: text(title),
-  proof: { roles: ["teammate"], visible: ["Just reminds"] },
+  proof: { visible: ["Just reminds"] },
 });

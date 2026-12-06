@@ -6,6 +6,7 @@ import sharp from "sharp";
 import { isInside, LIVE_T3 } from "../../../kin-verify/instance.ts";
 import type { Box, Rect, KitFinding } from "../../types.ts";
 import { browserReader, type Screen } from "./dom.ts";
+import { designSurfacePixels, webDesignFrame } from "./design-web.ts";
 import { focusMeasures } from "./focus.ts";
 import { ref, spacingAndButtons, targetMeasures } from "./geometry.ts";
 import { sampleHitAreas } from "./hit.ts";
@@ -67,6 +68,7 @@ export async function measure(
     const geometry = spacingAndButtons(screen, type.findings);
     const targets = targetMeasures(screen, targetRefs, samples, type.findings);
     const { findings: reviewFindings, ...review } = await reviewWeb(page, screen);
+    const design = designSurfacePixels(await webDesignFrame(page, screen, type), shot);
     const focus = await focusMeasures(page, reader, type.findings, options.focusLimit);
     const kit = {
       version: 1,
@@ -82,6 +84,7 @@ export async function measure(
       findings: type.findings.map((f, i) => ({ id: i + 1, ...f })),
       review,
       reviewFindings,
+      design,
       artifacts: files,
     };
     const findingMarks = new Map<
@@ -226,6 +229,7 @@ export const webKitFile = (kit: WebKit, screen: Screen): ReviewedKit => {
     surface: "web",
     viewport: kit.viewport,
     details: kit,
+    design: kit.design,
     review: kit.review,
     scorecard: scorecard(findings),
     type: kit.typography.faces.flatMap(({ face }) => {

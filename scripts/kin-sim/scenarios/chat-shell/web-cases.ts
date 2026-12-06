@@ -20,7 +20,7 @@ const list = (suffix: string) => "web.chat-list-kin-sidebar." + suffix;
 const connection = (suffix: string) => "web.connection.kin-chat-list:" + suffix;
 const screen = (suffix: string) => "web.kin-chat.screen." + suffix;
 const view = (suffix: string) => "web.kin-chat." + suffix;
-const brokenHost = reject(orgs, "disabled", "Avalon Flow is off on this server.");
+const brokenHost = reject(orgs, "disabled", "Avalon Flow is not running on this host.");
 const emptyList = replace(inbox, snapshot());
 const emptyFeed = replace(chat, blankChat);
 const unavailable = { text: "This chat isn't available" };
@@ -37,8 +37,8 @@ export const webCases = {
     "list-failed",
     "Chat list stream fails before the first inbox item",
     [connection("error"), list("banner-error")],
-    { text: "The chat list is temporarily unavailable." },
-    { rules: [reject(inbox, "invalid_state", "The chat list is temporarily unavailable.")] },
+    { text: "Avalon Flow is unavailable." },
+    { rules: [reject(inbox, "unavailable", "Avalon Flow is unavailable.")] },
   ),
   "list-no-host": webCase(
     "list-no-host",
@@ -153,10 +153,10 @@ export const webCases = {
     "chat-orgs-failed",
     "The chat cannot resolve its host's team directory",
     [screen("failed:orgs")],
-    { text: "The team directory couldn't be loaded." },
+    { text: "Avalon Flow is unavailable." },
     {
       setup: toMainChat,
-      rules: [reject(orgs, "invalid_state", "The team directory couldn't be loaded.")],
+      rules: [reject(orgs, "unavailable", "Avalon Flow is unavailable.")],
     },
   ),
   "chat-no-host": webCase(
@@ -201,28 +201,17 @@ export const webCases = {
     "Chat stream reports Avalon Flow is switched off",
     [screen("gone:disabled")],
     { text: "Avalon Flow is turned off on this server" },
-    { setup: toMainChat, rules: [reject(chat, "disabled", "Chat disabled")] },
-  ),
-  "chat-limit": webCase(
-    "chat-limit",
-    "The host refuses another open chat stream",
-    [screen("gone:limit")],
-    { text: "Too many chats are open" },
-    { setup: toMainChat, rules: [reject(chat, "limit", "Chat subscription limit")] },
+    {
+      setup: toMainChat,
+      rules: [reject(chat, "disabled", "Avalon Flow is not running on this host.")],
+    },
   ),
   "chat-not-found": webCase(
     "chat-not-found",
     "The requested chat has disappeared",
     [screen("gone:not-found")],
     unavailable,
-    { setup: toMainChat, rules: [reject(chat, "not_found", "Chat not found")] },
-  ),
-  "chat-not-allowed": webCase(
-    "chat-not-allowed",
-    "The host does not allow this member to read the chat",
-    [screen("gone:not-allowed")],
-    unavailable,
-    { setup: toMainChat, rules: [reject(chat, "not_allowed", "Not a chat member")] },
+    { setup: toMainChat, rules: [reject(chat, "not_found", "Avalon Flow record not found.")] },
   ),
   "chat-router": webCase(
     "chat-router",

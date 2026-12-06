@@ -9,5 +9,5 @@ export default scenario({
   setup: async (sim) => {
     await sim.setRules([await briefDetailRule(sim, { company: true, sensitive: false })]);
   },
-  settle: { text: "partial=Everyone on the team" },
+  settle: { text: "contains:Everyone on the team" },
 });

@@ -1,10 +1,6 @@
+import { deviceRefusalRule, serverFailureRule } from "../../faults/scenario-rules.ts";
 import { faultMatrix } from "../../faults/index.ts";
 import type { SimRule, SimScenario } from "./types.local.ts";
-
-const personMessages = {
-  refused: "You cannot read this part of the studio.",
-  invalid: "This studio is missing a required setting.",
-};
 
 export const faultKinds = [
   "busy",
@@ -44,28 +40,13 @@ export const webFaultText = (kind: FaultKind, what: string) => {
     case "refused-device":
       return "This device isn't allowed to do that.";
     default:
-      return personMessages[kind];
+      return what;
   }
 };
 export function readFault(method: string, kind: FaultKind): SimRule {
   if (kind === "offline") return fault(method, "defect");
-  if (kind === "refused-device") return fault(method, "EnvironmentAuthorizationError");
-  const base = fault(method, "KinChatError");
-  return {
-    ...base,
-    id: `${base.id}.${kind}`,
-    action: {
-      kind: "fail",
-      error: {
-        _tag: "KinChatError",
-        reason: reasons[kind],
-        message:
-          kind === "invalid" || kind === "refused"
-            ? personMessages[kind]
-            : "The studio could not complete this read.",
-      },
-    },
-  };
+  if (kind === "refused-device") return deviceRefusalRule(method);
+  return serverFailureRule(method, reasons[kind]);
 }
 export function failedRead(
   kind: FaultKind,

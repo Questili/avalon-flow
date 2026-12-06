@@ -34,7 +34,6 @@ const themes = ["light", "dark"] as const;
 const poses = themes.flatMap((theme) => widths.map((size) => ({ ...size, theme })));
 type DesktopPose = { readonly width: number; readonly height: number; readonly theme: Theme };
 type Failure = CaptureManifest["failed"][number] & { readonly status: "unavailable" | "failed" };
-type Proof = CaptureEntry & { readonly brand: typeof desktopBrand };
 
 export function desktopPlan() {
   const entries = readCatalogue()
@@ -95,7 +94,8 @@ export async function runDesktopCli(args: ReadonlyArray<string>, instance?: stri
       JSON.stringify(
         selected.map(({ id, scenario, unavailable }) => ({
           id,
-          brand: desktopBrand,
+          variant: "unknown",
+          requires: desktopBrand,
           status: scenario ? "planned" : "unavailable",
           ...(scenario
             ? { witness: scenario.anchors, ink: scenario.ink }
@@ -157,7 +157,7 @@ export async function runDesktopCli(args: ReadonlyArray<string>, instance?: stri
 
   const commit = gitHead();
   const capturedAt = new Date().toISOString();
-  const captures: Proof[] = [];
+  const captures: CaptureEntry[] = [];
   const failed: Failure[] = [];
   const manifest = () => writeManifest(out, { version: 1, commit, capturedAt, captures, failed });
   await withCleanup(
@@ -233,7 +233,7 @@ async function captureDesktopPose(input: {
   readonly pose: DesktopPose;
   readonly audit: Awaited<ReturnType<typeof hostAudit>>;
   readonly commit: string;
-}): Promise<Proof> {
+}): Promise<CaptureEntry> {
   const { host, scratch, out, brandCopy, scenario, identity, pose, audit, commit } = input;
   const path = capturePath(identity);
   const stage = await NodeFSP.mkdtemp(NodePath.join(scratch, "desktop-pose-"));
@@ -273,7 +273,7 @@ async function captureDesktopPose(input: {
           await measure(session.page, stage, { shot });
           const kitPath = NodePath.join(stage, "kit.json");
           const kit = JSON.parse(await NodeFSP.readFile(kitPath, "utf8")) as KitFile;
-          await writeJson(kitPath, { ...kit, surface: "desktop", brand: desktopBrand });
+          await writeJson(kitPath, { ...kit, surface: "desktop" });
           const after = (await scenario.afterCapture?.(session, prepared)) ?? [];
           for (const file of await NodeFSP.readdir(stage))
             if (file.endsWith(".png") && file !== "shot.png")
@@ -285,7 +285,6 @@ async function captureDesktopPose(input: {
           return {
             ...identity,
             commit,
-            brand: desktopBrand,
             shot: `${path}/shot.png`,
             kit: `${path}/kit.json`,
             kitSummary: scorecard(kit.findings ?? []),

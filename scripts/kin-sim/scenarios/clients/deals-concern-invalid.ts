@@ -1,3 +1,0 @@
-import { failed } from "./deals-concern.ts";
-
-export default failed("invalid");

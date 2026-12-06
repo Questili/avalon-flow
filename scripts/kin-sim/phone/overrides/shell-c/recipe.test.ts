@@ -57,7 +57,7 @@ it("accounts for every authored scenario in the shell-c assignment", async () =>
     screens.map((screen) => listScenarios(NodePath.join(root, screen))),
   );
   const assigned = authored.flat().map(({ scenario }) => scenario.covers[0]);
-  expect(assigned).toHaveLength(202);
+  expect(assigned).toHaveLength(187);
   expect(Object.keys(shellCOverrides).sort()).toEqual(assigned.toSorted());
 });
 

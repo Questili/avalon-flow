@@ -49,20 +49,15 @@ const failureWords = {
   busy: "isn't answering right now",
   "device-refused": "This device isn't allowed to do that",
   "not-allowed": "You can't do that here",
-  gone: "That isn't there any more",
-  conflict: "This changed while you were looking at it",
-  invalid: "Check the details and try again",
 };
 
 export function failureFamily(
   base: string,
+  kinds: ReadonlyArray<keyof typeof failureWords>,
   build: (text: string, kind: keyof typeof failureWords) => PhoneOverride,
 ): Recipes {
   return Object.fromEntries(
-    Object.entries(failureWords).map(([kind, text]) => [
-      `${base}-failed-${kind}`,
-      build(text, kind as keyof typeof failureWords),
-    ]),
+    kinds.map((kind) => [`${base}-failed-${kind}`, build(failureWords[kind], kind)]),
   );
 }
 

@@ -28,7 +28,7 @@ export function milestone(state: "empty" | "waiting" | "failed") {
       marker: { text: "Name", inDialog: true },
     });
   const pending = state === "waiting";
-  const problem = "This project is no longer accepting milestones.";
+  const problem = "Avalon Flow is unavailable.";
   return fixture({
     ...base,
     covers: pending
@@ -49,7 +49,7 @@ export function milestone(state: "empty" | "waiting" | "failed") {
           ? { kind: "hang" }
           : {
               kind: "fail",
-              error: { _tag: "KinChatError", reason: "invalid_state", message: problem },
+              error: { _tag: "KinChatError", reason: "unavailable", message: problem },
             },
         { list: "milestones", project: "P-1" },
       ),

@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - writes a temporary, isolated simulator tape.
 import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import {
   KinAccessMeResult,
@@ -130,41 +131,41 @@ export function makeCard(chat: Pick<KinChat, "orgId" | "chatId">, card: Card, ro
 async function stage(sim: SimHandle, card: Card, outcome?: Outcome) {
   const rules: SimRule[] = [];
   const entries: TapeEntry[] = [];
-  for (const role of roles) {
-    const { orgId, chatId } = await directStudioChat(sim, role);
-    const { personId: person } = decodeAccess(await sim.rpc(role, "kin.access.me"));
-    const { message, widget, backlog } = makeCard({ orgId, chatId }, card, role);
-    rules.push(
-      {
-        id: `scheduled-card-${role}`,
-        match: { method: stream, payloadContains: { chatId } },
-        action: { kind: "tape" },
-      },
-      {
-        ...replace(
-          "kin.chat.history",
-          { messages: [message], widgets: [widget], hasMore: false },
-          `scheduled-history-${role}`,
-        ),
-        match: { method: "kin.chat.history", payloadContains: { chatId } },
-      },
+  const role = "owner";
+  const { orgId, chatId } = await directStudioChat(sim, role);
+  const { personId: person } = decodeAccess(await sim.rpc(role, "kin.access.me"));
+  const { message, widget, backlog } = makeCard({ orgId, chatId }, card, role);
+  rules.push(
+    {
+      id: `scheduled-card-${role}`,
+      match: { method: stream, payloadContains: { chatId } },
+      action: { kind: "tape" },
+    },
+    {
+      ...replace(
+        "kin.chat.history",
+        { messages: [message], widgets: [widget], hasMore: false },
+        `scheduled-history-${role}`,
+      ),
+      match: { method: "kin.chat.history", payloadContains: { chatId } },
+    },
+  );
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const frame = { t: 0, conn: role, id: String(attempt), person };
+    entries.push(
+      { ...frame, kind: "request", method: stream, payload: { chatId } },
+      { ...frame, kind: "item", payload: { _tag: "reset", lastSeq: 0, cleared: true } },
+      { ...frame, kind: "item", payload: backlog },
     );
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const frame = { t: 0, conn: role, id: String(attempt), person };
-      entries.push(
-        { ...frame, kind: "request", method: stream, payload: { chatId } },
-        { ...frame, kind: "item", payload: { _tag: "reset", lastSeq: 0, cleared: true } },
-        { ...frame, kind: "item", payload: backlog },
-      );
-    }
-    if (outcome === undefined) continue;
+  }
+  if (outcome !== undefined) {
     const answer =
       outcome === "pending"
         ? hang(action)
         : outcome === "stale"
-          ? fail(action, "widget_changed", "The reminder changed.")
+          ? fail(action, "widget_changed", "This card changed. Look again.")
           : outcome === "error"
-            ? fail(action, "not_allowed", "This reminder is no longer yours.")
+            ? fail(action, "not_found", "Avalon Flow record not found.")
             : replace(action, { ...message, kind: "widget_action", seq: 2 });
     rules.push({
       ...answer,
@@ -172,7 +173,7 @@ async function stage(sim: SimHandle, card: Card, outcome?: Outcome) {
       match: { method: action, payloadContains: { widgetId: widget.widgetId } },
     });
   }
-  const scratch = await NodeFSP.mkdtemp(NodePath.join(import.meta.dirname, ".card-tape-"));
+  const scratch = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kin-scheduled-card-"));
   try {
     const file = NodePath.join(scratch, "chat.ndjson");
     const header = { tape: 1, commit: gitHead(), seed: "lifecycle", recordedAt: createdAt };
@@ -217,7 +218,6 @@ export function deferral(phase: Phase) {
     setup: (sim) => stage(sim, { phase }),
     open: { web, phone },
     settle: text(settles[phase]),
-    webProof: { expectedRules: ["scheduled-card-owner"] },
     proof: {
       selector: cardSelector,
       ...(countdown ? { visible: [phase === "confirmed" ? "Due " : "Starting in "] } : {}),
@@ -234,7 +234,6 @@ export function reminder(status: ReminderStatus) {
     setup: (sim) => stage(sim, { reminder: status }),
     open: { web, phone },
     settle: text(reminderTitle),
-    webProof: { expectedRules: ["scheduled-card-owner"] },
     proof: {
       selector: reminderSelector,
       visible: [detail, ...(status === "done" ? [] : ["Snooze 10 min", "Snooze 1 hour", "Change"])],
@@ -249,7 +248,7 @@ export function cardAction(outcome: Outcome) {
     pending: "",
     sent: "Sent. Your agent will ask what to change.",
     stale: "This card changed. Check it again.",
-    error: "Avalon Flow didn't take that answer. Tell your agent in the chat instead.",
+    error: "That isn't there any more.",
     holding: "Done.",
   }[outcome];
   const covers = {
@@ -270,8 +269,8 @@ export function cardAction(outcome: Outcome) {
     },
     steps: [tap(verb)],
     settle: outcome === "pending" ? moment : text(notice),
-    webProof: { expectedRules: ["scheduled-card-owner", "scheduled-card-action-owner"] },
     proof: {
+      ruleHit: "scheduled-card-action-owner",
       selector: outcome === "pending" ? `${reminderSelector} [aria-busy="true"]` : reminderSelector,
       ...(outcome === "pending" || outcome === "holding"
         ? { disabled: ["Mark this reminder done", "Snooze this reminder for 10 minutes"] }

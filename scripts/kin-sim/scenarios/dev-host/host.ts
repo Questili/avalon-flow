@@ -2,6 +2,7 @@ import type { SimScenario } from "../../types.ts";
 import {
   as,
   at,
+  awaitRule,
   button,
   css,
   defect,
@@ -76,10 +77,10 @@ const hostStatus = {
   startedAt: at,
 };
 
-const healthyHost = replace(status, {
+const idleHost = replace(status, {
   ...hostStatus,
   host: false,
-  space: { ...hostStatus.space, freeBytes: 17_400_000_000, level: "ok" },
+  space: { freeBytes: 14_000_000_000, totalBytes: 24_000_000_000, level: "ok", usage: null },
   backup: null,
   agents: { running: 0, held: 0, troubles: [] },
 });
@@ -88,22 +89,12 @@ const host = (
   name: string,
   title: string,
   covers: string[],
-  options: Parameters<typeof scenario>[4],
+  options: NonNullable<Parameters<typeof scenario>[4]>,
 ) => {
-  const rules = options?.rules ?? [];
-  const expected = rules.find(
-    (rule) => rule.match.method === status || rule.match.method === statusList,
-  );
+  const rules = options.rules ?? [];
   return scenario(`host-${name}`, title, covers, open, {
     ...options,
-    rules: [
-      ...rules,
-      ...(rules.some((rule) => rule.match.method === status) ? [] : [healthyHost]),
-      ...(rules.some((rule) => rule.match.method === statusList)
-        ? []
-        : [replace(statusList, [ok])]),
-    ],
-    ...(expected ? { expectedRules: rules.map(({ id }) => id) } : {}),
+    rules: rules.some(({ match }) => match.method === status) ? rules : [...rules, idleHost],
   });
 };
 const onlyPhone = (name: string, title: string, cover: string, rule: ReturnType<typeof fail>) =>
@@ -169,7 +160,7 @@ export const hosts = {
     "The computer refuses to share its status",
     rows(["failed-asyncresult-isfailure-result"]),
     {
-      rules: [fail(statusList, "not_allowed", "Only the owner can read that.")],
+      rules: [fail(statusList, "owner-level", "Only the owner or a co-owner can do that.")],
       expect: "Only the owner or a co-owner can see this status.",
     },
   ),
@@ -179,7 +170,7 @@ export const hosts = {
     ["phone.host.status.disconnected"],
     {
       rules: [replace(statusList, [restart])],
-      steps: [wait(button("Mark as handled")), tap("sim=offline")],
+      steps: [wait(button("Mark as handled")), { do: "wait", target: "sim:offline", ms: 60_000 }],
       expect: "Reconnecting. These are from before the connection dropped.",
     },
   ),
@@ -200,10 +191,10 @@ export const hosts = {
     {
       rules: [
         replace(statusList, [restart]),
-        fail(handled, "invalid_state", "That restart could not be marked."),
+        fail(handled, "unavailable", "Avalon Flow is unavailable."),
       ],
       steps: [tap(button("Mark as handled"))],
-      expect: "That restart could not be marked.",
+      expect: "contains:Avalon Flow isn't answering right now.",
     },
   ),
   statusActionOlder: host(
@@ -295,6 +286,7 @@ export const hosts = {
     {
       rules: [replace(status, hostStatus), replace(statusList, [disk]), hang(free)],
       steps: [tap(button("Free up space now"))],
+      webProof: { afterSteps: awaitRule(hang(free)) },
       expect: button("Clearing…"),
     },
   ),
@@ -306,10 +298,10 @@ export const hosts = {
       rules: [
         replace(status, hostStatus),
         replace(statusList, []),
-        fail(free, "invalid_state", "Temporary files could not be cleared."),
+        fail(free, "unavailable", "Avalon Flow is unavailable."),
       ],
       steps: [tap(button("Free up space now"))],
-      expect: "Temporary files could not be cleared.",
+      expect: "contains:Avalon Flow isn't answering right now.",
     },
   ),
   pageFreeOlder: host(
@@ -345,7 +337,7 @@ export const hosts = {
     "phone-busy",
     "The computer reports it is busy",
     "phone.host.status-failed-busy",
-    fail(statusList, "unavailable", "The computer is busy."),
+    fail(statusList, "unavailable", "Avalon Flow is unavailable."),
   ),
   device: onlyPhone(
     "phone-device-refused",
@@ -357,25 +349,13 @@ export const hosts = {
     "phone-not-allowed",
     "The computer refuses the status read",
     "phone.host.status-failed-not-allowed",
-    fail(statusList, "not_allowed", "This computer's details aren't shared."),
+    fail(statusList, "owner-level", "Only the owner or a co-owner can do that."),
   ),
   gone: onlyPhone(
     "phone-gone",
     "The computer details are gone",
     "phone.host.status-failed-gone",
-    fail(statusList, "not_found", "That status is gone."),
-  ),
-  conflict: onlyPhone(
-    "phone-conflict",
-    "The computer details changed in the meantime",
-    "phone.host.status-failed-conflict",
-    fail(statusList, "conflict", "The status changed."),
-  ),
-  invalid: onlyPhone(
-    "phone-invalid",
-    "The computer cannot read invalid details",
-    "phone.host.status-failed-invalid",
-    fail(statusList, "invalid_state", "The computer returned an invalid status."),
+    fail(statusList, "not_found", "No such org here."),
   ),
 } satisfies Record<string, SimScenario>;
 

@@ -18,11 +18,11 @@ export async function resetGoal(sim: SimHandle) {
   });
 }
 
-export const editGoal = [tap(button("Section actions")), tap("menuitem=Change this")] as const;
+export const editGoal = [tap(button("Section actions")), tap("role:menuitem:Change this")] as const;
 export const saveGoal = [
   ...editGoal,
-  type("textbox=Changing Goal", replacementGoal),
+  type("role:textbox:Changing Goal", replacementGoal),
   tap(button("Save")),
 ] as const;
-export const exportPdf = [tap(button("Doc actions")), tap("menuitem=Export PDF")] as const;
+export const exportPdf = [tap(button("Doc actions")), tap("role:menuitem:Export PDF")] as const;
 export const fileBrief = [tap(button("Change"))] as const;

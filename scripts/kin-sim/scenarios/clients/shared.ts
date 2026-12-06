@@ -1,5 +1,5 @@
 import { AuthKinChatScope, type KinChatError } from "@t3tools/contracts";
-import type { SimRule, SimScenario } from "../../types.ts";
+import type { SimRule, SimScenario, WebAction, WebAnchor } from "../../types.ts";
 
 export const dealsRoute = "clients?tab=deals";
 export const dealKey = "DL-501";
@@ -60,22 +60,49 @@ export const fill = (target: string, value: string): Step => ({ do: "type", targ
 export const see = (target: string): Step => ({ do: "wait", target });
 export const scrollTo = (target: string): Step => ({ do: "scroll", target });
 
-type ScenarioDetails = Omit<SimScenario, "id" | "as" | "settle"> & {
+type ScenarioDetails = Omit<SimScenario, "id" | "as" | "settle" | "steps"> & {
   readonly as?: SimScenario["as"];
-  readonly settle: string | SimScenario["settle"];
+  readonly steps?: ReadonlyArray<WebAction>;
+  readonly settle: string | SimScenario["settle"] | ReadonlyArray<WebAnchor>;
 };
 
 export function scene(
   id: string,
-  { as = "owner", settle, ...details }: ScenarioDetails,
+  { as = "owner", settle, steps, webProof, ...details }: ScenarioDetails,
 ): SimScenario {
+  const nativeSteps = steps?.flatMap((step) =>
+    step.do === "tap" || step.do === "type" || step.do === "wait" || step.do === "scroll"
+      ? [step]
+      : [],
+  );
+  if (Array.isArray(settle)) {
+    return {
+      ...details,
+      id: `clients.${id}`,
+      as,
+      webProof: { ...(steps ? { steps } : {}), ...webProof, witness: settle },
+      settle: "idle",
+    };
+  }
+  const condition = settle as string | SimScenario["settle"];
   return {
     ...details,
+    ...(details.open.web === undefined
+      ? nativeSteps
+        ? { steps: nativeSteps }
+        : {}
+      : { webProof: { ...(steps ? { steps } : {}), ...webProof } }),
     id: `clients.${id}`,
     as,
-    settle: typeof settle === "string" && settle !== "idle" ? { text: settle } : settle,
+    settle: typeof condition === "string" && condition !== "idle" ? { text: condition } : condition,
   };
 }
+
+export const disabled = (target: string): WebAnchor => ({ target, disabled: true, scroll: true });
+export const checkDisabled = (target: string): WebAction => ({
+  do: "check",
+  anchor: disabled(target),
+});
 
 export const ids = (prefix: string, ...states: string[]) =>
   states.map((state) => `${prefix}.${state}`);

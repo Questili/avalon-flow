@@ -9,6 +9,7 @@ import { chromium } from "playwright-core";
 import * as NodeURL from "node:url";
 import { chromePath } from "../../kin-verify/web.ts";
 
+import { brandState } from "../brand/state.ts";
 import { build } from "./build.ts";
 import { writeFixture } from "./fixture.ts";
 import { diffPicture, planSheets, SHEET_CELLS, SHEET_WIDTH } from "./images.ts";
@@ -126,14 +127,8 @@ describe("kin-sim gallery", () => {
       covers: ["web.chats.empty", "web.ghost"],
       scenario: "chats.empty",
       surface: "web",
-      role: "owner",
-    } as const satisfies Pick<Capture, "covers" | "scenario" | "surface" | "role">;
-    const coverage = coverageOf(catalogue, [
-      capture,
-      capture,
-      { ...capture, surface: "phone" },
-      { ...capture, role: "teammate" },
-    ]);
+    } as const satisfies Pick<Capture, "covers" | "scenario" | "surface">;
+    const coverage = coverageOf(catalogue, [capture, capture, { ...capture, surface: "phone" }]);
     assert.deepStrictEqual(
       coverage.rows.map((row) => [row.entry.id, row.captures]),
       [
@@ -143,10 +138,49 @@ describe("kin-sim gallery", () => {
       ],
     );
     assert.deepStrictEqual(coverage.screens, [
-      { screen: "Chats", surface: "web", entries: 2, captured: 0 },
+      { screen: "Chats", surface: "web", entries: 2, captured: 1 },
       { screen: "Money", surface: "web", entries: 1, captured: 0 },
     ]);
     assert.deepStrictEqual(coverage.unknownCovers, ["web.ghost"]);
+  });
+
+  it("keeps matched build receipts but treats old desktop shell metadata as unknown", () => {
+    using dir = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "kin-sim-gallery-"));
+    const branded = brandState("fixture", "web", "fixture-digest");
+    const pose = {
+      title: "Fixture",
+      as: "teammate",
+      covers: [],
+      size: 1120,
+      theme: "light",
+      shot: "fixture/shot.png",
+      kit: "fixture/kit.json",
+      kitSummary: { pending: true },
+    };
+    NodeFS.writeFileSync(
+      NodePath.join(dir.path, "manifest.json"),
+      JSON.stringify({
+        version: 1,
+        commit: "fixture",
+        capturedAt: "",
+        captures: [
+          { ...pose, scenario: "web", surface: "web", brand: branded },
+          { ...pose, scenario: "desktop-with-web-brand", surface: "desktop", brand: branded },
+          {
+            ...pose,
+            scenario: "desktop-with-shell-metadata",
+            surface: "desktop",
+            brand: { name: "Avalon Flow", build: "desktop-teammate", windowMode: "offscreen" },
+          },
+        ],
+        failed: [],
+      }),
+    );
+    const captures = readRun(dir.path, []).captures;
+    assert.deepStrictEqual(captures.find(({ scenario }) => scenario === "web")?.brand, branded);
+    assert.isTrue(
+      captures.filter(({ surface }) => surface === "desktop").every(({ brand }) => !brand),
+    );
   });
 
   it("counts changed pixels beyond rendering noise, and every pixel when sizes differ", () => {
@@ -203,6 +237,10 @@ describe("kin-sim gallery", () => {
     );
     assert.strictEqual(data.captures.length, manifest.captures.length);
     assert.strictEqual(data.failed.length, 3);
+    assert.deepStrictEqual(
+      data.coverage.rows.map((row: { entry: CatalogueEntry }) => row.entry.id),
+      readCatalogue().map(({ id }) => id),
+    );
     assert.isAbove(
       data.coverage.rows.filter((row: { captures: number }) => row.captures === 0).length,
       0,
@@ -315,6 +353,23 @@ it("renders a collision-free numbered layer, one highlighted box, and sortable s
         assert.strictEqual(await poses.first().innerText(), "web light 1440");
         await page.getByRole("button", { name: /Worst first/ }).click();
         assert.strictEqual(await poses.first().innerText(), "web dark 1440");
+        await page.goto(index + "#/coverage");
+        await page.getByRole("heading", { name: "Coverage", exact: true }).waitFor();
+        const summary = await page.locator("#page .lead").first().innerText();
+        assert.include(summary, built.catalogue.length.toLocaleString("en") + " catalogue entries");
+        const accounting = page.locator("#page .score-table").first();
+        const tierLabels = ["Catalogued", "Authored", "Executable", "Proven"];
+        assert.deepStrictEqual(
+          await accounting.getByRole("columnheader").allTextContents(),
+          width === 390
+            ? ["Surface and role", ...tierLabels]
+            : ["Product", "Surface", "Role", ...tierLabels],
+        );
+        assert.isTrue(await accounting.evaluate((node) => node.scrollWidth <= node.clientWidth));
+        const proven = await accounting.locator("tbody td:last-child").allTextContents();
+        assert.isNotEmpty(proven);
+        assert.isTrue(proven.every((count) => count === "0"));
+
         await page.close();
       }
     } finally {

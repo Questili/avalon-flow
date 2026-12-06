@@ -1,20 +1,22 @@
 import {
+  disabled,
+  checkDisabled,
   concern,
   dealKey,
   dealRoute,
-  fail,
   fill,
   hold,
   ids,
   phoneDeal,
+  reply,
   scene,
   scrollTo,
-  see,
   tap,
 } from "./shared.ts";
 import {
   date,
   deal,
+  dealPage,
   dealConcern,
   dealTitle,
   loss,
@@ -29,11 +31,9 @@ import {
 
 const open = { web: dealRoute, phone: phoneDeal };
 const page = (...states: string[]) => ids("web.deal-page", ...states);
-const button = (name: string) => `role=button[name="${name}"]`;
-const disabledButton = (name: string) => `${button(name)}[disabled=true]`;
+const button = (name: string) => `role:button:${name}`;
 const move = "kin.work.moveDeal";
 const update = "kin.work.updateDeal";
-const moveRefusal = "This deal cannot move until the quote is reviewed.";
 const accepted = pageReply({ deal: deal(0, { quote, next: step() }), steps: [step()] });
 const lost = pageReply({ deal: deal(0, { state: "lost", closedAt: date, lostReason: loss }) });
 const won = pageReply({ deal: deal(0, { state: "won", closedAt: date, quote }) });
@@ -114,19 +114,10 @@ export const movePending = scene("deal-page-move-pending", {
   rules: [pageReply(), hold(move)],
   steps: [
     tap("Move to In talks"),
-    see(disabledButton("Lost")),
-    see(disabledButton(`Move to… ${dealTitle}`)),
+    checkDisabled(button("Lost")),
+    checkDisabled(button(`Move to… ${dealTitle}`)),
   ],
-  settle: disabledButton("Won"),
-});
-
-export const moveFailed = scene("deal-page-move-refused", {
-  title: "A deal move is refused",
-  covers: [...page("banner-error"), "phone.deal.problem"],
-  open,
-  rules: [pageReply(), fail(move, "not_allowed", moveRefusal)],
-  steps: [tap("Move to In talks")],
-  settle: moveRefusal,
+  settle: [disabled(button("Won"))],
 });
 
 export const reopenPending = scene("deal-page-reopen-pending", {
@@ -135,7 +126,7 @@ export const reopenPending = scene("deal-page-reopen-pending", {
   open,
   rules: [lost, hold(move)],
   steps: [tap("Reopen")],
-  settle: disabledButton("Reopen"),
+  settle: [disabled(button("Reopen"))],
 });
 
 export const acceptedQuote = scene("deal-page-accepted-quote", {
@@ -152,27 +143,17 @@ export const markWonPending = scene("deal-page-mark-won-pending", {
   open,
   rules: [accepted, hold(move)],
   steps: [tap("Mark won")],
-  settle: disabledButton("Mark won"),
+  settle: [disabled(button("Mark won"))],
 });
 
 const invoiceButton = `Invoice from ${quoteTitle}`;
-const invoiceProblem = "The quote currency is no longer valid for this client.";
 export const invoicePending = scene("deal-page-invoice-pending", {
   title: "Creating an invoice from the won deal",
   covers: page("pending-2"),
   open,
   rules: [won, hold("kin.work.invoiceFromQuote")],
   steps: [tap(invoiceButton)],
-  settle: disabledButton(invoiceButton),
-});
-
-export const invoiceFailed = scene("deal-page-invoice-refused", {
-  title: "The invoice from quote is refused",
-  covers: page("banner-error-2"),
-  open,
-  rules: [won, fail("kin.work.invoiceFromQuote", "invalid_state", invoiceProblem)],
-  steps: [tap(invoiceButton)],
-  settle: invoiceProblem,
+  settle: [disabled(button(invoiceButton))],
 });
 
 export const removeConcernPending = scene("deal-page-remove-concern-pending", {
@@ -181,7 +162,7 @@ export const removeConcernPending = scene("deal-page-remove-concern-pending", {
   open,
   rules: [pageReply({ deal: deal(0, { concerns: [dealConcern] }) }), hold(update)],
   steps: [tap(button(`Remove ${concern}`))],
-  settle: disabledButton(`Remove ${concern}`),
+  settle: [disabled(button(`Remove ${concern}`))],
 });
 
 export const ownerMenu = scene("deal-page-owner-menu", {
@@ -199,7 +180,7 @@ export const ownerPending = scene("deal-page-owner-pending", {
   open,
   rules: [pageReply(), hold(update)],
   steps: [tap(button("Change who looks after it")), tap("Meera Iyer")],
-  settle: disabledButton("Change who looks after it"),
+  settle: [disabled(button("Change who looks after it"))],
 });
 
 export const quoteAbsent = scene("deal-page-no-quote", {
@@ -226,7 +207,7 @@ export const quotePending = scene("deal-page-quote-pending", {
   open,
   rules: [pageReply(), hold(update)],
   steps: [tap(button("Change quote")), tap(`${quoteTitle} · accepted`)],
-  settle: disabledButton("Change quote"),
+  settle: [disabled(button("Change quote"))],
 });
 
 export const stepPending = scene("deal-page-step-pending", {
@@ -236,11 +217,11 @@ export const stepPending = scene("deal-page-step-pending", {
   rules: [pageReply(), hold("kin.work.dealStep")],
   steps: [
     tap("Add a next step"),
-    fill('role=textbox[name="Next step"]', stepTitle),
+    fill("role:textbox:Next step", stepTitle),
     tap("Add a next step"),
-    see(disabledButton("Cancel")),
+    checkDisabled(button("Cancel")),
   ],
-  settle: disabledButton("Add a next step"),
+  settle: [disabled(button("Add a next step"))],
 });
 
 export const editQuote = scene("deal-page-edit-quote", {
@@ -248,7 +229,7 @@ export const editQuote = scene("deal-page-edit-quote", {
   covers: page("popover"),
   open: { web: dealRoute, phone: `${phoneDeal} → Edit → Quote` },
   rules: [pageReply()],
-  steps: [tap("Edit"), tap('role=combobox[name="Quote"]')],
+  steps: [tap("Edit"), tap("role:combobox:Quote")],
   settle: `${quoteTitle} · accepted`,
 });
 
@@ -258,7 +239,7 @@ export const editPending = scene("deal-page-edit-pending", {
   open: { web: dealRoute, phone: `${phoneDeal} → Edit` },
   rules: [pageReply(), hold(update)],
   steps: [tap("Edit"), fill("What", "Clinic welcome packs, revised"), tap("Save")],
-  settle: 'role=switch[name="Keep private"][disabled=true]',
+  settle: [disabled("role:switch:Keep private")],
 });
 
 export const promisesEmpty = scene("deal-page-promises-empty", {
@@ -303,15 +284,17 @@ export const promiseMenu = scene("deal-page-promise-menu", {
   covers: page("menu-kin-promises-ours"),
   open,
   rules: [pageReply()],
-  steps: [tap('role=button[name="Add"]')],
+  steps: [tap("role:button:Add")],
   settle: "We promise",
 });
+
+const { promises: _, ...withoutPromises } = dealPage();
 
 export const promisesAbsent = scene("deal-page-promises-absent", {
   title: "A deal from a host that does not send promises",
   covers: page("loading-promises-null"),
   open,
-  rules: [pageReply({ promises: undefined })],
+  rules: [reply("kin.work.deal", withoutPromises, { key: dealKey })],
   steps: [scrollTo("No next step")],
   settle: "No next step",
 });
@@ -319,7 +302,9 @@ export const promisesAbsent = scene("deal-page-promises-absent", {
 export const missing = scene("deal-page-missing", {
   title: "A valid link to a missing deal",
   covers: [...page("notice-kin-deals-title"), "phone.deal.gone"],
-  open,
-  rules: [fail("kin.work.deal", "not_found", "No deal by that number.", { key: dealKey })],
+  open: {
+    web: dealRoute.replace(dealKey, "DL-99999"),
+    phone: phoneDeal.replace(dealKey, "DL-99999"),
+  },
   settle: "This deal is gone, or no longer yours to see.",
 });

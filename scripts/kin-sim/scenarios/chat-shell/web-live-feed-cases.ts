@@ -142,7 +142,6 @@ export const liveFeedCases = {
       setup: async (sim) => toChat(sim, (await landingContact(sim)).chatId),
       when: { text: "No messages yet" },
       onPage: mountWorkingFace,
-      screenAt: Date.parse(fixedAt) + 20_000,
       steps: [{ do: "wait", target: "Checking the final print proof" }],
       afterSteps: landWorkingFace,
       transient: true,

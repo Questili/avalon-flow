@@ -7,7 +7,7 @@ import { instanceOf } from "./kin-verify/instance.ts";
 import { addresses, controlRequest, down, panelFileSource, up } from "./kin-sim/core/instance.ts";
 
 const HELP = `kin-sim [--instance name] <command>
-  up [--seed lifecycle]         start the isolated simulator
+  up [--seed lifecycle] [--unbranded]         start the isolated simulator
   down                          stop this simulator and its browsers
   rules set <file.json> | rules clear
   http-rules set <file.json> | http-rules clear
@@ -18,14 +18,17 @@ const HELP = `kin-sim [--instance name] <command>
   faults lint [scenario id]    reject unproven declared-error copy
   faults matrix <method>       show encoded fault examples for one RPC
   prove-packed-seam            build and exercise the production seam
+  agent-tapes <command>        list, benchmark, record or verify agent tapes
   scenario list | scenario apply <id>
+  prove-time <scenario> <out> [390|1440] [--with-negative]
   panel [--file new.html]        print the control panel URL or write a local panel
-  capture [--only ids] [--surface web|phone] [--web-variant hosted|full] [--out dir] [--reuse-instance name]
+  capture [--only ids] [--surface web|phone] [--out dir] [--reuse-instance name]
   capture --surface desktop --plan
   motion-review --only ids --out dir [--width 390|1440]
-  preflight-web                 check all authored web steps and witnesses
-  coverage [run dir]             authored and captured catalogue coverage by area, state and role
+  coverage [run dir]             catalogued, authored, executable, and proven by surface and role
+  brand-sweep <new out dir> [id,id]  audit the instance at both web widths
   gallery <run dir> [--against <run dir>] [--sheets]
+  preflight-web                  check authored web steps and witnesses at both widths
   state | methods               show simulator state or RPC contracts`;
 
 export async function main(argv: ReadonlyArray<string>) {
@@ -51,11 +54,15 @@ export async function main(argv: ReadonlyArray<string>) {
   }
   const instance = instanceOf(name);
   if (command === "up") {
-    const { web, server, control } = up(instance, seed);
+    const { web, server, control } = up(instance, seed, action === "--unbranded");
     console.log(`web ${web}\nserver ${server}\ncontrol ${control}`);
     return;
   }
   if (command === "down") return down(instance);
+  if (command === "agent-tapes") {
+    const { runAgentTapes } = await import("./kin-sim/agent-tapes/cli.ts");
+    return runAgentTapes(args.slice(1));
+  }
   if (command === "prove-packed-seam") {
     const { provePackedSeam } = await import("./kin-sim/core/prove-packed-seam.ts");
     return provePackedSeam();
@@ -73,6 +80,11 @@ export async function main(argv: ReadonlyArray<string>) {
     const rules = faultMatrix()[path];
     if (rules === undefined) throw new Error(`No RPC method ${path}`);
     console.log(JSON.stringify(rules, null, 2));
+    return;
+  }
+  if (command === "brand-sweep" && action) {
+    const { runBrandSweep } = await import("./kin-sim/brand/sweep.ts");
+    if (await runBrandSweep(name, action, path)) process.exitCode = 1;
     return;
   }
   if (command === "prove-web") {
@@ -111,6 +123,10 @@ export async function main(argv: ReadonlyArray<string>) {
     const { proveSynth } = await import("./kin-sim/core/prove-synth.ts");
     return proveSynth(instance, NodePath.resolve(action));
   }
+  if (command === "prove-time") {
+    const { proveTime } = await import("./kin-sim/time/prove.ts");
+    return proveTime(name, args.slice(1));
+  }
   if (command === "capture") {
     if (args[args.indexOf("--surface") + 1] === "desktop" && args.includes("--surface")) {
       const { runDesktopCli } = await import("./kin-sim/capture/desktop.ts");
@@ -128,59 +144,46 @@ export async function main(argv: ReadonlyArray<string>) {
     return runGalleryCli(args.slice(1));
   }
   if (command === "preflight-web") {
-    const { preflightWeb } = await import("./kin-sim/capture/preflight.ts");
-    const report = await preflightWeb();
-    console.log(JSON.stringify(report, null, 2));
-    if (report.unsupportedScenarios) process.exitCode = 1;
+    const { listScenarios } = await import("./kin-sim/core/scenarios.ts");
+    const { preflightWeb, webSizes } = await import("./kin-sim/capture/web.ts");
+    const scenarios = (await listScenarios()).filter(({ scenario }) => scenario.open.web);
+    const unsupported = scenarios.flatMap(({ scenario }) => {
+      const issues = webSizes.flatMap(({ width }) => {
+        try {
+          preflightWeb(scenario, width);
+          return [];
+        } catch (error) {
+          return [{ width, error: String(error) }];
+        }
+      });
+      return issues.length ? [{ id: scenario.id, issues }] : [];
+    });
+    console.log(JSON.stringify({ scenarios: scenarios.length, unsupported }, null, 2));
+    if (unsupported.length) process.exitCode = 1;
     return;
   }
   if (command === "coverage") {
     const { readCatalogue } = await import("./kin-sim/catalogue/index.ts");
-    const { authoredClaims, completePoseClaims, coveragePairs, coverageByRole } =
-      await import("./kin-sim/capture/coverage.ts");
-    const { listScenarios } = await import("./kin-sim/core/scenarios.ts");
-    const scenarios = await listScenarios();
-    const manifest =
-      action === undefined
-        ? undefined
-        : await (await import("./kin-sim/capture/manifest.ts")).readManifest(action);
-    const surfaces = new Set(
-      manifest
-        ? [...(manifest.requested ?? []), ...manifest.captures, ...manifest.failed].map(
-            (item) => item.surface,
-          )
-        : ["web", "desktop", "phone"],
+    const { readManifest } = await import("./kin-sim/capture/manifest.ts");
+    const { coverage } = await import("./kin-sim/core/coverage.ts");
+    const result = await coverage(
+      readCatalogue(),
+      action === undefined ? undefined : { dir: action, manifest: await readManifest(action) },
     );
-    const entries = readCatalogue().filter((entry) => surfaces.has(entry.surface));
-    const webVariant = manifest?.webVariant ?? "hosted";
-    const authored = authoredClaims(
-      scenarios.map(({ scenario }) => scenario),
-      webVariant,
-    );
-    const captures = manifest?.captures ?? [];
-    const pairs = coveragePairs(entries, authored, captures, completePoseClaims(captures));
-    console.log(
-      "Area\tBuild\tState\tRole\tCatalogue\tAuthored" +
-        (manifest ? "\tAny pose\tCaptured in all four poses with proof" : ""),
-    );
-    for (const row of coverageByRole(pairs))
+    console.log(`Run: ${result.run ?? "none (no pose proof counted)"}`);
+    console.log("Product\tSurface\tRole\tCatalogued\tAuthored\tExecutable\tPROVEN");
+    for (const row of result.totals)
       console.log(
         [
-          row.area,
-          row.area.startsWith("web.") ? webVariant : row.area.split(".", 1)[0],
-          row.state,
+          row.product,
+          row.surface,
           row.role,
-          row.catalogue,
+          row.catalogued,
           row.authored,
-          ...(manifest ? [row.captured, row.complete] : []),
+          row.executable,
+          row.proven,
         ].join("\t"),
       );
-    console.log(
-      `Total role pairs: ${pairs.filter(({ authored }) => authored > 0).length}/${pairs.length} authored` +
-        (manifest
-          ? ` · ${pairs.filter(({ complete }) => complete > 0).length}/${pairs.length} captured in all four poses with proof`
-          : ""),
-    );
     return;
   }
   const { control } = addresses(instance);

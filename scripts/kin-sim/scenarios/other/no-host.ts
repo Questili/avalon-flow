@@ -20,7 +20,7 @@ export default {
         error: {
           _tag: "KinChatError",
           reason: "disabled",
-          message: "Avalon Flow is not enabled on this test server.",
+          message: "Avalon Flow is not running on this host.",
         },
       },
     },

@@ -5,9 +5,9 @@ export default scene(
   "bank-senders.remove-refused",
   "The host rejects removing the bank alert address",
   alertsPage,
-  "This money request did not complete.",
+  "Avalon Flow is unavailable.",
   {
-    rules: [banks, failure("kin.bankSenders.remove", "invalid_state")],
+    rules: [banks, failure("kin.bankSenders.remove", "unavailable")],
     phone: phoneCompany + " → remove the Cedar Mutual address → confirm",
     steps: [tap("Remove"), tap("Remove address")],
     covers: ["phone.bank-senders.problem"],

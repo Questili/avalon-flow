@@ -1,7 +1,7 @@
 import { fixture, type Fixture, rule } from "../read-states.ts";
 import { taskRecord } from "../surfaces.ts";
 
-const fold = "role:button:More With, project, client and more";
+const fold = "With, project, client and more";
 const problem = "Couldn't change who sees this.";
 const change = 'css:button[aria-label^="Who can see this:"]';
 const steps = [
@@ -46,8 +46,8 @@ export function taskAudience(state: "choices" | "pending" | "refused") {
               kind: "fail",
               error: {
                 _tag: "KinChatError",
-                reason: "not_allowed",
-                message: "The studio kept this task private.",
+                reason: "unavailable",
+                message: "Avalon Flow is unavailable.",
               },
             },
         { keys: ["W-1"], shared: true },

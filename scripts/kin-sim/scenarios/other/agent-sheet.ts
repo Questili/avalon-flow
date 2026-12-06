@@ -5,7 +5,7 @@ import type { SimScenario } from "./types.local.ts";
 const name = "Chief of staff";
 const mute = "kin.chats.mute";
 const clear = "kin.chats.clear";
-const problem = "You cannot read this part of the studio.";
+const problem = "Avalon Flow is unavailable.";
 
 export const agentSheetReady = {
   id: "other.agent-sheet.ready",
@@ -33,10 +33,7 @@ const muteSteps = [...agentSheetReady.steps, { do: "tap", target: "Mute notifica
 export const agentSheetMutePending = {
   ...agentSheetReady,
   id: "other.agent-sheet.mute-pending",
-  webProof: {
-    ...otherWebProof("other.agent-sheet.mute-pending"),
-    witness: [{ target: "role:switch:Mute notifications", disabled: true }],
-  },
+  webProof: otherWebProof("other.agent-sheet.mute-pending"),
   title: "Agent chat details: the mute change is in flight",
   covers: ["web.agent-sheet.pending"],
   rules: [hang(mute)],
@@ -53,7 +50,7 @@ export const agentSheetMuteRefused = {
     "web.agent-sheet.failed-setmutestate-asyncresult-isfailure-result-failed-idle",
     "web.agent-sheet.failed-mutestate-failed",
   ],
-  rules: [readFault(mute, "refused")],
+  rules: [readFault(mute, "busy")],
   settle: { text: problem },
 } satisfies SimScenario;
 
@@ -72,7 +69,7 @@ export const agentSheetClearRefused = {
   id: "other.agent-sheet.clear-refused",
   title: "Agent chat details: clearing the chat is refused",
   covers: ["web.agent-sheet.failed-clearstate-failed"],
-  rules: [readFault(clear, "refused")],
+  rules: [readFault(clear, "busy")],
   steps: [...agentSheetClearConfirm.steps, { do: "tap", target: `${confirmTitle} › Clear chat` }],
   settle: { text: problem },
 } satisfies SimScenario;

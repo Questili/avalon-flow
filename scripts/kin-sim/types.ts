@@ -93,6 +93,7 @@ export interface WebProof {
   readonly expectedRules?: ReadonlyArray<string>;
   readonly isolated?: boolean;
   readonly steps?: ReadonlyArray<WebAction>;
+  readonly beforeNavigation?: (page: import("playwright-core").Page) => void;
   readonly preparePage?: (page: import("playwright-core").Page) => Promise<void>;
   readonly afterPaint?: (sim: SimHandle) => Promise<void>;
   readonly afterSteps?: (sim: SimHandle) => Promise<void>;
@@ -107,6 +108,9 @@ export interface ScenarioPreparation {
 }
 
 export interface SimScenario {
+  readonly at?: string;
+  readonly timeZone?: string;
+  readonly locale?: string;
   readonly id: string;
   readonly title: string;
   readonly covers: ReadonlyArray<string>;
@@ -331,7 +335,13 @@ export interface CaptureIdentity extends Variant {
   readonly covers: ReadonlyArray<string>;
   readonly screen?: string;
   readonly state?: string;
+  readonly tier?: "owner" | "role-views" | "remaining";
 }
+
+export type WebWitnessReceipt = {
+  readonly base: "rejected";
+  readonly unbranded: "rejected";
+};
 
 export interface CaptureEntry extends CaptureIdentity {
   readonly shot: string;
@@ -340,7 +350,15 @@ export interface CaptureEntry extends CaptureIdentity {
   readonly motion?: string;
   readonly note?: string;
   readonly hostNameAudit?: "passed";
+  readonly brand?: import("./brand/state.ts").SimBrand;
+  readonly brandLeakCount?: number;
+  readonly brandFindings?: ReadonlyArray<string>;
   readonly witness?: ReadonlyArray<string>;
+  readonly witnessKind?: "state-specific" | "settle-text";
+  readonly expectedRules?: ReadonlyArray<string>;
+  readonly publicWeb?: true;
+  readonly witnessControls?: WebWitnessReceipt;
+  readonly status?: "accepted";
   readonly ruleHits?: Readonly<Record<string, number>>;
   readonly commit?: string;
 }
@@ -360,5 +378,10 @@ export interface CaptureManifest {
     readonly posesPerHour: number;
   };
   readonly captures: ReadonlyArray<CaptureEntry>;
-  readonly failed: ReadonlyArray<CaptureIdentity & { readonly error: string }>;
+  readonly failed: ReadonlyArray<
+    CaptureIdentity & {
+      readonly error: string;
+      readonly status?: "failed" | "unproven" | "unavailable";
+    }
+  >;
 }

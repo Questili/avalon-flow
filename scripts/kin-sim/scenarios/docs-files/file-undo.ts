@@ -13,7 +13,7 @@ export default scenario({
   },
   steps: [
     tap(button("More actions for " + name)),
-    tap("menuitem=Move to Trash"),
+    tap("role:menuitem:Move to Trash"),
     waitFor("Moved Printer proofs in review to Trash"),
     tap(button("Undo")),
     waitFor(name),

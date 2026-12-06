@@ -12,7 +12,7 @@ export default fixture({
   open: { web: "tasks?task=W-4", phone: `${phoneWork}/W-4` },
   steps: [
     { do: "wait", target: "Set up the appointments API" },
-    { do: "tap", target: "role:button:More With, project, client and more" },
+    { do: "tap", target: "With, project, client and more" },
   ],
   marker: { button: "Edit the brief", hidden: true },
 });

@@ -8,5 +8,5 @@ export default scenario({
   covers: ["web.doc-reader.variant-change-by-agent"],
   open: { web: docWeb, phone: docPhone + " → actions" },
   steps: [tap(button("Doc actions"))],
-  settle: { text: "menuitem=Suggest a change" },
+  settle: { text: "role:menuitem:Suggest a change" },
 });

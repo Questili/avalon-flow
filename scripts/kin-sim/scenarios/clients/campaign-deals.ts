@@ -2,17 +2,14 @@ import { KinProjectPage } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import type { SimHandle, SimRule } from "../../types.ts";
 import { concerned, listReply } from "./deal-fixtures.ts";
-import { readFailure, failureWords, webFailureWitness } from "./read-states.ts";
-import { fail, hold, ids, reply, scene, tap } from "./shared.ts";
+import { readFailure, failureWords } from "./read-states.ts";
+import { hold, ids, reply, scene, tap } from "./shared.ts";
 
 const key = "P-1";
 const name = "Clinic print sample campaign";
 const scope = { campaign: key };
 const open = { web: `clients?tab=projects&project=${key}` };
-const steps = [
-  tap("role=button[name=/^Results so far/]"),
-  tap("role=button[name=/^Deals from them/]"),
-];
+const steps = [tap("Results so far"), tap("Deals from them")];
 const list = (...states: string[]) => ids("web.deals", ...states);
 const projectPage = Schema.decodeUnknownSync(KinProjectPage);
 
@@ -40,10 +37,7 @@ export const loading = scene("campaign-deals-loading", {
   open,
   steps: [...steps, { do: "wait", target: 'css=[role="dialog"] [data-slot="skeleton"]' }],
   setup: campaign(hold("kin.work.deals", scope)),
-  settle: "idle",
-  webProof: {
-    witness: [{ target: 'css=[role="dialog"] [data-slot="skeleton"]' }],
-  },
+  settle: { text: 'css=[role="dialog"] [data-slot="skeleton"]' },
 });
 
 export const ready = scene("campaign-deals-ready", {
@@ -55,17 +49,6 @@ export const ready = scene("campaign-deals-ready", {
   settle: "Clinic welcome packs",
 });
 
-export const refused = scene("campaign-deals-refused", {
-  title: "A campaign's counted deals are refused",
-  covers: list("failed-notread-null-state-tag-failed-2", "notice-kin-deals-refused-3"),
-  open,
-  steps,
-  setup: campaign(
-    fail("kin.work.deals", "not_allowed", "The deals in this campaign are private.", scope),
-  ),
-  settle: "Deals aren't yours to see",
-});
-
 export function failed(failure: keyof typeof failureWords) {
   return scene(`campaign-deals-${failure}`, {
     title: `Campaign deals read ${failure}`,
@@ -73,7 +56,10 @@ export function failed(failure: keyof typeof failureWords) {
     open,
     steps,
     setup: campaign(readFailure("kin.work.deals", failure, scope)),
+    webProof: {
+      witness: [{ target: failureWords[failure], within: "role:dialog", scroll: true }],
+      expectedRules: [readFailure("kin.work.deals", failure, scope).id],
+    },
     settle: failureWords[failure],
-    webProof: { witness: webFailureWitness(failure) },
   });
 }

@@ -1,6 +1,6 @@
 // @effect-diagnostics globalTimers:off -- browser waits are bounded by Playwright.
+import * as Schema from "effect/Schema";
 import type { Locator, Page } from "playwright-core";
-import { resolveWebTarget } from "./preflight.ts";
 import type { Settle, SimHandle, Step, WebAction, WebAnchor, WebProof } from "../types.ts";
 
 export const webTimeout = 25_000;
@@ -15,8 +15,7 @@ function named(root: Root, text: string, exact = true) {
     .or(root.getByRole("status", { name: text, exact }));
 }
 
-export function targetOf(root: Root, input: string, action: Step["do"] = "wait"): Locator {
-  const target = resolveWebTarget(input);
+export function targetOf(root: Root, target: string, action: Step["do"] = "wait"): Locator {
   if (target.includes(" › ")) {
     const [region, name] = target.split(" › ", 2);
     const options = { name: region!, exact: true };
@@ -30,7 +29,6 @@ export function targetOf(root: Root, input: string, action: Step["do"] = "wait")
     );
   }
   if (target.startsWith("css:") || target.startsWith("css=")) return root.locator(target.slice(4));
-  if (target.startsWith("role=")) return root.locator(target);
   if (target.startsWith("label=")) return root.getByLabel(target.slice(6), { exact: true });
   if (target.startsWith("text:")) return root.getByText(target.slice(5), { exact: true });
   if (target.startsWith("prefix:"))
@@ -71,7 +69,7 @@ export function targetOf(root: Root, input: string, action: Step["do"] = "wait")
       "radio",
       "combobox",
     ] as const;
-    const name = new RegExp(`^${RegExp.escape(target)}(?:$|\\s|[,:.])`);
+    const name = new RegExp(`^${RegExp.escape(target)}(?:$|\\s|:)`);
     return roles.reduce(
       (loc, role) => loc.or(root.getByRole(role, { name })),
       root.locator('button, [role="menuitem"], [role="option"], summary').filter({ hasText: name }),
@@ -119,10 +117,16 @@ function anchorLocator(page: Page, anchor: WebAnchor) {
   return targetOf(root, anchor.target).filter({ visible: true });
 }
 
-export async function checkAnchor(page: Page, anchor: WebAnchor, viewport = true) {
+export class WitnessMismatch extends Schema.TaggedError<WitnessMismatch>()("WitnessMismatch", {
+  message: Schema.String,
+}) {}
+
+export async function checkAnchor(page: Page, anchor: WebAnchor, viewport = true, sample = false) {
   const candidates = anchorLocator(page, anchor);
   if (anchor.hidden) {
-    await candidates.first().waitFor({ state: "hidden" });
+    if (!sample) await candidates.first().waitFor({ state: "hidden" });
+    else if (await candidates.count())
+      throw new WitnessMismatch({ message: `Expected hidden: ${anchor.target}` });
     return;
   }
   const matching =
@@ -136,13 +140,18 @@ export async function checkAnchor(page: Page, anchor: WebAnchor, viewport = true
           ),
         );
   const first = matching.first();
-  await first.waitFor();
+  if (!sample) await first.waitFor();
+  else if ((await matching.count()) === 0)
+    throw new WitnessMismatch({ message: `Not visible: ${anchor.target}` });
   if (!viewport) return;
   if (anchor.scroll) await first.scrollIntoViewIfNeeded();
   for (const candidate of await matching.all()) {
-    if (await inViewport(candidate).catch(() => false)) return;
+    const visible = inViewport(candidate);
+    if (await (sample ? visible : visible.catch(() => false))) return;
   }
-  throw new Error(`Witness outside the viewport or covered: ${anchor.target}`);
+  throw new WitnessMismatch({
+    message: `Witness outside the viewport or covered: ${anchor.target}`,
+  });
 }
 
 function frameFrom(page: Page, title: string) {
@@ -169,10 +178,6 @@ export async function webAction(page: Page, sim: SimHandle, step: WebAction, pro
     if (!proof?.file || !step.target) throw new Error("File action needs a fixture");
     const names = step.do === "files" ? step.names : step.value!.split("\n");
     const files = await Promise.all(names.map(proof.file));
-    if (step.target.startsWith("css:") || step.target.startsWith("css=")) {
-      await targetOf(page, step.target).first().setInputFiles(files);
-      return;
-    }
     const [chooser] = await Promise.all([
       page.waitForEvent("filechooser"),
       page.getByRole("button", { name: step.target, exact: true }).click(),
@@ -180,10 +185,9 @@ export async function webAction(page: Page, sim: SimHandle, step: WebAction, pro
     await chooser.setFiles(files);
     return;
   }
-  const target = step.target === undefined ? undefined : resolveWebTarget(step.target);
-  if (target === "sim:offline") return sim.offline(step.ms ?? 60_000);
+  const { target } = step;
+  if (target === "sim:offline" && step.ms !== undefined) return sim.offline(step.ms);
   if (target === "sim:resume") return sim.clock(1);
-  if (target?.startsWith("browser:key:")) return page.keyboard.press(target.slice(12));
   if (target === "browser:fast-forward" && step.ms !== undefined)
     return page.clock.fastForward(step.ms);
   if (target?.startsWith("rule:")) {

@@ -3,7 +3,7 @@ import { as, at, button, css, defect, hang, replace, scenario, tap } from "./fix
 
 const project = "P-1";
 const open = {
-  web: `/kin/:environmentId/:orgId/clients?project=${project}`,
+  web: `clients?project=${project}`,
   phone: `kin/:environmentId/:orgId/projects/${project}`,
 };
 const match = { scope: { project } };
@@ -40,25 +40,14 @@ const pulseRead = (facts: ReadonlyArray<typeof fact>) => {
   ];
 };
 const change = "kin.pulse.handle";
-const pulseScenario = (
-  name: string,
-  title: string,
-  covers: ReadonlyArray<string>,
-  route: SimScenario["open"],
-  options: NonNullable<Parameters<typeof scenario>[4]>,
-) =>
-  scenario(name, title, covers, route, {
-    ...options,
-    expectedRules: (options.rules ?? [])
-      .filter((rule) => rule.match.method.endsWith(".subscribe") || rule.match.method === change)
-      .map(({ id }) => id),
-  });
+const pulseSubscription = replace("kin.pulse.subscribe", null, match).id;
 const pulse = {
-  urgent: pulseScenario("pulse-project", "A late task needs attention on its project", [], open, {
+  urgent: scenario("pulse-project", "A late task needs attention on its project", [], open, {
     rules: pulseRead([fact]),
+    webProof: { expectedRules: [pulseSubscription] },
     expect: "Check the paper swatches",
   }),
-  pending: pulseScenario(
+  pending: scenario(
     "pulse-handle-pending",
     "The answered fact leaves while I've got it is pending",
     [],
@@ -75,6 +64,7 @@ const pulse = {
         ]),
         hang(change),
       ],
+      webProof: { expectedRules: [pulseSubscription, hang(change).id] },
       steps: [
         tap(
           css(
@@ -87,33 +77,29 @@ const pulse = {
       ),
     },
   ),
-  failed: pulseScenario(
+  failed: scenario(
     "pulse-handle-failed",
     "The project fact could not be marked handled",
     [],
     open,
     {
       rules: [...pulseRead([fact]), defect(change)],
+      webProof: { expectedRules: [pulseSubscription, defect(change).id] },
       steps: [tap(button("I've got it"))],
       expect: "Couldn't save that. Check your connection to the server and try again.",
     },
   ),
-  many: pulseScenario(
-    "pulse-project-many",
-    "The project has several urgent Pulse facts",
-    [],
-    open,
-    {
-      rules: pulseRead(
-        Array.from({ length: 20 }, (_, index) => ({
-          ...fact,
-          key: `task_late:W-1:studio-proof-${index + 1}`,
-          subject: { ...fact.subject, title: `Paper swatch check ${index + 1}` },
-        })),
-      ),
-      expect: "Paper swatch check 1",
-    },
-  ),
+  many: scenario("pulse-project-many", "The project has several urgent Pulse facts", [], open, {
+    rules: pulseRead(
+      Array.from({ length: 20 }, (_, index) => ({
+        ...fact,
+        key: `task_late:W-1:studio-proof-${index + 1}`,
+        subject: { ...fact.subject, title: `Paper swatch check ${index + 1}` },
+      })),
+    ),
+    webProof: { expectedRules: [pulseSubscription] },
+    expect: "Paper swatch check 1",
+  }),
 };
 
 export const pulseAs = (name: keyof typeof pulse, person: SimScenario["as"]) =>

@@ -3,69 +3,11 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { PNG } from "pngjs";
 import { diffPixels } from "../../kin-lookbook/compare.ts";
+import { SIZES } from "../../kin-lookbook/manifest.ts";
 import { isInside, LIVE_T3, ROOT } from "../../kin-verify/instance.ts";
-import type {
-  CaptureEntry as SharedCaptureEntry,
-  CaptureIdentity as SharedCaptureIdentity,
-  CaptureManifest as SharedCaptureManifest,
-  Role,
-  Variant,
-} from "../types.ts";
-import type { WebBrand, WebVariant, WitnessKind } from "./web-variant.ts";
-import type { WebTier } from "./web-priority.ts";
+import type { CaptureEntry, CaptureIdentity, CaptureManifest, Variant } from "../types.ts";
 
-export type CaptureIdentity = SharedCaptureIdentity & {
-  readonly webVariant?: WebVariant;
-  readonly webBrand?: WebBrand;
-  readonly tier?: WebTier;
-};
-export type CaptureEntry = SharedCaptureEntry &
-  CaptureIdentity & {
-    readonly witnessKind?: WitnessKind;
-    readonly expectedRules?: ReadonlyArray<string>;
-    readonly baseline?: "absent";
-    readonly baselineAction?: string;
-    readonly brandFindings?: ReadonlyArray<string>;
-    readonly nativeWitness?: true;
-    readonly publicWeb?: true;
-    readonly proofCovers?: ReadonlyArray<string>;
-    readonly sharedWitness?: string;
-  };
-type Unavailable = Pick<CaptureIdentity, "scenario" | "title" | "as" | "covers"> & {
-  readonly surface: "web";
-  readonly reason: string;
-};
-export type CaptureManifest = Omit<SharedCaptureManifest, "captures" | "failed"> & {
-  readonly webVariant?: WebVariant;
-  readonly webBrand?: WebBrand;
-  readonly webPriority?: {
-    readonly evidenceCommit: string;
-    readonly ownerStates: number;
-    readonly roleViews: number;
-    readonly poses: ReadonlyArray<{ readonly tier: WebTier; readonly planned: number }>;
-  };
-  readonly rejected?: ReadonlyArray<
-    CaptureIdentity &
-      Pick<CaptureEntry, "witness" | "witnessKind" | "expectedRules" | "ruleHits" | "commit"> & {
-        readonly baseline: "present";
-        readonly reason: string;
-        readonly pageText: string;
-      }
-  >;
-  readonly captures: ReadonlyArray<CaptureEntry>;
-  readonly failed: ReadonlyArray<CaptureIdentity & { readonly error: string }>;
-  readonly notInHostedWeb?: ReadonlyArray<Unavailable>;
-  readonly coverage?: ReadonlyArray<{
-    readonly id: string;
-    readonly role: Role;
-    readonly authored: number;
-    readonly captures: number;
-    readonly complete: number;
-    readonly stateSpecific: number;
-    readonly settleText: number;
-    readonly requiredRuleHits: number;
-  }>;
-};
+export type { CaptureEntry, CaptureIdentity, CaptureManifest } from "../types.ts";
 
 export const capturePath = (item: Pick<CaptureIdentity, "scenario" | keyof Variant>) =>
   `${item.scenario}/${item.surface}-${item.theme}-${item.size}`;
@@ -187,18 +129,13 @@ export async function compareRuns(beforeDir: string, afterDir: string) {
   };
 }
 
-const skipMissing = (error: unknown) => {
-  if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-};
-
 export async function validatedResumeEntries(out: string, manifest: CaptureManifest) {
   const entries: CaptureEntry[] = [];
   for (const item of manifest.captures) {
     const [shot, kit] = await Promise.all([
-      artifact(out, item, "shot").catch(skipMissing),
-      artifact(out, item, "kit").catch(skipMissing),
+      artifact(out, item, "shot"),
+      artifact(out, item, "kit"),
     ]);
-    if (!shot || !kit) continue;
     if (!shot.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
       throw new Error(`Refusing to resume an invalid screenshot: ${item.shot}`);
     }
@@ -217,12 +154,47 @@ export async function validatedResumeEntries(out: string, manifest: CaptureManif
     if (item.motion) {
       const expected = `${capturePath(item)}/motion/motion.json`;
       if (item.motion !== expected) throw new Error(`Invalid motion path: ${item.motion}`);
-      const exists = await NodeFSP.access(
-        await ensureOutsideProtected(NodePath.join(out, expected)),
-      ).then(() => true, skipMissing);
-      if (!exists) continue;
+      await NodeFSP.access(await ensureOutsideProtected(NodePath.join(out, expected)));
     }
     entries.push(item);
   }
   return entries;
+}
+
+export async function hasMeasuredWebArtifacts(dir: string, item: CaptureEntry) {
+  const pose = SIZES.find(({ width }) => item.size === width);
+  if (!pose) return false;
+  try {
+    const [shot, bytes] = await Promise.all([
+      artifact(dir, item, "shot"),
+      artifact(dir, item, "kit"),
+    ]);
+    const kit = JSON.parse(bytes.toString()) as {
+      version?: number;
+      surface?: string;
+      viewport?: { width?: number; height?: number };
+      pending?: boolean;
+      targets?: unknown;
+      findings?: unknown;
+      designChecks?: { version?: number; findings?: unknown };
+    };
+    return (
+      shot.length >= 33 &&
+      shot.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) &&
+      shot.toString("ascii", 12, 16) === "IHDR" &&
+      kit.version === 1 &&
+      kit.surface === "web" &&
+      !kit.pending &&
+      kit.viewport?.width === pose.width &&
+      kit.viewport.height === pose.height &&
+      pose.width === shot.readUInt32BE(16) &&
+      pose.height === shot.readUInt32BE(20) &&
+      Array.isArray(kit.targets) &&
+      Array.isArray(kit.findings) &&
+      kit.designChecks?.version === 1 &&
+      Array.isArray(kit.designChecks.findings)
+    );
+  } catch {
+    return false;
+  }
 }

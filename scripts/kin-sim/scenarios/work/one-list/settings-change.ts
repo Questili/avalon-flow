@@ -5,7 +5,7 @@ const steps = [
   { do: "type", target: "role:textbox:Name", value: "Pilot clinic quotes" },
   { do: "tap", target: "role:button:Save" },
 ] as const satisfies Fixture["steps"];
-const problem = "Another person changed this list's settings.";
+const problem = "Avalon Flow is unavailable.";
 export function listSettingsChange(state: "saving" | "failed") {
   const busy = state === "saving";
   return fixture({
@@ -30,7 +30,7 @@ export function listSettingsChange(state: "saving" | "failed") {
           ? { kind: "hang" }
           : {
               kind: "fail",
-              error: { _tag: "KinChatError", reason: "invalid_state", message: problem },
+              error: { _tag: "KinChatError", reason: "unavailable", message: problem },
             },
         { list: "quotes" },
       ),

@@ -2,6 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { readAliases, resolveCover } from "../catalogue/index.ts";
 import { checkOf, reviewChecks, scorecard, type ReviewedKit } from "../kit/web/review.ts";
 import type {
   CatalogueEntry,
@@ -9,12 +10,11 @@ import type {
   MotionFile,
   Box,
   Role,
+  CaptureEntry,
+  CaptureManifest,
   Severity,
   Surface,
 } from "../types.ts";
-import type { CaptureEntry, CaptureManifest } from "../capture/manifest.ts";
-import type { WebBrand, WebVariant, WitnessKind } from "../capture/web-variant.ts";
-import { coveragePairs } from "../capture/coverage.ts";
 
 export interface Overlays {
   readonly targets: ReadonlyArray<{
@@ -41,13 +41,6 @@ export interface Capture {
   readonly note?: string;
   readonly covers: ReadonlyArray<string>;
   readonly role: Role;
-  readonly webVariant?: WebVariant;
-  readonly webBrand?: WebBrand;
-  readonly brandFindings?: ReadonlyArray<string>;
-  readonly publicWeb?: boolean;
-  readonly witnessKind?: WitnessKind;
-  readonly expectedRules?: ReadonlyArray<string>;
-  readonly ruleHits?: Readonly<Record<string, number>>;
   readonly surface: Surface;
   readonly theme: "light" | "dark";
   readonly size: string;
@@ -66,6 +59,9 @@ export interface Capture {
     readonly video: string | null;
   } | null;
   readonly kitMissing: boolean;
+  readonly brand?: CaptureManifest["captures"][number]["brand"];
+  readonly brandLeakCount?: number;
+  readonly brandFindings?: ReadonlyArray<string>;
 }
 
 export interface Run {
@@ -74,9 +70,6 @@ export interface Run {
   readonly capturedAt: string;
   readonly captures: ReadonlyArray<Capture>;
   readonly failed: CaptureManifest["failed"];
-  readonly notInHostedWeb?: CaptureManifest["notInHostedWeb"];
-  readonly rejected?: CaptureManifest["rejected"];
-  readonly manifestCoverage?: CaptureManifest["coverage"];
 }
 
 const SIZE_ORDER = ["1440", "900", "390", "normal", "largest"];
@@ -366,6 +359,8 @@ const titleCase = (value: string) =>
 export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): Run {
   const manifest = readManifest(dir);
   const entries = new Map(catalogue.map((one) => [one.id, one]));
+  const ids = new Set(entries.keys());
+  const aliases = readAliases();
   const captures = manifest.captures.map((one): Capture => {
     const relative = NodePath.posix.dirname(one.shot);
     if (
@@ -382,7 +377,8 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
     const kit: KitMetrics =
       raw?.version === 1 && raw.surface === one.surface ? raw : { pending: true };
     const findings = (one.note ? [] : findingsOf(kit)).map((f) => ({ ...f, check: checkOf(f) }));
-    const covered = one.covers.map((id) => entries.get(id)).filter((entry) => entry !== undefined);
+    const covers = [...new Set(one.covers.map((id) => resolveCover(id, ids, aliases).id))];
+    const covered = covers.map((id) => entries.get(id)).filter((entry) => entry !== undefined);
     const screen =
       one.screen ?? covered[0]?.screen ?? titleCase(one.scenario.split(".")[1] ?? one.scenario);
     const state = one.state ?? covered[0]?.state ?? one.scenario.split(".").at(-1) ?? "unknown";
@@ -395,19 +391,8 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
       kind: kindOf(state),
       area: one.scenario.split(".")[0] ?? "Other",
       ...(one.note ? { note: one.note } : {}),
-      covers: one.covers,
+      covers,
       role: one.as,
-      ...(one.surface === "web"
-        ? {
-            webVariant: one.webVariant ?? manifest.webVariant ?? "full",
-            webBrand: one.webBrand ?? manifest.webBrand ?? "t3-code",
-          }
-        : {}),
-      ...(one.publicWeb ? { publicWeb: true } : {}),
-      ...(one.brandFindings ? { brandFindings: one.brandFindings } : {}),
-      ...(one.witnessKind ? { witnessKind: one.witnessKind } : {}),
-      ...(one.expectedRules ? { expectedRules: one.expectedRules } : {}),
-      ...(one.ruleHits ? { ruleHits: one.ruleHits } : {}),
       surface: one.surface,
       theme: one.theme,
       size: String(one.size),
@@ -429,6 +414,9 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
       overlays: overlaysOf(kit, findings),
       motion: motionOf(captureDir, relative),
       kitMissing: kit.pending === true,
+      ...(one.brand?.profile === one.surface ? { brand: one.brand } : {}),
+      ...(one.brandLeakCount !== undefined ? { brandLeakCount: one.brandLeakCount } : {}),
+      ...(one.brandFindings?.length ? { brandFindings: one.brandFindings } : {}),
     };
   });
   const rank = (capture: Capture) =>
@@ -445,40 +433,33 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
     capturedAt: manifest.capturedAt,
     captures: captures.toSorted((a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0)),
     failed: manifest.failed,
-    notInHostedWeb: manifest.notInHostedWeb,
-    rejected: manifest.rejected,
-    manifestCoverage: manifest.coverage,
   };
+}
+
+export interface CoverageRow {
+  readonly entry: CatalogueEntry;
+  readonly captures: number;
+  readonly scenarios: ReadonlyArray<string>;
 }
 
 export function coverageOf(
   catalogue: ReadonlyArray<CatalogueEntry>,
-  captures: ReadonlyArray<
-    Pick<
-      Capture,
-      | "covers"
-      | "scenario"
-      | "surface"
-      | "role"
-      | "publicWeb"
-      | "witnessKind"
-      | "expectedRules"
-      | "ruleHits"
-    >
-  >,
-  manifestCoverage?: CaptureManifest["coverage"],
+  captures: ReadonlyArray<Pick<Capture, "covers" | "scenario" | "surface">>,
 ) {
-  const authored = new Map(manifestCoverage?.map((pair) => [`${pair.id}\t${pair.role}`, pair]));
-  const rows = coveragePairs(
-    catalogue,
-    [],
-    captures
-      .filter((capture) => !capture.publicWeb)
-      .map((capture) => ({ ...capture, as: capture.role })),
-  ).map((row) => ({
-    ...row,
-    authored: authored.get(`${row.entry.id}\t${row.role}`)?.authored ?? row.authored,
-    complete: authored.get(`${row.entry.id}\t${row.role}`)?.complete ?? row.complete,
+  const byEntry = new Map<string, Set<string>>();
+  const counts = new Map<string, number>();
+  const known = new Set(catalogue.map((entry) => entry.id));
+  const aliases = readAliases();
+  for (const capture of captures)
+    for (const id of new Set(capture.covers.map((id) => resolveCover(id, known, aliases).id))) {
+      if (!id.startsWith(capture.surface + ".")) continue;
+      byEntry.set(id, (byEntry.get(id) ?? new Set()).add(capture.scenario));
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+  const rows: ReadonlyArray<CoverageRow> = catalogue.map((entry) => ({
+    entry,
+    captures: counts.get(entry.id) ?? 0,
+    scenarios: [...(byEntry.get(entry.id) ?? [])],
   }));
   const screens = new Map<
     string,
@@ -495,12 +476,11 @@ export function coverageOf(
     screens.set(id, {
       ...one,
       entries: one.entries + 1,
-      captured: one.captured + (row.complete > 0 ? 1 : 0),
+      captured: one.captured + (row.captures > 0 ? 1 : 0),
     });
   }
-  const known = new Set(catalogue.map((entry) => entry.id));
   const unknownCovers = [...new Set(captures.flatMap((capture) => capture.covers))].filter(
-    (id) => !known.has(id),
+    (id) => resolveCover(id, known, aliases).status === "unknown",
   );
   return { rows, screens: [...screens.values()], unknownCovers };
 }

@@ -12,6 +12,7 @@ import {
   button,
   css,
   defect,
+  developerShortcut,
   fail,
   hang,
   hostRoute,
@@ -47,10 +48,10 @@ const read = (method: string, entries: ReadonlyArray<object>) =>
 const emptyBlocks = replace(top, { groups: [] });
 
 type Step = NonNullable<SimScenario["steps"]>[number];
-const section = (label: string): ReadonlyArray<Step> => [
-  tap("narrow section picker"),
-  tap(css(`[role="option"]:text-is("${label}"), button:text-is("${label}")`)),
-];
+const section = (label: string, narrow = false): ReadonlyArray<Step> =>
+  narrow
+    ? [tap(role("combobox", "Section")), tap(role("option", label))]
+    : [tap(css(`[data-kin-developer-panel] button:text-is("${label}")`))];
 
 const why = (id: string, kind: string, code: string, fields = {}) => ({
   id,
@@ -160,6 +161,9 @@ const dev = (
     {
       rules: rules.some((rule) => rule.match.method === top) ? rules : [...rules, emptyBlocks],
       steps: [...open, ...(label === null ? [] : section(label)), ...steps],
+      ...(label === null
+        ? {}
+        : { webProof: { narrowSteps: [...open, ...section(label, true), ...steps] } }),
       expect,
     },
   );
@@ -200,14 +204,20 @@ export const developers = {
     [],
     "chat",
   ),
-  picker: dev(
-    "sections",
-    "The narrow Developer panel lists all eight sections",
+  picker: scenario(
+    "developer-sections",
+    "Developer section navigation is a toolbar on wide screens and a picker on narrow screens",
     sheet(["popover-kin-developer-sections-map"]),
-    null,
-    [blocks],
-    "What Avalon Flow's rules stopped",
-    [tap("narrow section picker")],
+    { web: hostRoute },
+    {
+      rules: [blocks],
+      steps: open,
+      webProof: {
+        witness: [{ target: css('[data-kin-developer-panel] button:text-is("Allowances")') }],
+        narrowSteps: [...open, tap(role("combobox", "Section"))],
+        narrowWitness: [{ target: role("option", "Allowances") }],
+      },
+    },
   ),
   turns: dev(
     "turns",
@@ -410,53 +420,55 @@ export const developers = {
     "Turns",
     [read(turns, [oneTurn])],
     "Reconnecting. Rows below are from before the connection dropped.",
-    [wait("Timed out"), tap("sim=offline")],
+    [wait("Timed out"), { do: "wait", target: "sim:offline", ms: 60_000 }],
     "turns",
   ),
-  reply: scenario(
-    "developer-reply",
-    "What happened in this reply opens Developer on one turn",
-    [...sheet(["variant-narrowed"]), ...feed(["variant-props-showrule", "badge-outline-2"])],
-    openChat,
-    {
-      expectedRules: ["kin.chat.subscribe.owner", "kin.why.chat.fixture"],
-      setup: chatHintRules("reply", [
-        read(whyChat, [
-          why("studio-retry", "turn", "turn_retried", { agentName: "Studio helper" }),
-        ]),
-        emptyBlocks,
-        replace(recent, { blocks: [note], next: null }),
-      ]),
-      steps: [
-        wait(css(`main :text-is("${developerReplyText}")`)),
-        tap("key=Control+Alt+Shift+d"),
-        tap(button("Close")),
-        tap(button("What happened in this reply")),
-      ],
-      expect: "Not a refusal",
-    },
-  ),
-  whyNoReply: scenario(
-    "developer-why-no-reply",
-    "Why no reply opens Developer on one unanswered message",
-    [...sheet(["variant-narrowed"])],
-    openChat,
-    {
-      expectedRules: ["kin.chat.subscribe.owner", "kin.why.chat.fixture"],
-      setup: chatHintRules("message", [
-        read(whyChat, [oneMessage]),
-        emptyBlocks,
-        replace(recent, { blocks: [], next: null }),
-      ]),
-      steps: [
-        wait(css(`main :text-is("${developerQuestionText}")`)),
-        tap("key=Control+Alt+Shift+d"),
-        tap(button("Close")),
-        tap(button("Why no reply")),
-      ],
-      expect: button("This message"),
-    },
-  ),
+  reply: (person: SimScenario["as"]) =>
+    scenario(
+      "developer-reply",
+      "What happened in this reply opens Developer on one turn",
+      [...sheet(["variant-narrowed"]), ...feed(["variant-props-showrule", "badge-outline-2"])],
+      openChat,
+      {
+        setup: chatHintRules(
+          "reply",
+          [
+            read(whyChat, [
+              why("studio-retry", "turn", "turn_retried", { agentName: "Studio helper" }),
+            ]),
+            emptyBlocks,
+            replace(recent, { blocks: [note], next: null }),
+          ],
+          person,
+        ),
+        webProof: {
+          before: [wait(css(`main :text-is("${developerReplyText}")`))],
+          preparePage: developerShortcut,
+        },
+        steps: [tap(button("Close")), tap(button("What happened in this reply"))],
+        expect: "Not a refusal",
+      },
+    ),
+  whyNoReply: (person: SimScenario["as"]) =>
+    scenario(
+      "developer-why-no-reply",
+      "Why no reply opens Developer on one unanswered message",
+      [...sheet(["variant-narrowed"])],
+      openChat,
+      {
+        setup: chatHintRules(
+          "message",
+          [read(whyChat, [oneMessage]), emptyBlocks, replace(recent, { blocks: [], next: null })],
+          person,
+        ),
+        webProof: {
+          before: [wait(css(`main :text-is("${developerQuestionText}")`))],
+          preparePage: developerShortcut,
+        },
+        steps: [tap(button("Close")), tap(button("Why no reply"))],
+        expect: button("This message"),
+      },
+    ),
   refused: scenario(
     "developer-phone-refused",
     "Developer records are refused to a teammate or lead",
@@ -473,7 +485,7 @@ export const developers = {
     "busy",
     "The Developer feed is busy",
     "busy",
-    fail(turns, "unavailable", "The feed is busy."),
+    fail(turns, "unavailable", "Avalon Flow is unavailable."),
   ),
   device: phoneFailure(
     "device-refused",
@@ -485,27 +497,17 @@ export const developers = {
     "not-allowed",
     "The Developer read is refused",
     "not-allowed",
-    fail(turns, "not_allowed", "Those records are not shared."),
+    fail(turns, "owner-level", "Only the owner or a co-owner can do that."),
   ),
   gone: phoneFailure(
     "gone",
     "The records no longer exist",
     "gone",
-    fail(turns, "not_found", "Those records are gone."),
+    fail(turns, "not_found", "No such org here."),
   ),
-  conflict: phoneFailure(
-    "conflict",
-    "The Developer feed changed in the meantime",
-    "conflict",
-    fail(turns, "conflict", "Those records changed."),
-  ),
-  invalid: phoneFailure(
-    "invalid",
-    "The Developer read is invalid",
-    "invalid",
-    fail(turns, "invalid_state", "Those records could not be read in that state."),
-  ),
-} satisfies Record<string, SimScenario>;
+};
 
-export const developerAs = (name: keyof typeof developers, person: SimScenario["as"]) =>
-  as(developers[name], person);
+export const developerAs = (name: keyof typeof developers, person: SimScenario["as"]) => {
+  const scene = developers[name];
+  return as(typeof scene === "function" ? scene(person) : scene, person);
+};

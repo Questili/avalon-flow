@@ -1,24 +1,16 @@
 ---
 name: kin-sim
-description: Reproduce Avalon Flow screen and connection states with the isolated RPC simulator; capture screenshots, measure them and compare runs. Use for simulator rules, tapes, catalogue coverage and scenario work.
+description: Reproduce Avalon Flow states with an isolated RPC simulator; capture measured pictures and distinguish declared recipes from proven states. Use for simulator faults, tapes, catalogue accounting, or scenario work.
 ---
 
 # Avalon Flow state simulator
 
-The app is unchanged. A named, invented-data verify-kin host can answer normally or delay, fail, pace, drop, record, replay, or synthesize RPCs. Use [verify-kin](../verify-kin/SKILL.md) for the real client's driver and role setup.
+Use the real client on a named, invented-data host. [The runbook](../../../docs/operations/kin-sim.md) has the commands, capture requirements, and surface limits.
 
-## Run
+1. Start `node scripts/kin-sim.ts --instance <name> up`. This defaults to the verified, branded web build. Use the app's web origin for sign-in and the separate, loopback control origin for the panel. Use [verify-kin](../verify-kin/SKILL.md) to drive seeded roles.
+2. Match a specific RPC and person first. Rules can delay, fail, pace, replay, synthesize or hang a response. To replay, record before opening the view, then load the tape and enable a tape rule. An unmatched replay request does not silently call the live handler.
+3. Put a `SimScenario` under `scripts/kin-sim/scenarios/<area>/`. Name only the state its role and route can actually show. Use the shared step and witness vocabulary, and give the intended pose an anchor that fails on the recipe's unchanged base route. A generic heading or settle label that passes on the base records an unproven pose.
+4. Capture with `capture --surface web --only <id> --audit-host --out <new-dir>`. All four web poses are required for proof. `coverage <run-dir>` and the gallery separate catalogued, authored, executable and proven; do not use authored counts or one picture as coverage evidence. Check the manifest for unproven and unavailable poses, and the kit for measurements and design candidates. `--web-poses light-1440` is diagnostic only.
+5. Clear rules and restore clock 1 when inspecting manually. Stop the named host with `node scripts/kin-sim.ts --instance <name> down`. A reused web host must be clean and read-only; a stock host needs explicit `--unbranded` and cannot produce accepted evidence.
 
-1. Pick a fresh instance name or use the one assigned. Run `node scripts/kin-sim.ts --instance <name> up`. Keep the three printed origins separate. The control port is loopback only.
-2. Run `node scripts/kin-sim.ts --instance <name> panel` to get the control page. Start with an exact RPC method and role; a first-match wildcard can shadow every other rule.
-3. Drive the seeded client with `node scripts/kin-verify.ts --instance <name> as <person> web …`. Pairing and sign-in are still real. For capture and gallery commands see [the runbook](../../../docs/operations/kin-sim.md).
-4. Record before opening the view whose streams need replay. Load the tape and enable a tape rule explicitly. An unmatched replay request does not silently call the real handler.
-5. Clear rules and restore clock 1 when done inspecting. Always stop the named host with `node scripts/kin-sim.ts --instance <name> down`.
-
-## Add a scenario
-
-Use the shared `SimScenario` in `scripts/kin-sim/types.ts`. Put a default export under `scripts/kin-sim/scenarios/<area>/`. Only claim catalogue IDs actually shown by its role and state. Use seeded identities, `sim.rpc` and the scripted agent in setup. Pick a visible settle condition when a screen is not reliably idle.
-
-## Fences
-
-Use invented data and the scripted provider. Never use live hosts, real userdata, paid providers, or shared device sessions. Pass `--surface web` for browser-only capture; native work needs a separately authorized and bound device. Keep tapes and screenshots outside the checkout. Prove screen claims with the real client; a populated rule or fixture file proves only setup.
+Use invented data and the scripted provider only. Never connect a live host, use real userdata, call paid models, or reuse someone else's device or browser session. Default to web; native capture requires a separate authorized device and does not establish distribution brand or differential state proof from a JavaScript bundle. Keep tapes and pictures outside the checkout.

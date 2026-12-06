@@ -91,6 +91,12 @@ export async function walk(options: { readonly shots?: string } = {}): Promise<W
     await narrow.keyboard.press("Enter");
     await narrow.selectOption("#rule-person", "Meera Iyer");
     await narrow.selectOption("#rule-times", "1");
+    const narrowStress = await narrow
+      .getByRole("button", { name: "Negative amounts" })
+      .boundingBox();
+    NodeAssert.ok(
+      narrowStress && narrowStress.x >= 0 && narrowStress.x + narrowStress.width <= 420,
+    );
     await shot(narrow, "420-light-builder");
     await narrow.locator("#builder .chips button", { hasText: "Empty" }).click();
     await until("the glob synth rule", () =>
@@ -250,6 +256,13 @@ export async function walk(options: { readonly shots?: string } = {}): Promise<W
     wide.on("pageerror", (error) => errors.push(String(error)));
     await wide.goto(`${stub.url}/sim/panel`);
     await wide.locator("#mode", { hasText: "Shaped" }).waitFor();
+    await addRule(wide, "kin.chat.subscribe", "Negative amounts");
+    await until("the stress synth rule", () =>
+      rules().some(({ action }) => action.kind === "synth" && action.profile === "money-negative"),
+    );
+    steps.push("the new Negative amounts chip sends its synth profile to the stub");
+    await wide.locator("#method").fill("");
+    await wide.keyboard.press("Escape");
     for (const query of [
       "kin.people.setGithubLogin",
       "pullRequests.subscribeLinkedThreadRefreshes",

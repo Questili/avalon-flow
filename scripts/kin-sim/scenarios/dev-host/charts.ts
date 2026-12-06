@@ -76,9 +76,16 @@ export const charts = {
     },
   ),
   failed: chart("failed", "The chart website could not be added", ["phone.visual-hosts.problem"], {
-    rules: [hosts([]), fail(allow, "invalid_state", "The chart website could not be added.")],
+    rules: [
+      hosts([]),
+      fail(
+        allow,
+        "invalid_state",
+        "Enter a host name such as tiles.example.com: no address, port or path.",
+      ),
+    ],
     steps: [openCharts, type(role("textbox", "Website to add"), sample), tap(button("Add"))],
-    expect: "The chart website could not be added.",
+    expect: "Enter a host name such as tiles.example.com: no address, port or path.",
   }),
 } satisfies Record<string, SimScenario>;
 

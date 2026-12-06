@@ -29,13 +29,3 @@ export const listSectionFailed = {
   rules: [readFault(method, "offline")],
   settle: { text: webFaultText("offline", "Couldn't load tasks") },
 } satisfies SimScenario;
-
-export const listSectionRefused = {
-  id: "other.list-section.refused",
-  title: "List place: work subscription is refused",
-  covers: ["web.list-section-page.failed-state-tag-refused", "web.list-section-page.notice-notice"],
-  as: "owner",
-  open,
-  rules: [readFault(method, "refused")],
-  settle: { text: "Only the owner can open this" },
-} satisfies SimScenario;

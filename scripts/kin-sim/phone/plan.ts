@@ -26,6 +26,28 @@ export function phoneRole(scenario: SimScenario) {
 
 type Recipe = Extract<PhoneOverride, { route: string }>;
 
+const webSelector =
+  /^(?:css[:=]|xpath[:=]|internal:|text:|contains:|prefix:|role:|role\s*=[a-z]+(?:\[|:)|(?:button|combobox|heading|link|menuitem|option|partial|searchbox|status|switch|textbox|key|sim)=|(?:button|link|option|busy|frame|broken-image|image|dialog-button|sim|browser):|narrow section picker$|\[[\w-]+[=~^$|*]?|[.#][\w-]+(?:[.# >+~:]|$))/;
+
+function requireNativeTarget(target: string, source: string) {
+  if (
+    webSelector.test(target) ||
+    /^[a-z][\w-]*(?:\[[\w-]+[=\]]|[#.][\w-]+(?=[:\s[#.]|$)|\s+>\s+|:(?:has|is|not|text|visible|nth-child)(?:\(|$))/i.test(
+      target,
+    ) ||
+    /^[^"']+ >> /.test(target) ||
+    /^[^"']+ › /.test(target)
+  )
+    throw new Error(
+      `Cannot run: ${source} uses web-only selector ${JSON.stringify(target)}; use native accessibility labels or a phone override`,
+    );
+}
+
+function requireNativeWitness(witness: PhoneWitness) {
+  if ("text" in witness) requireNativeTarget(witness.text, "phone witness");
+  for (const item of witness.alongside ?? []) requireNativeWitness(item);
+}
+
 export function planPhone(
   scenario: SimScenario,
   scheme: string,
@@ -61,6 +83,24 @@ export function planPhone(
     override?.witness ??
     (typeof settle === "object" && "text" in settle ? { text: settle.text } : null);
   if (!witness) throw new Error("No scenario-specific on-screen witness");
+  if (
+    override === undefined &&
+    scenario.steps === undefined &&
+    [scenario.webProof?.before, scenario.webProof?.steps, scenario.webProof?.after].some(
+      (actions) =>
+        actions?.some((step) => step.do === "tap" || step.do === "type" || step.do === "files"),
+    )
+  )
+    throw new Error(
+      "Cannot run: the interaction only has web steps; declare native steps or a phone override",
+    );
+  const steps = override?.steps ?? scenario.steps ?? [];
+  for (const [index, step] of steps.entries()) {
+    if (step.target !== undefined) requireNativeTarget(step.target, `phone step ${index + 1}`);
+  }
+  if (typeof settle === "object" && "text" in settle)
+    requireNativeTarget(settle.text, "phone settle");
+  requireNativeWitness(witness);
   const link = prefix + route;
   const as = phoneRole(scenario);
   const freshJoin = override?.freshJoin === true;
@@ -82,7 +122,7 @@ export function planPhone(
     link,
     freshJoin,
     withoutPairing: override?.withoutPairing === true,
-    steps: override?.steps ?? scenario.steps ?? [],
+    steps,
     resolveRoute: override?.resolveRoute,
     afterSteps: override?.afterSteps,
     ruleHits: override?.ruleHits,

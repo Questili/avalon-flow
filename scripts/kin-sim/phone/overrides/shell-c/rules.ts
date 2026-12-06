@@ -67,10 +67,6 @@ export const ruleRecipes = {
     ],
     steps: saveSteps,
   }),
-  "rules.stale": at(route, "Keep the print proofs in the project folder.", {
-    rules: [returnValue(read, blank), changed(edited)],
-    steps: saveSteps,
-  }),
   "rules.stale-empty-current": at(route, "There are no standing rules now.", {
     rules: [returnValue(read, written), changed(blank)],
     steps: saveSteps,

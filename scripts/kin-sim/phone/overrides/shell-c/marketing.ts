@@ -43,16 +43,19 @@ function campaign(...controls: ReadonlyArray<SimRule>) {
 
 export const marketingRecipes: Readonly<Record<string, PhoneOverride>> = {
   ...Object.fromEntries(
-    Object.entries(failures).map(([name, [failure, witness]]) => [
-      "marketing-list.deals-failed-" + name,
-      at(
-        project,
-        ["gone", "not-allowed", "device-refused"].includes(name)
-          ? "They're for the owner, co-owners and teammates with Clients on."
-          : witness,
-        { ...campaign(failure(deals)), steps: dealSteps },
-      ),
-    ]),
+    (["offline", "busy", "device-refused", "not-allowed"] as const).map((name) => {
+      const [failure, witness] = failures[name];
+      return [
+        "marketing-list.deals-failed-" + name,
+        at(
+          project,
+          name === "not-allowed" || name === "device-refused"
+            ? "They're for the owner, co-owners and teammates with Clients on."
+            : witness,
+          { ...campaign(failure(deals)), steps: dealSteps },
+        ),
+      ];
+    }),
   ),
   "marketing.campaign": at(project, "4 deals · 1 won", campaign()),
   "marketing.export": at(project, "Export list", {

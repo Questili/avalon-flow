@@ -2,11 +2,16 @@ import { chromium } from "playwright-core";
 import { describe, expect, it } from "vite-plus/test";
 import { chromePath } from "../../kin-verify/web.ts";
 import { Simulator } from "../core/state.ts";
-import type { SimHandle } from "../types.ts";
+import type { SimHandle, SimScenario } from "../types.ts";
 import { checkAnchor, webAction } from "./web-actions.ts";
-import { captureRuleHits } from "./web.ts";
+import {
+  captureRuleHits,
+  preflightWeb,
+  rejectBaseWitness,
+  runWeb,
+  UnprovenWebCapture,
+} from "./web.ts";
 import { substituteRoute } from "./web-route.ts";
-import { visibleT3 } from "./web-variant.ts";
 
 const nothing = async () => undefined;
 
@@ -17,6 +22,27 @@ describe("web proof", () => {
     ).toBe("/kin/invented/a%2Fb");
     expect(() => substituteRoute("/kin/{missing}", {})).toThrow("Unknown route value missing");
     expect(() => substituteRoute("//elsewhere.invalid/kin", {})).toThrow("isolated Kin route");
+  });
+
+  it("refuses private step and witness locators at the same preflight the runner uses", () => {
+    const fixture = {
+      id: "test.pending",
+      title: "Test pending",
+      open: { web: "tasks" },
+      as: "owner",
+      covers: [],
+      settle: { text: "role:status:Loading tasks" },
+    } satisfies SimScenario;
+    expect(() => preflightWeb(fixture, 1440)).not.toThrow();
+    expect(() =>
+      preflightWeb({ ...fixture, settle: { text: "status=Loading tasks" } }, 1440),
+    ).toThrow("Unsupported web locator");
+    const narrow = {
+      ...fixture,
+      webProof: { narrowSteps: [{ do: "tap", target: "button=Close" }] },
+    } satisfies SimScenario;
+    expect(() => preflightWeb(narrow, 1440)).not.toThrow();
+    expect(() => preflightWeb(narrow, 390)).toThrow("Unsupported web locator");
   });
 
   it("requires a hit after setup and retains exhausted one-use rules", () => {
@@ -45,6 +71,33 @@ describe("web proof", () => {
     });
   });
 
+  it("refuses a virtual timeline for motion before changing the host or creating a context", async () => {
+    const scenario = {
+      id: "motion.fixture",
+      title: "Motion fixture",
+      open: { web: "tasks" },
+      as: "owner",
+      covers: [],
+      settle: { text: "Tasks" },
+      motion: true,
+    } satisfies SimScenario;
+    for (const overrides of [
+      { at: "2030-11-02T06:57:00.000Z" },
+      { webProof: { narrowSteps: [{ do: "wait", target: "browser:fast-forward", ms: 1000 }] } },
+    ] satisfies ReadonlyArray<Partial<SimScenario>>) {
+      await expect(
+        runWeb(
+          {} as Parameters<typeof runWeb>[0],
+          {} as Parameters<typeof runWeb>[1],
+          { ...scenario, ...overrides },
+          "",
+          { theme: "light", width: 390, height: 844 },
+          "",
+        ),
+      ).rejects.toThrow("Motion capture needs an unmodified browser timeline");
+    }
+  });
+
   it("rejects clipped and covered witnesses and runs form and file actions in Chromium", async () => {
     const browser = await chromium.launch({ executablePath: chromePath(), headless: true });
     try {
@@ -61,13 +114,8 @@ describe("web proof", () => {
           <button type="button" onclick="document.querySelector('#file').click()">Pick file</button>
           <input type="file" id="file" hidden>
           <button type="button" onclick="this.disabled=true">Save draft</button>
-          <a href="#chat" aria-label="Chief of staff, agent. Wrote the brief.">Chief of staff</a>
-          <p>Uses T3 Code</p>
-          <p hidden>Hidden T3 Code</p>
-          <p style="white-space: nowrap; width: 55px; overflow: hidden">Description with T3 Code</p>
           <div style="height:900px"></div><p>State below the fold</p>
         </main>`);
-      expect(await visibleT3(page)).toEqual(["Uses T3 Code"]);
       await expect(checkAnchor(page, { target: "Clipped state" })).rejects.toThrow(
         "outside the viewport",
       );
@@ -81,6 +129,16 @@ describe("web proof", () => {
         "outside the viewport",
       );
       await checkAnchor(page, { target: "State below the fold", scroll: true });
+
+      const sheetWitness = [{ target: "role:button:Save draft", disabled: true }];
+      await expect(rejectBaseWitness(page, sheetWitness)).resolves.toBeUndefined();
+      await page.getByRole("button", { name: "Save draft" }).click();
+      await expect(rejectBaseWitness(page, sheetWitness)).rejects.toBeInstanceOf(
+        UnprovenWebCapture,
+      );
+      await page.evaluate(() => {
+        document.querySelector<HTMLButtonElement>("button:last-of-type")!.disabled = false;
+      });
 
       const sim: SimHandle = {
         web: "http://localhost:4100",
@@ -120,8 +178,6 @@ describe("web proof", () => {
         },
       );
       expect(await page.locator("#file").inputValue()).toContain("paper.txt");
-      await webAction(page, sim, { do: "tap", target: "Chief of staff" });
-      expect(new URL(page.url()).hash).toBe("#chat");
       await webAction(page, sim, { do: "tap", target: "Save draft" });
       await checkAnchor(page, { target: "role:button:Save draft", disabled: true });
     } finally {

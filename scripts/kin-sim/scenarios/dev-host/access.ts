@@ -1,5 +1,5 @@
 import type { SimScenario } from "../../types.ts";
-import { as, button, css, hostRoute, older, scenario, tap } from "./fixtures.ts";
+import { as, button, css, developerShortcut, hostRoute, older, scenario } from "./fixtures.ts";
 
 const noHost = scenario(
   "connect-no-host",
@@ -22,7 +22,7 @@ const noDeveloper = scenario(
   ["web.avalon-flow-s-computer-developer-switch.variant-permitted"],
   { web: hostRoute },
   {
-    steps: [tap("key=Control+Alt+Shift+d")],
+    webProof: { preparePage: developerShortcut },
     expect: css(
       'body:not(:has([aria-label="Developer mode"], [data-kin-developer-panel])) [role="dialog"]:has-text("Settings")',
     ),

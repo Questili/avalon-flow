@@ -3,7 +3,7 @@ import { object, shapedAnswer } from "../shaped-answers.ts";
 import { projectPage } from "../surfaces.ts";
 
 const body = "Run the intake check with the front desk before moving a task to done.";
-const problem = "The studio's project note has already moved.";
+const problem = "Avalon Flow is unavailable.";
 const key = { key: "P-1" };
 const setup = shapedAnswer("owner", projectPage.method, key, key, (live) => {
   const project = object(live.project);
@@ -21,9 +21,7 @@ const setup = shapedAnswer("owner", projectPage.method, key, key, (live) => {
 export function projectNote(
   state: "read" | "editing" | "long" | "saving" | "failed" | "clear-pending",
 ) {
-  const steps: NonNullable<Fixture["steps"]>[number][] = [
-    { do: "tap", target: "role:button:More Milestones, note for every task, history, details" },
-  ];
+  const steps: NonNullable<Fixture["steps"]>[number][] = [{ do: "tap", target: "More" }];
   const base = {
     id: `work.project-note.${state}`,
     title: `Project note: ${state}`,
@@ -99,7 +97,7 @@ export function projectNote(
         "kin.work.projectNote",
         {
           kind: "fail",
-          error: { _tag: "KinChatError", reason: "invalid_state", message: problem },
+          error: { _tag: "KinChatError", reason: "unavailable", message: problem },
         },
         key,
       ),

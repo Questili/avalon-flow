@@ -1,9 +1,7 @@
+import { deviceRefusalRule, serverFailure } from "../../faults/scenario-rules.ts";
 import { KIN_DEFAULT_HOME_CURRENCY, KIN_MONEY_PARTS } from "@t3tools/contracts";
 
-import { faultMatrix } from "../../faults/index.ts";
 import type { SimRule, SimScenario } from "../../types.ts";
-
-const faults = faultMatrix();
 
 export const hang = (method: string, payloadContains?: unknown): SimRule => ({
   id: `hold.${method}`,
@@ -23,18 +21,12 @@ export const busy = (method: string, payloadContains?: unknown): SimRule =>
 type Reason = "unavailable" | "not_allowed" | "not_found" | "conflict" | "invalid_state";
 
 export function failure(method: string, reason: Reason, payloadContains?: unknown): SimRule {
-  const rule = faults[method]?.find(({ id }) => id === `fault.${method}.KinChatError`);
-  if (rule?.action.kind !== "fail") throw new Error(`${method} has no declared KinChatError`);
   return {
-    id: `${rule.id}.${reason}`,
+    id: `fault.${method}.KinChatError.${reason}`,
     match: { method, ...(payloadContains === undefined ? {} : { payloadContains }) },
     action: {
       kind: "fail",
-      error: {
-        _tag: "KinChatError",
-        reason,
-        message: "This money request did not complete.",
-      },
+      error: serverFailure(method, reason),
     },
   };
 }
@@ -84,11 +76,7 @@ export const disconnectedRead = (method: string, payloadContains?: unknown): Sim
 });
 
 export function deviceRefused(method: string, payloadContains?: unknown): SimRule {
-  const rule = faults[method]?.find(
-    ({ id }) => id === `fault.${method}.EnvironmentAuthorizationError`,
-  );
-  if (rule?.action.kind !== "fail")
-    throw new Error(`${method} has no declared authorization error`);
+  const rule = deviceRefusalRule(method);
   return {
     id: rule.id,
     action: rule.action,
