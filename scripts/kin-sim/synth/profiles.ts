@@ -1,3 +1,5 @@
+import { KIN_CURRENCY_CODES, kinCurrency } from "@t3tools/contracts";
+
 const itemCounts = {
   empty: 0,
   one: 1,
@@ -57,7 +59,13 @@ const tasks = [
   "Reconcile the April invoices",
   "Schedule the handover",
 ];
-export const currencies = ["INR", "USD", "EUR", "AED"] as const;
+export const currencies = ["Rupees", "US Dollars", "Euros", "Dirhams"].map((major) => {
+  const code = Array.from(KIN_CURRENCY_CODES).find(
+    (candidate) => kinCurrency(candidate).major === major,
+  );
+  if (!code) throw new Error(`No fixture currency for ${major} in the currency table`);
+  return code;
+});
 export const moneyEdges = {
   "money-zero": 0,
   "money-negative": -987_654,
@@ -143,7 +151,7 @@ export function stringCandidates(field: Field): ReadonlyArray<string> {
     return [
       edgeTimes[profile]
         ? "America/Los_Angeles"
-        : pick(["Asia/Kolkata", "America/New_York", "Europe/Paris", "Asia/Dubai"], field),
+        : pick(["America/Los_Angeles", "America/New_York", "Europe/Paris", "Asia/Dubai"], field),
     ];
   if (/color|colour/i.test(name)) return ["#375a7f"];
   if (/^(?:repo|repository)$/.test(name)) return ["blue-lantern/workshop"];

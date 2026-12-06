@@ -63,7 +63,7 @@ export function chatDomain(
       limit < 1 ||
       limit > 100
     )
-      throw new Error("Invalid chat history cursor or page size");
+      throw new Error("Invalid chat history position or page size");
     const right = Math.min(rows.length, beforeSeq - 1);
     const left = Math.max(0, right - limit);
     return { messages: rows.slice(left, right), widgets: [], hasMore: left !== 0 };

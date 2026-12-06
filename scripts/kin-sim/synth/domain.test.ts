@@ -55,7 +55,7 @@ describe("domain related fixtures", () => {
         title: row.title,
       });
     expect(() => fixture.list({ cursor: "sim:another:100", limit: 100 })).toThrow(
-      "Invalid record fixture cursor",
+      "Invalid record fixture page token",
     );
   });
 
@@ -98,7 +98,12 @@ describe("domain related fixtures", () => {
     "uses signed minor units and four real currencies for %s",
     (profile, minor) => {
       const result = decodeWork(synth("kin.work.list", { orgId }, profile));
-      expect(result.records.map(({ amount }) => amount?.currency)).toEqual(currencies);
+      expect(result.records.map(({ amount }) => amount?.currency)).toEqual([
+        "INR",
+        "USD",
+        "EUR",
+        "AED",
+      ]);
       expect(result.records.map(({ amount }) => amount?.minor)).toEqual(
         currencies.map(() => minor),
       );

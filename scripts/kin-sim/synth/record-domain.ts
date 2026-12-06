@@ -61,7 +61,7 @@ export function recordDomain(
   }): KinWorkListResult {
     const offset = cursor === undefined ? 0 : cursors.get(cursor);
     if (offset === undefined || !validLimit(limit))
-      throw new Error("Invalid record fixture cursor or page size");
+      throw new Error("Invalid record fixture page token or size");
     const page = rows.slice(offset, offset + limit);
     const result = {
       records: page,

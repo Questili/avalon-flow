@@ -161,7 +161,7 @@ export function work(profile: Stress, shape: Shape, ledger = false): SimScenario
     shape,
     profile,
     shape === "list" ? where : `${where}${ledger ? "&" : "?"}task=$key`,
-    minor === undefined ? named(profile) : `text:${formatKinMoney(minor, "INR")}`,
+    minor === undefined ? named(profile) : `text:${formatKinMoney(minor, currencies[0]!)}`,
     async (sim) => {
       const page = await read(sim, workListWire, "kin.work.list", { list, limit: 1 });
       const first = page.records[0];
@@ -172,7 +172,7 @@ export function work(profile: Stress, shape: Shape, ledger = false): SimScenario
           await read(sim, expenseResult, "kin.work.newExpense", {
             clientRequestId: "sim-indigo-expense",
             title: "Indigo ink payment",
-            amount: { currency: "INR", minor: 125_000 },
+            amount: { currency: currencies[0]!, minor: 125_000 },
             paidOn: "2030-06-02",
           })
         ).expense;
@@ -196,22 +196,22 @@ export function work(profile: Stress, shape: Shape, ledger = false): SimScenario
       const detail = fixture.get(key)!;
       const target = ledger ? { list } : { byMove: true };
       const history: SimRule[] = [];
-      let cursor = firstPage.nextCursor;
-      while (cursor !== null) {
-        const page = fixture.list({ limit: 50, cursor });
-        const compact = fixture.list({ limit: 50, cursor, compact: true });
+      let pageKey = firstPage.nextCursor;
+      while (pageKey !== null) {
+        const page = fixture.list({ limit: 50, cursor: pageKey });
+        const compact = fixture.list({ limit: 50, cursor: pageKey, compact: true });
         history.push(
-          replace(`work-compact-${cursor}`, "kin.work.list", workListWire, compact, {
+          replace(`work-compact-${pageKey}`, "kin.work.list", workListWire, compact, {
             ...target,
-            cursor,
+            cursor: pageKey,
             acceptCompactRows: true,
           }),
-          replace(`work-page-${cursor}`, "kin.work.list", workListWire, page, {
+          replace(`work-page-${pageKey}`, "kin.work.list", workListWire, page, {
             ...target,
-            cursor,
+            cursor: pageKey,
           }),
         );
-        cursor = page.nextCursor;
+        pageKey = page.nextCursor;
       }
       await sim.setRules([
         ...history,
