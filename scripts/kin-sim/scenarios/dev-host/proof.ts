@@ -126,9 +126,13 @@ async function main() {
     throw new Error("No matching scenarios or widths.");
   await NodeFSP.mkdir(out, { recursive: true });
 
-  let active:
-    | { readonly actor: string; readonly session: Web.WebSession; readonly pid: number | undefined }
-    | undefined;
+  let activeActor: string | undefined;
+  const closeBrowser = async () => {
+    if (activeActor !== undefined) {
+      await stopTree(readState(instance)?.chrome?.[activeActor]);
+      activeActor = undefined;
+    }
+  };
   const grouped = [...modules].sort((left, right) =>
     left.scenario.as.localeCompare(right.scenario.as),
   );
@@ -142,34 +146,26 @@ async function main() {
       }
       if (targets.length === 0) continue;
       const actor = aliases[scenario.as];
-      if (active?.actor !== actor) {
-        await stopTree(active?.pid);
-        active = undefined;
-        await sim.online();
-        await sim.setRules([]);
-        const session = await Web.openWeb(instance, actor, {
-          pairingUrl: () => web + "/pair#token=" + mintPairing(instance, "dev-host proof").token,
-          inviteSecret: () => deviceInvite(instance, actor),
-        });
-        active = { actor, session, pid: readState(instance)?.chrome?.[actor] };
-        const { page } = session;
-        await page.addInitScript(
-          ({ origin, theme }) => {
-            if (location.origin !== origin) return;
-            localStorage.setItem("t3code:theme-appearance-mode", theme);
-            for (const key of ["developer", "developer-corner", "developer-section"])
-              localStorage.removeItem(`t3code:kin:${key}`);
-          },
-          { origin: web, theme },
-        );
-        page.setDefaultTimeout(12_000);
-        await page
-          .context()
-          .grantPermissions(["clipboard-read", "clipboard-write"], { origin: web });
-        await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-      }
-      const session = active.session;
+      activeActor = actor;
+      await sim.online();
+      await sim.setRules([]);
+      const session = await Web.openWeb(instance, actor, {
+        pairingUrl: () => web + "/pair#token=" + mintPairing(instance, "dev-host proof").token,
+        inviteSecret: () => deviceInvite(instance, actor),
+      });
       const { page } = session;
+      await page.addInitScript(
+        ({ origin, theme }) => {
+          if (location.origin !== origin) return;
+          localStorage.setItem("t3code:theme-appearance-mode", theme);
+          for (const key of ["developer", "developer-corner", "developer-section"])
+            localStorage.removeItem(`t3code:kin:${key}`);
+        },
+        { origin: web, theme },
+      );
+      page.setDefaultTimeout(12_000);
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: web });
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
       const cdp = await page.context().newCDPSession(page);
       let prepared = false;
       const keepPickerOpen = scenario.steps?.at(-1)?.target === "narrow section picker";
@@ -238,11 +234,12 @@ async function main() {
           }
         }
       } finally {
-        await cdp.detach();
+        await cdp.detach().catch(() => undefined);
+        await closeBrowser();
       }
     }
   } finally {
-    await stopTree(active?.pid);
+    await closeBrowser();
     await sim.online();
     await sim.setRules([]);
   }

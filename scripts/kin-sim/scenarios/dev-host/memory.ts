@@ -103,12 +103,8 @@ export const memories = {
   }),
   huge: memory(
     "huge",
-    "A large memory library can be searched and expanded",
-    [
-      ...rows(["empty-groups-length-0.huge", "variant-view-searchable"]),
-      "phone.memory.huge",
-      "phone.memory.searchable",
-    ],
+    "A large memory library can be expanded",
+    [...rows(["empty-groups-length-0.huge"]), "phone.memory.huge"],
     {
       rules: [forgotten(0), items(Array.from({ length: 240 }, (_, index) => item(index + 1)))],
       expect: button("Show all 240"),
@@ -129,6 +125,15 @@ export const memories = {
         items([item(1), item(2, "team"), item(3, "suggested"), item(4, "suggested")]),
       ],
       expect: button("Let the team know all 2"),
+    },
+  ),
+  searchable: memory(
+    "searchable",
+    "A populated memory library offers search",
+    [...rows(["variant-view-searchable"]), "phone.memory.searchable"],
+    {
+      rules: [forgotten(0), items(Array.from({ length: 12 }, (_, index) => item(index + 1)))],
+      expect: role("searchbox", searchLabel),
     },
   ),
   searchEmpty: memory(
