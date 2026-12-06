@@ -99,7 +99,6 @@ export function readFailure(screen: "list" | "item", kind: keyof typeof faults) 
       `web.scheduled.failed-kin-scheduled-${isList ? "loadfailed" : "itemfailed"}.${kind}`,
       `phone.scheduled${isList ? "" : "-item"}.${screen}-failed-${fault.native}`,
     ],
-    ...(isList || kind !== "gone" ? {} : { phoneSteps: [{ do: "tap", target: title }] }),
     rules: isList ? [rule(method, fault.action)] : [...list([row]), rule(method, fault.action)],
     open: isList ? openList : openItem,
     settle: text(expected),
