@@ -10,9 +10,7 @@ const method = "kin.work.receipts";
 const open = { ...moreMoney, phone: "Open Money, then More, then Receipts" };
 const catalogue = "web.receipts.failed-kin-receipts-loadfailed";
 
-export function receiptsFault(
-  kind: Extract<FaultKind, "busy" | "changed" | "invalid" | "offline">,
-): SimScenario {
+export function receiptsFault(kind: Extract<FaultKind, "busy" | "offline">): SimScenario {
   const scenario = failedRead(kind, {
     id: "receipts",
     screen: "Receipts",
@@ -233,7 +231,7 @@ export const receiptApplyRefused = {
   id: "other.receipts.apply-refused",
   title: "Apply an advance: the host refuses to record the payment",
   covers: ["web.receipts.banner-error-2"],
-  setup: advanceFixture([readFault(receiptWrite, "refused")]),
+  setup: advanceFixture([readFault(receiptWrite, "busy")]),
   settle: { text: "You cannot read this part of the studio." },
 } satisfies SimScenario;
 

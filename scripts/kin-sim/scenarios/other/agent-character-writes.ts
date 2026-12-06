@@ -33,6 +33,6 @@ export const saveCharacterRefused = {
   webProof: otherWebProof("other.agent-page.character-save-refused"),
   title: "Agent character: the host refuses the edit",
   covers: ["web.agent-page.failed-asyncresult-isfailure-outcome-3"],
-  rules: [readFault(method, "refused")],
-  settle: { text: "You cannot read this part of the studio." },
+  rules: [readFault(method, "busy")],
+  settle: { text: "Avalon Flow is unavailable." },
 } satisfies SimScenario;

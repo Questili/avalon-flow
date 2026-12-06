@@ -1,16 +1,19 @@
+import { deviceRefusalRule, serverFailureRule } from "../../faults/scenario-rules.ts";
+import { messageExamples } from "../../faults/messages.ts";
 import type { KinChatError } from "@t3tools/contracts";
-import { faultMatrix } from "../../faults/index.ts";
 import type { SimRule, SimScenario } from "../../types.ts";
 
 type Step = NonNullable<SimScenario["steps"]>[number];
 
-const faults = faultMatrix();
-
 export function failed(method: string, tag = "KinChatError"): SimRule {
-  const id = `fault.${method}.${tag}`;
-  const rule = faults[method]?.find((entry) => entry.id === id);
-  if (rule?.action.kind !== "fail") throw new Error(`No declared fault ${id}`);
-  return { id, match: rule.match, action: rule.action };
+  if (tag === "EnvironmentAuthorizationError") return deviceRefusalRule(method);
+  const examples = messageExamples(method);
+  const error =
+    examples.find((entry) => entry.tag === tag && entry.reason === "unavailable") ??
+    examples.find((entry) => entry.tag === tag && entry.reason === "disabled");
+  if (!error?.reason || (error.reason !== "unavailable" && error.reason !== "disabled"))
+    throw new Error(`No evidenced fallback for ${method}`);
+  return serverFailureRule(method, error.reason, error.message);
 }
 
 export function slow(method: string): SimRule {

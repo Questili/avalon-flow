@@ -5,9 +5,9 @@ export default scene(
   "bills.batch-keep-failed",
   "The server refused to keep the scanned bills",
   batchRoute,
-  "This money request did not complete.",
+  "Avalon Flow is unavailable.",
   {
-    rules: [...batchRules("mixed"), failure("kin.bills.keepRead", "invalid_state")],
+    rules: [...batchRules("mixed"), failure("kin.bills.keepRead", "unavailable")],
     steps: [tap("Keep all that read cleanly")],
     covers: ["web.money-add-bills.failed-actions-problem-key-all"],
   },

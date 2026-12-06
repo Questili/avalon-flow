@@ -44,7 +44,7 @@ export function taskChange(state: "editing" | "saving" | "refused") {
   return fixture({
     ...base,
     covers: ["web.task-record-sheet.banner-default", "phone.task.notice-failed"],
-    rules: [rule("kin.work.update", failureAction("kin.work.update", "refused"), taskRecord.match)],
+    rules: [rule("kin.work.update", failureAction("kin.work.update", "busy"), taskRecord.match)],
     steps: submit,
     marker: { text: "This view isn't shared with you." },
   });

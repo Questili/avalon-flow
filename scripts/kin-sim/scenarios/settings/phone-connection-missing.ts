@@ -10,5 +10,7 @@ export default {
   open: { phone: `${legacyCompanyMailbox}` },
   covers: ["phone.connection.connection-failed-gone"],
   settle: "idle",
-  rules: [chatFailure("kin.connections.get", "not_found", "The account was removed.")],
+  rules: [
+    chatFailure("kin.connections.get", "not_found", "Avalon Flow couldn't find that connection."),
+  ],
 } satisfies SimScenario;

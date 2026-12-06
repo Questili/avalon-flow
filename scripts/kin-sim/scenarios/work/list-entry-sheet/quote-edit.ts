@@ -4,7 +4,7 @@ import { shapedAnswer } from "../shaped-answers.ts";
 import quote from "./quote.ts";
 
 const amount = formatKinMoney(35_400_000, KIN_DEFAULT_HOME_CURRENCY, { cents: "always" });
-const error = "This quote amount could not be changed.";
+const error = "Avalon Flow is unavailable.";
 
 export function quoteEdit(state: "amount" | "saving" | "failed" | "no-amount" | "client-menu") {
   const steps: NonNullable<Fixture["steps"]>[number][] = [];
@@ -57,7 +57,7 @@ export function quoteEdit(state: "amount" | "saving" | "failed" | "no-amount" | 
                 ? { kind: "hang" }
                 : {
                     kind: "fail",
-                    error: { _tag: "KinChatError", reason: "invalid_state", message: error },
+                    error: { _tag: "KinChatError", reason: "unavailable", message: error },
                   },
               { key },
             ),

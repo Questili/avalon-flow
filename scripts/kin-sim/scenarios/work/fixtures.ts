@@ -11,12 +11,8 @@ import {
 
 const mobileFailure = {
   offline: "offline",
-  refused: "not-allowed",
   "refused-device": "device-refused",
-  gone: "gone",
-  changed: "conflict",
   busy: "busy",
-  invalid: "invalid",
 } as const;
 
 export function clientsRead(state: Failure | "loading") {
@@ -27,7 +23,6 @@ export function clientsRead(state: Failure | "loading") {
       ? ["web.clients.loading-kin-clients-loadfailed", "phone.clients.loading"]
       : [
           `phone.clients.list-failed-${mobileFailure[state]}`,
-          ...(state === "gone" ? ["web.kin-work-parts.load-failed:gone-info"] : []),
           ...(state === "busy"
             ? [
                 "web.kin-work-parts.load-failed:error-retry",
@@ -66,9 +61,7 @@ export function entriesRead(state: Failure | "loading") {
   );
 }
 
-export function clientRead(
-  state: Exclude<Failure, "gone" | "refused" | "refused-device"> | "loading",
-) {
+export function clientRead(state: Exclude<Failure, "refused-device"> | "loading") {
   return readState(clientPage, state, [
     state === "loading"
       ? "web.clients.loading-kin-client-gone"
@@ -77,24 +70,6 @@ export function clientRead(
 }
 
 export function projectRead(state: Exclude<Failure, "refused-device"> | "loading") {
-  if (state === "gone")
-    return readState(
-      projectPage,
-      state,
-      ["web.project-page.notice-kin-project-gone", "phone.project.gone-after-load"],
-      {
-        text: "This project isn't here any more",
-      },
-    );
-  if (state === "refused")
-    return readState(
-      projectPage,
-      state,
-      ["web.project-page.notice-kin-project-failed-title", "phone.project.refused"],
-      {
-        text: "This project isn't yours to see",
-      },
-    );
   return readState(
     projectPage,
     state,

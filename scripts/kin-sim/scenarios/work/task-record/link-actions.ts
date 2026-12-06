@@ -5,7 +5,7 @@ import { taskRecord } from "../surfaces.ts";
 const label = "Appointment slips, draft proof";
 const url = "https://ambermill.example/appointment-slips";
 const displayed = `${label} · ${new URL(url).hostname}`;
-const refused = "The record changed before this link could be attached.";
+const refused = "Avalon Flow is unavailable.";
 
 const ready = shapedAnswer(
   "owner",
@@ -69,7 +69,7 @@ export function linkedTask(state: "add-pending" | "add-refused" | "attached" | "
               state === "add-refused"
                 ? {
                     kind: "fail",
-                    error: { _tag: "KinChatError", reason: "invalid_state", message: refused },
+                    error: { _tag: "KinChatError", reason: "unavailable", message: refused },
                   }
                 : { kind: "hang" },
               taskRecord.match,

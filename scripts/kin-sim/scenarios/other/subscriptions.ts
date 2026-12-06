@@ -1,4 +1,4 @@
-import { failedRead, hang, readFault } from "./read-faults.ts";
+import { failedRead, hang } from "./read-faults.ts";
 import type { SimScenario } from "./types.local.ts";
 
 const open = {
@@ -7,7 +7,7 @@ const open = {
 };
 const method = "kin.work.lists";
 
-export const subscriptionsFault = (kind: "busy" | "changed" | "invalid" | "offline") =>
+export const subscriptionsFault = (kind: "busy" | "offline") =>
   failedRead(kind, {
     id: "subscriptions",
     screen: "Subscriptions",
@@ -28,16 +28,6 @@ export const subscriptionsLoading = {
   open,
   rules: [hang(method)],
   settle: { text: "Loading subscriptions" },
-} satisfies SimScenario;
-
-export const subscriptionsRefused = {
-  id: "other.subscriptions.refused",
-  title: "Subscriptions: the host refuses the list read",
-  covers: ["web.subscriptions.notice-kin-money-onlyowner"],
-  as: "owner",
-  open,
-  rules: [readFault(method, "refused")],
-  settle: { text: "Money isn't open to you" },
 } satisfies SimScenario;
 
 export const subscriptionsMissing = {

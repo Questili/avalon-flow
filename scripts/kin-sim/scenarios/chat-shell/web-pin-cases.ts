@@ -59,10 +59,10 @@ export const pinCases = {
     "pin-strip-unpin-failed",
     "Unpin fails while the pinned task stays visible",
     [pin("failed-asyncresult-isfailure-outcome")],
-    { text: "The pinned task couldn't be removed." },
+    { text: "Avalon Flow is unavailable." },
     {
       setup: (sim) => seedPin(sim, 2),
-      rules: [reject("kin.chat.unpin", "invalid_state", "The pinned task couldn't be removed.")],
+      rules: [reject("kin.chat.unpin", "unavailable", "Avalon Flow is unavailable.")],
       steps: [
         tap('css:[aria-label="Show all 2 pinned items"]'),
         tap('css:button[aria-label^="Unpin "]'),
@@ -91,11 +91,11 @@ export const pinCases = {
     "pin-dialog-failed",
     "Pinning fails and the destination picker stays open",
     [pickPin("failed-asyncresult-isfailure-outcome"), pickPin("banner-error")],
-    { text: "The task wasn't pinned." },
+    { text: "Avalon Flow is unavailable." },
     {
       setup: taskRoute,
       steps: pickChief,
-      rules: [reject("kin.chat.pin", "invalid_state", "The task wasn't pinned.")],
+      rules: [reject("kin.chat.pin", "unavailable", "Avalon Flow is unavailable.")],
     },
   ),
   "pin-dialog-success": webCase(

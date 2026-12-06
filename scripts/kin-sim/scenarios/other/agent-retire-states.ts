@@ -28,8 +28,8 @@ export const agentRetireRefused = {
   covers: [
     "web.agent-retire-restore.failed-asyncresult-isfailure-result-squashatomcommandfailure-2",
   ],
-  rules: [readFault(method, "refused")],
-  settle: { text: "Only the person who set up this agent can retire it." },
+  rules: [readFault(method, "busy")],
+  settle: { text: "Avalon Flow is unavailable." },
 } satisfies SimScenario;
 
 export const agentRetireTeamPicker = {

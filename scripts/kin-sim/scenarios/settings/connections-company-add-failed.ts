@@ -5,13 +5,7 @@ export default settings({
   title: "Connections: company mailbox sign-in could not start",
   page: "connections",
   covers: ["web.settings-connections.banner-error-2"],
-  rules: [
-    chatFailure(
-      "kin.connections.signInStart",
-      "unavailable",
-      "Paper catalogue sign-in is not available right now.",
-    ),
-  ],
+  rules: [chatFailure("kin.connections.signInStart", "unavailable", "Avalon Flow is unavailable.")],
   steps: [
     tap("Add company mail"),
     tap("css=[role=menu] [role=menuitem] >> nth=0"),

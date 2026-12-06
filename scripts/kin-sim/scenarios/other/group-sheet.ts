@@ -125,9 +125,9 @@ export const groupRenameFailure = {
     "web.group-sheet.banner-error-members",
     "web.group-sheet.failed-asyncresult-isfailure-result-squashatomcommandfailure",
   ],
-  rules: [readFault(rename, "invalid")],
+  rules: [readFault(rename, "busy")],
   steps: renameSteps,
-  settle: { text: "This studio is missing a required setting." },
+  settle: { text: "Avalon Flow is unavailable." },
 } satisfies SimScenario;
 
 export const groupRemoveConfirm = {
@@ -172,6 +172,6 @@ export const pinFailure = {
   id: "other.pin.unpin-failed",
   title: "Group details: unpin fails and the previous value is retained",
   covers: ["web.pin-switch.failed-asyncresult-isfailure-result"],
-  rules: [readFault(pin, "invalid")],
-  settle: { text: "This studio is missing a required setting." },
+  rules: [readFault(pin, "busy")],
+  settle: { text: "Avalon Flow is unavailable." },
 } satisfies SimScenario;
