@@ -61,6 +61,7 @@ const file = (text: string, extras: Partial<Omit<Recipe, "route">> = {}) =>
   atRecord(note, text, { steps: [scrollTo("Add a file"), tap("Add a file")], ...extras });
 const goal = [tap("Money"), tap("Add"), tap("Add goal")];
 const task = [tap("New task"), scrollTo("Due, No date")];
+const reasonRow = "Ambermill paper adjustment, Reason";
 const dateChange = [tap("Pick a day"), tap("No date")];
 
 export const moneyRecipes = {
@@ -161,13 +162,13 @@ export const moneyRecipes = {
     "gate-refused": unavailable(
       "The entry page removes edit actions for roles lacking update permission, and KinEntryEdit is not linked. A permission change after opening is a different workflow.",
     ),
-    problem: atRecord(note, "Fixture amount not saved", {
-      steps: [tap("Amount"), type("Amount", "40"), tap("Save")],
-      rules: [reject("kin.work.update", "invalid_state", "Fixture amount not saved.")],
+    problem: atRecord(note, "Fixture reason not saved", {
+      steps: [scrollTo(reasonRow), tap(reasonRow), type("Reason", " revised"), tap("Save")],
+      rules: [reject("kin.work.update", "invalid_state", "Fixture reason not saved.")],
     }),
-    discard: atRecord(note, "Discard your changes?", {
-      steps: [tap("Amount"), type("Amount", "40"), tap("Close")],
-    }),
+    discard: unavailable(
+      "TypedEdit closes directly through onClose. It does not install a dirty-form guard or a discard dialog.",
+    ),
     "files-none": file("No files in your chats yet", {
       rules: [replace("kin.work.files", { files: [], nextCursor: null })],
     }),
@@ -180,7 +181,7 @@ export const moneyRecipes = {
           ),
     ),
     "change-problem": atRecord(note, "Fixture date not saved", {
-      steps: [tap("Date"), ...dateChange],
+      steps: [tap("No date"), ...dateChange],
       rules: [reject("kin.work.update", "invalid_state", "Fixture date not saved.")],
     }),
   }),

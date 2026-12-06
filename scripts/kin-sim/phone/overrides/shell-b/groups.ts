@@ -4,6 +4,7 @@ import {
   printableGroup,
   reject,
   replace,
+  seedFor,
 } from "../../../scenarios/chat-shell/fixture.ts";
 import type { SimHandle } from "../../../types.ts";
 import {
@@ -44,6 +45,11 @@ const team = (text: string, extras: Partial<Omit<Recipe, "route">> = {}) =>
     ...extras,
   });
 
+const companyAnswerer = async (sim: SimHandle) => {
+  const seed = await seedFor(sim);
+  await sim.rpc("owner", "kin.groups.setCompany", { leadAgentId: seed.agents.chief!.agentId });
+};
+const answererRow = "Company chat, Chief of staff";
 const clear = [scrollTo("Clear chat"), tap("Clear chat"), wait("Clear this chat?")];
 const rename = [
   scrollTo("Rename group"),
@@ -115,18 +121,20 @@ export const groupRecipes = {
       steps: [scrollTo("Delete group"), tap("Delete group")],
     }),
     mute: group("Mute notifications", { steps: [scrollTo("Mute notifications")] }),
-    "company-room": team("Teammates aren't in the Team room", {
-      steps: [scrollTo("Company chat")],
+    "company-room": team("On, Finance answers", {
+      setup: companyAnswerer,
+      steps: [scrollTo(answererRow), tap(answererRow)],
+      witness: { text: "On, Finance answers", alsoText: ["Off"] },
     }),
     "company-room-failed": team("Company answering change was refused", {
-      steps: [scrollTo("Company chat"), tap("Company chat"), tap("Off")],
+      setup: companyAnswerer,
+      steps: [scrollTo(answererRow), tap(answererRow), tap("On, Finance answers")],
       rules: [
         reject("kin.groups.setCompany", "invalid_state", "Company answering change was refused."),
       ],
     }),
-    "company-room-loading": team("Company chat", {
-      steps: [scrollTo("Company chat")],
-      witness: { text: "Company chat", value: "…" },
+    "company-room-loading": team("Company chat, …", {
+      steps: [scrollTo("Company chat, …")],
     }),
   }),
   ...area("group-form", {
@@ -150,7 +158,10 @@ export const groupRecipes = {
       steps: [tap("New"), tap("New group"), tap("Create")],
     }),
     problem: form("Check the details and try again", { steps: formSave }),
-    saving: form("Create", { steps: formSave, witness: { text: "Create", value: "In progress" } }),
+    saving: form("Create", {
+      steps: formSave,
+      witness: { text: "Create", type: "Other", alsoText: ["Group name"] },
+    }),
     discard: form("Discard this group?", { steps: [...formEdit, tap("Close")] }),
   }),
 };
