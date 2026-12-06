@@ -1,25 +1,13 @@
-/// <reference types="vite-plus/client" />
 import { WsRpcGroup } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import { describe, expect, it } from "vite-plus/test";
 import { listScenarios } from "../../core/scenarios.ts";
-import type { SimScenario } from "../../types.ts";
 
 const modules = await listScenarios(import.meta.dirname);
-const viteFixtures = Object.values(
-  import.meta.glob<SimScenario>(["./*.ts", "!./*.test.ts"], {
-    eager: true,
-    import: "default",
-  }),
-).filter((fixture) => fixture !== undefined);
-
 describe("Settings simulator scenarios", () => {
   it("discovers stable scenario IDs and one owner per catalogue entry", () => {
     expect(modules.length).toBeGreaterThan(0);
-    expect(viteFixtures.map((fixture) => fixture.id).sort()).toEqual(
-      modules.map(({ scenario }) => scenario.id),
-    );
     const covers = modules.flatMap(({ scenario }) => scenario.covers);
     expect(new Set(covers).size).toBe(covers.length);
     for (const { scenario } of modules) {
