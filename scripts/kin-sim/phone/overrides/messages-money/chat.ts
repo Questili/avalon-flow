@@ -563,7 +563,10 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   "visual-full-screen": scene(
     {
       ...option("Close"),
-      alongside: [{ text: "Press pickup timeline", inViewport: true }],
+      alongside: [
+        { text: "Press pickup timeline" },
+        { text: "Thursday at the workshop", type: "StaticText", inViewport: true },
+      ],
       rendered: { host: "RNCWebView", minimumHeight: 150 },
     },
     [textWait("Full screen"), { do: "tap", target: 'label="Full screen" role="button"' }],
@@ -586,10 +589,18 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     tap("Workshop collection notes"),
   ]),
   "visual-shown": scene("Thursday at the workshop"),
-  "wait-choice-menu": scene("Send after the reply", [
-    type(composer, "Set aside the cover samples."),
-    hold("Choose how to send this message"),
-  ]),
+  "wait-choice-menu": scene(
+    {
+      ...option("Send now"),
+      alongside: [
+        {
+          ...option("Send after the reply, Stays on this device until the agent replies"),
+          inViewport: true,
+        },
+      ],
+    },
+    [type(composer, "Set aside the cover samples."), hold("Choose how to send this message")],
+  ),
   "withdrawn-teammate": scene("withdrew a message", [], fixtureChat),
   "withdrawn-owner": scene("Pick up the mockups at nine.", [tap("Show what it said")]),
 };
