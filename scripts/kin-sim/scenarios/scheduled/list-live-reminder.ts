@@ -1,0 +1,45 @@
+import { KinScheduledList } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { directStudioChat } from "./cards.ts";
+import { listPhone, listWeb, scene, text } from "./shared.ts";
+
+const title = "Take the linen swatch to the studio";
+const decodeList = Schema.decodeUnknownSync(KinScheduledList);
+
+export default scene({
+  id: "list-live-reminder",
+  title: "A reminder created through the agent appears in the teammate's Scheduled list",
+  as: "teammate",
+  covers: ["phone.scheduled.upcoming"],
+  setup: async (sim) => {
+    const read = async () =>
+      decodeList(await sim.rpc("teammate", "kin.scheduled.list", { scope: "mine" }));
+    if ((await read()).items.some((item) => item.title === title && !item.completed)) return;
+    const { chatId } = await directStudioChat(sim, "teammate");
+    const results = await sim.agentSay({
+      agent: "chief",
+      person: "teammate",
+      say: "Remind me to take the linen swatch to the studio.",
+      calls: [
+        {
+          name: "kin_defer",
+          arguments: {
+            what: title,
+            due: "2027-01-06T16:00:00+00:00",
+            onDue: "remind",
+            chatId,
+            sourceEventId: "$event",
+          },
+        },
+      ],
+    });
+    if (!(await read()).items.some((item) => item.title === title)) {
+      throw new Error(
+        `The scripted agent couldn't create the reminder: ${JSON.stringify(results)}`,
+      );
+    }
+  },
+  open: { web: listWeb, phone: listPhone },
+  settle: text(title),
+  proof: { roles: ["teammate"], visible: ["Just reminds"] },
+});
