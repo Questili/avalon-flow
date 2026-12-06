@@ -147,7 +147,7 @@ it.effect(
 
 it.effect("replaces unary or stream replies without forwarding the request", () =>
   Effect.gen(function* () {
-    const lane = yield* make({ kind: "replace", value: [1, 2] });
+    const lane = yield* make({ kind: "replace", value: [1, 2], end: true });
     yield* lane.request("kin.work.subscribe");
     yield* lane.request("kin.work.list");
     assert.deepStrictEqual(lane.outgoing, [
@@ -162,7 +162,7 @@ it.effect("replaces unary or stream replies without forwarding the request", () 
 it.effect("sends generated schema answers as a stream without calling the live handler", () =>
   Effect.gen(function* () {
     const lane = yield* make(
-      { kind: "synth", profile: "empty" },
+      { kind: "synth", profile: "empty", end: true },
       async (method, payload, profile, stream) => {
         assert.strictEqual(method, "kin.work.subscribe");
         assert.deepStrictEqual(payload, {});
@@ -178,5 +178,51 @@ it.effect("sends generated schema answers as a stream without calling the live h
       done,
     ]);
     assert.deepStrictEqual(lane.incoming, []);
+  }),
+);
+
+it.effect("keeps replacement open by default, then cancels without forwarding", () =>
+  Effect.gen(function* () {
+    const lane = yield* make({ kind: "replace", value: [1, 2] });
+    yield* lane.request("kin.work.subscribe");
+    yield* TestClock.adjust(100);
+    assert.deepStrictEqual(lane.outgoing, [{ _tag: "Chunk", requestId: "x", values: [1, 2] }]);
+    yield* lane.interrupt();
+    yield* TestClock.adjust(100);
+    assert.deepStrictEqual(lane.incoming, []);
+    assert.strictEqual(lane.outgoing.length, 1);
+  }),
+);
+
+it.effect("caps live items, paces each then sends a delayed declared failure and interrupts", () =>
+  Effect.gen(function* () {
+    const error = { _tag: "KinChatError", reason: "unavailable", message: "fixture" };
+    const lane = yield* make({ kind: "fail", error, afterItems: 2, afterMs: 50, itemMs: 20 });
+    yield* lane.request("kin.work.subscribe");
+    const send = yield* Effect.forkChild(
+      lane.send({
+        _tag: "Chunk",
+        requestId: "x",
+        values: [1, 2, 3],
+      }),
+    );
+    yield* TestClock.adjust(19);
+    assert.deepStrictEqual(lane.outgoing, [{ _tag: "Chunk", requestId: "x", values: [1] }]);
+    yield* TestClock.adjust(1);
+    assert.deepStrictEqual(lane.outgoing[1], { _tag: "Chunk", requestId: "x", values: [2] });
+    yield* TestClock.adjust(49);
+    assert.strictEqual(lane.outgoing.length, 2);
+    yield* TestClock.adjust(1);
+    yield* Fiber.join(send);
+    yield* lane.send(done);
+    assert.deepStrictEqual(lane.outgoing.at(-1), {
+      _tag: "Exit",
+      requestId: "x",
+      exit: { _tag: "Failure", cause: [{ _tag: "Fail", error }] },
+    });
+    assert.deepStrictEqual(
+      lane.incoming.map(({ _tag }) => _tag),
+      ["Request", "Interrupt"],
+    );
   }),
 );

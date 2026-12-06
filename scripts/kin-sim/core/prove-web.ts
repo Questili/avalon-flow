@@ -38,7 +38,11 @@ export async function proveWeb(instance: Instance) {
 
     await rule({
       kind: "fail",
-      error: { _tag: "KinChatError", reason: "unavailable", message: "Couldn't load tasks." },
+      error: {
+        _tag: "KinChatError",
+        reason: "unavailable",
+        message: "Avalon Flow is unavailable.",
+      },
     });
     await tasks();
     await retry.waitFor({ timeout: 12_000 });

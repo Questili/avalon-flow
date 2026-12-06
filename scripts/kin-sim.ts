@@ -10,13 +10,19 @@ const HELP = `kin-sim [--instance name] <command>
   up [--seed lifecycle]         start the isolated simulator
   down                          stop this simulator and its browsers
   rules set <file.json> | rules clear
+  http-rules set <file.json> | http-rules clear
   tape record [path] | tape stop | tape load <path> | tape unload
   clock <scale>                 set simulation speed (0 pauses)
-  offline <ms> | online | drop [conn]
+  offline <ms> | online | drop [conn] | stall <ms> [conn]
+  client-offline <true|false>   record device network intent (runner applies it)
+  faults lint [scenario id]    reject unproven declared-error copy
+  faults matrix <method>       show encoded fault examples for one RPC
+  prove-packed-seam            build and exercise the production seam
   scenario list | scenario apply <id>
   panel [--file new.html]        print the control panel URL or write a local panel
   capture [--only ids] [--surface web|phone] [--out dir] [--reuse-instance name]
   capture --surface desktop --plan
+  motion-review --only ids --out dir [--width 390|1440]
   coverage [run dir]             authored and captured catalogue coverage by area and state
   gallery <run dir> [--against <run dir>] [--sheets]
   state | methods               show simulator state or RPC contracts`;
@@ -49,6 +55,25 @@ export async function main(argv: ReadonlyArray<string>) {
     return;
   }
   if (command === "down") return down(instance);
+  if (command === "prove-packed-seam") {
+    const { provePackedSeam } = await import("./kin-sim/core/prove-packed-seam.ts");
+    return provePackedSeam();
+  }
+  if (command === "prove-faults") {
+    const { proveFaults } = await import("./kin-sim/core/prove-faults.ts");
+    return proveFaults(instance);
+  }
+  if (command === "faults" && action === "lint") {
+    const { lintScenarios } = await import("./kin-sim/faults/lint.ts");
+    return lintScenarios(path);
+  }
+  if (command === "faults" && action === "matrix" && path !== undefined) {
+    const { faultMatrix } = await import("./kin-sim/faults/matrix.ts");
+    const rules = faultMatrix()[path];
+    if (rules === undefined) throw new Error(`No RPC method ${path}`);
+    console.log(JSON.stringify(rules, null, 2));
+    return;
+  }
   if (command === "prove-web") {
     const { proveWeb } = await import("./kin-sim/core/prove-web.ts");
     return proveWeb(instance);
@@ -92,6 +117,10 @@ export async function main(argv: ReadonlyArray<string>) {
     }
     const { runCaptureCli } = await import("./kin-sim/capture/run.ts");
     return runCaptureCli(args.slice(1));
+  }
+  if (command === "motion-review") {
+    const { runMotionReview } = await import("./kin-sim/review/prove-web.ts");
+    return runMotionReview(name, args.slice(1));
   }
   if (command === "gallery") {
     const { runGalleryCli } = await import("./kin-sim/gallery/build.ts");
@@ -179,6 +208,21 @@ export async function main(argv: ReadonlyArray<string>) {
     console.log(`clock ${action}`);
     return;
   }
+  if (command === "stall" && action !== undefined) {
+    await controlRequest(control, "connection", "POST", {
+      action: "stall",
+      ms: Number(action),
+      conn: path,
+    });
+    return;
+  }
+  if (command === "client-offline" && (action === "true" || action === "false")) {
+    await controlRequest(control, "connection", "POST", {
+      action: "client-offline",
+      offline: action === "true",
+    });
+    return;
+  }
   if (command === "offline" && action !== undefined) {
     await controlRequest(control, "connection", "POST", { action: "offline", ms: Number(action) });
     console.log(`offline ${action}ms`);
@@ -198,9 +242,12 @@ export async function main(argv: ReadonlyArray<string>) {
     console.log(JSON.stringify(await controlRequest(control, command), null, 2));
     return;
   }
-  if (command === "rules" && (action === "clear" || (action === "set" && path !== undefined))) {
+  if (
+    (command === "rules" || command === "http-rules") &&
+    (action === "clear" || (action === "set" && path !== undefined))
+  ) {
     const rules: unknown = action === "clear" ? [] : JSON.parse(NodeFS.readFileSync(path!, "utf8"));
-    console.log(JSON.stringify(await controlRequest(control, "rules", "PUT", rules), null, 2));
+    console.log(JSON.stringify(await controlRequest(control, command, "PUT", rules), null, 2));
     return;
   }
   throw new Error(`Unknown command: ${args.join(" ")}\n${HELP}`);

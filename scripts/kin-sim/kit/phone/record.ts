@@ -54,6 +54,11 @@ export async function record(
   const video = NodePath.join(out, "video.mp4");
   if (NodeFS.existsSync(video)) throw new Error("Motion video already exists; choose a new --out");
   const before = await readViewport();
+  const axBefore = jsonResult<unknown>(run(["snapshot", "--json"]));
+  await NodeFSP.writeFile(
+    NodePath.join(out, "ax-before.json"),
+    JSON.stringify(axBefore, null, 2) + "\n",
+  );
   const clock = () => performance.now();
   const beforeStart = clock();
   run([
@@ -89,23 +94,27 @@ export async function record(
     throw new Error("Agent-device did not export the requested local video");
   }
   const after = await readViewport();
+  const axAfter = NodePath.join(out, "ax.json");
+  await NodeFSP.writeFile(
+    axAfter,
+    JSON.stringify(jsonResult<unknown>(run(["snapshot", "--json"])), null, 2) + "\n",
+  );
   const viewport = after.screen ?? before.screen ?? after.window ?? before.window;
   const keyboard = after.keyboard ?? before.keyboard;
-  const actionClock =
-    action?.gestureStartUptimeMs !== undefined && action.currentUptimeMs !== undefined
-      ? afterAction - (action.currentUptimeMs - action.gestureStartUptimeMs)
-      : beforeAction;
+  const nativeDown = action?.gestureStartUptimeMs;
+  const nativeReportedAt = action?.currentUptimeMs;
+  const calibration = process.env.KIN_SIM_MOTION_CALIBRATION;
+  const calibrated = calibration && typeof nativeDown === "number" && Number.isFinite(nativeDown);
   const metadata = {
     viewport: viewport ? [viewport.width, viewport.height] : undefined,
     keyboardRegion: keyboard && viewport ? [keyboard.screenY / viewport.height, 1] : undefined,
     showTouches: stopped.showTouches ?? !hideTouches,
     event: {
       kind,
-      tMs: Math.max(0, actionClock - afterStart),
-      timingSource:
-        actionClock === beforeAction
-          ? "host-command-dispatch-estimate"
-          : "runner-uptime-aligned-to-host-estimate",
+      tMs: Math.max(0, beforeAction - afterStart),
+      timingSource: "host-command-dispatch-estimate",
+      deviceUptimeMs: nativeDown,
+      deviceReportedAtUptimeMs: nativeReportedAt,
       uncertaintyMs: [Math.max(0, beforeAction - afterStart), afterAction - beforeStart].map(
         Math.round,
       ),
@@ -113,6 +122,8 @@ export async function record(
   };
   const path = NodePath.join(out, "recording.json");
   await NodeFSP.writeFile(path, JSON.stringify(metadata, null, 2) + "\n");
+  const explicitEvents = NodePath.join(out, "device-input.json");
+  if (calibrated) await NodeFSP.writeFile(explicitEvents, JSON.stringify([metadata.event]) + "\n");
   NodeChildProcess.execFileSync(
     "python3",
     [
@@ -122,9 +133,13 @@ export async function record(
       out,
       "--metadata",
       path,
-      ...(stopped.telemetryPath && NodeFS.existsSync(stopped.telemetryPath)
-        ? ["--telemetry", stopped.telemetryPath]
-        : []),
+      "--ax",
+      axAfter,
+      ...(calibrated
+        ? ["--extra-events", explicitEvents, "--calibration", calibration]
+        : stopped.telemetryPath && NodeFS.existsSync(stopped.telemetryPath)
+          ? ["--telemetry", stopped.telemetryPath]
+          : []),
     ],
     { stdio: "inherit" },
   );

@@ -156,7 +156,9 @@ export async function runWeb(
           if (motion) await motion.step(index, step.do);
           index++;
           try {
-            await webAction(page, host.sim, step, proof);
+            const act = () => webAction(page, host.sim, step, proof);
+            if (motion && scenario.id.startsWith("review.motion.")) await motion.perform(step, act);
+            else await act();
           } catch (cause) {
             const target = "target" in step ? (step.target ?? "") : "";
             const why = cause instanceof Error ? cause.message.split("\n")[0] : String(cause);
@@ -266,7 +268,7 @@ export async function runWeb(
         );
       throw new Error(`${String(cause).slice(0, 1200)}; page shows: ${text}`, { cause });
     } finally {
-      if (recording) await recording.stop();
+      if (recording) await recording.stop(false).catch(() => undefined);
     }
   } finally {
     await context.close();
