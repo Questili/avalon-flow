@@ -181,6 +181,7 @@ export async function webAction(page: Page, sim: SimHandle, step: WebAction, pro
   const { target } = step;
   if (target === "sim:offline" && step.ms !== undefined) return sim.offline(step.ms);
   if (target === "sim:resume") return sim.clock(1);
+  if (target?.startsWith("browser:key:")) return page.keyboard.press(target.slice(12));
   if (target === "browser:fast-forward" && step.ms !== undefined)
     return page.clock.fastForward(step.ms);
   if (target?.startsWith("rule:")) {

@@ -42,6 +42,7 @@ const card = (
 ) =>
   scenario(`card-${name}`, title, covers, open, {
     setup: chatWidgetRules(type, state, title, rules),
+    expectedRules: ["kin.chat.subscribe.owner", ...rules.map(({ id }) => id)],
     steps,
     expect,
   });

@@ -316,6 +316,7 @@ export function memoryAs(name: keyof typeof memories, person: SimScenario["as"])
   if (name !== "originLink") return scene;
   return {
     ...scene,
+    webProof: { ...scene.webProof, expectedRules: [`kin.chat.subscribe.${person}`] },
     setup: async (sim: Parameters<NonNullable<SimScenario["setup"]>>[0]) => {
       const { chatId } = await chiefChat(sim, person);
       const one = item(1);

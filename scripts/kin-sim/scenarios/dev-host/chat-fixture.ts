@@ -43,18 +43,26 @@ function message(chat: KinChat, messageId: string, body: string) {
   };
 }
 
-function pageRules(chat: KinChat, messages: ReadonlyArray<object>, widgets: ReadonlyArray<object>) {
+function pageRules(
+  person: string,
+  chat: KinChat,
+  messages: ReadonlyArray<object>,
+  widgets: ReadonlyArray<object>,
+) {
   const match = { chatId: chat.chatId };
   const cursor = { lastSeq: 100, lastChangeSeq: 100 };
   return [
-    replace(
-      "kin.chat.subscribe",
-      [
-        { _tag: "reset", ...cursor, presence: [] },
-        { _tag: "backlog", ...cursor, messages, widgets, presence: [] },
-      ],
-      match,
-    ),
+    {
+      ...replace(
+        "kin.chat.subscribe",
+        [
+          { _tag: "reset", ...cursor, presence: [] },
+          { _tag: "backlog", ...cursor, messages, widgets, presence: [] },
+        ],
+        match,
+      ),
+      id: `kin.chat.subscribe.${person}`,
+    },
     replace("kin.chat.history", { messages, widgets, hasMore: false }, match),
   ];
 }
@@ -89,7 +97,7 @@ export function chatWidgetRules(
         updatedAt: at,
       };
       subscriptions.push(
-        ...pageRules(chat, [{ ...message(chat, messageId, body), widgetId }], [widget]),
+        ...pageRules(person, chat, [{ ...message(chat, messageId, body), widgetId }], [widget]),
       );
     }
     await sim.setRules([...rules, ...subscriptions]);
@@ -124,7 +132,12 @@ export function chatHintRules(focus: "reply" | "message", rules: ReadonlyArray<S
         sourceWakeupId: "studio-sample-turn",
       };
       subscriptions.push(
-        ...pageRules(chat, focus === "reply" ? [{ ...human, seq: 99 }, reply] : [human], []),
+        ...pageRules(
+          person,
+          chat,
+          focus === "reply" ? [{ ...human, seq: 99 }, reply] : [human],
+          [],
+        ),
       );
     }
     await sim.setRules([...rules, ...subscriptions]);

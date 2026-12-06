@@ -196,7 +196,13 @@ async function captureWeb(
       },
       { key: themeKey, theme: pose.theme, origin: url.origin },
     );
-    if (steps.some((step) => "target" in step && step.target === "Copy text"))
+    if (
+      steps.some(
+        (step) =>
+          "target" in step &&
+          /^(?:role:[^:]+:)?Copy (?:text|details|link)$/.test(step.target ?? ""),
+      )
+    )
       await context.grantPermissions(["clipboard-write"], { origin: url.origin });
     if (scenario.motion) await context.addInitScript(motionBrowser);
     const page = await context.newPage();

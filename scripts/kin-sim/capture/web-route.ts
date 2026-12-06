@@ -29,6 +29,8 @@ export async function webUrl(
   const seed = readSeed(host.instance);
   if (seed === undefined) throw new Error("Missing browser route seed");
   const { environmentId, agents, people } = seed;
+  if (route === "/kin/:environmentId/:orgId/:chiefChatId") route = "chat:chief";
+  route = route.replace(/:(environmentId|orgId)\b/g, "{$1}");
   if (route.startsWith("chat:")) {
     const alias = route.slice(5);
     if (alias === "team") {

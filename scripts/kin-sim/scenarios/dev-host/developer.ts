@@ -419,6 +419,7 @@ export const developers = {
     [...sheet(["variant-narrowed"]), ...feed(["variant-props-showrule", "badge-outline-2"])],
     openChat,
     {
+      expectedRules: ["kin.chat.subscribe.owner", "kin.why.chat.fixture"],
       setup: chatHintRules("reply", [
         read(whyChat, [
           why("studio-retry", "turn", "turn_retried", { agentName: "Studio helper" }),
@@ -441,6 +442,7 @@ export const developers = {
     [...sheet(["variant-narrowed"])],
     openChat,
     {
+      expectedRules: ["kin.chat.subscribe.owner", "kin.why.chat.fixture"],
       setup: chatHintRules("message", [
         read(whyChat, [oneMessage]),
         emptyBlocks,

@@ -47,6 +47,7 @@ const webActions = ({ steps, webProof }: SimScenario) => [
   ...(webProof?.after ?? []),
 ];
 const usesPeerRoute = (scenario: SimScenario) =>
+  scenario.open.web?.includes(":chiefChatId") ||
   scenario.open.web?.startsWith("chat:person/") ||
   (scenario.open.web?.startsWith("chat:") && scenario.as !== "owner");
 const hasControlHooks = ({ webProof }: SimScenario) =>
