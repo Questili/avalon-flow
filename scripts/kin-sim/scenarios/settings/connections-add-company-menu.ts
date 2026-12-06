@@ -5,5 +5,5 @@ export default settings({
   title: "Connections: add company mail menu",
   page: "connections",
   covers: ["web.settings-connections.menu"],
-  steps: [tap("Add company mail"), scroll('css=[role=menuitem]:text-is("Google")')],
+  steps: [tap("Add company mail"), scroll("css=[role=menu] [role=menuitem] >> nth=0")],
 });

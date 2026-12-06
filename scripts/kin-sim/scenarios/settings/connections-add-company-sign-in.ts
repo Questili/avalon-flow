@@ -1,8 +1,8 @@
 import { scroll, settings, tap } from "./fixtures.ts";
 
 export default settings({
-  name: "connections-add-google",
-  title: "Connections: add Google company mail dialog",
+  name: "connections-add-company-sign-in",
+  title: "Connections: add company mail sign-in dialog",
   page: "connections",
   covers: [
     "web.settings-connections.variant-adding-null-view-null",
@@ -12,7 +12,7 @@ export default settings({
   ],
   steps: [
     tap("Add company mail"),
-    tap('css=[role=menuitem]:text-is("Google")'),
-    scroll('css=[role=dialog] h2:text-matches("Google")'),
+    tap("css=[role=menu] [role=menuitem] >> nth=0"),
+    scroll('css=[role=dialog] button[type=submit]:text-is("Sign in")'),
   ],
 });
