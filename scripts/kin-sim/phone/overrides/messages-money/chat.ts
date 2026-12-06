@@ -197,18 +197,22 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     { text: "Asked of you", rendered: { host: "ActivityIndicatorView" } },
     [{ do: "tap", target: contains("I left you a private question about the cover proofs.") }],
   ),
-  "ask-words": scene(
-    {
-      ...held("Send"),
-      alongside: [{ text: printerChange, valueIncludes: "Keep the running title clear" }],
-    },
-    [
-      tap("Reply in words"),
-      textWait(printerChange),
-      { do: "type", value: "Keep the running title clear of the binding." },
-      tap("Send"),
-    ],
-  ),
+  "ask-words": {
+    ...scene(
+      {
+        ...held("Send"),
+        alongside: [{ text: printerChange, valueIncludes: "Keep the running title clear" }],
+        rendered: { host: "ActivityIndicatorView" },
+      },
+      [
+        tap("Reply in words"),
+        textWait(printerChange),
+        { do: "type", value: "Keep the running title clear of the binding." },
+        renderedTap(`Send|label:${printerChange}`),
+      ],
+    ),
+    ruleHits: ["ask-words-pending"],
+  },
   "ask-submit-failed": scene("Those press notes couldn't be saved. Try again.", [
     type("Notes for the printer", "Use the matte proof for the catalogue."),
     tap("Use these notes"),
