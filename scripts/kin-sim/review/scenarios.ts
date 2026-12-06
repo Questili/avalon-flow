@@ -32,6 +32,15 @@ function scene(
 }
 
 const taskTitle = "Design the booking flow screens";
+const taskRow = `css:[data-kin-row]:has-text("${taskTitle}")`;
+const recordPane = "role:region:W-1";
+const closeRecord = scene(
+  "close-record",
+  "Dismiss W-1 and return to the Tasks list",
+  tasks,
+  [tap(taskRow), tap("role:button:Close task")],
+  [{ target: newTask }, { target: recordPane, hidden: true }],
+);
 const search = "role:searchbox:Search tasks, clients, docs and money";
 const send = "Leave the paper proofs by the front desk.";
 const scrollRoot = "css:main .scrollbar-gutter-both";
@@ -109,16 +118,16 @@ export const reviewScenarios: readonly SimScenario[] = [
     "open-record",
     "Open W-1 from the Tasks list",
     tasks,
-    [absent("role:button:Close task"), tap(`css:[data-kin-row]:has-text("${taskTitle}")`)],
-    [{ target: "role:button:Close task" }],
+    [absent(recordPane), tap(taskRow)],
+    [{ target: recordPane }],
   ),
-  scene(
-    "close-record",
-    "Dismiss W-1 and return to the Tasks list",
-    tasks,
-    [tap(`css:[data-kin-row]:has-text("${taskTitle}")`), tap("role:button:Close task")],
-    [{ target: newTask }, { target: "role:button:Close task", hidden: true }],
-  ),
+  {
+    ...closeRecord,
+    webProof: {
+      ...closeRecord.webProof,
+      narrowSteps: [tap(taskRow), tap("role:button:Back to Tasks")],
+    },
+  },
   scene(
     "done-task",
     "Mark W-1 done from the Tasks list",
