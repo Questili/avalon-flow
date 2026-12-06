@@ -21,7 +21,7 @@ export async function startMotion(
     throw new Error("Motion capture requires a no-preference pose");
 
   const cdp = await page.context().newCDPSession(page);
-  const raw: Array<{ at: number; jpg: Buffer }> = [];
+  const raw: Array<{ at: number; jpg: Buffer; source: "screencast" | "pre-dispatch-raster" }> = [];
   const axe = new Map<number, string>();
   const holds = new Map<number, { jpg: Buffer; before: number; after: number }>();
   let stepIndex = -1;
@@ -34,7 +34,11 @@ export async function startMotion(
       discarded++;
       return;
     }
-    raw.push({ at: metadata.timestamp * 1000, jpg: Buffer.from(data, "base64") });
+    raw.push({
+      at: metadata.timestamp * 1000,
+      jpg: Buffer.from(data, "base64"),
+      source: "screencast",
+    });
   });
   const stopTrace = await traceMotion(cdp, page);
   await cdp.send("Page.startScreencast", {
@@ -43,6 +47,16 @@ export async function startMotion(
     maxWidth: 1600,
     maxHeight: 1200,
   });
+  const now = () => page.evaluate(() => performance.timeOrigin + performance.now());
+  const raster = async () => {
+    const before = await now();
+    const { data } = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 95 });
+    return { jpg: Buffer.from(data, "base64"), before, after: await now() };
+  };
+  const baseline = async () => {
+    const shot = await raster();
+    raw.push({ at: shot.after, jpg: shot.jpg, source: "pre-dispatch-raster" });
+  };
   return {
     step: async (index: number, action: WebAction["do"]) => {
       stepIndex = index;
@@ -60,8 +74,10 @@ export async function startMotion(
         step.ms < 40 ||
         !step.target ||
         step.target.startsWith("sim:")
-      )
+      ) {
+        if (step.do === "scroll") await baseline();
         return fallback();
+      }
       const hold = Math.min(step.ms, 1200);
       const target = targetOf(page, step.target, "tap").filter({ visible: true }).first();
       await page.evaluate("globalThis.kinSimMotion.step = undefined");
@@ -73,16 +89,13 @@ export async function startMotion(
       const y = box.y + box.height / 2;
       const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);
       if (!touch) await page.mouse.move(x, y);
+      await baseline();
       await page.evaluate(
         `globalThis.kinSimMotion.step = ${JSON.stringify({ index: stepIndex, action: step.do })}`,
       );
       const drawHeld = async () => {
         await page.waitForTimeout(hold);
-        const now = () => page.evaluate(() => performance.timeOrigin + performance.now());
-        const before = await now();
-        const { data } = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 95 });
-        const after = await now();
-        holds.set(stepIndex, { jpg: Buffer.from(data, "base64"), before, after });
+        holds.set(stepIndex, await raster());
       };
       if (touch) {
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
@@ -185,7 +198,11 @@ export async function startMotion(
           traceAlignmentErrorMs: trace.errorMs,
           discarded,
           inputs: observed.inputs,
-          frames: frames.map(({ at, file }) => ({ at, file })),
+          frames: frames.map(({ at, file }, index) => ({
+            at,
+            file,
+            source: capture[index]!.source,
+          })),
           actions: actions.map((action, index) => ({ ...action, packet: folders[index] })),
           taps,
         });
