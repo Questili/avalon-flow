@@ -38,6 +38,18 @@ const authoredSetup = (scenario: SimScenario) =>
   scenario.setup !== undefined || scenario.rules !== undefined;
 
 const themes: ReadonlyArray<Theme> = ["light", "dark"];
+const phonePoses = themes.flatMap((theme) => phoneSizes.map((size) => `${theme}-${size}` as const));
+type PhonePose = (typeof phonePoses)[number];
+
+export function parsePhonePoses(value: string): ReadonlySet<PhonePose> {
+  return new Set(
+    value.split(",").map((part) => {
+      const pose = phonePoses.find((candidate) => candidate === part.trim());
+      if (!pose) throw new Error(`--poses must name: ${phonePoses.join(", ")}`);
+      return pose;
+    }),
+  );
+}
 const idPattern = /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/;
 type Source = { readonly scenario: SimScenario; readonly source: string };
 
@@ -69,6 +81,7 @@ export interface CaptureOptions {
   readonly jobs?: number;
   readonly reuseInstance?: string;
   readonly resume?: boolean;
+  readonly poses?: ReadonlySet<PhonePose>;
   readonly signal?: AbortSignal;
   readonly log?: (message: string) => void;
 }
@@ -78,6 +91,8 @@ const defaultOut = (commit: string) =>
 
 export async function capture(options: CaptureOptions): Promise<CaptureManifest> {
   process.env.KIN_VERIFY_HEADLESS ??= "1";
+  if (options.poses && options.surface !== "phone")
+    throw new Error("--poses requires --surface phone");
   const jobs = options.jobs ?? 4;
   if (!Number.isSafeInteger(jobs) || jobs < 1) throw new Error("--jobs must be a positive integer");
   const commit = gitHead();
@@ -168,7 +183,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     if (scenario.open.phone !== undefined && options.surface !== "web") {
       groups.push(
         ...themes.flatMap((theme) =>
-          phoneSizes.map((size) => [{ surface: "phone", theme, size } as const]),
+          phoneSizes
+            .filter((size) => !options.poses || options.poses.has(`${theme}-${size}`))
+            .map((size) => [{ surface: "phone", theme, size } as const]),
         ),
       );
     }
@@ -335,7 +352,9 @@ async function captureCli(options: CaptureOptions) {
     const selectedFailures = manifest.failed.filter(
       (failure) =>
         (!options.surface || failure.surface === options.surface) &&
-        (!options.only || options.only.has(failure.scenario)),
+        (!options.only || options.only.has(failure.scenario)) &&
+        (!options.poses ||
+          (failure.surface === "phone" && options.poses.has(`${failure.theme}-${failure.size}`))),
     );
     if (selectedFailures.length)
       throw new Error(`${selectedFailures.length} requested captures failed; see manifest.json`);
@@ -360,9 +379,10 @@ const command = Command.make(
     out: Flag.String("out").pipe(Flag.optional),
     jobs: Flag.Int("jobs").pipe(Flag.withDefault(4)),
     reuseInstance: Flag.String("reuse-instance").pipe(Flag.optional),
+    poses: Flag.String("poses").pipe(Flag.optional),
     resume: Flag.Boolean("resume").pipe(Flag.withDefault(false)),
   },
-  ({ only, surface, out, jobs, reuseInstance, resume }) =>
+  ({ only, surface, out, jobs, reuseInstance, resume, poses }) =>
     Effect.tryPromise({
       try: () =>
         captureCli({
@@ -373,6 +393,7 @@ const command = Command.make(
           ...(Option.isSome(out) ? { out: out.value } : {}),
           jobs,
           resume,
+          ...(Option.isSome(poses) ? { poses: parsePhonePoses(poses.value) } : {}),
           ...(Option.isSome(reuseInstance) ? { reuseInstance: reuseInstance.value } : {}),
           log: console.log,
         }),
