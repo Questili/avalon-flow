@@ -67,6 +67,10 @@ export function taskControl(
     as: "owner",
     open: { ...taskRecord.open, phone: `${taskRecord.open.phone} (Task details)` },
     steps: steps[state],
+    ...(state === "due-month"
+      ? { narrowSteps: [{ do: "tap", target: "role:menuitem:Pick a date" }] as const }
+      : {}),
+
     covers: {
       status: [
         "web.task-record-sheet.menu-kin-work-copy-done",

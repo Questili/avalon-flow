@@ -17,6 +17,7 @@ import {
 import { openWeb, routeUrl } from "../../../kin-verify/web.ts";
 import { simHandle } from "../../core/handle.ts";
 import { applyScenario, listScenarios } from "../../core/scenarios.ts";
+import type { SimHandle } from "../../types.ts";
 import type { Fixture, Marker } from "./read-states.ts";
 import { object } from "./shaped-answers.ts";
 
@@ -53,6 +54,34 @@ async function checkMarker(page: Page, marker: Marker) {
           state: marker.retry ? "visible" : "hidden",
         });
   }
+}
+
+async function checkRuleHits(sim: SimHandle, expected: ReadonlyArray<string>) {
+  const missing = new Set(expected);
+  const check = async () => {
+    for (const entry of (await sim.state()).rules) {
+      if (entry.hits > 0) missing.delete(entry.id);
+    }
+  };
+  await check();
+  if (missing.size === 0) return;
+  const stop = new AbortController();
+  try {
+    const signal = AbortSignal.any([AbortSignal.timeout(5_000), stop.signal]);
+    const events = await sim.events?.(signal);
+    if (events === undefined) throw new Error("Simulator has no event stream");
+    await check();
+    if (missing.size === 0) return;
+    for await (const event of events) {
+      if (event.kind === "rule" && event.rule !== undefined) missing.delete(event.rule);
+      if (missing.size === 0) return;
+    }
+  } catch (cause) {
+    throw new Error(`Rules never exercised: ${[...missing].join(", ")}`, { cause });
+  } finally {
+    stop.abort();
+  }
+  NodeAssert.equal(missing.size, 0, `Rules never exercised: ${[...missing].join(", ")}`);
 }
 
 async function walk(page: Page, steps: Fixture["steps"]) {
@@ -141,7 +170,7 @@ async function main() {
   for (const id of values.only.split(",")) {
     const module = modules.find((value) => value.scenario.id === id);
     if (!module || !/^work\.[a-z0-9.-]+$/.test(id)) throw new Error(`Unknown work scenario ${id}`);
-    const { marker, beforeApply, proofRules } = (
+    const { marker, beforeApply, narrowSteps, proofRules } = (
       await import(NodeURL.pathToFileURL(module.path).href)
     ).default as Fixture;
     const { as, open, steps } = module.scenario;
@@ -184,7 +213,10 @@ async function main() {
             await applyScenario(sim, module);
             intendedRules = (await sim.state()).rules;
           }
-          await walk(page, i === 0 ? steps : steps?.filter((step) => step.do === "scroll"));
+          await walk(
+            page,
+            i === 0 ? steps : (narrowSteps ?? steps?.filter((step) => step.do === "scroll")),
+          );
           await checkMarker(page, marker);
           if (beforeApply?.retain) await checkMarker(page, beforeApply.marker);
         } catch (cause) {
@@ -202,14 +234,13 @@ async function main() {
         }
         await page.evaluate(async () => void (await document.fonts.ready));
         if (intendedRules.length !== 0) {
-          const active = (await sim.state()).rules;
-          for (const rule of intendedRules.filter(
-            (entry) => proofRules?.includes(entry.id) ?? true,
-          ))
-            NodeAssert.ok(
-              active.some((entry) => entry.id === rule.id && entry.hits > 0),
-              `Rule ${rule.id} was never exercised`,
-            );
+          await checkRuleHits(
+            sim,
+            intendedRules
+              .filter((entry) => proofRules?.includes(entry.id) ?? true)
+              .map((entry) => entry.id),
+          );
+          await checkMarker(page, marker);
         }
         const shot = await page.screenshot({ scale: "css", caret: "hide", animations: "disabled" });
         await NodeFSP.writeFile(NodePath.join(out, `${id}-${width}.png`), shot);

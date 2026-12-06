@@ -26,6 +26,7 @@ export type Fixture = SimScenario & {
     readonly retain?: true;
     readonly rules?: ReadonlyArray<SimRule>;
   };
+  readonly narrowSteps?: SimScenario["steps"];
   readonly proofRules?: ReadonlyArray<string>;
 };
 
