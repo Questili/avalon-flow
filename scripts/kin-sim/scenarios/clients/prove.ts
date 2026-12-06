@@ -2,6 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 import type { Locator, Page } from "playwright-core";
 import { SIZES } from "../../../kin-lookbook/manifest.ts";
 import { deviceInvite } from "../../../kin-verify/actors.ts";
@@ -69,7 +70,9 @@ async function play(page: Page, scenario: SimScenario) {
   }
 }
 
-async function prove(out: string, filters: ReadonlyArray<string>) {
+async function prove(out: string, filters: ReadonlyArray<string>, width: string | undefined) {
+  const sizes = SIZES.filter((size) => width === undefined || width === String(size.width));
+  if (sizes.length === 0) throw new Error("Use --width 390 or --width 1440");
   process.env.KIN_VERIFY_HEADLESS = "1";
   const instance = instanceOf("scclients");
   const state = readState(instance);
@@ -105,7 +108,7 @@ async function prove(out: string, filters: ReadonlyArray<string>) {
           localStorage.setItem("t3code:theme-appearance-mode", "light");
       }, web);
       const cdp = await page.context().newCDPSession(page);
-      for (const { width, height } of SIZES) {
+      for (const { width, height } of sizes) {
         try {
           NodeChildProcess.execFileSync(
             process.execPath,
@@ -150,9 +153,16 @@ async function prove(out: string, filters: ReadonlyArray<string>) {
 }
 
 if (import.meta.main) {
-  const [out, ...ids] = process.argv.slice(2);
-  if (out === undefined) throw new Error("Usage: prove.ts <proof directory> [scenario ids...]");
-  void prove(NodePath.resolve(out), ids).then(
+  const {
+    values,
+    positionals: [out, ...ids],
+  } = NodeUtil.parseArgs({
+    options: { width: { type: "string" } },
+    allowPositionals: true,
+  });
+  if (out === undefined)
+    throw new Error("Usage: prove.ts <proof directory> [--width 390|1440] [scenario ids...]");
+  void prove(NodePath.resolve(out), ids, values.width).then(
     () => process.exit(process.exitCode ?? 0),
     (error: unknown) => {
       console.error(error);

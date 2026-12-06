@@ -46,7 +46,7 @@ export const ready = scene("deals-concern-ready", {
   open,
   steps,
   rules: [listReply(concerned)],
-  settle: "The deals that raised it, as you see them.",
+  settle: "role=dialog >> role=button[name=/^Clinic welcome packs/]",
 });
 
 export const refused = scene("deals-concern-refused", {
