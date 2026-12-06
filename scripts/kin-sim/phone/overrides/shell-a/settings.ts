@@ -81,7 +81,7 @@ const choose = steps(...hand, tap(handOver));
 const handCount = replace(handMethod, { keys: ["W-1"], kept: 0 });
 const confirmHand = steps(...choose, ...waitTap("Arjun Rao"));
 const askMethod = "kin.asks.get";
-const askErrorTypes = {
+const readErrorTypes = {
   offline: "failed:no-answer",
   busy: "failed:busy",
   "device-refused": "refused:device",
@@ -95,26 +95,45 @@ const openAsk = steps(
   findText("I asked you a question about the proofs."),
 );
 const askSetup =
-  (key: keyof typeof askErrorTypes | "loading") =>
+  (key: keyof typeof readErrorTypes | "loading") =>
   async (sim: Parameters<NonNullable<typeof askFixture.setup>>[0]) => {
     await askFixture.setup?.(sim);
     const keep = (await sim.state()).rules.filter((rule) => rule.match.method !== askMethod);
     await sim.setRules([
       ...keep,
-      key === "loading" ? hang(askMethod) : problemRule(askMethod, askErrorTypes[key]),
+      key === "loading" ? hang(askMethod) : problemRule(askMethod, readErrorTypes[key]),
     ]);
   };
 const senderErrors = Object.fromEntries(
-  Object.entries(failureWords).map(([key, text]) => [
-    `bill-senders.list-failed-${key}`,
-    recipe(
-      company,
-      show(key === "offline" || key === "busy" ? "Couldn't load billing senders. Try again" : text),
-    ),
-  ]),
+  Object.entries(readErrorTypes).map(([key, error]) => {
+    const rule = problemRule(senderList, error);
+    const hidden = key === "device-refused" || key === "not-allowed";
+    const retry = key === "offline" || key === "busy" || key === "gone";
+    return [
+      `bill-senders.list-failed-${key}`,
+      recipe(
+        company,
+        hidden
+          ? {
+              ...show("Time zone"),
+              exact: true,
+              alongside: [{ text: "Bank alert addresses", exact: true, inViewport: true }],
+              absentLabels: ["Billing senders"],
+            }
+          : retry
+            ? {
+                ...show("load billing senders"),
+                type: "Button",
+                alongside: [{ text: "Try again" }],
+              }
+            : show(failureWords[key as keyof typeof failureWords]),
+        { rules: [rule], ruleHits: [rule.id] },
+      ),
+    ];
+  }),
 );
 const askErrors = Object.fromEntries(
-  Object.entries(askErrorTypes).map(([key, error]) => [
+  Object.entries(readErrorTypes).map(([key, error]) => [
     `ask-sheet.ask-failed-${key}`,
     recipe(
       chief,
@@ -122,7 +141,7 @@ const askErrors = Object.fromEntries(
         ? "This is no longer waiting on you."
         : failureWords[key as keyof typeof failureWords],
       {
-        setup: askSetup(key as keyof typeof askErrorTypes),
+        setup: askSetup(key as keyof typeof readErrorTypes),
         rules: null,
         steps: openAsk,
         ruleHits: [problemRule(askMethod, error).id],

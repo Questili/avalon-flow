@@ -287,22 +287,31 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
     },
     retired,
   ),
-  "chat.composer-retired-restoring": recipe(finance, "Restoring…", {
-    ...retired,
-    rules: null,
-    resolveRoute: async (sim, link) => {
-      const route = await retired.resolveRoute(sim, link);
-      await sim.addRule(hang("kin.lead.restore"));
-      return route;
+  "chat.composer-retired-restoring": recipe(
+    finance,
+    {
+      text: "Restoring…",
+      exact: true,
+      type: "Button",
+      enabled: false,
     },
-    steps: steps(
-      waitFor("Restore"),
-      tap("Restore"),
-      waitFor("Restore Finance?"),
-      tapWithin("Restore", "Restore Finance?"),
-    ),
-    ruleHits: [...(retired.ruleHits ?? []), "kin.lead.restore:hang"],
-  }),
+    {
+      ...retired,
+      rules: null,
+      resolveRoute: async (sim, link) => {
+        const route = await retired.resolveRoute(sim, link);
+        await sim.addRule(hang("kin.lead.restore"));
+        return route;
+      },
+      steps: steps(
+        waitFor("Restore"),
+        tap("Restore"),
+        waitFor("Restore Finance?"),
+        tapWithin("Restore", "Restore Finance?"),
+      ),
+      ruleHits: [...(retired.ruleHits ?? []), "kin.lead.restore:hang"],
+    },
+  ),
   "chat.empty-direct-unknown": recipe(chief, "Say hello to get started", {
     setup: async (sim) => {
       const directory = decodeOrgs(await sim.rpc("owner", "kin.orgs.list"));

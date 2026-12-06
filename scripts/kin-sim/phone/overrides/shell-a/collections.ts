@@ -13,7 +13,17 @@ import {
 import { attentionCount, attentionRecordAside } from "../../../scenarios/other/attention.ts";
 import type { SimHandle } from "../../../types.ts";
 import type { PhoneOverride } from "../chat-shell.ts";
-import { bills, org, recipe, scrollTo, steps, tap, waitFor } from "./recipe.ts";
+import {
+  bills,
+  org,
+  recipe,
+  scrollTo,
+  scrollToLabel,
+  steps,
+  tap,
+  tapLabel,
+  waitFor,
+} from "./recipe.ts";
 
 const record = "INV-1";
 const billing = "Ambermill print proofs.pdf";
@@ -109,7 +119,12 @@ const billBatchRecipe = {
   setup: billBatch(false),
   ruleHits: billRulesHit,
 };
-const look = steps(waitFor("Money"), tap("Money"), waitFor("To look at"), tap("To look at"));
+const look = steps(
+  waitFor("Money"),
+  tap("Money"),
+  scrollToLabel("To look at"),
+  tapLabel("To look at"),
+);
 const moneyRules = attentionCount(1).rules ?? [];
 const decodePulse = Schema.decodeUnknownSync(KinPulseEvent);
 const moneySnapshot = moneyRules.find(
@@ -201,7 +216,7 @@ export const collectionRecipes: Readonly<Record<string, PhoneOverride>> = {
     { text: "Undo", type: "Button", alongside: [{ text: "Set aside until lifted" }] },
     {
       rules: asideRules,
-      steps: steps(...look, tap("Handled (1)")),
+      steps: steps(...look, scrollToLabel("Handled"), tapLabel("Handled")),
     },
   ),
   "avatar.kinds": recipe(
@@ -212,7 +227,7 @@ export const collectionRecipes: Readonly<Record<string, PhoneOverride>> = {
         { text: "Chief of staff", inViewport: true },
         { text: "Zoya Sheikh", inViewport: true },
       ],
-      rendered: { component: "KinFitted" },
+      rendered: { component: "KinAvatar" },
       scroll: "down",
     },
     {

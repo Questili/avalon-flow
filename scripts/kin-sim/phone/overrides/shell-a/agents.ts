@@ -53,22 +53,27 @@ const demoChanges = [
   },
 ] as const;
 const shapePage =
-  (kind: "changes" | "sections", ...extra: ReadonlyArray<SimRule>) =>
+  (
+    kind: "changes" | "sections" | "no-connections" | "no-playbooks",
+    ...extra: ReadonlyArray<SimRule>
+  ) =>
   async (sim: Parameters<NonNullable<SimScenario["setup"]>>[0]) => {
     const seed = await seedFor(sim);
-    const agentId = seed.agents.chief!.agentId;
+    const agentId = (kind === "no-playbooks" ? seed.agents.finance : seed.agents.chief)!.agentId;
     const page = decodePage(await sim.rpc("owner", pageMethod, { agentId }));
     await sim.setRules([
-      replace(
-        pageMethod,
-        kind === "changes"
-          ? { ...page, changed: demoChanges }
-          : {
-              ...page,
+      replace(pageMethod, {
+        ...page,
+        ...(kind === "changes" ? { changed: demoChanges } : {}),
+        ...(kind === "sections"
+          ? {
               connections: [{ label: "Ambermill order mailbox", account: null, paused: false }],
               playbooks: [{ key: "D-1", title: "How we check print proofs" }],
-            },
-      ),
+            }
+          : {}),
+        ...(kind === "no-connections" ? { connections: [] } : {}),
+        ...(kind === "no-playbooks" ? { playbooks: [] } : {}),
+      }),
       ...extra,
     ]);
   };
@@ -187,7 +192,7 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
   "agent.retired-restore": recipe(finance, "Restore agent", { setup: list("retired") }),
   "agent.restoring": recipe(
     finance,
-    { text: "Finance comes back to its chats", rendered: { host: "ActivityIndicatorView" } },
+    { text: "Restore agent", exact: true, type: "Button", valueIncludes: "busy", scroll: "down" },
     {
       setup: list("retired", hang("kin.lead.restore")),
       rules: null,
@@ -200,7 +205,11 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
     { text: "is your only active agent, so it can't be retired.", scroll: "down" },
     { setup: list("single-team") },
   ),
-  "agent.retire-offer": recipe(finance, "Retire agent", { steps: steps(scrollTo("Retire agent")) }),
+  "agent.retire-offer": recipe(
+    finance,
+    { text: "Retire agent", exact: true, type: "Button", scroll: "down", minimumHeight: 25 },
+    { setup: list("two") },
+  ),
   "agent.retire-next-team-agent": recipe(agent, "Who should the team talk to instead?", {
     setup: list("two"),
     steps: reveal("Retire agent"),
@@ -248,9 +257,15 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
     steps: reveal("Check-ins. None"),
   }),
   "agent.sections.connections-empty": recipe(agent, "No outside accounts are connected.", {
+    setup: shapePage("no-connections"),
+    rules: null,
+    ruleHits: [pageMethod + ":replace"],
     steps: reveal("What it can reach. None"),
   }),
   "agent.sections.playbooks-empty": recipe(finance, "No playbooks yet.", {
+    setup: shapePage("no-playbooks"),
+    rules: null,
+    ruleHits: [pageMethod + ":replace"],
     steps: reveal("Playbooks it follows. None"),
   }),
   "agent.sections.pause": recipe(agent, "Pause Chief of staff", {
@@ -258,15 +273,26 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
   }),
   "agent.sections.pausing": recipe(
     agent,
-    { text: "Pausing lets a reply under way finish.", rendered: { host: "ActivityIndicatorView" } },
-    { rules: [hang("kin.lead.pause")], steps: pause, ruleHits: ["kin.lead.pause:hang"] },
+    {
+      text: "Pause Chief of staff",
+      exact: true,
+      type: "Button",
+      valueIncludes: "busy",
+      scroll: "down",
+    },
+    {
+      setup: shapePage("sections", hang("kin.lead.pause")),
+      rules: null,
+      steps: pause,
+      ruleHits: ["kin.lead.pause:hang"],
+    },
   ),
   "agent.sections.many": recipe(
     agent,
     { text: "Ambermill order mailbox", scroll: "down" },
     {
       setup: shapePage("sections"),
-      steps: reveal("What it can reach. 1 connection"),
+      steps: reveal("What it can reach. 1 account"),
     },
   ),
   "agent.sections.pause-failed": recipe(agent, "Check the details and try again.", {
@@ -389,7 +415,7 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
   ),
   "agent-form.saving": recipe(
     agents,
-    { text: "Create", exact: true, inViewport: false, rendered: { host: "ActivityIndicatorView" } },
+    { text: "Create", exact: true, valueIncludes: "busy", minimumHeight: 20, inViewport: false },
     {
       rules: [hang("kin.lead.create")],
       steps: make,
@@ -408,12 +434,16 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
     setup: list("retired"),
     steps: reveal("Retired. 1 agent"),
   }),
-  "agents.restoring": recipe(agents, "Restoring…", {
-    setup: list("retired", hang("kin.lead.restore")),
-    rules: null,
-    ruleHits: ["kin.lead.restore:hang"],
-    steps: steps(...reveal("Retired. 1 agent"), tapLabel("Finance, Retired"), ...confirmRestore),
-  }),
+  "agents.restoring": recipe(
+    agents,
+    { text: "Restoring…", enabled: false, type: "Button" },
+    {
+      setup: list("retired", hang("kin.lead.restore")),
+      rules: null,
+      ruleHits: ["kin.lead.restore:hang"],
+      steps: steps(...reveal("Retired. 1 agent"), tapLabel("Finance, Retired"), ...confirmRestore),
+    },
+  ),
   "agents.team-agent": recipe(
     agents,
     { text: "Off", exact: true, type: "Button" },
