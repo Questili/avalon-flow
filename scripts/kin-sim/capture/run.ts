@@ -231,7 +231,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       usesPeerRoute(scenario) ||
       hasControlHooks(scenario) ||
       webActions(scenario).some(
-        (step) => step.do === "files" || (step.do === "tap" && !scenario.rules?.length),
+        (step) => step.do === "files" || step.do === "tap" || step.do === "type",
       );
     const groups: Array<ReadonlyArray<Variant>> = [];
     if (scenario.open.web !== undefined && options.surface !== "phone") {
@@ -340,8 +340,10 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
           for (const pose of group) {
             const item = identity(pose);
             const path = capturePath(item);
-            if (!complete.has(path) && !entries.has(path))
+            if (!complete.has(path) && !entries.has(path)) {
               failed.set(path, { ...item, error: message });
+              attempted++;
+            }
           }
           if (
             error instanceof AggregateError ||

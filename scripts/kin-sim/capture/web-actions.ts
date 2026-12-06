@@ -10,6 +10,7 @@ function named(root: Root, text: string, exact = true) {
   return root
     .getByText(text, { exact })
     .or(root.getByLabel(text, { exact }))
+    .or(root.getByRole("alert").filter({ hasText: text }))
     .or(root.getByRole("status", { name: text, exact }));
 }
 

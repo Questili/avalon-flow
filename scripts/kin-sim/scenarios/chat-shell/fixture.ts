@@ -190,7 +190,9 @@ export function webCase(
       exactPath: true,
       public: open.web.startsWith("/kin/invite"),
       steady: !options.transient,
-      expectedRules: options.hits ?? options.rules?.map((rule) => rule.id) ?? [],
+      ...(options.hits || options.rules
+        ? { expectedRules: options.hits ?? options.rules?.map((rule) => rule.id) ?? [] }
+        : {}),
       ...(options.when ? { before: [{ do: "check", anchor: anchor(options.when) }] } : {}),
       ...(options.onPage ? { afterPaint: options.onPage } : {}),
       ...(options.afterSteps ? { afterSteps: options.afterSteps } : {}),

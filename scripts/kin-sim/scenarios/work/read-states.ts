@@ -17,6 +17,7 @@ export type Marker =
       readonly button: string;
       readonly inDialog?: true;
       readonly hidden?: boolean;
+      readonly showing?: string;
       readonly disabled?: boolean;
     };
 
@@ -129,13 +130,13 @@ export function fixture(
   const lastAnchor = value.steps?.findLast(
     ({ do: action, target }) => (action === "scroll" || action === "wait") && target !== undefined,
   )?.target;
-  const target = lastAnchor ?? "role:main";
+  const target = marker && "showing" in marker ? (marker.showing ?? lastAnchor) : lastAnchor;
   const witness =
     marker === undefined
       ? []
       : [
           ...(before?.retain ? [anchor(before.marker)] : []),
-          ...("hidden" in marker && marker.hidden ? [{ target }] : []),
+          ...("hidden" in marker && marker.hidden ? [{ target: target ?? "role:main" }] : []),
           anchor(marker),
           ...("retry" in marker && marker.retry !== undefined
             ? [{ target: "role:button:Try again", hidden: !marker.retry }]
