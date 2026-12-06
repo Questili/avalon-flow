@@ -20,6 +20,7 @@ export type PhoneOverride =
       readonly rules?: SimScenario["rules"] | null;
       readonly motion?: boolean;
       readonly startWithShelfClosed?: true;
+      readonly freshJoin?: true;
     }
   | { readonly unavailable: string };
 
