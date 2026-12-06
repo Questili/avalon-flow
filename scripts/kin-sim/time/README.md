@@ -23,12 +23,12 @@ Run captures with the normal `kin-sim capture --surface web --only …`. The
 single-instance proof helper takes one scenario per invocation:
 
 ```sh
-node scripts/kin-sim/time/prove.ts data.task-midnight /path/to/proofs 1440
-node scripts/kin-sim/time/prove.ts data.scheduled-dst /path/to/proofs 1440
-node scripts/kin-sim/time/prove.ts data.chat-pagination /path/to/proofs 390
+node scripts/kin-sim.ts --instance htime prove-time data.task-midnight /path/to/proofs 1440 --with-negative
+node scripts/kin-sim.ts --instance htime prove-time data.scheduled-dst /path/to/proofs 1440 --with-negative
+node scripts/kin-sim.ts --instance htime prove-time data.chat-pagination /path/to/proofs 390 --with-negative
 ```
 
-The helper owns and cleans up only `htime`. Use one invocation at a time.
+The helper owns and cleans up only its named capture instance. Use one invocation at a time.
 A blank or timed-out view, missed history cursor, or a wrong-day host record
 fails rather than filling in an empty screenshot.
 
