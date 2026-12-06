@@ -393,6 +393,21 @@
             )
             .join("");
 
+        const brandLabel = (c) => {
+          if (!c.brand) return "Brand unknown";
+          const label = c.brand.variant === "avalon-flow" ? "Avalon Flow" : "Unbranded";
+          return c.brand.profile === "phone" ? label + " JS" : label;
+        };
+        const brandDetails = (c) =>
+          c.brand
+            ? [
+                c.brand.profile,
+                c.brand.scopes.join(" + ") || "no scopes",
+                ...Object.entries(c.brand.switches).map(([key, value]) => key + "=" + value),
+                c.brand.sourceCommit,
+              ].join(" · ")
+            : "Not recorded for this capture";
+
         const cellHtml = (item) => {
           const c = list[item.index];
           const changed =
@@ -405,7 +420,7 @@
           return `<button class="cell${item.index === ui.focus ? " focus" : ""}" data-i="${item.index}" style="left:${item.x}px;top:${item.y}px;width:${layout.cellW}px;height:${layout.cellH}px" title="${esc(c.key)}">
 <div class="thumb">${img}</div>
 <div class="cap1"><span class="state">${esc(route.params.get("order") === "worst" ? c.screen + ": " + c.state : c.state)}</span>${sevBadges(c.counts)}</div>
-<div class="cap2"><span class="meta">${esc(c.surface)} ${esc(c.theme)} ${esc(c.size)} ${esc(c.role)}</span>${marks[c.key] ? '<span class="flag">Marked</span>' : ""}${changed}${c.note ? `<span class="meta" title="${esc(c.note)}">PDF not drawn</span>` : ""}</div></button>`;
+<div class="cap2"><span class="meta">${esc(c.surface)} ${esc(c.theme)} ${esc(c.size)} ${esc(c.role)}</span><span class="meta" title="${esc(brandDetails(c))}">${esc(brandLabel(c))}</span>${marks[c.key] ? '<span class="flag">Marked</span>' : ""}${changed}${c.note ? `<span class="meta" title="${esc(c.note)}">PDF not drawn</span>` : ""}</div></button>`;
         };
 
         let drawn = "";
@@ -770,6 +785,8 @@ rect{fill:none;stroke-width:1;vector-effect:non-scaling-stroke}
           $("#side").innerHTML = `<h2>${esc(c.screen)}</h2>
 <div class="state-line">${esc(c.state)}</div>
 <div class="meta">${esc(c.surface)} ${esc(c.theme)} ${esc(c.size)} ${esc(c.role)}</div>
+<div class="meta">${esc(brandLabel(c))} · ${esc(brandDetails(c))}</div>
+<div class="meta">${c.brandLeakCount === undefined ? "Brand leak check not recorded" : `${c.brandLeakCount} upstream brand signals (see kit.json)`}</div>
 ${c.against ? `<div class="meta">${c.against.share === 0 ? "No pixel changed" : `${pct(c.against.share)} of pixels changed`} since run ${esc(DATA.against.commit)}</div>` : DATA.against ? `<div class="meta">Not in run ${esc(DATA.against.commit)}</div>` : ""}
 <div class="key">${esc(c.key)}</div>
 <section><div class="markbox${mark ? " on" : ""}"><label><input type="checkbox" id="mark" ${mark ? "checked" : ""}> Looks wrong <kbd>x</kbd></label>

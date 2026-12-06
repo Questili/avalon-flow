@@ -7,7 +7,7 @@ import { instanceOf } from "./kin-verify/instance.ts";
 import { addresses, controlRequest, down, panelFileSource, up } from "./kin-sim/core/instance.ts";
 
 const HELP = `kin-sim [--instance name] <command>
-  up [--seed lifecycle]         start the isolated simulator
+  up [--seed lifecycle] [--unbranded]         start the isolated simulator
   down                          stop this simulator and its browsers
   rules set <file.json> | rules clear
   http-rules set <file.json> | http-rules clear
@@ -24,6 +24,7 @@ const HELP = `kin-sim [--instance name] <command>
   capture --surface desktop --plan
   motion-review --only ids --out dir [--width 390|1440]
   coverage [run dir]             authored and captured catalogue coverage by area and state
+  brand-sweep <new out dir> [id,id]  audit the instance at both web widths
   gallery <run dir> [--against <run dir>] [--sheets]
   state | methods               show simulator state or RPC contracts`;
 
@@ -50,7 +51,7 @@ export async function main(argv: ReadonlyArray<string>) {
   }
   const instance = instanceOf(name);
   if (command === "up") {
-    const { web, server, control } = up(instance, seed);
+    const { web, server, control } = up(instance, seed, action === "--unbranded");
     console.log(`web ${web}\nserver ${server}\ncontrol ${control}`);
     return;
   }
@@ -72,6 +73,11 @@ export async function main(argv: ReadonlyArray<string>) {
     const rules = faultMatrix()[path];
     if (rules === undefined) throw new Error(`No RPC method ${path}`);
     console.log(JSON.stringify(rules, null, 2));
+    return;
+  }
+  if (command === "brand-sweep" && action) {
+    const { runBrandSweep } = await import("./kin-sim/brand/sweep.ts");
+    if (await runBrandSweep(name, action, path)) process.exitCode = 1;
     return;
   }
   if (command === "prove-web") {

@@ -14,6 +14,8 @@ import {
 } from "../../kin-verify/instance.ts";
 import { requireCaptureHostLabel, simulatorHostLabel } from "./host-label.ts";
 import type { SimEvent } from "../types.ts";
+import { brandCopy, sourceBrand } from "../brand/copy.ts";
+import { sameBrand, type SimBrand } from "../brand/state.ts";
 import { VerifyError } from "../../kin-verify/rpc.ts";
 
 const readControl = (instance: Instance) =>
@@ -71,11 +73,19 @@ function verify(instance: Instance, args: ReadonlyArray<string>, env?: NodeJS.Pr
     throw new VerifyError(`kin-verify ${args[0]} exited with ${child.status ?? child.signal}`);
 }
 
-export function up(instance: Instance, seed: string) {
+export function instanceBrand(instance: Instance) {
+  return (readState(instance) as (InstanceState & { brand?: SimBrand }) | undefined)?.brand;
+}
+
+export function up(instance: Instance, seed: string, unbranded = false) {
   const state = readState(instance);
   if (state !== undefined && isAlive(state.pid)) {
     const { web, server, control } = addresses(instance);
     requireCaptureHostLabel(readControl(instance)?.environmentLabel);
+    if (!sameBrand(instanceBrand(instance), sourceBrand("web", unbranded)))
+      throw new VerifyError(
+        `Instance ${instance.name} has a different build, variant, or unrecorded brand; run down first`,
+      );
     const activeSeed = readSeed(instance)?.name;
     if (activeSeed !== seed)
       throw new VerifyError(
@@ -83,10 +93,13 @@ export function up(instance: Instance, seed: string) {
       );
     return { web, server, control };
   }
+  const { root, brand } = brandCopy("web", unbranded);
   const preload = import.meta.resolve("./preload.ts");
   const env: NodeJS.ProcessEnv = {
     ...process.env,
+    ...brand.switches,
     KIN_SIM_INSTANCE: instance.name,
+    KIN_SIM_APP_ROOT: root,
     T3CODE_ENVIRONMENT_LABEL: simulatorHostLabel(process.env.T3CODE_ENVIRONMENT_LABEL),
     KIN_VERIFY_REAL_MODELS: "0",
     T3CODE_TELEMETRY_ENABLED: "false",
@@ -98,7 +111,11 @@ export function up(instance: Instance, seed: string) {
     verify(instance, ["up", "--seed", seed], env);
     const { web, server, control, controlPort } = addresses(instance);
     const running = readState(instance)!;
-    const withControl: InstanceState & { controlPort: number } = { ...running, controlPort };
+    const withControl: InstanceState & { controlPort: number; brand: SimBrand } = {
+      ...running,
+      controlPort,
+      brand,
+    };
     writeState(instance, withControl);
     return { web, server, control };
   } catch (error) {
