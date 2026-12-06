@@ -55,7 +55,13 @@ export function agentDevice(
   };
   const labelPrefix = "ax-contains:";
   const belowPrefix = "ax-below:";
-  const matchingRef = async (cue: string, actionable: boolean, below?: string) => {
+  const withinPrefix = "ax-within:";
+  const matchingRef = async (
+    cue: string,
+    actionable: boolean,
+    anchor?: string,
+    relation: "below" | "within" = "below",
+  ) => {
     const screen = (await result("snapshot")) as Awaited<ReturnType<PhoneSession["snapshot"]>>;
     const frame = screen.nodes.find((node) => node.type === "Application")?.rect;
     const visible = screen.nodes.filter((node) => {
@@ -69,17 +75,33 @@ export function agentDevice(
           (rect.y >= frame.y && rect.y + rect.height <= frame.y + frame.height))
       );
     });
-    let lowerEdge = -Infinity;
-    if (below !== undefined) {
-      const anchors = visible.filter((node) => node.label === below);
-      if (anchors.length !== 1) throw new Error(`No unique visible phone section: ${below}`);
-      lowerEdge = anchors[0]!.rect!.y + anchors[0]!.rect!.height;
+    let candidates = visible;
+    if (anchor !== undefined) {
+      const anchors = visible.filter(
+        (node) => node.label === anchor && (relation === "below" || node.type === "Group"),
+      );
+      if (anchors.length !== 1) throw new Error(`No unique visible phone section: ${anchor}`);
+      const parent = anchors[0]!;
+      if (relation === "below") {
+        candidates = visible.filter((node) => node.rect!.y >= parent.rect!.y + parent.rect!.height);
+      } else {
+        const parents = new Map(screen.nodes.map(({ index, parentIndex }) => [index, parentIndex]));
+        candidates = visible.filter((node) => {
+          let index = node.parentIndex;
+          const visited = new Set<number>();
+          while (index !== undefined && !visited.has(index)) {
+            if (index === parent.index) return true;
+            visited.add(index);
+            index = parents.get(index);
+          }
+          return false;
+        });
+      }
     }
-    const matches = visible.filter(
+    const matches = candidates.filter(
       (node) =>
-        (below === undefined ? node.label?.includes(cue) : node.label === cue) &&
-        (!actionable || node.hittable !== false) &&
-        node.rect!.y >= lowerEdge,
+        (anchor === undefined ? node.label?.includes(cue) : node.label === cue) &&
+        (!actionable || node.hittable !== false),
     );
     const exact = matches.filter((node) => node.label === cue);
     const nodes = exact.length ? exact : matches;
@@ -89,18 +111,25 @@ export function agentDevice(
     return `@${node.ref}${screen.refsGeneration === undefined ? "" : `~s${screen.refsGeneration}`}`;
   };
   const resolveTarget = async (selector: string) => {
-    if (!selector.startsWith(labelPrefix) && !selector.startsWith(belowPrefix)) return selector;
-    const target: unknown = selector.startsWith(belowPrefix)
-      ? JSON.parse(selector.slice(belowPrefix.length))
-      : [selector.slice(labelPrefix.length)];
+    const prefix = [labelPrefix, belowPrefix, withinPrefix].find((value) =>
+      selector.startsWith(value),
+    );
+    if (!prefix) return selector;
+    const encoded = selector.slice(prefix.length);
+    const target: unknown = prefix === labelPrefix ? [encoded] : JSON.parse(encoded);
     if (
       !Array.isArray(target) ||
-      target.length !== (selector.startsWith(belowPrefix) ? 2 : 1) ||
+      target.length !== (prefix === labelPrefix ? 1 : 2) ||
       !target.every((value) => typeof value === "string" && value.length > 0)
     )
       throw new Error("Invalid phone label target");
-    const [cue, below] = target as [string, string?];
-    const found = await matchingRef(cue, true, below);
+    const [cue, anchor] = target as [string, string?];
+    const found = await matchingRef(
+      cue,
+      true,
+      anchor,
+      prefix === withinPrefix ? "within" : "below",
+    );
     if (found === undefined) throw new Error(`No actionable phone label: ${cue}`);
     return found;
   };

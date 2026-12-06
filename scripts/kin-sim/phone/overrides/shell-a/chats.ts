@@ -1,5 +1,5 @@
-import { KinMessageId } from "@t3tools/contracts";
-import { backlogScene } from "../../../scenarios/chat-messages/fixtures.ts";
+import { KinChatId, KinMessageId } from "@t3tools/contracts";
+import { backlogRule, backlogScene } from "../../../scenarios/chat-messages/fixtures.ts";
 import waitFixture from "../../../scenarios/chat-messages/wait-choice-menu.ts";
 import {
   postAttachments,
@@ -44,6 +44,7 @@ import {
   scrollTo,
   steps,
   tap,
+  tapWithin,
   type,
   waitFor,
 } from "./recipe.ts";
@@ -170,18 +171,37 @@ const actualFace = (pose: "idle" | "reading" | "failed") => ({
   type: "Button",
   rendered: { facePose: pose },
 });
-const freshChief = (key: string) => async (sim: SimHandle, link: string) => {
+const freshChief = (key: string, from?: string) => async (sim: SimHandle, link: string) => {
   const seed = await seedFor(sim);
   const rows = await inboxRows(sim);
   const main = rows.find((row) => row.chatId === seed.agents.chief?.ownerChatId);
   if (!main) throw new Error("No seeded Chief of staff chat to copy");
-  const chatId = `sim-shell-a-${key}`;
+  const chatId = KinChatId.make(`sim-shell-a-${key}`);
+  if (from !== undefined) {
+    const original = (await sim.state()).rules.find((rule) => rule.id === from);
+    if (original?.action.kind !== "replace") throw new Error("Expected a synthetic chat backlog");
+    const event = decodeEvent(original.action.value);
+    if (event._tag !== "backlog") throw new Error("Expected a backlog event");
+    await sim.removeRule(original.id);
+    await sim.addRule(
+      backlogRule(from, chatId, {
+        ...event,
+        messages: event.messages.map((message) => ({ ...message, chatId })),
+      }),
+    );
+  }
   await sim.addRule(replace(inbox, snapshot([{ ...main, chatId, unread: 0 }])));
   return nativeChatLink(link, await toChat(sim, chatId));
 };
+const readingFace = {
+  ...(waitFixture.setup ? { setup: waitFixture.setup } : {}),
+  resolveRoute: freshChief("reading-face", "wait-choice-menu"),
+  ruleHits: ["wait-choice-menu", inbox + ":replace"],
+};
 const failedFaceRecipe = recipe(chief, actualFace("failed"), {
   ...(failedPrint.setup ? { setup: failedPrint.setup } : {}),
-  ruleHits: ["sim-phone-failed-face"],
+  resolveRoute: freshChief("failed-face", "sim-phone-failed-face"),
+  ruleHits: ["sim-phone-failed-face", inbox + ":replace"],
 });
 
 export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
@@ -190,10 +210,7 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
     rules: [replace(chat, blankChat)],
     ruleHits: [inbox + ":replace", ...held],
   }),
-  "agent-face.working": recipe(chief, actualFace("reading"), {
-    ...(waitFixture.setup ? { setup: waitFixture.setup } : {}),
-    ruleHits: ["wait-choice-menu"],
-  }),
+  "agent-face.working": recipe(chief, actualFace("reading"), readingFace),
   "agent-face.failed": failedFaceRecipe,
   "chat.bar-face-failed": failedFaceRecipe,
   "chat.access-ended": recipe(chief, "Join again", {
@@ -207,10 +224,7 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
   "chat.bar-working": recipe(
     chief,
     { text: "Reading the print notes", rendered: { component: "KinFitted" } },
-    {
-      ...(waitFixture.setup ? { setup: waitFixture.setup } : {}),
-      ruleHits: ["wait-choice-menu"],
-    },
+    readingFace,
   ),
   "chat.composer": shared["phone.chat.composer"]!,
   "chat.composer-notices-only": recipe(
@@ -281,7 +295,12 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
       await sim.addRule(hang("kin.lead.restore"));
       return route;
     },
-    steps: steps(waitFor("Restore"), tap("Restore")),
+    steps: steps(
+      waitFor("Restore"),
+      tap("Restore"),
+      waitFor("Restore Finance?"),
+      tapWithin("Restore", "Restore Finance?"),
+    ),
     ruleHits: [...(retired.ruleHits ?? []), "kin.lead.restore:hang"],
   }),
   "chat.empty-direct-unknown": recipe(chief, "Say hello to get started", {

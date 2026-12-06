@@ -25,6 +25,8 @@ export const tap = (label: string) =>
   ({ do: "tap", target: `label=${JSON.stringify(label)}` }) as const;
 export const tapBelow = (label: string, heading: string) =>
   ({ do: "tap", target: `ax-below:${JSON.stringify([label, heading])}` }) as const;
+export const tapWithin = (label: string, group: string) =>
+  ({ do: "tap", target: `ax-within:${JSON.stringify([label, group])}` }) as const;
 export const tapLabel = (label: string) => ({ do: "tap", target: `ax-contains:${label}` }) as const;
 export const scrollToLabel = (label: string, direction = 1) =>
   ({ do: "scroll", target: tapLabel(label).target, value: String(direction) }) as const;

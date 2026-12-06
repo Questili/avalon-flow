@@ -14,6 +14,7 @@ import {
   tap,
   tapLabel,
   tapBelow,
+  tapWithin,
   type,
   waitFor,
 } from "./recipe.ts";
@@ -156,7 +157,11 @@ const pause = steps(
   tap("Pause Chief of staff"),
 );
 const reveal = (label: string) => steps(scrollTo(label), tap(label));
-const confirmRestore = steps(waitFor("Restore Finance?"), tap("Restore"));
+const confirmRestore = steps(waitFor("Restore Finance?"), tapWithin("Restore", "Restore Finance?"));
+const confirmClear = steps(
+  waitFor("Clear this chat?"),
+  tapWithin("Clear chat", "Clear this chat?"),
+);
 
 export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
   "agent.bad-link": recipe("kin/%20/{orgId}/leads/{chiefAgent}", "This link doesn't name an agent"),
@@ -215,12 +220,7 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
     { text: "1 file stays because a document uses it.", alongside: [{ text: "Chat cleared" }] },
     {
       rules: [replace("kin.chats.clear", { keptFiles: 1 })],
-      steps: steps(
-        ...clear,
-        waitFor("Clear this chat?"),
-        tap("Clear chat"),
-        waitFor("Chat cleared"),
-      ),
+      steps: steps(...clear, ...confirmClear, waitFor("Chat cleared")),
     },
   ),
   "agent.clear-failed": recipe(finance, "Clearing this chat", {
@@ -232,7 +232,7 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
       },
       reject("kin.chats.clear", "unavailable", "The host is busy."),
     ],
-    steps: steps(...clear, waitFor("Clear this chat?"), tap("Clear chat")),
+    steps: steps(...clear, ...confirmClear),
     ruleHits: ["kin.chats.clear:unavailable"],
   }),
   "agent.sections.loading": recipe(agent, "Loading this agent", {

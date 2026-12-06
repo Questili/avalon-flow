@@ -263,3 +263,25 @@ it("chooses the duplicate row below its own section title, not the preceding sec
     "No unique visible phone section",
   );
 });
+
+it("uses the action descended from the alert and leaves the duplicate background row alone", async () => {
+  const calls: unknown[][] = [];
+  const rect = { x: 30, y: 250, width: 180, height: 34 };
+  const action = { type: "Button", label: "Clear chat", rect };
+  const nodes = [
+    { ...action, index: 4, parentIndex: 2, ref: "e5" },
+    { type: "Group", label: "Clear this chat?", rect, index: 6, parentIndex: 0, ref: "e7" },
+    { type: "StaticText", label: "Clear this chat?", rect, index: 7, parentIndex: 6, ref: "e8" },
+    { type: "Other", rect, index: 8, parentIndex: 6, ref: "e9" },
+    { ...action, index: 9, parentIndex: 8, ref: "e10" },
+  ];
+  const device = agentDevice(["agent-device"], "com.example.dev", async (_, args) => {
+    calls.push([...args]);
+    if (args[0] === "snapshot") return { refsGeneration: 2, nodes };
+  });
+  await device.tap('ax-within:["Clear chat","Clear this chat?"]');
+  expect(calls).toEqual([
+    ["snapshot", "--json"],
+    ["press", "@e10~s2", "--json"],
+  ]);
+});

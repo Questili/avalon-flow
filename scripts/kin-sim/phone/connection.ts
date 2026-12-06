@@ -18,6 +18,8 @@ import type { Role, SimConnection } from "../types.ts";
 const decodeDirectory = Schema.decodeUnknownSync(KinOrgsListResult);
 
 type AxNode = {
+  readonly index?: number;
+  readonly parentIndex?: number;
   readonly ref: string;
   readonly type: string;
   readonly label?: string;
