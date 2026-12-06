@@ -93,7 +93,9 @@ export async function main(argv: ReadonlyArray<string>) {
     return runGalleryCli(args.slice(1));
   }
   if (command === "coverage") {
-    const { coverageByKind, readCatalogue } = await import("./kin-sim/catalogue/index.ts");
+    const { canonicalCovers, coverageByKind, readCatalogue } =
+      await import("./kin-sim/catalogue/index.ts");
+    const { authoredSummary } = await import("./kin-sim/catalogue/summary.ts");
     const { listScenarios } = await import("./kin-sim/core/scenarios.ts");
     const scenarios = await listScenarios();
     const manifest =
@@ -108,11 +110,15 @@ export async function main(argv: ReadonlyArray<string>) {
         : ["web", "desktop", "phone"],
     );
     const entries = readCatalogue().filter((entry) => surfaces.has(entry.surface));
-    const authored = new Set(scenarios.flatMap(({ scenario }) => scenario.covers));
-    const captured = new Set(
+    const authored = canonicalCovers(
+      scenarios.flatMap(({ scenario }) => scenario.covers),
+      entries,
+    );
+    const captured = canonicalCovers(
       manifest?.captures.flatMap((item) =>
         item.covers.filter((id) => id.startsWith(item.surface + ".")),
       ) ?? [],
+      entries,
     );
     const counts = coverageByKind(entries, captured);
     console.log("Area\tState\tCatalogue\tAuthored" + (manifest ? "\tCaptured" : ""));
@@ -120,6 +126,8 @@ export async function main(argv: ReadonlyArray<string>) {
       console.log(
         `${row.area}\t${row.kind}\t${row.entries}\t${row.covered}${manifest ? "\t" + counts[index]!.covered : ""}`,
       );
+    for (const row of authoredSummary(entries, authored))
+      console.log(`${row.product}: ${row.authored}/${row.entries} authored`);
     console.log(
       `Total: ${entries.filter(({ id }) => authored.has(id)).length}/${entries.length} authored` +
         (manifest
