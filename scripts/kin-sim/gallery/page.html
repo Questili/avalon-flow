@@ -350,15 +350,15 @@
           const c = list[item.index];
           const changed =
             c.against && c.against.share > 0
-              ? `<span class="changed num">${pct(c.against.share)} changed</span>`
+              ? `<span class="changed num" title="${pct(c.against.share)} of pixels changed since run ${esc(DATA.against.commit)}">Δ ${pct(c.against.share)}</span>`
               : "";
           const img = c.picture.thumb
             ? `<img src="${esc(c.picture.thumb)}" alt="" loading="lazy" decoding="async">`
             : `<span class="none">No picture</span>`;
           return `<button class="cell${item.index === ui.focus ? " focus" : ""}" data-i="${item.index}" style="left:${item.x}px;top:${item.y}px;width:${layout.cellW}px;height:${layout.cellH}px" title="${esc(c.key)}">
-<div class="thumb">${img}${marks[c.key] ? '<span class="flag">Marked</span>' : ""}${changed}</div>
+<div class="thumb">${img}</div>
 <div class="cap1"><span class="state">${esc(c.state)}</span>${sevBadges(c.counts)}</div>
-<div class="cap2">${esc(c.surface)} ${esc(c.theme)} ${esc(c.size)} ${esc(c.role)}</div></button>`;
+<div class="cap2"><span class="meta">${esc(c.surface)} ${esc(c.theme)} ${esc(c.size)} ${esc(c.role)}</span>${marks[c.key] ? '<span class="flag">Marked</span>' : ""}${changed}</div></button>`;
         };
 
         let drawn = "";
