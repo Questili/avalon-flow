@@ -12,6 +12,7 @@ export ANDROID_HOME=/root/Android/Sdk
 export ANDROID_USER_HOME="$android_run/android-user"
 export ANDROID_AVD_HOME=/root/.android/avd
 export GRADLE_USER_HOME="$android_run/gradle"
+export KIN_SIM_BRAND_CACHE=/root/kin-work/sim-android-brand-cache
 export EXPO_NO_DOTENV=1 EXPO_NO_TELEMETRY=1 APP_VARIANT=development EXPO_PUBLIC_KIN_ONLY=1
 # An invented value for Expo Observe's embedded Android manifest check.
 export KIN_EAS_PROJECT_ID=00000000-0000-4000-8000-000000000001
@@ -105,6 +106,29 @@ Wait for Metro to load the app before opening the pairing link. The owner link u
 
 Expo Observe reads the project ID from the APK's embedded `assets/app.config`. Supplying the invented UUID only to Metro leaves an already built APK unable to start. The branded config's default Observe endpoint is `https://observe.invalid`, and updates stay disabled without the signing certificate.
 
-The iOS runner already supports Android's backend address in `phone/connection.ts` (`phoneSession`, `connectPhone`). A branded run needs the outer pairing scheme from `session.scheme` in `connectPhone`. `phoneSession` also needs a configurable Metro host to reproduce the verified adb reverse route. Before using the full capture runner on Android, validate native label and bounds assumptions in `phone/witness.ts` (`requireWitness`), the fixture address check in `phone/connection.ts` (`removeFixtureConnection`) and `capture/agent-device.ts` (`agentDevice`, especially text-size presets). The stock Android Metro manifest worked here. If a JavaScript-only adapter is needed, `phone/metro-manifest.ts` (`serveJavaScriptManifest`) needs to request the Android manifest and preserve a device-reachable launch asset URL.
+## Run existing phone recipes
+
+Use a dedicated output directory for each renderer. Install Tesseract for `--audit-host` and NumPy and Pillow for the measuring kit. Run the Metro command below in place of the direct Expo command above when you want the runner to write a brand receipt. Keep the same local UUID and build environment.
+
+```bash
+export KIN_SIM_PHONE_PLATFORM=android KIN_SIM_PHONE_METRO_HOST=127.0.0.1
+export KIN_SIM_APP_ID=com.gldroger.kin.dev KIN_SIM_PHONE_SCHEME=kin-dev KIN_SIM_METRO_PORT=18186
+export KIN_SIM_ANDROID_RENDERER=SwiftShader
+export KIN_SIM_METRO_RECEIPT="$KIN_SIM_BRAND_CACHE/android-metro-receipt.json"
+node scripts/kin-sim/brand/metro.ts
+```
+
+In a second terminal, use the same environment and a JSON array for `KIN_SIM_AGENT_DEVICE`. A launcher that Device panel identifies as bound needs only the path in that array.
+
+```bash
+export KIN_SIM_AGENT_DEVICE='["/absolute/bound/agent-device"]'
+node scripts/kin-sim.ts capture phone connect --name simandroid --cold
+node scripts/kin-sim.ts capture --surface phone --reuse-instance simandroid \
+  --out /absolute/external/captures --resume --audit-host --no-gallery \
+  --poses light-normal,dark-normal --only chat-messages.attachments-documents
+node scripts/kin-sim.ts capture phone disconnect --name simandroid
+```
+
+The phone runner uses Android's host alias for pairing and the adb reverse address for Metro. Android screenshots retain their device pixel size. The measuring kit converts native accessibility rectangles to the same units as React Native and checks the rendered safe area, theme and font multiplier. The plan reports a refusal when a recipe requires inaccessible iOS-specific state, such as an expanded AX value, a Compose tab badge identifier, or an iOS Alert role.
 
 Sign out of the disposable connection and close the Device panel session. Stop the simulator using `node scripts/kin-sim.ts --instance simandroid down`. Remove the Metro reverse mapping with `"$adb" -s "$serial" reverse --remove tcp:18186`. Stop the captured Metro and emulator PIDs and the adb server PID only if you started it.

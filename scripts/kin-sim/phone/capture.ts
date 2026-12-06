@@ -18,7 +18,7 @@ import {
   selectFixtureHost,
   type PhoneSession,
 } from "./connection.ts";
-import { requireRenderedWitness } from "./rendered-witness.ts";
+import { requirePhoneAppearance, requireRenderedWitness } from "./rendered-witness.ts";
 import { planPhone } from "./plan.ts";
 import { requireWitness, type PhoneWitness } from "./witness.ts";
 
@@ -32,11 +32,13 @@ export async function capturePhonePose(input: {
   readonly theme: Theme;
   readonly size: TextSize;
   readonly dir: string;
+  readonly audit?: (shot: Buffer) => Promise<void>;
 }) {
   const { host, phone, source, theme, size, dir } = input;
-  const plan = planPhone(input.scenario, phone.scheme);
+  const plan = planPhone(input.scenario, phone.scheme, phone.platform);
   const { scenario, witness, link, startWithShelfClosed } = plan;
-  const device = agentDevice(phone.argv, phone.app);
+  const device = agentDevice(phone.argv, phone.app, undefined, phone.platform);
+  let evidence: Awaited<ReturnType<PhoneSession["snapshot"]>> | undefined;
   const parent = NodePath.dirname(dir);
   await NodeFSP.mkdir(parent, { recursive: true });
   await using staged = await NodeFSP.mkdtempDisposable(NodePath.join(parent, ".phone-pose-"));
@@ -108,6 +110,7 @@ export async function capturePhonePose(input: {
             await phone.run("wait", "text", witness.text, "12000");
           else await device.settle("idle");
           const snapshot = await visibleWitness(phone, device, witness);
+          evidence = snapshot;
           if (
             snapshot.nodes.some((node) => /^Showing .+ can't be reached\./.test(node.label ?? ""))
           )
@@ -132,6 +135,7 @@ export async function capturePhonePose(input: {
             phone.port,
             process.env.KIN_SIM_METRO_TARGET,
             true,
+            phone.platform,
           );
           const tree = JSON.parse(
             await NodeFSP.readFile(NodePath.join(out, "tree.json"), "utf8"),
@@ -142,13 +146,14 @@ export async function capturePhonePose(input: {
             nodes?: Parameters<typeof requireRenderedWitness>[0]["nodes"];
             screen?: { fontScale?: number };
           };
-          if (
-            tree.theme !== theme ||
-            (size === "normal" ? tree.screen?.fontScale !== 1 : (tree.screen?.fontScale ?? 0) <= 2)
-          )
-            throw new Error(`Phone did not render the requested ${theme} / ${size} pose`);
+          requirePhoneAppearance(tree, theme, size, phone.platform);
+          if (phone.platform === "android") {
+            if (!evidence || !tree.safeArea)
+              throw new Error("Android capture has no native snapshot or rendered safe area");
+            requireWitness(evidence, witness, tree.safeArea);
+          }
           if (witness.rendered) {
-            const rect = requireRenderedWitness(tree, witness.rendered);
+            const rect = requireRenderedWitness(tree, witness.rendered, phone.platform);
             await writeJson(NodePath.join(out, "rendered-witness.json"), {
               witness: witness.rendered,
               rect,
@@ -187,6 +192,7 @@ export async function capturePhonePose(input: {
     reset,
     "Phone capture and simulator reset failed",
   );
+  await input.audit?.(await NodeFSP.readFile(NodePath.join(staged.path, "shot.png")));
   await NodeFSP.rename(staged.path, dir);
   return {
     findings: kit.findings?.length ?? 0,
@@ -212,6 +218,14 @@ async function visibleWitness(phone: PhoneSession, device: CaptureDevice, witnes
         await device.settle("idle");
         snapshot = await phone.snapshot();
       }
+    }
+  }
+  if (phone.platform === "android" && !witness.scroll && !witness.aboveDock) {
+    try {
+      requireWitness(snapshot, witness);
+    } catch {
+      await device.settle("idle");
+      snapshot = await phone.snapshot();
     }
   }
   requireWitness(snapshot, witness);

@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema";
 import type { SimScenario } from "../types.ts";
 import { overrides as shared, type PhoneOverride, type PhoneStep } from "./overrides/chat-shell.ts";
 import { messagesMoneyOverride } from "./overrides/messages-money.ts";
@@ -5,6 +6,7 @@ import { overrides as shellA } from "./overrides/shell-a.ts";
 import { shellBOverrides } from "./overrides/shell-b.ts";
 import { shellCOverrides } from "./overrides/shell-c.ts";
 import type { PhoneWitness } from "./witness.ts";
+import type { PhonePlatform } from "./platform.ts";
 
 const overrides = {
   ...shared,
@@ -26,9 +28,28 @@ export function phoneRole(scenario: SimScenario) {
 
 type Recipe = Extract<PhoneOverride, { route: string }>;
 
+export class PhoneRecipeRefusal extends Schema.TaggedError<PhoneRecipeRefusal>()(
+  "PhoneRecipeRefusal",
+  { message: Schema.String },
+) {}
+
+function refuse(message: string): never {
+  throw new PhoneRecipeRefusal({ message });
+}
+
+function checkAndroidWitness(witness: PhoneWitness) {
+  if (witness.expanded !== undefined)
+    refuse("Android AX does not expose the required expanded state");
+  if (witness.type === "Alert") refuse("The recipe requires the iOS AX Alert role for its dialog");
+  if ("id" in witness && witness.id.startsWith("workspace-tab-") && witness.value !== undefined)
+    refuse("Android Compose tabs do not expose the iOS tab ID and badge value");
+  for (const other of witness.alongside ?? []) checkAndroidWitness(other);
+}
+
 export function planPhone(
   scenario: SimScenario,
   scheme: string,
+  platform: PhonePlatform = "ios",
 ): {
   readonly scenario: SimScenario;
   readonly witness: PhoneWitness;
@@ -42,7 +63,7 @@ export function planPhone(
   readonly ruleHits: Recipe["ruleHits"];
 } {
   const override = getOverride(scenario);
-  if (override && "unavailable" in override) throw new Error(`Cannot run: ${override.unavailable}`);
+  if (override && "unavailable" in override) refuse(`Cannot run: ${override.unavailable}`);
   const raw = override?.route ?? scenario.open.phone;
   const prefix = `${scheme}://`;
   const route = raw?.startsWith(prefix) ? raw.slice(prefix.length) : raw;
@@ -61,6 +82,16 @@ export function planPhone(
     override?.witness ??
     (typeof settle === "object" && "text" in settle ? { text: settle.text } : null);
   if (!witness) throw new Error("No scenario-specific on-screen witness");
+  const steps = override?.steps ?? scenario.steps ?? [];
+  if (platform === "android") {
+    if (scenario.at || scenario.timeZone || scenario.locale)
+      refuse("Android has no fixture clock or locale adapter for this recipe");
+    if (override?.startWithShelfClosed)
+      refuse("Android AX cannot verify the initial collapsed shelf");
+    if (steps.some((step) => step.target?.startsWith("css:")))
+      refuse("A web CSS selector has no Android device equivalent");
+    checkAndroidWitness(witness);
+  }
   const link = prefix + route;
   const as = phoneRole(scenario);
   const freshJoin = override?.freshJoin === true;
@@ -82,7 +113,7 @@ export function planPhone(
     link,
     freshJoin,
     withoutPairing: override?.withoutPairing === true,
-    steps: override?.steps ?? scenario.steps ?? [],
+    steps,
     resolveRoute: override?.resolveRoute,
     afterSteps: override?.afterSteps,
     ruleHits: override?.ruleHits,

@@ -2,6 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import type { PhoneSession } from "../phone/connection.ts";
+import { phoneOpenFlags, type PhonePlatform } from "../phone/platform.ts";
 import type { CaptureDevice } from "./phone.ts";
 export { parseDeviceArgv } from "../kit/phone/device.ts";
 
@@ -44,6 +45,7 @@ export function agentDevice(
   [command, ...target]: readonly [string, ...string[]],
   app: string,
   invoke = invokeAgentDevice,
+  platform: PhonePlatform = "ios",
 ): CaptureDevice {
   const result = (...args: string[]) => invoke(command, [...args, ...target, "--json"]);
   const run = async (...args: string[]) => {
@@ -72,8 +74,21 @@ export function agentDevice(
     });
     const exact = matches.filter((node) => node.label === cue);
     const nodes = exact.length ? exact : matches;
-    if (nodes.length > 1 && actionable) throw new Error(`Ambiguous phone label: ${cue}`);
-    const node = nodes[0];
+    const preferred =
+      platform === "android" && actionable
+        ? nodes.filter((node) => node.kind === "button" || node.editable)
+        : [];
+    const targets = preferred.length ? preferred : nodes;
+    if (
+      targets.length > 1 &&
+      actionable &&
+      !(
+        platform === "android" &&
+        targets.every((node) => JSON.stringify(node.rect) === JSON.stringify(targets[0]?.rect))
+      )
+    )
+      throw new Error(`Ambiguous phone label: ${cue}`);
+    const node = targets[0];
     if (!node) return undefined;
     return `@${node.ref}${screen.refsGeneration === undefined ? "" : `~s${screen.refsGeneration}`}`;
   };
@@ -85,7 +100,7 @@ export function agentDevice(
     return found;
   };
   return {
-    open: (link) => run("open", app, link),
+    open: (link) => run("open", app, link, ...phoneOpenFlags(platform)),
     longpress: async (name, ms = 650) => run("longpress", await resolveTarget(name), String(ms)),
     tap: async (name) => run("press", await resolveTarget(name)),
     type: async (value, name) => {
@@ -97,7 +112,14 @@ export function agentDevice(
       await file(path);
     },
     record: async (path) => {
-      await run("record", "start", path, "--scope", "app", "--hide-touches");
+      await run(
+        "record",
+        "start",
+        path,
+        "--scope",
+        platform === "android" ? "device" : "app",
+        "--hide-touches",
+      );
       return async () => {
         const stopped = (await result("record", "stop")) as { telemetryPath?: string } | undefined;
         await file(path);

@@ -19,7 +19,8 @@ import { listScenarios as authoredScenarios } from "../core/scenarios.ts";
 import { gitHead, instanceOf } from "../../kin-verify/instance.ts";
 import { capturePhonePose } from "../phone/capture.ts";
 import { phoneSession } from "../phone/connection.ts";
-import { phoneRole } from "../phone/plan.ts";
+import { PhoneRecipeRefusal, phoneRole } from "../phone/plan.ts";
+import { assertPhoneResume, phonePlatform } from "../phone/platform.ts";
 import examples from "./examples/index.ts";
 import { readHost, usingHost, type Host } from "./host.ts";
 import { withCleanup } from "./lifecycle.ts";
@@ -38,6 +39,8 @@ import {
 import type { SimScenario, CaptureSurface, Theme, Variant } from "../types.ts";
 import { runWeb, signInWeb, webSizes } from "./web.ts";
 import { hostAudit, requireFreeDisk } from "./host-audit.ts";
+
+const isPhoneRecipeRefusal = Schema.is(PhoneRecipeRefusal);
 
 const authoredSetup = (scenario: SimScenario) =>
   scenario.setup !== undefined || scenario.rules !== undefined;
@@ -156,9 +159,14 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       })
     : undefined;
+  const platform = options.surface === "phone" ? phonePlatform() : "ios";
+  const android = platform === "android";
+  const renderer = process.env.KIN_SIM_ANDROID_RENDERER ?? "unverified";
   const entries = new Map<string, CaptureEntry>();
   const failed = new Map<string, CaptureManifest["failed"][number]>();
   if (prior) {
+    if (options.surface === "phone")
+      assertPhoneResume(platform, renderer, audit !== undefined, prior.captures);
     for (const item of await validatedResumeEntries(out, prior))
       if (
         item.surface !== "web" ||
@@ -168,7 +176,13 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
           (!options.auditHost || item.hostNameAudit === "passed"))
       )
         entries.set(capturePath(item), item);
-    for (const item of prior.failed) failed.set(capturePath(item), item);
+    for (const item of prior.failed)
+      if (
+        options.surface !== "phone" ||
+        item.surface !== "phone" ||
+        (item.phonePlatform ?? "ios") === platform
+      )
+        failed.set(capturePath(item), item);
   }
   const started = performance.now();
   let attempted = 0;
@@ -273,6 +287,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     );
   if (
     needsDevice &&
+    !android &&
     selected.some(
       ({ scenario }) =>
         scenario.open.phone && (scenario.at || scenario.timeZone || scenario.locale),
@@ -322,6 +337,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         title: scenario.title,
         as: pose.surface === "phone" ? phoneRole(scenario) : scenario.as,
         covers: scenario.covers,
+        ...(pose.surface === "phone" && android ? { phonePlatform: "android" as const } : {}),
       });
       if (group.every((pose) => entries.has(capturePath(identity(pose))))) continue;
       (surface === "web" ? (freshPerPose ? web : shared) : phone).push(async (lane?: Host) => {
@@ -342,6 +358,16 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                   complete.add(path);
                   continue;
                 }
+                const poseStarted = performance.now();
+                const timing = () =>
+                  android && pose.surface === "phone"
+                    ? {
+                        timing: {
+                          renderer,
+                          milliseconds: Math.round(performance.now() - poseStarted),
+                        },
+                      }
+                    : {};
                 try {
                   const dir = await ensureOutsideProtected(NodePath.join(out, path));
                   let proof: Pick<
@@ -371,6 +397,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                       theme: pose.theme,
                       size: pose.size,
                       dir,
+                      ...(audit ? { audit } : {}),
                     });
                     motion = phone.motion;
                     proof = { kitSummary: { findings: phone.findings, targets: phone.targets } };
@@ -382,8 +409,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                     shot: `${path}/shot.png`,
                     kit: `${path}/kit.json`,
                     ...proof,
+                    ...timing(),
                     ...(brand ? { brand } : {}),
-                    ...(signedIn && audit ? { hostNameAudit: "passed" as const } : {}),
+                    ...(audit ? { hostNameAudit: "passed" as const } : {}),
                     ...(motion ? { motion: `${path}/motion/motion.json` } : {}),
                   };
                   entries.set(path, entry);
@@ -391,8 +419,14 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                   options.log?.(path);
                 } catch (error) {
                   const message = String(error).replace(/#(?:token=)?[\w-]{8,}/g, "#[redacted]");
-                  failed.set(path, { ...item, error: message });
-                  options.log?.(`${path} FAILED: ${message}`);
+                  const refused = isPhoneRecipeRefusal(error);
+                  failed.set(path, {
+                    ...item,
+                    error: message,
+                    ...timing(),
+                    ...(refused ? { refused: true as const } : {}),
+                  });
+                  options.log?.(`${path} ${refused ? "REFUSED" : "FAILED"}: ${message}`);
                 }
                 complete.add(path);
                 attempted++;

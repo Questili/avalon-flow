@@ -334,6 +334,7 @@ export interface CaptureIdentity extends Variant {
   readonly covers: ReadonlyArray<string>;
   readonly screen?: string;
   readonly state?: string;
+  readonly phonePlatform?: "android";
 }
 
 export interface CaptureEntry extends CaptureIdentity {
@@ -348,6 +349,7 @@ export interface CaptureEntry extends CaptureIdentity {
   readonly witness?: ReadonlyArray<string>;
   readonly ruleHits?: Readonly<Record<string, number>>;
   readonly commit?: string;
+  readonly timing?: { readonly renderer: string; readonly milliseconds: number };
 }
 
 export interface CaptureManifest {
@@ -365,5 +367,11 @@ export interface CaptureManifest {
     readonly posesPerHour: number;
   };
   readonly captures: ReadonlyArray<CaptureEntry>;
-  readonly failed: ReadonlyArray<CaptureIdentity & { readonly error: string }>;
+  readonly failed: ReadonlyArray<
+    CaptureIdentity & {
+      readonly error: string;
+      readonly refused?: true;
+      readonly timing?: CaptureEntry["timing"];
+    }
+  >;
 }
