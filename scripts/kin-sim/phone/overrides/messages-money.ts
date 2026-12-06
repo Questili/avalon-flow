@@ -13,6 +13,7 @@ const messagesMoneyOverrides: Readonly<Record<string, PhoneOverride>> = Object.f
 const emptyComposer = new Set([
   "chat-messages.phone-empty-composer",
   "chat-messages.phone-long-composer",
+  "chat-messages.phone-delete-outbox",
   "chat-messages.send-pending",
   "chat-messages.send-refused",
   "chat-messages.send-offline",
@@ -38,7 +39,10 @@ export function messagesMoneyOverride(scenario: SimScenario): PhoneOverride | un
       ruleHits: [composerBacklog.id, ...(scenario.rules?.map(({ id }) => id) ?? [])],
     };
   }
-  const setup = freshChatSetup(scenario);
+  // These setups encode their baseline backlog as a tape, then replace the rule with replay.
+  const setup = scenario.id.startsWith("chat-messages.mail-editor-")
+    ? scenario.setup
+    : freshChatSetup(scenario);
   return {
     ...recipe,
     ...(setup === undefined ? {} : { setup }),

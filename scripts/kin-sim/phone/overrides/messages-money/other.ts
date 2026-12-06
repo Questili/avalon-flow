@@ -26,6 +26,15 @@ const waiting = "kin/waiting";
 const subscriptions = `${root}/subscriptions`;
 const agent = `${root}/leads/{financeAgent}`;
 const chiefAgent = `${root}/leads/{chiefAgent}`;
+const project = `${root}/projects/P-1`;
+const client = `${root}/clients/C-1`;
+const work = `${root}/work`;
+const reach = reveal("What it can reach");
+const playbooks = reveal("Playbooks it follows");
+const recentChanges = reveal("Changed lately");
+const results = reveal("Results so far");
+const contactList = [...results, ...reveal("People on its list")];
+const exportList = [...contactList, ...reveal("Export list")];
 const devices = `${root}/people/{ownerPerson}/devices`;
 const newReceipt = [...money, tap("Add"), tap("Receipt")];
 const task = `${root}/work/W-1`;
@@ -46,8 +55,38 @@ const undoAttention = "Undo: Winter catalogue deposit";
 const header = (title: string): PhoneStep => tap(`${title}.`);
 const chatGroup = (title: string) => [...reveal(title), header(title)];
 const workshop = chatGroup("Winter catalogue workshop");
+const renameGroup: readonly PhoneStep[] = [
+  ...workshop,
+  ...reveal("Rename group"),
+  { do: "type", target: "type=TextField editable=true", value: "Winter catalogue workshop review" },
+  tap("Save"),
+];
+const brief = "Lumen Grove booking app: brief";
+const deleteBrief = [tap("Docs"), ...reveal(brief), tap("More"), tap("Delete")];
+const waitQuestion = "Shall we keep the winter catalogue's print date?";
+const moneyMore = (absent: string): RecipeView =>
+  home([...more, seek("Upload a statement")], {
+    text: "Upload a statement",
+    alongside: [{ text: "More", exact: true, inViewport: true }],
+    withoutText: [absent],
+  });
 
 const views: Readonly<Record<string, RecipeView>> = {
+  "attention.empty": home(money, {
+    text: "In the bank",
+    type: "Button",
+    withoutText: ["To look at"],
+  }),
+  "attention.got-it-pending": home([...look, ...reveal("I've got it")], {
+    text: "To look at",
+    exact: true,
+    withoutText: ["Winter catalogue deposit", "I've got it"],
+  }),
+  "attention.project-overflow": inView(
+    project,
+    [seek("12 more open project reminders are not listed.")],
+    { text: "12 more open project reminders are not listed.", type: "StaticText" },
+  ),
   "agent-page.activity-empty": inView(agent, [seek("It hasn't changed anything yet.")]),
   "agent-page.changes-huge": inView(agent, [seek("Changed lately")]),
   "agent-page.character-none": inView(agent, [
@@ -63,6 +102,20 @@ const views: Readonly<Record<string, RecipeView>> = {
   "agent-page.pause-refused": inView(agent, [...reveal("Pause Finance")]),
   "agent-page.paused": inView(agent, [seek("Finance is paused")]),
   "agent-page.ready": inView(agent, [seek("Responsible for")]),
+  "agent-page.reach-empty": inView(
+    agent,
+    [...reach, seek("No outside accounts are connected.")],
+    "No outside accounts are connected.",
+  ),
+  "agent-page.reach-one": inView(agent, [...reach, ...playbooks, seek("Winter catalogue handoff")]),
+  "agent-page.undo-offered": inView(agent, [...recentChanges, seek("Undo")], {
+    text: "Undo",
+    type: "Button",
+    exact: true,
+    alongside: [{ text: "Print proof for partner studio 1", inViewport: true }],
+  }),
+  "agent-page.undo-pending": inView(agent, [...recentChanges, ...reveal("Undo")], held("Undoing…")),
+  "agent-page.undo-refused": inView(agent, [...recentChanges, ...reveal("Undo")]),
   "agent-page.retired": inView(agent, [seek("Restore agent")], "Restore agent"),
   "agent-retire.confirm": inView(agent, [...reveal("Retire agent")], alert("Retire Finance?")),
   "agent-retire.only-agent": inView(agent, [seek("only active agent")]),
@@ -149,6 +202,15 @@ const views: Readonly<Record<string, RecipeView>> = {
   ),
   "devices.empty": inView(devices, []),
   "devices.link-expired": inView(devices, [tap("Link a device")]),
+  "devices.link-local-warning": inView(
+    devices,
+    [tap("Link a device")],
+    "only works on this device",
+  ),
+  "devices.linked": inView(devices, [tap("Link a device")], {
+    text: "Ambermill review browser is linked",
+    alongside: [{ text: "It's signed in as you.", inViewport: true }],
+  }),
   "devices.link-pending": inView(devices, [tap("Link a device")], held("Link a device")),
   "devices.read-failed": inView(devices, []),
   "devices.removable": inView(devices, []),
@@ -158,6 +220,11 @@ const views: Readonly<Record<string, RecipeView>> = {
     [tap("Link a device"), tap("Make a new link")],
     held("Make a new link"),
   ),
+  "company-country.no-match": inView(`${root}/company`, [
+    ...reveal("Country"),
+    type("Find a country", "Ambermill imaginary archipelago"),
+  ]),
+  "goals.empty": moneyMore("Goals"),
   "goals.edit-manual": home(goal),
   "goals.edit-pin": home(goal, "Pin to a chat"),
   "goals.edit-pin-pending": home([...goal, ...reveal("Mark reached")], held("Mark reached")),
@@ -177,11 +244,77 @@ const views: Readonly<Record<string, RecipeView>> = {
     held("Mute notifications"),
   ),
   "group-sheet.ready": home([...workshop, seek("Mute notifications")]),
+  "group-sheet.rename-failed": home(renameGroup),
+  "group-sheet.rename-pending": home(renameGroup, held("Rename group")),
   "group-sheet.remove-confirm": home(
     [...workshop, ...reveal("Remove Zoya Sheikh")],
     alert("Remove Zoya Sheikh?"),
   ),
   "kin-frame.no-host": home([]),
+  "kin-frame.no-chat": inView("kin", [], {
+    text: "Scheduled",
+    alongside: [{ text: "Chats", type: "TabBar" }],
+    withoutText: ["Message Chief of staff", "Message Finance"],
+  }),
+  "list-section.loading": inView(work, [], "Loading Tasks"),
+  "list-section.offline-answer": inView(work, [], "Tasks come back when the connection does."),
+  "list-section.refused": inView(work, [], {
+    text: "Only the owner can open this",
+    alongside: [
+      { text: "Tasks are shown to the person who runs this workspace", inViewport: true },
+    ],
+  }),
+  "marketing.no-audience": inView(project, [...results, seek("Choose an audience tag")]),
+  "marketing.list": inView(project, contactList),
+  "marketing.list-loading": inView(project, contactList, {
+    text: "Winter print fair",
+    exact: true,
+    rendered: { host: "ActivityIndicatorView" },
+    withoutText: ["Export list", "Couldn't load this list"],
+  }),
+  "marketing.list-failed": inView(project, contactList, {
+    text: "You cannot read this part of the studio.",
+    alongside: [{ text: "Couldn't load this list", inViewport: true }],
+  }),
+  "marketing.export-pending": inView(project, exportList, "Exporting…"),
+  "marketing.export-failed": inView(project, exportList),
+  "marketing.source-badge": inView(client, [...reveal("Edit"), ...reveal("Winter print fair")], {
+    text: "Clear Came from",
+    type: "Button",
+  }),
+  "marketing.contact-tag": inView(client, [
+    ...reveal("Contacts"),
+    ...reveal("Add contact"),
+    ...reveal("print fair signups"),
+  ]),
+  "nav.files-not-ready": inView("kin", [tap("Docs")], {
+    text: "Docs",
+    withoutText: ["Files. "],
+  }),
+  "nav.unread-badge": inView("kin", [], "9 unread"),
+  "profile.chat-sheet": inView(
+    "kin",
+    [...newMenu, tap("Message someone"), ...reveal("Zoya Sheikh"), header("Zoya Sheikh")],
+    { text: "Message Zoya Sheikh", type: "Button" },
+  ),
+  "profile.settings-dialog": inView("settings/kin", [...reveal("Your profile")], {
+    text: "Your profile",
+    alongside: [{ text: "Working hours", inViewport: true }],
+  }),
+  "promises.no-source": inView(client, [seek("Send the next print proof")], {
+    text: "Send the next print proof",
+    withoutText: ["Promised at the winter print fair", "Open the conversation"],
+  }),
+  "promises.note-source": inView(client, [seek("Promised at the winter print fair")], {
+    text: "Promised at the winter print fair",
+    type: "StaticText",
+    alongside: [{ text: "Send the next print proof", inViewport: true }],
+  }),
+  "receipts.empty": moneyMore("Receipts"),
+  "since-looked.first-visit": inView(project, [], {
+    text: "Lumen Grove patient booking app",
+    withoutText: ["Since you looked"],
+  }),
   "kin-search.idle": inView(`${root}/search`, [], {
     text: "Search everything",
     alongside: [{ text: "Search tasks", type: "TextField", inViewport: true }],
@@ -267,6 +400,10 @@ const views: Readonly<Record<string, RecipeView>> = {
   "waiting.card-pending": inView(waiting, [tap("Keep the date")], held("Keep the date")),
   "waiting.card-reread": inView(waiting, [tap("Keep the date")]),
   "waiting.legacy-card": inView(waiting, []),
+  "waiting.full-card": inView(waiting, [...reveal(waitQuestion)], {
+    text: "The print workshop is holding a slot for the winter catalogue.",
+    alongside: [{ text: "Move it one week", type: "Button", inViewport: true }],
+  }),
   "waiting.legacy-reread": inView(waiting, [tap("Keep the date")]),
   "waiting.question": inView(waiting, []),
   "waiting.read-failed": inView(waiting, []),
@@ -274,6 +411,20 @@ const views: Readonly<Record<string, RecipeView>> = {
     ...reveal("Waiting for Dev Malhotra"),
     ...reveal("Shall we keep the winter catalogue's print date?"),
   ]),
+  "undo-toast.offered": inView("kin", deleteBrief, {
+    text: `Deleted ${brief}`,
+    alongside: [{ text: "Undo", type: "Button", inViewport: true }],
+  }),
+  "undo-toast.completed": inView("kin", [...deleteBrief, tap("Undo"), seek(brief)], {
+    text: brief,
+    type: "Button",
+    withoutText: [`Deleted ${brief}`],
+  }),
+  "watch-line.no-watch": inView(invoice, [], {
+    text: "No payments yet.",
+    alongside: [{ text: "Retainer, Orbit Dental Care", inViewport: true }],
+    withoutText: ["watching for the payment", "Look now"],
+  }),
   "watch-line.look-pending": inView(invoice, [...reveal("Look now")], held("Look now")),
 };
 
@@ -296,9 +447,43 @@ function sharedView(name: string): RecipeView | undefined {
   return undefined;
 }
 
+const agentComputerOnly =
+  "The native Agent details screen says character, model, and effort are set on the computer; it does not render this edit or result.";
+const unavailable: Readonly<Record<string, string>> = {
+  "agent-page.character-save-pending": agentComputerOnly,
+  "agent-page.character-save-refused": agentComputerOnly,
+  "agent-page.edit-character": agentComputerOnly,
+  "agent-page.model-pending": agentComputerOnly,
+  "agent-page.model-refused": agentComputerOnly,
+  "agent-page.model-warning":
+    "The native agent screen does not render the web model fallback warning or model editor.",
+  "recommendations.ask-pending":
+    "Native Kin Settings provides no Recommendations route or Ask again control.",
+  "recommendations.failed": "Native Kin Settings provides no Recommendations route or read state.",
+  "recommendations.loading": "Native Kin Settings provides no Recommendations route or read state.",
+  "usage.cache-failed": "The native app has no host cache-usage view wired to kin.host.cacheDaily.",
+  "usage.cache-ready": "The native app has no host cache-usage view wired to kin.host.cacheDaily.",
+};
+
+const requiredHits: Readonly<Record<string, readonly string[]>> = {
+  "attention.empty": ["other.fixture.kin.pulse.subscribe"],
+  "attention.got-it-pending": ["fault.kin.pulse.handle.hang"],
+  "goals.empty": ["other.goal-fixture"],
+  "kin-frame.no-chat": ["fault.kin.work.subscribe.hang"],
+  "marketing.list-loading": ["fault.kin.work.contactList.hang"],
+  "nav.files-not-ready": ["fault.kin.files.list.hang"],
+  "receipts.empty": ["other.receipts-fixture"],
+  "since-looked.first-visit": ["other.fixture.kin.work.project"],
+  "watch-line.no-watch": ["other.fixture.kin.watches.list"],
+};
+
 export function otherOverride(scenario: SimScenario): PhoneOverride | undefined {
   if (!scenario.id.startsWith("other.")) return undefined;
   const name = scenario.id.slice("other.".length);
+  const reason = unavailable[name];
+  if (reason) return { unavailable: reason };
   const view = views[name] ?? sharedView(name);
-  return view && authoredRecipe(scenario, view);
+  const recipe = view && authoredRecipe(scenario, view);
+  const ruleHits = requiredHits[name];
+  return recipe && ruleHits && "route" in recipe ? { ...recipe, ruleHits } : recipe;
 }

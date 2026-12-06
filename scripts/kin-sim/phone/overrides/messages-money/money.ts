@@ -65,6 +65,11 @@ const quoted = (key: string, steps: readonly PhoneStep[] = [], witness?: string 
   on(`${root}/work/${key}`, steps, witness);
 
 const exactViews: Readonly<Record<string, RecipeView>> = {
+  "receipts.empty-fold-hidden": onMoney([...more, seek("Upload a statement")], {
+    text: "Upload a statement",
+    alongside: [{ text: "More", exact: true, inViewport: true }],
+    withoutText: ["Receipts"],
+  }),
   "bank-senders.add-failed": on(company, [
     ...bankAdd,
     type("Alert email address", "alerts@birch-bank.example"),
@@ -317,7 +322,9 @@ export function moneyOverride(scenario: SimScenario): PhoneOverride | undefined 
   if (
     recipe &&
     "route" in recipe &&
-    (name === "bank-senders.busy" || name === "bank-senders.offline")
+    (name === "bank-senders.busy" ||
+      name === "bank-senders.offline" ||
+      name === "receipts.empty-fold-hidden")
   ) {
     return { ...recipe, ruleHits: scenario.rules?.map(({ id }) => id) ?? [] };
   }

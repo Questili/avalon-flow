@@ -27,6 +27,21 @@ const composer = "Message Chief of staff";
 const prepareComposer: readonly PhoneStep[] = [textWait(composer), { do: "wait" }];
 const send = (value: string) => [...prepareComposer, type(composer, value), tap("Send")];
 
+const printerChange = "What should the printer change?";
+const mailEdit = (value: string) => [tap("Edit"), ...revealField("Mail message", value)];
+const revealField = (label: string, value: string): readonly PhoneStep[] => [
+  { do: "scroll", target: contains(label) },
+  type(label, value),
+];
+const legacyApproval = {
+  unavailable:
+    "The native card renderer always shows the retired-approval notice; it has no closed or failed legacy approval state.",
+};
+const unknownThread = {
+  unavailable:
+    "The Kin-only development app removes the coding-thread target and unknown-environment notice from task cards.",
+};
+
 const outbox = (message: string, status: string) =>
   scene(`You: ${message} ${status}`, send(message));
 
@@ -41,16 +56,33 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     ),
   ]),
   "phone-message-actions": scene(option("More reactions"), [hold("The pickup plan is in W-2.")]),
+  "phone-message-developer": scene(option("What happened in this reply"), [
+    hold("The studio’s signed proofs are in the reception drawer."),
+  ]),
   "phone-message-selecting": scene("Message text", [
     hold("Pick up the press proof at four"),
     tap("Select text"),
   ]),
   "phone-country-picker": scene("Find a country", [tap("Choose a country")]),
-  "phone-delete-outbox": scene("Delete this message?", [
-    ...send("Please move the blue sample pickup to four."),
-    textWait("Not sent: you can't post here"),
-    hold("Please move the blue sample pickup to four."),
-  ]),
+  "phone-delete-outbox": scene(
+    {
+      text: "Delete this message?",
+      alongside: [{ text: "It was never sent.", inViewport: true }, option("Delete")],
+    },
+    [
+      ...send("Please move the catalogue proofs to the north desk."),
+      textWait(
+        "You: Please move the catalogue proofs to the north desk. Not sent: you can't post here.",
+      ),
+      hold(
+        "You: Please move the catalogue proofs to the north desk. Not sent: you can't post here.",
+      ),
+    ],
+  ),
+  "phone-file-actions": {
+    unavailable:
+      "KinMessageBubble has no long-press text bubble for an attachment-only row. The file itself opens its preview instead.",
+  },
   "send-pending": outbox("The signed cover proof is on the table.", "Sending…"),
   "send-offline": scene("Waiting for connection", [
     textWait(composer),
@@ -68,11 +100,20 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     "Can we move the print pickup to Thursday?",
     "Not sent: you can't post here.",
   ),
+  "approval-closed": legacyApproval,
+  "approval-failed": legacyApproval,
   "approval-retired": scene("Approvals were removed from Avalon Flow."),
   "ask-dismiss-pending": pending("Dismiss this question without choosing"),
   "ask-ended": scene("Nothing was done"),
   "ask-facts": scene("Confirm copies", [], fixtureChat),
-  "ask-for-person": scene("For Meera Iyer", [], fixtureChat),
+  "ask-for-person": scene(
+    {
+      text: "Can you approve the catalogue cover, Meera?",
+      rendered: { text: "For Meera Iyer", minimumHeight: 14 },
+    },
+    [],
+    fixtureChat,
+  ),
   "ask-in-place": scene("Which paper should I set aside for the final proofs?", [
     { do: "tap", target: contains("I asked you a question about the proofs.") },
   ]),
@@ -80,11 +121,18 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     { text: "Asked of you", rendered: { host: "ActivityIndicatorView" } },
     [{ do: "tap", target: contains("I left you a private question about the cover proofs.") }],
   ),
-  "ask-words": pending("Send", [
-    tap("Reply in words"),
-    type("What should the printer change?", "Keep the running title clear of the binding."),
-    tap("Send"),
-  ]),
+  "ask-words": scene(
+    {
+      ...held("Send"),
+      alongside: [{ text: printerChange, valueIncludes: "Keep the running title clear" }],
+    },
+    [
+      tap("Reply in words"),
+      textWait(printerChange),
+      ...revealField(printerChange, "Keep the running title clear of the binding."),
+      tap("Send"),
+    ],
+  ),
   "ask-submit-failed": scene("Those press notes couldn't be saved. Try again.", [
     type("Notes for the printer", "Use the matte proof for the catalogue."),
     tap("Use these notes"),
@@ -93,7 +141,10 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     { text: "Notes for the printer", valueIncludes: "Use the matte proof for the catalogue." },
     [type("Notes for the printer", "Use the matte proof for the catalogue.")],
   ),
-  "attachment-loading": scene("Cover stock.png"),
+  "attachment-loading": {
+    ...scene({ text: "The new cover stock.", rendered: { host: "ActivityIndicatorView" } }),
+    ruleHits: ["image-signing-pending"],
+  },
   "attachments-documents": scene("Print proofs.pdf", [], finance),
   "attachments-photos": scene("Vellum sample.png", [], finance),
   "bill-batch": scene("The total is covered by a crease.", [], finance),
@@ -113,13 +164,20 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   "chart-complex": scene("Daily goal"),
   "choice-answered": scene("The afternoon slot is confirmed."),
   "choice-dismissed": scene("Dismissed"),
-  "choice-draft-folded": scene(option("Show all")),
+  "choice-draft-folded": scene({
+    ...option("Show all"),
+    scroll: "up",
+    withoutText: ["Confirm the shelf space before Friday."],
+  }),
   "choice-ended-question": scene("you didn't answer."),
   "choice-expired": scene("didn't answer."),
   "choice-failed": scene("Avalon Flow didn't take that answer.", [tap("Thursday afternoon")]),
   "choice-image-failed": scene("The picture couldn't load."),
   "choice-image-shown": scene(
-    { text: "The picture this question is about", type: "Image" },
+    {
+      text: "Is this the right print colour?",
+      rendered: { label: "The picture this question is about", minimumHeight: 60 },
+    },
     [],
     finance,
   ),
@@ -146,8 +204,35 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   "draft-streaming": scene("I’ve compared the matte finish"),
   "edited-deleted": scene("Message deleted"),
   "group-expanded": scene("Rhea asked the printer to hold the window through Thursday.", [
-    tap("When should the workshop collect the cover proofs?"),
+    ...reveal("When should the workshop collect the cover proofs?"),
   ]),
+  "mail-editor-closed": {
+    ...scene(
+      {
+        text: "This card closed while you were editing",
+        scroll: "down",
+        alongside: [{ text: "Discard edits" }],
+      },
+      mailEdit("Please leave the proof inside the sample envelope."),
+    ),
+    afterSteps: (sim) => sim.clock(1).then(() => undefined),
+  },
+  "mail-editor-review-sender": {
+    ...scene(
+      {
+        text: "accounts@ambermill.example",
+        scroll: "down",
+        alongside: [{ text: "Send edited mail" }],
+      },
+      [
+        ...mailEdit("We will meet you at the studio counter."),
+        tap("Save"),
+        textWait("The sender changed. Check the address above Send again."),
+      ],
+    ),
+    afterSteps: (sim) => sim.clock(1).then(() => undefined),
+    ruleHits: ["save-editor-stale"],
+  },
   "mail-rule-turn-on-pending": pending("Turn on"),
   "memory-undo-failed": scene(
     "This note changed again. Open Memory to review the latest version.",
@@ -155,18 +240,23 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   ),
   "message-link-unresolved": scene("Unlisted proof schedule"),
   "message-local-time": scene("your time"),
-  "message-long": scene("MockupPressLargeFormatProofingRushOrder2026December"),
+  "message-long": scene({
+    text: "Swipe the table sideways to see all of it",
+    scroll: "down",
+    minimumHeight: 14,
+  }),
   "message-references": scene("Changed W-2"),
   "money-check-superseded": scene("A newer check is below.", [], finance),
   "reaction-menu": scene(option("React party"), [
-    hold("The pickup plan is in W-2."),
+    hold("The printer confirmed Thursday afternoon."),
     tap("More reactions"),
   ]),
   reactions: scene("party, 1"),
+  "relay-page": scene("Should we set aside a sample for Friday?"),
   "relay-teammate": scene("Sent by Rhea Kapoor", [], fixtureChat),
   "relay-discussion": scene("See how they got there"),
   "relay-expanded": scene("Leave one matte proof in the sample drawer.", [
-    tap("Another agent replied The workshop has enough stock."),
+    ...reveal("The workshop has enough stock."),
   ]),
   "reminder-change-pending": pending("Change this with your agent"),
   "reminder-done-pending": pending("Mark this reminder done"),
@@ -242,6 +332,8 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   "stop-pending": pending("Stopping…", [tap("Stop Chief of staff")]),
   "stop-ready": scene(option("Stop Chief of staff")),
   "suggestion-progress": scene("Suggestion, not sent yet"),
+  "task-thread-unknown": unknownThread,
+  "task-unpaired-environment": unknownThread,
   "team-discussion-closed": scene("talked it over", [], fixtureChat),
   "team-discussion-open": scene("are still talking it over", [], fixtureChat),
   "team-draft-author": scene("The matte proof is at reception", [], fixtureChat),

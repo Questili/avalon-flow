@@ -27,7 +27,7 @@ export function recipe(
   route: string,
   witness: string | PhoneWitness,
   steps: readonly PhoneStep[] = [],
-): PhoneOverride {
+): Extract<PhoneOverride, { route: string }> {
   return {
     route,
     witness: { inViewport: true, ...(typeof witness === "string" ? { text: witness } : witness) },
