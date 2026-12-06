@@ -163,15 +163,9 @@ export const chatRecipes = area("chats", {
       reject("kin.chats.createDirect", "invalid_state", "Opening an agent was refused."),
     ],
   }),
-  "pin-failed": home("Pinning this chat", {
-    setup: async (sim) => {
-      await quietPin(sim);
-      await sim.addRule(reject("kin.chats.pin", "invalid_state", "Fixture pin refused."));
-    },
-    rules: null,
-    ruleHits: ["kin.chats.pin:invalid_state"],
-    steps: [pinHold, tap("Pin")],
-  }),
+  "pin-failed": unavailable(
+    "The Chats row delegates a pin refusal to useAtomCommand's console reporter. Its failed command log is not an on-screen toast.",
+  ),
   "new-menu-person-only": home("Message someone", {
     steps: [tap("New")],
     witness: { text: "Message someone", absentText: ["New group", "New agent", "Add teammate"] },

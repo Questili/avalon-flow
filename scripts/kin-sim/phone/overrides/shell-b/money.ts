@@ -125,8 +125,13 @@ export const moneyRecipes = {
     problem: atRecord(invoice, "The fixture could not draft this credit note", {
       steps: [
         ...addNote,
-        type("Amount", "25"),
-        type("Reason", "Ambermill paper adjustment"),
+        { do: "wait", target: "Save draft" },
+        { do: "type", value: "25" },
+        {
+          do: "type",
+          target: 'role=textfield label="Reason"',
+          value: "Ambermill paper adjustment",
+        },
         scrollTo("Save draft"),
         tap("Save draft"),
       ],
