@@ -76,12 +76,36 @@ export const hostStatus = {
   startedAt: at,
 };
 
+const healthyHost = replace(status, {
+  ...hostStatus,
+  host: false,
+  space: { ...hostStatus.space, freeBytes: 17_400_000_000, level: "ok" },
+  backup: null,
+  agents: { running: 0, held: 0, troubles: [] },
+});
+
 const host = (
   name: string,
   title: string,
   covers: string[],
   options: Parameters<typeof scenario>[4],
-) => scenario(`host-${name}`, title, covers, open, options);
+) => {
+  const rules = options?.rules ?? [];
+  const expected = rules.find(
+    (rule) => rule.match.method === status || rule.match.method === statusList,
+  );
+  return scenario(`host-${name}`, title, covers, open, {
+    ...options,
+    rules: [
+      ...rules,
+      ...(rules.some((rule) => rule.match.method === status) ? [] : [healthyHost]),
+      ...(rules.some((rule) => rule.match.method === statusList)
+        ? []
+        : [replace(statusList, [ok])]),
+    ],
+    ...(expected ? { expectedRules: rules.map(({ id }) => id) } : {}),
+  });
+};
 const onlyPhone = (name: string, title: string, cover: string, rule: ReturnType<typeof fail>) =>
   scenario(`host-${name}`, title, [cover], { phone: phoneHost }, { rules: [rule] });
 
