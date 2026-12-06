@@ -496,7 +496,15 @@ export function developer(profile: TextStress): SimScenario {
       id: rule.id,
     };
   });
-  const steps = profile === "huge" ? base.steps : base.steps?.slice(0, -3);
+  const authored = base.steps ?? [];
+  const selected = profile === "huge" ? authored : authored.slice(0, -3);
+  const adapted = (narrow: boolean) =>
+    selected.flatMap((step) => {
+      if (!step.target) return [step];
+      if (step.target === "narrow section picker")
+        return narrow ? [{ ...step, target: "role:combobox:Section" }] : [];
+      return [{ ...step, target: step.target.replace(/^role=/, "role:") }];
+    });
   return {
     ...recipe(
       "dev-host",
@@ -507,8 +515,9 @@ export function developer(profile: TextStress): SimScenario {
       async (sim) => sim.setRules(rules),
       [],
     ),
-    ...(steps === undefined ? {} : { steps }),
     webProof: {
+      steps: adapted(false),
+      narrowSteps: adapted(true),
       witness: [{ target: named(profile), scroll: true }],
       expectedRules: (profile === "huge"
         ? rules
