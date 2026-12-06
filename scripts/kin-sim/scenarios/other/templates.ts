@@ -59,3 +59,49 @@ export const templatePreviewPending = {
   steps: [...templateDetail.steps, { do: "tap", target: "Preview" }],
   settle: { text: "Making a preview…" },
 } satisfies SimScenario;
+
+export const templateDefaultPending = {
+  ...templateDetail,
+  id: "other.templates.default-pending",
+  title: "Company templates: choosing a default is in progress",
+  covers: ["web.templates.pending-kin-templates-pickfor", "web.templates.pending-2"],
+  rules: [recipe, hang("kin.docs.setDefaultRecipe")],
+  steps: [...templateDetail.steps, { do: "tap", target: "Use for invoices" }],
+  settle: { text: "Use for invoices" },
+} satisfies SimScenario;
+
+const changedRecipe = replace(method, {
+  recipes: [
+    {
+      name: "winter-catalogue-invoice",
+      title,
+      description: "Letterhead for the winter catalogue workshop.",
+      inputs: [],
+      outputs: ["invoice.pdf"],
+      list: "invoices",
+      numbered: true,
+      sensitive: true,
+      labelled: true,
+      changedAt: "2026-12-01T10:00:00.000Z",
+      changedBy: { _tag: "owner", personId: "kin-default-owner" },
+      commit: "0000000000000000000000000000000000000001",
+    },
+  ],
+});
+
+export const templateUndoPending = {
+  ...templateDetail,
+  id: "other.templates.undo-pending",
+  title: "Company templates: undo of the previous revision is in progress",
+  covers: [
+    "web.templates.pending-kin-templates-undo",
+    "web.templates.variant-canundo-open-template-canundo",
+  ],
+  rules: [changedRecipe, hang("kin.docs.undoRecipe")],
+  steps: [
+    ...templateDetail.steps,
+    { do: "tap", target: "Undo last change" },
+    { do: "tap", target: "Undo this template's last change? › Undo last change" },
+  ],
+  settle: { text: "Undo last change" },
+} satisfies SimScenario;

@@ -44,10 +44,34 @@ export async function assertWebState(page: Page, id: string) {
   if (id === "other.watch-line.no-watch") {
     await page.locator('[data-slot="kin-watch-line"]').waitFor({ state: "hidden" });
   }
+  if (id === "other.kin-frame.no-chat") {
+    const empty = page.getByText("No chat open", { exact: true });
+    if (page.viewportSize()?.width === 390) {
+      await page.getByRole("heading", { name: "Chats", exact: true }).waitFor();
+      await empty.waitFor({ state: "hidden" });
+    } else await empty.waitFor();
+  }
+  if (id === "other.company-brand.logo-loading") {
+    await page
+      .getByRole("region", { name: "Brand", exact: true })
+      .locator('[data-slot="skeleton"]')
+      .waitFor();
+  }
+  if (id === "other.company-brand.remove-logo-pending") {
+    await page.getByRole("alertdialog", { name: "Remove the logo?" }).waitFor({ state: "hidden" });
+  }
+  if (id === "other.templates.undo-pending") {
+    await page
+      .getByRole("alertdialog", { name: "Undo this template's last change?" })
+      .waitFor({ state: "hidden" });
+  }
   const pendingButtons: Readonly<Record<string, ReadonlyArray<string>>> = {
     "other.agent-page.pause-pending": ["Pause Finance"],
     "other.goals.mark-reached-pending": ["Mark reached", "Remove goal"],
     "other.company-time-zone.pending": ["Use UTC"],
+    "other.company-brand.remove-logo-pending": ["Remove logo"],
+    "other.templates.default-pending": ["Use for invoices"],
+    "other.templates.undo-pending": ["Undo last change"],
     "other.company-brand.saving": ["Saving…"],
     "other.devices.link-pending": ["Link a device"],
     "other.waiting.answer-pending": ["Keep the date", "Move it one week"],
