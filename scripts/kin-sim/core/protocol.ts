@@ -1,20 +1,54 @@
+import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as Effect from "effect/Effect";
-import type { RequestEncoded, ResponseExitEncoded } from "effect/rpc/RpcMessage";
+import * as Latch from "effect/Latch";
+import * as Semaphore from "effect/Semaphore";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import type {
+  FromClientEncoded,
+  RequestEncoded,
+  ResponseChunkEncoded,
+  ResponseExitEncoded,
+} from "effect/rpc/RpcMessage";
+import { isStreamSchema } from "effect/rpc/RpcSchema";
 import type * as RpcServer from "effect/rpc/RpcServer";
+import { rpcMethods } from "./methods.ts";
 import { delayFor } from "./rules.ts";
-import type { Simulator } from "./state.ts";
+import { matchesInjection, type Simulator } from "./state.ts";
+import type { SimRule, SimState } from "../types.ts";
 
 export type WebSocketFactory = typeof RpcServer.makeProtocolWithHttpEffectWebsocket;
 type Protocol = RpcServer.Protocol["Service"];
+type Action = SimRule["action"];
+type Connection = SimState["connections"][number];
 
-const response = (
-  { id }: RequestEncoded,
-  reason: { _tag: "Fail"; error: unknown } | { _tag: "Die"; defect: unknown },
-): ResponseExitEncoded => ({
-  _tag: "Exit",
-  requestId: id,
-  exit: { _tag: "Failure", cause: [reason] },
-});
+const failure = (reason: { _tag: "Fail"; error: unknown } | { _tag: "Die"; defect: unknown }) =>
+  ({ _tag: "Failure", cause: [reason] }) as const;
+const success = (value: unknown) => ({ _tag: "Success", value }) as const;
+
+const newRequest = (
+  client: number,
+  request: RequestEncoded,
+  action: Action | undefined,
+  delay: number,
+) => {
+  const rpc = rpcMethods.get(request.tag);
+  return {
+    client,
+    request,
+    action,
+    delay,
+    stream: rpc !== undefined && isStreamSchema(rpc.successSchema),
+    began: performance.now(),
+    semaphore: Semaphore.makeUnsafe(1),
+    cancel: Latch.makeUnsafe(false),
+    acks: [] as Array<boolean>,
+    items: 0,
+    forwarded: false,
+    ended: false,
+  };
+};
+type Pending = ReturnType<typeof newRequest>;
 
 export const interpose = (
   factory: WebSocketFactory,
@@ -22,60 +56,225 @@ export const interpose = (
   people: ReadonlyArray<string>,
 ): WebSocketFactory =>
   Effect.map(factory, ({ protocol, httpEffect }) => {
-    const delays = new Map<string, number>();
-    const hanging = new Set<string>();
+    // Effect creates this protocol once per authenticated upgrade, not once per host.
+    const pending = new Map<string, Pending>();
+    let connection: Connection | undefined;
+    let forward: Parameters<Protocol["run"]>[0];
+
+    const metadata = ({ request }: Pending) => ({
+      ...(connection === undefined ? {} : { conn: connection.conn, person: connection.person }),
+      id: String(request.id),
+      method: request.tag,
+    });
+
+    const finish = (active: Pending, exit: ResponseExitEncoded["exit"]) =>
+      Effect.suspend(() => {
+        if (active.ended || active.cancel.isOpen()) return Effect.void;
+        active.ended = true;
+        if (active.request.isNotification) return Effect.void;
+        sim.emit({
+          ...metadata(active),
+          kind: "exit",
+          payload: exit,
+          ok: exit._tag === "Success",
+          ms: Math.round(performance.now() - active.began),
+        });
+        return protocol.send(active.client, { _tag: "Exit", requestId: active.request.id, exit });
+      });
+
+    const sendItems = (active: Pending, values: ResponseChunkEncoded["values"], ack: boolean) =>
+      Effect.suspend(() => {
+        if (active.ended || active.cancel.isOpen()) return Effect.void;
+        active.acks.push(ack);
+        active.items += values.length;
+        for (const item of values) sim.emit({ ...metadata(active), kind: "item", payload: item });
+        return protocol.send(active.client, {
+          _tag: "Chunk",
+          requestId: active.request.id,
+          values,
+        });
+      });
+
+    const wait = (active: Pending, ms: number) =>
+      ms <= 0 ? Effect.void : Effect.raceFirst(sim.clock.wait(ms), active.cancel.await);
+
+    const sendShapedChunk = Effect.fnUntraced(function* (
+      active: Pending,
+      frame: ResponseChunkEncoded,
+    ) {
+      const action = active.action;
+      if (action?.kind === "pace") {
+        for (const [index, item] of frame.values.entries()) {
+          if (active.items > 0) yield* wait(active, action.itemMs);
+          if (active.cancel.isOpen()) return;
+          yield* sendItems(active, [item], index === frame.values.length - 1);
+        }
+        return;
+      }
+      if (action?.kind === "cut") {
+        const remaining = action.afterItems - active.items;
+        if (frame.values.length >= remaining) {
+          const [first, ...rest] = frame.values.slice(0, remaining);
+          if (remaining > 0) yield* sendItems(active, [first, ...rest], false);
+          yield* finish(active, success(null));
+          return yield* forward(active.client, {
+            _tag: "Interrupt",
+            requestId: active.request.id,
+          });
+        }
+      }
+      yield* sendItems(active, frame.values, true);
+    });
+
+    const sendReplacement = Effect.fnUntraced(function* (active: Pending, value: unknown) {
+      if (active.stream && !active.request.discard && !active.request.isNotification) {
+        const items: ReadonlyArray<unknown> = Array.isArray(value) ? value : [value];
+        const [first, ...rest] = items;
+        if (items.length > 0) yield* sendItems(active, [first, ...rest], false);
+      }
+      yield* finish(active, success(active.stream || active.request.discard ? null : value));
+    });
+
+    const begin = (client: number, request: RequestEncoded): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        const id = String(request.id);
+        if (pending.has(id)) return forward(client, request);
+        const match = sim.rules.take(request.tag, people, request.payload);
+        const action = match?.rule.action;
+        const delay =
+          action?.kind === "delay" && match !== undefined
+            ? delayFor(action.ms, action.jitterMs ?? 0, match.rule.id, match.hit)
+            : 0;
+        const active = newRequest(client, request, action, delay);
+        if (!request.isNotification) pending.set(id, active);
+        sim.emit({ ...metadata(active), kind: "request", payload: request.payload });
+        if (match !== undefined) {
+          sim.emit({
+            ...metadata(active),
+            kind: "rule",
+            rule: match.rule.id,
+            hit: match.hit,
+            note: match.rule.action.kind,
+          });
+        }
+
+        let reply: Effect.Effect<void> | undefined;
+        if (action?.kind === "fail") {
+          reply = finish(active, failure({ _tag: "Fail", error: action.error }));
+        } else if (action?.kind === "defect") {
+          reply = finish(active, failure({ _tag: "Die", defect: action.message }));
+        } else if (action?.kind === "hang") {
+          return Effect.void;
+        } else if (action?.kind === "replace") {
+          reply = sendReplacement(active, action.value);
+        } else if (action?.kind === "cut" && active.stream && action.afterItems === 0) {
+          reply = finish(active, success(null));
+        }
+        if (reply !== undefined)
+          return reply.pipe(Effect.ensuring(Effect.sync(() => pending.delete(id))));
+        active.forwarded = true;
+        return forward(client, request);
+      });
+
+    const receive = (client: number, request: FromClientEncoded): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        if (request._tag === "Request") return begin(client, request);
+        if (request._tag === "Ack") {
+          const active = pending.get(String(request.requestId));
+          return active?.acks.shift() === true ? forward(client, request) : Effect.void;
+        }
+        if (request._tag === "Interrupt") {
+          const id = String(request.requestId);
+          const active = pending.get(id);
+          if (active !== undefined) {
+            active.cancel.openUnsafe();
+            if (!active.forwarded) {
+              pending.delete(id);
+              return Effect.void;
+            }
+          }
+        }
+        return forward(client, request);
+      });
+
     const wrapped: Protocol = {
       ...protocol,
-      run: (write) =>
-        protocol.run((client, request) =>
-          Effect.suspend(() => {
-            if (request._tag === "Interrupt") {
-              const id = String(request.requestId);
-              delays.delete(id);
-              if (hanging.delete(id)) return Effect.void;
-            }
-            if (request._tag !== "Request") return write(client, request);
-            const match = sim.rules.take(request.tag, people, request.payload);
-            if (match === undefined) return write(client, request);
-            const { rule, hit } = match;
-            const respond = (exit: ResponseExitEncoded) =>
-              request.isNotification ? Effect.void : protocol.send(client, exit);
-            switch (rule.action.kind) {
-              case "delay":
-                delays.set(
-                  String(request.id),
-                  delayFor(rule.action.ms, rule.action.jitterMs ?? 0, rule.id, hit),
-                );
-                return write(client, request);
-              case "fail":
-                return respond(response(request, { _tag: "Fail", error: rule.action.error }));
-              case "defect":
-                return respond(response(request, { _tag: "Die", defect: rule.action.message }));
-              case "hang":
-                if (!request.isNotification) hanging.add(String(request.id));
-                return Effect.void;
-              default:
-                return write(client, request);
-            }
-          }),
-        ),
+      run: (write) => {
+        forward = write;
+        return protocol.run(receive);
+      },
       send: (client, frame, transferables) =>
         Effect.suspend(() => {
-          const send = () => protocol.send(client, frame, transferables);
-          if (frame._tag !== "Exit" && frame._tag !== "Chunk") return send();
+          if (frame._tag !== "Exit" && frame._tag !== "Chunk") {
+            return protocol.send(client, frame, transferables);
+          }
           const id = String(frame.requestId);
-          const delay = delays.get(id);
-          if (delay === undefined) return send();
-          delays.delete(id);
-          return Effect.sleep(delay).pipe(Effect.andThen(send));
+          const active = pending.get(id);
+          if (active === undefined) return protocol.send(client, frame, transferables);
+          const delay = active.delay;
+          active.delay = 0;
+          if (frame._tag === "Chunk") {
+            return active.semaphore.withPermit(
+              wait(active, delay).pipe(Effect.andThen(() => sendShapedChunk(active, frame))),
+            );
+          }
+          return active.semaphore
+            .withPermit(wait(active, delay).pipe(Effect.andThen(() => finish(active, frame.exit))))
+            .pipe(Effect.ensuring(Effect.sync(() => pending.delete(id))));
         }),
     };
+
     return {
       protocol: wrapped,
-      httpEffect: Effect.acquireUseRelease(
-        Effect.sync(() => sim.open(people[0])),
-        () => httpEffect,
-        (conn) => Effect.sync(() => sim.close(conn)),
-      ),
+      httpEffect: Effect.gen(function* () {
+        if (sim.delayUpgradeMs > 0) yield* Effect.sleep(sim.delayUpgradeMs);
+        if (sim.offlineUntil !== null) {
+          sim.emit({ kind: "connection", note: "upgrade refused offline" });
+          return HttpServerResponse.empty({ status: 503 });
+        }
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const socket = NodeHttpServerRequest.toIncomingMessage(request).socket;
+        return yield* Effect.acquireUseRelease(
+          Effect.sync(
+            () =>
+              (connection = sim.open(
+                people[0],
+                () => {
+                  socket.destroy();
+                },
+                (injection) =>
+                  Effect.forEach(
+                    pending.values(),
+                    (active) =>
+                      active.semaphore.withPermit(
+                        Effect.suspend(() => {
+                          if (
+                            !active.stream ||
+                            !active.forwarded ||
+                            active.ended ||
+                            active.cancel.isOpen() ||
+                            active.acks.length >= 32 ||
+                            !matchesInjection(active.request.tag, active.request.payload, injection)
+                          )
+                            return Effect.succeed(0);
+                          return sendItems(active, [injection.item], false).pipe(
+                            Effect.as(1),
+                            Effect.catchCause(() => Effect.succeed(0)),
+                          );
+                        }),
+                      ),
+                    { concurrency: "unbounded" },
+                  ).pipe(Effect.map((counts) => counts.reduce((sum, n) => sum + n, 0))),
+              )),
+          ),
+          () => httpEffect,
+          ({ conn }) =>
+            Effect.sync(() => {
+              for (const active of pending.values()) active.cancel.openUnsafe();
+              pending.clear();
+              sim.close(conn);
+            }),
+        );
+      }),
     };
   });

@@ -8,6 +8,8 @@ const HELP = `kin-sim [--instance name] <command>
   up [--seed lifecycle]         start the isolated simulator
   down                          stop this simulator and its browsers
   rules set <file.json> | rules clear
+  clock <scale>                 set simulation speed (0 pauses)
+  offline <ms> | online | drop [conn]
   state | methods               show simulator state or RPC contracts`;
 
 export async function main(argv: ReadonlyArray<string>) {
@@ -42,7 +44,31 @@ export async function main(argv: ReadonlyArray<string>) {
     const { proveWeb } = await import("./kin-sim/core/prove-web.ts");
     return proveWeb(instance);
   }
+  if (command === "prove-wire") {
+    const { proveWire } = await import("./kin-sim/core/prove-wire.ts");
+    return proveWire(instance);
+  }
   const { control } = addresses(instance);
+  if (command === "clock" && action !== undefined) {
+    await controlRequest(control, "clock", "POST", { scale: Number(action) });
+    console.log(`clock ${action}`);
+    return;
+  }
+  if (command === "offline" && action !== undefined) {
+    await controlRequest(control, "connection", "POST", { action: "offline", ms: Number(action) });
+    console.log(`offline ${action}ms`);
+    return;
+  }
+  if (command === "drop" || command === "online") {
+    const value = await controlRequest<{ readonly dropped?: number }>(
+      control,
+      "connection",
+      "POST",
+      command === "drop" ? { action: "drop", conn: action } : { action: "online" },
+    );
+    console.log(command === "drop" ? `dropped ${value.dropped} connection(s)` : "online");
+    return;
+  }
   if (command === "state" || command === "methods") {
     console.log(JSON.stringify(await controlRequest(control, command), null, 2));
     return;

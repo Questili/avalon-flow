@@ -12,13 +12,16 @@ it("round-trips rules over a loopback control port and refuses a cross-origin mu
     const url = `http://127.0.0.1:${controlPort(server)}`;
     const rule = { id: "slow", match: { method: "kin.*" }, action: { kind: "delay", ms: 20 } };
     expect(await controlRequest(url, "rules", "PUT", [rule])).toEqual([rule]);
-    expect(await controlRequest(url, "state")).toMatchObject({ mode: "shaped", rules: [rule] });
+    expect(await controlRequest(url, "state")).toMatchObject({
+      mode: "shaped",
+      rules: [{ ...rule, hits: 0 }],
+    });
     const denied = await fetch(`${url}/sim/rules/slow`, {
       method: "DELETE",
       headers: { origin: "https://example.invalid" },
     });
     expect(denied.status).toBe(403);
-    expect(await controlRequest(url, "state")).toMatchObject({ rules: [rule] });
+    expect(await controlRequest(url, "state")).toMatchObject({ rules: [{ ...rule, hits: 0 }] });
     expect(await controlRequest(url, "rules/slow", "DELETE")).toEqual([]);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));

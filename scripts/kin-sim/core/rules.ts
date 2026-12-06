@@ -2,9 +2,9 @@ import * as Schema from "effect/Schema";
 import * as NodeUtil from "node:util";
 import type { SimRule } from "../types.ts";
 
-const Millis = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 }));
+export const Millis = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 }));
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-const Text = Schema.NonEmptyString;
+export const Text = Schema.NonEmptyString;
 
 const Rule = Schema.Struct({
   id: Text,
@@ -46,9 +46,12 @@ export const payloadMatches = (payload: unknown, expected: unknown): boolean =>
       )
     : NodeUtil.isDeepStrictEqual(payload, expected));
 
+export const methodMatches = (pattern: string) =>
+  new RegExp(`^${pattern.split("*").map(RegExp.escape).join(".*")}$`);
+
 const compile = (rule: SimRule) => ({
   rule,
-  glob: new RegExp(`^${rule.match.method.split("*").map(RegExp.escape).join(".*")}$`),
+  glob: methodMatches(rule.match.method),
   remaining: rule.times,
   hits: 0,
 });
@@ -60,6 +63,10 @@ export class RuleBook {
     return this.rules.map(({ rule, remaining }) =>
       remaining === undefined ? rule : { ...rule, times: remaining },
     );
+  }
+
+  get counters(): ReadonlyArray<SimRule & { readonly hits: number }> {
+    return this.active.map((rule, index) => ({ ...rule, hits: this.rules[index]!.hits }));
   }
 
   replace(rules: ReadonlyArray<SimRule>) {

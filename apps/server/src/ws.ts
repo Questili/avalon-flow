@@ -1,3 +1,4 @@
+import { kinSimWebSocketProtocol } from "./kin/simProtocol.ts";
 import { makeKinHandlerContext, servedWsRpcGroup, withoutKinRpcs } from "./kin/rpcHandlers.ts";
 import { guardWorkflowDefinitions } from "./kin/workflowDefinitions.ts";
 import { authorizeAttachmentReadOnHost } from "./kin/chat/attachmentAccess.ts";
@@ -4084,14 +4085,7 @@ export const layer = Layer.unwrap(
         yield* analytics.recordOwners(readClientOwners(request), "client");
         const reportProfiles = yield* serverBrowser.profileReporter;
         const rpcWebSocketHttpEffect = yield* Effect.gen(function* () {
-          const factory = RpcServer.makeProtocolWithHttpEffectWebsocket;
-          const { protocol, httpEffect } = yield* (
-            (
-              globalThis as {
-                __kinSimProtocol?: (original: typeof factory, sessionId: string) => typeof factory;
-              }
-            ).__kinSimProtocol?.(factory, session.sessionId) ?? factory
-          );
+          const { protocol, httpEffect } = yield* kinSimWebSocketProtocol(session.sessionId);
           yield* RpcServer.make(rpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
             Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol)),
             Effect.provide(

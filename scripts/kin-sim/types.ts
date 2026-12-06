@@ -68,15 +68,34 @@ export interface SimMethod {
 
 export interface SimState {
   readonly mode: "live" | "shaped" | "taped" | "synthetic";
-  readonly rules: ReadonlyArray<SimRule>;
-  readonly tape: { readonly loaded: string | null; readonly recording: string | null };
+  readonly instance?: string;
+  readonly rules: ReadonlyArray<SimRule & { readonly hits: number }>;
+  readonly tape: { readonly loaded: boolean; readonly recording: boolean; readonly path?: string };
   readonly clock: { readonly scale: number };
   readonly connections: ReadonlyArray<{
     readonly conn: string;
     readonly person?: string;
     readonly since: number;
   }>;
-  readonly methods: ReadonlyArray<SimMethod>;
+  readonly offlineUntil: number | null;
+  readonly methods: ReadonlyArray<string>;
+}
+
+export interface SimEvent {
+  readonly seq: number;
+  readonly at: number;
+  readonly kind: "request" | "exit" | "item" | "rule" | "connection" | "clock" | "tape";
+  readonly conn?: string;
+  readonly person?: string;
+  readonly method?: string;
+  readonly id?: string;
+  readonly ms?: number;
+  readonly size?: number;
+  readonly ok?: boolean;
+  readonly rule?: string;
+  readonly hit?: number;
+  readonly note?: string;
+  readonly payload?: unknown;
 }
 
 export interface SimTurn {

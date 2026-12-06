@@ -18,7 +18,7 @@ if (
   if (process.env.T3CODE_HOME !== instance.home || process.env.KIN_VERIFY_DIR !== instance.meta) {
     throw new Error("Simulator needs an isolated kin-verify home");
   }
-  const sim = new Simulator();
+  const sim = new Simulator(name);
   const path = NodePath.join(instance.meta, "sim-control.json");
   const server = await startControl(sim, readJson<{ port: number }>(path)?.port);
   writeJson(path, { port: controlPort(server), pid: process.pid });

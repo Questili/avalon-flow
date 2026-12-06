@@ -1,30 +1,139 @@
-// @effect-diagnostics globalDate:off - reports when the simulator saw each connection.
-import type { SimState } from "../types.ts";
+// @effect-diagnostics globalDate:off - records real traffic times, separate from the simulation clock.
+import * as Effect from "effect/Effect";
+import type { SimEvent, SimState } from "../types.ts";
+import { SimClock } from "./clock.ts";
 import { methods } from "./methods.ts";
-import { RuleBook } from "./rules.ts";
+import { methodMatches, payloadMatches, RuleBook } from "./rules.ts";
+
+type EventInput = Omit<SimEvent, "at" | "seq" | "size">;
+type Connection = SimState["connections"][number];
+type Injection = {
+  readonly method: RegExp;
+  readonly payloadContains?: unknown;
+  readonly item: unknown;
+};
+
+export const matchesInjection = (method: string, payload: unknown, injection: Injection) =>
+  injection.method.test(method) && payloadMatches(payload, injection.payloadContains);
 
 export class Simulator {
   readonly rules = new RuleBook();
+  readonly clock: SimClock;
   private sequence = 0;
-  private connections = new Map<string, NonNullable<SimState["connections"][number]>>();
+  private eventCount = 0;
+  private connections = new Map<
+    string,
+    {
+      readonly data: Connection;
+      readonly drop: () => void;
+      readonly inject: (injection: Injection) => Effect.Effect<number>;
+    }
+  >();
+  private listeners = new Set<(event: SimEvent) => void>();
+  private offlineDeadline: number | null = null;
+  private upgradeDelay = 0;
 
-  open(person: string | undefined) {
+  readonly instance: string | undefined;
+
+  constructor(instance?: string, clock = new SimClock()) {
+    this.instance = instance;
+    this.clock = clock;
+  }
+
+  get offlineUntil() {
+    return this.offlineDeadline !== null && this.offlineDeadline > Date.now()
+      ? this.offlineDeadline
+      : null;
+  }
+
+  get delayUpgradeMs() {
+    return this.upgradeDelay;
+  }
+
+  onEvent(listener: (event: SimEvent) => void) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  emit(event: EventInput) {
+    if (this.listeners.size === 0) return;
+    const data: SimEvent = {
+      ...event,
+      seq: ++this.eventCount,
+      at: Date.now(),
+      ...(event.payload === undefined
+        ? {}
+        : { size: Buffer.byteLength(JSON.stringify(event.payload)) }),
+    };
+    for (const listener of this.listeners) listener(data);
+  }
+
+  open(
+    person: string | undefined,
+    drop: () => void,
+    inject: (injection: Injection) => Effect.Effect<number>,
+  ) {
     const conn = String(++this.sequence);
-    this.connections.set(conn, {
-      conn,
-      since: Date.now(),
-      ...(person === undefined ? {} : { person }),
-    });
-    return conn;
+    const data = { conn, since: Date.now(), ...(person === undefined ? {} : { person }) };
+    this.connections.set(conn, { data, drop, inject });
+    this.emit({ ...data, kind: "connection", note: "open" });
+    return data;
   }
 
   close(conn: string) {
+    const connection = this.connections.get(conn);
+    if (connection === undefined) return;
     this.connections.delete(conn);
+    this.emit({ ...connection.data, kind: "connection", note: "close" });
+  }
+
+  drop(conn?: string) {
+    let dropped = 0;
+    for (const [id, connection] of this.connections) {
+      if (conn === undefined || conn === id) {
+        connection.drop();
+        dropped++;
+      }
+    }
+    return dropped;
+  }
+
+  offline(ms: number) {
+    this.offlineDeadline = Date.now() + ms;
+    this.emit({ kind: "connection", note: "offline", ms });
+    this.drop();
+  }
+
+  online() {
+    this.offlineDeadline = null;
+    this.upgradeDelay = 0;
+    this.emit({ kind: "connection", note: "online" });
+  }
+
+  slowUpgrade(ms: number) {
+    this.upgradeDelay = ms;
+    this.emit({ kind: "connection", note: "slow-upgrade", ms });
+  }
+
+  setScale(scale: number) {
+    this.clock.setScale(scale);
+    this.emit({ kind: "clock", note: `scale ${scale}` });
+  }
+
+  async inject(pattern: string, item: unknown, payloadContains?: unknown) {
+    const injection = { method: methodMatches(pattern), payloadContains, item };
+    const counts = await Effect.runPromise(
+      Effect.forEach(this.connections.values(), ({ inject }) => inject(injection), {
+        concurrency: "unbounded",
+      }),
+    );
+    return counts.reduce((sum, n) => sum + n, 0);
   }
 
   state(): SimState {
-    const rules = this.rules.active;
+    const rules = this.rules.counters;
     return {
+      ...(this.instance === undefined ? {} : { instance: this.instance }),
       mode: rules.some(({ action }) => action.kind === "tape")
         ? "taped"
         : rules.some(({ action }) => action.kind === "synth")
@@ -33,10 +142,11 @@ export class Simulator {
             ? "shaped"
             : "live",
       rules,
-      tape: { loaded: null, recording: null },
-      clock: { scale: 1 },
-      connections: [...this.connections.values()],
-      methods,
+      tape: { loaded: false, recording: false },
+      clock: { scale: this.clock.scale },
+      connections: [...this.connections.values()].map(({ data }) => data),
+      offlineUntil: this.offlineUntil,
+      methods: methods.map(({ method }) => method),
     };
   }
 }
