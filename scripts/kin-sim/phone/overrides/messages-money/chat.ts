@@ -44,6 +44,19 @@ const copied = (title: string, ruleHits?: readonly string[]) => ({
   ]),
   ...(ruleHits ? { ruleHits } : {}),
 });
+export const swatchName = "Ambermill-cover-swatch.png";
+const swatchOpen = `Open ${swatchName}`;
+const swatchUploading = `Uploading ${swatchName}`;
+const swatchRetry = `Retry uploading ${swatchName}`;
+const pickSwatch = (anchor?: string): readonly PhoneStep[] => [
+  { do: "tap", target: `ax-optional-button:Remove ${swatchName}` },
+  anchor === undefined
+    ? { do: "tap", target: 'label="Add attachment" role="button"' }
+    : renderedTap(`Add attachment|${anchor}`),
+  textWait("Photo Library"),
+  tap("Photo Library"),
+  { do: "tap", target: "picker-swatch:bd784c,87a48d,354963@364,134" },
+];
 const allowVisual = [textWait("This visual asks to load from"), tap("Allow")];
 const legacyApproval = {
   unavailable:
@@ -101,6 +114,41 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     unavailable:
       "KinMessageBubble has no long-press text bubble for an attachment-only row. The file itself opens its preview instead.",
   },
+  "phone-attachments-offline": scene(
+    {
+      ...held("Attachments send once the server is connected."),
+      alongside: [
+        { text: "Offline. Last updated", inViewport: true },
+        { text: `Remove ${swatchName}`, type: "Button", inViewport: true },
+      ],
+      withoutText: [swatchUploading, swatchRetry],
+    },
+    [
+      ...pickSwatch(),
+      textWait(swatchOpen),
+      { do: "wait" },
+      { do: "offline", ms: 60_000 },
+      textWait("Offline. Last updated"),
+    ],
+  ),
+  "upload-pending": {
+    ...scene(swatchUploading, pickSwatch()),
+    ruleHits: ["mint-attachment-pending"],
+  },
+  "upload-refused": {
+    ...scene(option(swatchRetry), pickSwatch()),
+    ruleHits: ["refuse-attachment-upload"],
+  },
+  "send-pending-file": {
+    ...scene(
+      {
+        text: "You: Here are the print collection notes. Sending…",
+        rendered: { host: "ActivityIndicatorView" },
+      },
+      [...pickSwatch(), textWait(swatchOpen), ...send("Here are the print collection notes.")],
+    ),
+    ruleHits: ["send-file-pending"],
+  },
   "send-pending": outbox("The signed cover proof is on the table.", "Sending…"),
   "send-offline": scene("Waiting for connection", [
     textWait(composer),
@@ -122,6 +170,13 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   "approval-failed": legacyApproval,
   "approval-retired": scene("Approvals were removed from Avalon Flow."),
   "ask-dismiss-pending": pending("Dismiss this question without choosing"),
+  "ask-attachment-pending": {
+    ...scene(
+      { text: swatchUploading, rendered: { text: "Approved cover proof", minimumHeight: 14 } },
+      [textWait("Can you attach the approved cover?"), ...pickSwatch("Approved cover proof")],
+    ),
+    ruleHits: ["proof-upload-hung"],
+  },
   "ask-ended": scene("Nothing was done"),
   "ask-facts": scene("Confirm copies", [], fixtureChat),
   "ask-for-person": scene(

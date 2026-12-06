@@ -1,7 +1,7 @@
 import type { SimHandle, SimRule, SimScenario } from "../../types.ts";
 import type { PhoneOverride } from "./chat-shell.ts";
 import { moneyOverride } from "./messages-money/money.ts";
-import { chat } from "./messages-money/chat.ts";
+import { chat, swatchName } from "./messages-money/chat.ts";
 import { otherOverride } from "./messages-money/other.ts";
 import { fixtureChatLink } from "./messages-money/route.ts";
 import { freshChatSetup, resetChatBacklog } from "./messages-money/reset.ts";
@@ -18,6 +18,9 @@ const emptyComposer = new Set([
   "chat-messages.send-refused",
   "chat-messages.send-offline",
   "chat-messages.send-stuck",
+  "chat-messages.send-pending-file",
+  "chat-messages.upload-pending",
+  "chat-messages.upload-refused",
 ]);
 const composerBacklog: SimRule = resetChatBacklog({
   id: "native-composer-fresh-window",
@@ -33,10 +36,15 @@ export function messagesMoneyOverride(scenario: SimScenario): PhoneOverride | un
     messagesMoneyOverrides[scenario.id] ?? moneyOverride(scenario) ?? otherOverride(scenario);
   if (!recipe || "unavailable" in recipe) return recipe;
   if (emptyComposer.has(scenario.id)) {
+    const rules = (scenario.rules ?? []).map((rule) =>
+      rule.id === "refuse-attachment-upload"
+        ? { ...rule, match: { ...rule.match, payloadContains: { name: swatchName } } }
+        : rule,
+    );
     return {
       ...recipe,
-      rules: [composerBacklog, ...(scenario.rules ?? [])],
-      ruleHits: [composerBacklog.id, ...(scenario.rules?.map(({ id }) => id) ?? [])],
+      rules: [composerBacklog, ...rules],
+      ruleHits: [composerBacklog.id, ...rules.map(({ id }) => id)],
     };
   }
   // These setups encode their baseline backlog as a tape, then replace the rule with replay.
