@@ -4,6 +4,7 @@ export default chatScenario("send-stuck", "Offline message past the three-minute
   covers: [
     ...web("row", "pending:not-sent-yet"),
     "web.message-rows.variant-stuck",
+    "web.message-rows.variant-hasbody-3",
     ...phone("message.pending-stuck"),
   ],
   steps: [

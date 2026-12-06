@@ -5,6 +5,8 @@ export default chatScenario("send-refused", "Message refused by the host", {
     ...web("row", "pending:failed"),
     "web.message-rows.failed-classname-cn-bubble-whitespace-pre-wrap-failed-opacit",
     "web.message-rows.failed-failed",
+    "web.message-rows.variant-hasbody-2",
+    "web.message-rows.variant-hasbody-4",
     ...phone("message.pending-failed"),
   ],
   rules: [
