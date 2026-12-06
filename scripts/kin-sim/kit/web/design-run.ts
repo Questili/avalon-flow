@@ -6,13 +6,16 @@ import sharp from "sharp";
 import { hostAudit } from "../../capture/host-audit.ts";
 import { ensureOutsideProtected } from "../../capture/manifest.ts";
 import type { Box } from "../../types.ts";
+import { phoneKitFile, type PhoneMeasurement } from "../phone/wire.ts";
 import {
   compareDesign,
   screenDesign,
   textSizeLadder,
   type DesignFrame,
+  type DesignFinding,
   type ScaleUse,
 } from "./design.ts";
+import { calibrationFor, designCheckKinds, reviewerFindings } from "./design-policy.ts";
 import { markedPng } from "./overlay.ts";
 import type { ReviewedKit } from "./review.ts";
 
@@ -48,6 +51,15 @@ function legacy(kit: ReviewedKit): DesignFrame | undefined {
       key: "legacy-type",
       occurrences: item.count,
     });
+    if (item.weight !== undefined)
+      scale.push({
+        scale: "weight",
+        value: item.weight,
+        name: "Recorded weight",
+        box: item.boxes?.[0] ?? [0, 0, 0, 0],
+        key: "legacy-weight",
+        occurrences: item.count,
+      });
     if (item.color !== "unknown")
       scale.push({
         scale: "palette",
@@ -60,7 +72,7 @@ function legacy(kit: ReviewedKit): DesignFrame | undefined {
   }
   for (const item of kit.spacing?.gaps ?? [])
     scale.push({
-      scale: "spacing",
+      scale: "gap",
       value: item.px,
       name: "Recorded gap",
       box: [0, 0, 0, 0],
@@ -215,20 +227,28 @@ export async function runDesignReport(
   out: string,
   plan: Plan = emptyPlan,
   overlays = false,
+  allChecks = false,
 ) {
   root = await NodeFSP.realpath(root);
   await ensureOutsideProtected(root);
   out = NodePath.resolve(out);
   await ensureOutsideProtected(out);
   const frames = new Map<string, DesignFrame>();
+  const kits = new Map<string, ReviewedKit>();
   const unavailable: { path: string; reason: string }[] = [];
   for (const file of await list(root)) {
     const path = frameKey(root, file);
-    const raw = JSON.parse(await NodeFSP.readFile(file, "utf8")) as ReviewedKit;
-    const frame = raw.design ?? (NodePath.basename(file) === "kit.json" ? legacy(raw) : undefined);
-    if (!frame && NodePath.basename(file) === "kit.json")
-      unavailable.push({ path, reason: "No complete kit" });
+    const decoded = JSON.parse(await NodeFSP.readFile(file, "utf8")) as
+      | ReviewedKit
+      | (PhoneMeasurement & { design?: DesignFrame });
+    const raw: ReviewedKit =
+      "viewportPoints" in decoded
+        ? { ...phoneKitFile(decoded), ...(decoded.design ? { design: decoded.design } : {}) }
+        : decoded;
+    const frame = raw.design ?? legacy(raw);
+    if (!frame) unavailable.push({ path, reason: "No complete kit" });
     if (frame && (raw.design || !frames.has(path))) frames.set(path, frame);
+    if (!kits.has(path) || NodePath.basename(file) === "kit.json") kits.set(path, raw);
   }
   const runScales = new Map<
     string,
@@ -263,6 +283,19 @@ export async function runDesignReport(
       surface: frame.surface,
       theme: frame.theme,
       ...result,
+      findings: [
+        ...result.findings,
+        ...(kits.get(path)?.findings ?? []).map(({ kind, message, boxes, box }, i) => ({
+          kind,
+          detail: message,
+          grade: "review-candidate" as const,
+          elements: (boxes ?? (box ? [box] : [])).map((box, index) => ({
+            key: `kit:${i}:${index}`,
+            name: message.split(": ")[0]!,
+            box,
+          })),
+        })),
+      ],
       tokenReference: frame.tokens,
       tokenNames: frame.tokenNames,
       unavailable: frame.unavailable,
@@ -291,16 +324,154 @@ export async function runDesignReport(
       comparisons.push({ mode, ...pair, ...result });
     }
   }
+  const ladders = (plan.ladders ?? []).map((ladder) => compareTypeLadder(ladder, frames));
+  const paths = new Set(screens.map(({ path }) => path));
+  const pairsByPose = new Map<string, DesignFinding[]>();
+  for (const pair of [...comparisons, ...ladders.flatMap((ladder) => ladder.comparisons)]) {
+    if (pair.unavailable || !pair.after || !paths.has(pair.after)) continue;
+    for (const finding of pair.findings) {
+      const first = finding.weakerPose === "before" || finding.kind.endsWith("-missing");
+      const pose = first ? pair.before : pair.after;
+      const control = first ? pair.after : pair.before;
+      // Compare frames retain both boxes. The reviewer image uses only the box from its own pose.
+      const mark = first ? finding.elements[0] : finding.elements.at(-1);
+      if (!pose || !paths.has(pose) || !mark) continue;
+      const findings = pairsByPose.get(pose) ?? [];
+      findings.push({
+        ...finding,
+        detail: `${finding.detail} (compared with ${control})`,
+        elements: [mark],
+      });
+      pairsByPose.set(pose, findings);
+    }
+  }
+  const audit = overlays ? await hostAudit() : undefined;
+  const reviewed: Array<
+    Omit<(typeof screens)[number], "findings"> & {
+      candidates: DesignFinding[];
+      findings: ReturnType<typeof reviewerFindings>;
+      overlay?: string | undefined;
+      overlayUnavailable?: string | undefined;
+    }
+  > = [];
+  for (const screen of screens) {
+    const candidates = [...screen.findings, ...(pairsByPose.get(screen.path) ?? [])];
+    const ranked = reviewerFindings(screen.surface, candidates, allChecks);
+    let overlay: string | undefined;
+    let overlayUnavailable: string | undefined;
+    if (audit) {
+      const original = NodePath.join(root, screen.path, "shot.png");
+      const image = await NodeFSP.readFile(original).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+        return undefined;
+      });
+      const frame = frames.get(screen.path)!;
+      if (image) {
+        const basename = `findings-${reviewed.length + 1}.png`;
+        const background = await sharp(image).resize(frame.width, frame.height).png().toBuffer();
+        const annotated = await markedPng(
+          background,
+          frame.width,
+          frame.height,
+          ranked.flatMap(({ number, elements }) =>
+            elements.slice(0, 3).map(({ box: [x, y, width, height] }, i) => ({
+              rect: { x, y, width, height },
+              color: "#a72433",
+              ...(i === 0 ? { label: String(number) } : { dashed: true }),
+            })),
+          ),
+          true,
+        );
+        await audit(annotated);
+        await NodeFSP.writeFile(NodePath.join(out, basename), annotated, { flag: "wx" });
+        overlay = basename;
+      } else overlayUnavailable = "No shot.png in this pose";
+    }
+    reviewed.push({ ...screen, candidates, findings: ranked, overlay, overlayUnavailable });
+  }
+  const checks = new Map<
+    string,
+    ReturnType<typeof calibrationFor> & { surface: string; check: string; emitted: number }
+  >();
+  for (const screen of reviewed)
+    for (const { kind } of screen.candidates) {
+      const key = `${screen.surface}:${kind}`;
+      const tally = checks.get(key) ?? {
+        surface: screen.surface,
+        check: kind,
+        emitted: 0,
+        ...calibrationFor(screen.surface, kind),
+      };
+      tally.emitted++;
+      checks.set(key, tally);
+    }
+  for (const surface of new Set(reviewed.map((screen) => screen.surface))) {
+    for (const check of designCheckKinds) {
+      const key = `${surface}:${check}`;
+      if (!checks.has(key))
+        checks.set(key, { surface, check, emitted: 0, ...calibrationFor(surface, check) });
+    }
+  }
   const report = {
     version: 1,
-    screens,
+    screens: reviewed,
     unavailable,
     scales: [...runScales.values()],
+    checks: [...checks.values()],
     comparisons,
-    ladders: (plan.ladders ?? []).map((ladder) => compareTypeLadder(ladder, frames)),
+    ladders,
     densityBoundary:
       "Control inventory per 100,000 square CSS pixels or points; different sources are not interchangeable.",
   };
+  const cell = (input: string | number) =>
+    String(input).replaceAll("|", "&#124;").replace(/\s+/g, " ");
+  const census = new Map<string, Set<string | number>>();
+  for (const use of report.scales) {
+    const key = [use.surface, use.theme, use.fontScale ?? "unknown", use.scale].join(" | ");
+    const values = census.get(key) ?? new Set();
+    values.add(use.value);
+    census.set(key, values);
+  }
+  const markdown = [
+    "# Design review",
+    `Ranks at most ten candidates per pose. ${allChecks ? "Includes opt-in checks." : "Only checks with at least ten judged product flags and at least 70% useful are shown by default."}`,
+    "No ranked finding does not mean the screen passed a design review.",
+    "## Scale census",
+    "| Surface | Theme | Text scale | Measure | Distinct values | Values |",
+    "|---|---|---:|---|---:|---|",
+    ...[...census]
+      .toSorted(([a], [b]) => a.localeCompare(b))
+      .map(([key, values]) => `| ${key} | ${values.size} | ${[...values].map(cell).join(", ")} |`),
+    "## Checks",
+    "| Surface | Check | Candidates | Useful / judged | Default |",
+    "|---|---|---:|---:|---|",
+    ...report.checks
+      .toSorted((a, b) => a.check.localeCompare(b.check))
+      .map(
+        (check) =>
+          `| ${check.surface} | ${cell(check.check)} | ${check.emitted} | ${check.sample ? `${check.useful}/${check.sample} (${round(100 * check.rate!)}%)` : "not calibrated"} | ${check.byDefault ? "on" : "opt-in"} |`,
+      ),
+    "## Ranked findings",
+    ...reviewed.flatMap((screen) => [
+      `### ${cell(screen.path)}${screen.overlay ? ` ([numbered picture](${screen.overlay}))` : ""}`,
+      ...screen.findings.map(
+        (f) => `${f.number}. ${f.summary}: ${cell(f.elements[0]?.name ?? "")}. ${cell(f.detail)}`,
+      ),
+      ...(!screen.findings.length ? ["No ranked findings."] : []),
+    ]),
+    "## Outlier locations (candidates, not confirmed faults)",
+    "| Pose | Scale | Value | Visible uses | First example |",
+    "|---|---|---|---:|---|",
+    ...reviewed.flatMap((screen) =>
+      screen.outliers.map(
+        ({ sample, count }) =>
+          `| ${cell(screen.path)} | ${sample.scale} | ${cell(sample.value)} | ${count} | ${cell(sample.name)} |`,
+      ),
+    ),
+  ]
+    .join("\n\n")
+    .replaceAll("|\n\n|", "|\n|");
+  await NodeFSP.writeFile(NodePath.join(out, "design-review.md"), markdown + "\n", { flag: "wx" });
   await NodeFSP.writeFile(
     NodePath.join(out, "design-run.json"),
     JSON.stringify(report, null, 2) + "\n",
@@ -322,15 +493,19 @@ if (import.meta.main) {
       out: { type: "string" },
       plan: { type: "string" },
       overlays: { type: "boolean" },
+      "all-checks": { type: "boolean" },
     },
   });
   const root = positionals[0];
   if (!root || positionals.length !== 1 || !values.out)
-    throw new Error("design-run.ts <capture-root> --out <new-output> [--plan <json>] [--overlays]");
+    throw new Error(
+      "design-run.ts <capture-root> --out <new-output> [--plan <json>] [--overlays] [--all-checks]",
+    );
   await runDesignReport(
     root,
     values.out,
     values.plan ? (JSON.parse(await NodeFSP.readFile(values.plan, "utf8")) as Plan) : emptyPlan,
     values.overlays,
+    values["all-checks"],
   );
 }

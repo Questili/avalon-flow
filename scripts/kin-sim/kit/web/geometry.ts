@@ -111,6 +111,7 @@ export function spacingAndButtons(screen: Screen, findings: Array<Finding>) {
   const blocks = new Map<number, Array<ElementRef>>();
   for (const run of screen.runs) {
     let anchor = screen.nodes[run.element]!;
+    if (anchor.avatar) continue;
     while (anchor.display === "inline" || anchor.display === "contents") {
       const parent = screen.nodes[anchor.parent];
       if (parent === undefined) break;

@@ -110,19 +110,22 @@ export function webReviewInputs(screen: Screen) {
       .map(only)
       .filter(
         (c) =>
-          c.icon ||
-          c.control ||
-          c.button ||
-          runsByNode.has(c.i) ||
-          c.heading ||
-          (c.text && (c.role !== "region" || (/flex|grid/.test(n.display) && n.role !== "main"))),
+          (!c.avatar || c.control) &&
+          (c.icon ||
+            c.control ||
+            c.button ||
+            runsByNode.has(c.i) ||
+            c.heading ||
+            (c.text &&
+              (c.role !== "region" || (/flex|grid/.test(n.display) && n.role !== "main")))),
       );
     return [{ n, members }];
   });
   const seenHeadings = new Set<number>();
   const text = screen.runs.flatMap((run) => {
     const n = screen.nodes[run.element]!;
-    if (!visibleIds.has(n.i) || n.icon || ancestor(n, (p) => p.tag === "svg")) return [];
+    if (!visibleIds.has(n.i) || n.avatar || n.icon || ancestor(n, (p) => p.tag === "svg"))
+      return [];
     const heading = ancestor(n, (p) => !!p.heading);
     const scope = ancestor(n, (p) =>
       ["main", "dialog", "section", "navigation", "sidebar"].includes(p.role),
@@ -230,7 +233,15 @@ export function webReviewInputs(screen: Screen) {
       ),
     ].toSorted((a, b) => a - b),
     controls: usableControls.map((n) => element(n)),
-    icons: visible.filter((n) => n.icon).map((n) => element(n)),
+    icons: visible
+      .filter(
+        (n) =>
+          (n.uiIcon || (n.icon && !n.text && Math.abs(n.rect.width - n.rect.height) <= 1)) &&
+          !n.avatar &&
+          n.rect.width <= 48 &&
+          n.rect.height <= 48,
+      )
+      .map((n) => element(n)),
     fills,
     zoomInputs:
       screen.viewport.width <= 480
