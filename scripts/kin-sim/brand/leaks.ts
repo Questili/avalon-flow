@@ -1,11 +1,18 @@
 // @effect-diagnostics nodeBuiltinImport:off -- small browser audit against the pixels the capture writes.
+import { t3ConnectTroubleshootingUrl } from "@t3tools/contracts";
 import type { Page } from "playwright-core";
+import { hostAudit } from "../capture/host-audit.ts";
 import { matchUpstreamMarks, type BrandRect } from "./marks.ts";
 
-export const upstreamText = "(?:[a-z0-9-]+\\.)*t3\\.codes\\b|\\bT3(?:\\s+Code)?\\b";
+const troubleshooting = new URL(t3ConnectTroubleshootingUrl("the-hosts-tunnel-is-offline"));
+const upstreamRepo =
+  troubleshooting.host + troubleshooting.pathname.split("/").slice(0, 3).join("/");
+export const upstreamText =
+  RegExp.escape(upstreamRepo) +
+  "\\b|(?:[a-z0-9-]+\\.)*t3\\.codes\\b|\\bT3(?:[ \\t]+(?:Code|Chat))?\\b";
 
 export interface TextLeak {
-  readonly kind: "dom" | "accessibility" | "title";
+  readonly kind: "dom" | "accessibility" | "title" | "ocr" | "link";
   readonly text: string;
   readonly element: string;
   readonly rect?: BrandRect;
@@ -81,6 +88,19 @@ function readPaintedElements(pattern: string) {
       )
         regions.push({ element: label(el), rect });
     }
+    if (el instanceof HTMLAnchorElement) {
+      const url = URL.parse(el.href);
+      // Query strings and fragments can contain credentials; never retain them.
+      if (
+        url &&
+        /^https?:$/.test(url.protocol) &&
+        [...(url.host + url.pathname).matchAll(expression)].length
+      ) {
+        const rect = rectFor(box, el);
+        if (rect)
+          text.push({ kind: "link", text: url.origin + url.pathname, element: label(el), rect });
+      }
+    }
     const fields = [
       el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
         ? el.type === "password"
@@ -153,7 +173,24 @@ async function accessibilityLeaks(page: Page, pattern: RegExp): Promise<TextLeak
   }
 }
 
-export async function checkBrandLeaks(page: Page, shot: Buffer) {
+function pixelLeaks(transcript: string): TextLeak[] {
+  const pattern = new RegExp(upstreamText, "gi");
+  return [...new Set(transcript.match(pattern) ?? [])].map((text) => ({
+    kind: "ocr",
+    element: "screenshot pixels",
+    text,
+  }));
+}
+
+export async function checkBrandLeaks(page: Page, shot: Buffer, transcript?: string) {
+  let pixels = transcript;
+  if (pixels === undefined)
+    await (
+      await hostAudit()
+    )(shot, (text) => {
+      pixels = text;
+    });
+  if (pixels === undefined) throw new Error("Brand audit did not receive screenshot OCR");
   const pattern = new RegExp(upstreamText, "gi");
   const { text, regions } = await page.evaluate(readPaintedElements, upstreamText);
   const title = await page.title();
@@ -167,6 +204,7 @@ export async function checkBrandLeaks(page: Page, shot: Buffer) {
         element: "document title",
       })),
       ...text,
+      ...pixelLeaks(pixels),
       ...(await accessibilityLeaks(page, pattern)),
       ...(await matchUpstreamMarks(shot, regions)),
     ],

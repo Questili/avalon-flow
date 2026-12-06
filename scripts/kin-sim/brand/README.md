@@ -29,19 +29,36 @@ copies or put credentials in them. No cache is committed.
 node scripts/kin-sim/brand/sweep.ts NAME /absolute/new/output-directory
 ```
 
-This opens one headless browser for the hosted web brand review. It captures two
+This opens one headless browser for the scoped host web brand review. It captures two
 widths, audits every PNG for the machine name before writing it, and closes the
 browser. Run `kin-sim down --instance NAME` when done. The sweep kit has brand
 evidence only. Ordinary web captures also run the existing design kit.
 
-The brand audit scans paint-visible DOM text, browser accessibility names,
-browser title, and rendered image regions against upstream logos/icons. Image
-matches are template candidates with coordinates/similarity, not an OCR verdict.
-The sweep checks the bootstrap icon links and PWA manifest separately from the
-page raster. It does not claim to inspect text painted inside arbitrary canvas
-content, offscreen content, clipped images, browser/OS chrome pixels, or embedded
-cross-origin frames. Legacy entries without provenance show “Brand unknown” in
-the gallery; phone entries only claim a JS brand when Metro provenance is known.
+The brand audit scans paint-visible DOM text, accessibility names, link targets,
+the document title, screenshot pixels (local Tesseract), and rendered regions
+for known upstream logos and icons. Link receipts omit query and fragment.
+Tesseract also guards the saved PNGs against the machine name: the sweep reuses
+that transcript and stores only matched brand terms, not the full OCR output.
+OCR can miss small or low-contrast type; logo matches are template candidates.
+The sweep separately checks the bootstrap icon links and PWA manifest. It does
+not scan offscreen content or browser/OS chrome.
+
+Pass a comma-separated list of IDs, for example
+`profile-devices,stored-device-labels,computer-appearance,connection-diagnosis,boot-failure`.
+The deep scenarios in [scenarios/_brand](../scenarios/_brand/) require an
+Avalon Flow host build. They drill into Profile and This computer settings, use
+an isolated teammate browser session, and exercise hosted-server or
+browser-level faults. See each pose's `kit.json` for source (DOM, OCR, link,
+title, image) and state evidence. Some cases use explicitly labelled fixtures,
+including stored device labels and the scoped provider callback renderer; they
+do not prove real phone binaries, OAuth, or relay services. The exploratory
+`sidebar-disk` and `provider-disabled` probes are opt-in until their
+controls are reproducible. The
+synthetic connection diagnosis runs at 390 only; the wide client's saved row
+did not expose the same Details control.
+
+Legacy entries without provenance show “Brand unknown” in the gallery; phone
+entries only claim a JS brand when Metro provenance is known.
 
 ## Desktop and phone
 
