@@ -257,6 +257,10 @@ export function browserReader() {
           /^(primary|default|solid)$/.test(primaryHint) ||
           el.matches("[data-primary=true], .bg-primary"),
         replaced: el.matches("img, svg, video, canvas, object, embed, iframe, picture"),
+        contentBackground:
+          css.backgroundImage.includes("url(") &&
+          (el.matches('[role="img"]') ||
+            (!el.matches("html, body") && css.backgroundRepeat === "no-repeat")),
         display: css.display,
         float: css.cssFloat,
         overflowX: css.overflowX,

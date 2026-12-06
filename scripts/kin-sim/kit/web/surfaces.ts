@@ -267,7 +267,7 @@ export function surfaceMeasures(screen: Screen, paint: Paint | null, findings: A
   for (const n of screen.nodes) {
     if (
       n.visibleRect !== null &&
-      (n.replaced || n.control || (n.image !== "none" && n.image.includes("url("))) &&
+      (n.replaced || n.control || n.contentBackground) &&
       area(n.visibleRect) > 0
     )
       content.push(n.visibleRect);
