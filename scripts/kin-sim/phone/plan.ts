@@ -1,6 +1,7 @@
 import type { PhoneStep } from "../capture/phone.ts";
 import type { SimScenario } from "../types.ts";
 import { overrides } from "./overrides/chat-shell.ts";
+import { messagesMoneyOverride } from "./overrides/messages-money.ts";
 import type { PhoneWitness } from "./witness.ts";
 
 export function planPhone(
@@ -13,7 +14,9 @@ export function planPhone(
   readonly link: string;
   readonly startWithShelfClosed: boolean;
 } {
-  const override = scenario.covers.length === 1 ? overrides[scenario.covers[0]!] : undefined;
+  const override =
+    messagesMoneyOverride(scenario) ??
+    (scenario.covers.length === 1 ? overrides[scenario.covers[0]!] : undefined);
   if (override && "unavailable" in override) throw new Error(`Cannot run: ${override.unavailable}`);
   const raw = override?.route ?? scenario.open.phone;
   const prefix = `${scheme}://`;
