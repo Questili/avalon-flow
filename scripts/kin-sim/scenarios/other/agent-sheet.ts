@@ -33,7 +33,10 @@ const muteSteps = [...agentSheetReady.steps, { do: "tap", target: "Mute notifica
 export const agentSheetMutePending = {
   ...agentSheetReady,
   id: "other.agent-sheet.mute-pending",
-  webProof: otherWebProof("other.agent-sheet.mute-pending"),
+  webProof: {
+    ...otherWebProof("other.agent-sheet.mute-pending"),
+    witness: [{ target: "role:switch:Mute notifications", disabled: true }],
+  },
   title: "Agent chat details: the mute change is in flight",
   covers: ["web.agent-sheet.pending"],
   rules: [hang(mute)],

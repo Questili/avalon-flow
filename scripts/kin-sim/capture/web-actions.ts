@@ -71,7 +71,7 @@ export function targetOf(root: Root, input: string, action: Step["do"] = "wait")
       "radio",
       "combobox",
     ] as const;
-    const name = new RegExp(`^${RegExp.escape(target)}(?:$|\\s|:)`);
+    const name = new RegExp(`^${RegExp.escape(target)}(?:$|\\s|[,:.])`);
     return roles.reduce(
       (loc, role) => loc.or(root.getByRole(role, { name })),
       root.locator('button, [role="menuitem"], [role="option"], summary').filter({ hasText: name }),

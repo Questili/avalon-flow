@@ -237,7 +237,6 @@ async function captureWeb(
       ({ target, hidden, disabled, within }) =>
         !hidden && disabled === undefined && !within && textOf(target) === textOf(settled),
     ) &&
-    !proof?.check &&
     !proof?.after?.some(
       (step) => step.do === "check" && textOf(step.anchor.target) !== textOf(settled),
     )

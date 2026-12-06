@@ -60,6 +60,7 @@ describe("web proof", () => {
           <button type="button" onclick="document.querySelector('#file').click()">Pick file</button>
           <input type="file" id="file" hidden>
           <button type="button" onclick="this.disabled=true">Save draft</button>
+          <a href="#chat" aria-label="Chief of staff, agent. Wrote the brief.">Chief of staff</a>
           <div style="height:900px"></div><p>State below the fold</p>
         </main>`);
       await expect(checkAnchor(page, { target: "Clipped state" })).rejects.toThrow(
@@ -114,6 +115,8 @@ describe("web proof", () => {
         },
       );
       expect(await page.locator("#file").inputValue()).toContain("paper.txt");
+      await webAction(page, sim, { do: "tap", target: "Chief of staff" });
+      expect(new URL(page.url()).hash).toBe("#chat");
       await webAction(page, sim, { do: "tap", target: "Save draft" });
       await checkAnchor(page, { target: "role:button:Save draft", disabled: true });
     } finally {
