@@ -237,38 +237,74 @@ async function removeFixtureConnection(host: Host, session: PhoneSession) {
   }
   if (!phone) throw new Error("Could not identify This phone as belonging to this isolated host");
   await session.run("press", ref(phone, screen));
-  await session.run("wait", "text", "This phone", "12000");
+  const android = session.platform === "android";
+  await session.run("wait", "text", android ? server : "This phone", "12000");
   screen = await session.snapshot();
-  if (
-    !screen.nodes.some(
-      (node) => visible(node) && node.label?.includes(label) && node.label.includes(server),
-    )
-  ) {
+  if (!hasFixtureAddress(screen, label, server, android))
     throw new Error("This phone does not show the expected isolated loopback address");
-  }
-  const exit = fixtureButton(screen, `Sign out of ${label}`, session.platform === "android");
+  const exit = fixtureButton(screen, `Sign out of ${label}`, android);
   if (!exit) throw new Error("Cannot identify a unique sign-out control safely");
   await session.run("press", ref(exit, screen));
   const detailText = ` on ${label} and removes the chats it holds.`;
-  if (session.platform === "android") await session.run("wait", "text", detailText.trim(), "5000");
+  if (android) await session.run("wait", "text", detailText.trim(), "5000");
   else await session.run("alert", "wait", "5000");
   const confirmation = await session.snapshot();
   const detail = confirmation.nodes.some(
     (node) => visible(node) && node.label?.includes(detailText),
   );
-  const finish = fixtureButton(confirmation, "Sign out", session.platform === "android");
+  const finish = fixtureButton(confirmation, "Sign out", android);
   if (!detail || !finish) {
-    if (session.platform === "android") await session.run("back");
-    else await session.run("alert", "dismiss");
+    if (android) {
+      const cancel = fixtureButton(confirmation, "Cancel", true);
+      if (cancel) await session.run("press", ref(cancel, confirmation));
+    } else await session.run("alert", "dismiss");
     throw new Error("Refusing to sign out: the confirmation did not name only the isolated host");
   }
   await session.run("press", ref(finish, confirmation));
   await session.open(session.link(`kin/${encodeURIComponent(seed.environmentId)}/${ORG}/chats`));
 }
 
+export function hasFixtureAddress(
+  screen: AxSnapshot,
+  label: string,
+  server: string,
+  android: boolean,
+) {
+  if (android && !screen.appBundleId) return false;
+  const nodes = screen.nodes.filter(
+    (node) =>
+      visible(node) &&
+      (!android || (node.bundleId === screen.appBundleId && node.visibleToUser !== false)),
+  );
+  if (!android)
+    return nodes.some((node) => node.label?.includes(label) && node.label.includes(server));
+
+  const names = nodes.filter((node) => node.label === label);
+  const parent = names[0]?.parentIndex;
+  return (
+    names.length === 1 &&
+    parent !== undefined &&
+    nodes.some((node) => node.parentIndex === parent && node.label === server)
+  );
+}
+
 export function fixtureButton(snapshot: AxSnapshot, label: string, android: boolean) {
-  const matches = snapshot.nodes.filter(
-    (node) => visible(node) && button(node) && node.label === label,
+  const nodes = snapshot.nodes.filter(
+    (node) =>
+      visible(node) &&
+      (!android ||
+        (snapshot.appBundleId &&
+          node.bundleId === snapshot.appBundleId &&
+          node.visibleToUser !== false &&
+          node.enabled !== false)),
+  );
+  const labelParents = new Set(
+    android ? nodes.filter((node) => node.label === label).map((node) => node.parentIndex) : [],
+  );
+  const matches = nodes.filter(
+    (node) =>
+      button(node) &&
+      (node.label === label || (node.index !== undefined && labelParents.has(node.index))),
   );
   if (matches.length === 1) return matches[0];
   if (android && matches.length > 1) {

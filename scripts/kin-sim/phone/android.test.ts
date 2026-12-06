@@ -1,6 +1,12 @@
 import { expect, it } from "vite-plus/test";
 import { androidAxInPoints, androidDock, androidPhoneType, androidViewport } from "./android-ax.ts";
-import { fixtureButton, phoneSession, type AxNode, type AxSnapshot } from "./connection.ts";
+import {
+  fixtureButton,
+  hasFixtureAddress,
+  phoneSession,
+  type AxNode,
+  type AxSnapshot,
+} from "./connection.ts";
 import { PhoneRecipeRefusal, planPhone } from "./plan.ts";
 import { requirePhoneAppearance, requireRenderedWitness } from "./rendered-witness.ts";
 import { androidPhoneLedger } from "./report.ts";
@@ -80,6 +86,45 @@ it("accepts duplicate native nodes for one sign-out button only on Android", () 
   expect(
     fixtureButton(snapshot([first, { ...duplicate, rect: rect(0, 0, 20, 20) }]), "Sign out", true),
   ).toBeUndefined();
+  const composeButton = node({ index: 17, kind: "button" });
+  const label = node({ index: 18, parentIndex: 17, kind: "text", label: "Sign out" });
+  expect(fixtureButton(snapshot([composeButton, label]), "Sign out", true)).toBe(composeButton);
+  expect(fixtureButton(snapshot([composeButton, label]), "Sign out", false)).toBeUndefined();
+  expect(
+    fixtureButton(
+      snapshot([composeButton, { ...label, bundleId: "com.android.systemui" }]),
+      "Sign out",
+      true,
+    ),
+  ).toBeUndefined();
+});
+
+it("links Android's separate sign-out name and address to the same list row", () => {
+  const name = "Ambermill Studio test host";
+  const address = "10.0.2.2:15160";
+  const nameNode = node({ label: name, parentIndex: 50 });
+  const addressNode = node({ label: address, parentIndex: 50 });
+  expect(hasFixtureAddress({ nodes: [nameNode, addressNode] }, name, address, true)).toBe(false);
+  expect(hasFixtureAddress(snapshot([nameNode, addressNode]), name, address, true)).toBe(true);
+  expect(
+    hasFixtureAddress(
+      snapshot([nameNode, { ...addressNode, parentIndex: 51 }]),
+      name,
+      address,
+      true,
+    ),
+  ).toBe(false);
+  expect(
+    hasFixtureAddress(
+      snapshot([nameNode, { ...nameNode, parentIndex: 51 }, addressNode]),
+      name,
+      address,
+      true,
+    ),
+  ).toBe(false);
+  expect(
+    hasFixtureAddress(snapshot([node({ label: name + ", " + address })]), name, address, false),
+  ).toBe(true);
 });
 
 it("uses Android role, text, resource ID and real viewport geometry", () => {
