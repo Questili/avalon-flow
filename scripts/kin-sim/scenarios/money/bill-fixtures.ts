@@ -61,10 +61,6 @@ export function batchRules(state: "mixed" | "dismissed" | "many") {
   } satisfies (typeof KinBillsListResult.Encoded)["batches"][number];
   if (state === "many")
     return [
-      {
-        ...replace(billList, { batches: [summary], bills: [] }, { cursor: 50, needsFirst: true }),
-        id: "money-bill-batches-earlier",
-      },
       replace(
         billList,
         {

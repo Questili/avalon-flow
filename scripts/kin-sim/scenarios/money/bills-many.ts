@@ -3,7 +3,7 @@ import { batchRules } from "./bill-fixtures.ts";
 
 export default scene(
   "bills.batches-many",
-  "Many scanned-bill batches, plus an earlier page",
+  "Many scanned-bill batches with earlier bills available",
   "money?bills=true",
   "Earlier bills",
   {
