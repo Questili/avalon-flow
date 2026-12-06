@@ -41,17 +41,17 @@ export const companyRecipes = {
       rules: [reject(profile, "not_allowed", "Company details are private")],
     }),
     loading: shot(route, "Loading company details"),
-    ...failureFamily("profile", (text, kind) => {
-      if (kind === "device-refused" || kind === "not-allowed")
-        return unavailable(
-          "The profile hook maps both refusals to the page-level permission copy; the per-error detail is not rendered.",
-        );
-      if (kind === "gone")
-        return unavailable(
-          "The profile hook discards the not-found cause as gone. The page renders the generic connection error instead of the requested gone copy.",
-        );
-      return shot(route, text);
-    }),
+    ...failureFamily(
+      "profile",
+      ["offline", "busy", "device-refused", "not-allowed"],
+      (text, kind) => {
+        if (kind === "device-refused" || kind === "not-allowed")
+          return unavailable(
+            "The profile hook maps both refusals to the page-level permission copy; the per-error detail is not rendered.",
+          );
+        return shot(route, text);
+      },
+    ),
     empty: shot(route, "Nothing here yet. Add what goes on your invoices", {
       setup: countryRules,
     }),
@@ -73,7 +73,7 @@ export const companyRecipes = {
         ),
       ],
     }),
-    ...failureFamily("timezone", (text, kind) =>
+    ...failureFamily("timezone", ["offline", "busy", "device-refused"], (text, kind) =>
       shot(
         route,
         kind === "offline" || kind === "busy"

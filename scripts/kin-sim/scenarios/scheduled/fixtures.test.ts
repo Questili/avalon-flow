@@ -10,7 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 import phoneCatalogue from "../../catalogue/phone.json" with { type: "json" };
 import webCatalogue from "../../catalogue/web.json" with { type: "json" };
 import { makeCard } from "./cards.ts";
-import { proofModules } from "./prove.ts";
+import { listScenarios } from "../../core/scenarios.ts";
 
 const replacementDecoders = new Map<string, (value: unknown) => unknown>([
   ["kin.scheduled.list", Schema.decodeUnknownSync(KinScheduledList)] as const,
@@ -22,7 +22,7 @@ const catalogue = new Map([...webCatalogue, ...phoneCatalogue].map((entry) => [e
 
 describe("Scheduled scenario fixtures", () => {
   it("loads through CORE, with a route for each claimed surface and unique rule ids", async () => {
-    const modules = await proofModules([]);
+    const modules = await listScenarios(import.meta.dirname);
     expect(modules.length).toBeGreaterThan(50);
     for (const { scenario } of modules) {
       for (const id of scenario.covers) {

@@ -816,6 +816,29 @@ kbd {
   overflow-x: auto;
 }
 
+.coverage-tiers .tier-compact {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .coverage-tiers .tier-wide {
+    display: none;
+  }
+  .coverage-tiers .tier-compact {
+    display: table-cell;
+  }
+  .coverage-tiers .tier-compact small {
+    display: block;
+    color: var(--muted);
+  }
+  table.coverage-tiers :is(th, td) {
+    padding-inline: 4px;
+  }
+  table.coverage-tiers th {
+    font-size: 11px;
+  }
+}
+
 @media (max-width: 650px) {
   header.top {
     flex-wrap: wrap;

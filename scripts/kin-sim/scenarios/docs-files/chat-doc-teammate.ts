@@ -39,5 +39,5 @@ export default scenario({
   covers: ["web.kin-chat.card.doc.teammate-view"],
   open: { web: "chat:chief", phone: "Home → Chats → Chief of staff → Welcome note draft" },
   setup,
-  settle: { text: "partial=Send to Rhea" },
+  settle: { text: "contains:Send to Rhea" },
 });

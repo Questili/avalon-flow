@@ -12,8 +12,8 @@ import { rowCases } from "./web-row-cases.ts";
 it("discovers each phone entry once with a role and a native path or steps, never a web URL", async () => {
   const scenarios = (await listScenarios(import.meta.dirname)).map(({ scenario }) => scenario);
   const phone = scenarios.filter((scenario) => scenario.open.phone !== undefined);
-  expect(phone).toHaveLength(557);
-  expect(new Set(phone.map((scenario) => scenario.covers[0])).size).toBe(557);
+  expect(phone).toHaveLength(508);
+  expect(new Set(phone.map((scenario) => scenario.covers[0])).size).toBe(508);
   const byId = new Map(phoneCatalogue.map((entry) => [entry.id, entry]));
   for (const scenario of phone) {
     expect(scenario.open.web).toBeUndefined();
@@ -29,20 +29,18 @@ it("distinguishes the common typed failures from a transport defect", () => {
   expect(problemRule("kin.lead.page", "failed:no-answer").action.kind).toBe("defect");
   expect(problemRule("kin.lead.page", "refused:device").action).toMatchObject({
     kind: "fail",
-    error: { _tag: "EnvironmentAuthorizationError", requiredScope: "kin:chat" },
+    error: {
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: "kin:chat",
+      requiredScope: "orchestration:read",
+    },
   });
-  for (const [state, reason] of [
-    ["failed:busy", "unavailable"],
-    ["refused:not-allowed", "not_allowed"],
-    ["failed:not-found", "not_found"],
-    ["failed:conflict", "conflict"],
-    ["failed:invalid", "invalid_state"],
-  ]) {
-    expect(problemRule("kin.lead.page", state!).action).toMatchObject({
-      kind: "fail",
-      error: { _tag: "KinChatError", reason },
-    });
-  }
+  expect(problemRule("kin.lead.page", "failed:busy").action).toMatchObject({
+    kind: "fail",
+    error: { _tag: "KinChatError", reason: "unavailable", message: "Avalon Flow is unavailable." },
+  });
+  expect(() => problemRule("kin.leads.list", "failed:conflict")).toThrow(/No evidenced/);
+  expect(() => problemRule("kin.leads.list", "failed:not-found")).toThrow(/No evidenced/);
 });
 
 it("hangs the shared waiting inbox, not the distinct chat stream", () => {

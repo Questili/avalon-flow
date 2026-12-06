@@ -6,12 +6,6 @@ export default settings({
   title: "Company mail: the sign-in window could not start",
   page: "connections",
   covers: [],
-  rules: [
-    chatFailure(
-      "kin.connections.signInStart",
-      "unavailable",
-      "The mailbox sign-in service is temporarily unavailable.",
-    ),
-  ],
+  rules: [chatFailure("kin.connections.signInStart", "unavailable", "Avalon Flow is unavailable.")],
   steps: [...beginCompanySignIn, scroll('css=section[aria-label="Account"] [role=alert]')],
 });

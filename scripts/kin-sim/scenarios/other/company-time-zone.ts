@@ -42,7 +42,7 @@ export const timeZoneFailure = {
   id: "other.company-time-zone.refused",
   title: "Company: change time zone is refused",
   covers: ["web.company-time-zone.failed-state-failed"],
-  setup: offered([readFault(timeZone, "refused")]),
+  setup: offered([readFault(timeZone, "busy")]),
   steps: [{ do: "tap", target: useZone }],
   settle: { text: "You cannot read this part of the studio." },
 } satisfies SimScenario;

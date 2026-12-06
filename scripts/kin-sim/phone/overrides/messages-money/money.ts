@@ -282,6 +282,11 @@ function sharedView(name: string): RecipeView | undefined {
   switch (name) {
     case "statement.applying":
       return on(finance, [tap("Scroll to end"), tap("Confirm all 1")], held("Confirm all 1"));
+    case "statement.password-locked":
+      return on(finance, [], {
+        text: "The password goes to Avalon Flow only.",
+        alongside: [{ text: "Password for Cedar-December.pdf", inViewport: true }],
+      });
     case "statement.password-sending":
       return on(
         finance,

@@ -6,5 +6,5 @@ export default scene("client-lead-read-only", {
   covers: ["phone.client.read-only"],
   as: "lead",
   open: { web: clientRoute, phone: phoneClient },
-  settle: `role=heading[name="${clientName}"]`,
+  settle: `role:heading:${clientName}`,
 });

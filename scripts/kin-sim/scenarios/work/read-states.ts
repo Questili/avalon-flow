@@ -1,3 +1,5 @@
+import { deviceScopeError } from "../../faults/authorization.ts";
+import { serverFailure } from "../../faults/scenario-rules.ts";
 import { faultMatrix } from "../../faults/index.ts";
 import type { SimRule, SimScenario, WebAnchor, WebAction } from "../../types.ts";
 
@@ -34,22 +36,7 @@ export type Fixture = SimScenario & {
 
 const matrix = faultMatrix();
 
-export type Failure =
-  | "offline"
-  | "refused"
-  | "refused-device"
-  | "gone"
-  | "changed"
-  | "busy"
-  | "invalid";
-
-const chatErrors = {
-  refused: { reason: "not_allowed", message: "This view isn't shared with you." },
-  gone: { reason: "not_found", message: "This record is gone." },
-  changed: { reason: "conflict", message: "This view has changed." },
-  busy: { reason: "unavailable", message: "The studio can't answer right now." },
-  invalid: { reason: "invalid_state", message: "Check the active filter and try again." },
-} as const;
+export type Failure = "offline" | "refused-device" | "busy";
 
 export function rule(
   method: string,
@@ -75,9 +62,9 @@ export function failureAction(method: string, state: Failure): SimRule["action"]
     case "offline":
       return matrixAction(method, "defect");
     case "refused-device":
-      return matrixAction(method, "EnvironmentAuthorizationError");
-    default:
-      return { kind: "fail", error: { _tag: "KinChatError", ...chatErrors[state] } };
+      return { kind: "fail", error: deviceScopeError(method) };
+    case "busy":
+      return { kind: "fail", error: serverFailure(method, "unavailable") };
   }
 }
 
@@ -85,24 +72,13 @@ const failureMarker = (state: Failure, what: string): Marker => {
   switch (state) {
     case "offline":
       return { text: `${what}. Check your connection to the server and try again.`, retry: true };
-    case "refused":
-      return { text: chatErrors.refused.message, retry: false };
     case "refused-device":
       return { text: "This device isn't allowed to do that.", retry: false };
-    case "gone":
-      return { text: "That isn't there any more.", retry: false };
-    case "changed":
-      return {
-        text: "This changed while you were looking at it. Here is the latest, so check it and try again.",
-        retry: false,
-      };
     case "busy":
       return {
         text: `${what}. Avalon Flow isn't answering right now. Try again in a moment.`,
         retry: true,
       };
-    case "invalid":
-      return { text: chatErrors.invalid.message, retry: false };
   }
 };
 

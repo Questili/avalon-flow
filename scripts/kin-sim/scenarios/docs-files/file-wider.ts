@@ -14,6 +14,7 @@ export default scenario({
       "Docs → Files → Private plate room → Galley notes actions → Move to… → Up one folder → Company → Move here",
   },
   setup: async (sim) => {
+    await folderInRoot(sim, "Company");
     const { id } = await folderInRoot(sim, shelf);
     await sim.rpc("owner", "kin.files.setAudience", { id, audience: "owners" });
     if (!(await listFiles(sim, { folderId: id })).items.some((item) => item.name === name)) {
@@ -21,9 +22,9 @@ export default scenario({
     }
   },
   steps: [
-    tap(shelf),
+    tap(`css=button[aria-label^="${shelf},"]`),
     tap(button("More actions for " + name)),
-    tap("menuitem=Move to…"),
+    tap("role:menuitem:Move to…"),
     tap(button("Up one folder")),
     tap(button("Company")),
     tap(button("Move here")),

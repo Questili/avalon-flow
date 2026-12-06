@@ -46,25 +46,7 @@ export function newClient(state: "saving" | "refused" | "extra-contact") {
         "web.work-forms-client-project-contact-milestone.variant-kincontactdetailcanadd-values",
       ],
     }[state],
-    ...(state === "extra-contact"
-      ? {}
-      : {
-          rules: [
-            rule(
-              "kin.work.createParty",
-              state === "saving"
-                ? { kind: "hang" }
-                : {
-                    kind: "fail",
-                    error: {
-                      _tag: "KinChatError",
-                      reason: "conflict",
-                      message: "A client already has that name: C-1.",
-                    },
-                  },
-            ),
-          ],
-        }),
+    ...(state === "saving" ? { rules: [rule("kin.work.createParty", { kind: "hang" })] } : {}),
     marker:
       state === "saving"
         ? { button: "Add client", disabled: true }

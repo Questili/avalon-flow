@@ -28,7 +28,7 @@ export default scenario({
             _tag: "KinChatError",
             reason: "not_found",
             privateNow: { by: "Rhea" },
-            message: "The brief is private now.",
+            message: "D-10 is private now: Rhea kept it to owners only.",
           },
         },
         { key: "D-10" },

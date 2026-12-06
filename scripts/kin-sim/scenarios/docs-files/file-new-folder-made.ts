@@ -15,6 +15,10 @@ export default scenario({
     const file = (await listFiles(sim)).items.find((item) => item.name === name);
     if (file !== undefined) await sim.rpc("owner", "kin.files.trash", { ids: [file.id] });
   },
-  steps: [tap(button("New folder")), type("textbox=Folder name", name), tap(button("Make folder"))],
+  steps: [
+    tap(button("New folder")),
+    type("role:textbox:Folder name", name),
+    tap(button("Make folder")),
+  ],
   settle: { text: "Made the folder " + name },
 });

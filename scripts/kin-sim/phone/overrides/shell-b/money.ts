@@ -83,7 +83,7 @@ export const moneyRecipes = {
       rules: [reject(datesRead, "not_allowed", "Money is not open")],
     }),
     loading: shot(dates, "Loading dates"),
-    ...failureFamily("dates", (_text, kind) =>
+    ...failureFamily("dates", ["offline", "busy", "device-refused", "not-allowed"], (_text, kind) =>
       kind === "offline"
         ? shot(dates, "Check your connection to the server", {
             witness: {
@@ -216,7 +216,7 @@ export const moneyRecipes = {
       rules: [replace("kin.work.files", { files: [], nextCursor: null })],
     }),
     "files-loading": file("Loading files"),
-    ...failureFamily("files", (text, kind) =>
+    ...failureFamily("files", ["offline", "busy", "device-refused", "not-allowed"], (text, kind) =>
       kind === "offline"
         ? file(text, {
             witness: { text, alongside: [{ text: "Couldn't load your files", inViewport: true }] },

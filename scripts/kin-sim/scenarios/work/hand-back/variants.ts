@@ -54,8 +54,8 @@ export function handBack(state: "ready" | "pending" | "failed") {
               kind: "fail",
               error: {
                 _tag: "KinChatError",
-                reason: "conflict",
-                message: "This task was already reassigned.",
+                reason: "unavailable",
+                message: "Avalon Flow is unavailable.",
               },
             },
         { key: "W-1" },

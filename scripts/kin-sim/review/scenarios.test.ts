@@ -1,6 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import { listScenarios } from "../core/scenarios.ts";
 import { planPhone } from "../phone/plan.ts";
+import { planMotion, webMarks } from "./web-plan.ts";
 import { adoptedMotion, reviewScenarios } from "./scenarios.ts";
 
 it("loads exactly forty priority interactions without manufacturing catalogue coverage", async () => {
@@ -9,9 +10,15 @@ it("loads exactly forty priority interactions without manufacturing catalogue co
   const marked = modules.filter(({ scenario }) => ids.has(scenario.id));
   expect(ids.size).toBe(40);
   expect(marked).toHaveLength(40);
+  expect(webMarks.size).toBe(38);
   for (const { scenario } of marked) {
     expect(scenario.motion, scenario.id).toBe(true);
     if (scenario.open.web) {
+      for (const width of [390, 1440]) {
+        const plan = planMotion(scenario, width);
+        expect(plan.main.as, scenario.id).toBe("owner");
+        expect(plan.action.target, scenario.id).not.toBe("");
+      }
       const proof = scenario.webProof;
       const actions = [
         ...(proof?.before ?? []),

@@ -1,14 +1,10 @@
 // @effect-diagnostics globalConsole:off - simulator fixture lint CLI.
-import { listScenarios } from "../core/scenarios.ts";
+import { listScenarios, type ScenarioModule } from "../core/scenarios.ts";
 import { methods } from "../core/methods.ts";
 import { assertWireRule } from "../core/rules.ts";
 import { lintRuleMessage } from "./messages.ts";
 
-export async function lintScenarios(only?: string) {
-  const scenarios = (await listScenarios()).filter(
-    ({ scenario }) => only === undefined || scenario.id === only,
-  );
-  if (scenarios.length === 0) throw new Error(`No scenario ${only}`);
+export function checkScenarioFaults(scenarios: ReadonlyArray<ScenarioModule>) {
   const failures: string[] = [];
   const names = methods.map(({ method }) => method);
   let count = 0;
@@ -27,6 +23,15 @@ export async function lintScenarios(only?: string) {
       }
     }
   }
+  return { count, failures };
+}
+
+export async function lintScenarios(only?: string) {
+  const scenarios = (await listScenarios()).filter(
+    ({ scenario }) => only === undefined || scenario.id === only,
+  );
+  if (scenarios.length === 0) throw new Error(`No scenario ${only}`);
+  const { count, failures } = checkScenarioFaults(scenarios);
   if (failures.length > 0) {
     for (const failure of failures) console.error(failure);
     throw new Error(

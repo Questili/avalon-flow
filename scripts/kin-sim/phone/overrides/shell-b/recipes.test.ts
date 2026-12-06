@@ -30,7 +30,7 @@ describe("shell-b native recipes", () => {
         }),
       )
     ).flat();
-    expect(assigned).toHaveLength(164);
+    expect(assigned).toHaveLength(146);
     const covers = new Set(assigned.flatMap((scenario) => scenario.covers));
     for (const id of Object.keys(shellBOverrides)) expect(covers.has(id), id).toBe(true);
     const withoutRecipe = assigned.flatMap((scenario) => {

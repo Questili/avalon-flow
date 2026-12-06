@@ -58,12 +58,4 @@ export const failures = {
     "You can't do that here.",
   ],
   gone: [(m: string) => reject(m, "not_found", "No matching entry."), "That isn't there any more."],
-  conflict: [
-    (m: string) => reject(m, "conflict", "This has changed."),
-    "This changed while you were looking at it.",
-  ],
-  invalid: [
-    (m: string) => reject(m, "invalid_state", "Check the details and try again."),
-    "Check the details and try again.",
-  ],
 } satisfies Record<string, readonly [(method: string) => SimRule, string]>;

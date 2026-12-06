@@ -3,7 +3,7 @@ import { as, at, button, css, defect, hang, replace, scenario, tap } from "./fix
 
 const project = "P-1";
 const open = {
-  web: `/kin/:environmentId/:orgId/clients?project=${project}`,
+  web: `clients?project=${project}`,
   phone: `kin/:environmentId/:orgId/projects/${project}`,
 };
 const match = { scope: { project } };
@@ -40,9 +40,11 @@ const pulseRead = (facts: ReadonlyArray<typeof fact>) => {
   ];
 };
 const change = "kin.pulse.handle";
+const pulseSubscription = replace("kin.pulse.subscribe", null, match).id;
 const pulse = {
   urgent: scenario("pulse-project", "A late task needs attention on its project", [], open, {
     rules: pulseRead([fact]),
+    webProof: { expectedRules: [pulseSubscription] },
     expect: "Check the paper swatches",
   }),
   pending: scenario(
@@ -62,6 +64,7 @@ const pulse = {
         ]),
         hang(change),
       ],
+      webProof: { expectedRules: [pulseSubscription, hang(change).id] },
       steps: [
         tap(
           css(
@@ -81,6 +84,7 @@ const pulse = {
     open,
     {
       rules: [...pulseRead([fact]), defect(change)],
+      webProof: { expectedRules: [pulseSubscription, defect(change).id] },
       steps: [tap(button("I've got it"))],
       expect: "Couldn't save that. Check your connection to the server and try again.",
     },
@@ -93,6 +97,7 @@ const pulse = {
         subject: { ...fact.subject, title: `Paper swatch check ${index + 1}` },
       })),
     ),
+    webProof: { expectedRules: [pulseSubscription] },
     expect: "Paper swatch check 1",
   }),
 };

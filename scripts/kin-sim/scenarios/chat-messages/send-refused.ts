@@ -10,12 +10,7 @@ export default chatScenario("send-refused", "Message refused by the host", {
     ...phone("message.pending-failed"),
   ],
   rules: [
-    chatError(
-      "send-refused",
-      "kin.messages.send",
-      "not_allowed",
-      "Only readers are allowed in this chat.",
-    ),
+    chatError("send-refused", "kin.messages.send", "not_allowed", "Chat operation not allowed."),
   ],
   steps: sendSteps("Can we move the print pickup to Thursday?"),
   settle: { text: "Not sent: you can't post here" },

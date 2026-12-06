@@ -3,11 +3,13 @@
 Generate the current inventory from the checkout, then check that the committed output is current:
 
 ```sh
-node scripts/kin-sim/catalogue/generate.ts --stats
+node scripts/kin-sim/catalogue/generate.ts
 vp fmt scripts/kin-sim/catalogue
 node scripts/kin-sim/catalogue/generate.ts --check
 vp test run scripts/kin-sim/catalogue/*.test.ts
 ```
+
+Use `generate.ts --stats` for a read-only census, or `--check --stats` to also verify the tracked files.
 
 The active files are `web-kin.json` (including the native desktop shell), `phone-kin.json` and `web-t3.json`. Use `readCatalogue()` rather than importing the arrays: it selects the active inventory and preserves metadata. A desktop build can also show web-rendered entries; the `surface` identifies the renderer, not the build. Product categories and build counts can overlap. Neither a source anchor nor a role grant is evidence of a capture, a working scenario, or access to a particular record.
 

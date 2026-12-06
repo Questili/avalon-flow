@@ -13,7 +13,7 @@ import {
 } from "./shared.ts";
 
 type Read = "deal" | "deals";
-type Failure = "offline" | "busy" | "changed" | "invalid";
+type Failure = "offline" | "busy";
 
 const reads = {
   deal: {
@@ -62,33 +62,38 @@ export function readNotice(kind: Read, reason: "not_allowed" | "not_found") {
       ...(kind === "deal" ? ["phone.deal.gone"] : ["phone.deals.not-read"]),
     ],
     open: target.open,
-    rules: [fail(`kin.work.${kind}`, reason, "This deal is not available.")],
+    ...(reason === "not_found"
+      ? {
+          open: {
+            web: dealRoute.replace("DL-501", "DL-99999"),
+            phone: phoneDeal.replace("DL-501", "DL-99999"),
+          },
+        }
+      : {
+          rules: [
+            fail(
+              `kin.work.${kind}`,
+              reason,
+              "Deals are for the owner, co-owners and teammates with Clients on.",
+            ),
+          ],
+        }),
     settle: target.gone,
   });
 }
-
-export const invalidWords = "This deal filter is no longer valid.";
-export const changedWords =
-  "This changed while you were looking at it. Here is the latest, so check it and try again.";
 
 export function readFailure(method: string, failure: Failure, match?: unknown) {
   switch (failure) {
     case "offline":
       return noAnswer(method, match);
     case "busy":
-      return fail(method, "unavailable", "The deal service is busy.", match);
-    case "changed":
-      return fail(method, "conflict", "The deal changed since it was read.", match);
-    case "invalid":
-      return fail(method, "invalid_state", invalidWords, match);
+      return fail(method, "unavailable", "Avalon Flow is unavailable.", match);
   }
 }
 
 export const failureWords = {
-  offline: "Deals didn't load.. Check your connection to the server and try again.",
-  busy: "Deals didn't load.. Avalon Flow isn't answering right now. Try again in a moment.",
-  changed: changedWords,
-  invalid: invalidWords,
+  offline: "contains:Check your connection to the server and try again.",
+  busy: "contains:Avalon Flow isn't answering right now. Try again in a moment.",
 } as const;
 
 export function failedRead(kind: Read, failure: Failure) {
@@ -97,11 +102,15 @@ export function failedRead(kind: Read, failure: Failure) {
     title: `${kind === "deal" ? "Deal page" : "Deals list"} read ${failure}`,
     covers: [
       `web.${target.id}.failed-kin-deals-loadfailed.${failure}`,
-      `${target.phone}.${target.failurePrefix}-${failure === "changed" ? "conflict" : failure}`,
+      `${target.phone}.${target.failurePrefix}-${failure}`,
     ],
     open: target.open,
     rules: [readFailure(`kin.work.${kind}`, failure)],
     settle: failureWords[failure],
+    webProof: {
+      witness: [{ target: failureWords[failure], scroll: true }, { target: "button:Try again" }],
+      expectedRules: [readFailure(`kin.work.${kind}`, failure).id],
+    },
   });
 }
 

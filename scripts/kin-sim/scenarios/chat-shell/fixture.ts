@@ -1,6 +1,6 @@
+import { deviceScopeError } from "../../faults/authorization.ts";
 import { Schema } from "effect";
 import {
-  AuthKinChatScope,
   KinChat,
   KinChatListEvent,
   KinOpenEvent,
@@ -40,11 +40,7 @@ export const unauthorized = (method: string): SimRule => ({
   match: { method },
   action: {
     kind: "fail",
-    error: {
-      _tag: "EnvironmentAuthorizationError",
-      message: "This device no longer has access.",
-      requiredScope: AuthKinChatScope,
-    },
+    error: deviceScopeError(method),
   },
 });
 

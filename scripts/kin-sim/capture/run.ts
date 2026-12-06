@@ -12,14 +12,15 @@ import * as Schema from "effect/Schema";
 import { Argument, Command, Flag } from "effect/cli";
 
 import { sourceBrand } from "../brand/copy.ts";
-import { sameBrand } from "../brand/state.ts";
+import { sameBrand, type SimBrand } from "../brand/state.ts";
 import { metroBrand } from "../brand/metro.ts";
-import { build as buildGallery } from "../gallery/build.ts";
+import { controlRequest } from "../core/instance.ts";
+import type { Simulator } from "../core/state.ts";
 import { listScenarios as authoredScenarios } from "../core/scenarios.ts";
 import { gitHead, instanceOf } from "../../kin-verify/instance.ts";
 import { capturePhonePose } from "../phone/capture.ts";
 import { phoneSession } from "../phone/connection.ts";
-import { phoneRole } from "../phone/plan.ts";
+import { phoneRole, planPhone } from "../phone/plan.ts";
 import examples from "./examples/index.ts";
 import { readHost, usingHost, type Host } from "./host.ts";
 import { withCleanup } from "./lifecycle.ts";
@@ -36,7 +37,14 @@ import {
   writeManifest,
 } from "./manifest.ts";
 import type { SimScenario, CaptureSurface, Theme, Variant } from "../types.ts";
-import { runWeb, signInWeb, webSizes } from "./web.ts";
+import {
+  isBrandedWeb,
+  preflightWeb,
+  runWeb,
+  signInWeb,
+  isUnprovenWebCapture,
+  webSizes,
+} from "./web.ts";
 import { hostAudit, requireFreeDisk } from "./host-audit.ts";
 
 const authoredSetup = (scenario: SimScenario) =>
@@ -57,19 +65,60 @@ const hasControlHooks = ({ webProof }: SimScenario) =>
 
 const themes: ReadonlyArray<Theme> = ["light", "dark"];
 type PhonePose = `${Theme}-${TextSize}`;
+type WebPoseName = `${Theme}-${number}`;
 const phonePoses = themes.flatMap((theme) =>
   phoneSizes.map((size) => ({ surface: "phone", theme, size }) as const),
 );
+const webPoses = themes.flatMap((theme) =>
+  webSizes.map(({ width }) => ({ surface: "web", theme, size: width }) as const),
+);
 
-export function parsePhonePoses(input: string): ReadonlySet<PhonePose> {
-  const known = new Set(phonePoses.map(({ theme, size }): PhonePose => `${theme}-${size}`));
-  const selected = new Set<PhonePose>();
+function parsePoses<Pose extends string>(
+  input: string,
+  known: ReadonlyArray<Pose>,
+  surface: string,
+) {
+  const selected = new Set<Pose>();
   for (const value of input.split(",")) {
-    const pose = [...known].find((candidate) => candidate === value.trim());
-    if (!pose) throw new Error(`Unknown phone pose "${value}"; use ${[...known].join(", ")}`);
+    const pose = known.find((candidate) => candidate === value.trim());
+    if (!pose) throw new Error(`Unknown ${surface} pose "${value}"; use ${known.join(", ")}`);
     selected.add(pose);
   }
   return selected;
+}
+
+export const parsePhonePoses = (input: string) =>
+  parsePoses(
+    input,
+    phonePoses.map(({ theme, size }): PhonePose => `${theme}-${size}`),
+    "phone",
+  );
+
+export const parseWebPoses = (input: string) =>
+  parsePoses(
+    input,
+    webPoses.map(({ theme, size }): WebPoseName => `${theme}-${size}`),
+    "web",
+  );
+
+export function assertReusableWebBrand(brand: SimBrand | undefined, unbranded = false) {
+  if (unbranded) {
+    if (brand?.variant !== "unbranded" || brand.profile !== "web")
+      throw new Error("--unbranded needs an instance started with up --unbranded");
+  } else if (!isBrandedWeb(brand)) {
+    throw new Error(
+      "Reused instance has no Avalon Flow web brand receipt. Use a branded instance, or pass --unbranded explicitly for diagnosis.",
+    );
+  }
+}
+
+export function preflightPhone(scenario: SimScenario, scheme: string) {
+  if (scenario.at || scenario.timeZone || scenario.locale) {
+    throw new Error(
+      "Phone timing recipes need the Hermes clock adapter; see scripts/kin-sim/time/README.md",
+    );
+  }
+  return planPhone(scenario, scheme);
 }
 
 const idPattern = /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/;
@@ -110,6 +159,7 @@ export interface CaptureOptions {
   readonly minFreeGiB?: number;
   readonly snapshotSeed?: boolean;
   readonly poses?: ReadonlySet<PhonePose>;
+  readonly webPoses?: ReadonlySet<WebPoseName>;
   readonly signal?: AbortSignal;
   readonly log?: (message: string) => void;
 }
@@ -120,6 +170,8 @@ const defaultOut = (commit: string) =>
 export async function capture(options: CaptureOptions): Promise<CaptureManifest> {
   if (options.poses && options.surface !== "phone")
     throw new Error("--poses requires --surface phone");
+  if (options.webPoses && options.surface !== "web")
+    throw new Error("--web-poses requires --surface web");
   process.env.KIN_VERIFY_HEADLESS ??= "1";
   const jobs = options.jobs ?? 3;
   const minFreeGiB = options.minFreeGiB ?? 15;
@@ -152,6 +204,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     options.reuseInstance === undefined
       ? undefined
       : await readHost(options.reuseInstance, process.env, true);
+  if (reused) assertReusableWebBrand(reused.brand, options.unbranded);
   const expectedWebBrand = reused
     ? reused.brand
     : options.surface === "phone"
@@ -169,7 +222,11 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       if (
         item.surface !== "web" ||
         options.surface === "phone" ||
-        (item.brandLeakCount !== undefined &&
+        (item.status === "accepted" &&
+          item.witnessControls?.base === "rejected" &&
+          item.witnessControls?.unbranded === "rejected" &&
+          item.commit === commit &&
+          item.brandLeakCount !== undefined &&
           sameBrand(item.brand, expectedWebBrand) &&
           (!options.auditHost || item.hostNameAudit === "passed"))
       )
@@ -183,7 +240,10 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     const scenarios = selected.filter(
       ({ scenario }) => scenario.open[surface] !== undefined,
     ).length;
-    const poses = surface === "phone" ? (options.poses?.size ?? phonePoses.length) : 4;
+    const poses =
+      surface === "phone"
+        ? (options.poses?.size ?? phonePoses.length)
+        : (options.webPoses?.size ?? webPoses.length);
     return [{ surface, scenarios, poses: scenarios * poses }];
   });
   const stats = () => {
@@ -253,12 +313,21 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       ))
   )
     throw new Error("Reuse only supports read-only web scenarios");
-  if (reused && options.unbranded && reused.brand?.variant !== "unbranded")
-    throw new Error("--unbranded needs an instance started with up --unbranded");
   if (reused) {
-    const state = await reused.sim.state();
-    if (state.rules.length > 0 || state.clock.scale !== 1 || state.offlineUntil !== null)
-      throw new Error("Clear simulator rules, restore clock 1, and go online before reusing it");
+    const state = await controlRequest<ReturnType<Simulator["state"]>>(reused.sim.control, "state");
+    if (
+      state.rules.length > 0 ||
+      state.clock.scale !== 1 ||
+      state.offlineUntil !== null ||
+      state.clientNetwork?.offline ||
+      state.tape.loaded ||
+      state.tape.recording ||
+      state.httpRules?.length ||
+      Object.keys(state.stalled ?? {}).length
+    )
+      throw new Error(
+        "Clear rules and tapes, restore clock 1, and go online before reusing this simulator",
+      );
   }
   let seedFrom: string | undefined;
   const useHost: typeof usingHost = (name, body, { time = {} } = {}) =>
@@ -276,16 +345,6 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   if (needsDevice && (options.surface !== "phone" || !reused))
     throw new Error(
       "Run native captures separately: --surface phone --reuse-instance <running isolated name>",
-    );
-  if (
-    needsDevice &&
-    selected.some(
-      ({ scenario }) =>
-        scenario.open.phone && (scenario.at || scenario.timeZone || scenario.locale),
-    )
-  )
-    throw new Error(
-      "Phone timing recipes need the Hermes clock adapter; see scripts/kin-sim/time/README.md",
     );
   const device = needsDevice ? phoneSession() : undefined;
   const phoneBrand = device ? await metroBrand(device) : undefined;
@@ -307,8 +366,8 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       );
     const groups: Array<ReadonlyArray<Variant>> = [];
     if (scenario.open.web !== undefined && options.surface !== "phone") {
-      const variants = themes.flatMap((theme) =>
-        webSizes.map(({ width }) => ({ surface: "web", theme, size: width }) as const),
+      const variants = webPoses.filter(
+        ({ theme, size }) => !options.webPoses || options.webPoses.has(`${theme}-${size}`),
       );
       groups.push(...(freshPerPose ? variants.map((pose) => [pose]) : [variants]));
     }
@@ -329,7 +388,25 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         as: pose.surface === "phone" ? phoneRole(scenario) : scenario.as,
         covers: scenario.covers,
       });
-      if (group.every((pose) => entries.has(capturePath(identity(pose))))) continue;
+      const ready = group.filter((pose) => {
+        const item = identity(pose);
+        const path = capturePath(item);
+        if (entries.has(path)) return false;
+        try {
+          if (pose.surface === "web") preflightWeb(scenario, Number(pose.size));
+          else if (device) preflightPhone(scenario, device.scheme);
+          return true;
+        } catch (error) {
+          failed.set(path, {
+            ...item,
+            error: `Preflight: ${String(error)}`,
+            status: "unavailable",
+          });
+          options.log?.(`${path} UNAVAILABLE: ${String(error)}`);
+          return false;
+        }
+      });
+      if (!ready.length) continue;
       (surface === "web" ? (freshPerPose ? web : shared) : phone).push(async (lane?: Host) => {
         const complete = new Set<string>();
         let operationError: unknown;
@@ -339,7 +416,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
           const onHost = async (host: Host) => {
             try {
               const signedIn = surface === "web" ? await signIn(host, scenario) : undefined;
-              for (const pose of group) {
+              for (const pose of ready) {
                 options.signal?.throwIfAborted();
                 if (surface === "web") await checkDisk();
                 const item = identity(pose);
@@ -352,7 +429,13 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                   const dir = await ensureOutsideProtected(NodePath.join(out, path));
                   let proof: Pick<
                     CaptureEntry,
-                    "kitSummary" | "note" | "witness" | "ruleHits" | "brandLeakCount"
+                    | "kitSummary"
+                    | "note"
+                    | "witness"
+                    | "witnessControls"
+                    | "status"
+                    | "ruleHits"
+                    | "brandLeakCount"
                   >;
                   let motion = scenario.motion === true;
                   if (signedIn) {
@@ -365,6 +448,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                       { ...size, theme: pose.theme },
                       dir,
                       audit,
+                      true,
                     );
                   } else {
                     if (!device || typeof pose.size === "number" || !scenario.open.phone)
@@ -397,8 +481,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                   options.log?.(path);
                 } catch (error) {
                   const message = String(error).replace(/#(?:token=)?[\w-]{8,}/g, "#[redacted]");
-                  failed.set(path, { ...item, error: message });
-                  options.log?.(`${path} FAILED: ${message}`);
+                  const status = isUnprovenWebCapture(error) ? "unproven" : "failed";
+                  failed.set(path, { ...item, error: message, status });
+                  options.log?.(`${path} ${status.toUpperCase()}: ${message}`);
                 }
                 complete.add(path);
                 attempted++;
@@ -414,7 +499,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
           if (diskError || options.signal?.aborted) return;
           const message = String(error).replace(/#(?:token=)?[\w-]{8,}/g, "#[redacted]");
           options.log?.(`${name} FAILED: ${message}`);
-          for (const pose of group) {
+          for (const pose of ready) {
             const item = identity(pose);
             const path = capturePath(item);
             if (!complete.has(path) && !entries.has(path)) {
@@ -424,14 +509,14 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
           }
           if (
             error instanceof AggregateError ||
-            (operationError === undefined && complete.size === group.length)
+            (operationError === undefined && complete.size === ready.length)
           )
             throw error;
         }
       });
     }
   }
-  if (!web.length && !shared.length && !phone.length && !prior)
+  if (!web.length && !shared.length && !phone.length && !failed.size && !prior)
     throw new Error("No scenarios name a requested surface");
   await NodeFSP.mkdir(out, { recursive: true });
   const files = await NodeFSP.readdir(out);
@@ -502,7 +587,10 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       await checkpoint;
       const result = manifest();
       await writeManifest(out, result);
-      options.log?.(`${entries.size} captured, ${failed.size} failed · ${out}/manifest.json`);
+      const unproven = result.failed.filter(({ status }) => status === "unproven").length;
+      options.log?.(
+        `${entries.size} captured, ${unproven} unproven, ${failed.size - unproven} failed or unavailable · ${out}/manifest.json`,
+      );
       const { seconds, posesPerHour } = stats();
       options.log?.(
         `Attempted ${attempted} poses in ${seconds.toFixed(1)}s (${posesPerHour} poses/hour)`,
@@ -512,8 +600,21 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       options.signal?.throwIfAborted();
       return result;
     },
-    () => NodeFSP.unlink(lock),
-    "Capture and output lock release failed",
+    async () => {
+      try {
+        if (reused) {
+          const sessions = [...(signIns.get(reused)?.values() ?? [])];
+          const closed = await Promise.allSettled(sessions.map(({ browser }) => browser.close()));
+          const errors = closed.flatMap((result) =>
+            result.status === "rejected" ? [result.reason] : [],
+          );
+          if (errors.length) throw new AggregateError(errors, "Browser disconnection failed");
+        }
+      } finally {
+        await NodeFSP.unlink(lock);
+      }
+    },
+    "Capture and output cleanup failed",
   );
 }
 
@@ -528,8 +629,9 @@ async function captureCli(options: CaptureOptions) {
   process.on("SIGTERM", stop);
   try {
     const manifest = await capture({ ...options, signal: controller.signal });
-    if (manifest.captures.length > 0 && !options.noGallery) {
-      const result = await buildGallery({
+    if (!options.noGallery) {
+      const { build } = await import("../gallery/build.ts");
+      const result = await build({
         runDir: options.out ?? defaultOut(manifest.commit),
         sheets: manifest.captures.length <= 200,
       });
@@ -541,10 +643,15 @@ async function captureCli(options: CaptureOptions) {
         (!options.only || options.only.has(failure.scenario)) &&
         (!options.poses ||
           (typeof failure.size !== "number" &&
-            options.poses.has(`${failure.theme}-${failure.size}`))),
+            options.poses.has(`${failure.theme}-${failure.size}`))) &&
+        (!options.webPoses ||
+          (typeof failure.size === "number" &&
+            options.webPoses.has(`${failure.theme}-${failure.size}`))),
     );
     if (selectedFailures.length)
-      throw new Error(`${selectedFailures.length} requested captures failed; see manifest.json`);
+      throw new Error(
+        `${selectedFailures.length} requested poses were not accepted; see manifest.json`,
+      );
   } finally {
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
@@ -567,6 +674,7 @@ const command = Command.make(
     jobs: Flag.Int("jobs").pipe(Flag.withDefault(3)),
     reuseInstance: Flag.String("reuse-instance").pipe(Flag.optional),
     poses: Flag.String("poses").pipe(Flag.optional),
+    webPoses: Flag.String("web-poses").pipe(Flag.optional),
     unbranded: Flag.Boolean("unbranded").pipe(Flag.withDefault(false)),
     resume: Flag.Boolean("resume").pipe(Flag.withDefault(false)),
     onlyAuthored: Flag.Boolean("only-authored").pipe(Flag.withDefault(false)),
@@ -589,6 +697,7 @@ const command = Command.make(
     snapshotSeed,
     minFreeGiB,
     poses,
+    webPoses: selectedWebPoses,
   }) =>
     Effect.tryPromise({
       try: () =>
@@ -607,6 +716,9 @@ const command = Command.make(
           snapshotSeed,
           minFreeGiB,
           ...(Option.isSome(poses) ? { poses: parsePhonePoses(poses.value) } : {}),
+          ...(Option.isSome(selectedWebPoses)
+            ? { webPoses: parseWebPoses(selectedWebPoses.value) }
+            : {}),
           ...(Option.isSome(reuseInstance) ? { reuseInstance: reuseInstance.value } : {}),
           log: console.log,
         }),

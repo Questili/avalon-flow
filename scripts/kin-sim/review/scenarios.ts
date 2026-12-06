@@ -3,16 +3,12 @@ import { backlogScene, sendSteps } from "../scenarios/chat-messages/fixtures.ts"
 import { statementScene } from "../scenarios/chat-messages/statement-fixtures.ts";
 
 const tasks = "/kin/$environmentId/$orgId/tasks";
-const chatTrigger = 'css:nav a[aria-label^="Chief of staff, agent."]';
+const chatTrigger = 'css:a[data-active][aria-label^="Chief of staff, agent."]';
 const chatDetails = "role:button:Chief of staff: open details";
 const newTask = "role:button:New task";
 const taskName = "role:textbox:What needs doing";
-const openSearch = "role:button:Search";
-const tap = (target: string, ms?: number): Step => ({
-  do: "tap",
-  target,
-  ...(ms === undefined ? {} : { ms }),
-});
+const openSearch = "role:button:Search Work";
+const tap = (target: string): Step => ({ do: "tap", target });
 const wait = (target: string): Step => ({ do: "wait", target });
 const absent = (target: string) => ({ do: "check", anchor: { target, hidden: true } }) as const;
 
@@ -36,6 +32,15 @@ function scene(
 }
 
 const taskTitle = "Design the booking flow screens";
+const taskRow = `css:[data-kin-row]:has-text("${taskTitle}")`;
+const recordPane = "role:region:W-1";
+const closeRecord = scene(
+  "close-record",
+  "Dismiss W-1 and return to the Tasks list",
+  tasks,
+  [tap(taskRow), tap("role:button:Close task")],
+  [{ target: newTask }, { target: recordPane, hidden: true }],
+);
 const search = "role:searchbox:Search tasks, clients, docs and money";
 const send = "Leave the paper proofs by the front desk.";
 const scrollRoot = "css:main .scrollbar-gutter-both";
@@ -52,42 +57,53 @@ export const reviewScenarios: readonly SimScenario[] = [
     "open-chat",
     "Open Chief of staff from Chats",
     "home",
-    [wait(chatTrigger), absent(chatDetails), tap(chatTrigger, 100)],
-    [{ target: chatDetails }, { target: "text:Wrote the brief." }],
+    [wait(chatTrigger), absent(chatDetails), tap(chatTrigger)],
+    [
+      { target: chatDetails },
+      { target: "role:textbox:Message Chief of staff" },
+      { target: "css:main article" },
+    ],
   ),
   scene(
     "open-task-form",
     "Open the task creation sheet",
     tasks,
-    [wait(newTask), absent(taskName), tap(newTask, 100)],
+    [wait(newTask), absent(taskName), tap(newTask)],
     [{ target: taskName }],
   ),
   scene(
     "close-task-form",
     "Dismiss the task creation sheet",
     tasks,
-    [tap(newTask), wait(taskName), tap('css:[role=dialog] button:has-text("Cancel")', 100)],
+    [tap(newTask), wait(taskName), tap('css:[role=dialog] button:has-text("Cancel")')],
     [{ target: newTask }, { target: taskName, hidden: true }],
   ),
   {
     ...longFeed,
     id: "review.motion.scroll-chat",
+    open: { web: "/kin/$environmentId/$orgId/$chiefChat?message=sim-motion-scroll-170" },
     motion: true,
     settle: "idle",
     webProof: {
       ...longFeed.webProof,
       steps: [
-        wait("text:Proof 200: Confirm the layout of the intake slips."),
+        wait("text:Proof 170: Confirm the layout of the intake slips."),
         { do: "scroll", target: scrollRoot, value: "-900" },
       ],
       witness: [{ target: chatDetails }],
+      preparePage: async (page) => {
+        await page.waitForFunction(() => {
+          const el = document.querySelector("main .scrollbar-gutter-both");
+          return (
+            el && el.scrollTop > 1000 && el.scrollHeight - el.clientHeight - el.scrollTop > 100
+          );
+        });
+      },
       check: async (page) => {
         await page.waitForFunction(
           () => {
-            const el = document.querySelector("main .scrollbar-gutter-both");
-            return (
-              el && el.scrollHeight > 2000 && el.scrollHeight - el.clientHeight - el.scrollTop > 30
-            );
+            const probe = Reflect.get(window, "kinSimMotion").observations;
+            return probe.scroll.length > 1 && probe.scroll[0].y - probe.scroll.at(-1).y > 50;
           },
           undefined,
           { timeout: 3000 },
@@ -99,52 +115,49 @@ export const reviewScenarios: readonly SimScenario[] = [
     "switch-tasks",
     "Switch from Chats to Tasks",
     "home",
-    [tap("role:link:Tasks", 100)],
+    [tap("role:link:Tasks")],
     [{ target: newTask }],
   ),
   scene(
     "open-record",
     "Open W-1 from the Tasks list",
     tasks,
-    [absent("role:button:Close task"), tap(`css:[data-kin-row]:has-text("${taskTitle}")`, 100)],
-    [{ target: "role:button:Close task" }],
+    [absent(recordPane), tap(taskRow)],
+    [{ target: recordPane }, { target: `text:${taskTitle}`, within: recordPane }],
   ),
-  scene(
-    "close-record",
-    "Dismiss W-1 and return to the Tasks list",
-    tasks,
-    [tap(`css:[data-kin-row]:has-text("${taskTitle}")`), tap("role:button:Close task", 100)],
-    [{ target: newTask }, { target: "role:button:Close task", hidden: true }],
-  ),
+  {
+    ...closeRecord,
+    webProof: {
+      ...closeRecord.webProof,
+      narrowSteps: [tap(taskRow), tap("role:button:Back to Tasks")],
+    },
+  },
   scene(
     "done-task",
     "Mark W-1 done from the Tasks list",
     tasks,
-    [absent("role:button:Undo"), tap(`role:button:Mark done: ${taskTitle}`, 100)],
+    [absent("role:button:Undo"), tap(`role:button:Mark done: ${taskTitle}`)],
     [{ target: "role:button:Undo" }],
   ),
   scene(
     "open-search",
     "Open Work search from Tasks",
     tasks,
-    [tap(openSearch, 100)],
+    [tap(openSearch)],
     [{ target: search }],
   ),
   scene(
     "send-message",
     "Send a message to the scripted Chief of staff",
     "chat:chief",
-    [
-      absent(`text:${send}`),
-      ...sendSteps(send).map((step) => (step.do === "tap" ? { ...step, ms: 100 } : step)),
-    ],
+    [absent(`text:${send}`), ...sendSteps(send)],
     [{ target: `text:${send}` }],
   ),
   {
     ...statementScene("motion-confirm", "Confirm the staged bank statement card", "review", {
       covers: [],
       settle: "idle",
-      steps: [tap("role:button:Confirm all 1", 100)],
+      steps: [tap("role:button:Confirm all 1")],
       rules: [
         {
           id: "review-confirm-pending",

@@ -223,12 +223,6 @@ export const screenRecipes: Readonly<Record<string, PhoneOverride>> = {
     unavailable:
       "KinInvite is an internal sheet; there is no inbound deep link that can supply malformed route parameters.",
   },
-  "rules.row-hidden": at(
-    "settings/kin",
-    "This phone",
-    { steps: [scroll(850)] },
-    { absentText: "Standing rules" },
-  ),
   "invite.ready": at(team, "This is how they appear in chats.", { steps: invite }),
   "invite.match": at(team, "Someone called Meera Iyer is already on the team.", {
     steps: [...invite, inviteName("Meera Nelson")],
@@ -237,7 +231,6 @@ export const screenRecipes: Readonly<Record<string, PhoneOverride>> = {
     steps: sendInvite,
     rules: [reject(inviteMethod, "invalid_state", "The print team's join link couldn't be made.")],
   }),
-  "invite.refused": at(team, "This team has reached its invite limit.", { steps: sendInvite }),
   "invite-link.ready": at(team, "Share link", { steps: sendInvite, rules: [fakeInvite] }),
   "invite-link.dropped": at(
     team,
