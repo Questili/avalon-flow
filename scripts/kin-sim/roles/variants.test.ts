@@ -3,6 +3,7 @@ import { readCatalogue } from "../catalogue/index.ts";
 import { listScenarios, type ScenarioModule } from "../core/scenarios.ts";
 import type { CatalogueEntry, SimScenario } from "../types.ts";
 import { roleMatrix } from "./variants.ts";
+import { commonSample } from "./sample.ts";
 import { locator } from "./witness.ts";
 import { expectRefusal } from "./reverse.ts";
 import { RpcFailure } from "../../kin-verify/rpc.ts";
@@ -161,7 +162,13 @@ describe("role derivation", () => {
   it("checks the real repository's scale without counting phone or multi-claim aliases", async () => {
     const scenarios = (await listScenarios()).map((module) => module.scenario);
     const byId = new Map(readCatalogue().map((one) => [one.id, one]));
-    expect(new Set(scenarios.map((one) => one.id)).size).toBe(scenarios.length);
+    const ids = new Set(scenarios.map((one) => one.id));
+    expect(ids.size).toBe(scenarios.length);
+    expect(
+      commonSample
+        .flatMap((id) => [`${id}.as-lead`, `${id}.as-teammate`])
+        .filter((id) => !ids.has(id)),
+    ).toEqual([]);
     for (const [role, count] of [
       ["co-owner", 931],
       ["lead", 553],
