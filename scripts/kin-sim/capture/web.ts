@@ -479,12 +479,11 @@ async function captureWeb(
       });
       if (proof?.steady === false)
         for (const anchor of anchors) await checkAnchor(page, { ...anchor, scroll: false });
+      const brandText = brand === "avalon-flow" ? await visibleT3(page) : [];
       const ocr = await mode.audit?.(shot);
       const brandFindings =
         brand === "avalon-flow"
-          ? [...new Set([...(await visibleT3(page)), ...(ocr ?? [])])].map(
-              (text) => `Still says T3: ${text}`,
-            )
+          ? [...new Set([...brandText, ...(ocr ?? [])])].map((text) => `Still says T3: ${text}`)
           : [];
       recording = undefined;
       if (motion) await motion.stop();

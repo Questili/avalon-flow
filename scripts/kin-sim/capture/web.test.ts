@@ -6,6 +6,7 @@ import type { SimHandle } from "../types.ts";
 import { checkAnchor, webAction } from "./web-actions.ts";
 import { captureRuleHits } from "./web.ts";
 import { substituteRoute } from "./web-route.ts";
+import { visibleT3 } from "./web-variant.ts";
 
 const nothing = async () => undefined;
 
@@ -61,8 +62,12 @@ describe("web proof", () => {
           <input type="file" id="file" hidden>
           <button type="button" onclick="this.disabled=true">Save draft</button>
           <a href="#chat" aria-label="Chief of staff, agent. Wrote the brief.">Chief of staff</a>
+          <p>Uses T3 Code</p>
+          <p hidden>Hidden T3 Code</p>
+          <p style="white-space: nowrap; width: 55px; overflow: hidden">Description with T3 Code</p>
           <div style="height:900px"></div><p>State below the fold</p>
         </main>`);
+      expect(await visibleT3(page)).toEqual(["Uses T3 Code"]);
       await expect(checkAnchor(page, { target: "Clipped state" })).rejects.toThrow(
         "outside the viewport",
       );

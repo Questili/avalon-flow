@@ -51,12 +51,11 @@ export async function visibleT3(page: Page) {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     const found = new Set<string>();
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const text = node.textContent?.trim();
+      const text = node.textContent ?? "";
       const parent = node.parentElement;
       if (
-        !text ||
-        !/\bT3(?:\s+Code)?\b/i.test(text) ||
         !parent ||
+        !/\bT3(?:\s+Code)?\b/i.test(text) ||
         !parent.checkVisibility({
           checkOpacity: true,
           checkVisibilityCSS: true,
@@ -65,16 +64,19 @@ export async function visibleT3(page: Page) {
       )
         continue;
       const range = document.createRange();
-      range.selectNode(node);
-      for (const rect of range.getClientRects()) {
-        const left = Math.max(0, rect.left);
-        const top = Math.max(0, rect.top);
-        const right = Math.min(innerWidth, rect.right);
-        const bottom = Math.min(innerHeight, rect.bottom);
-        if (left >= right || top >= bottom) continue;
-        const front = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-        if (front && (parent.contains(front) || front.contains(parent)))
-          found.add(text.replaceAll(/\s+/g, " ").slice(0, 160));
+      for (const match of text.matchAll(/\bT3(?:\s+Code)?\b/gi)) {
+        range.setStart(node, match.index);
+        range.setEnd(node, match.index + match[0].length);
+        for (const rect of range.getClientRects()) {
+          const left = Math.max(0, rect.left);
+          const top = Math.max(0, rect.top);
+          const right = Math.min(innerWidth, rect.right);
+          const bottom = Math.min(innerHeight, rect.bottom);
+          if (left >= right || top >= bottom) continue;
+          const front = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+          if (front && parent.contains(front))
+            found.add(text.trim().replaceAll(/\s+/g, " ").slice(0, 160));
+        }
       }
     }
     return [...found];
