@@ -72,7 +72,10 @@ export const collectExpression = String.raw`(() => {
           : p.hitSlop;
         nextParent = nodes.length;
         nextText = text && !input ? nextParent : inText;
+        const component = f._debugOwner?.type;
+        const componentName = component?.displayName ?? component?.name;
         nodes.push({
+          component: typeof componentName === "string" ? componentName : undefined,
           id: nextParent, parent, host: f.type, rect: rectFor(f), hidden: nextHidden, style,
           nativeTag: f.stateNode.canonical?.nativeTag ?? f.stateNode._nativeTag,
           text: text && !input ? textOf(f) : input ? p.placeholder : undefined,

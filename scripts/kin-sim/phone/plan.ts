@@ -1,6 +1,24 @@
 import type { SimScenario } from "../types.ts";
-import { overrides } from "./overrides/chat-shell.ts";
+import { overrides as shared, type PhoneOverride, type PhoneStep } from "./overrides/chat-shell.ts";
+import { overrides as shellA } from "./overrides/shell-a.ts";
 import type { PhoneWitness } from "./witness.ts";
+
+const overrides = {
+  ...shared,
+  ...shellA,
+};
+
+const getOverride = (scenario: SimScenario) =>
+  scenario.covers.length === 1
+    ? overrides[scenario.covers[0] as keyof typeof overrides]
+    : undefined;
+
+export function phoneRole(scenario: SimScenario) {
+  const override = getOverride(scenario);
+  return (override && "route" in override ? override.as : undefined) ?? scenario.as;
+}
+
+type Recipe = Extract<PhoneOverride, { route: string }>;
 
 export function planPhone(
   scenario: SimScenario,
@@ -10,8 +28,12 @@ export function planPhone(
   readonly witness: PhoneWitness;
   readonly link: string;
   readonly startWithShelfClosed: boolean;
+  readonly steps: ReadonlyArray<PhoneStep>;
+  readonly resolveRoute: Recipe["resolveRoute"];
+  readonly afterSteps: Recipe["afterSteps"];
+  readonly ruleHits: Recipe["ruleHits"];
 } {
-  const override = scenario.covers.length === 1 ? overrides[scenario.covers[0]!] : undefined;
+  const override = getOverride(scenario);
   if (override && "unavailable" in override) throw new Error(`Cannot run: ${override.unavailable}`);
   const raw = override?.route ?? scenario.open.phone;
   const prefix = `${scheme}://`;
@@ -32,16 +54,24 @@ export function planPhone(
     (typeof settle === "object" && "text" in settle ? { text: settle.text } : null);
   if (!witness) throw new Error("No scenario-specific on-screen witness");
   const link = prefix + route;
+  const { setup: authoredSetup, rules: authoredRules, ...authored } = scenario;
+  const setup = override?.setup === undefined ? authoredSetup : override.setup;
+  const rules = override?.rules === undefined ? authoredRules : override.rules;
   return {
     scenario: {
-      ...scenario,
-      ...(override?.steps === undefined ? {} : { steps: override.steps }),
-      ...(override?.rules === undefined ? {} : { rules: override.rules }),
+      ...authored,
+      as: phoneRole(scenario),
+      ...(setup ? { setup } : {}),
+      ...(rules ? { rules } : {}),
       ...(override?.motion === undefined ? {} : { motion: override.motion }),
       settle,
     },
     witness,
     link,
+    steps: override?.steps ?? scenario.steps ?? [],
+    resolveRoute: override?.resolveRoute,
+    afterSteps: override?.afterSteps,
+    ruleHits: override?.ruleHits,
     startWithShelfClosed: override?.startWithShelfClosed === true,
   };
 }
