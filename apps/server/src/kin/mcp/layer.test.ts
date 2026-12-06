@@ -1341,6 +1341,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           assert.notInclude(yield* leadMcp.list, name);
         for (const [name, args] of shellArgs)
           assert.include(yield* leadCall(name, args), dealsRefusal, name);
+        const hits = yield* sql<{ detail: string }>`SELECT DISTINCT detail FROM kin_gate_hits
+          WHERE org_id = ${person.orgId} AND rule = 'tool.section' ORDER BY detail`;
+        assert.deepStrictEqual(hits, [{ detail: "deals.off" }, { detail: "deals.row" }]);
         assert.notInclude(yield* leadCall("record_update", { key: "W-3" }), dealsRefusal);
         yield* toggle(1, true);
         assert.includeMembers(yield* leadMcp.list, ["deal_stages", "pipeline_read"]);
@@ -1734,6 +1737,13 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           name.startsWith("kin_github_"),
         );
         for (const name of kinGitHub) assert.notInclude(toolNames, name);
+        const hidden = "kin_github_diff";
+        assert.include(yield* leadCall(hidden, {}), "not found");
+        assert.deepStrictEqual(
+          yield* sql`SELECT attempted FROM kin_gate_hits
+          WHERE org_id = ${person.orgId} AND rule = 'tool.hidden' ORDER BY rowid`,
+          [{ attempted: hidden }],
+        );
         // With the owner's own login connected, they show.
         if (Option.isSome(kin.services)) {
           const login = Context.get(kin.services.value, KinGitHubLogin);

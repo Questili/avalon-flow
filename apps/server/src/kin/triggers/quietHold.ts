@@ -152,7 +152,7 @@ const reholdFor = Effect.fn("KinQuiet.rehold")(function* <A, E, R>(
 });
 
 /** Whether a line to `personId` waits at `now`, why, and the first minute it may go. */
-const personQuiet = Effect.fn("KinQuiet.person")(function* (
+export const personQuiet = Effect.fn("KinQuiet.person")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   now: number,
@@ -223,23 +223,41 @@ export const holdIfQuiet = Effect.fn("KinQuiet.hold")(function* (input: {
   readonly kind: string;
   readonly body: string;
   readonly audience: WriteAudience;
+  readonly wakeupId?: string | undefined;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
   const quiet = yield* personQuiet(input.orgId, input.personId, now);
   if (!quiet.quiet) return false;
+  const holdId = SecureRandom.uuidV4Unsafe();
   yield* sql`INSERT INTO kin_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
       audience, held_at, deliver_at, why_code)
-    VALUES (${SecureRandom.uuidV4Unsafe()}, ${input.orgId}, ${input.chatId}, ${input.personId},
+    VALUES (${holdId}, ${input.orgId}, ${input.chatId}, ${input.personId},
       ${input.kind}, ${input.body}, ${input.audience}, ${now}, ${quiet.endsAt}, ${quiet.why === "quiet" ? "quiet_hours" : quiet.why === "off" ? "off_hours" : (quiet.why ?? null)})`;
-  if (quiet.why !== undefined)
-    yield* KinBlocks.record({
-      rule: `hold.${quiet.why}`,
-      attempted: "notice",
-      place: input.audience,
-      orgId: input.orgId,
-      personId: input.personId,
-    });
+  const reason = quiet.why;
+  if (reason !== undefined)
+    yield* Effect.gen(function* () {
+      const [first] = yield* sql<{ holdId: string }>`SELECT hold_id AS "holdId" FROM kin_held_posts
+        WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND person_id = ${input.personId}
+          AND kind = ${input.kind} AND delivered_at IS NULL AND deliver_at = ${quiet.endsAt}
+        ORDER BY rowid LIMIT 1`;
+      if (first?.holdId === holdId)
+        yield* KinBlocks.record({
+          rule: `hold.${reason}`,
+          attempted: "notice",
+          place: input.audience,
+          orgId: input.orgId,
+          chatId: input.chatId,
+          personId: input.personId,
+          wakeupId: input.wakeupId,
+          releaseAt: quiet.endsAt,
+          detail: "silent",
+        });
+    }).pipe(
+      Effect.catchCause(() =>
+        Effect.logWarning("Avalon Flow couldn't identify a held notice bundle", { dropped: 1 }),
+      ),
+    );
   return true;
 });
 
@@ -306,6 +324,8 @@ export const holdLine = Effect.fn("KinQuiet.holdLine")(function* (input: {
   readonly audience: WriteAudience;
   readonly at: number;
   readonly quiet?: "quiet" | "off" | "away" | undefined;
+  readonly deferred?: "scheduled" | "check_in" | undefined;
+  readonly told?: "relay_delivery" | "relay_waiting" | "recipient_not_signed_in" | undefined;
   readonly wakeupId?: string | undefined;
   readonly agentId?: KinAgentId | undefined;
   readonly waits?: boolean;
@@ -333,15 +353,19 @@ export const holdLine = Effect.fn("KinQuiet.holdLine")(function* (input: {
       ${input.key}, ${input.body}, ${input.audience}, ${yield* Clock.currentTimeMillis},
       ${input.at}, ${input.agentId ?? null}, ${input.waits === true ? 1 : 0}, ${why}, ${input.wakeupId ?? null},
       ${input.relay === undefined ? null : yield* encodeRelay(input.relay).pipe(Effect.orDie)})`;
-  if (input.quiet !== undefined)
+  const reason = input.deferred ?? input.quiet;
+  if (reason !== undefined)
     yield* KinBlocks.record({
-      rule: `hold.${input.quiet}`,
+      rule: `hold.${reason}`,
       attempted: input.relay === undefined ? "notice" : "relay",
       place: input.audience,
       orgId: input.orgId,
+      chatId: input.chatId,
       personId: input.personId,
       agentId: input.agentId,
       wakeupId: input.wakeupId,
+      releaseAt: input.at,
+      detail: reason === "check_in" ? "check_in_notice" : (input.told ?? "silent"),
     });
   return input.at;
 });

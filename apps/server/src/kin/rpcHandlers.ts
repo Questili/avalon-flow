@@ -66,6 +66,8 @@ import { REFUSAL_WORDS } from "./refusalWords.ts";
 import * as KinBlocks from "./blocks/KinBlocks.ts";
 const group = RpcGroup.make(...KinRpcs);
 const kinTags = KinRpcs.map((rpc) => rpc._tag);
+const isKinTag = (tag: string | undefined): tag is (typeof kinTags)[number] =>
+  tag !== undefined && kinTags.some((known) => known === tag);
 export const withoutKinRpcs = (wire: typeof WsRpcGroup) => wire.omit(...kinTags);
 const isKinChatError = Schema.is(KinChatError);
 // Every Kin group's error union holds this, and a member's client already reads it as a refusal.
@@ -137,15 +139,19 @@ export const admits = Effect.fn("KinRpc.admits")(function* (
     KIN_READ_RPCS.has(attempted ?? "") ? NodeSqliteClient.readOnly(read) : read
   ).pipe(Effect.mapError(() => unavailable));
   if (kinAccessAllows(kind, access ?? "org_owner")) return;
-  if (attempted !== undefined)
+  const alone = access !== "owner_level";
+  const ownerWords = access === "org_owner" && kind === "co_owner";
+  if (isKinTag(attempted)) {
     yield* KinBlocks.record({
       orgId,
       personId,
       rule: "role",
+      detail: alone ? (ownerWords ? "org_owner_co_owner" : "org_owner") : "owner_level",
       attempted,
       place: kind ?? "unknown",
     }).pipe(Effect.provideContext(services.value));
-  return yield* access === "org_owner" && kind === "co_owner" ? ownerOnly : refused;
+  }
+  return yield* ownerWords ? ownerOnly : refused;
 });
 
 /** A person reads the country refusal without the owner's name, which an agent is given. */

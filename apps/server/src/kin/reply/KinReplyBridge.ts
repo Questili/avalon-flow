@@ -1,3 +1,4 @@
+import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { codingAgentSource } from "../lead/OutsideContent.ts";
 import { cutText } from "../text.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -105,7 +106,7 @@ import * as KinLevels from "../lead/KinLevels.ts";
 import { leftNote } from "../lead/Handoff.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { leftKind, nextCheckIn } from "../pulse/leftForCheckIn.ts";
-import { holdLine, personQuietUntil } from "../triggers/quietHold.ts";
+import { holdLine, personQuiet } from "../triggers/quietHold.ts";
 import { shortHash } from "../shortHash.ts";
 import { accessSql } from "../people/KinAccess.ts";
 import { activityAt, waitWhileActive } from "../lead/runSilence.ts";
@@ -424,6 +425,7 @@ type Wake = {
   lane: Lane;
   readonly startedByPerson: boolean;
   readonly startingVoice: Lane["voice"];
+  droppedReasons?: Set<"reply.quiet" | "reply.skipped">;
   readonly lock: Semaphore.Semaphore;
   readonly updates: Array<string>;
   sendReceipt?: {
@@ -1165,6 +1167,24 @@ const make = Effect.gen(function* () {
       !(yield* answered(wake))
     )
       held.push(note);
+    const droppedReply = Effect.fnUntraced(
+      function* (rule: "reply.quiet" | "reply.skipped") {
+        const recorded = (wake.droppedReasons ??= new Set());
+        if (recorded.has(rule)) return;
+        recorded.add(rule);
+        yield* KinBlocks.record({
+          orgId: wake.orgId,
+          agentId: wake.agentId,
+          wakeupId: wake.wakeupId,
+          chatId: wake.lane.chatId,
+          personId: yield* KinBlocks.turnAsker(wake),
+          place: "chat",
+          attempted: "reply",
+          rule,
+        });
+      },
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
     const slots = [...Map.groupBy(held, (segment) => slotKey(wake, segment.ordinal))];
     for (const [index, [slot, segments]] of slots.entries()) {
       const heldText = uniqueParagraphs(segments.map((segment) => segment.text).join("\n\n"));
@@ -1183,12 +1203,15 @@ const make = Effect.gen(function* () {
         (wake.skipped?.dropText === true && steer <= wake.skipped.lastSteer)
       ) {
         yield* drop;
+        if (!stopped && wake.skipped?.dropText === true && steer <= wake.skipped.lastSteer)
+          yield* droppedReply("reply.skipped");
         continue;
       }
       const text = yield* replyText(wake, heldText);
       const last = segments.at(-1)!;
       if (wake.lane.team === true || wake.lane.quiet === true) {
         setOutcome("dropped");
+        yield* droppedReply("reply.quiet");
         continue;
       }
       if (text === "") {
@@ -1309,6 +1332,8 @@ const make = Effect.gen(function* () {
           body: text,
           audience: "chat",
           at: next.fallbackAt,
+          deferred: "check_in",
+          wakeupId: wake.wakeupId,
           agentId: wake.agentId,
         }).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
@@ -2509,12 +2534,12 @@ const make = Effect.gen(function* () {
               ? "Nothing was lost: the next check-in covers it."
               : `The next check-in covers it, except ${left.join(" and ")}.`
           }`;
-          const quietUntil = yield* personQuietUntil(
+          const wait = yield* personQuiet(
             orgId,
             owner.personId,
             yield* Clock.currentTimeMillis,
           ).pipe(provide);
-          if (quietUntil !== undefined) {
+          if (wait.quiet) {
             yield* holdLine({
               orgId,
               chatId,
@@ -2522,7 +2547,9 @@ const make = Effect.gen(function* () {
               key: messageId,
               body,
               audience: "owner",
-              at: quietUntil,
+              at: wait.endsAt,
+              wakeupId,
+              quiet: wait.why,
             }).pipe(provide);
             return;
           }

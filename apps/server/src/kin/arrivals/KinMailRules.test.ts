@@ -341,6 +341,11 @@ it.effect("applies a changed cap to the next matching mail and keeps held mail h
     const firstRanAt = iso(yield* Clock.currentTimeMillis);
     assert.strictEqual((yield* rules.list(owners, { orgId })).rules[0]?.lastRanAt, firstRanAt);
     yield* feed("held");
+    assert.deepStrictEqual(
+      yield* sql`SELECT rule, attempted, agent_id FROM kin_gate_hits
+      WHERE org_id = ${orgId} ORDER BY rowid`,
+      [{ rule: "cap.mail_rule", attempted: "mail_rule", agent_id: agentId }],
+    );
     assert.deepInclude((yield* rules.history(owners, ref)).entries, {
       kind: "mail",
       arrivalId: "held",

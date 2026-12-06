@@ -117,6 +117,13 @@ function seed(permitted = true) {
     {
       input: { chatId: KinChatId.make("chat-1") },
       blocks: [
+        {
+          ...block(5, "hold.quiet", "notice", "w-3"),
+          wakeupId: null,
+          chatId: KinChatId.make("chat-1"),
+          detail: "silent",
+          releaseAt: DateTime.makeUnsafe(Date.UTC(2026, 11, 6, 7)),
+        },
         block(4, "tool.shared", "kin_memory_write", "w-2"),
         block(2, "session.outside", "shell", "w-1"),
       ],
@@ -164,7 +171,7 @@ describe("the developer panel", () => {
 
     const top = page.getByRole("region", { name: "Top blocks" });
     await expect.element(top.getByText("Read outside content")).toBeVisible();
-    await expect.element(top.getByText("shell in a shared chat, 2 times")).toBeVisible();
+    await expect.element(top.getByText("a shell command in a shared chat, 2 times")).toBeVisible();
     // A rule this app doesn't know shows its raw id.
     await expect.element(top.getByText("tool.later", { exact: true })).toBeVisible();
     await expect.element(page.getByText(/kept seven days and hold no message text/)).toBeVisible();
@@ -178,6 +185,8 @@ describe("the developer panel", () => {
     await userEvent.click(page.getByRole("button", { name: "This chat" }));
     const chat = page.getByRole("region", { name: "This chat" });
     await expect.element(chat.getByText("Shared chat")).toBeVisible();
+    await expect.element(chat.getByText("Quiet hours", { exact: true })).toBeVisible();
+    await expect.element(chat.getByText(/Scheduled to release at/)).toBeVisible();
     await expect.element(chat.getByText("kin_memory_write in a shared chat")).toBeVisible();
     await expect.element(chat.getByText("Read outside content")).toBeVisible();
 

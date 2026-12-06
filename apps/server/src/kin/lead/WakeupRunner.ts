@@ -1,3 +1,4 @@
+import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { manualScheduledFire } from "../scheduled/runs.ts";
 import { scheduledId } from "../scheduled/rows.ts";
 import {
@@ -2255,6 +2256,16 @@ const make = Effect.gen(function* () {
                 countAttempt: false,
                 notBefore: heldUntil,
               });
+              yield* KinBlocks.record({
+                orgId,
+                agentId,
+                wakeupId,
+                personId: KinBlocks.onlyAsker(events.map(KinBlocks.eventAsker)),
+                rule: "hold.turn_hours",
+                releaseAt: heldUntil,
+                attempted: "turn",
+                place: "chat",
+              }).pipe(provideSql);
               return;
             }
             const admitted = yield* admitEvents(orgId, agentId, events);

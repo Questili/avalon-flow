@@ -1,12 +1,15 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  AuthKinChatScope,
+  AuthSessionId,
   EnvironmentId,
   KIN_SOCIAL_PACK_CARD,
   KIN_SOCIAL_WEEK_CARD,
   KinAgentId,
   KinChatError,
   KinChatId,
+  type KinAttachment,
   KinMemberId,
   KinPersonId,
   KinSocialPackCard,
@@ -30,6 +33,15 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 
+import {
+  createPendingAttachmentId,
+  parseAttachmentFileExtension,
+  resolveAttachmentPathById,
+} from "../../attachmentStore.ts";
+import { recordTestUploadOwner, testUploadOwner } from "../../assets/AttachmentUpload.testkit.ts";
+import * as DocumentText from "../../provider/DocumentText.ts";
+import * as AttachmentStore from "../chat/KinAttachmentStore.ts";
+import { authorizeAttachmentRead } from "../chat/attachmentAccess.ts";
 import { ServerConfig } from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import * as Chat from "../chat/KinChatService.ts";
@@ -62,6 +74,7 @@ const lead = KinAgentId.make(`lead-${orgId}`);
 const person = (personId: KinPersonId) => [{ _tag: "person" as const, orgId, personId }];
 const asOwner = person(owner);
 const decodeWeek = Schema.decodeUnknownSync(Schema.fromJsonString(KinSocialWeekCard));
+const decodeWeekResult = Schema.decodeUnknownSync(Schema.Struct({ cardId: KinWidgetId }));
 const decodePack = Schema.decodeUnknownSync(Schema.fromJsonString(KinSocialPackCard));
 const isKinError = Schema.is(KinChatError);
 const PICTURE = "kin-00000000-0000-4000-8000-0000000000aa-png";
@@ -116,6 +129,7 @@ const harness = (renderer: Layer.Layer<never> = Layer.empty) => {
   const layer = socialLayer.pipe(
     Layer.provideMerge(Layer.mergeAll(secrets, identity, http, renderer)),
     Layer.provideMerge(fixture()),
+    Layer.provide(AttachmentStore.layer.pipe(Layer.provide(DocumentText.layer))),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-social-" })),
     Layer.provideMerge(NodeServices.layer),
   );
@@ -146,6 +160,11 @@ const setUp = Effect.gen(function* () {
   yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
       status, event_ids)
     VALUES ('turn-1', ${orgId}, ${lead}, 'social-thread', 'test', ${NOW}, 'running', '[]')`;
+  yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+      received_at, queued_at, state, wakeup_id)
+    VALUES ('social-routine', ${orgId}, ${lead}, 'routine', 'P1', '{}', 0, 0, 'claimed', 'turn-1')`;
+  const turn = { orgId, agentId: lead, wakeupId: "turn-1" };
+  yield* recordAudience(turn, yield* turnAudience(turn));
   yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
     VALUES (${orgId}, 'clients', 'Clients', 'C', 0)`;
   yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
@@ -756,6 +775,316 @@ it.effect(
   },
 );
 
+it.effect("Social's full seat and confirmation follow the asking owner-level person's chat", () => {
+  const { fake, run } = harness();
+  return run(
+    Effect.gen(function* () {
+      yield* setUp;
+      const social = yield* KinSocial;
+      const chats = yield* Chat.KinChatService;
+      const sql = yield* SqlClient.SqlClient;
+      yield* connectGroup(fake, { kind: "own" }, OWN);
+      const mate = KinPersonId.make("mate");
+      const member = KinPersonId.make("social-member");
+      yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = ${mate}`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES (${member}, ${orgId}, 'beryl', 'Beryl', ${iso(NOW)}, 'member')`;
+      const threadId = scope.thread!.threadId;
+      const turn = { orgId, agentId: lead, wakeupId: "turn-1" };
+      const post = {
+        group: "our own",
+        account: "linkedin",
+        caption: "The spring launch is next week.",
+        at: iso(NOW + DAY),
+      };
+      const { postId } = (yield* social.draft(scope, post)) as { postId: string };
+      const results = [];
+      const probe = <A, E, R>(action: Effect.Effect<A, E, R>) =>
+        action.pipe(
+          Effect.match({
+            onFailure: (error) => (isKinError(error) ? error.message : String(error)),
+            onSuccess: () => "allowed",
+          }),
+        );
+      for (const [personId, caption] of [
+        [owner, "First"],
+        [mate, "Second"],
+        [member, "Third"],
+      ] as const) {
+        const caller = person(personId)[0]!;
+        const { chatId } =
+          personId === owner
+            ? { chatId: KinChatId.make(`chat-${orgId}`) }
+            : yield* chats.createDirect(caller, { orgId, agentId: lead });
+        if (personId === owner)
+          yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at, chat_id)
+          VALUES (${threadId}, ${orgId}, ${lead}, ${iso(NOW)}, NULL)`;
+        else
+          yield* sql`UPDATE kin_agent_threads SET chat_id = ${chatId} WHERE thread_id = ${threadId}`;
+        const message = yield* chats.send(caller, {
+          chatId,
+          body: caption,
+          clientMessageId: caption,
+        });
+        yield* sql`DELETE FROM kin_events WHERE wakeup_id = ${turn.wakeupId}`;
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id) VALUES (${caption}, ${orgId}, ${lead}, 'chat.message', 'P1',
+          ${JSON.stringify({ chatId, messageId: message.messageId })}, 0, 0, 'claimed', ${turn.wakeupId})`;
+        yield* recordAudience(turn, yield* turnAudience(turn));
+        results.push({
+          lists: yield* socialSeatThread(threadId),
+          gate: yield* toolAdmitted(turn, "social_week", { group: post.group }),
+          edit: yield* probe(social.draft(scope, { postId, caption })),
+        });
+        if (personId === mate) {
+          const privateFile =
+            "That file isn't one Avalon Flow has from a chat. Use the id of a picture or video sent in a chat.";
+          assert.equal(
+            yield* failure(social.draft(scope, { ...post, media: PICTURE })),
+            privateFile,
+          );
+          assert.equal(
+            yield* failure(
+              social.pack(scope, {
+                where: "Channel",
+                why: "Not connected",
+                caption,
+                at: post.at,
+                media: PICTURE,
+                reminderId: null,
+              }),
+            ),
+            privateFile,
+          );
+          const made = decodeWeekResult(yield* social.week(scope, { group: post.group }));
+          const [card] = yield* weekCard;
+          assert.equal(card!.widgetId, made.cardId);
+          assert.deepStrictEqual(
+            yield* sql`SELECT chat_id FROM kin_widgets WHERE org_id = ${orgId} AND widget_id = ${made.cardId}`,
+            [{ chat_id: chatId }],
+          );
+          assert.equal(
+            yield* failure(tap(card!, "confirm", card!.card.digest, owner)),
+            "Avalon Flow record not found.",
+          );
+          assert.equal(yield* probe(tap(card!, "confirm", card!.card.digest, mate)), "allowed");
+          assert.lengthOf(fake.load().posts, 0);
+          yield* social.runDue;
+          assert.lengthOf(fake.load().posts, 1);
+        }
+      }
+      assert.deepStrictEqual(results, [
+        { lists: true, gate: true, edit: "allowed" },
+        { lists: true, gate: true, edit: "allowed" },
+        {
+          lists: false,
+          gate: false,
+          edit: "Start a new social draft in your own chat with this agent.",
+        },
+      ]);
+    }),
+  );
+});
+
+it.effect.each(["owner", "co-owner"] as const)(
+  "shows the %s's Social draft image in the other person's card without sharing their chat",
+  (source) => {
+    const { fake, run } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        const chats = yield* Chat.KinChatService;
+        const sql = yield* SqlClient.SqlClient;
+        const fs = yield* FileSystem.FileSystem;
+        const { attachmentsDir } = yield* ServerConfig;
+        const mate = KinPersonId.make("mate");
+        const member = KinPersonId.make("social-member");
+        yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = ${mate}`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES (${member}, ${orgId}, 'beryl', 'Beryl', ${iso(NOW)}, 'member')`;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        const ownChat = KinChatId.make(`chat-${orgId}`);
+        const mateChat = (yield* chats.createDirect(person(mate)[0]!, { orgId, agentId: lead }))
+          .chatId;
+        const [uploader, sourceChat, reader, targetChat] =
+          source === "owner" ? [owner, ownChat, mate, mateChat] : [mate, mateChat, owner, ownChat];
+        const threadId = scope.thread!.threadId;
+        yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at, chat_id)
+          VALUES (${threadId}, ${orgId}, ${lead}, ${iso(NOW)}, ${sourceChat})`;
+        const startTurn = Effect.fn("test.startTurn")(function* (
+          who: KinPersonId,
+          chatId: KinChatId,
+          attachments?: readonly KinAttachment[],
+        ) {
+          const message = yield* chats.send(person(who)[0]!, {
+            chatId,
+            body: "Plan next week",
+            clientMessageId: `plan-${who}`,
+            attachments,
+            uploader: testUploadOwner(who),
+          });
+          const turn = { orgId, agentId: lead, wakeupId: "turn-1" };
+          yield* sql`UPDATE kin_agent_threads SET chat_id = ${chatId}
+            WHERE org_id = ${orgId} AND thread_id = ${threadId}`;
+          yield* sql`DELETE FROM kin_events WHERE org_id = ${orgId} AND wakeup_id = ${turn.wakeupId}`;
+          yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, wakeup_id)
+            VALUES (${message.messageId}, ${orgId}, ${lead}, 'chat.message', 'P1',
+              ${JSON.stringify({ chatId, messageId: message.messageId })}, 0, 0, 'claimed', ${turn.wakeupId})`;
+          yield* recordAudience(turn, yield* turnAudience(turn));
+          return message;
+        });
+        const bytes = Uint8Array.from(
+          Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jv54AAAAASUVORK5CYII=",
+            "base64",
+          ),
+        );
+        const uploads = yield* Effect.forEach(["launch.png", "extra.png", "private.png"], (name) =>
+          Effect.gen(function* () {
+            const id = createPendingAttachmentId();
+            yield* fs.writeFile(`${attachmentsDir}/${id}.png`, bytes);
+            recordTestUploadOwner(attachmentsDir, id, testUploadOwner(uploader));
+            return {
+              type: "image" as const,
+              id,
+              name,
+              mimeType: "image/png",
+              sizeBytes: bytes.length,
+            };
+          }),
+        );
+        const upload = yield* startTurn(uploader, sourceChat, uploads);
+        const image = upload.attachments![0]!.id;
+        const extra = upload.attachments![1]!.id;
+        const privateFile = upload.attachments![2]!.id;
+
+        const read = Effect.fn("test.readThumbnail")(function* (
+          who: KinPersonId,
+          attachmentId: string,
+        ) {
+          const kin = Option.some(
+            Context.make(
+              KinIdentity,
+              KinIdentity.of({
+                ...(yield* KinIdentity),
+                resolve: () => Effect.succeed(person(who)),
+              }),
+            ).pipe(Context.add(Chat.KinChatService, chats), Context.add(SqlClient.SqlClient, sql)),
+          );
+          return yield* authorizeAttachmentRead(
+            {
+              sessionId: AuthSessionId.make(`session-${who}`),
+              subject: who,
+              method: "browser-session-cookie",
+              scopes: [AuthKinChatScope],
+            },
+            { _tag: "attachment", attachmentId },
+            kin,
+          ).pipe(
+            Effect.as("served"),
+            Effect.catchTags({ AssetAttachmentNotFoundError: () => Effect.succeed("not found") }),
+          );
+        });
+        const post = {
+          group: "our own",
+          account: "instagram",
+          caption: "The spring launch is next week.",
+          media: image,
+          at: iso(NOW + DAY),
+        };
+        const { cardId: packId } = decodeWeekResult(
+          yield* social.pack(scope, {
+            where: "Channel",
+            why: "Not connected",
+            caption: post.caption,
+            media: image,
+            at: post.at,
+            reminderId: null,
+          }),
+        );
+        const pack = decodePack(
+          (yield* sql<{ state: string }>`SELECT state_json AS state FROM kin_widgets
+          WHERE org_id = ${orgId} AND widget_id = ${packId}`)[0]!.state,
+        );
+        assert.equal(yield* read(uploader, pack.media!.attachmentId), "served");
+        assert.equal(yield* read(reader, pack.media!.attachmentId), "not found");
+        assert.equal(yield* read(member, pack.media!.attachmentId), "not found");
+        yield* social.draft(scope, post);
+        yield* social.draft(scope, {
+          ...post,
+          at: iso(NOW + 2 * DAY),
+          caption: "An extra launch post.",
+          media: extra,
+        });
+        assert.equal(yield* read(reader, image), "not found");
+
+        yield* startTurn(reader, targetChat);
+        yield* social.week(scope, { group: post.group });
+        const [first] = yield* weekCard;
+        const cardImage = first!.card.posts[0]!.media!.attachmentId;
+        assert.equal(yield* read(reader, cardImage), "served");
+        assert.isNull(
+          parseAttachmentFileExtension(cardImage),
+          "the asset route treats suffixed IDs as downloads",
+        );
+        assert.equal(yield* read(reader, image), "not found");
+        assert.equal(yield* read(reader, privateFile), "not found");
+        assert.equal(yield* read(member, cardImage), "not found");
+        assert.equal(
+          yield* failure(
+            chats.history(person(reader), { chatId: sourceChat, beforeSeq: 100, limit: 20 }),
+          ),
+          "Avalon Flow record not found.",
+        );
+        const cardPath = resolveAttachmentPathById({ attachmentsDir, attachmentId: cardImage });
+        assert.isNotNull(cardPath);
+        assert.deepStrictEqual(yield* fs.readFile(cardPath!), bytes);
+
+        yield* at(NOW + 1);
+        const extraPath = resolveAttachmentPathById({ attachmentsDir, attachmentId: extra });
+        assert.isNotNull(extraPath);
+        yield* fs.rename(extraPath!, `${extraPath}.hidden`);
+        const before = (yield* fs.readDirectory(attachmentsDir)).toSorted();
+        assert.match(yield* failure(social.week(scope, { group: post.group })), /can't open/);
+        assert.deepStrictEqual((yield* fs.readDirectory(attachmentsDir)).toSorted(), before);
+        assert.lengthOf(yield* weekCard, 1);
+        yield* fs.rename(`${extraPath}.hidden`, extraPath!);
+        yield* social.week(scope, { group: post.group });
+        const [replaced, replacement] = yield* weekCard;
+        assert.isTrue(replaced!.card.replaced);
+        assert.equal(yield* read(reader, cardImage), "served");
+        const toRemove = replacement!.card.posts[1]!;
+        const removedImage = toRemove.media!.attachmentId;
+        assert.equal(yield* read(reader, removedImage), "served");
+        yield* tap(replacement!, "remove", toRemove.postId, reader);
+        const latest = (yield* weekCard).at(-1)!;
+        assert.equal(latest.card.posts[1]!.state, "removed");
+        assert.equal(yield* read(reader, removedImage), "served");
+        const latestImage = latest.card.posts[0]!.media!.attachmentId;
+        assert.equal(yield* read(reader, latestImage), "served");
+        const latestPath = resolveAttachmentPathById({ attachmentsDir, attachmentId: latestImage });
+        assert.isNotNull(latestPath);
+        yield* fs.rename(latestPath!, `${latestPath}.hidden`);
+        assert.match(
+          yield* failure(tap(latest, "confirm", latest.card.digest, reader)),
+          /can't open/,
+        );
+        yield* social.runDue;
+        assert.lengthOf(fake.load().posts, 0);
+        yield* fs.rename(`${latestPath}.hidden`, latestPath!);
+        yield* tap(latest, "confirm", latest.card.digest, reader);
+        yield* social.runDue;
+        assert.lengthOf(fake.load().posts, 1);
+        const updated = (yield* weekCard).at(-1)!;
+        assert.equal(updated.card.posts[0]!.media!.attachmentId, latestImage);
+        assert.equal(yield* read(reader, latestImage), "served");
+      }),
+    );
+  },
+);
+
 it.effect("refuses Social's tools to any other agent and confirms only safe times", () => {
   const { fake, run } = harness();
   return run(
@@ -814,6 +1143,7 @@ it.effect("an approved post's card carries only the saved post", () => {
             line: "Post",
             names: { owner: "Owner", asker: "Meera", agent: "Social" },
           })}, 1)`;
+      yield* sql`DELETE FROM kin_events WHERE org_id = ${orgId} AND event_id = 'social-routine'`;
       const eventId = approvalEventId(orgId, "q-post");
       yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
           received_at, queued_at, state, wakeup_id, dedupe_key)

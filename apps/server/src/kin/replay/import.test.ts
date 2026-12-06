@@ -68,8 +68,9 @@ const seed = (db: NodeSqlite.DatabaseSync) => {
       VALUES ('lead','kin-default','Fixture Lead',0,'{}','[]','chat');
     INSERT INTO kin_held_posts (hold_id,org_id,chat_id,person_id,kind,body,audience,held_at,deliver_at)
       VALUES ('hold','kin-default','chat','kin-default-owner','text','invented private body','owner_only',100,200);
-    INSERT INTO kin_gate_hits (at,rule,attempted,place,org_id,person_id)
-      VALUES (50,'fixture-rule','invented private attempt','chat','kin-default','kin-default-owner');
+    INSERT INTO kin_gate_hits (at,rule,attempted,place,org_id,person_id,chat_id,detail,release_at)
+      VALUES (50,'hold.quiet','invented private attempt','chat','kin-default','kin-default-owner',
+        'chat','silent',200);
   `);
   for (const status of ["failed", "running", "completed"]) {
     const id = `thread-${status}`;
@@ -247,6 +248,9 @@ describe("sealed replay import", () => {
           });
           try {
             verifyReplaySchema(imported);
+            expect(
+              imported.prepare("SELECT chat_id, detail, release_at FROM kin_gate_hits").get(),
+            ).toEqual({ chat_id: "chat", detail: "silent", release_at: 200 });
             const tables = imported
               .prepare(
                 "SELECT name FROM pragma_table_list WHERE schema='main' AND type='table' ORDER BY name",
@@ -310,6 +314,7 @@ describe("sealed replay import", () => {
     ],
     ["ALTER TABLE auth_sessions ADD COLUMN future_session_data TEXT", "future_session_data"],
     ["ALTER TABLE kin_push_outcomes ADD COLUMN provider_payload TEXT", "provider_payload"],
+    ["ALTER TABLE kin_gate_hits ADD COLUMN tool_arguments TEXT", "tool_arguments"],
     ["CREATE TABLE future_work (id TEXT PRIMARY KEY)", "table future_work"],
   ] as const)("refuses unreviewed snapshot schema (%s) before publishing", ([statement, refused]) =>
     Effect.gen(function* () {
