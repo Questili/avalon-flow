@@ -6624,132 +6624,128 @@ const addBooking = (
   return OwnerWork.create([arjun], input);
 };
 
-const gatedWorkSearch = (indexed: boolean, text: string) =>
-  it.effect(`matches only readable Work text (${indexed ? "FTS" : "scan"}): ${text}`, () =>
-    Effect.gen(function* () {
-      yield* bookingList();
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
-      const client = yield* ownerTask("Juniper Cold Chain", {
-        list: "clients",
-        notes: "Copper almanac",
-        fields: { gstin: "27AABCU9603R1ZX" },
-      });
-      const project = yield* ownerTask("Tidewater Freight", {
-        list: "projects",
-        partyId: client.recordId,
-        notes: "Quillfern fuel clause at 18,500 per run",
-        fields: { members: [`person:${mateId}`], billing: "retainer" },
-      });
-      const otherProject = yield* ownerTask("Juniper depot", {
-        list: "projects",
-        notes: "Quillfern fuel clause at 18,500 per run",
-        fields: { members: [`person:${mateId}`] },
-      });
-      const task = yield* ownerTask("Depot review", {
+it.effect.each(["FTS", "scan"] as const)("matches only readable Work text (%s)", (backend) =>
+  Effect.gen(function* () {
+    yield* bookingList();
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+    const client = yield* ownerTask("Juniper Cold Chain", {
+      list: "clients",
+      notes: "Copper almanac",
+      fields: { gstin: "27AABCU9603R1ZX" },
+    });
+    const project = yield* ownerTask("Tidewater Freight", {
+      list: "projects",
+      partyId: client.recordId,
+      notes: "Quillfern fuel clause at 18,500 per run",
+      fields: { members: [`person:${mateId}`], billing: "retainer" },
+    });
+    const otherProject = yield* ownerTask("Juniper depot", {
+      list: "projects",
+      notes: "Quillfern fuel clause at 18,500 per run",
+      fields: { members: [`person:${mateId}`] },
+    });
+    const task = yield* ownerTask("Depot review", {
+      projectId: project.recordId,
+      notes: "Pallet ledger",
+      steps: [{ title: "Inspect the forklift", done: false }],
+      fields: { fromHash: "Inventedprovenance" },
+    });
+    const { row: doc } = yield* Docs.create(
+      orgId,
+      ownerWrites,
+      {},
+      {
+        title: "Depot runbook",
+        body: "Inspect the cobalt latch",
+        owner: ownerWrites.actor,
         projectId: project.recordId,
-        notes: "Pallet ledger",
-        steps: [{ title: "Inspect the forklift", done: false }],
-        fields: { fromHash: "Inventedprovenance" },
-      });
-      const { row: doc } = yield* Docs.create(
-        orgId,
-        ownerWrites,
-        {},
-        {
-          title: "Depot runbook",
-          body: "Inspect the cobalt latch",
-          owner: ownerWrites.actor,
-          projectId: project.recordId,
-          summary: "Created",
-          originKey: "depot-runbook",
-        },
-      );
-      const records = yield* KinRecords.KinRecords;
-      const { row: deal } = yield* records.create(
-        orgId,
-        { ...ownerWrites, deal: true },
-        {
-          list: "deals",
-          title: "Freight renewal",
-          originKey: "freight-renewal",
-          owner: ownerWrites.actor,
-          partyId: client.recordId,
-          notes: "Transfer meeting",
-          fields: { stage: "inventedstageid", concerns: ["loading dock: narrow gate"] },
-        },
-      );
-      if (text === "Quillfern") yield* turn("mate", "shared");
-      if (indexed) {
-        // This is the public row written by the old index. Leave it in place across lead changes.
-        yield* sql`UPDATE kin_search SET body = ${project.notes + " retainer"} WHERE rowid IN (
+        summary: "Created",
+        originKey: "depot-runbook",
+      },
+    );
+    const records = yield* KinRecords.KinRecords;
+    const { row: deal } = yield* records.create(
+      orgId,
+      { ...ownerWrites, deal: true },
+      {
+        list: "deals",
+        title: "Freight renewal",
+        originKey: "freight-renewal",
+        owner: ownerWrites.actor,
+        partyId: client.recordId,
+        notes: "Transfer meeting",
+        fields: { stage: "inventedstageid", concerns: ["loading dock: narrow gate"] },
+      },
+    );
+    if (backend === "FTS") {
+      // This is the public row written by the old index. Leave it in place across lead changes.
+      yield* sql`UPDATE kin_search SET body = ${project.notes + " retainer"} WHERE rowid IN (
           SELECT id FROM kin_search_rows WHERE org_id = ${orgId}
             AND record_id = ${project.recordId} AND part = 'public')`;
-        yield* indexStoredSteps(orgId);
-      } else {
-        yield* sql`DROP TABLE kin_search`;
-      }
-      const admin = (person: typeof owner, text: string) =>
-        OwnerDocs.search([person], { orgId, text, closed: true });
-      const asMember = (text: string, closed = false) =>
-        OwnerDocs.search([mate], { orgId, text, closed });
-      const keys = (result: { hits: ReadonlyArray<{ key: string }> }) =>
-        result.hits.map((hit) => hit.key);
+      yield* indexStoredSteps(orgId);
+    } else {
+      yield* sql`DROP TABLE kin_search`;
+    }
+    const admin = (person: typeof owner, text: string) =>
+      OwnerDocs.search([person], { orgId, text, closed: true });
+    const asMember = (text: string, closed = false) =>
+      OwnerDocs.search([mate], { orgId, text, closed });
+    const keys = (result: { hits: ReadonlyArray<{ key: string }> }) =>
+      result.hits.map((hit) => hit.key);
 
+    // Each query sees the same untouched rows. The lifecycle below mutates them only
+    // after the full two-mode query matrix has run.
+    for (const text of [
+      "Quillfern",
+      "18,500",
+      "18500",
+      '"fuel clause"',
+      "retainer",
+      "Inventedprovenance",
+      "27AABCU9603R1ZX",
+      "inventedstageid",
+    ]) {
       for (const closed of [false, true]) {
         const found = yield* asMember(text, closed);
-        assert.deepStrictEqual(found.hits, [], text);
+        assert.deepStrictEqual(found.hits, [], `${backend}: ${text}, closed=${closed}`);
       }
-      assert.deepInclude((yield* asMember("Tidewater")).hits[0], {
-        key: project.key,
-        snippet: project.title,
-      });
-      assert.deepStrictEqual(keys(yield* asMember("Pallet")), [task.key]);
-      assert.deepStrictEqual(keys(yield* asMember("forklift")), [task.key]);
-      assert.deepStrictEqual(keys(yield* asMember("almanac")), [client.key]);
-      assert.deepStrictEqual(keys(yield* asMember("cobalt latch")), [doc.key]);
-      assert.deepStrictEqual(keys(yield* asMember("narrow gate")), [deal.key]);
+    }
+    const titleMatch = yield* asMember("Tidewater");
+    assert.strictEqual(titleMatch.indexed, backend === "FTS", `expected ${backend} search`);
+    assert.deepInclude(titleMatch.hits[0], { key: project.key, snippet: project.title });
+    assert.deepStrictEqual(keys(yield* asMember("Pallet")), [task.key]);
+    assert.deepStrictEqual(keys(yield* asMember("forklift")), [task.key]);
+    assert.deepStrictEqual(keys(yield* asMember("almanac")), [client.key]);
+    assert.deepStrictEqual(keys(yield* asMember("cobalt latch")), [doc.key]);
+    assert.deepStrictEqual(keys(yield* asMember("narrow gate")), [deal.key]);
 
-      if (text === "Quillfern") {
-        yield* sql`UPDATE kin_records SET state = 'dropped' WHERE record_id = ${otherProject.recordId}`;
-        assert.deepStrictEqual(keys(yield* asMember(text, true)), []);
-        for (const person of [owner, meera]) {
-          const hits = (yield* admin(person, text)).hits;
-          assert.include(hits.find((hit) => hit.key === project.key)?.snippet, "Quillfern");
-        }
-        const agentSearch = (text: string) => LeadDocs.searchTool(scopeOf(lead), { text });
-        assert.deepStrictEqual(keys(yield* agentSearch("Quillfern absentword")), []);
-        yield* sql`UPDATE kin_records SET owner_id = ${mateId} WHERE record_id = ${project.recordId}`;
-        for (const term of ["Quillfern", "18,500", "18500", '"fuel clause"', '"18,500 per run"']) {
-          assert.deepStrictEqual(keys(yield* asMember(term)), [project.key]);
-          assert.deepStrictEqual(keys(yield* agentSearch(term)), [project.key]);
-        }
-        assert.deepStrictEqual(keys(yield* asMember('"Quillfern clause"')), []);
-        yield* sql`UPDATE kin_records SET owner_id = ${ownerId} WHERE record_id = ${project.recordId}`;
-        assert.deepStrictEqual(keys(yield* asMember(text)), []);
-        assert.deepStrictEqual(keys(yield* agentSearch(text)), []);
-        assert.deepStrictEqual(keys(yield* asMember("retainer", true)), []);
-        yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
-        yield* sql`UPDATE kin_records SET owner_id = ${mateId} WHERE record_id = ${project.recordId}`;
-        assert.deepStrictEqual(keys(yield* asMember("Juniper Cold Chain")), [client.key]);
-        assert.deepStrictEqual(keys(yield* asMember("almanac")), []);
-      }
-    }).pipe(Effect.provide(bookingLayer)),
-  );
-
-for (const indexed of [true, false]) {
-  for (const text of [
-    "Quillfern",
-    "18,500",
-    "18500",
-    '"fuel clause"',
-    "retainer",
-    "Inventedprovenance",
-    "27AABCU9603R1ZX",
-    "inventedstageid",
-  ])
-    gatedWorkSearch(indexed, text);
-}
+    yield* turn("mate", "shared");
+    const text = "Quillfern";
+    yield* sql`UPDATE kin_records SET state = 'dropped' WHERE record_id = ${otherProject.recordId}`;
+    assert.deepStrictEqual(keys(yield* asMember(text, true)), []);
+    for (const person of [owner, meera]) {
+      const hits = (yield* admin(person, text)).hits;
+      assert.include(hits.find((hit) => hit.key === project.key)?.snippet, "Quillfern");
+    }
+    const agentSearch = (text: string) => LeadDocs.searchTool(scopeOf(lead), { text });
+    assert.deepStrictEqual(keys(yield* agentSearch("Quillfern absentword")), []);
+    yield* sql`UPDATE kin_records SET owner_id = ${mateId} WHERE record_id = ${project.recordId}`;
+    for (const term of ["Quillfern", "18,500", "18500", '"fuel clause"', '"18,500 per run"']) {
+      assert.deepStrictEqual(keys(yield* asMember(term)), [project.key]);
+      assert.deepStrictEqual(keys(yield* agentSearch(term)), [project.key]);
+    }
+    assert.deepStrictEqual(keys(yield* asMember('"Quillfern clause"')), []);
+    yield* sql`UPDATE kin_records SET owner_id = ${ownerId} WHERE record_id = ${project.recordId}`;
+    assert.deepStrictEqual(keys(yield* asMember(text)), []);
+    assert.deepStrictEqual(keys(yield* agentSearch(text)), []);
+    assert.deepStrictEqual(keys(yield* asMember("retainer", true)), []);
+    yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+    yield* sql`UPDATE kin_records SET owner_id = ${mateId} WHERE record_id = ${project.recordId}`;
+    assert.deepStrictEqual(keys(yield* asMember("Juniper Cold Chain")), [client.key]);
+    assert.deepStrictEqual(keys(yield* asMember("almanac")), []);
+  }).pipe(Effect.provide(bookingLayer)),
+);
 
 it.effect("a teammate's list and record_query words match only what the page shows them", () =>
   Effect.gen(function* () {
