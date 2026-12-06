@@ -138,7 +138,7 @@ it("passes the exact device target argv and keeps a path containing spaces as on
       launcher,
       ["settings", "text-size", "accessibility-extra-extra-extra-large", ...target, "--json"],
     ],
-    [launcher, ["open", "com.example.dev", "kin-test://home", "--relaunch", ...target, "--json"]],
+    [launcher, ["open", "com.example.dev", "kin-test://home", ...target, "--json"]],
     [launcher, ["press", "label=Name", ...target, "--json"]],
     [launcher, ["type", "x y", ...target, "--json"]],
   ]);

@@ -14,7 +14,7 @@ export interface CaptureDevice {
   readonly tap: (target: string) => Promise<void>;
   readonly type: (value: string, target?: string) => Promise<void>;
   readonly screenshot: (path: string) => Promise<void>;
-  readonly record: (path: string) => Promise<() => Promise<void>>;
+  readonly record: (path: string) => Promise<() => Promise<void | string>>;
   readonly setAppearance: (theme: Theme) => Promise<void>;
   readonly setTextSize: (size: TextSize) => Promise<void>;
   readonly settle: (settle: Settle) => Promise<void>;
@@ -31,6 +31,12 @@ export async function runPhone(input: {
   readonly out: string;
   readonly link?: string;
   readonly prepare?: () => Promise<void>;
+  readonly verify?: () => Promise<void>;
+  readonly analyzeMotion?: (
+    dir: string,
+    telemetry: string | void,
+    inputs: ReadonlyArray<{ readonly action: Step["do"]; readonly atMs: number }>,
+  ) => Promise<void>;
   readonly measure?: (device: CaptureDevice, dir: string) => Promise<KitFile>;
 }) {
   const { device, scenario, out } = input;
@@ -87,11 +93,16 @@ export async function runPhone(input: {
         }
       }
       await device.settle(scenario.settle);
+      await input.verify?.();
       await device.screenshot(NodePath.join(out, "shot.png"));
     },
     async () => {
       if (!stop) return;
-      await stop();
+      const telemetry = await stop();
+      if (input.analyzeMotion) {
+        await input.analyzeMotion(motion, telemetry, inputs);
+        return;
+      }
       await writeJson(NodePath.join(motion, "motion.json"), {
         source: "Phone recorder; inputs timestamp host command dispatch, not device events",
         video: "video.mp4",

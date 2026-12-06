@@ -38,7 +38,7 @@ export async function writeManifest(out: string, manifest: CaptureManifest) {
   await NodeFSP.rename(temporary, NodePath.join(out, "manifest.json"));
 }
 
-async function readManifest(dir: string): Promise<CaptureManifest> {
+export async function readManifest(dir: string): Promise<CaptureManifest> {
   const result = JSON.parse(
     await NodeFSP.readFile(
       await ensureOutsideProtected(NodePath.join(dir, "manifest.json")),
@@ -124,4 +124,36 @@ export async function compareRuns(beforeDir: string, afterDir: string) {
     captures,
     failed: { before: before.failed, after: after.failed },
   };
+}
+
+export async function validatedResumeEntries(out: string, manifest: CaptureManifest) {
+  const entries: CaptureEntry[] = [];
+  for (const item of manifest.captures) {
+    const [shot, kit] = await Promise.all([
+      artifact(out, item, "shot"),
+      artifact(out, item, "kit"),
+    ]);
+    if (!shot.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+      throw new Error(`Refusing to resume an invalid screenshot: ${item.shot}`);
+    }
+    const numbers = JSON.parse(kit.toString()) as {
+      version?: number;
+      surface?: string;
+      pending?: boolean;
+    };
+    if (
+      numbers.version !== 1 ||
+      numbers.surface !== item.surface ||
+      (item.surface === "phone" && numbers.pending)
+    ) {
+      throw new Error(`Refusing to resume an unmeasured or invalid pose: ${item.kit}`);
+    }
+    if (item.motion) {
+      const expected = `${capturePath(item)}/motion/motion.json`;
+      if (item.motion !== expected) throw new Error(`Invalid motion path: ${item.motion}`);
+      await NodeFSP.access(await ensureOutsideProtected(NodePath.join(out, expected)));
+    }
+    entries.push(item);
+  }
+  return entries;
 }

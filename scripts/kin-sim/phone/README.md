@@ -1,0 +1,84 @@
+# Capture the native Avalon Flow development client
+
+Use a dedicated iOS Simulator with the installed unbranded development client.
+Open it in the T3 Device panel. Export the **exact** absolute command and its
+target arguments returned by `device_open` (an array, not a shell command):
+
+```sh
+export KIN_SIM_AGENT_DEVICE='["/absolute/bound/agent-device","--platform","ios","--udid","…","--config","…","--session","…"]'
+export KIN_SIM_APP_ID=com.t3tools.t3code.dev
+export KIN_SIM_PHONE_SCHEME=t3code-dev
+export KIN_SIM_METRO_PORT=18176
+export KIN_SIM_PHONE_MANIFEST_PORT=18177
+KIN_VERIFY_HEADLESS=1 node scripts/kin-sim.ts --instance simphone up
+```
+
+In a terminal you own, start Metro **from `apps/mobile`**. The relative
+Uniwind entry resolves from the process working directory, not the Expo project
+argument. Use an unused port and record the PID. The separate transform cache
+doesn't clear the cache owned by other Metro processes.
+
+```sh
+(
+  cd apps/mobile
+  export APP_VARIANT=development EXPO_PUBLIC_KIN_ONLY=1 EXPO_NO_DOTENV=1 EXPO_NO_TELEMETRY=1
+  export EXPO_NO_METRO_LAZY=1 CI=1
+  export EXPO_METRO_CACHE_OUTPUT_DIR="$(mktemp -d /private/tmp/simphone-metro.XXXXXX)"
+  echo "Metro PID $$, port $KIN_SIM_METRO_PORT"
+  exec node node_modules/expo/bin/cli start --dev-client --scheme t3code-dev \
+    --localhost --port "$KIN_SIM_METRO_PORT"
+)
+```
+
+In a second terminal, run the loopback manifest adapter. If the stock Expo
+manifest produces a working native screen, omit the adapter and unset
+`KIN_SIM_PHONE_MANIFEST_PORT`. With the installed iOS development client and
+Expo SDK 58.0.26 seen in this pass, the bytecode bundle loaded the app with an
+empty Uniwind stylesheet. The adapter leaves the bundle on the same Metro,
+keeps its other options, and requests JavaScript instead of Hermes bytecode.
+It never proxies Avalon Flow pairing or API traffic.
+
+```sh
+node scripts/kin-sim/phone/metro-manifest.ts "$KIN_SIM_METRO_PORT" "$KIN_SIM_PHONE_MANIFEST_PORT"
+```
+
+From the checkout root:
+
+```sh
+node scripts/kin-sim/phone/run.ts --instance simphone connect --cold
+node scripts/kin-sim/phone/run.ts --instance simphone connect --as teammate
+node scripts/kin-sim/phone/prove.ts simphone /absolute/outside-checkout/powers
+node scripts/kin-sim.ts --instance simphone capture --surface phone \
+  --reuse-instance simphone --out /absolute/outside-checkout/run --resume
+```
+
+The connect command pairs over the real app, then checks the fixture's
+reported phone socket and seeded role. Use `--as owner|co-owner|lead|teammate`
+to change roles. It only signs out when the app confirmation names the single
+fixture host, never when it lists other computers. During a first cold bundle
+allow time for Metro; a blank screen is not a successful UI check. The capture
+runner uses a named, disposable simulator; rules are reset between poses, but
+stateful setups can leave records in that simulator. Start a fresh fixture if
+a case needs pristine data. The device cannot run poses concurrently.
+
+A native scenario needs a real deep link and a visible settle text, or an
+explicit override. Prose isn't executable, and an idle screen isn't evidence.
+Capture writes each accepted native pose only after the witness, requested
+appearance and text size, and measuring kit have passed. Motion scenarios
+include phone-kit analysis. `--resume` uses the same manifest as web, skips
+validated completed poses and retains other surfaces. Each new pose records
+its checkout commit. Specify `--surface phone` independently of web so that
+the serial device is not tied to the browser hosts. `--only` accepts a
+comma-separated list of scenario IDs.
+
+Before closing the device, remove only the fixture connection:
+
+```sh
+node scripts/kin-sim/phone/run.ts --instance simphone disconnect
+node scripts/kin-sim.ts --instance simphone down
+```
+
+Restore any device settings you changed with the bound launcher. Stop the
+Metro and manifest processes you started, then call `device_close`. Do not
+reset the simulator, delete its keychain, or remove an unrelated saved host.
+Keep screenshots, measurements, recordings and tapes outside the repository.
