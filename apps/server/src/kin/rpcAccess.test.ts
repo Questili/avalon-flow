@@ -522,6 +522,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           "kin.host.freeSpace",
           "kin.host.backUpNow",
           "kin.host.retry",
+          "kin.host.restartHandled",
           "kin.blocks.top",
           "kin.blocks.recent",
           "kin.why.turns",

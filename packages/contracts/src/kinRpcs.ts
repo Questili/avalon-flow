@@ -652,6 +652,7 @@ const KIN_RPC_ACCESS = {
   "kin.host.freeSpace": "owner_level",
   "kin.host.backUpNow": "owner_level",
   "kin.host.retry": "owner_level",
+  "kin.host.restartHandled": "owner_level",
   // What Kin keeps watch on: the service shows and acts on only the watches this person may see.
   "kin.watches.list": "person",
   "kin.watches.followUps": "person",
@@ -799,6 +800,7 @@ export const KIN_RPC_AGGREGATES = {
   "kin.host.freeSpace": "kin-host",
   "kin.host.backUpNow": "kin-host",
   "kin.host.retry": "kin-host",
+  "kin.host.restartHandled": "kin-host",
   "kin.watches.list": "kin-watches",
   "kin.watches.followUps": "kin-watches",
   "kin.watches.log": "kin-watches",

@@ -1432,13 +1432,20 @@ features:
     roles: { owner: both, co_owner: both, lead: none, member: none }
     tools: [kin_computer]
     note: >-
-      Space with what uses it, the last good backup, turns running and what fails with its cause,
-      the version and the last restart, with Free up space now, Back up now and Try again. The same
-      taps sit on the one notice per cause in the owner's chat with Chief of staff, which closes
-      itself when the cause clears. A server that is not an Avalon Flow host hides Free up space now and
-      Backups.
+      Status first: each area (memory, backups, space, last restart, AI account plans, agents,
+      connections) as fine, needs attention or failing, attention first, or one line when all is
+      fine; it also shows what no longer reaches chat, such as quiet restarts and retrying failures.
+      A restart that skipped work has Mark as handled. Then space with what uses it, the last good
+      backup, turns running and what fails with its cause, the version and the last restart, with
+      Free up space now, Back up now and Try again. The same taps sit on the one notice per cause in
+      the owner's chat with Chief of staff, which closes itself when the cause clears. A server that
+      is not an Avalon Flow host hides Free up space now and Backups. The web developer panel's
+      Allowances header links here.
     proof:
       - apps/server/src/kin/readRpcs.test.ts
+      - apps/web/src/kin/settings/KinHostStatusPart.browser.test.tsx
+      - apps/mobile/src/features/chats/KinHostStatus.test.tsx
+      - packages/client-runtime/src/kin/kinHostStatus.test.ts
       - apps/server/src/kin/lead/KinEventQueue.test.ts
       - packages/client-runtime/src/kin/kinHostCare.test.ts
       - apps/server/src/kin/hostBackup.test.ts

@@ -371,12 +371,18 @@ export const KinHostStatusArea = Schema.Literals([
   "connections",
 ]);
 
+/** A last restart's episode, which Mark as handled names so a newer restart is never cleared. */
+const KinHostRestartEpisode = KinTrimmedText.check(Schema.isMaxLength(40));
+
 export const KinHostStatusRow = Schema.Struct({
   area: KinHostStatusArea,
   state: Schema.Literals(["ok", "needs_attention", "failing"]),
   since: IsoDateTime,
+  checkedAt: IsoDateTime,
   sentence: Schema.String,
   action: Schema.NullOr(Schema.String),
+  /** Only on a last restart that needs attention. */
+  episode: Schema.optionalKey(KinHostRestartEpisode),
 });
 export type KinHostStatusRow = typeof KinHostStatusRow.Type;
 
@@ -401,6 +407,16 @@ export type KinHostBackUpResult = typeof KinHostBackUpResult.Type;
 
 export const KinHostRetryResult = Schema.Struct({ requeued: NonNegativeInt });
 export type KinHostRetryResult = typeof KinHostRetryResult.Type;
+
+export const KinHostRestartHandledInput = Schema.Struct({
+  orgId: KinOrgId,
+  episode: KinHostRestartEpisode,
+});
+export type KinHostRestartHandledInput = typeof KinHostRestartHandledInput.Type;
+
+/** False when that restart was already handled or a newer one replaced it. */
+export const KinHostRestartHandledResult = Schema.Struct({ cleared: Schema.Boolean });
+export type KinHostRestartHandledResult = typeof KinHostRestartHandledResult.Type;
 
 export const KinCacheDailyInput = Schema.Struct({ localDate: Schema.optionalKey(KinFourDigitDay) });
 export type KinCacheDailyInput = typeof KinCacheDailyInput.Type;
@@ -472,6 +488,7 @@ const KIN_HOST_WS_METHODS = {
   freeSpace: "kin.host.freeSpace",
   backUpNow: "kin.host.backUpNow",
   retry: "kin.host.retry",
+  restartHandled: "kin.host.restartHandled",
   cacheDaily: "kin.host.cacheDaily",
 } as const;
 
@@ -499,6 +516,11 @@ export const KinHostRpcs = [
     success: KinHostRetryResult,
     error,
   }),
+  Rpc.make(KIN_HOST_WS_METHODS.restartHandled, {
+    payload: KinHostRestartHandledInput,
+    success: KinHostRestartHandledResult,
+    error,
+  }),
   Rpc.make(KIN_HOST_WS_METHODS.cacheDaily, {
     payload: KinCacheDailyInput,
     success: KinCacheDailyResult,
@@ -512,6 +534,7 @@ export const KIN_HOST_RPC_SCOPES = {
   [KIN_HOST_WS_METHODS.freeSpace]: AuthKinChatScope,
   [KIN_HOST_WS_METHODS.backUpNow]: AuthKinChatScope,
   [KIN_HOST_WS_METHODS.retry]: AuthKinChatScope,
+  [KIN_HOST_WS_METHODS.restartHandled]: AuthKinChatScope,
   [KIN_HOST_WS_METHODS.cacheDaily]: AuthDiagnosticsReadScope,
 } as const;
 
