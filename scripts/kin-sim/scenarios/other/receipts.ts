@@ -199,12 +199,13 @@ export const receiptInvoicePicker = {
     );
     const first = page.records.find(({ key }) => key === "INV-1");
     if (first === undefined) throw new Error("The lifecycle seed's open invoice is required");
+    const { balance: _balance, ...withoutBalance } = first;
     const result = decodeInvoices({
       ...page,
       total: 2,
       records: [
         first,
-        { ...first, key: "INV-9901", recordId: "sim-invoice-proof", title: secondInvoice },
+        { ...withoutBalance, key: "INV-9901", recordId: "sim-invoice-proof", title: secondInvoice },
       ],
     });
     await advanceFixture([onInvoicePicker(replace(invoiceList, result))])(sim);
