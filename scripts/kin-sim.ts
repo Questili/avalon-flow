@@ -14,6 +14,7 @@ const HELP = `kin-sim [--instance name] <command>
   clock <scale>                 set simulation speed (0 pauses)
   offline <ms> | online | drop [conn]
   scenario list | scenario apply <id>
+  coverage                       catalogue coverage by area and state
   state | methods               show simulator state or RPC contracts`;
 
 export async function main(argv: ReadonlyArray<string>) {
@@ -79,6 +80,20 @@ export async function main(argv: ReadonlyArray<string>) {
   if (command === "prove-synth" && action !== undefined) {
     const { proveSynth } = await import("./kin-sim/core/prove-synth.ts");
     return proveSynth(instance, NodePath.resolve(action));
+  }
+  if (command === "coverage") {
+    const { coverageByKind, readCatalogue } = await import("./kin-sim/catalogue/index.ts");
+    const { listScenarios } = await import("./kin-sim/core/scenarios.ts");
+    const scenarios = await listScenarios();
+    const entries = readCatalogue();
+    const covers = new Set(scenarios.flatMap(({ scenario }) => scenario.covers));
+    console.log("Area\tState\tEntries\tCovered");
+    for (const row of coverageByKind(entries, covers))
+      console.log(`${row.area}\t${row.kind}\t${row.entries}\t${row.covered}`);
+    console.log(
+      `Total: ${entries.filter(({ id }) => covers.has(id)).length}/${entries.length} covered by ${scenarios.length} scenarios`,
+    );
+    return;
   }
   const { control } = addresses(instance);
   if (command === "tape") {

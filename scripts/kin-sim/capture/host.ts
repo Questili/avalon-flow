@@ -41,10 +41,22 @@ export type Host = Awaited<ReturnType<typeof readHost>>;
 
 export async function readHost(name: string, env: NodeJS.ProcessEnv = process.env, reuse = false) {
   const instance = instanceOf(name);
-  captureHostLabel(instance);
+  const expectedLabel = captureHostLabel(instance);
   const state = readState(instance);
   const seed = readSeed(instance);
   if (!state?.origin || !state.web || !seed) throw new Error(`${name}: no ready seeded instance`);
+  const descriptor = await fetch(new URL("/.well-known/t3/environment", state.origin), {
+    redirect: "error",
+    signal: AbortSignal.timeout(5_000),
+  });
+  if (
+    !descriptor.ok ||
+    ((await descriptor.json()) as { readonly label?: string }).label !== expectedLabel
+  )
+    throw new Error(
+      "Capture refused: the running host is not presenting its configured simulator label",
+    );
+
   const controlState = readJson<{ control?: string; controlPort?: number }>(
     NodePath.join(instance.meta, "instance.json"),
   );
@@ -114,7 +126,7 @@ export async function readHost(name: string, env: NodeJS.ProcessEnv = process.en
   return {
     instance,
     sim,
-    screenAt: control ? Date.now() : FROZEN_AT + 30 * 60_000,
+    screenAt: reuse ? Date.now() : FROZEN_AT + 30 * 60_000,
     signIn: async (person: string) => {
       const { stdout } =
         person === "owner"
@@ -162,11 +174,7 @@ export async function verifyCommand(name: string, args: ReadonlyArray<string>, e
   ).stdout;
 }
 
-export async function usingHost<A>(
-  name: string,
-  _simulation: boolean,
-  body: (host: Host) => Promise<A>,
-) {
+export async function usingHost<A>(name: string, body: (host: Host) => Promise<A>) {
   if (!name.startsWith("simcap")) throw new Error("Capture instances must start with simcap");
   const instance = instanceOf(name);
   const settings = freezeEnv({
@@ -194,7 +202,7 @@ export async function usingHost<A>(
         cwd: ROOT,
         env,
       });
-      return await body(await readHost(name, { ...env, NODE_OPTIONS: undefined }));
+      return await body(await readHost(name, env));
     },
     async () => {
       try {

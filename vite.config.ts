@@ -194,6 +194,7 @@ export default defineConfig({
   fmt: {
     ignorePatterns: [
       ".repos/**",
+      "scripts/kin-sim/catalogue/{web,phone}.json",
       "infra/task-cache/vendor/**",
       // Macroscope requires one glob per line; Markdown formatting corrupts it.
       ".macroscope/ignore.md",
@@ -230,6 +231,7 @@ export default defineConfig({
     ignorePatterns: [
       ".repos",
       ".repos/**",
+      "scripts/kin-sim/catalogue/{web,phone}.json",
       "infra/task-cache/vendor/**",
       "dist",
       "dist-electron",

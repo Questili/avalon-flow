@@ -12,10 +12,13 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag } from "effect/cli";
 
+import { build as buildGallery } from "../gallery/build.ts";
 import { gitHead, ROOT } from "../../kin-verify/instance.ts";
+import { measurePhoneFrame } from "../kit/phone/measure.ts";
+import { device as measuringDevice, safePort } from "../kit/phone/device.ts";
 import examples from "./examples/index.ts";
 import { agentDevice, parseDeviceArgv } from "./agent-device.ts";
-import { applyControls, exists, personFor, usingHost } from "./host.ts";
+import { applyControls, exists, personFor, readHost, usingHost } from "./host.ts";
 import { phoneSizes, runPhone } from "./phone.ts";
 import {
   type CaptureEntry,
@@ -71,18 +74,20 @@ export interface CaptureOptions {
   readonly out?: string;
   readonly surface?: CaptureSurface;
   readonly jobs?: number;
+  readonly reuseInstance?: string;
   readonly signal?: AbortSignal;
   readonly log?: (message: string) => void;
 }
+
+const defaultOut = (commit: string) =>
+  NodePath.join(NodeOS.homedir(), ".kin-sim", "runs", commit.slice(0, 10));
 
 export async function capture(options: CaptureOptions): Promise<CaptureManifest> {
   process.env.KIN_VERIFY_HEADLESS ??= "1";
   const jobs = options.jobs ?? 4;
   if (!Number.isSafeInteger(jobs) || jobs < 1) throw new Error("--jobs must be a positive integer");
   const commit = gitHead();
-  const out = await ensureOutsideProtected(
-    options.out ?? NodePath.join(NodeOS.homedir(), ".kin-sim", "runs", commit.slice(0, 10)),
-  );
+  const out = await ensureOutsideProtected(options.out ?? defaultOut(commit));
   const all = await listScenarios();
   const missing = [...(options.only ?? [])].filter(
     (id) => !all.some(({ scenario }) => scenario.id === id),
@@ -96,6 +101,31 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   let index = 0;
   const web: Array<() => Promise<void>> = [];
   const phone: Array<() => Promise<void>> = [];
+  const reused =
+    options.reuseInstance === undefined
+      ? undefined
+      : await readHost(options.reuseInstance, process.env, true);
+  if (
+    reused &&
+    (options.surface !== "web" ||
+      selected.some(
+        ({ scenario }) =>
+          scenario.setup !== undefined ||
+          scenario.rules !== undefined ||
+          scenario.tape !== undefined ||
+          scenario.clock !== undefined ||
+          (!examples.includes(scenario) &&
+            scenario.steps?.some((step) => step.do === "tap" || step.do === "type")),
+      ))
+  )
+    throw new Error("Reuse only supports read-only web scenarios");
+  if (reused) {
+    const state = await reused.sim.state();
+    if (state.rules.length > 0 || state.clock.scale !== 1 || state.offlineUntil !== null)
+      throw new Error("Clear simulator rules, restore clock 1, and go online before reusing it");
+  }
+  const useHost: typeof usingHost = (name, body) =>
+    reused === undefined ? usingHost(name, body) : body(reused);
   const needsDevice =
     options.surface !== "web" && selected.some(({ scenario }) => scenario.open.phone);
   const launcher = process.env.KIN_SIM_AGENT_DEVICE;
@@ -147,7 +177,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         let operationError: unknown;
         try {
           options.signal?.throwIfAborted();
-          await usingHost(name, simulation, async (host) => {
+          await useHost(name, async (host) => {
             try {
               const signedIn = surface === "web" ? await signInWeb(host, scenario) : undefined;
               if (signedIn) await scenario.setup?.(host.sim);
@@ -172,13 +202,21 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                     if (!device || typeof pose.size === "number" || !scenario.open.phone)
                       throw new Error("Phone capture is not configured");
                     const link = host.route(scenario.open.phone);
-                    kitSummary = await runPhone({
+                    const kit = await runPhone({
                       device,
                       scenario,
                       theme: pose.theme,
                       size: pose.size,
                       out: dir,
                       link,
+                      measure: (_device, dir) =>
+                        measurePhoneFrame(
+                          dir,
+                          measuringDevice(launcher!),
+                          safePort(process.env.KIN_SIM_METRO_PORT ?? "8081"),
+                          process.env.KIN_SIM_METRO_TARGET,
+                          true,
+                        ),
                       prepare: async () => {
                         const pairing = await host.verify([
                           "phone",
@@ -193,6 +231,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                         await applyControls(host.sim, scenario, source);
                       },
                     });
+                    kitSummary = kit.pending
+                      ? { pending: true as const }
+                      : { findings: kit.findings?.length ?? 0, targets: kit.targets?.length ?? 0 };
                   }
                   entries.push({
                     ...item,
@@ -250,7 +291,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       }),
     );
   };
-  await runQueue(web, jobs);
+  await runQueue(web, reused === undefined ? jobs : 1);
   await runQueue(phone, 1);
   const sort = (a: CaptureIdentity, b: CaptureIdentity) =>
     capturePath(a).localeCompare(capturePath(b));
@@ -278,6 +319,13 @@ async function captureCli(options: CaptureOptions) {
   process.on("SIGTERM", stop);
   try {
     const manifest = await capture({ ...options, signal: controller.signal });
+    if (manifest.captures.length > 0) {
+      const result = await buildGallery({
+        runDir: options.out ?? defaultOut(manifest.commit),
+        sheets: true,
+      });
+      options.log?.(`gallery: ${result.page}`);
+    }
     if (manifest.failed.length)
       throw new Error(`${manifest.failed.length} captures failed; see manifest.json`);
   } finally {
@@ -300,8 +348,9 @@ const command = Command.make(
     ]).pipe(Flag.optional),
     out: Flag.String("out").pipe(Flag.optional),
     jobs: Flag.Int("jobs").pipe(Flag.withDefault(4)),
+    reuseInstance: Flag.String("reuse-instance").pipe(Flag.optional),
   },
-  ({ only, surface, out, jobs }) =>
+  ({ only, surface, out, jobs, reuseInstance }) =>
     Effect.tryPromise({
       try: () =>
         captureCli({
@@ -311,6 +360,7 @@ const command = Command.make(
           ...(Option.isSome(surface) ? { surface: surface.value } : {}),
           ...(Option.isSome(out) ? { out: out.value } : {}),
           jobs,
+          ...(Option.isSome(reuseInstance) ? { reuseInstance: reuseInstance.value } : {}),
           log: console.log,
         }),
       catch: (error) => new CaptureError({ message: String(error) }),
