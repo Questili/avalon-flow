@@ -7,7 +7,7 @@ import type { WebAction } from "../types.ts";
 import { writeJson } from "./manifest.ts";
 import { motionNumbers, thumbnail, type Frame, type Observations } from "./motion-analysis.ts";
 import { packet } from "./motion-artifacts.ts";
-import { targetOf } from "./web-actions.ts";
+import { targetOf, webTimeout } from "./web-actions.ts";
 import { traceMotion } from "./motion-trace.ts";
 
 export async function startMotion(
@@ -47,7 +47,7 @@ export async function startMotion(
     step: async (index: number, action: WebAction["do"]) => {
       stepIndex = index;
       if (action === "tap" || action === "scroll" || action === "type")
-        axe.set(index, await page.locator("body").ariaSnapshot({ timeout: 5000 }));
+        axe.set(index, await page.locator("body").ariaSnapshot({ timeout: webTimeout }));
       const observed = action === "tap" || action === "scroll" || action === "type";
       await page.evaluate(
         `globalThis.kinSimMotion.step = ${observed ? JSON.stringify({ index, action }) : "undefined"}`,
@@ -66,6 +66,7 @@ export async function startMotion(
       const target = targetOf(page, step.target, "tap").filter({ visible: true }).first();
       await page.evaluate("globalThis.kinSimMotion.step = undefined");
       await target.click({ trial: true });
+      axe.set(stepIndex, await page.locator("body").ariaSnapshot({ timeout: webTimeout }));
       const box = await target.boundingBox();
       if (!box) throw new Error("Motion tap target disappeared before dispatch");
       const x = box.x + box.width / 2;
@@ -115,7 +116,7 @@ export async function startMotion(
         const end = await page.evaluate(() => performance.timeOrigin + performance.now());
         await cdp.send("Page.stopScreencast");
         const trace = await stopTrace();
-        const axAfter = await page.locator("body").ariaSnapshot({ timeout: 5000 });
+        const axAfter = await page.locator("body").ariaSnapshot({ timeout: webTimeout });
         const earliest = observed.inputs[0]?.at;
         if (earliest === undefined) throw new Error("No trusted input reached the motion probe");
         if (discarded)

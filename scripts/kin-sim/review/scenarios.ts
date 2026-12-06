@@ -52,14 +52,14 @@ export const reviewScenarios: readonly SimScenario[] = [
     "open-chat",
     "Open Chief of staff from Chats",
     "home",
-    [absent(chatDetails), tap(chatTrigger, 100)],
+    [wait(chatTrigger), absent(chatDetails), tap(chatTrigger, 100)],
     [{ target: chatDetails }, { target: "text:Wrote the brief." }],
   ),
   scene(
     "open-task-form",
     "Open the task creation sheet",
     tasks,
-    [absent(taskName), tap(newTask, 100)],
+    [wait(newTask), absent(taskName), tap(newTask, 100)],
     [{ target: taskName }],
   ),
   scene(
