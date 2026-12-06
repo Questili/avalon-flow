@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- writes isolated browser review packets.
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- writes isolated browser review packets and CLI status.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

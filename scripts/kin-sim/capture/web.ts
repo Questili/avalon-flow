@@ -268,7 +268,7 @@ export async function runWeb(
         );
       throw new Error(`${String(cause).slice(0, 1200)}; page shows: ${text}`, { cause });
     } finally {
-      if (recording) await recording.stop();
+      if (recording) await recording.stop(false).catch(() => undefined);
     }
   } finally {
     await context.close();

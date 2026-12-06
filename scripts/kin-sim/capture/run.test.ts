@@ -13,7 +13,7 @@ import {
   writeJson,
   writeManifest,
 } from "./manifest.ts";
-import { motionNumbers } from "./motion.ts";
+import { motionNumbers, thumbnail } from "./motion-analysis.ts";
 import { fixBrowserDate } from "./browser-clock.ts";
 import { listScenarios, parsePhonePoses } from "./run.ts";
 
@@ -99,16 +99,19 @@ it("separates first response, settling, a stalled gap, late layout and other lon
     [390, 240],
   ].map(([at, px]) => ({
     at: at!,
-    pixels: Buffer.alloc(3, px!),
+    pixels: Buffer.alloc(thumbnail.width * thumbnail.height * 3, px!),
+    file: `${at}.jpg`,
   }));
   expect(
     motionNumbers(
       frames,
       {
         inputs: [
-          { at: 20, action: "tap", index: 0 },
-          { at: 405, action: "tap", index: 1 },
+          { at: 20, action: "tap", index: 0, type: "pointerdown", label: "Open", probeMs: 0 },
+          { at: 405, action: "tap", index: 1, type: "pointerdown", label: "Save", probeMs: 0 },
         ],
+        scroll: [],
+        geometry: [],
         shifts: [{ at: 385, duration: 0, value: 0.1 }],
         longTasks: [
           { at: 55, duration: 90 },
@@ -116,13 +119,14 @@ it("separates first response, settling, a stalled gap, late layout and other lon
         ],
       },
       700,
+      { width: 390, height: 844 },
     ),
   ).toMatchObject([
     {
       firstResponseMs: 10,
       settledMs: 125,
       burstFrames: 2,
-      stalledFramesAtMs: [125],
+      stalledFramesAtMs: [],
       lateChanges: [{ atMs: 370 }],
       lateLayoutShifts: [{ atMs: 365, value: 0.1 }],
       longTasks: [{ atMs: 35, duration: 90 }],

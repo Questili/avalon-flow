@@ -1,4 +1,4 @@
-import type { SimScenario, Step, WebAnchor } from "../types.ts";
+import type { SimScenario, Step, WebAction, WebAnchor } from "../types.ts";
 import { backlogScene, sendSteps } from "../scenarios/chat-messages/fixtures.ts";
 import { statementScene } from "../scenarios/chat-messages/statement-fixtures.ts";
 
@@ -20,7 +20,7 @@ function scene(
   suffix: string,
   title: string,
   web: string,
-  steps: NonNullable<SimScenario["webProof"]>["steps"],
+  steps: readonly WebAction[],
   witness: readonly WebAnchor[],
 ): SimScenario {
   return {
@@ -152,13 +152,13 @@ export const reviewScenarios: readonly SimScenario[] = [
           action: { kind: "hang" },
         },
       ],
-      webProof: {
-        expectedRules: ["review-confirm-pending"],
-        witness: [{ target: "busy:Confirm all 1" }, { target: "November bank statement" }],
-        steady: false,
-      },
     }),
     id: "review.motion.confirm-card",
+    webProof: {
+      expectedRules: ["review-confirm-pending"],
+      witness: [{ target: "busy:Confirm all 1" }, { target: "November bank statement" }],
+      steady: false,
+    },
     motion: true,
   },
   {

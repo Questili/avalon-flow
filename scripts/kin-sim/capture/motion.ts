@@ -84,10 +84,15 @@ export async function startMotion(
         }
       }
     },
-    stop: async () => {
+    stop: async (retain = true) => {
       if (ended) return;
       ended = true;
       try {
+        if (!retain) {
+          await cdp.send("Page.stopScreencast");
+          await stopTrace();
+          return;
+        }
         await page.waitForTimeout(1500);
         const observed = (await page.evaluate(
           "globalThis.kinSimMotion.observations",
@@ -135,6 +140,7 @@ export async function startMotion(
               viewport,
               axe.get(action.index),
               axAfter,
+              holds.get(action.index),
               audit,
             ),
           );

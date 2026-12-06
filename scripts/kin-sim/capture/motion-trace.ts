@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off -- bounds the Chromium inspector stream.
+import * as NodeTimers from "node:timers";
 import type { CDPSession, Page } from "playwright-core";
 
 interface Event {
@@ -24,12 +26,12 @@ export async function traceMotion(cdp: CDPSession, page: Page) {
     const upper = await browserNow();
     const ticks = metrics.find(({ name }) => name === "Timestamp")?.value;
     const complete = new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(
+      const timer = NodeTimers.setTimeout(
         () => reject(new Error("Chromium did not finish the motion trace")),
         15_000,
       );
       cdp.once("Tracing.tracingComplete", ({ stream }) => {
-        clearTimeout(timer);
+        NodeTimers.clearTimeout(timer);
         if (stream) resolve(stream);
         else reject(new Error("Chromium returned no motion trace stream"));
       });

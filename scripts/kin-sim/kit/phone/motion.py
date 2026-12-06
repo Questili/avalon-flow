@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw
 from targets import ACTIONS, box, font
 
 
-def decode(path, maximum_width=168, scratch=None):
+def decode(path, maximum_width=336, scratch=None):
     probe = json.loads(subprocess.check_output([
         "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_streams",
         "-show_entries", "stream=width,height:frame=best_effort_timestamp_time", "-of", "json", str(path)
@@ -189,6 +189,7 @@ def motion(frames, times, events, safe=(0.075, 0.04), viewport=None, keyboard=No
             ys, xs = np.where(np.any(change[ids], axis=0))
             jumps.append({"fromMs": offset(ids[0]), "toMs": offset(ids[-1]),
                           "peakChangePct": round(100*float(max(fractions[ids])),2),
+                          "frame": ids[0],
                           "boxNormalized": [round(float(x),4) for x in
                                             [xs.min()/w,(ys.min()+top)/h,(xs.max()+1)/w,(ys.max()+top+1)/h]]})
         out["lateChanges"] = jumps
@@ -312,7 +313,7 @@ def render_packets(out, frames, times, report, changes, analysis_top, ax):
                 reach(shot, ax if name == "settled" else None, pose)
 
         if jumps := action.get("lateChanges"):
-            i = int(np.searchsorted(times, action["tMs"]+jumps[0]["fromMs"]-0.051))
+            i = jumps[0]["frame"]
             Image.fromarray(frames[max(0,i-1)]).save(packet/"before-late-change.png")
             Image.fromarray(frames[i]).save(packet/"late-change.png")
 

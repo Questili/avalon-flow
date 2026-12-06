@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- writes review packets.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import sharp from "sharp";
+import sharp, { type OverlayOptions } from "sharp";
 import { writeJson } from "./manifest.ts";
 import { diff, motionNumbers, thumbnail, type Frame } from "./motion-analysis.ts";
 import { frameTrace, type MotionTrace } from "./motion-trace.ts";
@@ -218,7 +218,7 @@ async function strips(
     row = size.height + 20;
   for (let i = 0; i < ids.length; i += perPage) {
     const slice = ids.slice(i, i + perPage);
-    const layers: sharp.OverlayOptions[] = [];
+    const layers: OverlayOptions[] = [];
     const captions: string[] = [];
     for (const [j, id] of slice.entries()) {
       const left = (j % cols) * size.width;
