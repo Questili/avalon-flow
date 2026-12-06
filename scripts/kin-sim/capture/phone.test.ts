@@ -244,6 +244,24 @@ it("uses a fresh pinned AX reference for a unique partial label", async () => {
   await expect(device.tap("ax-contains:Not present")).rejects.toThrow("No actionable phone label");
 });
 
+it("scrolls past an AX label that is present but cannot be tapped", async () => {
+  const calls: string[] = [];
+  let scrolled = false;
+  const row = {
+    type: "Button",
+    label: "Arjun Rao",
+    rect: { x: 30, y: 250, width: 180, height: 34 },
+    ref: "e7",
+  };
+  const device = agentDevice(["agent-device"], "com.example.dev", async (_, args) => {
+    calls.push(args[0]!);
+    if (args[0] === "scroll") scrolled = true;
+    if (args[0] === "snapshot") return { nodes: [{ ...row, hittable: scrolled }] };
+  });
+  await device.scroll(340, "ax-contains:Arjun Rao");
+  expect(calls).toEqual(["snapshot", "scroll", "snapshot"]);
+});
+
 it("chooses the duplicate row below its own section title, not the preceding section", async () => {
   const calls: unknown[][] = [];
   const rect = (y: number) => ({ x: 30, y, width: 180, height: 34 });

@@ -50,7 +50,8 @@ const waitTap = (label: string) => steps(waitFor(label), tap(label));
 const noBillingSenders =
   "No billing senders yet. When Avalon Flow sees mail that looks like a bill from a new address, a card in chat asks whether to read its bills.";
 const add = steps(
-  scrollToLabel("No billing senders yet"),
+  scrollTo(noBillingSenders),
+  { do: "scroll", value: "220" },
   tapBelow("Add address", noBillingSenders),
 );
 const fill = steps(

@@ -58,7 +58,6 @@ export function agentDevice(
   const withinPrefix = "ax-within:";
   const matchingRef = async (
     cue: string,
-    actionable: boolean,
     anchor?: string,
     relation: "below" | "within" = "below",
   ) => {
@@ -104,11 +103,11 @@ export function agentDevice(
     const matches = candidates.filter(
       (node) =>
         (anchor === undefined ? node.label?.includes(cue) : node.label === cue) &&
-        (!actionable || node.hittable !== false),
+        node.hittable !== false,
     );
     const exact = matches.filter((node) => node.label === cue);
     const nodes = exact.length ? exact : matches;
-    if (nodes.length > 1 && actionable) throw new Error(`Ambiguous phone label: ${cue}`);
+    if (nodes.length > 1) throw new Error(`Ambiguous phone label: ${cue}`);
     const node = nodes[0];
     if (!node) return undefined;
     return `@${node.ref}${screen.refsGeneration === undefined ? "" : `~s${screen.refsGeneration}`}`;
@@ -127,12 +126,7 @@ export function agentDevice(
     )
       throw new Error("Invalid phone label target");
     const [cue, anchor] = target as [string, string?];
-    const found = await matchingRef(
-      cue,
-      true,
-      anchor,
-      prefix === withinPrefix ? "within" : "below",
-    );
+    const found = await matchingRef(cue, anchor, prefix === withinPrefix ? "within" : "below");
     if (found === undefined) throw new Error(`No actionable phone label: ${cue}`);
     return found;
   };
@@ -179,10 +173,10 @@ export function agentDevice(
       }
       const cue = name.slice(labelPrefix.length);
       for (let pass = 0; pass <= 6; pass++) {
-        if ((await matchingRef(cue, false)) !== undefined) return;
+        if ((await matchingRef(cue)) !== undefined) return;
         if (pass < 6) await run("scroll", direction, "--pixels", distance);
       }
-      throw new Error(`Phone label did not scroll into view: ${cue}`);
+      throw new Error(`Phone action did not scroll into view: ${cue}`);
     },
   };
 }
