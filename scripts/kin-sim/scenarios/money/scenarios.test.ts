@@ -3,6 +3,7 @@ import * as NodeURL from "node:url";
 
 import { WsRpcGroup } from "@t3tools/contracts";
 import * as Rpc from "effect/rpc/Rpc";
+import * as RpcSchema from "effect/rpc/RpcSchema";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -10,11 +11,20 @@ import phone from "../../catalogue/phone.json" with { type: "json" };
 import web from "../../catalogue/web.json" with { type: "json" };
 import { listScenarios } from "../../core/scenarios.ts";
 
-const errorDecoders = new Map(
-  Array.from(WsRpcGroup.requests, ([method, rpc]) => [
-    method,
-    Schema.decodeUnknownSync(Rpc.exitSchema(rpc).error),
-  ]),
+const wireDecoders = new Map(
+  Array.from(WsRpcGroup.requests, ([method, rpc]) => {
+    const stream = RpcSchema.isStreamSchema(rpc.successSchema);
+    return [
+      method,
+      {
+        stream,
+        decodeFailure: Schema.decodeUnknownSync(Rpc.exitSchema(rpc).error),
+        decodeSuccess: Schema.decodeUnknownSync(
+          stream ? rpc.successSchema.success : rpc.successSchema,
+        ),
+      },
+    ] as const;
+  }),
 );
 const ids = new Set([...web, ...phone].map(({ id }) => id));
 
@@ -32,14 +42,19 @@ describe("Money simulator scenarios", () => {
     }
   });
 
-  it("uses RPC methods from the wire and encodable, declared errors", async () => {
+  it("uses real RPC tags, declared errors, and schema-compatible replaced answers", async () => {
     const entries = await listScenarios(NodeURL.fileURLToPath(new URL(".", import.meta.url)));
     for (const { scenario } of entries) {
       for (const rule of scenario.rules ?? []) {
-        const decode = errorDecoders.get(rule.match.method);
-        if (decode === undefined) throw new Error(`Unknown method: ${rule.match.method}`);
+        const wire = wireDecoders.get(rule.match.method);
+        if (wire === undefined) throw new Error(`Unknown method: ${rule.match.method}`);
         const action = rule.action;
-        if (action.kind === "fail") expect(() => decode(action.error), rule.id).not.toThrow();
+        if (action.kind === "fail")
+          expect(() => wire.decodeFailure(action.error), rule.id).not.toThrow();
+        if (action.kind === "replace") {
+          const items = wire.stream && Array.isArray(action.value) ? action.value : [action.value];
+          for (const item of items) expect(() => wire.decodeSuccess(item), rule.id).not.toThrow();
+        }
       }
     }
   });
