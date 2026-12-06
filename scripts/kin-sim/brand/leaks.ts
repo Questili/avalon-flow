@@ -1,10 +1,15 @@
 // @effect-diagnostics nodeBuiltinImport:off -- small browser audit against the pixels the capture writes.
+import { t3ConnectTroubleshootingUrl } from "@t3tools/contracts";
 import type { Page } from "playwright-core";
 import { hostAudit } from "../capture/host-audit.ts";
 import { matchUpstreamMarks, type BrandRect } from "./marks.ts";
 
+const troubleshooting = new URL(t3ConnectTroubleshootingUrl("the-hosts-tunnel-is-offline"));
+const upstreamRepo =
+  troubleshooting.host + troubleshooting.pathname.split("/").slice(0, 3).join("/");
 export const upstreamText =
-  "github\\.com/pingdotgg/t3code\\b|(?:[a-z0-9-]+\\.)*t3\\.codes\\b|\\bT3(?:[ \\t]+(?:Code|Chat))?\\b";
+  RegExp.escape(upstreamRepo) +
+  "\\b|(?:[a-z0-9-]+\\.)*t3\\.codes\\b|\\bT3(?:[ \\t]+(?:Code|Chat))?\\b";
 
 export interface TextLeak {
   readonly kind: "dom" | "accessibility" | "title" | "ocr" | "link";
