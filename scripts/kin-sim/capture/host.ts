@@ -17,6 +17,7 @@ import {
 import { captureHostLabel } from "../core/instance.ts";
 import { simHandle } from "../core/handle.ts";
 import { withCleanup } from "./lifecycle.ts";
+import { copySeed } from "./seed-snapshot.ts";
 import { capturePreload } from "./preload.ts";
 import type { Role, SimHandle, SimScenario } from "../types.ts";
 
@@ -103,8 +104,13 @@ export async function verifyCommand(name: string, args: ReadonlyArray<string>, e
   ).stdout;
 }
 
-export async function usingHost<A>(name: string, body: (host: Host) => Promise<A>) {
-  if (!name.startsWith("simcap")) throw new Error("Capture instances must start with simcap");
+export async function usingHost<A>(
+  name: string,
+  body: (host: Host) => Promise<A>,
+  seed?: { readonly from: string } | { readonly saveTo: string },
+) {
+  if (!name.startsWith("webrun") && !name.startsWith("simcap"))
+    throw new Error("Capture instances must start with webrun or simcap");
   const instance = instanceOf(name);
   const settings = freezeEnv({
     epoch: FROZEN_AT,
@@ -124,18 +130,29 @@ export async function usingHost<A>(name: string, body: (host: Host) => Promise<A
   };
   delete env.KIN_VERIFY_NO_MODELS;
   delete env.KIN_VERIFY_FAKE_MAIL;
-  await NodeFSP.mkdir(instance.meta, { recursive: true });
+  let owned = false;
+  let ready = false;
   return withCleanup(
     async () => {
+      // Every destination belongs to this run. Do not replace an existing named instance.
+      await NodeFSP.mkdir(NodePath.dirname(instance.home), { recursive: true });
+      await NodeFSP.mkdir(instance.home);
+      owned = true;
+      if (seed && "from" in seed) await copySeed(seed.from, instance.home, false);
+      else await NodeFSP.mkdir(instance.meta);
       await exec(process.execPath, [core, "up", "--instance", name, "--seed", "lifecycle"], {
         cwd: ROOT,
         env,
       });
-      return await body(await readHost(name, env));
+      const host = await readHost(name, env);
+      ready = true;
+      return await body(host);
     },
     async () => {
+      if (!owned) return;
       try {
         await exec(process.execPath, [core, "down", "--instance", name], { cwd: ROOT });
+        if (ready && seed && "saveTo" in seed) await copySeed(instance.home, seed.saveTo, true);
       } finally {
         await verifyCommand(name, ["down", "--wipe"]);
       }
@@ -146,6 +163,7 @@ export async function usingHost<A>(name: string, body: (host: Host) => Promise<A
 
 if (import.meta.main && process.argv[2] === "pair") {
   const name = process.argv[3];
-  if (!name?.startsWith("simcap")) throw new Error("Not a capture instance");
+  if (!name?.startsWith("webrun") && !name?.startsWith("simcap"))
+    throw new Error("Not a capture instance");
   process.stdout.write(mintPairing(instanceOf(name), "kin-sim capture").token);
 }

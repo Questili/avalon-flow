@@ -102,7 +102,7 @@ export function listRow(
           : mode === "pending"
             ? { button: `Reopen: ${title}`, disabled: true }
             : mode === "read-only"
-              ? { button: `Mark done: ${title}`, hidden: true }
+              ? { button: `Mark done: ${title}`, hidden: true, showing: `text:${title}` }
               : mode === "suggested"
                 ? { button: keep }
                 : { text: title },

@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import { KinCompanyProfile } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { brandEdit } from "./brand.ts";
@@ -46,6 +47,7 @@ function logoFixture(extra: ReadonlyArray<SimRule> = []) {
 export const brandLogoLoading = {
   ...brandEdit,
   id: "other.company-brand.logo-loading",
+  webProof: otherWebProof("other.company-brand.logo-loading"),
   title: "Company brand: logo description arrives before its image",
   covers: ["web.company-brand.loading", "web.company-brand.role-canedit"],
   setup: logoFixture(),
@@ -56,6 +58,7 @@ export const brandLogoLoading = {
 export const brandLogoPending = {
   ...brandEdit,
   id: "other.company-brand.remove-logo-pending",
+  webProof: otherWebProof("other.company-brand.remove-logo-pending"),
   title: "Company brand: removal of the logo stays in flight",
   covers: ["web.company-brand.pending-kin-brand-removelogo"],
   setup: logoFixture([hang("kin.work.setCompanyProfile")]),

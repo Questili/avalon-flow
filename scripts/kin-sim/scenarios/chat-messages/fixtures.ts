@@ -45,6 +45,12 @@ export function chatScenario(
       phone: `Home → Chats → ${chatNames[chat]}`,
     },
     ...rest,
+    webProof: {
+      ...(rest.settle !== "idle" && "text" in rest.settle
+        ? { witness: [{ target: `contains:${rest.settle.text}`, scroll: true }] }
+        : {}),
+      ...rest.webProof,
+    },
   };
 }
 
@@ -113,7 +119,7 @@ export function teamRoomOf(value: unknown) {
 export function backlogScene(
   name: string,
   title: string,
-  options: Pick<SimScenario, "covers" | "settle" | "steps"> & {
+  options: Pick<SimScenario, "covers" | "settle" | "steps" | "webProof"> & {
     readonly as?: Role;
     readonly chat?: ChatName;
     readonly messages: ReadonlyArray<MessageSpec>;

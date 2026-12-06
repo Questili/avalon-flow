@@ -1,4 +1,4 @@
-import { attachmentName } from "./attachment-fixtures.ts";
+import { attachmentName, madeUpFile } from "./attachment-fixtures.ts";
 import { chatScenario, phone } from "./fixtures.ts";
 
 export default chatScenario("upload-refused", "A file the chat composer couldn't upload", {
@@ -16,6 +16,7 @@ export default chatScenario("upload-refused", "A file the chat composer couldn't
       },
     },
   ],
+  webProof: { file: madeUpFile, isolated: true },
   steps: [{ do: "tap", target: "Attach files", value: attachmentName }],
   settle: { text: "did not upload. Retry it or remove it." },
 });

@@ -18,7 +18,7 @@ export const picked = (optionId: string): KinChoiceCardState["answer"] => ({
   answeredAt: at,
 });
 
-type ChoiceScene = Pick<SimScenario, "covers" | "steps" | "settle"> & {
+type ChoiceScene = Pick<SimScenario, "covers" | "steps" | "settle" | "webProof"> & {
   readonly rules?: ReadonlyArray<SimRule>;
   readonly as?: SimScenario["as"];
   readonly chat?: "chief" | "finance";

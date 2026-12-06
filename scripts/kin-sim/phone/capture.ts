@@ -55,6 +55,7 @@ export async function capturePhonePose(input: {
         out: staged.path,
         link: async () => resolvedLink,
         steps: plan.steps,
+        offline: (ms) => host.sim.offline(ms),
         ...(plan.afterSteps ? { afterSteps: () => plan.afterSteps!(host.sim) } : {}),
         prepare: async () => {
           await applyScenario(host.sim, { path: NodePath.join(source, "scenario.ts"), scenario });

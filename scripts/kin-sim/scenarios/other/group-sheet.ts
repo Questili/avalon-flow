@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import {
   KinChat,
   KinChatListEvent,
@@ -108,6 +109,7 @@ const renameSteps = [
 export const groupRenamePending = {
   ...groupReady,
   id: "other.group-sheet.rename-pending",
+  webProof: otherWebProof("other.group-sheet.rename-pending"),
   title: "Group details: rename remains in progress",
   covers: ["web.group-sheet.pending-save-name", "web.group-sheet.pending-cancel"],
   rules: [hang(rename)],

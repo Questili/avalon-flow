@@ -3,7 +3,8 @@ import type { PhoneWitness } from "../witness.ts";
 
 export type PhoneStep =
   | Step
-  | { readonly do: "longpress"; readonly target: string; readonly ms?: number };
+  | { readonly do: "longpress"; readonly target: string; readonly ms?: number }
+  | { readonly do: "offline"; readonly ms: number; readonly target?: undefined };
 
 export type PhoneOverride =
   | {

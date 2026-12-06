@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import { KinRecordDetail } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { replace } from "./list-variants.ts";
@@ -14,6 +15,7 @@ const previous = "Ask the printer for the first paper proof.";
 
 export default {
   id: "other.confirm.restore-notes-pending",
+  webProof: otherWebProof("other.confirm.restore-notes-pending"),
   title: "Task brief: restoring previous notes holds the Restore control",
   covers: ["web.confirm-dialog-kin.pending-kin-notes-restore"],
   as: "owner",

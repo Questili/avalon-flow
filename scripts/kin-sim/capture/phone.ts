@@ -33,6 +33,7 @@ export async function runPhone(input: {
   readonly out: string;
   readonly link?: string | (() => Promise<string>);
   readonly steps?: ReadonlyArray<PhoneStep>;
+  readonly offline?: (ms: number) => Promise<void>;
   readonly afterSteps?: () => Promise<void>;
   readonly prepare?: () => Promise<void>;
   readonly beforeSteps?: () => Promise<void>;
@@ -79,6 +80,11 @@ export async function runPhone(input: {
           case "tap":
             if (!step.target) throw new Error("tap requires a target");
             await device.tap(step.target);
+            break;
+          case "offline":
+            if (!input.offline)
+              throw new Error("Phone capture has no simulator connection control");
+            await input.offline(step.ms);
             break;
           case "longpress":
             if (!device.longpress) throw new Error("This device cannot long-press");

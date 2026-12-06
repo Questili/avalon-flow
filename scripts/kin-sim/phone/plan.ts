@@ -1,5 +1,6 @@
 import type { SimScenario } from "../types.ts";
 import { overrides as shared, type PhoneOverride, type PhoneStep } from "./overrides/chat-shell.ts";
+import { messagesMoneyOverride } from "./overrides/messages-money.ts";
 import { overrides as shellA } from "./overrides/shell-a.ts";
 import { shellCOverrides } from "./overrides/shell-c.ts";
 import type { PhoneWitness } from "./witness.ts";
@@ -11,9 +12,10 @@ const overrides = {
 };
 
 const getOverride = (scenario: SimScenario) =>
-  scenario.covers.length === 1
+  messagesMoneyOverride(scenario) ??
+  (scenario.covers.length === 1
     ? overrides[scenario.covers[0] as keyof typeof overrides]
-    : undefined;
+    : undefined);
 
 export function phoneRole(scenario: SimScenario) {
   const override = getOverride(scenario);

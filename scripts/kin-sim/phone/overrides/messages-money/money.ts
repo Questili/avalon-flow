@@ -1,0 +1,325 @@
+import type { PhoneStep } from "../chat-shell.ts";
+import type { SimScenario } from "../../../types.ts";
+import type { PhoneWitness } from "../../witness.ts";
+import type { PhoneOverride } from "../chat-shell.ts";
+import {
+  authoredRecipe,
+  authoredSteps,
+  contains,
+  finance,
+  held,
+  moneyTab as money,
+  moreMoney as more,
+  moneyView as onMoney,
+  reveal,
+  root,
+  tap,
+  type,
+  view as on,
+  type RecipeView,
+} from "./steps.ts";
+
+const invoices = `${root}/lists/invoices`;
+const expenses = `${root}/lists/expenses`;
+const invoice = `${root}/work/INV-1`;
+const company = `${root}/company`;
+const look = [...money, ...reveal("To look at")];
+const rates = [...more, ...reveal("Exchange rates")];
+const budgets = [...more, ...reveal("Budgets")];
+const receipts = [...more, ...reveal("Receipts")];
+const applyReceipt = [...receipts, ...reveal("Set against invoice")];
+const forecastLabel = "Next 30 days";
+const forecast = [...money, ...reveal(forecastLabel)];
+const invoicePdf = [tap("More"), tap("Make its PDF")];
+const add = (label: string): readonly PhoneStep[] => [...money, tap("Add"), tap(label)];
+const expense = [tap("New expense")];
+const expenseFields = [
+  ...expense,
+  type("What it was", "Draft stock for the proof run"),
+  type("Amount", "1250"),
+];
+const openBillFix = [...reveal("Fix and keep")];
+const seek = (label: string): PhoneStep => ({ do: "scroll", target: contains(label) });
+const sayWho = [...money, ...reveal("Say who paid"), tap("Meera Iyer")];
+const namePartner = [...sayWho, tap("Still owed")];
+const alert = (text: string): PhoneWitness => ({ text, type: "Alert" });
+
+const bankList = on(company, [seek("Couldn't load bank alert addresses")], {
+  text: "Couldn't load bank alert addresses",
+  type: "Button",
+  alongside: [{ text: "Try again", type: "Button", inViewport: true }],
+});
+const bankAdd = [seek("Add address"), tap("Add address")];
+const invoiceDeclares = on(invoice, []);
+const preview = on(invoice, [...invoicePdf, tap("Preview")]);
+const entryList = on(invoices, []);
+const invoiceListRetry = (detail: string) =>
+  on(invoices, [], {
+    text: detail,
+    alongside: [
+      { text: "Couldn't load this list", inViewport: true },
+      { text: "Try again", type: "Button", inViewport: true },
+    ],
+  });
+const quoted = (key: string, steps: readonly PhoneStep[] = [], witness?: string | PhoneWitness) =>
+  on(`${root}/work/${key}`, steps, witness);
+
+const exactViews: Readonly<Record<string, RecipeView>> = {
+  "bank-senders.add-failed": on(company, [
+    ...bankAdd,
+    type("Alert email address", "alerts@birch-bank.example"),
+    type("Bank name", "Birch Bank"),
+    type("Account endings", "7142"),
+    tap("Add address"),
+  ]),
+  "bank-senders.add-form": on(company, bankAdd, "Nothing is marked paid without a tap."),
+  "bank-senders.busy": bankList,
+  "bank-senders.conflict": on(company, [seek("This changed while you were looking")]),
+  "bank-senders.invalid": on(company, [seek("This money request did not complete.")]),
+  "bank-senders.loading": on(
+    company,
+    [seek("Loading bank alert addresses")],
+    "Loading bank alert addresses",
+  ),
+  "bank-senders.offline": bankList,
+  "bank-senders.one": on(company, [seek("balance-notifications@cedar-mutual.example")]),
+  "bank-senders.ready": on(company, [seek("Waiting for the owner")]),
+  "bank-senders.remove-confirm": on(
+    company,
+    [...reveal("Remove")],
+    alert("Remove balance-notifications@cedar-mutual.example?"),
+  ),
+  "bank-senders.remove-refused": on(company, [...reveal("Remove"), tap("Remove address")]),
+  "bank.reconciliation": on(finance, []),
+  "bank.reconciliation-superseded": on(finance, []),
+  "bank.statements-not-counted": onMoney([
+    ...money,
+    ...reveal("In the bank"),
+    seek("Not counted yet"),
+  ]),
+  "behind.empty": onMoney([...money, ...reveal("Rhea Kapoor is owed")]),
+  "behind.many": onMoney([...money, ...reveal("Rhea Kapoor is owed")]),
+  "behind.one": onMoney([...money, ...reveal("Rhea Kapoor is owed")]),
+  "bills.batch-fix": on(`${root}/bills`, openBillFix, "Moss Paperworks"),
+  "bills.fix-date-required": on(`${root}/bills`, [...openBillFix, tap("Keep")]),
+  "bills.fix-discard": on(
+    `${root}/bills`,
+    [...openBillFix, type("Amount", "740"), tap("Cancel")],
+    alert("Discard this expense?"),
+  ),
+  "bills.fix-save-refused": on(`${root}/bills`, undefined),
+  "budget.form": onMoney(add("Set a budget")),
+  "budget.form-problem": onMoney([...add("Set a budget"), tap("Save budget")]),
+  "budget.remove-confirm": onMoney(
+    [...budgets, ...reveal("Paper Room"), ...reveal("Remove budget")],
+    alert("Remove this budget?"),
+  ),
+  "expense.discard": on(
+    expenses,
+    [...expenseFields, tap("Cancel")],
+    alert("Discard this expense?"),
+  ),
+  "expense.new": on(expenses, expense, "What it was"),
+  "expense.save-pending": on(
+    expenses,
+    [...expenseFields, tap("Save expense")],
+    held("Save expense"),
+  ),
+  "expense.save-refused": on(expenses, [...expenseFields, tap("Save expense")]),
+  "home.bank-estimate": onMoney(money, "Estimate"),
+  "home.goals": onMoney([...more, ...reveal("Goals")], {
+    text: "Goals",
+    type: "Button",
+    expanded: true,
+  }),
+  "home.not-read": onMoney(money),
+  "home.nothing-owed": onMoney([...money, seek("Nothing owed either way")]),
+  "home.partners-many": onMoney([...money, seek("Meera Iyer holds")]),
+  "home.recent": onMoney([...money, seek("North Orchard sample deposit")]),
+  "invoice.credit-applying": on(invoice, [tap("Apply"), tap("Apply")], held("Apply")),
+  "invoice.credit-available": on(invoice, [seek("Apply")], {
+    text: "Apply",
+    type: "Button",
+    enabled: true,
+  }),
+  "invoice.credit-confirm": on(invoice, [...reveal("Apply")]),
+  "invoice.documents-empty": on(invoice, [...reveal("Details")]),
+  "invoice.documents-one": on(invoice, [...reveal("Details")]),
+  "invoice.draft": invoiceDeclares,
+  "invoice.file-pending": on(
+    invoice,
+    [...invoicePdf, tap("Preview"), ...reveal("File it")],
+    held("File it"),
+  ),
+  "invoice.foreign-estimate": on(invoice, [...reveal("Total about")]),
+  "invoice.foreign-missing": invoiceDeclares,
+  "invoice.foreign-set-rate": on(
+    invoice,
+    [...reveal("Set a rate for AED")],
+    "Use this rate for estimates",
+  ),
+  "invoice.foreign-settled": invoiceDeclares,
+  "invoice.issue-number-loading": on(invoice, [...reveal("Issue invoice")]),
+  "invoice.issue-refused": on(invoice, [...reveal("Issue invoice"), tap("Issue")]),
+  "invoice.line-invalid": on(invoice, [
+    ...invoicePdf,
+    tap("Add line"),
+    type("What, line 1", "Proof reprint"),
+    tap("Preview"),
+  ]),
+  "invoice.lines-loading": on(invoice, invoicePdf),
+  "invoice.new": on(invoices, [tap("New invoice")]),
+  "invoice.new-discard": on(
+    invoices,
+    [tap("New invoice"), type("What it's for", "Proof reprint"), tap("Cancel")],
+    alert("Discard this invoice?"),
+  ),
+  "invoice.new-no-client": on(invoices, [tap("New invoice"), tap("Save draft")]),
+  "invoice.no-payments": on(invoice, [seek("No payments yet.")]),
+  "invoice.preview-no-file": preview,
+  "invoice.preview-pending": preview,
+  "invoice.preview-ready": preview,
+  "invoice.preview-refused": preview,
+  "invoice.sent": on(invoice, [seek("Sent to accounts+1@orbitdental.example")]),
+  "invoice.unvoid-pending": on(invoice, [...reveal("Undo void")], held("Undo void")),
+  "invoice.void-confirm": on(invoice, [tap("More"), tap("Void")], alert("Void this invoice?")),
+  "list.expenses-bills-added": on(`${root}/lists/expenses`, []),
+  "list.invalid-link": on(`${root}/lists/INVALID`, []),
+  "list.invoices-client-narrowed": on(
+    invoices,
+    [...reveal("Any client"), ...reveal("Orbit Dental Care")],
+    "Showing Orbit Dental Care",
+  ),
+  "list.invoices-busy": invoiceListRetry(
+    "Avalon Flow isn't answering right now. Try again in a moment.",
+  ),
+  "list.invoices-offline": invoiceListRetry("Check your connection to the server and try again."),
+  "list.invoices-by-month": on(invoices, [tap("Filters"), tap("Group by"), tap("Month")]),
+  "list.invoices-loading": on(invoices, [], {
+    text: "Loading entries",
+    rendered: { host: "ActivityIndicatorView" },
+  }),
+  "list.invoices-table": on(invoices, [tap("Filters"), tap("View"), tap("Table")], "Date"),
+  "look.suggested": onMoney([...look, seek("Printed sample pack")]),
+  "look.suggested-decline": onMoney(
+    [...look, ...reveal("Not needed: Printed sample pack")],
+    held("Not needed: Printed sample pack"),
+  ),
+  "look.suggested-keep": onMoney(
+    [...look, ...reveal("Keep: Printed sample pack")],
+    held("Keep: Printed sample pack"),
+  ),
+  "look.suggested-refuse": onMoney([...look, ...reveal("Keep: Printed sample pack")]),
+  "month.categories": onMoney([...money, ...reveal("This month"), seek("Spent by category")]),
+  "partners.match-chooser": onMoney([...money, ...reveal("Who is this?")]),
+  "partners.match-pending": onMoney(
+    [...money, ...reveal("Who is this?"), tap("Meera Iyer")],
+    held("Who is this?"),
+  ),
+  "partners.say-chooser": onMoney(sayWho, "Still owed"),
+  "partners.say-dialog": onMoney(namePartner),
+  "partners.say-conflict": onMoney([...namePartner, tap("Confirm")]),
+  "partners.say-pending": onMoney([...namePartner, tap("Confirm")], "Saving…"),
+  "partners.to-name": onMoney([...money, seek("Partners to name")]),
+  "payment.receipted": on(invoice, [seek("RCT-SIM-050")]),
+  "payment.refused": on(invoice, [
+    ...reveal("Record payment"),
+    type("Amount received", "1200"),
+    { do: "tap", target: contains("received") + " role=button" },
+  ]),
+  "payment.unapply-credit": on(invoice, [...reveal("Un-apply")]),
+  "payment.unapply-pending": on(
+    invoice,
+    [...reveal("Un-apply"), tap("Un-apply")],
+    held("Un-apply"),
+  ),
+  "payment.undo-split-confirm": on(
+    invoice,
+    [...reveal("Undo: B-28")],
+    alert("Undo everything B-28 paid?"),
+  ),
+  "payment.undo-split-pending": on(
+    invoice,
+    [...reveal("Undo: B-28"), tap("Undo")],
+    held("Undo: B-28"),
+  ),
+  "quote.accept-pending": quoted("QT-2", [...reveal("Mark accepted")], held("Mark accepted")),
+  "quote.decline-pending": quoted("QT-2", [...reveal("Mark declined")], held("Mark declined")),
+  "quote.ready": quoted("QT-1", [seek("Make invoice")]),
+  "quote.invoice-refused": quoted("QT-1", [...reveal("Make invoice")]),
+  "quote.invoiced": quoted("QT-1", [...reveal("Make invoice")]),
+  "quote.list": onMoney([...more, ...reveal("Quotes")], {
+    text: "Quotes",
+    type: "Button",
+    expanded: true,
+  }),
+  "quote.send-confirm": quoted("QT-2", [...reveal("Mark sent")], alert("Mark this quote sent?")),
+  "quote.send-pending": quoted(
+    "QT-2",
+    [...reveal("Mark sent"), tap("Mark sent")],
+    held("Mark sent"),
+  ),
+  "quote.unaccept-pending": quoted("QT-1", [...reveal("Not accepted")], held("Not accepted")),
+  "quote.undecline-pending": quoted("QT-2", [...reveal("Undo declined")], held("Undo declined")),
+  "rates.invalid": onMoney([...rates, tap("Save rate")]),
+  "rates.remove-pending": onMoney([...rates, ...reveal("Remove")], held("Remove")),
+  "receipts.new": onMoney(add("Receipt")),
+  "receipts.new-refused": onMoney([...add("Receipt"), type("Amount", "1320"), tap("Make receipt")]),
+  "subscriptions.many": on(`${root}/subscriptions`, [seek("Press scheduling")]),
+};
+
+function sharedView(name: string): RecipeView | undefined {
+  if (name.startsWith("budget.")) return onMoney(budgets);
+  if (name.startsWith("home.bank-")) return onMoney(money);
+  if (name.startsWith("invoice.templates-")) return on(invoice, invoicePdf);
+  if (name.startsWith("list.invoices-") && name !== "list.invoices-client-narrowed")
+    return entryList;
+  if (name.startsWith("rates.")) return onMoney(rates);
+  if (name.startsWith("receipts.apply-")) return onMoney(applyReceipt);
+  if (name.startsWith("receipts.") && name !== "receipts.empty-fold-hidden")
+    return onMoney(receipts);
+  if (name.startsWith("subscriptions.")) return on(`${root}/subscriptions`, []);
+  switch (name) {
+    case "statement.applying":
+      return on(finance, [tap("Scroll to end"), tap("Confirm all 1")], held("Confirm all 1"));
+    case "statement.password-sending":
+      return on(
+        finance,
+        [type("Password for Cedar-December.pdf", "fictional-statement-password"), tap("Open")],
+        held("Open"),
+      );
+    case "statement.rereading":
+      return on(finance, [tap("Read again")], held("Read again"));
+    case "statement.undone":
+      return on(finance, [tap("Scroll to end")], {
+        text: "Undone: nothing from this statement is recorded. Confirm again when it's right.",
+        minimumHeight: 12,
+      });
+    case "statement.undoing":
+      return on(finance, [tap("Undo this statement")], held("Undo this statement"));
+    default:
+      return name.startsWith("statement.") ? on(finance, []) : undefined;
+  }
+}
+
+export function moneyOverride(scenario: SimScenario): PhoneOverride | undefined {
+  if (!scenario.id.startsWith("money.")) return undefined;
+  const name = scenario.id.slice("money.".length);
+  if (scenario.open.phone === `Money → ${forecastLabel}`) {
+    return authoredRecipe(scenario, onMoney([...forecast, ...authoredSteps(scenario)]));
+  }
+  if (name === "rates.save-pending") {
+    const edit = authoredSteps(scenario).slice(1);
+    return authoredRecipe(scenario, onMoney([...rates, ...edit], held("Save rate")));
+  }
+  const view = exactViews[name] ?? sharedView(name);
+  const recipe = view && authoredRecipe(scenario, view);
+  if (
+    recipe &&
+    "route" in recipe &&
+    (name === "bank-senders.busy" || name === "bank-senders.offline")
+  ) {
+    return { ...recipe, ruleHits: scenario.rules?.map(({ id }) => id) ?? [] };
+  }
+  return recipe;
+}
