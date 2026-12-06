@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import { KinProjectPage } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { replace } from "./list-variants.ts";
@@ -11,6 +12,7 @@ const encode = Schema.encodeSync(codec);
 
 export default {
   id: "other.since-looked.first-visit",
+  webProof: otherWebProof("other.since-looked.first-visit"),
   title: "Project: no since-you-looked line on the first visit",
   covers: ["web.since-you-looked-line.loading-view-null"],
   as: "owner",

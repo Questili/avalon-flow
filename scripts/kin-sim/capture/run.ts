@@ -17,7 +17,7 @@ import { gitHead } from "../../kin-verify/instance.ts";
 import { capturePhonePose } from "../phone/capture.ts";
 import { phoneSession } from "../phone/connection.ts";
 import examples from "./examples/index.ts";
-import { readHost, usingHost } from "./host.ts";
+import { readHost, usingHost, type Host } from "./host.ts";
 import { withCleanup } from "./lifecycle.ts";
 import { phoneSizes } from "./phone.ts";
 import {
@@ -33,9 +33,23 @@ import {
 } from "./manifest.ts";
 import type { SimScenario, CaptureSurface, Theme, Variant } from "../types.ts";
 import { runWeb, signInWeb, webSizes } from "./web.ts";
+import { hostAudit, requireFreeDisk } from "./host-audit.ts";
 
 const authoredSetup = (scenario: SimScenario) =>
   scenario.setup !== undefined || scenario.rules !== undefined;
+
+const webActions = ({ steps, webProof }: SimScenario) => [
+  ...(steps ?? []),
+  ...(webProof?.steps ?? []),
+  ...(webProof?.narrowSteps ?? []),
+  ...(webProof?.before ?? []),
+  ...(webProof?.after ?? []),
+];
+const usesPeerRoute = (scenario: SimScenario) =>
+  scenario.open.web?.startsWith("chat:person/") ||
+  (scenario.open.web?.startsWith("chat:") && scenario.as !== "owner");
+const hasControlHooks = ({ webProof }: SimScenario) =>
+  webProof?.setupAfter || webProof?.afterPaint || webProof?.afterSteps;
 
 const themes: ReadonlyArray<Theme> = ["light", "dark"];
 const idPattern = /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/;
@@ -69,6 +83,9 @@ export interface CaptureOptions {
   readonly jobs?: number;
   readonly reuseInstance?: string;
   readonly resume?: boolean;
+  readonly onlyAuthored?: boolean;
+  readonly auditHost?: boolean;
+  readonly noGallery?: boolean;
   readonly signal?: AbortSignal;
   readonly log?: (message: string) => void;
 }
@@ -78,7 +95,8 @@ const defaultOut = (commit: string) =>
 
 export async function capture(options: CaptureOptions): Promise<CaptureManifest> {
   process.env.KIN_VERIFY_HEADLESS ??= "1";
-  const jobs = options.jobs ?? 4;
+  const jobs = options.jobs ?? 3;
+  const audit = options.auditHost ? await hostAudit() : undefined;
   if (!Number.isSafeInteger(jobs) || jobs < 1) throw new Error("--jobs must be a positive integer");
   const commit = gitHead();
   const out = await ensureOutsideProtected(options.out ?? defaultOut(commit));
@@ -87,7 +105,11 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     (id) => !all.some(({ scenario }) => scenario.id === id),
   );
   if (missing.length) throw new Error(`Unknown scenarios: ${missing.join(", ")}`);
-  const selected = all.filter(({ scenario }) => !options.only || options.only.has(scenario.id));
+  const selected = all.filter(
+    ({ scenario }) =>
+      (!options.onlyAuthored || !examples.includes(scenario)) &&
+      (!options.only || options.only.has(scenario.id)),
+  );
   if (options.surface === "phone")
     selected.sort((a, b) => Number(authoredSetup(b.scenario)) - Number(authoredSetup(a.scenario)));
   const capturedAt = new Date().toISOString();
@@ -100,21 +122,64 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   const failed = new Map<string, CaptureManifest["failed"][number]>();
   if (prior) {
     for (const item of await validatedResumeEntries(out, prior))
-      entries.set(capturePath(item), item);
+      if (!options.auditHost || item.surface !== "web" || item.hostNameAudit === "passed")
+        entries.set(capturePath(item), item);
     for (const item of prior.failed) failed.set(capturePath(item), item);
   }
+  const started = performance.now();
+  let attempted = 0;
+  const requested = (["web", "phone"] as const).flatMap((surface) => {
+    if (options.surface && options.surface !== surface) return [];
+    const scenarios = selected.filter(
+      ({ scenario }) => scenario.open[surface] !== undefined,
+    ).length;
+    return [{ surface, scenarios, poses: scenarios * 4 }];
+  });
+  const stats = () => {
+    const seconds = (performance.now() - started) / 1000;
+    return { attempted, seconds, posesPerHour: Math.round((attempted * 3600) / seconds) };
+  };
   const sort = (a: CaptureIdentity, b: CaptureIdentity) =>
     capturePath(a).localeCompare(capturePath(b));
   const manifest = (): CaptureManifest => ({
     version: 1,
     commit: prior?.commit ?? commit,
     capturedAt: prior?.capturedAt ?? capturedAt,
+    requested,
+    lastPass: stats(),
     captures: [...entries.values()].sort(sort),
     failed: [...failed.values()].sort(sort),
   });
   const nonce = NodeCrypto.randomBytes(4).toString("hex");
   let index = 0;
-  const web: Array<() => Promise<void>> = [];
+  type Job = (host?: Host) => Promise<void>;
+  const web: Job[] = [];
+  const shared: Job[] = [];
+  let lastDiskCheck = -Infinity;
+  let diskError: unknown;
+  async function checkDisk() {
+    if (diskError) throw diskError;
+    try {
+      const free = await requireFreeDisk();
+      if (performance.now() - lastDiskCheck >= 3_600_000) {
+        lastDiskCheck = performance.now();
+        options.log?.(`System disk: ${free.toFixed(1)} GiB free`);
+      }
+    } catch (error) {
+      diskError = error;
+      throw error;
+    }
+  }
+  const signIns = new WeakMap<Host, Map<string, Awaited<ReturnType<typeof signInWeb>>>>();
+  async function signIn(host: Host, scenario: SimScenario) {
+    const cache = signIns.get(host) ?? new Map();
+    signIns.set(host, cache);
+    const existing = cache.get(scenario.as);
+    if (existing?.browser.isConnected()) return existing;
+    const session = await signInWeb(host, scenario);
+    cache.set(scenario.as, session);
+    return session;
+  }
   const phone: Array<() => Promise<void>> = [];
   const reused =
     options.reuseInstance === undefined
@@ -130,8 +195,13 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
           scenario.rules !== undefined ||
           scenario.tape !== undefined ||
           scenario.clock !== undefined ||
+          usesPeerRoute(scenario) ||
+          hasControlHooks(scenario) ||
+          scenario.webProof?.isolated ||
           (!examples.includes(scenario) &&
-            scenario.steps?.some((step) => step.do === "tap" || step.do === "type")),
+            webActions(scenario).some(
+              (step) => step.do === "tap" || step.do === "type" || step.do === "files",
+            )),
       ))
   )
     throw new Error("Reuse only supports read-only web scenarios");
@@ -151,13 +221,14 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   const device = needsDevice ? phoneSession() : undefined;
 
   for (const { scenario, source } of selected) {
-    const simulation =
-      scenario.setup !== undefined ||
-      scenario.rules !== undefined ||
-      scenario.tape !== undefined ||
-      scenario.clock !== undefined;
     const freshPerPose =
-      simulation || scenario.steps?.some((step) => step.do === "tap" || step.do === "type");
+      scenario.setup !== undefined ||
+      scenario.webProof?.isolated ||
+      usesPeerRoute(scenario) ||
+      hasControlHooks(scenario) ||
+      webActions(scenario).some(
+        (step) => step.do === "files" || (step.do === "tap" && !scenario.rules?.length),
+      );
     const groups: Array<ReadonlyArray<Variant>> = [];
     if (scenario.open.web !== undefined && options.surface !== "phone") {
       const variants = themes.flatMap((theme) =>
@@ -173,7 +244,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       );
     }
     for (const group of groups) {
-      const name = `simcap-${nonce}-${++index}`;
+      const name = `webrun-${nonce}-${++index}`;
       const surface = group[0]!.surface;
       const identity = (pose: Variant): CaptureIdentity => ({
         ...pose,
@@ -183,17 +254,18 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         covers: scenario.covers,
       });
       if (group.every((pose) => entries.has(capturePath(identity(pose))))) continue;
-      (surface === "web" ? web : phone).push(async () => {
+      (surface === "web" ? (freshPerPose ? web : shared) : phone).push(async (lane?: Host) => {
         const complete = new Set<string>();
         let operationError: unknown;
         try {
-          if (options.signal?.aborted) return;
-          await useHost(name, async (host) => {
+          if (options.signal?.aborted || diskError) return;
+          if (surface === "web") await checkDisk();
+          const onHost = async (host: Host) => {
             try {
-              const signedIn = surface === "web" ? await signInWeb(host, scenario) : undefined;
-              if (signedIn) await scenario.setup?.(host.sim);
+              const signedIn = surface === "web" ? await signIn(host, scenario) : undefined;
               for (const pose of group) {
                 options.signal?.throwIfAborted();
+                if (surface === "web") await checkDisk();
                 const item = identity(pose);
                 const path = capturePath(item);
                 if (entries.has(path)) {
@@ -202,17 +274,18 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                 }
                 try {
                   const dir = await ensureOutsideProtected(NodePath.join(out, path));
-                  let kitSummary;
+                  let proof: Pick<CaptureEntry, "kitSummary" | "note" | "witness" | "ruleHits">;
                   let motion = scenario.motion === true;
                   if (signedIn) {
                     const size = webSizes.find(({ width }) => width === pose.size)!;
-                    kitSummary = await runWeb(
+                    proof = await runWeb(
                       host,
                       signedIn,
                       scenario,
                       source,
                       { ...size, theme: pose.theme },
                       dir,
+                      audit,
                     );
                   } else {
                     if (!device || typeof pose.size === "number" || !scenario.open.phone)
@@ -227,14 +300,15 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                       dir,
                     });
                     motion = phone.motion;
-                    kitSummary = { findings: phone.findings, targets: phone.targets };
+                    proof = { kitSummary: { findings: phone.findings, targets: phone.targets } };
                   }
                   const entry = {
                     ...item,
                     commit,
                     shot: `${path}/shot.png`,
                     kit: `${path}/kit.json`,
-                    kitSummary,
+                    ...proof,
+                    ...(signedIn && audit ? { hostNameAudit: "passed" as const } : {}),
                     ...(motion ? { motion: `${path}/motion/motion.json` } : {}),
                   };
                   entries.set(path, entry);
@@ -246,13 +320,17 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                   options.log?.(`${path} FAILED: ${message}`);
                 }
                 complete.add(path);
+                attempted++;
               }
             } catch (error) {
               operationError = error;
               throw error;
             }
-          });
+          };
+          if (lane) await onHost(lane);
+          else await useHost(name, onHost);
         } catch (error) {
+          if (diskError || options.signal?.aborted) return;
           const message = String(error).replace(/#(?:token=)?[\w-]{8,}/g, "#[redacted]");
           options.log?.(`${name} FAILED: ${message}`);
           for (const pose of group) {
@@ -270,7 +348,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       });
     }
   }
-  if (!web.length && !phone.length && !prior)
+  if (!web.length && !shared.length && !phone.length && !prior)
     throw new Error("No scenarios name a requested surface");
   await NodeFSP.mkdir(out, { recursive: true });
   const files = await NodeFSP.readdir(out);
@@ -282,29 +360,48 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   await (await NodeFSP.open(lock, "wx", 0o600)).close();
   const workerFailures: unknown[] = [];
   let checkpoint = Promise.resolve();
-  const runQueue = async (queue: Array<() => Promise<void>>, concurrency: number) => {
+  let lastCheckpoint = -Infinity;
+  const runQueue = async (queue: Job[], concurrency: number, share = false) => {
     const pending = queue.values();
-    await Promise.all(
-      Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
-        for (const task of pending) {
-          try {
-            await task();
-          } catch (error) {
-            workerFailures.push(error);
-          }
+    const worker = async (host?: Host) => {
+      for (const task of pending) {
+        if (diskError || options.signal?.aborted) break;
+        try {
+          await task(host);
+        } catch (error) {
+          workerFailures.push(error);
+        }
+        if (performance.now() - lastCheckpoint >= 15_000) {
+          lastCheckpoint = performance.now();
           checkpoint = checkpoint.then(() => writeManifest(out, manifest()));
           await checkpoint;
         }
-      }),
+      }
+    };
+    const results = await Promise.allSettled(
+      Array.from({ length: Math.min(concurrency, queue.length) }, (_, lane) =>
+        share && !reused ? useHost(`webrun-${nonce}-lane${lane + 1}`, worker) : worker(reused),
+      ),
     );
+    for (const result of results)
+      if (result.status === "rejected") workerFailures.push(result.reason);
   };
   return withCleanup(
     async () => {
       await writeManifest(out, manifest());
+      if (web.length || shared.length) await checkDisk();
+      await runQueue(shared, reused === undefined ? jobs : 1, true);
       await runQueue(web, reused === undefined ? jobs : 1);
       await runQueue(phone, 1);
+      await checkpoint;
       const result = manifest();
+      await writeManifest(out, result);
       options.log?.(`${entries.size} captured, ${failed.size} failed · ${out}/manifest.json`);
+      const { seconds, posesPerHour } = stats();
+      options.log?.(
+        `Attempted ${attempted} poses in ${seconds.toFixed(1)}s (${posesPerHour} poses/hour)`,
+      );
+      if (diskError) throw diskError;
       if (workerFailures.length) throw new AggregateError(workerFailures, "Capture workers failed");
       options.signal?.throwIfAborted();
       return result;
@@ -325,10 +422,10 @@ async function captureCli(options: CaptureOptions) {
   process.on("SIGTERM", stop);
   try {
     const manifest = await capture({ ...options, signal: controller.signal });
-    if (manifest.captures.length > 0) {
+    if (manifest.captures.length > 0 && !options.noGallery) {
       const result = await buildGallery({
         runDir: options.out ?? defaultOut(manifest.commit),
-        sheets: true,
+        sheets: manifest.captures.length <= 200,
       });
       options.log?.(`gallery: ${result.page}`);
     }
@@ -358,11 +455,14 @@ const command = Command.make(
       ["phone", "phone"],
     ]).pipe(Flag.optional),
     out: Flag.String("out").pipe(Flag.optional),
-    jobs: Flag.Int("jobs").pipe(Flag.withDefault(4)),
+    jobs: Flag.Int("jobs").pipe(Flag.withDefault(3)),
     reuseInstance: Flag.String("reuse-instance").pipe(Flag.optional),
     resume: Flag.Boolean("resume").pipe(Flag.withDefault(false)),
+    onlyAuthored: Flag.Boolean("only-authored").pipe(Flag.withDefault(false)),
+    auditHost: Flag.Boolean("audit-host").pipe(Flag.withDefault(false)),
+    noGallery: Flag.Boolean("no-gallery").pipe(Flag.withDefault(false)),
   },
-  ({ only, surface, out, jobs, reuseInstance, resume }) =>
+  ({ only, surface, out, jobs, reuseInstance, resume, onlyAuthored, auditHost, noGallery }) =>
     Effect.tryPromise({
       try: () =>
         captureCli({
@@ -373,6 +473,9 @@ const command = Command.make(
           ...(Option.isSome(out) ? { out: out.value } : {}),
           jobs,
           resume,
+          onlyAuthored,
+          auditHost,
+          noGallery,
           ...(Option.isSome(reuseInstance) ? { reuseInstance: reuseInstance.value } : {}),
           log: console.log,
         }),

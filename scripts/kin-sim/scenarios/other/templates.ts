@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import { replace } from "./list-variants.ts";
 import { hang } from "./read-faults.ts";
 import type { SimScenario } from "./types.local.ts";
@@ -63,6 +64,7 @@ export const templatePreviewPending = {
 export const templateDefaultPending = {
   ...templateDetail,
   id: "other.templates.default-pending",
+  webProof: otherWebProof("other.templates.default-pending"),
   title: "Company templates: choosing a default is in progress",
   covers: ["web.templates.pending-kin-templates-pickfor", "web.templates.pending-2"],
   rules: [recipe, hang("kin.docs.setDefaultRecipe")],
@@ -92,6 +94,7 @@ const changedRecipe = replace(method, {
 export const templateUndoPending = {
   ...templateDetail,
   id: "other.templates.undo-pending",
+  webProof: otherWebProof("other.templates.undo-pending"),
   title: "Company templates: undo of the previous revision is in progress",
   covers: [
     "web.templates.pending-kin-templates-undo",

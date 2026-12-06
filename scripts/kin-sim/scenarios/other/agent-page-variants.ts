@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import {
   KinAgentPage,
   KinLeadsListResult,
@@ -36,6 +37,7 @@ function withPage(
 const scene = (id: string, title: string, covers: ReadonlyArray<string>, text: string) =>
   ({
     id: `other.agent-page.${id}`,
+    webProof: otherWebProof(`other.agent-page.${id}`),
     title: `Finance's agent page: ${title}`,
     covers: covers.map((part) => `web.agent-page.${part}`),
     as: "owner",

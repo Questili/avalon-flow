@@ -16,7 +16,7 @@ const HELP = `kin-sim [--instance name] <command>
   scenario list | scenario apply <id>
   panel [--file new.html]        print the control panel URL or write a local panel
   capture [--only ids] [--surface web|phone] [--out dir] [--reuse-instance name]
-  coverage                       catalogue coverage by area and state
+  coverage [run dir]             authored and captured catalogue coverage by area and state
   gallery <run dir> [--against <run dir>] [--sheets]
   state | methods               show simulator state or RPC contracts`;
 
@@ -96,13 +96,35 @@ export async function main(argv: ReadonlyArray<string>) {
     const { coverageByKind, readCatalogue } = await import("./kin-sim/catalogue/index.ts");
     const { listScenarios } = await import("./kin-sim/core/scenarios.ts");
     const scenarios = await listScenarios();
-    const entries = readCatalogue();
-    const covers = new Set(scenarios.flatMap(({ scenario }) => scenario.covers));
-    console.log("Area\tState\tEntries\tCovered");
-    for (const row of coverageByKind(entries, covers))
-      console.log(`${row.area}\t${row.kind}\t${row.entries}\t${row.covered}`);
+    const manifest =
+      action === undefined
+        ? undefined
+        : await (await import("./kin-sim/capture/manifest.ts")).readManifest(action);
+    const surfaces = new Set(
+      manifest
+        ? [...(manifest.requested ?? []), ...manifest.captures, ...manifest.failed].map(
+            (item) => item.surface,
+          )
+        : ["web", "desktop", "phone"],
+    );
+    const entries = readCatalogue().filter((entry) => surfaces.has(entry.surface));
+    const authored = new Set(scenarios.flatMap(({ scenario }) => scenario.covers));
+    const captured = new Set(
+      manifest?.captures.flatMap((item) =>
+        item.covers.filter((id) => id.startsWith(item.surface + ".")),
+      ) ?? [],
+    );
+    const counts = coverageByKind(entries, captured);
+    console.log("Area\tState\tCatalogue\tAuthored" + (manifest ? "\tCaptured" : ""));
+    for (const [index, row] of coverageByKind(entries, authored).entries())
+      console.log(
+        `${row.area}\t${row.kind}\t${row.entries}\t${row.covered}${manifest ? "\t" + counts[index]!.covered : ""}`,
+      );
     console.log(
-      `Total: ${entries.filter(({ id }) => covers.has(id)).length}/${entries.length} covered by ${scenarios.length} scenarios`,
+      `Total: ${entries.filter(({ id }) => authored.has(id)).length}/${entries.length} authored` +
+        (manifest
+          ? `; ${entries.filter(({ id }) => captured.has(id)).length}/${entries.length} captured`
+          : ""),
     );
     return;
   }

@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import { newMenu, phoneNew } from "./new-menu.ts";
 import { hang, readFault } from "./read-faults.ts";
 import type { SimScenario } from "./types.local.ts";
@@ -54,6 +55,7 @@ export const groupFailure = {
 
 export const groupPending = {
   id: "other.new-group.pending",
+  webProof: otherWebProof("other.new-group.pending"),
   title: "New group: Submit and Cancel are held while creating",
   covers: [
     "web.new-group-add-to-group-dialog.pending",

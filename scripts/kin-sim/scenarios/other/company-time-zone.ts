@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import { KinOwnerTimeZoneRead } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { replace } from "./list-variants.ts";
@@ -29,6 +30,7 @@ export const timeZoneOffer = {
 export const timeZonePending = {
   ...timeZoneOffer,
   id: "other.company-time-zone.pending",
+  webProof: otherWebProof("other.company-time-zone.pending"),
   title: "Company: set time zone still pending",
   covers: ["web.company-time-zone.pending"],
   setup: offered([hang(timeZone)]),

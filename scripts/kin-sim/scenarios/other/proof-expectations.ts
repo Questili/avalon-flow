@@ -131,3 +131,27 @@ export async function assertWebState(page: Page, id: string) {
     await page.getByRole("button", { name: /^Goals/ }).waitFor({ state: "hidden" });
   }
 }
+
+export function otherWebProof(id: string): import("../../types.ts").WebProof {
+  return {
+    ...(id.startsWith("other.nav.")
+      ? {
+          before: [{ do: "check", anchor: { target: "role:button:Toggle main sidebar" } }],
+          preparePage: async (page) => {
+            const sidebar = page.getByRole("button", {
+              name: "Toggle main sidebar",
+              pressed: true,
+            });
+            if (await sidebar.isVisible()) await sidebar.click();
+          },
+        }
+      : {}),
+    check: (page) => assertWebState(page, id),
+    ...(id === "other.kin-frame.no-chat"
+      ? {
+          witness: [{ target: "text:No chat open" }],
+          narrowWitness: [{ target: "role:heading:Chats" }],
+        }
+      : {}),
+  };
+}

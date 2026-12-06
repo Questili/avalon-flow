@@ -125,8 +125,9 @@ describe("kin-sim gallery", () => {
     const capture = {
       covers: ["web.chats.empty", "web.ghost"],
       scenario: "chats.empty",
-    } as unknown as Capture;
-    const coverage = coverageOf(catalogue, [capture, capture]);
+      surface: "web",
+    } as const satisfies Pick<Capture, "covers" | "scenario" | "surface">;
+    const coverage = coverageOf(catalogue, [capture, capture, { ...capture, surface: "phone" }]);
     assert.deepStrictEqual(
       coverage.rows.map((row) => [row.entry.id, row.captures]),
       [

@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import { KinChatListEvent } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { replace } from "./list-variants.ts";
@@ -13,6 +14,7 @@ const open = {
 const steps = [{ do: "tap", target: "Toggle main sidebar" }] as const;
 export const navBadge = {
   id: "other.nav.unread-badge",
+  webProof: otherWebProof("other.nav.unread-badge"),
   title: "Sidebar: Chats has nine unread messages",
   covers: ["web.kin-navigation.badge-destination"],
   as: "owner",
@@ -34,6 +36,7 @@ export const navBadge = {
 
 export const navFilesNotReady = {
   id: "other.nav.files-not-ready",
+  webProof: otherWebProof("other.nav.files-not-ready"),
   title: "Sidebar: Files is absent before the host's first files read",
   covers: ["web.kin-navigation.variant-on"],
   as: "owner",

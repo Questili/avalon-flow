@@ -1,19 +1,21 @@
-// @effect-diagnostics nodeBuiltinImport:off -- writes screenshots and integrates the optional measurement module.
+// @effect-diagnostics nodeBuiltinImport:off -- writes verified browser captures.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { BrowserContext, Page } from "playwright-core";
 import { TIME_ZONE } from "../../kin-lookbook/capture.ts";
 import { SIZES } from "../../kin-lookbook/manifest.ts";
-import { openWeb, routeUrl } from "../../kin-verify/web.ts";
+import { openWeb } from "../../kin-verify/web.ts";
 import { fixBrowserDate } from "./browser-clock.ts";
 import { applyControls, type Host, personFor } from "./host.ts";
 import { measure } from "../kit/web/measure.ts";
+import { scorecard } from "../kit/web/review.ts";
 import { startMotion } from "./motion.ts";
 import { motionBrowser } from "./motion-browser.ts";
-import type { Settle, SimScenario, Step, Theme } from "../types.ts";
+import type { SimScenario, Theme, WebAction, WebAnchor } from "../types.ts";
+import { checkAnchor, inViewport, settleWeb, webAction, webTimeout } from "./web-actions.ts";
+import { webUrl } from "./web-route.ts";
 
 export const webSizes = SIZES.map(({ width, height }) => ({ width, height }));
-const timeout = 30_000;
 const themeKey = "t3code:theme-appearance-mode";
 
 export interface WebPose {
@@ -22,69 +24,9 @@ export interface WebPose {
   readonly height: number;
 }
 
-export async function settleWeb(page: Page, settle: Settle) {
-  if (settle === "idle") {
-    await page.waitForLoadState("networkidle", { timeout });
-    await page.waitForFunction(
-      "document.fonts.status === 'loaded' && [...document.images].every(img => img.complete || img.loading === 'lazy')",
-      null,
-      { timeout },
-    );
-  } else if ("text" in settle) {
-    try {
-      await page.getByText(settle.text).filter({ visible: true }).first().waitFor({ timeout });
-    } catch (error) {
-      const visible = await page
-        .locator("body")
-        .innerText({ timeout: 1000 })
-        .then(
-          (text) => text.replaceAll(/\s+/g, " ").slice(0, 500),
-          () => "",
-        );
-      throw new Error(
-        `Expected visible text ${JSON.stringify(settle.text)} on ${new URL(page.url()).pathname}; page shows: ${visible}`,
-        { cause: error },
-      );
-    }
-  } else {
-    await page.waitForTimeout(settle.ms);
-  }
-}
-
-const locatorFor = (page: Page, target: string) =>
-  target.startsWith("css=")
-    ? page.locator(target.slice(4))
-    : target.startsWith("label=")
-      ? page.getByLabel(target.slice(6), { exact: true })
-      : page.getByText(target, { exact: true });
-
-async function stepWeb(page: Page, step: Step) {
-  if (step.do === "wait") {
-    if (step.target !== undefined) await settleWeb(page, { text: step.target });
-    else if (step.ms !== undefined) await settleWeb(page, { ms: step.ms });
-    else await settleWeb(page, "idle");
-    return;
-  }
-  const target = step.target === undefined ? undefined : locatorFor(page, step.target);
-  if (step.do === "scroll") {
-    const pixels = Number(step.value ?? 400);
-    if (!Number.isFinite(pixels)) throw new Error("Scroll value must be a signed pixel distance");
-    if (target) await target.hover();
-    else {
-      const size = page.viewportSize();
-      if (size) await page.mouse.move(size.width / 2, size.height / 2);
-    }
-    await page.mouse.wheel(0, pixels);
-  } else {
-    if (!target) throw new Error(`${step.do} requires a target`);
-    if (step.do === "tap") await target.click();
-    else if (step.value !== undefined) await target.fill(step.value);
-    else throw new Error("type requires a value");
-  }
-}
-
 export async function signInWeb(host: Host, scenario: SimScenario) {
   const person = personFor(scenario.as);
+  // Public scenarios borrow the browser, not its authenticated storage.
   const session = await openWeb(host.instance, person, await host.signIn(person));
   const browser = session.page.context().browser();
   if (!browser) throw new Error("Verify-kin did not return a connected browser");
@@ -93,89 +35,239 @@ export async function signInWeb(host: Host, scenario: SimScenario) {
   return { session, browser, storageState };
 }
 
+async function reset(host: Host) {
+  await Promise.all([
+    host.sim.setRules([]),
+    host.sim.online(),
+    host.sim.unloadTape(),
+    host.sim.clock(1),
+  ]);
+}
+
+const selectWitness = (scenario: SimScenario, width: number): ReadonlyArray<WebAnchor> => {
+  const { webProof, settle } = scenario;
+  return (
+    (width === 390 ? webProof?.narrowWitness : undefined) ??
+    webProof?.witness ??
+    (settle !== "idle" && "text" in settle ? [{ target: settle.text, scroll: true }] : [])
+  );
+};
+
+async function blankPdf(page: Page) {
+  const pdfs = page
+    .locator(
+      'iframe[title$=".pdf" i], iframe[src^="data:application/pdf"], embed[type="application/pdf"], object[type="application/pdf"]',
+    )
+    .filter({ visible: true });
+  if (!(await pdfs.count()) || (await page.evaluate(() => navigator.pdfViewerEnabled)))
+    return false;
+  for (const item of await pdfs.all()) if (await inViewport(item).catch(() => false)) return true;
+  return false;
+}
+
+export function captureRuleHits(
+  expected: ReadonlyArray<string>,
+  last: Readonly<Record<string, number>>,
+  before: Readonly<Record<string, number>>,
+  initial?: Readonly<Record<string, number>>,
+) {
+  const hits = (counts: Readonly<Record<string, number>>, id: string) =>
+    Object.hasOwn(counts, id) ? counts[id]! : 0;
+  const observed = Object.fromEntries(
+    expected.map((id) => [
+      id,
+      initial
+        ? hits(last, id) + Math.max(0, hits(initial, id) - hits(before, id))
+        : Math.max(0, hits(last, id) - hits(before, id)),
+    ]),
+  );
+  const missing = Object.keys(observed).filter((id) => !observed[id]);
+  if (missing.length) throw new Error(`Rules did not hit: ${missing.join(", ")}`);
+  return observed;
+}
+
 export async function runWeb(
   host: Host,
   signedIn: Awaited<ReturnType<typeof signInWeb>>,
   scenario: SimScenario,
   source: string,
   pose: WebPose,
-  out: string,
+  dir: string,
+  audit?: (shot: Buffer) => Promise<void>,
 ) {
   const route = scenario.open.web;
   if (route === undefined) throw new Error(`${scenario.id} has no web route`);
-  const url = new URL(routeUrl(signedIn.session, host.route(route)));
-  if (url.origin !== new URL(host.sim.web).origin)
-    throw new Error(`${scenario.id} must open the isolated web origin`);
-  const dir = out;
+  const proof = scenario.webProof;
+  const anchors = selectWitness(scenario, pose.width);
+  if (!anchors.some((anchor) => !anchor.hidden))
+    throw new Error("No positive web witness was declared");
+
+  await reset(host);
+  const preparation = proof?.setupAfter ? undefined : await scenario.setup?.(host.sim);
+  const url = await webUrl(
+    host,
+    scenario.as,
+    preparation?.webRoute ?? route,
+    preparation?.routeValues ?? {},
+  );
   await NodeFSP.mkdir(dir, { recursive: true });
   const context: BrowserContext = await signedIn.browser.newContext({
-    storageState: signedIn.storageState,
+    ...(proof?.public ? {} : { storageState: signedIn.storageState }),
     viewport: { width: pose.width, height: pose.height },
     colorScheme: pose.theme,
     reducedMotion: scenario.motion ? "no-preference" : "reduce",
+    hasTouch: pose.width === 390,
     locale: "en-US",
     timezoneId: TIME_ZONE,
   });
   try {
-    context.setDefaultTimeout(timeout);
-    // Screencast and browser performance entries must keep the same real time origin.
-    if (host.screenAt !== undefined) await context.addInitScript(fixBrowserDate(host.screenAt));
+    context.setDefaultTimeout(webTimeout);
+    context.setDefaultNavigationTimeout(25_000);
+    const poseSteps =
+      (pose.width === 390 ? proof?.narrowSteps : undefined) ?? proof?.steps ?? scenario.steps;
+    const steps = [...(proof?.before ?? []), ...(poseSteps ?? []), ...(proof?.after ?? [])];
+    const fastForward = steps.some(
+      (step) => "target" in step && step.target === "browser:fast-forward",
+    );
+    if (host.screenAt !== undefined && !fastForward)
+      await context.addInitScript(fixBrowserDate(host.screenAt));
     await context.addInitScript(
       ({ key, theme, origin }) => {
-        const browser = globalThis as unknown as {
-          location: { origin: string };
-          localStorage: { setItem(key: string, value: string): void };
-        };
-        if (browser.location.origin === origin) browser.localStorage.setItem(key, theme);
+        if (location.origin === origin) localStorage.setItem(key, theme);
       },
       { key: themeKey, theme: pose.theme, origin: url.origin },
     );
+    if (steps.some((step) => "target" in step && step.target === "Copy text"))
+      await context.grantPermissions(["clipboard-write"], { origin: url.origin });
     if (scenario.motion) await context.addInitScript(motionBrowser);
     const page = await context.newPage();
-    await applyControls(host.sim, scenario, source);
+    if (fastForward) await page.clock.install();
+    if (!proof?.setupAfter) await applyControls(host.sim, scenario, source);
+    else if (proof.setupAfter.rules) await host.sim.setRules(proof.setupAfter.rules);
+    const before = (await host.sim.state()).ruleHits ?? {};
     const motion = scenario.motion
-      ? await startMotion(page, NodePath.join(dir, "motion"))
+      ? await startMotion(page, NodePath.join(dir, "motion"), audit)
       : undefined;
-    let shot: Buffer;
+    let recording = motion;
     try {
-      await page.goto(url.href, { waitUntil: "domcontentloaded" });
-      for (const [index, step] of (scenario.steps ?? []).entries()) {
-        if (motion) await motion.step(index, step.do);
-        try {
-          await stepWeb(page, step);
-        } catch (cause) {
-          const visible = await page
-            .locator("body")
-            .innerText({ timeout: 1500 })
-            .then(
-              (text) => text.replaceAll(/\s+/g, " ").slice(0, 350),
-              () => "",
-            );
-          throw new Error(
-            `Step ${index + 1} (${step.do} ${step.target ?? ""}) failed; page shows: ${visible}`,
-            { cause },
-          );
+      let index = 0;
+      const walk = async (actions: ReadonlyArray<WebAction> = []) => {
+        for (const step of actions) {
+          if (motion) await motion.step(index, step.do);
+          index++;
+          try {
+            await webAction(page, host.sim, step, proof);
+          } catch (cause) {
+            const target = "target" in step ? (step.target ?? "") : "";
+            const why = cause instanceof Error ? cause.message.split("\n")[0] : String(cause);
+            throw new Error(`Step ${index} (${step.do} ${target}) failed: ${why}`, { cause });
+          }
         }
+      };
+      await page.goto(url.href, { waitUntil: "domcontentloaded" });
+      let initialHits: Readonly<Record<string, number>> = {};
+      if (proof?.setupAfter) {
+        await checkAnchor(page, proof.setupAfter.anchor, false);
+        initialHits = (await host.sim.state()).ruleHits ?? {};
+        await host.sim.setRules([]);
+        await scenario.setup?.(host.sim);
+        await applyControls(host.sim, scenario, source);
       }
-      await settleWeb(page, scenario.settle);
-      if (scenario.motion && (scenario.settle === "idle" || "text" in scenario.settle))
+      const armed = (await host.sim.state()).ruleHits ?? {};
+      await walk(proof?.before);
+      await proof?.preparePage?.(page);
+      if (proof?.afterPaint) {
+        await page.evaluate(
+          () =>
+            new Promise<void>((done) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => done())),
+            ),
+        );
+        await proof.afterPaint(host.sim);
+      }
+      await walk(poseSteps);
+      await proof?.afterSteps?.(host.sim);
+      await walk(proof?.after);
+      await proof?.check?.(page);
+      if (proof?.steady !== false) {
+        if (scenario.settle === "idle" && !proof?.witness) await settleWeb(page, scenario.settle);
+        else if (scenario.settle !== "idle" && "ms" in scenario.settle)
+          await settleWeb(page, scenario.settle);
         await page.waitForFunction(
-          "document.getAnimations().every(a => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity)",
+          "document.fonts.status === 'loaded' && document.getAnimations().every(a => a.playState !== 'running' || a.effect?.getComputedTiming().endTime === Infinity)",
           null,
           { timeout: 5_000 },
         );
-      shot = await page.screenshot({
-        path: NodePath.join(dir, "shot.png"),
+      }
+      if (
+        page
+          .context()
+          .pages()
+          .some((one) => one !== page)
+      )
+        await page.bringToFront();
+      if (
+        new URL(page.url()).origin !== url.origin ||
+        (proof?.exactPath && new URL(page.url()).pathname !== url.pathname)
+      )
+        throw new Error(`Unexpected route: ${new URL(page.url()).pathname}`);
+      for (const anchor of anchors) if (anchor.scroll) await checkAnchor(page, anchor, false);
+      for (const anchor of anchors) await checkAnchor(page, anchor);
+      const last = (await host.sim.state()).ruleHits ?? {};
+      const expected = proof?.expectedRules ?? [
+        ...new Set([
+          ...(proof?.setupAfter ? Object.keys(before) : []),
+          ...Object.keys(armed),
+          ...Object.keys(last),
+        ]),
+      ];
+      const ruleHits = captureRuleHits(
+        expected,
+        last,
+        before,
+        proof?.setupAfter ? initialHits : undefined,
+      );
+      const note = (await blankPdf(page)) ? "PDF area not drawn by this browser" : undefined;
+      const shot = await page.screenshot({
         scale: "css",
         caret: "hide",
         animations: scenario.motion ? "allow" : "disabled",
       });
-    } finally {
+      recording = undefined;
       if (motion) await motion.stop();
+      await audit?.(shot);
+      const kit = await measure(page, dir, { shot });
+      if (note) {
+        const file = NodePath.join(dir, "kit.json");
+        const raw = JSON.parse(await NodeFSP.readFile(file, "utf8")) as Record<string, unknown>;
+        await NodeFSP.writeFile(
+          file,
+          JSON.stringify({ ...raw, note, findings: [], scorecard: scorecard([]) }),
+        );
+      }
+      return {
+        kitSummary: {
+          findings: note ? 0 : kit.findings.length,
+          targets: kit.targets.targets.length,
+        },
+        witness: anchors.filter((anchor) => !anchor.hidden).map((anchor) => anchor.target),
+        ruleHits,
+        ...(note ? { note } : {}),
+      };
+    } catch (cause) {
+      const text = await page
+        .locator("body")
+        .innerText({ timeout: 1000 })
+        .then(
+          (value) => value.replaceAll(/\s+/g, " ").slice(0, 1200),
+          () => "(no page text)",
+        );
+      throw new Error(`${String(cause).slice(0, 1200)}; page shows: ${text}`, { cause });
+    } finally {
+      if (recording) await recording.stop();
     }
-    const kit = await measure(page, dir, { shot });
-    return { findings: kit.findings.length, targets: kit.targets.targets.length };
   } finally {
     await context.close();
+    await reset(host);
   }
 }

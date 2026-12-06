@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import dialog from "./new-agent-dialog.ts";
 import { hang, readFault } from "./read-faults.ts";
 import type { SimScenario } from "./types.local.ts";
@@ -28,6 +29,7 @@ export const agentCreateFailure = {
 export const agentCreatePending = {
   ...dialog,
   id: "other.new-agent.pending",
+  webProof: otherWebProof("other.new-agent.pending"),
   title: "New agent: Create is still in progress",
   covers: [
     "web.new-edit-agent-dialog.pending-cancel",

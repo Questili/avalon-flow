@@ -1,5 +1,5 @@
 import { faultMatrix } from "../../faults/index.ts";
-import type { SimRule, SimScenario } from "../../types.ts";
+import type { SimRule, SimScenario, WebAnchor, WebAction } from "../../types.ts";
 
 export const phoneOrg = "/kin/:environmentId/:orgId";
 export const phoneWork = `${phoneOrg}/work`;
@@ -108,8 +108,69 @@ const failureMarker = (state: Failure, what: string): Marker => {
 export function fixture(
   value: Omit<Fixture, "settle"> & { readonly settle?: Fixture["settle"] },
 ): Fixture {
+  const anchor = (marker: Marker): WebAnchor =>
+    "selector" in marker
+      ? { target: `css=${marker.selector}` }
+      : "status" in marker
+        ? { target: `role:status:${marker.status}` }
+        : {
+            target:
+              "text" in marker
+                ? `${marker.startsWith ? "prefix" : "text"}:${marker.text}`
+                : `role:button:${marker.button}`,
+            ...(marker.inDialog ? { within: "role:dialog" } : {}),
+            ...("hidden" in marker && marker.hidden ? { hidden: true } : {}),
+            ...("disabled" in marker && marker.disabled !== undefined
+              ? { disabled: marker.disabled }
+              : {}),
+          };
+  const marker = value.marker;
+  const before = value.beforeApply;
+  const lastAnchor = value.steps?.findLast(
+    ({ do: action, target }) => (action === "scroll" || action === "wait") && target !== undefined,
+  )?.target;
+  const target = lastAnchor ?? "role:main";
+  const witness =
+    marker === undefined
+      ? []
+      : [
+          ...(before?.retain ? [anchor(before.marker)] : []),
+          ...("hidden" in marker && marker.hidden ? [{ target }] : []),
+          anchor(marker),
+          ...("retry" in marker && marker.retry !== undefined
+            ? [{ target: "role:button:Try again", hidden: !marker.retry }]
+            : []),
+        ];
+  const narrowSteps = value.narrowSteps;
+  const asNarrow = (value.steps ?? []) as ReadonlyArray<WebAction>;
   return {
     ...value,
+    ...(value.open.web && marker
+      ? {
+          webProof: {
+            witness,
+            ...(before
+              ? {
+                  setupAfter: {
+                    anchor: anchor(before.marker),
+                    ...(before.rules ? { rules: before.rules } : {}),
+                  },
+                }
+              : {}),
+            ...(narrowSteps
+              ? {
+                  narrowSteps: [
+                    { do: "resize", width: 1440, height: 900 },
+                    ...asNarrow,
+                    { do: "resize", width: 390, height: 844 },
+                    ...narrowSteps,
+                  ],
+                }
+              : {}),
+            ...(value.proofRules ? { expectedRules: value.proofRules } : {}),
+          },
+        }
+      : {}),
     settle:
       value.settle ??
       (value.marker && "text" in value.marker ? { text: value.marker.text } : "idle"),

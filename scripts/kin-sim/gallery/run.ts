@@ -36,6 +36,8 @@ export interface Capture {
   readonly screen: string;
   readonly state: string;
   readonly kind: string;
+  readonly area?: string;
+  readonly note?: string;
   readonly covers: ReadonlyArray<string>;
   readonly role: Role;
   readonly surface: Surface;
@@ -368,7 +370,7 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
     const raw = readJson(NodePath.join(dir, kitPath)) as Partial<ReviewedKit> | undefined;
     const kit: KitMetrics =
       raw?.version === 1 && raw.surface === one.surface ? raw : { pending: true };
-    const findings = findingsOf(kit).map((f) => ({ ...f, check: checkOf(f) }));
+    const findings = (one.note ? [] : findingsOf(kit)).map((f) => ({ ...f, check: checkOf(f) }));
     const covered = one.covers.map((id) => entries.get(id)).filter((entry) => entry !== undefined);
     const screen =
       one.screen ?? covered[0]?.screen ?? titleCase(one.scenario.split(".")[1] ?? one.scenario);
@@ -380,6 +382,8 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
       screen,
       state,
       kind: kindOf(state),
+      area: one.scenario.split(".")[0] ?? "Other",
+      ...(one.note ? { note: one.note } : {}),
       covers: one.covers,
       role: one.as,
       surface: one.surface,
@@ -393,8 +397,8 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
         low: findings.filter((finding) => finding.severity === "low").length,
       },
       findings,
-      scorecard: raw?.scorecard ?? scorecard(findings),
-      groupOrder: (raw?.review?.groups ?? []).flatMap(({ axis, primaryOrder }) =>
+      scorecard: one.note ? scorecard([]) : (raw?.scorecard ?? scorecard(findings)),
+      groupOrder: (one.note ? [] : (raw?.review?.groups ?? [])).flatMap(({ axis, primaryOrder }) =>
         primaryOrder === "first" || primaryOrder === "last" || primaryOrder === "middle"
           ? [{ axis, order: primaryOrder }]
           : [],
@@ -430,12 +434,13 @@ export interface CoverageRow {
 
 export function coverageOf(
   catalogue: ReadonlyArray<CatalogueEntry>,
-  captures: ReadonlyArray<Capture>,
+  captures: ReadonlyArray<Pick<Capture, "covers" | "scenario" | "surface">>,
 ) {
   const byEntry = new Map<string, Set<string>>();
   const counts = new Map<string, number>();
   for (const capture of captures)
     for (const id of capture.covers) {
+      if (!id.startsWith(capture.surface + ".")) continue;
       byEntry.set(id, (byEntry.get(id) ?? new Set()).add(capture.scenario));
       counts.set(id, (counts.get(id) ?? 0) + 1);
     }
@@ -470,7 +475,7 @@ export function coverageOf(
 }
 
 export function scoreRun(captures: ReadonlyArray<Capture>) {
-  const measured = captures.filter((c) => !c.kitMissing);
+  const measured = captures.filter((c) => !c.kitMissing && !c.note);
   const screenKey = (capture: Capture) => JSON.stringify([capture.surface, capture.screen]);
   const screens = new Set(measured.map(screenKey)).size;
   const checks = (Object.keys(reviewChecks) as Array<keyof typeof reviewChecks>)

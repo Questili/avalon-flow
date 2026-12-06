@@ -98,7 +98,8 @@ export async function verifyCommand(name: string, args: ReadonlyArray<string>, e
 }
 
 export async function usingHost<A>(name: string, body: (host: Host) => Promise<A>) {
-  if (!name.startsWith("simcap")) throw new Error("Capture instances must start with simcap");
+  if (!name.startsWith("webrun") && !name.startsWith("simcap"))
+    throw new Error("Capture instances must start with webrun or simcap");
   const instance = instanceOf(name);
   const settings = freezeEnv({
     epoch: FROZEN_AT,
@@ -140,6 +141,7 @@ export async function usingHost<A>(name: string, body: (host: Host) => Promise<A
 
 if (import.meta.main && process.argv[2] === "pair") {
   const name = process.argv[3];
-  if (!name?.startsWith("simcap")) throw new Error("Not a capture instance");
+  if (!name?.startsWith("webrun") && !name?.startsWith("simcap"))
+    throw new Error("Not a capture instance");
   process.stdout.write(mintPairing(instanceOf(name), "kin-sim capture").token);
 }

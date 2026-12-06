@@ -44,7 +44,9 @@ const decode = Schema.decodeUnknownSync(
 
 function decodeScenario(value: unknown): SimScenario {
   const { rules, ...scenario } = decode(value);
-  const setup = (value as { readonly setup?: unknown }).setup;
+  const { setup, webProof } = value as { readonly setup?: unknown; readonly webProof?: unknown };
+  if (webProof !== undefined && (typeof webProof !== "object" || webProof === null))
+    throw new Error("Scenario webProof must be an object");
   if (setup !== undefined && typeof setup !== "function")
     throw new Error("Scenario setup must be a function");
   if (scenario.open.web === undefined && scenario.open.phone === undefined) {
@@ -55,6 +57,9 @@ function decodeScenario(value: unknown): SimScenario {
   }
   return {
     ...scenario,
+    ...(webProof === undefined
+      ? {}
+      : { webProof: webProof as NonNullable<SimScenario["webProof"]> }),
     ...(rules === undefined ? {} : { rules: decodeRules(rules) }),
     ...(setup === undefined ? {} : { setup: setup as NonNullable<SimScenario["setup"]> }),
   };
@@ -101,6 +106,6 @@ export async function applyScenario(sim: SimHandle, { path, scenario }: Scenario
   return publicScenario(scenario);
 }
 
-export function publicScenario({ setup: _setup, ...scenario }: SimScenario) {
+export function publicScenario({ setup: _setup, webProof: _webProof, ...scenario }: SimScenario) {
   return scenario;
 }

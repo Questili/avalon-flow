@@ -58,6 +58,7 @@ const compile = (rule: SimRule) => ({
 });
 
 export class RuleBook {
+  private receipts = new Map<string, number>();
   private rules: Array<ReturnType<typeof compile>> = [];
 
   get active(): ReadonlyArray<SimRule> {
@@ -70,10 +71,15 @@ export class RuleBook {
     return this.active.map((rule, index) => ({ ...rule, hits: this.rules[index]!.hits }));
   }
 
+  get observations() {
+    return Object.fromEntries(this.receipts);
+  }
+
   replace(rules: ReadonlyArray<SimRule>) {
     if (new Set(rules.map(({ id }) => id)).size !== rules.length) {
       throw new Error("Rule ids must be unique");
     }
+    this.receipts = new Map(rules.filter(({ times }) => times !== 0).map(({ id }) => [id, 0]));
     const next = rules.map(compile);
     this.rules = next.filter(({ remaining }) => remaining !== 0);
   }
@@ -82,7 +88,10 @@ export class RuleBook {
     if (this.rules.some((entry) => entry.rule.id === rule.id)) {
       throw new Error(`Rule ${rule.id} already exists`);
     }
-    if (rule.times !== 0) this.rules.push(compile(rule));
+    if (rule.times !== 0) {
+      this.rules.push(compile(rule));
+      this.receipts.set(rule.id, 0);
+    }
   }
 
   remove(id: string) {
@@ -99,6 +108,7 @@ export class RuleBook {
     const entry = this.rules[index];
     if (entry === undefined) return undefined;
     entry.hits++;
+    this.receipts.set(entry.rule.id, entry.hits);
     if (entry.remaining !== undefined && --entry.remaining === 0) this.rules.splice(index, 1);
     return { rule: entry.rule, hit: entry.hits };
   }

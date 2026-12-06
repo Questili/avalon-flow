@@ -1,3 +1,4 @@
+import { otherWebProof } from "./proof-expectations.ts";
 import { KinPulseEvent } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { replace } from "./list-variants.ts";
@@ -94,6 +95,7 @@ export const attentionMenu = {
 export const attentionPending = {
   ...attentionCount(1),
   id: "other.attention.got-it-pending",
+  webProof: otherWebProof("other.attention.got-it-pending"),
   title: "Needs attention: the last row hides while Got it is pending",
   covers: ["web.needs-attention-rows.empty-open-length-0-asides-length-0"],
   rules: [...forMoney(1), hang("kin.pulse.handle")],
@@ -242,6 +244,7 @@ const overflow = "12 more open project reminders are not listed.";
 export const attentionWorkOverflow = {
   ...attentionOverflow,
   id: "other.attention.project-overflow",
+  webProof: otherWebProof("other.attention.project-overflow"),
   title: "Project attention: overflow is a non-interactive line",
   covers: ["web.needs-attention-rows.empty-line-open-type-none"],
   open: {

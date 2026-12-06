@@ -21,4 +21,8 @@ export default {
   },
   steps: [scroll("css=[role=dialog] [role=status][aria-busy=true]")],
   settle: { ms: 0 },
+  webProof: {
+    witness: [{ target: "css=[role=dialog] [role=status][aria-busy=true]" }],
+    steady: false,
+  },
 } satisfies SimScenario;
