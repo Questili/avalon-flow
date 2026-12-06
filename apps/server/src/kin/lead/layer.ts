@@ -326,9 +326,14 @@ const runner = Layer.effectDiscard(
         yield* ownerTimeZone.value.attach(routines.value);
       if (Option.isSome(native) && Option.isSome(scheduled))
         yield* scheduled.value.attach(native.value);
-      const startRunner = runner.start.pipe(
-        Effect.provideContext(context),
-        Effect.withSpan("WakeupRunner.start"),
+      const startRunner = (initialPass?.chatReady ?? Effect.void).pipe(
+        Effect.timeoutOrElse({
+          duration: "1 minute",
+          orElse: () => Effect.logWarning("Kin chat catch-up did not finish before runner startup"),
+        }),
+        Effect.andThen(
+          runner.start.pipe(Effect.provideContext(context), Effect.withSpan("WakeupRunner.start")),
+        ),
       );
       yield* unlessSealed(startRunner);
     }).pipe(Effect.withSpan("KinLead.activate"), forkParked);
@@ -581,7 +586,10 @@ const unconfigured = containStartup(
       yield* Effect.logError(
         "Kin agents can't run: no memory repository is set (KIN_MEMORY_REPOSITORIES)",
       );
-      return ChatWake.unconfiguredLayer.pipe(Layer.provide(KinChatRepository.layer));
+      return ChatWake.unconfiguredLayer.pipe(
+        Layer.provide(OfflineCatchUp.withoutMemoryLayer),
+        Layer.provide(KinChatRepository.layer),
+      );
     }),
   ),
 );

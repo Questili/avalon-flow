@@ -7,11 +7,15 @@ import { nextScheduledRunAt } from "../../scheduledTasks/Schedule.ts";
 import { DAY_MS } from "../durations.ts";
 
 /** How far back a skip is kept; anything that far back is no downtime's news any more. */
-export const SKIP_KEEP_DAYS = 30;
-export const SKIP_KEEP_MS = SKIP_KEEP_DAYS * DAY_MS;
+export const SKIP_KEEP_MS = 30 * DAY_MS;
 
 export type SkipKind = "message" | "scheduled" | "check_in";
-export type SkipReason = "older_than_a_day" | "over_the_count" | "time_passed" | "outside_hours";
+export type SkipReason =
+  | "older_than_a_day"
+  | "over_the_count"
+  | "time_passed"
+  | "outside_hours"
+  | "catch_up_failed";
 
 /** Records what Kin passed over; the same thing (kind and ref) is kept once. */
 export const recordSkips = Effect.fn("KinOfflineSkips.record")(function* (
@@ -23,7 +27,8 @@ export const recordSkips = Effect.fn("KinOfflineSkips.record")(function* (
   for (const { ref, reason, at } of skips)
     yield* sql`INSERT INTO kin_offline_skips (org_id, kind, ref, reason, at)
       VALUES (${orgId}, ${kind}, ${ref}, ${reason}, ${at})
-      ON CONFLICT (org_id, kind, ref) DO NOTHING`;
+      ON CONFLICT (org_id, kind, ref) DO UPDATE SET reason = excluded.reason, at = excluded.at
+      WHERE excluded.reason = 'catch_up_failed' `;
 });
 
 /** A schedule's slots strictly between `after` and `before`, never reaching back past the keep. */

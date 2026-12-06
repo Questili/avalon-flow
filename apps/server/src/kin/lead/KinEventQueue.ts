@@ -85,6 +85,7 @@ const FinishInput = Schema.Struct({
   wakeupId: KinWakeupId,
   status: Schema.Literals(["completed", "failed", "interrupted", "timed_out"]),
   ending: Schema.optional(Schema.Literal("skipped")),
+  retryInterruptedMessages: Schema.optional(Schema.Boolean),
   /**
    * A failure whose cause the server knows and is waiting out (`KinHostCare`): a start that showed
    * nothing goes back to the queue until then without spending an attempt, so nothing is lost.
@@ -1154,6 +1155,19 @@ const make = Effect.gen(function* () {
               input.orgId,
               ended.map((row) => row.event_id),
             );
+          // Recovery can find a provider run interrupted before Kin could handle its claim.
+          if (input.retryInterruptedMessages === true) {
+            const recovered = yield* sql<{ event_id: string; state: string }>`
+              UPDATE kin_events AS e
+              SET state = CASE WHEN replied_at IS NULL THEN 'queued' ELSE 'done' END,
+                wakeup_id = CASE WHEN replied_at IS NULL THEN NULL ELSE wakeup_id END
+              WHERE e.org_id = ${input.orgId} AND e.wakeup_id = ${input.wakeupId} AND e.state = 'claimed'
+                AND e.tag IN ('chat.message', 'widget.action')
+                AND json_extract(e.json, '$.provenance._tag') = 'human'
+                AND json_extract(e.json, '$.origin') IS NULL AND (e.replied_at IS NOT NULL OR ${canRetry})
+              RETURNING event_id, state`;
+            yield* settle(recovered.filter((event) => event.state === "done"));
+          }
           // Stopped by a person: what it was asked is over, never retried or told as failed.
           if (input.status === "completed" || input.status === "interrupted") {
             yield* settle(
