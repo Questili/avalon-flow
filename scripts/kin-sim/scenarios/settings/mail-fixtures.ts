@@ -41,6 +41,7 @@ export function mailFixture(
   options: {
     readonly state?: RuleState;
     readonly count?: number;
+    readonly missingLead?: boolean;
     readonly extra?: ReadonlyArray<SimRule>;
   } = {},
 ): Setup {
@@ -73,7 +74,7 @@ export function mailFixture(
                 },
           wordingChanged: false,
           what: ruleTask,
-          agentId: chief.agentId,
+          agentId: options.missingLead === true ? "settings-retired-lead" : chief.agentId,
           chatId: chief.ownerChatId,
           saidBy: "settings-ambermill-owner",
           setterName: "Rhea Kapoor",
