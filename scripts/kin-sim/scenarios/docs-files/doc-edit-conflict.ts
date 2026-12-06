@@ -1,5 +1,5 @@
 import { docPhone, docWeb } from "./doc-fixtures.ts";
-import { saveGoal } from "./doc-interactions.ts";
+import { resetGoal, saveGoal } from "./doc-interactions.ts";
 import { failure, scenario } from "./support.ts";
 
 export default scenario({
@@ -7,6 +7,7 @@ export default scenario({
   title: "A concurrent edit refuses Save and retains the draft text",
   covers: ["web.doc-page.banner-error-2", "phone.doc.edit-problem"],
   open: { web: docWeb, phone: docPhone + " → Goal → Change this → change the text → Save" },
+  setup: resetGoal,
   rules: [failure("kin.docs.editSection", "changed")],
   steps: saveGoal,
   settle: { text: "partial=This section changed since you opened it" },
