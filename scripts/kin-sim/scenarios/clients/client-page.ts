@@ -132,6 +132,7 @@ export const contacts = scene("client-contacts", {
   setup: clientFixture((page) => ({ ...page, contacts: [contact] })),
   steps: [tap("Contacts")],
   settle: callName,
+  webProof: { witness: [{ target: callName, within: "role:dialog:Contacts", scroll: true }] },
 });
 
 export const credit = scene("client-credit", {

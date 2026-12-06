@@ -2,7 +2,7 @@ import { clientRoute, hold, ids, phoneClient, scene, scrollTo, tap } from "./sha
 import { concerned, deal, dealTitle, listReply } from "./deal-fixtures.ts";
 
 const open = { web: clientRoute, phone: `${phoneClient} → Deals` };
-const showDeals = tap("Deals");
+const showDeals = tap('css=button[aria-expanded=false]:has(:text-is("Deals"))');
 const scope = { party: "C-1" };
 const section = (...states: string[]) => ids("web.deals", ...states);
 const rows = "empty-section-rows-length-0";
@@ -13,8 +13,14 @@ export const loading = scene("client-deals-loading", {
   covers: section("variant-state-tag-ready-2"),
   open,
   rules: [hold("kin.work.deals", scope)],
-  steps: [scrollTo("prefix:Contacts")],
   settle: "Contacts",
+  webProof: {
+    witness: [
+      { target: 'css=button:has(:text-is("Contacts"))', scroll: true },
+      { target: 'css=button[aria-expanded]:has(:text-is("Deals"))', hidden: true },
+    ],
+    expectedRules: [hold("kin.work.deals", scope).id],
+  },
 });
 
 export const empty = scene("client-deals-empty", {
@@ -31,8 +37,12 @@ export const one = scene("client-deals-one", {
   covers: [...section(`${rows}.one`), "phone.client.deals"],
   open,
   rules: [listReply(concerned.slice(0, 1), scope)],
-  steps: [showDeals, scrollTo('css=button[aria-label^="Clinic welcome packs."]')],
+  steps: [showDeals],
   settle: dealTitle,
+  webProof: {
+    witness: [{ target: 'css=button[data-kin-row="DL-501"]', scroll: true }],
+    expectedRules: [listReply(concerned.slice(0, 1), scope).id],
+  },
 });
 
 export const huge = scene("client-deals-huge", {
