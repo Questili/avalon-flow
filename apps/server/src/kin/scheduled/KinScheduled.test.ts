@@ -13,6 +13,7 @@ import {
   KinScheduledTaskCard,
   type KinTriggerFired,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -39,6 +40,7 @@ import * as CheckIns from "../pulse/checkIns.ts";
 import * as Native from "../triggers/kinSchedules.ts";
 import { nativeScheduler } from "../triggers/kinSchedules.testkit.ts";
 import { fixture, item, orgId, otherOrg, seed } from "../triggers/routines.testkit.ts";
+import * as KinWhy from "../why/KinWhy.ts";
 import { applyScheduledTaskTap, describeScheduledTaskTap } from "../widgets/scheduledTaskCard.ts";
 import * as Scheduled from "./KinScheduled.ts";
 import { failurePause, markAdmission, recordRun, scheduledGate } from "./runs.ts";
@@ -466,12 +468,23 @@ it.effect("a decision deferral waits through pause and the cap, then settles onc
     assert.isNotNull(paused.item.pause);
     assert.isNull(paused.item.waitsUntil);
     assert.isEmpty(paused.runs);
+    const whyInput = { orgId, chatId: KinChatId.make("chat-a") };
+    const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
+    const pausedWhy = (yield* diagnostics.chat(whyInput)).entries.find(
+      ({ code }) => code === "schedule_paused",
+    );
+    assert.include(pausedWhy, { subject: "deferral", until: null });
 
     yield* service.resume(owner, key(decisionId));
     yield* handler.drain(orgId);
     const held = yield* service.get(owner, key(decisionId));
     assert.strictEqual(held.item.waitsUntil, iso(reset));
     assert.isEmpty(held.runs);
+    const heldWhy = (yield* diagnostics.chat(whyInput)).entries.find(
+      ({ id }) => id === pausedWhy?.id,
+    );
+    assert.include(heldWhy, { code: "scheduled_limit", subject: "deferral" });
+    assert.strictEqual(heldWhy?.until ? DateTime.toEpochMillis(heldWhy.until) : null, reset);
     assert.strictEqual((yield* service.list(owner, list)).allowance.usedToday, cap);
 
     yield* TestClock.setTime(reset);

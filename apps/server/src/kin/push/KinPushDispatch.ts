@@ -119,11 +119,21 @@ const make = Effect.gen(function* () {
       widget.awaiting.some((person) => !previous.awaiting.has(person));
     if (!fresh) return;
     if (turn !== undefined && turn.said.includes(widget.messageId)) {
-      if (!turn.cards.has(widget.widgetId))
+      if (!turn.cards.has(widget.widgetId)) {
+        for (const personId of widget.awaiting)
+          yield* sender.noteDecision({
+            orgId: widget.orgId,
+            chatId: widget.chatId,
+            messageId: widget.messageId,
+            personId,
+            outcome: "suppressed",
+            reason: "card_waits_for_turn",
+          });
         yield* Effect.logInfo("Kin push holds a card for its turn's end", {
           orgId: widget.orgId,
           widgetId: widget.widgetId,
         });
+      }
       turn.cards.set(widget.widgetId, widget);
       return;
     }
