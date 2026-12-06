@@ -30,7 +30,7 @@ import {
   type ScheduledRunMark,
 } from "./runMark.ts";
 
-export { HANDED_OFF, NOTHING_TO_REPORT, OVERLAPPING_RUN };
+export { NOTHING_TO_REPORT, OVERLAPPING_RUN };
 
 export const ALLOWANCE_WAIT =
   "Today's scheduled-run allowance is used up. This run will wait until it resets.";

@@ -39,6 +39,21 @@ import { scheduledTaskWidgetId, taskFallback } from "./task.ts";
 const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
 const decodeCard = Schema.decodeUnknownEffect(KinScheduledTaskCard);
 const skipped = { outcome: "skipped" } as const;
+const countedSkip = (
+  code: "paused" | "no_agent" | "budget",
+  why: string,
+  countsAsFailure: boolean,
+): {
+  readonly outcome: "skipped";
+  readonly code: "paused" | "no_agent" | "budget";
+  readonly reason: string;
+  readonly countsAsFailure: boolean;
+} => ({
+  outcome: "skipped",
+  code,
+  reason: why,
+  countsAsFailure,
+});
 
 /** A schedule as `sharedChatOf` reads it: set for its chat when its row's audience is 'shared'. */
 export const sourceOf = (
@@ -91,7 +106,8 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
     const { orgId, payload } = fire;
     if (payload.kind !== "time" || payload.subject.type !== "scheduled_task") return;
     const schedule = yield* KinSchedules.readSchedule(sql, orgId, payload.subject.itemId);
-    if (schedule === undefined) return Effect.succeed(skipped);
+    if (schedule === undefined)
+      return Effect.succeed({ ...skipped, countsAsFailure: true as const });
     const manual = fire.fireId.endsWith(":manual");
     const task = yield* KinSchedules.readNativeTask(sql, schedule.taskId);
     const lead = yield* scheduleLead(sql, orgId, schedule.agentId);
@@ -210,7 +226,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
             now,
             personal ? "chat" : "owner",
           );
-        return { ...skipped, code, reason: why, countsAsFailure: !personal };
+        return countedSkip(code, why, !personal);
       });
       if (
         paused ||
@@ -284,11 +300,11 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
             note: "waiting for you to confirm its new wording.",
           });
           return {
-            ...skipped,
+            outcome: "skipped",
             code: "awaiting_confirmation",
             reason: "Waiting for you to confirm its new wording.",
-            countsAsFailure: true as const,
-          };
+            countsAsFailure: true,
+          } as const;
         }
         yield* sql`UPDATE kin_schedules SET asked_sha256 = ${hash}, updated_at = ${now}
             WHERE org_id = ${orgId} AND task_id = ${row.taskId}`;
