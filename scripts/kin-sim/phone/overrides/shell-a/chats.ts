@@ -159,26 +159,25 @@ const moreFeed = (count: number) => ({
   ruleHits: held,
 });
 
+type InboxRow = Awaited<ReturnType<typeof inboxRows>>[number];
+function guestRow(row: InboxRow, owner: string): InboxRow {
+  return {
+    ...row,
+    members: row.members.map((member) =>
+      member.principal._tag === "person" && member.principal.personId === owner
+        ? { ...member, role: "guest" }
+        : member,
+    ),
+  };
+}
+
 const readOnly = async (sim: SimHandle, chatId: string) => {
   const rows = await inboxRows(sim);
   const owner = (await seedFor(sim)).people.owner!.personId;
   await sim.addRule(
     replace(
       inbox,
-      snapshot(
-        rows.map((row) =>
-          row.chatId !== chatId
-            ? row
-            : {
-                ...row,
-                members: row.members.map((member) =>
-                  member.principal._tag === "person" && member.principal.personId === owner
-                    ? { ...member, role: "guest" }
-                    : member,
-                ),
-              },
-        ),
-      ),
+      snapshot(rows.map((row) => (row.chatId === chatId ? guestRow(row, owner) : row))),
     ),
   );
 };
@@ -201,28 +200,36 @@ const actualFace = (pose: "idle" | "reading" | "failed") => ({
   type: "Button",
   rendered: { facePose: pose },
 });
-const freshChief = (key: string, from?: string) => async (sim: SimHandle, link: string) => {
-  const seed = await seedFor(sim);
-  const rows = await inboxRows(sim);
-  const main = rows.find((row) => row.chatId === seed.agents.chief?.ownerChatId);
-  if (!main) throw new Error("No seeded Chief of staff chat to copy");
-  const chatId = KinChatId.make(`sim-shell-a-${key}`);
-  if (from !== undefined) {
-    const original = (await sim.state()).rules.find((rule) => rule.id === from);
-    if (original?.action.kind !== "replace") throw new Error("Expected a synthetic chat backlog");
-    const event = decodeEvent(original.action.value);
-    if (event._tag !== "backlog") throw new Error("Expected a backlog event");
-    await sim.removeRule(original.id);
+const freshChief =
+  (key: string, from?: string, readOnly = false) =>
+  async (sim: SimHandle, link: string) => {
+    const seed = await seedFor(sim);
+    const rows = await inboxRows(sim);
+    const main = rows.find((row) => row.chatId === seed.agents.chief?.ownerChatId);
+    if (!main) throw new Error("No seeded Chief of staff chat to copy");
+    const chatId = KinChatId.make(`sim-shell-a-${key}`);
+    if (from !== undefined) {
+      const original = (await sim.state()).rules.find((rule) => rule.id === from);
+      if (original?.action.kind !== "replace") throw new Error("Expected a synthetic chat backlog");
+      const event = decodeEvent(original.action.value);
+      if (event._tag !== "backlog") throw new Error("Expected a backlog event");
+      await sim.removeRule(original.id);
+      await sim.addRule(
+        backlogRule(from, chatId, {
+          ...event,
+          messages: event.messages.map((message) => ({ ...message, chatId })),
+        }),
+      );
+    }
+    const summary = { ...main, chatId, unread: 0 };
     await sim.addRule(
-      backlogRule(from, chatId, {
-        ...event,
-        messages: event.messages.map((message) => ({ ...message, chatId })),
-      }),
+      replace(
+        inbox,
+        snapshot([readOnly ? guestRow(summary, seed.people.owner!.personId) : summary]),
+      ),
     );
-  }
-  await sim.addRule(replace(inbox, snapshot([{ ...main, chatId, unread: 0 }])));
-  return nativeChatLink(link, await toChat(sim, chatId));
-};
+    return nativeChatLink(link, await toChat(sim, chatId));
+  };
 const readingFace = {
   ...(waitFixture.setup ? { setup: waitFixture.setup } : {}),
   resolveRoute: freshChief("reading-face", "wait-choice-menu"),
@@ -266,8 +273,9 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
     chief,
     "You can read this chat, but you can no longer message Chief of staff.",
     {
-      setup: async (sim) => readOnly(sim, await mainChat(sim)),
-      ruleHits: [inbox + ":replace"],
+      resolveRoute: freshChief("read-only-agent", undefined, true),
+      rules: [replace(chat, blankChat)],
+      ruleHits: [inbox + ":replace", ...held],
     },
   ),
   "chat.composer-read-only-person": recipe(
@@ -564,7 +572,20 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
       ),
     },
   ),
-  "chat.title.plain": recipe(chief, { text: "Chief of staff.", type: "Button", exact: true }),
+  "chat.title.plain": recipe(
+    chief,
+    {
+      text: "Chief of staff.",
+      type: "Button",
+      exact: true,
+      alongside: [{ text: "Message Chief of staff", inViewport: true }],
+    },
+    {
+      resolveRoute: freshChief("plain-title"),
+      rules: [replace(chat, blankChat)],
+      ruleHits: [inbox + ":replace", ...held],
+    },
+  ),
   "chat.scroll-to-end": recipe(chief, "Scroll to end", {
     ...live,
     steps: steps({ do: "scroll", value: "-700" }),
