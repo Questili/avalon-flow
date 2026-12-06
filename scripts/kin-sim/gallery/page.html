@@ -613,16 +613,18 @@ rect{fill:none;stroke-width:1;vector-effect:non-scaling-stroke}
         };
 
         const stageHeight = () => Math.max(240, $("#stage-view").clientHeight - 48);
+        const compactStage = () => matchMedia("(max-width: 650px)").matches;
         const frame = (c, src, withOverlay, maxW) => {
           const h = stageHeight();
           const ratio = c.picture.height ? c.picture.width / c.picture.height : 1.6;
-          const width = Math.min(maxW, h * ratio);
+          const width = Math.max(1, Math.min(maxW, compactStage() ? c.picture.width : h * ratio));
           return `<div class="frame" style="width:${Math.round(width)}px"><img src="${esc(src)}" alt="${esc(`${c.screen}, ${c.state}`)}">${withOverlay ? overlaySvg(c, width) : ""}</div>`;
         };
 
         const renderStage = (c) => {
           const view = $("#stage-view");
-          const avail = view.clientWidth - 48;
+          const avail = view.clientWidth - (compactStage() ? 24 : 48);
+          const scrollTop = view.scrollTop;
           const single = (label, cap, src, overlay, maxW) =>
             `<div class="pane"><span class="label">${esc(label)}</span>${frame(cap, src, overlay, maxW)}</div>`;
           if (!c.picture.shot) {
@@ -669,6 +671,15 @@ rect{fill:none;stroke-width:1;vector-effect:non-scaling-stroke}
                 true,
                 avail / 2,
               );
+          }
+          if (compactStage()) {
+            const target = view.querySelector(".o-finding.selected");
+            if (target) {
+              const rect = target.getBoundingClientRect();
+              const viewport = view.getBoundingClientRect();
+              view.scrollTop =
+                scrollTop + (rect.top + rect.height / 2 - viewport.top - viewport.height / 2);
+            } else view.scrollTop = scrollTop;
           }
         };
 
@@ -910,11 +921,18 @@ ${motion}
             if (key === "screen") return c.screen;
             if (c.kitMissing) return -1;
             const counts = findCounts(c);
-            return key === "worst"
-              ? 1000000 * counts.high + 1000 * counts.medium + counts.low
-              : counts[key];
+            return counts[key];
           };
-          const ranked = sortRows(ALL, sort, score);
+          const ranked =
+            sort.key === "worst"
+              ? [...ALL].sort((a, b) => {
+                  if (a.kitMissing !== b.kitMissing)
+                    return Number(a.kitMissing) - Number(b.kitMissing);
+                  const x = findCounts(a),
+                    y = findCounts(b);
+                  return sort.dir * (x.high - y.high || x.medium - y.medium || x.low - y.low);
+                })
+              : sortRows(ALL, sort, score);
           $("#page").innerHTML = `<h2>Scorecards</h2>
 <p class="lead">${scores.measured} measured captures across ${scores.screens} screens. A screen counts once per surface in the run summary, even when several poses flag it.</p>
 <h3>Run summary</h3>
@@ -922,9 +940,9 @@ ${motion}
 ${scores.checks.map((c) => `<tr><td><button class="quiet small" data-check="${esc(c.key)}" aria-pressed="${checkKey === c.key}">${esc(c.label)}</button></td><td class="n">${c.screens} / ${scores.screens}</td><td class="n">${c.captures}</td><td>${sevBadges(c.counts) || "None"}</td></tr>`).join("")}
 </tbody></table></div>
 <h3>Primary placement</h3>
-<p class="lead">Groups with one primary. These are counts across captures, not a rule that one position is always right.</p>
+<p class="lead">Groups with one primary. Counts show occurrences and the number of distinct screens. Compare first and last to see whether placement is consistent.</p>
 <div class="score-table"><table class="data num"><thead><tr><th>Group direction</th><th class="n">First</th><th class="n">Middle</th><th class="n">Last</th></tr></thead><tbody>
-${scores.order.map((c) => `<tr><td>${esc(c.axis)}</td><td class="n">${c.first}</td><td class="n">${c.middle}</td><td class="n">${c.last}</td></tr>`).join("")}
+${scores.order.map((c) => `<tr><td>${esc(c.axis)}</td><td class="n">${c.first} <span class="meta">(${c.firstScreens} screens)</span></td><td class="n">${c.middle} <span class="meta">(${c.middleScreens} screens)</span></td><td class="n">${c.last} <span class="meta">(${c.lastScreens} screens)</span></td></tr>`).join("")}
 </tbody></table></div>
 <h3>${checkKey ? esc(checks[checkKey]) + " by capture" : "All findings by capture"}${checkKey ? ' <button class="quiet small" data-check="">Clear check</button>' : ""}</h3>
 <div class="score-table"><table class="data num"><thead><tr>${th("Screen", "screen", sort, "score")}<th>Pose</th>${th("Worst first", "worst", sort, "score", true)}${th("High", "high", sort, "score", true)}${th("Medium", "medium", sort, "score", true)}${th("Low", "low", sort, "score", true)}</tr></thead><tbody>

@@ -74,6 +74,11 @@ export function webReviewInputs(screen: Screen) {
       box: box(rect),
       control: n.control,
       iconOnly: !!icon && !run,
+      sizeExempt:
+        n.role === "separator" ||
+        /^resize (?:the )?sidebar$/i.test(n.text) ||
+        n.rect.width - rect.width > 3 ||
+        n.rect.height - rect.height > 3,
       ...(run?.baseline == null ? {} : { baseline: run.baseline }),
       ...(run ? { capHeight: run.capHeight } : {}),
       primary: n.primary && n.control,
@@ -194,6 +199,7 @@ export function webReviewInputs(screen: Screen) {
   }
   return {
     unit: "px" as const,
+    touchLayout: screen.coarsePointer || screen.viewport.width <= 480,
     siblingSets: sets.map(({ n, members }) => ({
       parent: element(n),
       alignIntent: n.alignItems,

@@ -201,7 +201,7 @@ it("measures named rows, token scale, interaction states, opacity, stacking and 
   button{box-sizing:border-box;width:70px;height:30px;outline:none;border:0;background:#ddd}
   #silent{height:22px;transform:translateY(7px)}
   #good:hover{background:#aaf} #good:active{scale:.9}
-  #good:focus-visible{outline:2px solid blue}
+  #good:focus-visible,#hover-only:focus-visible{outline:2px solid blue}
   #title{font-size:16px} #broken{font-size:17px} #sound{font-size:14px}
   #zoom{font-size:14px;height:30px} #large-input{font-size:16px;height:30px}
   #round{height:40px;border-radius:12px;background:yellow}
@@ -223,7 +223,7 @@ it("measures named rows, token scale, interaction states, opacity, stacking and 
  <div id="stack"><button data-variant="default" id="wide">Save</button><button>Dismiss</button></div>
  <div id="round-wrap"><div id="round" aria-label="Rounded panel"></div></div><div id="bare" aria-label="Rounded direct"></div>
  <div id="scroll"><article>Long content</article><footer id="solid" aria-label="Solid bar">Solid</footer></div>
- <footer id="glass" aria-label="Glass bar">Glass</footer>
+ <footer id="glass" aria-label="Glass bar">Glass</footer><button id="hover-only">Only focus</button>
 </main>`,
     async (page, out) => {
       await page.locator("#scroll").evaluate((el) => {
@@ -253,6 +253,8 @@ it("measures named rows, token scale, interaction states, opacity, stacking and 
       });
       expect(flags("no-interaction-feedback").join()).toContain("“Quiet action” button");
       expect(flags("no-long-press-feedback")).toEqual([expect.stringContaining("Quiet action")]);
+      expect(flags("no-press-feedback")).toContainEqual(expect.stringContaining("Only focus"));
+      expect(flags("no-press-feedback").join()).not.toContain("With response");
       expect(flags("square-corner-fill")).toEqual([expect.stringContaining("Rounded panel")]);
       expect(flags("opaque-scroll-fill")).toEqual([expect.stringContaining("Solid bar")]);
       expect(flags("group-destructive-gap")).toEqual([expect.stringContaining("only 4 px")]);

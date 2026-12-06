@@ -815,3 +815,38 @@ kbd {
   max-width: 100%;
   overflow-x: auto;
 }
+
+@media (max-width: 650px) {
+  header.top {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    height: auto;
+    padding: 7px 12px;
+  }
+
+  header.top .run {
+    display: none;
+  }
+
+  nav.tabs {
+    flex: 0 0 100%;
+    order: 1;
+    overflow-x: auto;
+  }
+
+  nav.tabs a {
+    padding-inline: 7px;
+  }
+
+  .stage-bar .hint {
+    display: none;
+  }
+
+  .view {
+    padding: 12px;
+  }
+
+  .detail {
+    grid-template-rows: minmax(0, 1fr) minmax(0, 49%);
+  }
+}

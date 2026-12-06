@@ -489,14 +489,27 @@ export function scoreRun(captures: ReadonlyArray<Capture>) {
     })
     .toSorted((a, b) => b.screens - a.screens || b.captures - a.captures);
   const order = (["horizontal", "vertical"] as const).map((axis) => {
+    const placement = {
+      first: new Set<string>(),
+      middle: new Set<string>(),
+      last: new Set<string>(),
+    };
     const counts = { first: 0, middle: 0, last: 0 };
     for (const capture of measured)
       for (const group of capture.groupOrder) {
         if (group.axis !== axis) continue;
-        if (group.order === "first" || group.order === "middle" || group.order === "last")
+        if (group.order === "first" || group.order === "middle" || group.order === "last") {
           counts[group.order]++;
+          placement[group.order].add(screenKey(capture));
+        }
       }
-    return { axis, ...counts };
+    return {
+      axis,
+      ...counts,
+      firstScreens: placement.first.size,
+      middleScreens: placement.middle.size,
+      lastScreens: placement.last.size,
+    };
   });
   return { screens, measured: measured.length, checks, order };
 }

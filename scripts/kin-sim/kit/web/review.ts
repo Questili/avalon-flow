@@ -41,6 +41,7 @@ export interface ReviewElement {
   readonly capHeight?: number;
   readonly control?: boolean;
   readonly iconOnly?: boolean;
+  readonly sizeExempt?: boolean;
   readonly primary?: boolean;
   readonly destructive?: boolean;
 }
@@ -82,6 +83,7 @@ export interface ReviewInput {
   readonly controls: ReadonlyArray<ReviewElement>;
   readonly icons: ReadonlyArray<ReviewElement>;
   readonly feedback: ReadonlyArray<Feedback>;
+  readonly touchLayout?: boolean;
   readonly zoomInputs?: ReadonlyArray<{ readonly element: ReviewElement; readonly size: number }>;
   readonly fills: ReadonlyArray<{
     readonly element: ReviewElement;
@@ -288,6 +290,18 @@ export function reviewScreen(input: ReviewInput) {
         [state.element],
         `no visible feedback in tested states; ${state.evidence}`,
       );
+    else if (
+      (input.unit === "pt" || input.touchLayout) &&
+      state.pressed === "none" &&
+      /^(button|tab|link|switch|checkbox|control)$/.test(state.element.role)
+    )
+      add(
+        "feedback",
+        "no-press-feedback",
+        "low",
+        [state.element],
+        `no immediate pressed-state change; hover or focus is separate. ${state.evidence}`,
+      );
     if (state.longPress === "none")
       add(
         "feedback",
@@ -419,7 +433,7 @@ export function reviewScreen(input: ReviewInput) {
         `${round(e.box[2])}×${round(e.box[3])} ${unit} icon (minimum 16)`,
       );
   for (const e of input.controls)
-    if (Math.min(e.box[2], e.box[3]) < 27.75)
+    if (!e.sizeExempt && Math.min(e.box[2], e.box[3]) < 27.75)
       add(
         "size",
         "small-visible-control",

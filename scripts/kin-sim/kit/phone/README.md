@@ -26,6 +26,7 @@ The review in `kit.json` lists rows, type scale, feedback, and action groups alo
 Reanalyse an existing invented-data capture without a device:
 
 ```sh
+mkdir -p /tmp/phone-analysis
 python3 -B scripts/kin-sim/kit/phone/targets.py /tmp/recorded/tree.json /tmp/recorded/ax.json /tmp/recorded/shot.png /tmp/phone-analysis
 node --input-type=module -e 'import {readFileSync} from "node:fs"; import {phoneReviewKit} from "./scripts/kin-sim/kit/phone/measure.ts"; console.log(JSON.stringify(phoneReviewKit(JSON.parse(readFileSync(process.argv[1], "utf8"))), null, 2))' /tmp/phone-analysis/phone-measurement.json > /tmp/phone-analysis/kit.json
 ```
