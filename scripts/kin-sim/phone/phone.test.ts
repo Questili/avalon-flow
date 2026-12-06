@@ -1,4 +1,5 @@
 import { expect, it } from "vite-plus/test";
+import { agentDevice } from "../capture/agent-device.ts";
 import { useJavaScriptBundle } from "./metro-manifest.ts";
 import { planPhone, phoneRole } from "./plan.ts";
 import { requireRenderedAction, requireRenderedWitness } from "./rendered-witness.ts";
@@ -269,4 +270,41 @@ it("scopes layered rendered witnesses to the visible surface that owns them", ()
   expect(() =>
     requireRenderedWitness({ ...tree, nodes: tree.nodes.filter((n) => n.id !== 3) }, witness),
   ).toThrow("No visible rendered phone witness");
+});
+
+it("selects the requested live confirmation rather than a same-labelled background button", async () => {
+  const dialog = {
+    type: "Group",
+    ref: "dialog",
+    label: "Undo payment?",
+    rect: { x: 41, y: 365, width: 320, height: 172 },
+  };
+  const back = {
+    type: "Button",
+    ref: "back",
+    label: "Undo",
+    rect: { x: 16, y: 590, width: 370, height: 49 },
+  };
+  const confirm = {
+    ...back,
+    ref: "confirm",
+    rect: { x: 205, y: 473, width: 140, height: 48 },
+  };
+  const cancel = { ...confirm, ref: "cancel", label: "Cancel", rect: { ...confirm.rect, x: 56 } };
+  const commands: ReadonlyArray<string>[] = [];
+  let nodes = [dialog, back, confirm, cancel];
+  const device = agentDevice(["bound"], "example.dev", async (_, args) => {
+    commands.push(args);
+    return args[0] === "snapshot" ? { nodes, refsGeneration: 8 } : undefined;
+  });
+  await device.tap("ax-dialog-button:Undo payment?|Undo");
+  expect(commands.at(-1)).toEqual(["press", "@confirm~s8", "--json"]);
+  nodes = [back, confirm, cancel];
+  await expect(device.tap("ax-dialog-button:Undo payment?|Undo")).rejects.toThrow(
+    "Expected one visible phone confirmation",
+  );
+  nodes = [dialog, back, confirm, { ...confirm, ref: "other" }, cancel];
+  await expect(device.tap("ax-dialog-button:Undo payment?|Undo")).rejects.toThrow(
+    "No unique phone confirmation button",
+  );
 });
