@@ -170,6 +170,15 @@ const actualFace = (pose: "idle" | "reading" | "failed") => ({
   type: "Button",
   rendered: { facePose: pose },
 });
+const freshChief = (key: string) => async (sim: SimHandle, link: string) => {
+  const seed = await seedFor(sim);
+  const rows = await inboxRows(sim);
+  const main = rows.find((row) => row.chatId === seed.agents.chief?.ownerChatId);
+  if (!main) throw new Error("No seeded Chief of staff chat to copy");
+  const chatId = `sim-shell-a-${key}`;
+  await sim.addRule(replace(inbox, snapshot([{ ...main, chatId, unread: 0 }])));
+  return nativeChatLink(link, await toChat(sim, chatId));
+};
 const failedFaceRecipe = recipe(chief, actualFace("failed"), {
   ...(failedPrint.setup ? { setup: failedPrint.setup } : {}),
   ruleHits: ["sim-phone-failed-face"],
@@ -177,18 +186,8 @@ const failedFaceRecipe = recipe(chief, actualFace("failed"), {
 
 export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
   "agent-face.idle": recipe(chief, actualFace("idle"), {
-    resolveRoute: async (sim, link) => {
-      const seed = await seedFor(sim);
-      const rows = await inboxRows(sim);
-      const main = rows.find((row) => row.chatId === seed.agents.chief?.ownerChatId);
-      if (!main) throw new Error("No seeded Chief of staff chat to copy");
-      const chatId = "sim-shell-a-quiet-face";
-      await sim.setRules([
-        replace(inbox, snapshot([{ ...main, chatId, unread: 0 }])),
-        replace(chat, blankChat),
-      ]);
-      return nativeChatLink(link, await toChat(sim, chatId));
-    },
+    resolveRoute: freshChief("quiet-face"),
+    rules: [replace(chat, blankChat)],
     ruleHits: [inbox + ":replace", ...held],
   }),
   "agent-face.working": recipe(chief, actualFace("reading"), {
@@ -288,16 +287,17 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
   "chat.empty-direct-unknown": recipe(chief, "Say hello to get started", {
     setup: async (sim) => {
       const directory = decodeOrgs(await sim.rpc("owner", "kin.orgs.list"));
-      await sim.setRules([
+      await sim.addRule(
         replace("kin.orgs.list", {
           ...directory,
           orgs: directory.orgs.map((row) => ({ ...row, agents: [] })),
         }),
-        replace(chat, blankChat),
-      ]);
+      );
+      await sim.addRule(replace(chat, blankChat));
     },
+    resolveRoute: freshChief("unknown-direct"),
     rules: null,
-    ruleHits: ["kin.orgs.list:replace", ...held],
+    ruleHits: ["kin.orgs.list:replace", inbox + ":replace", ...held],
   }),
   "chat.empty-group": recipe(chief, "Everyone in this chat reads what you write here.", {
     ...fromWeb(detailCases["chat-empty-group"]),
@@ -335,14 +335,26 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
       ruleHits: [chat + ":defect"],
     },
   ),
-  "chat.error-chat": recipe(chief, "Could not read the paper proofs chat.", {
-    rules: [defect(chat, "Could not read the paper proofs chat.")],
-    ruleHits: [chat + ":defect"],
-  }),
-  "chat.error-orgs": recipe(chief, "Couldn't reach Avalon Flow.", {
-    rules: [defect("kin.orgs.list", "Could not read the Ambermill directory.")],
-    ruleHits: ["kin.orgs.list:defect"],
-  }),
+  "chat.error-chat": recipe(
+    chief,
+    { text: "Retry", exact: true, type: "Button" },
+    {
+      resolveRoute: freshChief("cold-chat-error"),
+      rules: [defect(chat, "Could not read the paper proofs chat.")],
+      ruleHits: [chat + ":defect", inbox + ":replace"],
+    },
+  ),
+  "chat.error-orgs": recipe(
+    chief,
+    {
+      text: "Could not read the Ambermill directory.",
+      alongside: [{ text: "Retry", type: "Button" }],
+    },
+    {
+      rules: [defect("kin.orgs.list", "Could not read the Ambermill directory.")],
+      ruleHits: ["kin.orgs.list:defect"],
+    },
+  ),
   "chat.file-preview": recipe(
     finance,
     { text: "Ambermill print collection.pdf", alongside: [{ text: "Done", type: "Button" }] },
@@ -396,7 +408,7 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
       exact: true,
       rendered: { component: "LoadingStrip" },
     },
-    { ruleHits: [chat + ":hang"] },
+    { resolveRoute: freshChief("cold-loading"), ruleHits: [chat + ":hang", inbox + ":replace"] },
   ),
   "chat.load-earlier": recipe(chief, { text: earlier, exact: true, scroll: "up" }, paging),
   "chat.load-earlier-failed": recipe(chief, "Couldn't load earlier messages.", {
