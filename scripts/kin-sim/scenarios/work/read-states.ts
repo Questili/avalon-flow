@@ -5,7 +5,7 @@ export const phoneOrg = "/kin/:environmentId/:orgId";
 export const phoneWork = `${phoneOrg}/work`;
 
 export type Marker =
-  | { readonly text: string; readonly retry?: boolean }
+  | { readonly text: string; readonly retry?: boolean; readonly inDialog?: true }
   | { readonly status: string }
   | { readonly button: string; readonly hidden?: boolean; readonly disabled?: boolean };
 

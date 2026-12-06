@@ -1,0 +1,27 @@
+import { fixture, rule } from "../read-states.ts";
+import { tasks } from "../surfaces.ts";
+
+export default fixture({
+  id: "work.tasks.empty",
+  title: "Tasks: nothing open",
+  covers: ["web.tasks.notice-notice", "phone.tasks.nothing", "phone.tasks.nothing-add"],
+  as: "owner",
+  open: tasks.open,
+  rules: [
+    rule(
+      tasks.method,
+      {
+        kind: "replace",
+        value: {
+          records: [],
+          total: 0,
+          nextCursor: null,
+          seq: 0,
+          asOf: "2026-12-06T09:00:00.000Z",
+        },
+      },
+      tasks.match,
+    ),
+  ],
+  marker: { text: "Nothing open" },
+});

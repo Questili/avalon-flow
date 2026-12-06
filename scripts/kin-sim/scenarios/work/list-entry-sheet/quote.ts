@@ -12,5 +12,5 @@ export default fixture({
   ],
   as: "owner",
   open: { web: "list/quotes?task=QT-2", phone: `${phoneWork}/QT-2` },
-  marker: { text: "Orbit Dental recall dashboard" },
+  marker: { text: "Orbit Dental recall dashboard", inDialog: true },
 });

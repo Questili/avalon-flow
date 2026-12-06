@@ -13,7 +13,7 @@ export const projects = {
   name: "projects",
   title: "Projects",
   method: "kin.work.projects",
-  open: { web: "clients?tab=projects", phone: `${phoneWork}?show=clients (Clients → Projects)` },
+  open: { web: "clients?tab=projects", phone: `${phoneWork}?show=projects` },
   what: "Couldn't load your projects",
   failedId: "web.clients.failed-kin-projects-loadfailed",
 } satisfies ReadSurface;

@@ -7,7 +7,6 @@ export default fixture({
     "web.one-list.role-canedit",
     "web.one-list.dialog",
     "web.one-list.dialog-kin-lists-edit-title",
-    "phone.list-settings.ready",
   ],
   as: "owner",
   open: { web: "list/quotes", phone: `${phoneOrg}/lists/quotes (List → List settings)` },

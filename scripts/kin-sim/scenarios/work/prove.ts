@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - real-browser scenario proof command.
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalFetch:off - real-browser scenario proof command.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -18,6 +18,7 @@ import { openWeb, routeUrl } from "../../../kin-verify/web.ts";
 import { simHandle } from "../../core/handle.ts";
 import { applyScenario, listScenarios } from "../../core/scenarios.ts";
 import type { Fixture, Marker } from "./read-states.ts";
+import { object } from "./shaped-answers.ts";
 
 const people = { owner: "owner", "co-owner": "meera", lead: "dev", teammate: "zoya" } as const;
 const scenarioDir = NodePath.dirname(import.meta.filename);
@@ -34,7 +35,8 @@ async function checkMarker(page: Page, marker: Marker) {
     await button.waitFor({ timeout, state: marker.hidden ? "hidden" : "visible" });
     if (marker.disabled !== undefined) NodeAssert.equal(await button.isDisabled(), marker.disabled);
   } else {
-    await page
+    const scope = marker.inDialog ? page.getByRole("dialog") : page;
+    await scope
       .getByText(marker.text, { exact: true })
       .filter({ visible: true })
       .first()
@@ -67,7 +69,10 @@ async function walk(page: Page, steps: Fixture["steps"]) {
     const label = target.startsWith("role:");
     const [, role, name] = label ? target.split(":", 3) : [];
     const locator = label
-      ? page.getByRole(role as Parameters<Page["getByRole"]>[0], { name, exact: true })
+      ? page.getByRole(role as Parameters<Page["getByRole"]>[0], {
+          ...(name === undefined ? {} : { name }),
+          exact: true,
+        })
       : target.startsWith("css:")
         ? page.locator(target.slice(4))
         : page.getByText(target, { exact: true });
@@ -93,6 +98,16 @@ async function main() {
   process.env.KIN_VERIFY_HEADLESS = "1";
   const instance = instanceOf(values.instance);
   const sim = simHandle(instance);
+  const label = "Ambermill Scenario Host";
+  const descriptor = await fetch(new URL("/.well-known/t3/environment", sim.server), {
+    redirect: "error",
+    signal: AbortSignal.timeout(8_000),
+  });
+  NodeAssert.ok(descriptor.ok, "The isolated environment descriptor did not load");
+  if (object(await descriptor.json()).label !== label)
+    throw new Error(
+      `Start the isolated instance with T3CODE_ENVIRONMENT_LABEL='${label}' before capture`,
+    );
   const out = NodePath.resolve(values.out);
   NodeAssert.ok(!isInside(out, LIVE_T3), "Proof output must not be written to the live install");
   await NodeFSP.mkdir(out, { recursive: true });
@@ -102,34 +117,44 @@ async function main() {
   );
   const modules = await listScenarios(scenarioDir);
   const web = readState(instance)!.web;
+  const sessions = new Map<string, Awaited<ReturnType<typeof openWeb>>>();
   for (const id of values.only.split(",")) {
     const module = modules.find((value) => value.scenario.id === id);
     if (!module || !/^work\.[a-z0-9.-]+$/.test(id)) throw new Error(`Unknown work scenario ${id}`);
     const { marker } = (await import(NodeURL.pathToFileURL(module.path).href)).default as Fixture;
-    const { as, open, steps, rules } = module.scenario;
+    const { as, open, steps } = module.scenario;
     if (open.web === undefined || marker === undefined)
       throw new Error(`No web proof marker for ${id}`);
     try {
       const person = people[as];
       await sim.online();
       await sim.setRules([]);
-      const session = await openWeb(instance, person, {
-        pairingUrl: () => `${web}/pair#token=${mintPairing(instance, "work scenario proof").token}`,
-        inviteSecret: () => deviceInvite(instance, person),
-      });
+      let session = sessions.get(person);
+      if (session === undefined) {
+        session = await openWeb(instance, person, {
+          pairingUrl: () =>
+            `${web}/pair#token=${mintPairing(instance, "work scenario proof").token}`,
+          inviteSecret: () => deviceInvite(instance, person),
+        });
+        await session.page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+        await session.page.addInitScript((origin) => {
+          if (location.origin === origin)
+            localStorage.setItem("t3code:theme-appearance-mode", "light");
+        }, new URL(web!).origin);
+        sessions.set(person, session);
+      }
       const { page } = session;
-      await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-      await page.evaluate(() => localStorage.setItem("t3code:theme-appearance-mode", "light"));
       const cdp = await page.context().newCDPSession(page);
       const url = routeUrl(session, open.web);
       NodeAssert.equal(new URL(url).origin, new URL(sim.web).origin);
-      for (const { width, height } of SIZES) {
-        await applyScenario(sim, module);
+      await applyScenario(sim, module);
+      const intendedRules = (await sim.state()).rules;
+      for (const [i, { width, height }] of SIZES.entries()) {
         await page.setViewportSize({ width, height });
         await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: width === 390 });
-        await page.goto(url, { waitUntil: "domcontentloaded" });
+        if (i === 0) await page.goto(url, { waitUntil: "domcontentloaded" });
         try {
-          await walk(page, steps);
+          await walk(page, i === 0 ? steps : steps?.filter((step) => step.do === "scroll"));
           await checkMarker(page, marker);
         } catch (cause) {
           const snapshot = await page
@@ -143,9 +168,13 @@ async function main() {
           );
         }
         await page.evaluate(async () => void (await document.fonts.ready));
-        for (const rule of rules ?? []) {
-          const active = (await sim.state()).rules.find((entry) => entry.id === rule.id);
-          NodeAssert.ok((active?.hits ?? 0) > 0, `Rule ${rule.id} was never exercised`);
+        if (intendedRules.length !== 0) {
+          const active = (await sim.state()).rules;
+          for (const rule of intendedRules)
+            NodeAssert.ok(
+              active.some((entry) => entry.id === rule.id && entry.hits > 0),
+              `Rule ${rule.id} was never exercised`,
+            );
         }
         const shot = await page.screenshot({ scale: "css", caret: "hide" });
         await NodeFSP.writeFile(NodePath.join(out, `${id}-${width}.png`), shot);
@@ -157,6 +186,7 @@ async function main() {
       }
       await cdp.detach();
     } catch (error) {
+      sessions.delete(people[as]);
       process.exitCode = 1;
       console.error(`${id}: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
