@@ -115,9 +115,9 @@ describe("profile behavior", () => {
     expect(value.notes).toMatch(/https:\/\/example\.test\/briefs\/\w{120}/);
   });
 
-  it("gives optional money a fictional INR amount and hits timestamp and integer edges", () => {
+  it("gives optional money a region-neutral amount and hits timestamp and integer edges", () => {
     const value = record(synth("kin.work.get", payload, "all-optional-present"));
-    expect(value.amount).toEqual({ minor: 125_000, currency: "INR" });
+    expect(value.amount).toEqual({ minor: 125_000, currency: "XXX" });
     expect(value.urgent).toBe(true);
     const edge = record(synth("kin.work.get", payload, "boundaries"));
     expect(edge.createdAt).toBe("0000-01-01T00:00:00.000Z");

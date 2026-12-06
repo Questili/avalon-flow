@@ -113,7 +113,27 @@ export async function proveWire(instance: Instance) {
     await NodeAssert.rejects(rpcAs(instance, "owner"), /websocket failed/);
     await controlRequest(control, "connection", "POST", { action: "online" });
     const again = await rpcAs(instance, "owner");
-    again.close();
+    try {
+      await rule({ kind: "drop", afterItems: 1 });
+      let items = 0;
+      await NodeAssert.rejects(
+        again.call(stream, input, {
+          until: (chunk) => {
+            items += chunk.length;
+            return false;
+          },
+          timeoutMs: 5_000,
+        }),
+        /socket closed/,
+      );
+      NodeAssert.equal(items, 1);
+      console.log(
+        "stream drop: one Work item reached the client, then its socket closed without Exit",
+      );
+    } finally {
+      again.close();
+      await rule();
+    }
     await controlRequest(control, "connection", "POST", { action: "slow-upgrade", ms: 250 });
     const upgradingAt = performance.now();
     const slow = await rpcAs(instance, "owner");

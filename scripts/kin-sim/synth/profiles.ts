@@ -103,7 +103,7 @@ export function stringCandidates(field: Field): ReadonlyArray<string> {
   if (/digest$|^sha256$|^idempotencyKey$/i.test(name)) return ["0".repeat(64)];
   if (/^(?:headSha|sha|commitSha)$/.test(name)) return ["0".repeat(40)];
   if (/thumbprint$|^kid$|^[xy]$/i.test(name)) return ["A".repeat(43)];
-  if (/currency/i.test(name)) return ["INR"];
+  if (/currency/i.test(name)) return ["XXX"];
   if (/email/i.test(name)) return [`lina.alder.${index + 1}@example.test`];
   if (urlField.test(name)) return [`https://example.test/briefs/${index + 1}`];
   if (dateField.test(name)) return [date(field, false)];
@@ -112,7 +112,7 @@ export function stringCandidates(field: Field): ReadonlyArray<string> {
   if (/fileName$/i.test(name)) return [`launch-brief-${index + 1}.md`];
   if (/(?:path|directory|cwd)$/i.test(name))
     return ["/sim/blue-lantern/launch-brief.md", "docs/launch-brief.md"];
-  if (/timeZone$/i.test(name)) return ["Asia/Kolkata"];
+  if (/timeZone$/i.test(name)) return ["UTC"];
   if (/color|colour/i.test(name)) return ["#375a7f"];
   if (/^(?:repo|repository)$/.test(name)) return ["blue-lantern/workshop"];
   if (/^(?:branch|ref|base|head)$/.test(name)) return ["main"];

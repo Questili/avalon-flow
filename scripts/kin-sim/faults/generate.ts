@@ -28,6 +28,7 @@ const siteAnchor = (method: string) => `sites-${method.replaceAll(".", "-").toLo
 
 export function renderFaultChecklist(
   sites: Readonly<Record<string, ReadonlyArray<ClientCallSite>>>,
+  linkToSource: (file: string) => string,
 ) {
   const lines = [
     "# Avalon Flow RPC fault checklist",
@@ -79,7 +80,7 @@ export function renderFaultChecklist(
     lines.push(`<a id="${siteAnchor(method)}"></a>`, "", `### ${method}`, "");
     for (const { file, line, surface, component } of methodSites) {
       lines.push(
-        `- ${component ? `${component} (${surface})` : surface} [${file}:${line}](../../../${file}#L${line})`,
+        `- ${component ? `${component} (${surface})` : surface} [${file}:${line}](<${linkToSource(file)}#L${line}>)`,
       );
     }
     lines.push("");
@@ -97,12 +98,14 @@ export const generateFaults = Effect.fn("KinSimFaults.generate")(function* ({
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = yield* path.fromFileUrl(new URL("../../../", import.meta.url));
-  const output = out ?? path.join(root, ".t3", "kin-sim", "faults");
+  const output = path.resolve(out ?? path.join(root, ".generated", "kin-sim", "faults"));
   if (!check) yield* fs.makeDirectory(output, { recursive: true });
   const sites = clientSites();
   const artifacts = {
     "client-sites.generated.json": `${yield* encodeSites(sites)}\n`,
-    "README.generated.md": renderFaultChecklist(sites),
+    "README.generated.md": renderFaultChecklist(sites, (file) =>
+      path.relative(output, path.join(root, file)),
+    ),
   };
   for (const [name, content] of Object.entries(artifacts)) {
     const file = path.join(output, name);

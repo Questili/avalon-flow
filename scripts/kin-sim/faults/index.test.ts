@@ -10,10 +10,13 @@ import * as RpcSchema from "effect/rpc/RpcSchema";
 import { expect, it } from "vite-plus/test";
 
 import { generateFaults, renderFaultChecklist } from "./generate.ts";
-import { faultMatrix, methods } from "./index.ts";
+import { contractMethods } from "./contracts.ts";
+import { clientSiteIndex, faultMatrix, methods } from "./index.ts";
+
+const clientIndex = clientSiteIndex();
 
 it("lists the WebSocket methods and generates a wire-decodable example for every error tag", () => {
-  const inventory = methods();
+  const inventory = contractMethods();
   expect(inventory.map(({ method }) => method)).toEqual([...WsRpcGroup.requests.keys()].sort());
 
   for (const { method, stream, errors } of inventory) {
@@ -38,7 +41,7 @@ it("deterministically lists a unique actionable fault for each error and stream 
   expect(faultMatrix()).toEqual(matrix);
 
   const ids = new Set<string>();
-  for (const { method, stream, errors } of methods()) {
+  for (const { method, stream, errors } of contractMethods()) {
     const faults = matrix[method];
     expect(
       faults?.map(({ action }) => action),
@@ -65,6 +68,20 @@ it("deterministically lists a unique actionable fault for each error and stream 
   }
 });
 
+const batches = Array.from({ length: Math.ceil(clientIndex.methods.length / 16) }, (_, index) => {
+  const methods = clientIndex.methods.slice(index * 16, (index + 1) * 16);
+  return { from: methods[0], to: methods.at(-1), methods };
+});
+it.each(batches)("indexes unique source locations from $from to $to", ({ methods }) => {
+  for (const method of methods) {
+    const sites = clientIndex.read(method);
+    expect(sites.length, method).toBeGreaterThan(0);
+    expect(new Set(sites.map(({ file, line }) => `${file}:${line}`)).size, method).toBe(
+      sites.length,
+    );
+  }
+});
+
 it("cites shared adapters and the web and mobile code that consumes them", () => {
   const inventory = new Map(methods().map((method) => [method.method, method]));
   for (const [method, web, mobile, shared] of [
@@ -82,6 +99,15 @@ it("cites shared adapters and the web and mobile code that consumes them", () =>
       ]),
     );
   }
+  expect(inventory.get("kin.refreshes.subscribe")?.callSites).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        surface: "web",
+        file: "apps/web/src/kin/KinChatList.tsx",
+        line: expect.any(Number),
+      }),
+    ]),
+  );
 });
 
 effectIt.layer(NodeServices.layer)("generated checklist", (it) => {
@@ -99,7 +125,11 @@ effectIt.layer(NodeServices.layer)("generated checklist", (it) => {
           callSites.length ? [[method, callSites]] : [],
         ),
       );
-      expect(renderFaultChecklist(sites) === existing, "Regenerate README.generated.md").toBe(true);
+      const root = yield* path.fromFileUrl(new URL("../../../", import.meta.url));
+      const expected = renderFaultChecklist(sites, (file) =>
+        path.relative(out, path.join(root, file)),
+      );
+      expect(existing === expected, "Regenerate README.generated.md").toBe(true);
     }),
   );
 });

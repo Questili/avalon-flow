@@ -1,3 +1,4 @@
+import * as Contracts from "@t3tools/contracts";
 import * as Path from "effect/Path";
 import ts from "typescript-legacy";
 
@@ -191,7 +192,7 @@ export function scanClientSites(
   const program = ts.createProgram([...sources.keys()], { ...config?.options, noEmit: true });
   const checker = program.getTypeChecker();
 
-  const declarations = (node: ts.Node): ReadonlyArray<ts.Declaration> => {
+  const declarations = (node: ts.Node): ReadonlyArray<ts.Node> => {
     const parent = node.parent;
     if (ts.isBindingElement(parent) && ts.isObjectBindingPattern(parent.parent)) {
       const binding = parent.parent.parent;
@@ -212,17 +213,88 @@ export function scanClientSites(
     );
   };
 
+  const methodGroups = new Map(
+    Object.entries(Contracts).flatMap(([key, value]) =>
+      /(?:^|_)METHODS$/.test(key) && typeof value === "object" && value !== null
+        ? [[key, value as Readonly<Record<string, unknown>>] as const]
+        : [],
+    ),
+  );
+  const methodAt = (node: ts.Node) => {
+    if (ts.isStringLiteral(node)) return node.text;
+    if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+      const key = ts.isPropertyAccessExpression(node)
+        ? node.name.text
+        : ts.isStringLiteral(node.argumentExpression)
+          ? node.argumentExpression.text
+          : undefined;
+      if (key !== undefined && ts.isIdentifier(node.expression)) {
+        const group = methodGroups.get(node.expression.text);
+        if (group !== undefined && Object.hasOwn(group, key)) {
+          const declaration = checker.getSymbolAtLocation(node.expression)?.declarations?.[0];
+          if (
+            declaration !== undefined &&
+            ts.isImportSpecifier(declaration) &&
+            ts.isStringLiteral(declaration.parent.parent.parent.moduleSpecifier) &&
+            declaration.parent.parent.parent.moduleSpecifier.text === "@t3tools/contracts"
+          ) {
+            const exported = group[key];
+            if (typeof exported === "string") return exported;
+          }
+        }
+      }
+    }
+    const type = checker.getTypeAtLocation(node);
+    return type.isStringLiteral() ? type.value : undefined;
+  };
+
   const candidateReferences = new Map<string, Array<ts.Identifier | ts.StringLiteral>>();
+  const importers = new Map<ts.SourceFile, Set<ts.SourceFile>>();
+  const addImport = (source: ts.SourceFile, specifier: ts.Expression | undefined) => {
+    if (!specifier || !ts.isStringLiteralLike(specifier)) return;
+    for (const target of checker.getSymbolAtLocation(specifier)?.declarations ?? []) {
+      if (!ts.isSourceFile(target) || !sources.has(target.fileName)) continue;
+      const list = importers.get(target) ?? new Set();
+      list.add(source);
+      importers.set(target, list);
+    }
+  };
   const directSites = new Map<string, Array<ts.Expression>>();
   for (const [file] of sources) {
     const source = program.getSourceFile(file);
     if (!source) throw new Error(`TypeScript did not load ${file}`);
+    const aliases = new Map<string, string>();
+    for (const statement of source.statements) {
+      if (!ts.isImportDeclaration(statement)) continue;
+      const bindings = statement.importClause?.namedBindings;
+      if (bindings === undefined || !ts.isNamedImports(bindings)) continue;
+      for (const specifier of bindings.elements) {
+        const symbol = checker.getSymbolAtLocation(specifier.name);
+        if (symbol === undefined || !(symbol.flags & ts.SymbolFlags.Alias)) continue;
+        const target = checker.getAliasedSymbol(symbol).name;
+        if (target !== specifier.name.text) aliases.set(specifier.name.text, target);
+      }
+    }
     const visit = (node: ts.Node) => {
-      if ((ts.isIdentifier(node) || ts.isStringLiteral(node)) && isReference(node)) {
-        const key = node.text;
-        const entries = candidateReferences.get(key);
-        if (entries) entries.push(node);
-        else candidateReferences.set(key, [node]);
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
+        addImport(source, node.moduleSpecifier);
+      if (
+        ts.isCallExpression(node) &&
+        (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+          (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+      )
+        addImport(source, node.arguments[0]);
+      if (
+        (ts.isIdentifier(node) || ts.isStringLiteral(node)) &&
+        isReference(node) &&
+        (isReferenceUse(node) || ownerOf(node) !== undefined)
+      ) {
+        const alias = aliases.get(node.text);
+        for (const key of alias === undefined ? [node.text] : [node.text, alias]) {
+          const entries = candidateReferences.get(key);
+          if (entries) entries.push(node);
+          else candidateReferences.set(key, [node]);
+        }
       }
       const methodLiteral = ts.isStringLiteral(node) && methods.has(node.text);
       const methodConstant =
@@ -230,11 +302,11 @@ export function scanClientSites(
         ts.isIdentifier(node.expression) &&
         /(?:^|_)METHODS$/.test(node.expression.text);
       if ((methodLiteral || methodConstant) && isRpcArgument(node)) {
-        const type = checker.getTypeAtLocation(node);
-        if (type.isStringLiteral() && methods.has(type.value)) {
-          const entries = directSites.get(type.value);
+        const method = methodAt(node);
+        if (method !== undefined && methods.has(method)) {
+          const entries = directSites.get(method);
           if (entries) entries.push(node);
-          else directSites.set(type.value, [node]);
+          else directSites.set(method, [node]);
         }
       }
       ts.forEachChild(node, visit);
@@ -242,21 +314,36 @@ export function scanClientSites(
     visit(source);
   }
 
-  const indexedNames = new Set<string>();
-  const referencesByDeclaration = new Map<ts.Node, Array<ts.Node>>();
-  const references = (declaration: NamedNode) => {
-    const name = declaration.name.text;
-    if (!indexedNames.has(name)) {
-      indexedNames.add(name);
-      for (const reference of candidateReferences.get(name) ?? []) {
-        for (const target of declarations(reference)) {
-          const entries = referencesByDeclaration.get(target);
-          if (entries) entries.push(reference);
-          else referencesByDeclaration.set(target, [reference]);
-        }
-      }
+  // A symbol can only reach its own module or a consumer of that module. Filter
+  // unrelated same-name members before asking TypeScript to instantiate their types.
+  const consumers = new Map<ts.SourceFile, Set<ts.SourceFile>>();
+  const reachable = (source: ts.SourceFile) => {
+    const cached = consumers.get(source);
+    if (cached !== undefined) return cached;
+    const found = new Set([source]);
+    for (const file of found) {
+      for (const importer of importers.get(file) ?? []) found.add(importer);
     }
-    return referencesByDeclaration.get(declaration) ?? [];
+    consumers.set(source, found);
+    return found;
+  };
+  const resolved = new WeakMap<ts.Node, ReadonlyArray<ts.Node>>();
+  const referencesByDeclaration = new WeakMap<ts.Node, ReadonlyArray<ts.Node>>();
+  const references = (declaration: NamedNode) => {
+    const previous = referencesByDeclaration.get(declaration);
+    if (previous !== undefined) return previous;
+    const files = reachable(declaration.getSourceFile());
+    const refs = (candidateReferences.get(declaration.name.text) ?? []).filter((reference) => {
+      if (!files.has(reference.getSourceFile())) return false;
+      let targets = resolved.get(reference);
+      if (targets === undefined) {
+        targets = declarations(reference);
+        resolved.set(reference, targets);
+      }
+      return targets.includes(declaration);
+    });
+    referencesByDeclaration.set(declaration, refs);
+    return refs;
   };
 
   // The outbox sends through an injected callback. Its public deliver function
@@ -277,41 +364,42 @@ export function scanClientSites(
     );
   });
 
-  return Object.fromEntries(
-    [...directSites.entries()]
-      .sort(([a], [b]) => compare(a, b))
-      .map(([method, origins]) => {
-        const sites = new Map<string, ClientCallSite>();
-        const visited = new Set<ts.Node>();
-        const pending: Array<ts.Node> = [
-          ...origins,
-          ...(method === "kin.messages.send" ? sendBridges.flatMap(references) : []),
-        ];
-        const direct = new Set<ts.Node>(origins);
-        for (const location of pending) {
-          if (visited.has(location)) continue;
-          visited.add(location);
-          const source = location.getSourceFile();
-          const surface = sources.get(source.fileName);
-          if (!surface) continue;
-          const file = path.relative(root, source.fileName).split(path.sep).join("/");
-          const component = surface === "shared" ? undefined : componentAt(location, file);
-          const line = source.getLineAndCharacterOfPosition(location.getStart(source)).line + 1;
-          if (direct.has(location) || isReferenceUse(location)) {
-            sites.set(`${file}:${line}`, {
-              surface,
-              file,
-              line,
-              ...(component ? { component } : {}),
-            });
-          }
-          const owner = component ? undefined : ownerOf(location);
-          if (owner) pending.push(...references(owner));
-        }
-        return [
-          method,
-          [...sites.values()].sort((a, b) => compare(a.file, b.file) || a.line - b.line),
-        ];
-      }),
-  );
+  const cached = new Map<string, ReadonlyArray<ClientCallSite>>();
+  const read = (method: string): ReadonlyArray<ClientCallSite> => {
+    const previous = cached.get(method);
+    if (previous !== undefined) return previous;
+    const origins = directSites.get(method);
+    if (origins === undefined) return [];
+    const sites = new Map<string, ClientCallSite>();
+    const visited = new Set<ts.Node>();
+    const pending: Array<ts.Node> = [
+      ...origins,
+      ...(method === "kin.messages.send" ? sendBridges.flatMap(references) : []),
+    ];
+    const direct = new Set<ts.Node>(origins);
+    for (const location of pending) {
+      if (visited.has(location)) continue;
+      visited.add(location);
+      const source = location.getSourceFile();
+      const surface = sources.get(source.fileName);
+      if (!surface) continue;
+      const file = path.relative(root, source.fileName).split(path.sep).join("/");
+      const component = surface === "shared" ? undefined : componentAt(location, file);
+      const line = source.getLineAndCharacterOfPosition(location.getStart(source)).line + 1;
+      if (direct.has(location) || isReferenceUse(location)) {
+        sites.set(`${file}:${line}`, {
+          surface,
+          file,
+          line,
+          ...(component ? { component } : {}),
+        });
+      }
+      const owner = component ? undefined : ownerOf(location);
+      if (owner) pending.push(...references(owner));
+    }
+    const result = [...sites.values()].sort((a, b) => compare(a.file, b.file) || a.line - b.line);
+    cached.set(method, result);
+    return result;
+  };
+  return { methods: [...directSites.keys()].sort(compare), read };
 }
