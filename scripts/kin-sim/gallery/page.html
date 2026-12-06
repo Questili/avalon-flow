@@ -1077,8 +1077,8 @@ ${page.rows
           }</p>
 ${rows.length === 0 ? `<p class="lead">No catalogue was found. For a historical or custom inventory, pass <span class="mono">--catalogue &lt;dir&gt;</span> with its catalogue directory.</p>` : ""}
 <h2>By surface and role</h2>
-<div class="score-table"><table class="data num"><thead><tr><th>Product</th><th>Surface</th><th>Role</th><th>Catalogued</th><th>Authored</th><th>Executable</th><th>Proven</th></tr></thead><tbody>
-${totals.map((r) => `<tr><td>${esc(r.product)}</td><td>${esc(r.surface)}</td><td>${esc(r.role)}</td><td class="n">${r.catalogued}</td><td class="n">${r.authored}</td><td class="n">${r.executable}</td><td class="n">${r.proven}</td></tr>`).join("")}
+<div class="score-table"><table class="data num coverage-tiers"><thead><tr><th class="tier-wide">Product</th><th class="tier-wide">Surface</th><th class="tier-wide">Role</th><th class="tier-compact">Surface and role</th><th class="n">Catalogued</th><th class="n">Authored</th><th class="n">Executable</th><th class="n">Proven</th></tr></thead><tbody>
+${totals.map((r) => `<tr><td class="tier-wide">${esc(r.product)}</td><td class="tier-wide">${esc(r.surface)}</td><td class="tier-wide">${esc(r.role)}</td><td class="tier-compact">${esc(r.surface)} · ${esc(r.role)}<small>${esc(r.product)}</small></td><td class="n">${r.catalogued}</td><td class="n">${r.authored}</td><td class="n">${r.executable}</td><td class="n">${r.proven}</td></tr>`).join("")}
 </tbody></table></div>
 <h2>Pictures by screen</h2>
 <p class="lead">${(rows.length - missing).toLocaleString()} entries have at least one picture. One picture is not proof.</p>
