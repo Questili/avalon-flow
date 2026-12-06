@@ -83,6 +83,7 @@ import { kinSettingsAtIn, kinSettingsFindIn } from "./kinSettingsAddress";
 import { KinBankSendersSection } from "./settings/KinBankSendersSection";
 import { KinBillSendersSection } from "./settings/KinBillSendersSection";
 import { KinMailRulePage, KinMailRulesBlock } from "./settings/KinMailRules";
+import { KinMailRuleNew } from "./settings/KinMailRuleNew";
 import {
   KinSettingsEmpty,
   KinSettingsLoadFailed,
@@ -291,7 +292,21 @@ function ConnectionsBody(
   if (open?.kind === "mailRules")
     return (
       <KinSettingsSubpage title={RULES.allTitle} backTo={COPY.title} onBack={back}>
-        <KinSettingsPage purpose={RULES.allDescription}>
+        <KinSettingsPage
+          purpose={RULES.allDescription}
+          action={
+            <KinMailRuleNew
+              environmentId={environmentId}
+              orgId={orgId}
+              size="sm"
+              mailboxes={accounts.flatMap((one) =>
+                one.state === "active" && !one.paused
+                  ? [{ connectionId: one.connectionId, name: one.accountLabel ?? one.label }]
+                  : [],
+              )}
+            />
+          }
+        >
           <KinMailRulesBlock
             environmentId={environmentId}
             orgId={orgId}

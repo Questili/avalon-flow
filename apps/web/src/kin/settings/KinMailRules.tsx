@@ -40,6 +40,7 @@ import { KinConfirm } from "../KinConfirm";
 import { kinClient } from "../kinClient";
 import { kinHookApp } from "../kinHookApp";
 import { useNowMinuteMs } from "../useKinClock";
+import { KinMailRuleNew } from "./KinMailRuleNew";
 import { kinHostConnected } from "../useKinHost";
 import {
   KinSettingsEmpty,
@@ -372,7 +373,19 @@ export function KinMailRulesBlock(
   return (
     <>
       <KinSettingsSection
-        {...(all ? {} : { title: COPY.title, description: COPY.description })}
+        {...(all
+          ? {}
+          : {
+              title: COPY.title,
+              description: COPY.description,
+              action: (
+                <KinMailRuleNew
+                  environmentId={environmentId}
+                  orgId={orgId}
+                  connectionId={connectionId}
+                />
+              ),
+            })}
         searchId={searchId}
         problem={controls.problem}
       >
