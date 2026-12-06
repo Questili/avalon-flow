@@ -1,0 +1,69 @@
+import { expect, it } from "vite-plus/test";
+import { listScenarios } from "../../core/scenarios.ts";
+import phoneCatalogue from "../../catalogue/phone.json" with { type: "json" };
+import { phoneCase, problemRule } from "./phone.ts";
+import { webCases } from "./web-cases.ts";
+import { detailCases } from "./web-detail-cases.ts";
+import { rowCases } from "./web-row-cases.ts";
+
+it("discovers each phone entry once with a role and a native path or steps, never a web URL", async () => {
+  const scenarios = (await listScenarios(import.meta.dirname)).map(({ scenario }) => scenario);
+  const phone = scenarios.filter((scenario) => scenario.open.phone !== undefined);
+  expect(phone).toHaveLength(557);
+  expect(new Set(phone.map((scenario) => scenario.covers[0])).size).toBe(557);
+  const byId = new Map(phoneCatalogue.map((entry) => [entry.id, entry]));
+  for (const scenario of phone) {
+    expect(scenario.open.web).toBeUndefined();
+    expect(scenario.covers).toHaveLength(1);
+    expect(scenario.open.phone).toContain("Target:");
+    const entry = byId.get(scenario.covers[0]!);
+    expect(entry?.roles).toContain(scenario.as);
+    expect(entry?.reach).toBeTruthy();
+  }
+});
+
+it("distinguishes the common typed failures from a transport defect", () => {
+  expect(problemRule("kin.lead.page", "failed:no-answer").action.kind).toBe("defect");
+  expect(problemRule("kin.lead.page", "refused:device").action).toMatchObject({
+    kind: "fail",
+    error: { _tag: "EnvironmentAuthorizationError", requiredScope: "kin:chat" },
+  });
+  for (const [state, reason] of [
+    ["failed:busy", "unavailable"],
+    ["refused:not-allowed", "not_allowed"],
+    ["failed:not-found", "not_found"],
+    ["failed:conflict", "conflict"],
+    ["failed:invalid", "invalid_state"],
+  ]) {
+    expect(problemRule("kin.lead.page", state!).action).toMatchObject({
+      kind: "fail",
+      error: { _tag: "KinChatError", reason },
+    });
+  }
+});
+
+it("hangs the shared waiting inbox, not the distinct chat stream", () => {
+  expect(phoneCase("phone.waiting.loading").rules?.[0]).toMatchObject({
+    match: { method: "kin.chats.subscribe" },
+    action: { kind: "hang" },
+  });
+  expect(phoneCase("phone.chat.loading").rules?.[0]).toMatchObject({
+    match: { method: "kin.chat.subscribe" },
+    action: { kind: "hang" },
+  });
+});
+
+it("keeps each web fixture individually discoverable with its assigned catalogue IDs", async () => {
+  const web = (await listScenarios(import.meta.dirname)).filter(
+    ({ scenario }) => scenario.open.web,
+  );
+  const fixtures = Object.values({ ...webCases, ...detailCases, ...rowCases }).map(
+    ({ scenario }) => scenario,
+  );
+  expect(web.map(({ scenario }) => scenario.id).toSorted()).toEqual(
+    fixtures.map((scenario) => scenario.id).toSorted(),
+  );
+  for (const { scenario } of web) {
+    expect(scenario.covers.every((id) => id.startsWith("web."))).toBe(true);
+  }
+});
