@@ -87,7 +87,8 @@ it("measures clipped, small, offset, and fully painted-over regions in a fixture
       "#translucent{background:rgba(0,0,0,0.4);width:90px;height:32px;position:relative;z-index:3}" +
       "#opaque{position:absolute;inset:0;background:#222;z-index:4}" +
       "#spill{position:absolute;top:711px;left:360px;width:80px;white-space:nowrap}" +
-      "</style>" +
+      '#grain{position:fixed;inset:0;pointer-events:none;background-image:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%222%22 height=%222%22/%3E")}' +
+      '</style><div id="grain"></div>' +
       '<header id="bar1" style="top:0">Top</header><header id="bar2" style="top:74px">Middle</header><header id="bar3" style="top:148px">Third</header>' +
       '<div id="row"><button id="tiny" data-primary="true">A</button><button id="second" data-primary="true">Second</button></div>' +
       '<div><button id="expanded" aria-label="Expanded"></button></div>' +
