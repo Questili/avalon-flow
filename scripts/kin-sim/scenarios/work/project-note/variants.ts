@@ -18,7 +18,9 @@ const setup = shapedAnswer("owner", projectPage.method, key, key, (live) => {
   };
 });
 
-export function projectNote(state: "read" | "editing" | "long" | "saving" | "failed") {
+export function projectNote(
+  state: "read" | "editing" | "long" | "saving" | "failed" | "clear-pending",
+) {
   const steps: NonNullable<Fixture["steps"]>[number][] = [{ do: "tap", target: "More" }];
   const base = {
     id: `work.project-note.${state}`,
@@ -34,11 +36,30 @@ export function projectNote(state: "read" | "editing" | "long" | "saving" | "fai
     return fixture({
       ...base,
       setup,
-      covers: ["phone.project.note", "phone.project-note.read"],
+      covers: [
+        "phone.project.note",
+        "phone.project-note.read",
+        "web.project-note.loading-draft-null",
+      ],
       steps: [...steps, { do: "scroll", target: body }],
       marker: { text: body },
     });
   steps.push({ do: "tap", target: "role:button:Edit Note for every task" });
+  if (state === "clear-pending")
+    return fixture({
+      ...base,
+      covers: ["web.project-note.pending-kin-project-note-clear"],
+      steps: [
+        ...steps,
+        { do: "tap", target: "role:button:Clear" },
+        { do: "scroll", target: "role:button:Clear" },
+      ],
+      setup: async (sim) => {
+        await setup(sim);
+        await sim.addRule(rule("kin.work.projectNote", { kind: "hang" }, { ...key, body: "" }));
+      },
+      marker: { button: "Clear", disabled: true },
+    });
   if (state === "editing")
     return fixture({
       ...base,

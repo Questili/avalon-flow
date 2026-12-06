@@ -25,7 +25,16 @@ export function clientsRead(state: Failure | "loading") {
     state,
     state === "loading"
       ? ["web.clients.loading-kin-clients-loadfailed", "phone.clients.loading"]
-      : [`phone.clients.list-failed-${mobileFailure[state]}`],
+      : [
+          `phone.clients.list-failed-${mobileFailure[state]}`,
+          ...(state === "gone" ? ["web.kin-work-parts.load-failed:gone-info"] : []),
+          ...(state === "busy"
+            ? [
+                "web.kin-work-parts.load-failed:error-retry",
+                "web.work-shared-parts-notices-load-failed.failed-failure-retry",
+              ]
+            : []),
+        ],
   );
 }
 
