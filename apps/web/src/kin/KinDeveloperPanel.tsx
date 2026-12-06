@@ -75,6 +75,7 @@ import {
   KinWhyRow,
 } from "./KinDeveloperRows";
 import { kinRouteHostAtom } from "./useKinHost";
+import { KinHostStatusLink } from "./settings/KinHostStatusPart";
 
 const whyKey = (entry: { readonly kind: string; readonly id: string }) =>
   `${entry.kind}:${entry.id}`;
@@ -206,9 +207,12 @@ function ServerChoice(props: { readonly current: EnvironmentId }) {
 
 function Heading(props: { readonly section: KinDeveloperSection }) {
   return (
-    <h3 className="text-sm font-medium text-foreground">
-      {KIN_DEVELOPER_SECTION_COPY[props.section].heading}
-    </h3>
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="text-sm font-medium text-foreground">
+        {KIN_DEVELOPER_SECTION_COPY[props.section].heading}
+      </h3>
+      {props.section === "allowances" ? <KinHostStatusLink /> : null}
+    </div>
   );
 }
 

@@ -170,7 +170,13 @@ it.effect(
       assert.deepInclude(stopped, { state: "failing", action: null });
       yield* TestClock.adjust(MINUTE_MS);
       yield* tick;
-      assert.deepStrictEqual(yield* status, stopped, "back-off isn't a good read");
+      const later = yield* status;
+      assert.deepStrictEqual(
+        { ...later, checkedAt: stopped?.checkedAt },
+        stopped,
+        "back-off isn't a good read",
+      );
+      assert.isAbove(Date.parse(later!.checkedAt), Date.parse(stopped!.checkedAt));
       assert.isEmpty(yield* open);
       assert.isEmpty(yield* notices);
     }).pipe(Effect.provide(services)),

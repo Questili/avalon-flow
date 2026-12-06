@@ -70,10 +70,13 @@ export const clear = Effect.fn("KinHostStatus.clear")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const at = yield* Clock.currentTimeMillis;
-  yield* sql`UPDATE kin_host_status SET state = 'ok', sentence = ${healthy[area].sentence},
+  const cleared =
+    yield* sql`UPDATE kin_host_status SET state = 'ok', sentence = ${healthy[area].sentence},
       since_at = ${at}, checked_at = ${at}, action = NULL, told_at = NULL
     WHERE org_id = ${orgId} AND area = ${area} AND source = '' AND state <> 'ok'
-      AND episode = COALESCE(${episode ?? null}, episode)`;
+      AND episode = COALESCE(${episode ?? null}, episode)
+    RETURNING area`;
+  return cleared.length > 0;
 });
 
 export const markTold = Effect.fn("KinHostStatus.markTold")(function* (
@@ -89,24 +92,28 @@ export const markTold = Effect.fn("KinHostStatus.markTold")(function* (
 type StoredRow = Observation & {
   readonly area: Area;
   readonly sinceAt: number;
+  readonly checkedAt: number;
   readonly expiresAt: number | null;
+  readonly episode: string | null;
 };
 
 export const list = Effect.fn("KinHostStatus.list")(function* (
   orgId: KinOrgId,
   startedAt: number,
-  live: ReadonlyArray<Omit<StoredRow, "expiresAt">>,
+  live: ReadonlyArray<Omit<StoredRow, "expiresAt" | "checkedAt" | "episode">>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
+  // Only the area's own row ('' source) carries the episode Mark as handled clears.
   const observed = yield* sql<StoredRow>`SELECT area, state, sentence, action,
-    since_at AS "sinceAt", expires_at AS "expiresAt" FROM kin_host_status
+    since_at AS "sinceAt", checked_at AS "checkedAt", expires_at AS "expiresAt",
+    CASE WHEN source = '' THEN episode END AS episode FROM kin_host_status
     WHERE org_id = ${orgId} ORDER BY area, source`;
   const rows = [
-    ...live.map((row) => ({ ...row, expiresAt: null })),
+    ...live.map((row) => ({ ...row, checkedAt: now, expiresAt: null, episode: null })),
     ...observed.map((row) =>
       row.expiresAt !== null && row.expiresAt <= now
-        ? { ...row, ...healthy[row.area], sinceAt: row.expiresAt }
+        ? { ...row, ...healthy[row.area], sinceAt: row.expiresAt, checkedAt: row.expiresAt }
         : row,
     ),
   ];
@@ -120,6 +127,16 @@ export const list = Effect.fn("KinHostStatus.list")(function* (
   return KinHostStatusArea.literals.map((area): KinHostStatusRow => {
     const row = rows.find((one) => one.area === area);
     const { state, sentence, action } = row ?? healthy[area];
-    return { area, state, sentence, action, since: iso(row?.sinceAt ?? startedAt) };
+    const episode =
+      area === "last_restart" && state === "needs_attention" ? row?.episode : undefined;
+    return {
+      area,
+      state,
+      sentence,
+      action,
+      since: iso(row?.sinceAt ?? startedAt),
+      checkedAt: iso(row?.checkedAt ?? now),
+      ...(episode ? { episode } : {}),
+    };
   });
 });

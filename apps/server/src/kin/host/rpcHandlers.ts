@@ -68,5 +68,7 @@ export const makeKinHostHandlers = Effect.fn("makeKinHostHandlers")(function* (
     "kin.host.freeSpace": (input) => run(input.orgId, (care) => care.freeSpace(input.orgId)),
     "kin.host.backUpNow": (input) => run(input.orgId, (care) => care.backUpNow(input.orgId)),
     "kin.host.retry": (input) => run(input.orgId, (care) => care.retry(input.orgId)),
+    "kin.host.restartHandled": (input) =>
+      run(input.orgId, (care) => care.restartHandled(input.orgId, input.episode)),
   });
 });

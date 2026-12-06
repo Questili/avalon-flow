@@ -14,13 +14,14 @@ import { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListSection } from "../../components/ui/ListSection";
+import { subscribeAppActive } from "../../lib/appState";
 import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -28,6 +29,7 @@ import { KinGateView, KinWorkFrame, KinWorkLoading } from "./components/KinWorkP
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { kinClient, refreshKinHost } from "./state/kinClient";
 import { KinHostTroubleCard, type KinHostTapDone } from "./widgets/KinHostTroubleCard";
+import { KinHostStatus, type KinHostScreenTap } from "./KinHostStatus";
 import { useKinGate } from "./state/useKinHost";
 import type { KinWorkTarget } from "./state/useKinWork";
 
@@ -58,9 +60,22 @@ function Permitted(props: KinWorkTarget) {
   );
   const query = { environmentId: props.environmentId, input: { orgId: props.orgId } };
   const result = useAtomValue(kinClient.hostStatus(query));
+  const list = useAtomValue(kinClient.hostStatusList(query));
   const now = useNowMinuteMs();
   const refresh = () => refreshKinHost(props.environmentId, props.orgId);
   const back = () => navigation.goBack();
+  const { environmentId, orgId } = props;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host pushes no change for most areas, so coming back to the app or to this screen reads them again.
+  useEffect(() => {
+    const reread = () => refreshKinHost(environmentId, orgId);
+    const leave = navigation.addListener("focus", reread);
+    const sleep = subscribeAppActive(reread);
+    return () => {
+      leave();
+      sleep();
+    };
+  }, [navigation, environmentId, orgId]);
+  const pull = { refreshing: result.waiting || list.waiting, onRefresh: refresh };
   if (gate !== null)
     return (
       <KinWorkFrame title={KIN_HOST_COPY.title} onBack={back}>
@@ -70,7 +85,8 @@ function Permitted(props: KinWorkTarget) {
   const status = Option.getOrNull(AsyncResult.value(result));
   if (status === null)
     return (
-      <KinWorkFrame title={KIN_HOST_COPY.title} onBack={back}>
+      <KinWorkFrame title={KIN_HOST_COPY.title} onBack={back} pull={pull}>
+        <KinHostStatus target={props} can={null} taps={null} />
         {AsyncResult.isFailure(result) ? (
           <KinLoadFailed title={KIN_HOST_COPY.unreadable} cause={null} onRetry={refresh} />
         ) : (
@@ -83,6 +99,7 @@ function Permitted(props: KinWorkTarget) {
       title={KIN_HOST_COPY.title}
       onBack={back}
       refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
+      pull={pull}
     >
       <Host target={props} view={kinHostPageView(status, now)} onChanged={refresh} />
     </KinWorkFrame>
@@ -117,6 +134,13 @@ function useTap<A>(
   };
   return { tap, go };
 }
+
+const shared = (one: { tap: Tap; go: () => Promise<void> }): KinHostScreenTap => ({
+  busy: one.tap.busy,
+  line: one.tap.line,
+  failed: one.tap.failed,
+  go: () => void one.go(),
+});
 
 function TapLine(props: { readonly tap: Tap }) {
   return props.tap.line === null ? null : (
@@ -183,6 +207,15 @@ function Host(props: {
   const { space } = view;
   return (
     <>
+      <KinHostStatus
+        target={target}
+        can={{
+          canFreeSpace: view.canFreeSpace,
+          canBackUp: view.backup?.canBackUp === true,
+          canRetry: view.canRetry,
+        }}
+        taps={{ free_space: shared(free), back_up: shared(backup), retry: shared(again) }}
+      />
       {/* Every open trouble with its own taps, whether or not a notice reached a chat. */}
       {view.failing.length === 0 && troubleDone === null ? null : (
         <View className="gap-2">

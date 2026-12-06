@@ -44,6 +44,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
+import { RefreshControl } from "../../../components/ui/RefreshControl";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { ListToggleRow } from "../../../components/ui/ListToggleRow";
@@ -159,12 +160,14 @@ export function KinWorkFrame(
       /** The space under it with the keyboard closed, which the keyboard covers when open. */
       readonly bottomInset: number;
     };
+    /** Pull to refresh, for a page whose facts change on their own. */
+    readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
     /** Optional handle to scroll this frame's scroll view to a section. */
     readonly scrollRef?: React.RefObject<ComponentRef<typeof ScreenScrollView> | null>;
     readonly children: React.ReactNode;
   },
 ) {
-  const { form, showTop, footer, scrollRef, children, ...bar } = props;
+  const { form, showTop, footer, scrollRef, pull, children, ...bar } = props;
   const navigation = useNavigation();
   const guarded = props.guardBack === true;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a guarded step turns its screen's swipe and Back off (AppBar); options merge, so leaving the step must turn them on again
@@ -196,6 +199,11 @@ export function KinWorkFrame(
             if (scrollRef !== undefined) scrollRef.current = node;
           }}
           className="flex-1"
+          refreshControl={
+            pull === undefined ? undefined : (
+              <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />
+            )
+          }
           // Every frame, not only a form: a task page's pickers have a search field too, and
           // without these a tap on a found row only closes the keyboard.
           keyboardShouldPersistTaps="handled"
