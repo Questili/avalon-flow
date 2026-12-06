@@ -12,6 +12,9 @@ import { hostAudit, requireFreeDisk } from "../capture/host-audit.ts";
 import { ensureOutsideProtected, writeManifest } from "../capture/manifest.ts";
 import { signInWeb, webSizes } from "../capture/web.ts";
 import { webUrl } from "../capture/web-route.ts";
+import { checkAnchor } from "../capture/web-actions.ts";
+import { webPoseDevice } from "../kit/web/pose.ts";
+import { deepScenes } from "../scenarios/_brand/scenes.ts";
 import type { CaptureEntry, CaptureIdentity, CaptureManifest } from "../types.ts";
 import { checkBrandLeaks } from "./leaks.ts";
 
@@ -135,6 +138,14 @@ export async function runBrandSweep(name: string, output: string, only?: string)
   const audit = await hostAudit();
   const host = await readHost(name, process.env, true);
   if (!host.brand) throw new Error("Restart the simulator to obtain build provenance");
+  const selected = only?.split(",");
+  const baseline = screens.filter(({ id }) => !selected || selected.includes(id));
+  const deep = deepScenes.filter(({ id, probe }) => (selected ? selected.includes(id) : !probe));
+  for (const id of selected ?? [])
+    if (![...baseline, ...deep].some((screen) => screen.id === id))
+      throw new Error(`Unknown brand scenario: ${id}`);
+  if (deep.length && host.brand.variant !== "avalon-flow")
+    throw new Error("Deep brand scenarios require the branded host build");
   const signedIn = await signInWeb(host, {
     id: "brand-sweep",
     title: "Brand sweep",
@@ -148,9 +159,37 @@ export async function runBrandSweep(name: string, output: string, only?: string)
       throw new Error("Clear simulator rules before running a brand sweep");
     const captures: CaptureEntry[] = [];
     const failed: Array<CaptureIdentity & { error: string }> = [];
-    for (const screen of screens.filter(({ id }) => !only || only.split(",").includes(id))) {
-      const url = await webUrl(host, "owner", screen.route, {});
+    const origin = new URL(host.sim.web).origin;
+    let teammateState: typeof signedIn.storageState | undefined;
+    if (deep.some(({ as }) => as === "teammate")) {
+      const signIn = await host.signIn("zoya");
+      const context = await signedIn.browser.newContext();
+      try {
+        await context.route("**/*", (route) =>
+          new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
+        );
+        const page = await context.newPage();
+        await page.goto(`${origin}/kin/invite#${await signIn.inviteSecret()}`);
+        await page.waitForURL(
+          (url) =>
+            url.pathname === "/kin" ||
+            (url.pathname.startsWith("/kin/") && !url.pathname.startsWith("/kin/invite")),
+          { timeout: 20_000 },
+        );
+        await page.getByText("Chats", { exact: true }).first().waitFor();
+        teammateState = await context.storageState({ indexedDB: true });
+      } finally {
+        await context.close();
+      }
+    }
+    for (const screen of [...baseline, ...deep]) {
+      const scene = "witness" in screen ? screen : undefined;
+      const as = scene?.as ?? "owner";
+      const url = await webUrl(host, as, screen.route, {});
+      const storageState = as === "teammate" ? teammateState : signedIn.storageState;
+      if (!screen.public && !storageState) throw new Error(`Missing sign-in for ${as}`);
       for (const { width, height } of webSizes) {
+        if (scene?.narrowOnly && width !== 390) continue;
         await requireFreeDisk(10);
         const scenario = `brand.${screen.id}`;
         const identity = {
@@ -158,7 +197,7 @@ export async function runBrandSweep(name: string, output: string, only?: string)
           screen: screen.id,
           title: screen.label,
           covers: [],
-          as: "owner",
+          as,
           surface: "web",
           size: width,
           theme: "light",
@@ -168,12 +207,19 @@ export async function runBrandSweep(name: string, output: string, only?: string)
         const context = await signedIn.browser.newContext({
           viewport: { width, height },
           colorScheme: "light",
-          hasTouch: width === 390,
+          ...webPoseDevice(width),
+          ...(scene?.locale === undefined ? {} : { locale: scene.locale }),
           reducedMotion: "reduce",
-          ...(screen.public ? {} : { storageState: signedIn.storageState }),
+          ...(screen.public || !storageState ? {} : { storageState }),
+          serviceWorkers: "block",
         });
+        let cleanup: (() => Promise<void>) | void = undefined;
         try {
-          if (screen.taskCard) {
+          context.setDefaultTimeout(12_000);
+          await context.route("**/*", (route) =>
+            new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
+          );
+          if ("taskCard" in screen && screen.taskCard) {
             const environment = readSeed(host.instance)?.environmentId;
             if (!environment) throw new Error("Missing seeded task-card host");
             const mock = backlogScene("brand-linked-task", taskTitle, {
@@ -198,43 +244,81 @@ export async function runBrandSweep(name: string, output: string, only?: string)
             await mock.setup?.(host.sim);
           }
           const page = await context.newPage();
-          if (screen.splash)
-            await context.route("**/*", (route) =>
+          if ("splash" in screen && screen.splash)
+            await page.route("**/*", (route) =>
               route.request().resourceType() === "script" ? route.abort() : route.continue(),
             );
+          cleanup = await scene?.setup?.(page, host);
           await page.goto(url.href, { waitUntil: "domcontentloaded" });
-          if (screen.sidebar && width === 390)
-            await page
-              .getByRole("button", { name: "Toggle main sidebar" })
-              .first()
-              .click({ timeout: 8_000 });
-          const witness = screen.splash
-            ? page.locator("#boot-shell-logo")
-            : screen.sidebar
-              ? page.getByRole("navigation", { name: "Avalon Flow", exact: true })
-              : page.getByText(screen.label, { exact: true }).filter({ visible: true }).first();
-          await witness.waitFor({ timeout: 12_000, state: "visible" });
-          if (new URL(page.url()).pathname !== url.pathname)
-            throw new Error("Unexpected route after settling");
-          if (screen.route.includes("settings") && !(await page.getByRole("dialog").isVisible()))
-            throw new Error("Settings witness was not in an open dialog");
-          if (screen.taskCard) {
-            const link = page.locator('a[href$="/brand-linked-task-thread"]').first();
-            const branded = host.brand.variant === "avalon-flow";
-            if (branded ? (await link.count()) !== 0 : !(await link.isVisible()))
-              throw new Error("Task card did not apply the expected coding-thread gate");
+          let evidence: ReadonlyArray<string> = [];
+          if ("witness" in screen) {
+            if (screen.settings) {
+              const group = page.getByRole("region", { name: "This computer", exact: true });
+              const link = group.getByRole("link", { name: screen.settings, exact: true });
+              await group.getByRole("button", { name: "This computer", exact: true }).waitFor();
+              if (await link.count())
+                throw new Error("This computer link already existed while the group was closed");
+              await group.getByRole("button", { name: "This computer", exact: true }).click();
+              const href = await link.getAttribute("href");
+              if (!href) throw new Error("Missing This computer target");
+              await link.click();
+              await page.waitForURL((path) => path.pathname === new URL(href, origin).pathname);
+              if (screen.settings === "All app settings") {
+                await page.goto(new URL("/settings/appearance", origin).href, {
+                  waitUntil: "domcontentloaded",
+                });
+              }
+              evidence = ["Wrong-state control: this link was absent with This computer closed."];
+            } else if (new URL(page.url()).pathname !== url.pathname)
+              throw new Error("Unexpected route");
+            evidence = [...evidence, ...((await screen.act?.(page, host)) ?? [])];
+            await page.bringToFront();
+            await page.waitForFunction(
+              "document.fonts.status === 'loaded' && document.getAnimations().every(a => a.playState !== 'running' || a.effect?.getComputedTiming().endTime === Infinity)",
+            );
+            await checkAnchor(page, screen.witness);
+          } else {
+            if (screen.sidebar && width === 390)
+              await page
+                .getByRole("button", { name: "Toggle main sidebar" })
+                .first()
+                .click({ timeout: 8_000 });
+            const witness = screen.splash
+              ? page.locator("#boot-shell-logo")
+              : screen.sidebar
+                ? page.getByRole("navigation", { name: "Avalon Flow", exact: true })
+                : page.getByText(screen.label, { exact: true }).filter({ visible: true }).first();
+            await witness.waitFor({ timeout: 12_000, state: "visible" });
+            if (new URL(page.url()).pathname !== url.pathname)
+              throw new Error("Unexpected route after settling");
+            if (screen.route.includes("settings") && !(await page.getByRole("dialog").isVisible()))
+              throw new Error("Settings witness was not in an open dialog");
+            if (screen.taskCard) {
+              const link = page.locator('a[href$="/brand-linked-task-thread"]').first();
+              const branded = host.brand.variant === "avalon-flow";
+              if (branded ? (await link.count()) !== 0 : !(await link.isVisible()))
+                throw new Error("Task card did not apply the expected coding-thread gate");
+            }
           }
           await page.evaluate(async () => {
             await document.fonts.ready;
           });
+          const ruleHits = scene ? (await host.sim.state()).ruleHits : undefined;
+          const missed = Object.entries(ruleHits ?? {}).filter(([, count]) => count === 0);
+          if (missed.length)
+            throw new Error(`Rules did not hit: ${missed.map(([id]) => id).join(", ")}`);
           const shot = await page.screenshot({
             scale: "css",
             animations: "disabled",
             caret: "hide",
           });
-          await audit(shot);
-          const brandLeaks = await checkBrandLeaks(page, shot);
-          const chrome = screen.splash ? await webChrome(page) : undefined;
+          let transcript: string | undefined;
+          await audit(shot, (ocr) => {
+            transcript = ocr;
+          });
+          if (transcript === undefined) throw new Error("Missing screenshot OCR");
+          const brandLeaks = await checkBrandLeaks(page, shot, transcript);
+          const chrome = "splash" in screen && screen.splash ? await webChrome(page) : undefined;
           await NodeFSP.mkdir(dir, { recursive: true });
           await NodeFSP.writeFile(NodePath.join(dir, "shot.png"), shot);
           await NodeFSP.writeFile(
@@ -247,6 +331,8 @@ export async function runBrandSweep(name: string, output: string, only?: string)
                 viewport: { width, height },
                 brandLeaks,
                 chrome,
+                evidence,
+                ruleHits,
               },
               null,
               2,
@@ -261,9 +347,11 @@ export async function runBrandSweep(name: string, output: string, only?: string)
             kit: `${relative}/kit.json`,
             kitSummary: { pending: true },
             hostNameAudit: "passed",
+            ...(ruleHits === undefined ? {} : { ruleHits }),
             witness: [
               screen.label,
-              ...(screen.taskCard
+              ...evidence,
+              ...("taskCard" in screen && screen.taskCard
                 ? [
                     host.brand.variant === "avalon-flow"
                       ? "No link to the fixture coding thread"
@@ -276,10 +364,17 @@ export async function runBrandSweep(name: string, output: string, only?: string)
         } catch (cause) {
           const error = cause instanceof Error ? cause.message.split("\n")[0]! : "Capture failed";
           failed.push({ ...identity, error });
-          console.error(`${relative}: ${error}`);
+          const locator =
+            cause instanceof Error &&
+            cause.message.split("\n").find((line) => line.includes("waiting for getBy"));
+          console.error(`${relative}: ${error}${locator ? ` · ${locator.trim()}` : ""}`);
         } finally {
-          await context.close();
-          if (screen.taskCard) await host.sim.setRules([]);
+          try {
+            await context.close();
+          } finally {
+            await cleanup?.();
+            if ("taskCard" in screen && screen.taskCard) await host.sim.setRules([]);
+          }
         }
       }
     }
