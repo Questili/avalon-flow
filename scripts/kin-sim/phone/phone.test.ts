@@ -2,7 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { useJavaScriptBundle } from "./metro-manifest.ts";
 import { planPhone, phoneRole } from "./plan.ts";
 import { requireRenderedWitness } from "./rendered-witness.ts";
-import { requireUnclippedPhoneWitness, requireWitness } from "./witness.ts";
+import { requireUnobscuredPhoneWitness, requireWitness } from "./witness.ts";
 import type { SimScenario } from "../types.ts";
 
 const scenario: SimScenario = {
@@ -234,13 +234,18 @@ it("distinguishes a missing Undo button from help text that mentions Undo", () =
 });
 
 it("rejects a known clipped painted witness even when its full accessibility label exists", () => {
-  const witness = { text: "Too many chats are open", unclipped: true } as const;
+  const witness = { text: "Too many chats are open", unobscured: true } as const;
   const clipped = { kind: "text-frame-clipped", text: witness.text, box: [0, 0, 20, 10] } as const;
-  expect(() => requireUnclippedPhoneWitness(witness, [clipped])).toThrow(
-    "Phone witness was clipped in the rendered frame",
+  expect(() => requireUnobscuredPhoneWitness(witness, [clipped])).toThrow(
+    "Phone witness was obscured in the rendered frame",
   );
   expect(() =>
-    requireUnclippedPhoneWitness(witness, [
+    requireUnobscuredPhoneWitness(witness, [
+      { kind: "text-frame-overlap-candidate", texts: [witness.text, "other"], box: clipped.box },
+    ]),
+  ).toThrow("Phone witness was obscured");
+  expect(() =>
+    requireUnobscuredPhoneWitness(witness, [
       { ...clipped, text: "unrelated text" },
       { ...clipped, kind: "truncation-candidate" },
     ]),

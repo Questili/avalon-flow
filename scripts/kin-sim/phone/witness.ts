@@ -21,7 +21,7 @@ export type PhoneWitness = (
   readonly rendered?: RenderedPhoneWitness;
   readonly scroll?: "up" | "down";
   readonly inViewport?: boolean;
-  readonly unclipped?: true;
+  readonly unobscured?: true;
 };
 
 export function requireWitness(
@@ -93,19 +93,21 @@ export function requireWitness(
   return match;
 }
 
-export function requireUnclippedPhoneWitness(
+export function requireUnobscuredPhoneWitness(
   witness: PhoneWitness,
   findings: PhoneMeasurement["findings"],
 ) {
+  if (!witness.unobscured || !("text" in witness)) return;
+  const cue = witness.text.toLowerCase();
   if (
-    witness.unclipped &&
-    "text" in witness &&
-    findings.some(
-      ({ kind, text }) =>
-        (kind === "text-frame-clipped" || kind === "text-behind-keyboard") &&
-        text?.toLowerCase().includes(witness.text.toLowerCase()),
-    )
+    findings.some(({ kind, text, texts }) => {
+      if (kind === "text-frame-clipped" || kind === "text-behind-keyboard")
+        return text?.toLowerCase().includes(cue);
+      if (kind === "text-frame-overlap-candidate")
+        return texts?.some((sample) => sample.toLowerCase().includes(cue.slice(0, 50)));
+      return false;
+    })
   ) {
-    throw new Error(`Phone witness was clipped in the rendered frame: ${witness.text}`);
+    throw new Error(`Phone witness was obscured in the rendered frame: ${witness.text}`);
   }
 }

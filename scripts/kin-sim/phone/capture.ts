@@ -20,7 +20,7 @@ import {
 } from "./connection.ts";
 import { requireRenderedWitness } from "./rendered-witness.ts";
 import { planPhone } from "./plan.ts";
-import { requireUnclippedPhoneWitness, requireWitness, type PhoneWitness } from "./witness.ts";
+import { requireUnobscuredPhoneWitness, requireWitness, type PhoneWitness } from "./witness.ts";
 
 const analyzer = NodePath.resolve(import.meta.dirname, "../kit/phone/motion.py");
 
@@ -147,11 +147,11 @@ export async function capturePhonePose(input: {
             captureDevice.reset();
             throw new Error(`Phone did not render the requested ${theme} / ${size} pose`);
           }
-          if (witness.unclipped) {
+          if (witness.unobscured) {
             const { findings } = JSON.parse(
               await NodeFSP.readFile(NodePath.join(out, "phone-measurement.json"), "utf8"),
             ) as PhoneMeasurement;
-            requireUnclippedPhoneWitness(witness, findings);
+            requireUnobscuredPhoneWitness(witness, findings);
           }
           if (witness.rendered) {
             const rect = requireRenderedWitness(tree, witness.rendered);

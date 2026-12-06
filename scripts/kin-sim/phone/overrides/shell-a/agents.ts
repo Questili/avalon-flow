@@ -345,7 +345,7 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
   ),
   "agent.changed.undo-failed": recipe(
     agent,
-    { text: "Check the details and try again.", unclipped: true },
+    { text: "Check the details and try again.", unobscured: true },
     {
       setup: shapePage(
         "changes",

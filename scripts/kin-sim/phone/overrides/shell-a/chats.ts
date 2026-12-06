@@ -274,7 +274,10 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
   ),
   "chat.composer-notices-only": recipe(
     chief,
-    "Avalon Flow posts notices here. To ask for something, message an agent.",
+    {
+      text: "Avalon Flow posts notices here. To ask for something, message an agent.",
+      unobscured: true,
+    },
     fromWeb(webCases["chat-router"]),
   ),
   "chat.composer-read-only-agent": recipe(
@@ -288,7 +291,10 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
   ),
   "chat.composer-read-only-person": recipe(
     chief,
-    "You can read this chat, but you and Zoya Sheikh can no longer message each other.",
+    {
+      text: "You can read this chat, but you and Zoya Sheikh can no longer message each other.",
+      unobscured: true,
+    },
     {
       resolveRoute: async (sim, link) => {
         const id = await preparePair(sim);
@@ -479,15 +485,15 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
   ),
   "chat.gone-disabled": recipe(chief, {
     text: "Avalon Flow is turned off on this server",
-    unclipped: true,
+    unobscured: true,
   }),
   "chat.gone-left": recipe(
     chief,
     "You were removed from this chat",
     fromWeb(detailCases["chat-removed"]),
   ),
-  "chat.gone-limit": recipe(chief, { text: "Too many chats are open", unclipped: true }),
-  "chat.gone-not-found": recipe(chief, { text: "This chat isn't available", unclipped: true }),
+  "chat.gone-limit": recipe(chief, { text: "Too many chats are open", unobscured: true }),
+  "chat.gone-not-found": recipe(chief, { text: "This chat isn't available", unobscured: true }),
   "chat.huge": recipe(chief, "Ambermill proof 1000:", moreFeed(1000)),
   "chat.loading": recipe(
     chief,
@@ -637,11 +643,18 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
     unavailable:
       "Requires a second isolated host paired to this simulator; this slice is fenced to one named instance.",
   },
-  "chat.stop-failed": recipe(chief, "Try stopping again", {
-    ...working,
-    steps: steps(waitFor("Stop Chief of staff"), tap("Stop Chief of staff")),
+  "chat.stop-failed": recipe(
+    chief,
+    { text: "Couldn't stop", exact: true, unobscured: true },
+    {
+      ...working,
+      steps: steps(waitFor("Stop Chief of staff"), tap("Stop Chief of staff")),
+    },
+  ),
+  "chat.unauthorized": recipe(chief, {
+    text: "This phone can't read your chats",
+    unobscured: true,
   }),
-  "chat.unauthorized": recipe(chief, { text: "This phone can't read your chats", unclipped: true }),
   "chat.unpaired": shared["phone.chat.unpaired"]!,
   "chat.waiting-sheet": recipe(
     chief,
