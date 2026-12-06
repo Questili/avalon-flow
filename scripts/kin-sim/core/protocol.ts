@@ -14,6 +14,7 @@ import type {
 } from "effect/rpc/RpcMessage";
 import { isStreamSchema } from "effect/rpc/RpcSchema";
 import type * as RpcServer from "effect/rpc/RpcServer";
+import { makeSynthPlug, type SynthPlug } from "./synth-plug.ts";
 import type { TapeResponse } from "./tape.ts";
 import { rpcMethods } from "./methods.ts";
 import { delayFor } from "./rules.ts";
@@ -59,6 +60,7 @@ export const interpose = (
   factory: WebSocketFactory,
   sim: Simulator,
   people: ReadonlyArray<string>,
+  generate: SynthPlug = makeSynthPlug(),
 ): WebSocketFactory =>
   Effect.map(factory, ({ protocol, httpEffect }) => {
     // Effect creates this protocol once per authenticated upgrade, not once per host.
@@ -105,6 +107,28 @@ export const interpose = (
     const wait = (active: Pending, ms: number) =>
       ms <= 0 ? Effect.void : Effect.raceFirst(sim.clock.wait(ms), active.cancel.await);
 
+    const sendCapped = Effect.fnUntraced(function* (
+      active: Pending,
+      values: ResponseChunkEncoded["values"],
+      ack: boolean,
+    ) {
+      if (active.ended || active.cancel.isOpen()) return;
+      const action = active.action;
+      if (action?.kind === "cut") {
+        const remaining = action.afterItems - active.items;
+        if (values.length >= remaining) {
+          const [first, ...rest] = values.slice(0, remaining);
+          if (remaining > 0) yield* sendItems(active, [first, ...rest], false);
+          yield* finish(active, success(null));
+          return yield* forward(active.client, {
+            _tag: "Interrupt",
+            requestId: active.request.id,
+          });
+        }
+      }
+      yield* sendItems(active, values, ack);
+    });
+
     const sendShapedChunk = Effect.fnUntraced(function* (
       active: Pending,
       frame: ResponseChunkEncoded,
@@ -114,23 +138,13 @@ export const interpose = (
         for (const [index, item] of frame.values.entries()) {
           if (active.items > 0) yield* wait(active, action.itemMs);
           if (active.cancel.isOpen()) return;
-          yield* sendItems(active, [item], index === frame.values.length - 1);
+          yield* active.semaphore.withPermit(
+            sendItems(active, [item], index === frame.values.length - 1),
+          );
         }
         return;
       }
-      if (action?.kind === "cut") {
-        const remaining = action.afterItems - active.items;
-        if (frame.values.length >= remaining) {
-          const [first, ...rest] = frame.values.slice(0, remaining);
-          if (remaining > 0) yield* sendItems(active, [first, ...rest], false);
-          yield* finish(active, success(null));
-          return yield* forward(active.client, {
-            _tag: "Interrupt",
-            requestId: active.request.id,
-          });
-        }
-      }
-      yield* sendItems(active, frame.values, true);
+      yield* active.semaphore.withPermit(sendCapped(active, frame.values, true));
     });
 
     const sendReplacement = Effect.fnUntraced(function* (active: Pending, value: unknown) {
@@ -163,6 +177,13 @@ export const interpose = (
       // A live subscription normally had no exit at the end of the recording.
       if (!active.request.isNotification && !active.cancel.isOpen()) yield* active.cancel.await;
     });
+
+    const simulated = (active: Pending, reply: Effect.Effect<void>) =>
+      reply.pipe(
+        Effect.ensuring(Effect.sync(() => pending.delete(String(active.request.id)))),
+        Effect.forkIn(replayScope),
+        Effect.asVoid,
+      );
 
     const begin = (client: number, request: RequestEncoded): Effect.Effect<void> =>
       Effect.suspend(() => {
@@ -198,15 +219,22 @@ export const interpose = (
           try {
             const frames = sim.tape.take(people[0], request.tag, request.payload);
             if (frames === undefined) throw new Error(`No taped request matches ${request.tag}`);
-            return replay(active, frames).pipe(
-              Effect.ensuring(Effect.sync(() => pending.delete(id))),
-              Effect.forkIn(replayScope),
-              Effect.asVoid,
-            );
+            return simulated(active, replay(active, frames));
           } catch (error) {
             const defect = error instanceof Error ? error.message : String(error);
             reply = finish(active, failure({ _tag: "Die", defect }));
           }
+        } else if (action?.kind === "synth") {
+          const reply = Effect.tryPromise({
+            try: () => generate(request.tag, request.payload, action.profile, active.stream),
+            catch: (error) => (error instanceof Error ? error.message : String(error)),
+          }).pipe(
+            Effect.matchEffect({
+              onSuccess: (value) => sendReplacement(active, value),
+              onFailure: (defect) => finish(active, failure({ _tag: "Die", defect })),
+            }),
+          );
+          return simulated(active, Effect.raceFirst(reply, active.cancel.await));
         } else if (action?.kind === "replace") {
           reply = sendReplacement(active, action.value);
         } else if (action?.kind === "cut" && active.stream && action.afterItems === 0) {
@@ -259,13 +287,12 @@ export const interpose = (
           const delay = active.delay;
           active.delay = 0;
           if (frame._tag === "Chunk") {
-            return active.semaphore.withPermit(
-              wait(active, delay).pipe(Effect.andThen(() => sendShapedChunk(active, frame))),
-            );
+            return wait(active, delay).pipe(Effect.andThen(() => sendShapedChunk(active, frame)));
           }
-          return active.semaphore
-            .withPermit(wait(active, delay).pipe(Effect.andThen(() => finish(active, frame.exit))))
-            .pipe(Effect.ensuring(Effect.sync(() => pending.delete(id))));
+          return wait(active, delay).pipe(
+            Effect.andThen(active.semaphore.withPermit(finish(active, frame.exit))),
+            Effect.ensuring(Effect.sync(() => pending.delete(id))),
+          );
         }),
     };
 
@@ -303,7 +330,7 @@ export const interpose = (
                             !matchesInjection(active.request.tag, active.request.payload, injection)
                           )
                             return Effect.succeed(0);
-                          return sendItems(active, [injection.item], false).pipe(
+                          return sendCapped(active, [injection.item], false).pipe(
                             Effect.as(1),
                             Effect.catchCause(() => Effect.succeed(0)),
                           );

@@ -8,9 +8,11 @@ import {
   isAlive,
   processTree,
   readJson,
+  readSeed,
   readState,
   writeState,
 } from "../../kin-verify/instance.ts";
+import type { SimEvent } from "../types.ts";
 import { VerifyError } from "../../kin-verify/rpc.ts";
 
 const readControl = (instance: Instance) =>
@@ -55,13 +57,22 @@ function verify(instance: Instance, args: ReadonlyArray<string>, env?: NodeJS.Pr
 
 export function up(instance: Instance, seed: string) {
   const state = readState(instance);
-  if (state !== undefined && isAlive(state.pid)) addresses(instance);
+  if (state !== undefined && isAlive(state.pid)) {
+    const { web, server, control } = addresses(instance);
+    const activeSeed = readSeed(instance)?.name;
+    if (activeSeed !== seed)
+      throw new VerifyError(
+        `Instance ${instance.name} already has the ${activeSeed ?? "unknown"} seed`,
+      );
+    return { web, server, control };
+  }
   const preload = import.meta.resolve("./preload.ts");
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     KIN_SIM_INSTANCE: instance.name,
     KIN_VERIFY_REAL_MODELS: "0",
-    NODE_OPTIONS: `--import=${preload}`,
+    T3CODE_TELEMETRY_ENABLED: "false",
+    NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${preload}`].filter(Boolean).join(" "),
   };
   delete env.KIN_VERIFY_NO_MODELS;
   delete env.KIN_VERIFY_FAKE_MAIL;
@@ -106,6 +117,8 @@ export async function controlRequest<T>(
 ): Promise<T> {
   const response = await fetch(`${control}/sim/${path}`, {
     method,
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
     ...(body === undefined
       ? {}
       : {
@@ -117,4 +130,39 @@ export async function controlRequest<T>(
   if (!response.ok)
     throw new VerifyError(`Simulator control ${method} ${path}: ${JSON.stringify(result)}`);
   return result as T;
+}
+
+export async function controlEvents(
+  control: string,
+  signal?: AbortSignal,
+): Promise<AsyncGenerator<SimEvent>> {
+  const response = await fetch(`${control}/sim/events`, {
+    redirect: "error",
+    ...(signal === undefined ? {} : { signal }),
+  });
+  if (!response.ok || response.body === null)
+    throw new VerifyError(`Simulator events unavailable (${response.status})`);
+  return readEvents(response.body);
+}
+
+async function* readEvents(body: ReadableStream<Uint8Array>) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) return;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      let end = buffer.indexOf("\n\n");
+      while (end >= 0) {
+        const frame = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (frame.startsWith("data: ")) yield JSON.parse(frame.slice(6)) as SimEvent;
+        end = buffer.indexOf("\n\n");
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
 }

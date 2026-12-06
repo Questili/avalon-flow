@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -12,10 +13,12 @@ import type { SimRule } from "../types.ts";
 import { SimClock } from "./clock.ts";
 import { interpose } from "./protocol.ts";
 import { Simulator } from "./state.ts";
+import type { SynthPlug } from "./synth-plug.ts";
 
-const make = Effect.fnUntraced(function* (action: SimRule["action"]) {
+const make = Effect.fnUntraced(function* (action: SimRule["action"], generate?: SynthPlug) {
   const incoming: Array<FromClientEncoded> = [];
   const outgoing: Array<FromServerEncoded> = [];
+  const exit = yield* Deferred.make<FromServerEncoded>();
   let receive!: (client: number, request: FromClientEncoded) => Effect.Effect<void>;
   const protocol: RpcServer.Protocol["Service"] = {
     run: (callback) => {
@@ -25,7 +28,10 @@ const make = Effect.fnUntraced(function* (action: SimRule["action"]) {
     send: (_client, frame) =>
       Effect.sync(() => {
         outgoing.push(frame);
-      }),
+      }).pipe(
+        Effect.andThen(frame._tag === "Exit" ? Deferred.succeed(exit, frame) : Effect.void),
+        Effect.asVoid,
+      ),
     disconnects: yield* Queue.make<number>(),
     end: () => Effect.void,
     clientIds: Effect.succeed(new Set([1])),
@@ -46,6 +52,7 @@ const make = Effect.fnUntraced(function* (action: SimRule["action"]) {
     }),
     sim,
     ["test-person"],
+    generate,
   ).pipe(Effect.provide(RpcSerialization.layerJson));
   yield* Effect.forkChild(
     wrapped.protocol.run((_client, frame) =>
@@ -56,6 +63,7 @@ const make = Effect.fnUntraced(function* (action: SimRule["action"]) {
   );
   return {
     sim,
+    exit,
     incoming,
     outgoing,
     request: (tag: string) =>
@@ -146,6 +154,28 @@ it.effect("replaces unary or stream replies without forwarding the request", () 
       { _tag: "Chunk", requestId: "x", values: [1, 2] },
       done,
       { ...done, exit: { _tag: "Success", value: [1, 2] } },
+    ]);
+    assert.deepStrictEqual(lane.incoming, []);
+  }),
+);
+
+it.effect("sends generated schema answers as a stream without calling the live handler", () =>
+  Effect.gen(function* () {
+    const lane = yield* make(
+      { kind: "synth", profile: "empty" },
+      async (method, payload, profile, stream) => {
+        assert.strictEqual(method, "kin.work.subscribe");
+        assert.deepStrictEqual(payload, {});
+        assert.strictEqual(profile, "empty");
+        assert.isTrue(stream);
+        return [{ _tag: "changed", seq: 0 }];
+      },
+    );
+    yield* lane.request("kin.work.subscribe");
+    assert.deepStrictEqual(yield* Deferred.await(lane.exit), done);
+    assert.deepStrictEqual(lane.outgoing, [
+      { _tag: "Chunk", requestId: "x", values: [{ _tag: "changed", seq: 0 }] },
+      done,
     ]);
     assert.deepStrictEqual(lane.incoming, []);
   }),

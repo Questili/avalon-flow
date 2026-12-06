@@ -114,6 +114,7 @@ export interface SimHandle {
   readonly server: string;
   readonly control: string;
   readonly state: () => Promise<SimState>;
+  readonly events?: (signal?: AbortSignal) => Promise<AsyncGenerator<SimEvent>>;
   readonly methods: () => Promise<ReadonlyArray<SimMethod>>;
   readonly setRules: (rules: ReadonlyArray<SimRule>) => Promise<void>;
   readonly addRule: (rule: SimRule) => Promise<void>;

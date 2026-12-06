@@ -1,14 +1,13 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalFetch:off - live simulator wire proof.
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - live simulator wire proof.
 import * as NodeAssert from "node:assert/strict";
 import { rpcAs } from "../../kin-verify/actors.ts";
 import { ORG, type Instance } from "../../kin-verify/instance.ts";
-import { addresses, controlRequest } from "./instance.ts";
+import { addresses, controlEvents, controlRequest } from "./instance.ts";
 import type { SimEvent, SimRule } from "../types.ts";
 
 export async function proveWire(instance: Instance) {
   const { control } = addresses(instance);
-  const events = await fetch(`${control}/sim/events`);
-  const reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
+  const events = await controlEvents(control, AbortSignal.timeout(30_000));
   const rule = (action?: SimRule["action"]) =>
     controlRequest(
       control,
@@ -20,21 +19,11 @@ export async function proveWire(instance: Instance) {
     );
   const input = { orgId: ORG };
   const live = await rpcAs(instance, "owner");
-  let buffered = "";
   const nextEvent = async (matches: (event: SimEvent) => boolean) => {
     for (;;) {
-      const end = buffered.indexOf("\n\n");
-      if (end < 0) {
-        const { value, done } = await reader.read();
-        if (done) throw new Error("Simulator event source closed");
-        buffered += value;
-        continue;
-      }
-      const frame = buffered.slice(0, end);
-      buffered = buffered.slice(end + 2);
-      if (!frame.startsWith("data: ")) continue;
-      const event = JSON.parse(frame.slice(6)) as SimEvent;
-      if (matches(event)) return event;
+      const event = await events.next();
+      if (event.done) throw new Error("Simulator event source closed");
+      if (matches(event.value)) return event.value;
     }
   };
   const find = (kind: SimEvent["kind"], method: string) =>
@@ -83,6 +72,22 @@ export async function proveWire(instance: Instance) {
       "inject: the matching live stream received the extra item; wrong payload matched zero",
     );
 
+    await rule({ kind: "delay", ms: 400 });
+    await controlRequest(control, "clock", "POST", { scale: 0 });
+    const paused = live.call(stream, input, { timeoutMs: 5_000 });
+    void paused.catch(() => undefined);
+    await find("request", stream);
+    const injected = await controlRequest<{ injected: number }>(control, "inject", "POST", {
+      method: stream,
+      item: extra,
+    });
+    NodeAssert.equal(injected.injected, 1);
+    NodeAssert.deepEqual(await paused, [extra]);
+    await controlRequest(control, "clock", "POST", { scale: 1 });
+    console.log(
+      "inject while paused: explicitly injected item arrived while the real stream was held",
+    );
+
     const dropped = await controlRequest<{ dropped: number }>(control, "connection", "POST", {
       action: "drop",
       conn: liveEvent.conn,
@@ -97,12 +102,20 @@ export async function proveWire(instance: Instance) {
     await controlRequest(control, "connection", "POST", { action: "online" });
     const again = await rpcAs(instance, "owner");
     again.close();
+    await controlRequest(control, "connection", "POST", { action: "slow-upgrade", ms: 250 });
+    const upgradingAt = performance.now();
+    const slow = await rpcAs(instance, "owner");
+    slow.close();
+    const upgradeMs = Math.round(performance.now() - upgradingAt);
+    NodeAssert.ok(upgradeMs >= 240, `upgrade completed before its delay: ${upgradeMs}ms`);
+    console.log(`slow upgrade: paired socket opened after ${upgradeMs}ms`);
     console.log(
       "connection: dropped the target, refused a fresh handshake offline, paired again online",
     );
   } finally {
     live.close();
-    await reader.cancel();
+    await events.return(undefined);
+    await controlRequest(control, "clock", "POST", { scale: 1 });
     await rule();
     await controlRequest(control, "connection", "POST", { action: "online" });
   }

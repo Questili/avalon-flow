@@ -13,6 +13,7 @@ const HELP = `kin-sim [--instance name] <command>
   tape record [path] | tape stop | tape load <path> | tape unload
   clock <scale>                 set simulation speed (0 pauses)
   offline <ms> | online | drop [conn]
+  scenario list | scenario apply <id>
   state | methods               show simulator state or RPC contracts`;
 
 export async function main(argv: ReadonlyArray<string>) {
@@ -54,6 +55,26 @@ export async function main(argv: ReadonlyArray<string>) {
   if (command === "prove-tape") {
     const { proveTape } = await import("./kin-sim/core/prove-tape.ts");
     return proveTape(instance);
+  }
+  if (command === "scenario" && (action === "list" || (action === "apply" && path !== undefined))) {
+    const { applyScenario, listScenarios, publicScenario } =
+      await import("./kin-sim/core/scenarios.ts");
+    const scenarios = await listScenarios();
+    if (action === "list") {
+      console.log(
+        JSON.stringify(
+          scenarios.map(({ scenario }) => publicScenario(scenario)),
+          null,
+          2,
+        ),
+      );
+      return;
+    }
+    const found = scenarios.find(({ scenario }) => scenario.id === path);
+    if (found === undefined) throw new Error(`No simulator scenario named ${path}`);
+    const { simHandle } = await import("./kin-sim/core/handle.ts");
+    console.log(JSON.stringify(await applyScenario(simHandle(instance), found), null, 2));
+    return;
   }
   const { control } = addresses(instance);
   if (command === "tape") {
