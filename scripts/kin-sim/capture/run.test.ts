@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- exercises the standalone capture and artifact comparison entry points.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -139,4 +140,35 @@ it("fixes only the display clock, preserving performance and native event timest
     context,
   );
   expect(proof).toEqual([2000, 2000, 1000, 0, 5000, 42, 30]);
+});
+
+it("seeds the same clock and ID stream namespace under different disposable instance names", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "simcap-test-"),
+  );
+  for (const name of ["simcap-one", "simcap-two"]) {
+    const starts = NodePath.join(root.path, name + ".json");
+    const child = NodeChildProcess.spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "--eval",
+        `process.argv = [process.execPath, "/scripts/kin-verify.ts", "--instance", ${JSON.stringify(name)}, "up"];
+      await import(${JSON.stringify(new URL("./preload.ts", import.meta.url).href)});
+      process.stdout.write(process.argv[3]);`,
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          KIN_LOOKBOOK_EPOCH: "1906855500000",
+          KIN_LOOKBOOK_ORIGIN: "0",
+          KIN_LOOKBOOK_STARTS: starts,
+        },
+      },
+    );
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stdout).toBe(name);
+    expect(JSON.parse(await NodeFSP.readFile(starts, "utf8"))).toEqual({ up: 1 });
+  }
 });
