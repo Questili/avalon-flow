@@ -73,23 +73,28 @@ export async function capturePhonePose(input: {
         const shot = NodePath.join(staged.path, "temporary-picker.png");
         const colors = swatch.slice(1, 4);
         try {
-          const deadline = performance.now() + 6_000;
           let found: RegExpMatchArray | null = null;
-          do {
-            await native.screenshot(shot);
-            const result = NodeChildProcess.spawnSync(
-              "python3",
-              ["-B", swatchFinder, shot, ...colors],
-              {
-                encoding: "utf8",
-                timeout: 4_000,
-              },
-            );
-            if (result.error) throw result.error;
-            if (result.status === 0) found = result.stdout.trim().match(/^(\d+) (\d+)$/);
-            if (found || performance.now() >= deadline) break;
-            await NodeTimersPromises.setTimeout(200);
-          } while (performance.now() < deadline);
+          for (const reveal of [false, true]) {
+            // iOS's photo privacy notice can push its whole grid below largest text.
+            if (reveal) await native.scroll(650);
+            const deadline = performance.now() + 6_000;
+            do {
+              await native.screenshot(shot);
+              const result = NodeChildProcess.spawnSync(
+                "python3",
+                ["-B", swatchFinder, shot, ...colors],
+                {
+                  encoding: "utf8",
+                  timeout: 4_000,
+                },
+              );
+              if (result.error) throw result.error;
+              if (result.status === 0) found = result.stdout.trim().match(/^(\d+) (\d+)$/);
+              if (found || performance.now() >= deadline) break;
+              await NodeTimersPromises.setTimeout(200);
+            } while (performance.now() < deadline);
+            if (found) break;
+          }
           if (!found)
             throw new Error("Could not identify exactly one invented swatch in the picker");
           await phone.run("press", found[1]!, found[2]!);
