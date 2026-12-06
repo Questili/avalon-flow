@@ -1,3 +1,4 @@
+import { KIN_BILL_SENDERS } from "@t3tools/client-runtime/kin/kinBillSenders";
 import { KinBriefsResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import type { SimHandle } from "../../../types.ts";
@@ -46,15 +47,21 @@ const senderRules = [replace(senderList, { rows: senders })];
 const emptySenders = replace(senderList, { rows: [] });
 const show = (text: string) => ({ text, scroll: "down", inViewport: true }) as const;
 const waitTap = (label: string) => steps(waitFor(label), tap(label));
-const billingSenders = "Billing senders";
-const add = steps(scrollTo(billingSenders), tapBelow("Add address", billingSenders));
+const add = steps(
+  scrollToLabel("No billing senders yet"),
+  tapBelow(KIN_BILL_SENDERS.add, KIN_BILL_SENDERS.empty),
+);
 const fill = steps(
   ...add,
   waitFor("Email address"),
   type("Email address", newSender),
   tap("Continue"),
 );
-const approve = steps(...fill, ...waitTap("Approve"));
+const approve = steps(
+  ...fill,
+  waitFor(KIN_BILL_SENDERS.readTitle(newSender)),
+  tapWithin("Approve", KIN_BILL_SENDERS.readTitle(newSender)),
+);
 const decline = steps(scrollTo(`Decline: ${sender}`), tap(`Decline: ${sender}`));
 const decodeBriefs = Schema.decodeUnknownSync(KinBriefsResult);
 const briefs = async (sim: SimHandle) => {
@@ -76,7 +83,7 @@ const away = steps(scrollTo("Set away…"), tap("Set away…"));
 const handOver = "Give all open tasks to…";
 const handMethod = "kin.work.handOver";
 const hand = steps(
-  waitFor("Zoya Sheikh"),
+  scrollToLabel("Zoya Sheikh"),
   tapLabel("Zoya Sheikh"),
   scrollToLabel("Tasks."),
   tapLabel("Tasks."),
@@ -84,7 +91,7 @@ const hand = steps(
 );
 const choose = steps(...hand, tap(handOver));
 const handCount = replace(handMethod, { keys: ["W-1"], kept: 0 });
-const confirmHand = steps(...choose, waitFor("Arjun Rao"), tapLabel("Arjun Rao"));
+const confirmHand = steps(...choose, scrollToLabel("Arjun Rao"), tapLabel("Arjun Rao"));
 const askMethod = "kin.asks.get";
 const readErrorTypes = {
   offline: "failed:no-answer",
@@ -184,7 +191,7 @@ export const settingsRecipes: Readonly<Record<string, PhoneOverride>> = {
         "An away date couldn't be saved in this fixture.",
       ),
     ],
-    steps: steps(...away, tap("Save")),
+    steps: steps(...away, waitFor("Away until"), scrollTo("Save"), tap("Save")),
   }),
   "away.hand-over": recipe(team, handOver, { steps: hand }),
   "away.loading": recipe(

@@ -185,7 +185,11 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
       ruleHits: [leads + ":replace", accessMethod + ":replace"],
     },
   ),
-  "agent.retired-restore": recipe(finance, "Restore agent", { setup: list("retired") }),
+  "agent.retired-restore": recipe(
+    finance,
+    { text: "Restore agent", scroll: "down" },
+    { setup: list("retired") },
+  ),
   "agent.restoring": recipe(
     finance,
     { text: "Restore agent", exact: true, type: "Button", valueIncludes: "busy", scroll: "down" },
@@ -247,18 +251,26 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
   "agent.sections.check-ins-empty": recipe(finance, "No check-ins.", {
     steps: reveal("Check-ins. None"),
   }),
-  "agent.sections.connections-empty": recipe(agent, "No outside accounts are connected.", {
-    setup: shapePage("no-connections"),
-    rules: null,
-    ruleHits: [pageMethod + ":replace"],
-    steps: reveal("What it can reach. None"),
-  }),
-  "agent.sections.playbooks-empty": recipe(finance, "No playbooks yet.", {
-    setup: shapePage("no-playbooks"),
-    rules: null,
-    ruleHits: [pageMethod + ":replace"],
-    steps: reveal("Playbooks it follows. None"),
-  }),
+  "agent.sections.connections-empty": recipe(
+    agent,
+    { text: "No outside accounts are connected.", scroll: "down" },
+    {
+      setup: shapePage("no-connections"),
+      rules: null,
+      ruleHits: [pageMethod + ":replace"],
+      steps: reveal("What it can reach. None"),
+    },
+  ),
+  "agent.sections.playbooks-empty": recipe(
+    finance,
+    { text: "No playbooks yet.", scroll: "down" },
+    {
+      setup: shapePage("no-playbooks"),
+      rules: null,
+      ruleHits: [pageMethod + ":replace"],
+      steps: reveal("Playbooks it follows. None"),
+    },
+  ),
   "agent.sections.pause": recipe(agent, "Pause Chief of staff", {
     steps: steps(scrollTo("Pause Chief of staff")),
   }),
@@ -439,15 +451,38 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
   "agent-form.problem": recipe(agents, "Check the details and try again.", { steps: make }),
   "agents.add": recipe(agents, { text: "New agent", type: "Button" }),
   "agents.bad-link": recipe("kin/%20/{orgId}/agents", "This link doesn't open anything"),
-  "agents.empty": recipe(agents, "No agents yet", { rules: [replace(leads, { leads: [] })] }),
+  "agents.empty": recipe(
+    agents,
+    { text: "No agents yet", scroll: "down" },
+    {
+      rules: [replace(leads, { leads: [] })],
+    },
+  ),
   "agents.loading": recipe(agents, { text: "Loading agents", scroll: "down" }),
   ...failures("agents.list-failed-", agents),
-  "agents.many": recipe(agents, "Finance", { setup: list("two") }),
-  "agents.one": recipe(agents, "Chief of staff", { setup: list("one") }),
-  "agents.retired": recipe(agents, "Finance, Retired", {
-    setup: list("retired"),
-    steps: reveal("Retired. 1 agent"),
-  }),
+  "agents.many": recipe(
+    agents,
+    {
+      text: "Finance",
+      exact: true,
+      scroll: "down",
+      alongside: [{ text: "Chief of staff", exact: true, inViewport: true }],
+    },
+    { setup: list("two"), ruleHits: [leads + ":replace"] },
+  ),
+  "agents.one": recipe(
+    agents,
+    { text: "Chief of staff", exact: true, scroll: "down", absentText: "Finance" },
+    { setup: list("one"), ruleHits: [leads + ":replace"] },
+  ),
+  "agents.retired": recipe(
+    agents,
+    { text: "Finance, Retired", scroll: "down" },
+    {
+      setup: list("retired"),
+      steps: reveal("Retired. 1 agent"),
+    },
+  ),
   "agents.restoring": recipe(
     agents,
     { text: "Restoring…", enabled: false, type: "Button" },

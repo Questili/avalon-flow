@@ -3,7 +3,7 @@ import { agentRecipes } from "./shell-a/agents.ts";
 import { collectionRecipes } from "./shell-a/collections.ts";
 import { chatRecipes } from "./shell-a/chats.ts";
 import { settingsRecipes } from "./shell-a/settings.ts";
-import { bills, recipe, steps, tap, waitFor } from "./shell-a/recipe.ts";
+import { bills, recipe, scrollTo, steps, tap } from "./shell-a/recipe.ts";
 
 const shell: Readonly<Record<string, PhoneOverride>> = {
   ...agentRecipes,
@@ -14,7 +14,7 @@ const shell: Readonly<Record<string, PhoneOverride>> = {
     "settings/kin",
     { text: "Text size", scroll: "down", inViewport: true },
     {
-      steps: steps(waitFor("Appearance"), tap("Appearance")),
+      steps: steps(scrollTo("Appearance"), tap("Appearance")),
     },
   ),
   "bills.loading": recipe(bills, "Loading bills"),
