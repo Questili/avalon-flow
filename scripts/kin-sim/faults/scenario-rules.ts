@@ -1,6 +1,7 @@
 import type { KinChatError } from "@t3tools/contracts";
 import type { SimRule } from "../types.ts";
-import { deviceScopeError, messageExamples } from "./messages.ts";
+import { deviceScopeError } from "./authorization.ts";
+import { messageExamples } from "./messages.ts";
 
 export const serverFailure = (method: string, reason: KinChatError["reason"], message?: string) => {
   const error = messageExamples(method).find(

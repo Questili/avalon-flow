@@ -155,9 +155,6 @@ export const groupRecipes = {
       "The New group and Add members controls are both removed before the screen can be opened with denied grants; testing the live permission transition needs a post-navigation grant mutation.",
     ),
     "name-field": form("Group name", { witness: { text: "Group name", type: "TextField" } }),
-    "field-error": form("Give the group a name", {
-      steps: [tap("New"), tap("New group"), tap("Create")],
-    }),
     problem: form("Check the details and try again", { steps: formSave }),
     saving: form("Group name", {
       steps: formSave,

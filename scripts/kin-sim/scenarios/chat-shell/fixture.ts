@@ -1,4 +1,4 @@
-import { deviceScopeError } from "../../faults/messages.ts";
+import { deviceScopeError } from "../../faults/authorization.ts";
 import { Schema } from "effect";
 import {
   KinChat,

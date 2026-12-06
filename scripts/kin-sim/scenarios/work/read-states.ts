@@ -1,4 +1,4 @@
-import { deviceScopeError } from "../../faults/messages.ts";
+import { deviceScopeError } from "../../faults/authorization.ts";
 import { serverFailure } from "../../faults/scenario-rules.ts";
 import { faultMatrix } from "../../faults/index.ts";
 import type { SimRule, SimScenario, WebAnchor, WebAction } from "../../types.ts";

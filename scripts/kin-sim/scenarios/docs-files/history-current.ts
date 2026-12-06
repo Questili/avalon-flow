@@ -11,5 +11,5 @@ export default scenario({
   ],
   open: { web: docWeb + "&history=true", phone: docPhone + " → History" },
   setup: reviseBrief,
-  settle: { text: "button=Compare with the latest" },
+  settle: { text: "role:button:Compare with the latest" },
 });

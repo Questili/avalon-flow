@@ -7,6 +7,6 @@ export default scenario({
   title: "Filing a document shows the home choices",
   covers: ["web.doc-file-dialog.popover"],
   open: { web: docWeb, phone: docPhone + " → File → Home" },
-  steps: [...fileBrief, tap("combobox=Home")],
-  settle: { text: "option=Company" },
+  steps: [...fileBrief, tap("role:combobox:Home")],
+  settle: { text: "role:option:Company" },
 });

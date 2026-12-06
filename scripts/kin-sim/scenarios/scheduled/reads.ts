@@ -1,3 +1,4 @@
+import { deviceScopeError } from "../../faults/authorization.ts";
 import type { SimRule } from "../../types.ts";
 import { detail, finished, list, longTitle, manyItems, reminder, row, title } from "./fixtures.ts";
 import {
@@ -29,65 +30,50 @@ export const faults = {
     retry: true,
     native: "offline",
   },
-  refused: {
-    title: "the host refused access",
-    action: fail("", "not_allowed", "This schedule belongs to another studio.").action,
-    words: "This schedule belongs to another studio.",
-    retry: false,
-    native: "not-allowed",
-  },
   "refused-device": {
     title: "this device lacks permission",
-    action: {
+    action: (method: string): SimRule["action"] => ({
       kind: "fail",
-      error: {
-        _tag: "EnvironmentAuthorizationError",
-        message: "This device lacks Scheduled access.",
-        requiredScope: "kin:chat",
-      },
-    },
+      error: deviceScopeError(method),
+    }),
     words: "This device isn't allowed to do that.",
     retry: false,
     native: "device-refused",
   },
   gone: {
     title: "the item is gone",
-    action: fail("", "not_found", "The studio removed this schedule.").action,
+    action: fail("", "not_found", "Avalon Flow couldn't find that scheduled item.").action,
     words: "That isn't there any more.",
     retry: false,
     native: "gone",
   },
-  changed: {
-    title: "the answer changed",
-    action: fail("", "conflict", "The schedule changed.").action,
-    words:
-      "This changed while you were looking at it. Here is the latest, so check it and try again.",
-    retry: false,
-    native: "conflict",
-  },
   busy: {
     title: "the host is busy",
-    action: fail("", "unavailable", "The schedule service is busy.").action,
+    action: fail(
+      "",
+      "unavailable",
+      "Avalon Flow couldn't open or change Scheduled. Try again in a moment.",
+    ).action,
     words: "Avalon Flow isn't answering right now. Try again in a moment.",
     retry: true,
     native: "busy",
   },
-  invalid: {
-    title: "the host found invalid details",
-    action: fail("", "invalid_state", "Pick a time on a working day.").action,
-    words: "Pick a time on a working day.",
-    retry: false,
-    native: "invalid",
-  },
 } satisfies Record<
   string,
-  { title: string; action: SimRule["action"]; words: string; retry: boolean; native: string }
+  {
+    title: string;
+    action: SimRule["action"] | ((method: string) => SimRule["action"]);
+    words: string;
+    retry: boolean;
+    native: string;
+  }
 >;
 
 export function readFailure(screen: "list" | "item", kind: keyof typeof faults) {
   const isList = screen === "list";
   const fault = faults[kind];
   const method = isList ? listMethod : itemMethod;
+  const action = typeof fault.action === "function" ? fault.action(method) : fault.action;
   const expected = fault.retry ? `${loadTitle[screen]}. ${fault.words}` : fault.words;
   return scene({
     id: `${screen}-${kind}`,
@@ -99,7 +85,7 @@ export function readFailure(screen: "list" | "item", kind: keyof typeof faults) 
       `web.scheduled.failed-kin-scheduled-${isList ? "loadfailed" : "itemfailed"}.${kind}`,
       `phone.scheduled${isList ? "" : "-item"}.${screen}-failed-${fault.native}`,
     ],
-    rules: isList ? [rule(method, fault.action)] : [...list([row]), rule(method, fault.action)],
+    rules: isList ? [rule(method, action)] : [...list([row]), rule(method, action)],
     open: isList ? openList : openItem,
     settle: text(expected),
     proof: { retry: fault.retry, ruleHit: method },
@@ -160,7 +146,6 @@ export function listEmpty(everyone: boolean) {
       ? { web: "scheduled?scope=everyone", phone: `${listPhone}?scope=everyone` }
       : openList,
     settle: text(everyone ? "Nobody has anything scheduled" : "Nothing scheduled yet"),
-    proof: everyone ? { roles: ["owner", "co-owner"] } : {},
   });
 }
 
@@ -193,7 +178,6 @@ export function listScopes() {
     open: { web: "scheduled?scope=everyone", phone: `${listPhone}?scope=everyone` },
     settle: text(title),
     proof: {
-      roles: ["owner", "co-owner"],
       visible: ["Everyone's", "Mine", "Avery Finch · Agent runs · Studio desk → Press room"],
     },
   });

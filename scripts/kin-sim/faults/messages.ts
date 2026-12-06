@@ -2,14 +2,16 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import {
+  AuthKinChatScope,
   authScopeRequiredResponse,
-  CLIENT_GUARDED_RPC_SCOPES,
   type KinChatError,
+  kinRpcAccess,
 } from "@t3tools/contracts";
 import ts from "typescript-legacy";
 import { ROOT } from "../../kin-verify/instance.ts";
 import type { SimRule } from "../types.ts";
 import { methodMatches } from "../core/rules.ts";
+import { deviceScopeFailure } from "./authorization.ts";
 
 type Reason = KinChatError["reason"];
 const server = NodePath.join(ROOT, "apps/server/src");
@@ -215,7 +217,73 @@ const specific: Readonly<Record<string, ReadonlyArray<readonly [string, string, 
     [recordRows, ownerOnlyWork],
     ["kin/work/bills.ts", "No such bill."],
   ],
-  "kin.work.party": [workUnavailable],
+  "kin.work.party": [
+    workUnavailable,
+    ["kin/work/ownerClients.ts", "Only the owner or a co-owner can open Clients for you."],
+  ],
+  "kin.docs.editSection": [
+    [
+      "kin/work/docs.ts",
+      "This section changed since you opened it, so your change wasn't saved. Copy what you wrote, then open the doc again.",
+    ],
+  ],
+  "kin.docs.get": [
+    ["kin/work/ownerDocs.ts", "Only the owner or a co-owner can open Docs for you."],
+  ],
+  "kin.docs.history": [
+    ["kin/work/ownerDocs.ts", "Only the owner or a co-owner can open Docs for you."],
+  ],
+  "kin.docs.list": [
+    ["kin/work/ownerDocs.ts", "Only the owner or a co-owner can open Docs for you."],
+  ],
+  "kin.docs.subscribe": [
+    ["kin/work/ownerDocs.ts", "Only the owner or a co-owner can open Docs for you."],
+  ],
+  "kin.files.get": [["kin/files/core.ts", "Avalon Flow couldn't find that file."]],
+  "kin.files.list": [
+    ["kin/files/rpcHandlers.ts", "Avalon Flow is unavailable."],
+    ["kin/files/core.ts", "Avalon Flow couldn't find that file."],
+  ],
+  "kin.files.move": [["kin/files/core.ts", "Avalon Flow couldn't find that file."]],
+  "kin.files.upload": [["kin/files/rpcHandlers.ts", "Avalon Flow is unavailable."]],
+  "kin.host.freeSpace": [["kin/host/rpcHandlers.ts", "Avalon Flow is unavailable."]],
+  "kin.host.restartHandled": [["kin/host/rpcHandlers.ts", "Avalon Flow is unavailable."]],
+  "kin.host.statusList": [
+    ["kin/host/rpcHandlers.ts", "Avalon Flow is unavailable."],
+    ["kin/host/rpcHandlers.ts", "No such org here."],
+  ],
+  "kin.memory.list": [["kin/memory/rpcHandlers.ts", "Avalon Flow is unavailable."]],
+  "kin.memory.restore": [["kin/memory/rpcHandlers.ts", "Avalon Flow is unavailable."]],
+  "kin.memory.setTeamMemory": [["kin/memory/rpcHandlers.ts", "Avalon Flow is unavailable."]],
+  "kin.scheduled.get": [
+    [
+      "kin/scheduled/KinScheduled.ts",
+      "Avalon Flow couldn't open or change Scheduled. Try again in a moment.",
+    ],
+    ["kin/scheduled/KinScheduled.ts", "Avalon Flow couldn't find that scheduled item."],
+  ],
+  "kin.scheduled.list": [
+    [
+      "kin/scheduled/KinScheduled.ts",
+      "Avalon Flow couldn't open or change Scheduled. Try again in a moment.",
+    ],
+  ],
+  "kin.scheduled.runNow": [
+    ["kin/scheduled/KinScheduled.ts", "Avalon Flow couldn't find that scheduled item."],
+  ],
+  "kin.visuals.hosts.allow": [
+    [
+      "kin/chat/KinVisualHosts.ts",
+      "Enter a host name such as tiles.example.com: no address, port or path.",
+    ],
+  ],
+  "kin.why.turns": [
+    ["kin/why/rpcHandlers.ts", "Avalon Flow is unavailable."],
+    ["kin/why/rpcHandlers.ts", "No such org here."],
+  ],
+  "kin.work.setDealStages": [
+    ["kin/work/deals.ts", "Someone changed the stages since you opened them. Look again."],
+  ],
   "kin.work.subscribe": [
     ["kin/streamBehind.ts", "Too many changes waiting. Resume from the last received number."],
   ],
@@ -248,20 +316,26 @@ const wrappers = [
   ["kin/appRequirement.ts", /Effect.fail\(unavailable\)/, [unavailableCopy]],
 ] as const;
 
-export function deviceScopeError(method: string) {
-  if (!Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method))
-    throw new Error(`No guarded RPC scope evidence for ${method}`);
-  const scope = CLIENT_GUARDED_RPC_SCOPES[method as keyof typeof CLIENT_GUARDED_RPC_SCOPES];
-  const auth = read("auth/RpcAuthorization.ts").text;
-  const template = "The authenticated token is missing required scope: ${requiredScope}.";
-  if (!auth.includes("`" + template + "`"))
-    throw new Error("Refresh the simulator's scope refusal from RpcAuthorization.ts");
-  return {
-    _tag: "EnvironmentAuthorizationError",
-    message: template.replace("${requiredScope}", scope),
-    ...authScopeRequiredResponse(scope),
-  } as const;
-}
+const serviceHelpers = {
+  "kin.work.deal": [
+    "kin/work/deals.ts",
+    'refused("Deals are for the owner, co-owners and teammates with Clients on.")',
+    "not_allowed",
+    "Deals are for the owner, co-owners and teammates with Clients on.",
+  ],
+  "kin.work.deals": [
+    "kin/work/deals.ts",
+    'refused("Deals are for the owner, co-owners and teammates with Clients on.")',
+    "not_allowed",
+    "Deals are for the owner, co-owners and teammates with Clients on.",
+  ],
+  "kin.memory.list": [
+    "kin/memory/MemoryChanges.ts",
+    'refused("not_found", "Avalon Flow record not found.")',
+    "not_found",
+    "Avalon Flow record not found.",
+  ],
+} as const;
 
 function fromCall(file: string, helper: string, message: string): SourceMessage {
   const source = read(file);
@@ -383,7 +457,33 @@ export function chatReasonMessages() {
 }
 
 export function messageExamples(method: string) {
-  return handlerMessages().get(method) ?? [];
+  const examples = handlerMessages().get(method) ?? [];
+  const helper = serviceHelpers[method as keyof typeof serviceHelpers];
+  if (!helper) return examples;
+  const [file, call, reason, message] = helper;
+  const source = read(file);
+  const offset = source.text.indexOf(call);
+  if (offset < 0) throw new Error(`Refresh server message provenance: ${file}: ${message}`);
+  return [
+    ...examples,
+    {
+      tag: "KinChatError",
+      reason,
+      message,
+      source: `${file}:${source.getLineAndCharacterOfPosition(offset).line + 1}`,
+    },
+  ];
+}
+
+function ownerLevelRefusal() {
+  const file = "kin/refusalWords.ts";
+  const copy = /ownerOnly: "([^"]+)"/.exec(read(file).text)?.[1];
+  if (
+    copy === undefined ||
+    !read("kin/rpcHandlers.ts").text.includes("refusal(REFUSAL_WORDS.ownerOnly)")
+  )
+    throw new Error(`Refresh server message provenance: ${file}`);
+  return copy;
 }
 
 export function lintRuleMessage(rule: SimRule, methods: ReadonlyArray<string>) {
@@ -417,17 +517,29 @@ export function lintRuleMessage(rule: SimRule, methods: ReadonlyArray<string>) {
         `The saved standing rules are ${action.error.sizeBytes} bytes, above the ${action.error.maxBytes}-byte limit; replace them with a shorter rulebook.`
     )
       continue;
-    if (
-      _tag === "EnvironmentAuthorizationError" &&
-      Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
-    ) {
-      const real = deviceScopeError(method);
+    if (_tag === "EnvironmentAuthorizationError") {
+      const scopeFailure = deviceScopeFailure(method);
+      const roleRefusal = kinRpcAccess(method);
+      const expected =
+        scopeFailure && message === scopeFailure.message
+          ? scopeFailure
+          : roleRefusal !== undefined && roleRefusal !== "person" && message === ownerLevelRefusal()
+            ? authScopeRequiredResponse(AuthKinChatScope)
+            : undefined;
       if (
-        message === real.message &&
+        expected === scopeFailure &&
+        expected &&
+        !read("auth/RpcAuthorization.ts").text.includes(
+          "`The authenticated token is missing required scope: ${requiredScope}.`",
+        )
+      )
+        throw new Error("Refresh server message provenance: auth/RpcAuthorization.ts");
+      if (
+        expected &&
         "requiredScope" in action.error &&
-        action.error.requiredScope === real.requiredScope &&
         "requiredPermission" in action.error &&
-        action.error.requiredPermission === real.requiredPermission
+        action.error.requiredScope === expected.requiredScope &&
+        action.error.requiredPermission === expected.requiredPermission
       )
         continue;
     }

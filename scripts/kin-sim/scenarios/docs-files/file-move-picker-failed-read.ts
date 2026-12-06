@@ -13,7 +13,7 @@ export default scenario({
   },
   steps: [
     tap(button("More actions for Clients")),
-    tap("menuitem=Move to…"),
+    tap("role:menuitem:Move to…"),
     tap(button("Company")),
   ],
   settle: { text: "css=[role=dialog] li[role=status]" },

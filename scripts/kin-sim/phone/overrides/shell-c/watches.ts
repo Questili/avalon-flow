@@ -24,23 +24,26 @@ const look = (index: number) => ({
 
 export const watchRecipes: Readonly<Record<string, PhoneOverride>> = {
   ...Object.fromEntries(
-    Object.entries(failures).flatMap(([name, [rules, witness]]) => [
-      ["watches.log-failed-" + name, at(route, witness, { rules: [rules(log)] })],
-      [
-        "watches.list-failed-" + name,
-        {
-          unavailable:
-            "What Avalon Flow checked now reads kin.watches.log, not kin.watches.list. The latter has no list error UI here.",
-        },
-      ],
-      [
-        "watches.detail-failed-" + name,
-        at(task, witness, {
-          rules: [watches, rules("kin.watches.look")],
-          steps: [wait(watching), tap(watching), tap("Look now")],
-        }),
-      ],
-    ]),
+    (["offline", "busy", "device-refused", "gone"] as const).flatMap((name) => {
+      const [rules, witness] = failures[name];
+      return [
+        ["watches.log-failed-" + name, at(route, witness, { rules: [rules(log)] })],
+        [
+          "watches.list-failed-" + name,
+          {
+            unavailable:
+              "What Avalon Flow checked now reads kin.watches.log, not kin.watches.list. The latter has no list error UI here.",
+          },
+        ],
+        [
+          "watches.detail-failed-" + name,
+          at(task, witness, {
+            rules: [watches, rules("kin.watches.look")],
+            steps: [wait(watching), tap(watching), tap("Look now")],
+          }),
+        ],
+      ];
+    }),
   ),
   "watches.loading": at(
     route,

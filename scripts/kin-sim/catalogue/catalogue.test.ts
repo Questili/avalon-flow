@@ -62,8 +62,8 @@ describe("catalogue", () => {
         ),
       ) as string[],
     );
-    expect(authored.size).toBeGreaterThanOrEqual(3_321);
     expect([...authored].filter((id) => resolution(id).status === "unknown")).toEqual([]);
+    expect(canonicalCovers(authored, inventory, aliases).size).toBeGreaterThanOrEqual(2_533);
     for (const [id, alias] of Object.entries(aliases)) {
       expect(ids.has(id)).toBe(false);
       if ("id" in alias) {

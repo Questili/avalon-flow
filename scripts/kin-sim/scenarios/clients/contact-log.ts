@@ -1,14 +1,23 @@
 import { loggedNote, loggedTouch, withTouches } from "./client-fixtures.ts";
-import { clientRoute, fail, fill, hold, ids, phoneClient, scene, see, tap } from "./shared.ts";
+import {
+  fail,
+  disabled,
+  checkDisabled,
+  clientRoute,
+  fill,
+  hold,
+  ids,
+  phoneClient,
+  scene,
+  tap,
+} from "./shared.ts";
 
-const lastContact = "role=button[name=/^Last contact/]";
+const lastContact = "Last contact";
 const showLog = tap(lastContact);
 const webOnly = { web: clientRoute };
 const open = { web: clientRoute, phone: `${phoneClient} → Last contact` };
 const log = (...states: string[]) => ids("web.client-last-contact", ...states);
-const disabledSubmit = 'role=button[name="Log it"][disabled=true]';
-const saveRefusal = "This client is closed for new contact entries.";
-const removeRefusal = "Only the person who logged this contact can remove it.";
+const removeRefusal = "Only whoever logged it, the owner or a co-owner removes a contact.";
 const note = fill("What happened", loggedNote);
 
 export const empty = scene("contact-log-empty", {
@@ -53,7 +62,7 @@ export const removeFailed = scene("contact-log-remove-refused", {
   covers: log("banner-error"),
   open,
   setup: withTouches([loggedTouch()], fail("kin.work.removeTouch", "not_allowed", removeRefusal)),
-  steps: [showLog, tap("role=button[name=/^Remove: Call/]")],
+  steps: [showLog, tap('css=button[aria-label^="Remove: Call"]')],
   settle: removeRefusal,
 });
 
@@ -70,20 +79,6 @@ export const pending = scene("contact-log-pending", {
   covers: log("pending-kin-clients-touchsave", "pending-kin-clients-touchsave-2"),
   open: webOnly,
   rules: [hold("kin.work.logTouch")],
-  steps: [
-    tap("Log contact"),
-    note,
-    tap("Log it"),
-    see('role=button[name="Cancel"][disabled=true]'),
-  ],
-  settle: disabledSubmit,
-});
-
-export const failed = scene("contact-log-save-refused", {
-  title: "Logging contact is refused",
-  covers: log("failed-failed", "banner-error-2"),
-  open: webOnly,
-  rules: [fail("kin.work.logTouch", "not_allowed", saveRefusal)],
-  steps: [tap("Log contact"), note, tap("Log it")],
-  settle: saveRefusal,
+  steps: [tap("Log contact"), note, tap("Log it"), checkDisabled("button:Cancel")],
+  settle: [disabled("button:Log it")],
 });

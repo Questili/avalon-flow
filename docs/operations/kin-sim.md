@@ -1,6 +1,6 @@
 # Inspect Avalon Flow states with kin-sim
 
-The simulator is an isolated, seeded verify-kin host. The real app pairs and signs in normally. The simulator can change what the host sends: for example, make Tasks load slowly, close a socket after one item, or replay a chat from a tape.
+The simulator is an isolated, seeded verify-kin host. The real app pairs, signs in and reads from the host normally. Use the simulator to hold a loading state, return a declared failure, replay a chat, or build a world much larger than the seed.
 
 From the repository root:
 
@@ -8,31 +8,62 @@ From the repository root:
 sim() { node scripts/kin-sim.ts --instance screen-review "$@"; }
 sim up --seed lifecycle
 sim panel
+# When finished:
+sim down
 ```
 
-Open the panel at the printed loopback URL. Open the app on the separate web address. For seeded roles and browser steps, use `node scripts/kin-verify.ts --instance screen-review as <person> web …`.
+The default web build is Avalon Flow with the web and host brand scopes and `VITE_KIN_WEB_ONLY=1`. Startup requires the external build cache and verifies the compiled web assets before serving them. There is no fallback to stock T3 Code. Use `up --unbranded` only for a stock control. The panel uses the loopback control address; the app uses its separate web address. For an interactive seeded role, see [verify-kin](../../.agents/skills/verify-kin/SKILL.md).
 
-| Command                                                                                                 | What it does                                                                  |
-| ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `up [--seed lifecycle]`                                                                                 | Start the named host and print its app and control addresses.                 |
-| `down`                                                                                                  | Stop only that instance.                                                      |
-| `panel`                                                                                                 | Print the control page URL.                                                   |
-| `rules set <file.json>` / `rules clear`                                                                 | Replace or clear the ordered rules. The first match wins.                     |
-| `tape record <new-path>` / `tape stop` / `tape load <path>`                                             | Record and load encoded RPC traffic. Choose a tape rule to replay it.         |
-| `clock <scale>`                                                                                         | Change wire speed. 0 pauses; 0.1 makes gaps ten times longer.                 |
-| `offline <ms>` / `online` / `drop`                                                                      | Refuse upgrades temporarily, bring them back, or close current sockets.       |
-| `scenario list` / `scenario apply <id>`                                                                 | List authored scenarios or prepare one and print its route and steps.         |
-| `coverage`                                                                                              | Count catalogue states covered by authored scenarios, without a running host. |
-| `capture --surface web [--only ids] [--out dir]` / `gallery <run dir> [--against <run dir>] [--sheets]` | Capture scenarios and build a gallery, or compare existing runs.              |
+## Shape a response
 
-`state` and `methods` show the live rule state and actual method contracts. To generate the static fault checklist, run `node scripts/kin-sim/faults/generate.ts`; output goes into the ignored `.generated/kin-sim/faults/` directory. Add `--check` to check a previously generated copy.
+| Command                                                                     | What it does                                                                                                                                 |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rules set <file.json>` / `rules clear`                                     | Replace or clear the ordered RPC rules. First match wins. Use `methods` to see error contracts, and `faults matrix <method>` for examples.   |
+| `http-rules set <file.json>` / `http-rules clear`                           | Shape matching HTTP paths independently of RPCs.                                                                                             |
+| `offline <ms>` / `online` / `drop [conn]` / `stall <ms> [conn]`             | Refuse new sockets, restore upgrades, close a socket, or leave it open without traffic.                                                      |
+| `client-offline true\|false`                                                | Record device-network intent separately from a healthy or failed host. Intent alone is not a device-offline test.                            |
+| `tape record <new-path>` / `tape stop` / `tape load <path>` / `tape unload` | Record and load encoded wire traffic. Enable a tape rule to replay it.                                                                       |
+| `clock <scale>`                                                             | Change wire speed. Zero pauses; 0.1 makes gaps ten times longer. This is not the calendar clock.                                             |
+| `scenario list` / `scenario apply <id>`                                     | List recipes, or prepare one and print its route and steps. This does not drive the client.                                                  |
+| `faults lint [id]`                                                          | Flag fail and replace rules that lack server-copy or contract evidence. A valid wire shape alone does not prove the real handler returns it. |
 
-## Add a scenario
+For a Files-specific recipe, launch the isolated host with `KIN_FILES_ENABLED=true` when the scenario needs the Files surface. Leave it unset to inspect the default-off state.
 
-Create `scripts/kin-sim/scenarios/<area>/<name>.ts` with a default export typed as `SimScenario`. Give it an ID, title, seeded role, route, and a settle condition. Name only the catalogue entries it actually shows in `covers`. Setup runs before fault rules; use `sim.rpc` and the scripted `sim.agentSay` to prepare invented data. To test a tape, record before opening the relevant page, then load that tape and specify the methods to replay.
+Rules can delay, hang, pace, replace, synthesize or replay a response. Streams can fail after a number of items or be paced by bytes. Use an explicit malformed-response rule to probe decoder recovery; do not pass malformed data as an ordinary declared error. See the [fault checklist](../../scripts/kin-sim/faults/README.md) and `state` for hit counts.
 
-Capture normally owns its own disposable instances. Pass `--reuse-instance <name>` with `--surface web` to use an already running, unshaped simulator for the read-only examples or compatible scenarios. You still own its teardown. Use a fresh output directory. The run has one manifest and one versioned kit format; phone boxes are in points and web boxes in CSS pixels, both measured from the image's top left.
+## Capture and count proof
 
-## Safety
+```sh
+node scripts/kin-sim.ts capture --surface web --only <id,id> --jobs 1 --audit-host --out /absolute/new/run
+node scripts/kin-sim.ts coverage /absolute/new/run
+node scripts/kin-sim.ts gallery /absolute/new/run --against /absolute/previous/run --sheets
+```
 
-Keep the control server on loopback. Use the served panel by default. To open a file, use `sim panel --file <new-path.html>`: it contains a local capability for this launch, so do not share it, and regenerate it after a restart. Use invented test data, no paid models, and never a live host or real userdata. The host advertises an invented label; set `T3CODE_ENVIRONMENT_LABEL` at launch to use a different invented label. Capture rejects hosts without a verified launch label. Native capture requires an authorized bound device launcher; `--surface web` does not drive a device. Stop the named instance when finished.
+Web capture defaults to light and dark at 390 and 1440 CSS pixels. Use `--web-poses light-1440` for a quick check; it cannot prove a four-pose state. Owned hosts are disposable; `--snapshot-seed` can share baseline seed data between owned hosts but not for custom instants or zones. `--reuse-instance <name>` is for a clean, read-only web lane you own. It refuses missing or stock brand receipts unless you explicitly pair `up --unbranded` with `capture --unbranded`. That control produces no accepted poses. Stop a reused host yourself.
+
+Before accepting a web pose, capture checks the same declared visible, hidden and disabled anchors in a fresh browser context at the scenario's base route, with the same role, theme and width, before setup, rules and steps. If the anchors still pass, or the control cannot be evaluated, the manifest records **unproven** and no pose is accepted. The intended pose must still pass the browser witness and expected rule-hit checks. Target a state-specific control or text, not a heading that is present before the state changes. The stock control uses the build receipt, not a second browser or a second build per pose. A narrower or later control cannot substitute for a failed one.
+
+Each accepted pose has `shot.png` and `kit.json`. The latter includes the measured design input and `designChecks`: single-screen findings, scale usage, outliers and control density. These are review candidates, not product verdicts. For cross-theme, skeleton, and text-scale comparisons, run `node scripts/kin-sim/kit/web/design-run.ts <run> --out <new-dir> --plan <json>`. A run at two widths is not a text-scale ladder. `--resume` resumes only compatible, measured web receipts; older captures don't acquire proof by being resumed.
+
+The CLI and gallery report the same units: catalogue ID × permitted role, separated by product and surface.
+
+- **Catalogued:** the ID is in the current inventory for that role and surface. `node scripts/kin-sim/catalogue/generate.ts --stats` reports the inventory without writing; use `--check` to verify the tracked inventory.
+- **Authored:** at least one declaration for that role and surface names the ID or an equivalent alias. Excluded and unknown IDs do not count.
+- **Executable:** at least one applicable recipe passes its runner's preflight, including both web width variants or the native route/witness plan. This does not promise a route, callback or witness will succeed at runtime.
+- **Proven:** in the named run only, the same web scenario, role and build have all four accepted poses, screenshots and measured kits. One witness cannot credit multiple unrelated state IDs. Legacy, partial, stock, inconclusive and failed captures do not count. No named run means zero proven. Phone and desktop do not yet produce comparable differential receipts and therefore report zero proven.
+
+The gallery's picture browser and historical counts are separate from proof. Role declarations come from the current catalogue, not from this command testing server permissions. A fixture only proves the state that was rendered, not that production naturally returns the shaped response.
+
+## Other capture lanes
+
+- **Time and data:** a recipe can set a UTC instant, IANA time zone and locale. Run `prove-time … --with-negative` for an existing clock proof. The server/browser clock is distinct from wire speed; native time capture still refuses until the Hermes adapter is wired. See [time and stress data](../../scripts/kin-sim/time/README.md).
+- **Roles:** `node scripts/kin-sim/roles/cli.ts coverage --details` lists derived and original recipe candidates. A role candidate is not a runtime permission proof. Review unavailable reasons and avoid inferring a lead or teammate view from an owner capture.
+- **Desktop:** `capture --surface desktop --plan` lists recipes and explicit unavailable states without launching Electron. Native captures need explicit opt-in and do not borrow a web brand receipt.
+- **Phone:** use a separately authorized bound device and its own [capture setup](../../scripts/kin-sim/phone/README.md). The four poses use light/dark and normal/largest text. A managed Metro brand receipt identifies the JavaScript bundle, not the installed app icon, OS identity, or entitlements.
+- **Motion and brand:** use [motion review](../../scripts/kin-sim/review/README.md) for interaction packets and [brand sweep](../../scripts/kin-sim/brand/README.md) for targeted build checks. Neither adds four-pose proof to a catalogue entry.
+
+## Add a scenario safely
+
+Add a default `SimScenario` under `scripts/kin-sim/scenarios/<area>/` with an ID, seeded role, route and settle condition. Use the shared route and locator vocabulary; dedicated setup callbacks can seed invented data but shouldn't replace the witness. Prefer one precise state claim. Run the real client with and without the shaping or action before relying on the pictures.
+
+Never use a real host, real userdata or a paid model. The panel file, if exported, contains a launch-local capability; do not share it. Use the invented default host label and `--audit-host` before keeping pictures. Write elsewhere than the checkout and live data folders. Stop only your named simulator.

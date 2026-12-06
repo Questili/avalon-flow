@@ -15,7 +15,8 @@ import {
 } from "./manifest.ts";
 import { motionNumbers, thumbnail } from "./motion-analysis.ts";
 import { fixBrowserDate } from "./browser-clock.ts";
-import { listScenarios, parsePhonePoses } from "./run.ts";
+import { brandState } from "../brand/state.ts";
+import { assertReusableWebBrand, listScenarios, parsePhonePoses, parseWebPoses } from "./run.ts";
 
 it("accepts a comma-separated subset of native poses, not browser sizes or empty selections", () => {
   expect([...parsePhonePoses("light-normal, dark-largest, light-normal")]).toEqual([
@@ -24,6 +25,19 @@ it("accepts a comma-separated subset of native poses, not browser sizes or empty
   ]);
   expect(() => parsePhonePoses("light-390")).toThrow("Unknown phone pose");
   expect(() => parsePhonePoses("")).toThrow("Unknown phone pose");
+});
+
+it("rejects implicit stock and unknown web build reuse, even with the same source commit", () => {
+  const commit = "a".repeat(40);
+  const branded = brandState(commit, "web", "b".repeat(64));
+  const stock = brandState(commit, "web");
+  expect(() => assertReusableWebBrand(branded)).not.toThrow();
+  expect(() => assertReusableWebBrand(stock)).toThrow("no Avalon Flow web brand receipt");
+  expect(() => assertReusableWebBrand(undefined)).toThrow("no Avalon Flow web brand receipt");
+  expect(() => assertReusableWebBrand(stock, true)).not.toThrow();
+  expect(() => assertReusableWebBrand(branded, true)).toThrow("needs an instance started");
+  expect([...parseWebPoses("dark-390,light-1440,dark-390")]).toEqual(["dark-390", "light-1440"]);
+  expect(() => parseWebPoses("light-normal")).toThrow("Unknown web pose");
 });
 
 it("discovers the ten runnable web examples with independent role and screen declarations", async () => {

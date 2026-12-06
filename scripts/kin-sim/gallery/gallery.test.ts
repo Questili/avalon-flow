@@ -357,6 +357,19 @@ it("renders a collision-free numbered layer, one highlighted box, and sortable s
         await page.getByRole("heading", { name: "Coverage", exact: true }).waitFor();
         const summary = await page.locator("#page .lead").first().innerText();
         assert.include(summary, built.catalogue.length.toLocaleString("en") + " catalogue entries");
+        const accounting = page.locator("#page .score-table").first();
+        const tierLabels = ["Catalogued", "Authored", "Executable", "Proven"];
+        assert.deepStrictEqual(
+          await accounting.getByRole("columnheader").allTextContents(),
+          width === 390
+            ? ["Surface and role", ...tierLabels]
+            : ["Product", "Surface", "Role", ...tierLabels],
+        );
+        assert.isTrue(await accounting.evaluate((node) => node.scrollWidth <= node.clientWidth));
+        const proven = await accounting.locator("tbody td:last-child").allTextContents();
+        assert.isNotEmpty(proven);
+        assert.isTrue(proven.every((count) => count === "0"));
+
         await page.close();
       }
     } finally {

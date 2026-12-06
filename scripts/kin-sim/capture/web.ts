@@ -2,19 +2,29 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { webPoseDevice } from "../kit/web/pose.ts";
+import * as Schema from "effect/Schema";
 import type { BrowserContext, Page } from "playwright-core";
 import { TIME_ZONE } from "../../kin-lookbook/capture.ts";
 import { SIZES } from "../../kin-lookbook/manifest.ts";
 import { openWeb } from "../../kin-verify/web.ts";
 import { browserClock, browserTime, fixBrowserDate } from "./browser-clock.ts";
 import { applyControls, type Host, personFor } from "./host.ts";
+import type { SimBrand } from "../brand/state.ts";
+import { screenDesign } from "../kit/web/design.ts";
 import { measureBrandedWeb } from "../brand/kit.ts";
 import { scorecard } from "../kit/web/review.ts";
 import { startMotion } from "./motion.ts";
 import { motionBrowser } from "./motion-browser.ts";
-import type { SimScenario, Theme, WebAction, WebAnchor } from "../types.ts";
-import { checkAnchor, inViewport, settleWeb, webAction, webTimeout } from "./web-actions.ts";
 import { applyDeviceNetwork, setHttpFaults } from "../faults/web-network.ts";
+import type { SimScenario, Theme, WebAction, WebAnchor, WebWitnessReceipt } from "../types.ts";
+import {
+  checkAnchor,
+  inViewport,
+  settleWeb,
+  webAction,
+  webTimeout,
+  WitnessMismatch,
+} from "./web-actions.ts";
 import { webUrl } from "./web-route.ts";
 
 export const webSizes = SIZES.map(({ width, height }) => ({ width, height }));
@@ -56,6 +66,105 @@ const selectWitness = (scenario: SimScenario, width: number): ReadonlyArray<WebA
   );
 };
 
+const privateLocator =
+  /^(?:(?:role|alert|alertdialog|button|checkbox|combobox|dialog|heading|key|link|menuitem|message|option|partial|searchbox|sim|status|switch|tab|textbox)=|(?:combobox|dialog-button|menuitem|switch):)/;
+
+function checkLocator(target: string) {
+  if (!target.trim() || target.split(" › ").some((part) => privateLocator.test(part)))
+    throw new Error(`Unsupported web locator "${target}"; use role:, text:, contains:, or css:`);
+}
+
+const knownActions = new Set(["tap", "type", "wait", "scroll"]);
+
+export function preflightWeb(scenario: SimScenario, width: number) {
+  const route = scenario.open.web;
+  if (!route) throw new Error(`${scenario.id} has no web route`);
+  if (
+    !route.startsWith("chat:") &&
+    (route.startsWith("//") ||
+      new URL(route, "http://localhost/kin/").origin !== "http://localhost")
+  )
+    throw new Error(`Expected an isolated Kin route: ${route}`);
+
+  const proof = scenario.webProof;
+  const anchors = selectWitness(scenario, width);
+  if (!anchors.some((anchor) => !anchor.hidden))
+    throw new Error("No positive web witness was declared");
+  const check = (anchor: WebAnchor) => {
+    checkLocator(anchor.target);
+    if (anchor.within !== undefined) checkLocator(anchor.within);
+  };
+  for (const anchor of anchors) check(anchor);
+  if (proof?.setupAfter) check(proof.setupAfter.anchor);
+
+  const time = browserTime(scenario, TIME_ZONE);
+  const poseSteps =
+    (width === 390 ? proof?.narrowSteps : undefined) ?? proof?.steps ?? scenario.steps;
+  const steps = [...(proof?.before ?? []), ...(poseSteps ?? []), ...(proof?.after ?? [])];
+  for (const step of steps) {
+    if (step.do === "check") check(step.anchor);
+    else if (step.do === "resize" || step.do === "reload") continue;
+    else if (step.do === "files") {
+      if (!proof?.file || !step.names.length) throw new Error("File action needs a fixture");
+    } else {
+      if (!knownActions.has(step.do)) throw new Error(`Unsupported web step: ${step.do}`);
+      if (step.target !== undefined) checkLocator(step.target);
+      if (step.do === "tap" && !step.target) throw new Error("Tap needs a target");
+      if (step.do === "type" && (!step.target || step.value === undefined))
+        throw new Error("Type needs a target and value");
+    }
+  }
+  const fastForward = steps.some(
+    (step) => "target" in step && step.target === "browser:fast-forward",
+  );
+  if (scenario.motion && (time.epoch !== undefined || fastForward))
+    throw new Error(
+      "Motion capture needs an unmodified browser timeline; remove scenario.at and browser:fast-forward or disable motion",
+    );
+  return { route, proof, anchors, ...time, poseSteps, steps, fastForward };
+}
+
+export function isBrandedWeb(brand: SimBrand | undefined) {
+  return (
+    brand?.variant === "avalon-flow" &&
+    brand.profile === "web" &&
+    /^[a-f0-9]{40}$/.test(brand.sourceCommit) &&
+    /^[a-f0-9]{64}$/.test(brand.brandingDigest ?? "") &&
+    Array.isArray(brand.scopes) &&
+    brand.scopes.includes("web") &&
+    brand.scopes.includes("host") &&
+    brand.switches?.VITE_KIN_WEB_ONLY === "1"
+  );
+}
+
+export class UnprovenWebCapture extends Schema.TaggedError<UnprovenWebCapture>()(
+  "UnprovenWebCapture",
+  { message: Schema.String, cause: Schema.optionalKey(Schema.Unknown) },
+) {}
+
+const isWitnessMismatch = Schema.is(WitnessMismatch);
+export const isUnprovenWebCapture = Schema.is(UnprovenWebCapture);
+
+async function checkWitness(page: Page, anchors: ReadonlyArray<WebAnchor>, sample = false) {
+  for (const anchor of anchors)
+    if (anchor.scroll && !anchor.hidden) {
+      await checkAnchor(page, anchor, true, sample);
+    }
+  for (const anchor of anchors) await checkAnchor(page, { ...anchor, scroll: false }, true, sample);
+}
+
+export async function rejectBaseWitness(page: Page, anchors: ReadonlyArray<WebAnchor>) {
+  try {
+    await checkWitness(page, anchors, true);
+  } catch (error) {
+    if (isWitnessMismatch(error)) return;
+    throw error;
+  }
+  throw new UnprovenWebCapture({
+    message: "The same witness passed on the base state before setup, rules and steps",
+  });
+}
+
 async function blankPdf(page: Page) {
   const pdfs = page
     .locator(
@@ -89,37 +198,116 @@ export function captureRuleHits(
   return observed;
 }
 
+type SignedIn = Awaited<ReturnType<typeof signInWeb>>;
+
+function webContext(
+  host: Host,
+  signedIn: SignedIn,
+  scenario: SimScenario,
+  pose: WebPose,
+  plan: ReturnType<typeof preflightWeb>,
+) {
+  return async (url: URL) => {
+    const context: BrowserContext = await signedIn.browser.newContext({
+      ...(plan.proof?.public ? {} : { storageState: signedIn.storageState }),
+      viewport: { width: pose.width, height: pose.height },
+      colorScheme: pose.theme,
+      reducedMotion: scenario.motion ? "no-preference" : "reduce",
+      ...webPoseDevice(pose.width),
+      ...plan.context,
+    });
+    try {
+      context.setDefaultTimeout(webTimeout);
+      context.setDefaultNavigationTimeout(25_000);
+      if (plan.epoch === undefined && host.screenAt !== undefined && !plan.fastForward)
+        await context.addInitScript(fixBrowserDate(host.screenAt));
+      await context.addInitScript(
+        ({ key, theme, origin }) => {
+          if (location.origin === origin) localStorage.setItem(key, theme);
+        },
+        { key: themeKey, theme: pose.theme, origin: url.origin },
+      );
+      return context;
+    } catch (error) {
+      await context.close();
+      throw error;
+    }
+  };
+}
+
+export async function runWebBaseControl(
+  host: Host,
+  signedIn: SignedIn,
+  scenario: SimScenario,
+  pose: WebPose,
+): Promise<WebWitnessReceipt> {
+  const plan = preflightWeb(scenario, pose.width);
+  if (!isBrandedWeb(host.brand))
+    throw new UnprovenWebCapture({
+      message: "Unbranded build marker: no branded Avalon Flow web receipt",
+    });
+  if (plan.epoch !== undefined && !host.setScreenAt)
+    throw new Error("A scenario instant requires an owned, time-enabled simulator host");
+  if (plan.epoch !== undefined) await host.setScreenAt!(plan.epoch);
+  await reset(host);
+  try {
+    const baseUrl = await webUrl(host, scenario.as, plan.route, {});
+    const base = await webContext(host, signedIn, scenario, pose, plan)(baseUrl);
+    try {
+      const page = await base.newPage();
+      await browserClock(page, plan.epoch, plan.fastForward, async () => {
+        throw new Error("The base control must not advance the scenario clock");
+      });
+      const response = await page.goto(baseUrl.href, { waitUntil: "networkidle", timeout: 10_000 });
+      const actual = new URL(page.url());
+      if (
+        !response?.ok() ||
+        actual.origin !== baseUrl.origin ||
+        ((plan.proof?.exactPath || (!plan.proof?.public && actual.pathname === "/pair")) &&
+          actual.pathname !== baseUrl.pathname)
+      )
+        throw new Error("Base route did not load the isolated app");
+      await page
+        .locator("#root > :not(#boot-shell)")
+        .first()
+        .waitFor({ state: "attached", timeout: 5000 });
+      if (await page.locator("#boot-error").isVisible()) throw new Error("Base app did not boot");
+      await page.bringToFront();
+      await rejectBaseWitness(page, plan.anchors);
+    } finally {
+      await base.close();
+    }
+  } catch (error) {
+    if (isUnprovenWebCapture(error)) throw error;
+    throw new UnprovenWebCapture({
+      message: `Base control inconclusive: ${String(error).split("\n")[0]}`,
+      cause: error,
+    });
+  }
+  return { base: "rejected", unbranded: "rejected" };
+}
+
 export async function runWeb(
   host: Host,
-  signedIn: Awaited<ReturnType<typeof signInWeb>>,
+  signedIn: SignedIn,
   scenario: SimScenario,
   source: string,
   pose: WebPose,
   dir: string,
   audit?: (shot: Buffer) => Promise<void>,
+  differential = false,
 ) {
-  const route = scenario.open.web;
-  if (route === undefined) throw new Error(`${scenario.id} has no web route`);
-  const proof = scenario.webProof;
-  const anchors = selectWitness(scenario, pose.width);
-  if (!anchors.some((anchor) => !anchor.hidden))
-    throw new Error("No positive web witness was declared");
-
-  const { epoch, context: timeContext } = browserTime(scenario, TIME_ZONE);
-  const poseSteps =
-    (pose.width === 390 ? proof?.narrowSteps : undefined) ?? proof?.steps ?? scenario.steps;
-  const steps = [...(proof?.before ?? []), ...(poseSteps ?? []), ...(proof?.after ?? [])];
-  const fastForward = steps.some(
-    (step) => "target" in step && step.target === "browser:fast-forward",
-  );
-  if (scenario.motion && (epoch !== undefined || fastForward))
-    throw new Error(
-      "Motion capture needs an unmodified browser timeline; remove scenario.at and browser:fast-forward or disable motion",
-    );
+  const plan = preflightWeb(scenario, pose.width);
+  const { route, proof, anchors, epoch, poseSteps, steps, fastForward } = plan;
   if (epoch !== undefined && !host.setScreenAt)
     throw new Error("A scenario instant requires an owned, time-enabled simulator host");
-  if (epoch !== undefined) await host.setScreenAt!(epoch);
-  await reset(host);
+  const witnessControls = differential
+    ? await runWebBaseControl(host, signedIn, scenario, pose)
+    : undefined;
+  if (!differential) {
+    if (epoch !== undefined) await host.setScreenAt!(epoch);
+    await reset(host);
+  }
   const preparation = proof?.setupAfter ? undefined : await scenario.setup?.(host.sim);
   const url = await webUrl(
     host,
@@ -128,25 +316,8 @@ export async function runWeb(
     preparation?.routeValues ?? {},
   );
   await NodeFSP.mkdir(dir, { recursive: true });
-  const context: BrowserContext = await signedIn.browser.newContext({
-    ...(proof?.public ? {} : { storageState: signedIn.storageState }),
-    viewport: { width: pose.width, height: pose.height },
-    colorScheme: pose.theme,
-    reducedMotion: scenario.motion ? "no-preference" : "reduce",
-    ...webPoseDevice(pose.width),
-    ...timeContext,
-  });
+  const context = await webContext(host, signedIn, scenario, pose, plan)(url);
   try {
-    context.setDefaultTimeout(webTimeout);
-    context.setDefaultNavigationTimeout(25_000);
-    if (epoch === undefined && host.screenAt !== undefined && !fastForward)
-      await context.addInitScript(fixBrowserDate(host.screenAt));
-    await context.addInitScript(
-      ({ key, theme, origin }) => {
-        if (location.origin === origin) localStorage.setItem(key, theme);
-      },
-      { key: themeKey, theme: pose.theme, origin: url.origin },
-    );
     if (steps.some((step) => "target" in step && step.target === "Copy text"))
       await context.grantPermissions(["clipboard-write"], { origin: url.origin });
     if (scenario.motion) await context.addInitScript(motionBrowser);
@@ -236,8 +407,7 @@ export async function runWeb(
         (proof?.exactPath && new URL(page.url()).pathname !== url.pathname)
       )
         throw new Error(`Unexpected route: ${new URL(page.url()).pathname}`);
-      for (const anchor of anchors) if (anchor.scroll) await checkAnchor(page, anchor, false);
-      for (const anchor of anchors) await checkAnchor(page, anchor);
+      await checkWitness(page, anchors);
       const last = (await host.sim.state()).ruleHits ?? {};
       const expected = proof?.expectedRules ?? [
         ...new Set([
@@ -258,6 +428,7 @@ export async function runWeb(
       const dark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
       if (dark !== (pose.theme === "dark")) throw new Error(`Theme did not reach ${pose.theme}`);
       const note = (await blankPdf(page)) ? "PDF area not drawn by this browser" : undefined;
+      if (note && differential) throw new UnprovenWebCapture({ message: note });
       const shot = await page.screenshot({
         scale: "css",
         caret: "hide",
@@ -269,25 +440,31 @@ export async function runWeb(
       recording = undefined;
       if (motion) await motion.stop();
       const { kit, brandLeakCount } = await measureBrandedWeb(page, dir, shot);
-      if (note) {
-        const file = NodePath.join(dir, "kit.json");
-        const raw = JSON.parse(await NodeFSP.readFile(file, "utf8")) as Record<string, unknown>;
-        await NodeFSP.writeFile(
-          file,
-          JSON.stringify({ ...raw, note, findings: [], scorecard: scorecard([]) }),
-        );
-      }
+      const designChecks = { version: 1, ...screenDesign(kit.design) };
+      const file = NodePath.join(dir, "kit.json");
+      const raw = JSON.parse(await NodeFSP.readFile(file, "utf8")) as Record<string, unknown>;
+      await NodeFSP.writeFile(
+        file,
+        JSON.stringify({
+          ...raw,
+          designChecks,
+          ...(note ? { note, findings: [], scorecard: scorecard([]) } : {}),
+        }) + "\n",
+      );
       return {
         brandLeakCount,
         kitSummary: {
           findings: note ? 0 : kit.findings.length,
           targets: kit.targets.targets.length,
+          designFindings: designChecks.findings.length,
         },
+        ...(witnessControls ? { witnessControls, status: "accepted" as const } : {}),
         witness: anchors.filter((anchor) => !anchor.hidden).map((anchor) => anchor.target),
         ruleHits,
         ...(note ? { note } : {}),
       };
     } catch (cause) {
+      if (isUnprovenWebCapture(cause)) throw cause;
       const text = await page
         .locator("body")
         .innerText({ timeout: 3000 })
