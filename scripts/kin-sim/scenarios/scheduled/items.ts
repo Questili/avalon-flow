@@ -147,7 +147,6 @@ export function readOnlyItem() {
       covers: [],
       settle: text("No runs yet."),
       proof: {
-        roles: ["owner", "co-owner"],
         hidden: ["Run now", "Edit", "Pause", "Delete", "Resume"],
       },
     },
@@ -197,7 +196,7 @@ type Command = keyof typeof commandNames;
 function commandSteps(command: Command) {
   const name = commandNames[command];
   return command === "pause" || command === "delete"
-    ? [tap(name), tap(`dialog-button:${name}`)]
+    ? [tap(name), tap(`${name} it? › button:${name}`)]
     : [tap(name)];
 }
 
@@ -233,19 +232,19 @@ export function pendingItem(command: Command) {
 }
 
 export function actionFailed() {
-  const problem = "The studio has already used its runs for today.";
+  const problem = "Avalon Flow couldn't find that scheduled item.";
   return item(
     {
       id: "item-command-refused",
       title: "The run command is refused and the item displays the host's reason",
       covers: ["web.scheduled.banner-error", "phone.scheduled-item.problem"],
       steps: [tap("Run now")],
-      settle: text(problem),
+      settle: text("That isn't there any more."),
       proof: { ruleHit: "kin.scheduled.runNow" },
     },
     row,
     [],
-    [fail("kin.scheduled.runNow", "limit", problem)],
+    [fail("kin.scheduled.runNow", "not_found", problem)],
   );
 }
 

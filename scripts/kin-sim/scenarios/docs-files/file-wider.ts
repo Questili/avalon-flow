@@ -23,7 +23,7 @@ export default scenario({
   steps: [
     tap(shelf),
     tap(button("More actions for " + name)),
-    tap("menuitem=Move to…"),
+    tap("role:menuitem:Move to…"),
     tap(button("Up one folder")),
     tap(button("Company")),
     tap(button("Move here")),

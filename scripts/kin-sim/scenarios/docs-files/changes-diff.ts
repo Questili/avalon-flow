@@ -12,5 +12,5 @@ export default scenario({
   ],
   open: { web: docWeb + "&changes=2", phone: docPhone + " → History → version 2 → See changes" },
   setup: reviseBrief,
-  settle: { text: "partial=Patients can opt in to email" },
+  settle: { text: "contains:Patients can opt in to email" },
 });

@@ -1,5 +1,5 @@
 import { importCsv, importPhone, importWeb, resetImport } from "./import-fixtures.ts";
-import { scenario } from "./support.ts";
+import { fixtureFile, scenario } from "./support.ts";
 
 export default scenario({
   id: "docs-files.import-complete",
@@ -10,6 +10,7 @@ export default scenario({
     phone: importPhone + " → choose Silverleaf clients.csv → Check → Import",
   },
   setup: resetImport,
+  webProof: { file: fixtureFile },
   steps: importCsv,
-  settle: { text: "heading=Imported" },
+  settle: { text: "role:heading:Imported" },
 });

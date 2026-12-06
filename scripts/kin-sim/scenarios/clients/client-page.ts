@@ -24,7 +24,7 @@ const open = { web: clientRoute, phone: phoneClient };
 const scope = { key: clientKey };
 const callName = "Nina Bell";
 const historyOpen = { web: clientRoute, phone: `${phoneClient} → History` };
-const history = [tap('role=button[name="History"]')];
+const history = [tap("role:button:History")];
 const work = "kin.work.party";
 
 function readState(id: string, title: string, phoneState: string, rule: SimRule, settle: string) {
@@ -51,18 +51,17 @@ export const failed = readState(
   noAnswer(work, scope),
   "Couldn't load this client. Check your connection to the server and try again.",
 );
-export const gone = readState(
-  "gone",
-  "A previously valid client link is gone",
-  "gone-after-load",
-  fail(work, "not_found", "This client is gone.", scope),
-  "This client doesn't exist or isn't shared with you.",
-);
+export const gone = scene("client-gone", {
+  title: "A previously valid client link is gone",
+  covers: ["phone.client.gone-after-load"],
+  open: { web: "clients?client=C-99999", phone: phoneClient.replace("C-1", "C-99999") },
+  settle: "This client doesn't exist or isn't shared with you.",
+});
 export const refused = readState(
   "refused",
   "A private client read is refused",
   "refused",
-  fail(work, "not_allowed", "This client is private.", scope),
+  fail(work, "not_allowed", "Only the owner or a co-owner can open Clients for you.", scope),
   "This client doesn't exist or isn't shared with you.",
 );
 
@@ -70,7 +69,7 @@ export const ownerActions = scene("client-owner-actions", {
   title: "The client actions available to the owner",
   covers: ["phone.client.actions-owner"],
   open: { web: clientRoute, phone: `${phoneClient} → More actions` },
-  steps: [tap('role=button[name="More"]')],
+  steps: [tap("role:button:More")],
   settle: "New invoice",
 });
 
@@ -79,7 +78,7 @@ export const readOnly = scene("client-teammate-read-only", {
   covers: ["phone.client.read-only"],
   as: "teammate",
   open,
-  settle: `role=heading[name="${clientName}"]`,
+  settle: `role:heading:${clientName}`,
 });
 
 export const nextEmpty = scene("client-next-empty", {
@@ -103,8 +102,8 @@ export const seeded = scene("client-next-and-projects", {
   title: "A client with next work and an active project",
   covers: ["phone.client.next", "phone.client.projects"],
   open,
-  steps: [scrollTo("role=button[name=/^Lumen Grove patient booking app\\. At risk/]")],
-  settle: "role=button[name=/^Lumen Grove patient booking app\\. At risk/]",
+  steps: [scrollTo('css=button[aria-label^="Lumen Grove patient booking app. At risk"]')],
+  settle: 'css=button[aria-label^="Lumen Grove patient booking app. At risk"]',
 });
 
 const contact = {
@@ -131,7 +130,7 @@ export const contacts = scene("client-contacts", {
   covers: ["phone.client.contacts"],
   open: { web: clientRoute, phone: `${phoneClient} → Contacts` },
   setup: clientFixture((page) => ({ ...page, contacts: [contact] })),
-  steps: [tap("role=button[name=/^Contacts ./]")],
+  steps: [tap("Contacts")],
   settle: callName,
 });
 
@@ -157,7 +156,7 @@ export const tags = scene("client-tags", {
     ...page,
     party: { ...page.party, tags: ["Embossed cover", "Printed samples"] },
   })),
-  steps: [tap("role=button[name=/^Details Address/]"), scrollTo("Printed samples")],
+  steps: [tap("Details"), scrollTo("Printed samples")],
   settle: "Printed samples",
 });
 
@@ -216,7 +215,7 @@ export const historyMany = scene("client-history-many", {
   covers: ["phone.client.history"],
   open: historyOpen,
   steps: history,
-  settle: "role=button[name=/Booking flow ready/]",
+  settle: 'css=button[aria-label*="Booking flow ready"], button:has-text("Booking flow ready")',
 });
 
 export const removeRefused = scene("phone-client-remove-refused", {
@@ -228,8 +227,8 @@ export const removeRefused = scene("phone-client-remove-refused", {
     fail(
       "kin.work.removeTouch",
       "not_allowed",
-      "Only the person who logged this contact can remove it.",
+      "Only whoever logged it, the owner or a co-owner removes a contact.",
     ),
   ),
-  settle: "Only the person who logged this contact can remove it.",
+  settle: "Only whoever logged it, the owner or a co-owner removes a contact.",
 });

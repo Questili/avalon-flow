@@ -6,6 +6,6 @@ export default scenario({
   covers: ["web.docs-list-search-hits.loading"],
   open: { web: "docs?open=search", phone: "Docs → Search → type clinic" },
   rules: [rule("kin.search", { kind: "delay", ms: 15_000 })],
-  steps: [type("searchbox=Search tasks, clients, docs and money", "clinic")],
+  steps: [type("role:searchbox:Search tasks, clients, docs and money", "clinic")],
   settle: { text: status("Searching") },
 });

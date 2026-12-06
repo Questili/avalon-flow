@@ -5,6 +5,6 @@ export default scenario({
   title: "Copy picker can duplicate a folder in its current location",
   covers: ["web.files.dialog-kin-files-pickercopytitle"],
   open: { web: "files", phone: "Docs → Files → Company actions → Make a copy" },
-  steps: [tap(button("More actions for Company")), tap("menuitem=Make a copy")],
-  settle: { text: "heading=Copy to" },
+  steps: [tap(button("More actions for Company")), tap("role:menuitem:Make a copy")],
+  settle: { text: "role:heading:Copy to" },
 });

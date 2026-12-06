@@ -8,5 +8,5 @@ export default scenario({
   covers: ["web.doc-reader.menu-2", "phone.doc.render-allowed"],
   open: { web: docWeb, phone: docPhone + " → actions" },
   steps: [tap(button("Doc actions"))],
-  settle: { text: "menuitem=Export PDF" },
+  settle: { text: "role:menuitem:Export PDF" },
 });

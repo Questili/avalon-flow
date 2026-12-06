@@ -3,7 +3,7 @@ import { as, at, button, css, defect, hang, replace, scenario, tap } from "./fix
 
 const project = "P-1";
 const open = {
-  web: `/kin/:environmentId/:orgId/clients?project=${project}`,
+  web: `clients?project=${project}`,
   phone: `kin/:environmentId/:orgId/projects/${project}`,
 };
 const match = { scope: { project } };

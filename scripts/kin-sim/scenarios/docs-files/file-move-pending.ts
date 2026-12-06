@@ -8,7 +8,7 @@ export default scenario({
   rules: [rule("kin.files.move", { kind: "hang" })],
   steps: [
     tap(button("More actions for Clients")),
-    tap("menuitem=Move to…"),
+    tap("role:menuitem:Move to…"),
     tap(button("Company")),
     tap(button("Move here")),
   ],

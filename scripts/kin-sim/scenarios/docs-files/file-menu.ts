@@ -6,5 +6,5 @@ export default scenario({
   covers: ["web.files.menu"],
   open: { web: "files", phone: "Docs → Files → Company actions" },
   steps: [tap(button("More actions for Company"))],
-  settle: { text: "menuitem=Rename" },
+  settle: { text: "role:menuitem:Rename" },
 });

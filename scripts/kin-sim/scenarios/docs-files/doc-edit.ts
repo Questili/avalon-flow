@@ -8,5 +8,5 @@ export default scenario({
   covers: ["web.doc-page.dialog", "web.doc-page.dialog-kin-docs-editing", "phone.doc.editing"],
   open: { web: docWeb, phone: docPhone + " → Goal → Change this" },
   steps: editGoal,
-  settle: { text: "heading=Changing Goal" },
+  settle: { text: "role:heading:Changing Goal" },
 });

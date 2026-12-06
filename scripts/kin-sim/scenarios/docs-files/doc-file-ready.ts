@@ -15,5 +15,5 @@ export default scenario({
   ],
   open: { web: docWeb, phone: docPhone + " → File" },
   steps: fileBrief,
-  settle: { text: "heading=File this doc" },
+  settle: { text: "role:heading:File this doc" },
 });

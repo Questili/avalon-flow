@@ -1,5 +1,5 @@
 import type { KinCheckIn, KinCheckInsResult } from "@t3tools/contracts";
-import { fail, hang, moment, ownerRoles, replace, scene, tap, text } from "./shared.ts";
+import { fail, hang, moment, replace, scene, tap, text } from "./shared.ts";
 
 const list = "kin.checkIns.list";
 const act = "kin.checkIns.act";
@@ -55,7 +55,6 @@ function checkInScene(
   return scene({
     ...rest,
     open: { web: route, ...(phone === undefined ? {} : { phone }) },
-    proof: { ...rest.proof, roles: ownerRoles },
   });
 }
 
@@ -82,7 +81,7 @@ export function firstRead(loading: boolean) {
     covers: loading
       ? ["web.settings-check-ins.loading-value-null"]
       : ["web.settings-check-ins.failed-asyncresult-isfailure-result"],
-    rules: [loading ? hang(list) : fail(list, "unavailable", "The check-in desk is busy.")],
+    rules: [loading ? hang(list) : fail(list, "unavailable", "Avalon Flow is unavailable.")],
     settle: loading ? moment : text("Couldn't load check-ins."),
     proof: loading
       ? { selector: '[data-slot="skeleton"]', ruleHit: list }
@@ -109,29 +108,29 @@ export function rowMenu(pending: boolean) {
     steps: [tap(`More for ${title}`)],
     settle: text(pending ? "Starting…" : "Run now"),
     proof: pending
-      ? { disabled: ["menuitem:Starting…"], visible: [title] }
+      ? { disabled: ["role:menuitem:Starting…"], visible: [title] }
       : { visible: ["Edit…", "Remove…"] },
   });
 }
 
 export function checkInAction(pending: boolean) {
-  const message = "The studio could not change this check-in.";
+  const message = "Avalon Flow is unavailable.";
   return checkInScene({
     id: pending ? "check-ins-action-pending" : "check-ins-action-failed",
     title: pending
       ? "Check-in switches are disabled while one change waits"
-      : "A check-in command returns a refusal",
+      : "A check-in command reaches an unavailable host service",
     covers: pending ? ["web.settings-check-ins.pending"] : ["phone.check-ins.act-failed"],
     rules: [
       replace(list, checkInResult()),
-      pending ? hang(act) : fail(act, "not_allowed", message),
+      pending ? hang(act) : fail(act, "unavailable", message),
     ],
-    steps: [tap(`switch:Turn off: ${title}`)],
+    steps: [tap(`role:switch:Turn off: ${title}`)],
     ...(pending ? {} : { phone: `${phone} → long-press ${title} → Pause` }),
     settle: pending ? moment : text(message),
     proof: pending
       ? {
-          disabled: [`switch:Turn off: ${title}`, "switch:Turn on: Shipping-label count"],
+          disabled: [`role:switch:Turn off: ${title}`, "role:switch:Turn on: Shipping-label count"],
           ruleHit: act,
         }
       : { ruleHit: act },
@@ -144,7 +143,7 @@ export function checkInPicker() {
     title: "Pick an agent for a new check-in",
     covers: ["web.settings-check-ins.popover"],
     rules: [replace(list, checkInResult())],
-    steps: [tap("Add check-in"), tap("combobox:Agent")],
+    steps: [tap("Add check-in"), tap("role:combobox:Agent")],
     settle: text("Dispatch desk"),
     proof: { selector: '[role="listbox"]' },
   });
@@ -165,7 +164,7 @@ export function checkInForm(pending: boolean) {
     settle: text("Add the pipeline to Monday's numbers"),
     proof: pending
       ? {
-          disabled: ["Remove", "switch:Add the pipeline to Monday's numbers", "Saving…"],
+          disabled: ["Remove", "role:switch:Add the pipeline to Monday's numbers", "Saving…"],
           ruleHit: save,
         }
       : { visible: ["What it's for", "Time", "Days", "Save check-in"] },

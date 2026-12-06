@@ -2,7 +2,7 @@ import { clientRoute, hold, ids, phoneClient, scene, scrollTo, tap } from "./sha
 import { concerned, deal, dealTitle, listReply } from "./deal-fixtures.ts";
 
 const open = { web: clientRoute, phone: `${phoneClient} → Deals` };
-const showDeals = tap("role=button[name=/^Deals .+/]");
+const showDeals = tap("Deals");
 const scope = { party: "C-1" };
 const section = (...states: string[]) => ids("web.deals", ...states);
 const rows = "empty-section-rows-length-0";
@@ -13,7 +13,7 @@ export const loading = scene("client-deals-loading", {
   covers: section("variant-state-tag-ready-2"),
   open,
   rules: [hold("kin.work.deals", scope)],
-  steps: [scrollTo("role=button[name=/^Contacts ./]")],
+  steps: [scrollTo("prefix:Contacts")],
   settle: "Contacts",
 });
 
@@ -31,7 +31,7 @@ export const one = scene("client-deals-one", {
   covers: [...section(`${rows}.one`), "phone.client.deals"],
   open,
   rules: [listReply(concerned.slice(0, 1), scope)],
-  steps: [showDeals, scrollTo("role=button[name=/^Clinic welcome packs[.]/]")],
+  steps: [showDeals, scrollTo('css=button[aria-label^="Clinic welcome packs."]')],
   settle: dealTitle,
 });
 

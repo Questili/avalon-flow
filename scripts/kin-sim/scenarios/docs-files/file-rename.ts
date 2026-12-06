@@ -5,6 +5,6 @@ export default scenario({
   title: "Rename opens with the existing folder name",
   covers: ["phone.file-name.ready"],
   open: { web: "files", phone: "Docs → Files → Company actions → Rename" },
-  steps: [tap(button("More actions for Company")), tap("menuitem=Rename")],
-  settle: { text: "heading=Rename" },
+  steps: [tap(button("More actions for Company")), tap("role:menuitem:Rename")],
+  settle: { text: "role:heading:Rename" },
 });

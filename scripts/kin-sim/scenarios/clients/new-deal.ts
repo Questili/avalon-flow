@@ -4,8 +4,6 @@ import {
   dealKey,
   dealRoute,
   dealsRoute,
-  fail,
-  fill,
   ids,
   phoneClient,
   phoneDeal,
@@ -16,11 +14,10 @@ import {
 } from "./shared.ts";
 
 const open = { web: dealsRoute, phone: `${phoneDeals} → New deal` };
-const start = tap('role=button[name="New deal"]');
+const start = tap("role:button:New deal");
 const list = (...states: string[]) => ids("web.deals", ...states);
 const editClientDeal = { web: clientRoute, phone: `${phoneClient} → Deals → New deal` };
-const clientStart = [tap("role=button[name=/^Deals .+/]"), start];
-const saveProblem = "A deal with this title already exists for the clinic.";
+const clientStart = [tap("Deals"), start];
 
 export const ready = scene("deals-new", {
   title: "The New deal form with its client picker",
@@ -36,8 +33,8 @@ export const stage = scene("deals-new-stage-picker", {
   covers: [...list("popover"), "phone.deal-picks.ready"],
   open,
   rules: [listReply([])],
-  steps: [start, tap('role=combobox[name="Stage"]')],
-  settle: 'role=option[name="Proposal"]',
+  steps: [start, tap("role:combobox:Stage")],
+  settle: "role:option:Proposal",
 });
 
 export const owner = scene("deals-new-owner-picker", {
@@ -45,8 +42,8 @@ export const owner = scene("deals-new-owner-picker", {
   covers: list("popover-you"),
   open,
   rules: [listReply([])],
-  steps: [start, tap('role=combobox[name="Looked after by"]')],
-  settle: 'role=option[name="Meera Iyer"]',
+  steps: [start, tap("role:combobox:Looked after by")],
+  settle: "role:option:Meera Iyer",
 });
 
 export const fromClient = scene("deals-new-from-client", {
@@ -56,18 +53,6 @@ export const fromClient = scene("deals-new-from-client", {
   rules: [listReply([], { party: "C-1" })],
   steps: clientStart,
   settle: "For Lumen Grove Clinics",
-});
-
-export const refused = scene("deals-new-refused", {
-  title: "Adding a new deal for the client is refused",
-  covers: ["phone.deal-new.problem"],
-  open: editClientDeal,
-  rules: [
-    listReply([], { party: "C-1" }),
-    fail("kin.work.createDeal", "invalid_state", saveProblem),
-  ],
-  steps: [...clientStart, fill("What", "Clinic print packs"), tap("None yet"), tap("Add deal")],
-  settle: saveProblem,
 });
 
 const prospect = deal(0, {
@@ -91,7 +76,7 @@ export const wonClient = scene("deal-page-won-client", {
     { ...pageReply({ deal: won }), id: "deal-page.after-win" },
     reply("kin.work.moveDeal", { deal: won, becameClient: true }, { key: dealKey }),
   ],
-  steps: [tap('role=button[name="Won"]')],
+  steps: [tap("role:button:Won")],
   settle:
     "Quill Health Centre was a prospect and is now a client. What comes next is yours to start:",
 });

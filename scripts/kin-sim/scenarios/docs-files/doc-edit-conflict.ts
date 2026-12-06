@@ -10,5 +10,5 @@ export default scenario({
   setup: resetGoal,
   rules: [failure("kin.docs.editSection", "changed")],
   steps: saveGoal,
-  settle: { text: "partial=This section changed since you opened it" },
+  settle: { text: "contains:This section changed since you opened it" },
 });

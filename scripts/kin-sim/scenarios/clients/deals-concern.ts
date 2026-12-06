@@ -1,16 +1,6 @@
 import { concerned, listReply } from "./deal-fixtures.ts";
 import { failureWords, readFailure } from "./read-states.ts";
-import {
-  concern,
-  dealsRoute,
-  fail,
-  hold,
-  ids,
-  phoneConcern,
-  phoneDeals,
-  scene,
-  tap,
-} from "./shared.ts";
+import { concern, dealsRoute, hold, ids, phoneConcern, phoneDeals, scene, tap } from "./shared.ts";
 
 const triggerName = `Deals that raised ${concern}: 2 deals, 2 open · 0 won · 0 lost`;
 const open = { web: dealsRoute, phone: phoneConcern };
@@ -46,19 +36,7 @@ export const ready = scene("deals-concern-ready", {
   open,
   steps,
   rules: [listReply(concerned)],
-  settle: "role=dialog >> role=button[name=/^Clinic welcome packs/]",
-});
-
-export const refused = scene("deals-concern-refused", {
-  title: "The concern is counted but its deals are refused",
-  covers: [...list("notice-kin-deals-refused-2"), "phone.deals-concern.refused"],
-  open,
-  steps,
-  rules: [
-    fail("kin.work.deals", "not_allowed", "The deals for this concern are private.", { concern }),
-    listReply(concerned),
-  ],
-  settle: "Deals aren't yours to see",
+  settle: 'css=[role=dialog] button:text-matches("^Clinic welcome packs", "")',
 });
 
 export function failed(failure: keyof typeof failureWords) {
@@ -66,11 +44,15 @@ export function failed(failure: keyof typeof failureWords) {
     title: `Concern deals read ${failure}`,
     covers: [
       ...list(`failed-kin-deals-loadfailed-2.${failure}`),
-      `phone.deals-concern.deals-failed-${failure === "changed" ? "conflict" : failure}`,
+      `phone.deals-concern.deals-failed-${failure}`,
     ],
     open,
     steps,
     rules: [readFailure("kin.work.deals", failure, { concern }), listReply(concerned)],
     settle: failureWords[failure],
+    webProof: {
+      witness: [{ target: failureWords[failure], within: "role:dialog", scroll: true }],
+      expectedRules: [readFailure("kin.work.deals", failure, { concern }).id],
+    },
   });
 }

@@ -7,5 +7,5 @@ export default scenario({
   covers: ["web.doc-reader.menu"],
   open: { web: docWeb, phone: docPhone + " → Contents" },
   steps: [tap(button("Contents"))],
-  settle: { text: "menuitem=Goal" },
+  settle: { text: "role:menuitem:Goal" },
 });

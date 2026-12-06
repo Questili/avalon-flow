@@ -1,5 +1,5 @@
 import { folderInRoot, listFiles } from "./file-fixtures.ts";
-import { scenario, tap, type, waitFor } from "./support.ts";
+import { scenario, tap, chooseFile, waitFor, fixtureFile } from "./support.ts";
 
 const name = "Exhibit notes.txt";
 const shelf = "Exhibit upload workspace";
@@ -16,6 +16,7 @@ export default scenario({
     );
     if (existing !== undefined) await sim.rpc("owner", "kin.files.trash", { ids: [existing.id] });
   },
-  steps: [tap(shelf), type('css=input[type="file"]', name), waitFor(name)],
+  webProof: { file: fixtureFile },
+  steps: [tap(shelf), chooseFile("Upload", name), waitFor(name)],
   settle: { text: "Uploaded Exhibit notes.txt" },
 });

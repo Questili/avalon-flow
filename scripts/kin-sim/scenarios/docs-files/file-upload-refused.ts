@@ -1,11 +1,12 @@
-import { failure, failureText, scenario, type } from "./support.ts";
+import { failure, scenario, chooseFile, fixtureFile } from "./support.ts";
 
 export default scenario({
   id: "docs-files.file-upload-refused",
-  title: "Host refuses finishing an upload",
+  title: "Host becomes unavailable while finishing an upload",
   covers: ["web.files.banner-error", "phone.files.problem"],
   open: { web: "files", phone: "Docs → Files → Add a file → select an invented text file" },
-  rules: [failure("kin.files.upload", "refused")],
-  steps: [type('css=input[type="file"]', "Exhibit notes.txt")],
-  settle: { text: failureText("refused", "") },
+  rules: [failure("kin.files.upload", "busy")],
+  webProof: { file: fixtureFile },
+  steps: [chooseFile("Upload", "Exhibit notes.txt")],
+  settle: { text: "contains:Avalon Flow isn't answering right now." },
 });

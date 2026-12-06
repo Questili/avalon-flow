@@ -1,7 +1,41 @@
-import type { SimRule, SimScenario } from "../../types.ts";
+import { deviceScopeError } from "../../faults/authorization.ts";
+import type { SimRule, SimScenario, WebAction } from "../../types.ts";
 
-export const scenario = (definition: Omit<SimScenario, "as"> & Pick<Partial<SimScenario>, "as">) =>
-  ({ as: "owner", ...definition }) satisfies SimScenario;
+export function scenario({
+  steps,
+  webProof,
+  ...definition
+}: Omit<SimScenario, "as" | "steps"> &
+  Pick<Partial<SimScenario>, "as"> & { readonly steps?: ReadonlyArray<WebAction> }): SimScenario {
+  return { as: "owner", ...definition, webProof: { ...(steps ? { steps } : {}), ...webProof } };
+}
+
+export const chooseFile = (target: string, name: string): WebAction => ({
+  do: "files",
+  target,
+  names: [name],
+});
+
+export const fixtureFile = async (name: string) => {
+  switch (name) {
+    case "Silverleaf clients.csv":
+      return {
+        name,
+        mimeType: "text/csv",
+        buffer: Buffer.from(
+          "Company,Email,Type\nSilverleaf Printworks,hello@silverleaf.example,Client\n",
+        ),
+      };
+    case "Exhibit notes.txt":
+      return {
+        name,
+        mimeType: "text/plain",
+        buffer: Buffer.from("Starlit Archive exhibit checklist.\n"),
+      };
+    default:
+      throw new Error(`Unknown Docs/Files upload fixture: ${name}`);
+  }
+};
 
 export const rule = (
   method: string,
@@ -22,7 +56,7 @@ export type Fault =
   | "busy"
   | "invalid";
 
-const hostRefusal = "This shelf is for the print team.";
+const hostRefusal = "Only the owner or a co-owner can open Docs for you.";
 const hostInvalid = "This shelf needs a different filter.";
 const reasons = {
   refused: "not_allowed",
@@ -40,18 +74,21 @@ export const failure = (method: string, fault: Fault, payload?: unknown) =>
       : fault === "refused-device"
         ? {
             kind: "fail",
-            error: {
-              _tag: "EnvironmentAuthorizationError",
-              requiredScope: "kin:chat",
-              message: "This device cannot open this shelf.",
-            },
+            error: deviceScopeError(method),
           }
         : {
             kind: "fail",
             error: {
               _tag: "KinChatError",
               reason: reasons[fault],
-              message: fault === "invalid" ? hostInvalid : hostRefusal,
+              message:
+                fault === "busy"
+                  ? "Avalon Flow is unavailable."
+                  : fault === "gone"
+                    ? "Avalon Flow couldn't find that file."
+                    : method === "kin.docs.editSection"
+                      ? "This section changed since you opened it, so your change wasn't saved. Copy what you wrote, then open the doc again."
+                      : hostRefusal,
             },
           },
     payload,
@@ -72,5 +109,5 @@ export const failureText = (fault: Fault, what: string) =>
 export const tap = (target: string) => ({ do: "tap", target }) as const;
 export const waitFor = (target: string) => ({ do: "wait", target }) as const;
 export const type = (target: string, value: string) => ({ do: "type", target, value }) as const;
-export const button = (name: string) => "button=" + name;
-export const status = (name: string) => "status=" + name;
+export const button = (name: string) => "role:button:" + name;
+export const status = (name: string) => "role:status:" + name;

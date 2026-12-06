@@ -6,5 +6,5 @@ export default scenario({
   covers: ["web.files.older-server-making-folder-null", "phone.file-name.ready"],
   open: { web: "files", phone: "Docs → Files → Add → New folder" },
   steps: [tap(button("New folder"))],
-  settle: { text: "heading=New folder" },
+  settle: { text: "role:heading:New folder" },
 });

@@ -9,5 +9,5 @@ export default scenario({
   open: { web: docWeb, phone: docPhone + " → actions → Export PDF" },
   rules: [failure("kin.docs.render", "busy")],
   steps: exportPdf,
-  settle: { text: "partial=Couldn't make the PDF" },
+  settle: { text: "contains:Couldn't make the PDF" },
 });

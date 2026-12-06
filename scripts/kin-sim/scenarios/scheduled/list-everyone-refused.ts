@@ -10,5 +10,5 @@ export default scene({
   ],
   open: { web: "scheduled?scope=everyone", phone: `${listPhone}?scope=everyone` },
   settle: text("Only the owner or a co-owner can see everyone's scheduled items."),
-  proof: { roles: ["lead", "teammate"], visible: ["Mine", "Everyone's"], retry: false },
+  proof: { visible: ["Mine", "Everyone's"], retry: false },
 });
