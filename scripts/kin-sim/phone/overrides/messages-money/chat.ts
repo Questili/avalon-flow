@@ -248,7 +248,7 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     text: "Do you approve this catalogue draft?",
     rendered: { label: "Show all", minimumHeight: 14 },
     scroll: "up",
-    withoutText: ["Confirm the shelf space before Friday."],
+    withoutText: ["Show less"],
   }),
   "choice-ended-question": scene("you didn't answer."),
   "choice-expired": scene("didn't answer."),
