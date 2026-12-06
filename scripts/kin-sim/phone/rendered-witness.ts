@@ -1,4 +1,7 @@
+import type { TextSize } from "../capture/phone.ts";
 import type { MeasuredFacePose } from "../kit/phone/collect.ts";
+import type { Theme } from "../types.ts";
+import type { PhonePlatform } from "./platform.ts";
 
 type Frame = {
   readonly x: number;
@@ -19,6 +22,9 @@ type RenderedNode = {
   readonly text?: string;
   readonly label?: string;
   readonly rect?: Frame | null;
+  readonly id?: number;
+  readonly parent?: number | null;
+  readonly role?: string;
 };
 
 export type RenderedPhoneWitness = (
@@ -37,6 +43,38 @@ export type RenderedPhoneWitness = (
   readonly descendants?: { readonly host: string; readonly atLeast: number };
 };
 
+function androidComposeSpinners(nodes: readonly RenderedNode[]) {
+  const byId = new Map(nodes.flatMap((node) => (node.id === undefined ? [] : [[node.id, node]])));
+  const spinners = new Set<RenderedNode>();
+  for (const node of nodes) {
+    if (node.hidden || node.host !== "ViewManagerAdapter_ExpoUI_LoadingIndicatorView") continue;
+    // The native Compose drawable has no Fabric rectangle. Its progressbar wrapper does.
+    let parent = node.parent;
+    while (parent != null) {
+      const ancestor = byId.get(parent);
+      if (!ancestor || ancestor.hidden) break;
+      if (ancestor.role === "progressbar") {
+        spinners.add(ancestor);
+        break;
+      }
+      parent = ancestor.parent;
+    }
+  }
+  return spinners;
+}
+
+export function requirePhoneAppearance(
+  tree: { readonly theme?: string; readonly screen?: { readonly fontScale?: number } },
+  theme: Theme,
+  size: TextSize,
+  platform: PhonePlatform,
+) {
+  const scale = tree.screen?.fontScale ?? 0;
+  const matches = size === "normal" ? scale === 1 : platform === "android" ? scale >= 2 : scale > 2;
+  if (tree.theme !== theme || !matches)
+    throw new Error(`Phone did not render the requested ${theme} / ${size} pose`);
+}
+
 type RenderedTree = {
   readonly safeAreaFrame?: Frame | undefined;
   readonly safeArea?:
@@ -50,7 +88,11 @@ type RenderedTree = {
   readonly nodes?: ReadonlyArray<RenderedNode> | undefined;
 };
 
-export function requireRenderedWitness(tree: RenderedTree, witness: RenderedPhoneWitness) {
+export function requireRenderedWitness(
+  tree: RenderedTree,
+  witness: RenderedPhoneWitness,
+  platform: PhonePlatform = "ios",
+) {
   const frame = tree.safeAreaFrame;
   const inset = tree.safeArea;
   const nodes = tree.nodes ?? [];
@@ -81,8 +123,15 @@ export function requireRenderedWitness(tree: RenderedTree, witness: RenderedPhon
       }).length >= required.atLeast
     );
   };
-  const match = nodes.find(
-    ({ id, host, component, facePose, rect, hidden, text, label }) =>
+  const androidSpinner = platform === "android" && witness.host === "ActivityIndicatorView";
+  const composeSpinners = androidSpinner ? androidComposeSpinners(nodes) : undefined;
+  const match = nodes.find((node) => {
+    const { id, host, component, facePose, rect, hidden, text, label } = node;
+    const matchesHost = androidSpinner
+      ? host === "AndroidProgressBar" || composeSpinners?.has(node)
+      : witness.host === undefined || host === witness.host;
+    return (
+      matchesHost &&
       frame &&
       rect &&
       !hidden &&
@@ -91,15 +140,15 @@ export function requireRenderedWitness(tree: RenderedTree, witness: RenderedPhon
       rect.height >= (witness.minimumHeight ?? 0) &&
       (witness.text === undefined || text === witness.text) &&
       (witness.label === undefined || label === witness.label) &&
-      (witness.host === undefined || host === witness.host) &&
       (witness.component === undefined || component === witness.component) &&
       containsLayers(id, rect) &&
       (witness.facePose === undefined || facePose === witness.facePose) &&
       rect.x >= frame.x + (inset?.left ?? 0) &&
       rect.y >= frame.y + (inset?.top ?? 0) &&
       rect.x + rect.width <= frame.x + frame.width - (inset?.right ?? 0) + 1 &&
-      rect.y + rect.height <= frame.y + frame.height - (inset?.bottom ?? 0) + 1,
-  );
+      rect.y + rect.height <= frame.y + frame.height - (inset?.bottom ?? 0) + 1
+    );
+  });
   if (!match?.rect)
     throw new Error(
       `No visible rendered phone witness: ${witness.text ?? witness.label ?? witness.facePose ?? witness.component ?? witness.host}`,

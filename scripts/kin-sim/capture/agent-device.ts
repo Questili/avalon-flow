@@ -2,6 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import type { PhoneSession } from "../phone/connection.ts";
+import { phoneOpenFlags, type PhonePlatform } from "../phone/platform.ts";
 import type { CaptureDevice } from "./phone.ts";
 export { parseDeviceArgv } from "../kit/phone/device.ts";
 
@@ -44,6 +45,7 @@ export function agentDevice(
   [command, ...target]: readonly [string, ...string[]],
   app: string,
   invoke = invokeAgentDevice,
+  platform: PhonePlatform = "ios",
 ): CaptureDevice {
   const result = (...args: string[]) => invoke(command, [...args, ...target, "--json"]);
   const run = async (...args: string[]) => {
@@ -99,10 +101,15 @@ export function agentDevice(
   ) => {
     const screen = (await result("snapshot")) as Awaited<ReturnType<PhoneSession["snapshot"]>>;
     const frame = screen.nodes.find((node) => node.type === "Application")?.rect;
+    const android = platform === "android";
     const visible = screen.nodes.filter((node) => {
       const rect = node.rect;
       return (
         node.type !== "Application" &&
+        (!android ||
+          (node.bundleId === (screen.appBundleId ?? app) &&
+            node.visibleToUser !== false &&
+            !node.systemBar)) &&
         rect !== undefined &&
         rect.width > 0 &&
         rect.height > 0 &&
@@ -110,11 +117,14 @@ export function agentDevice(
           (rect.y >= frame.y && rect.y + rect.height <= frame.y + frame.height))
       );
     });
+    const hasLabel = (node: (typeof visible)[number], label: string, exact: boolean) =>
+      (exact ? node.label === label : node.label?.includes(label)) ||
+      (android && (exact ? node.text === label : node.text?.includes(label)));
     let candidates = visible;
     if (anchor !== undefined) {
       const anchors = visible.filter((node) =>
         relation === "below"
-          ? node.label === anchor
+          ? hasLabel(node, anchor, true)
           : (node.type === "Group" && node.label === anchor) ||
             (node.type === "NavigationBar" && node.identifier === anchor),
       );
@@ -138,13 +148,25 @@ export function agentDevice(
     }
     const matches = candidates.filter(
       (node) =>
-        (anchor === undefined ? node.label?.includes(cue) : node.label === cue) &&
-        node.hittable !== false,
+        hasLabel(node, cue, anchor !== undefined) &&
+        node.hittable !== false &&
+        (!android || node.enabled !== false),
     );
-    const exact = matches.filter((node) => node.label === cue);
+    const exact = matches.filter((node) => hasLabel(node, cue, true));
     const nodes = exact.length ? exact : matches;
-    if (nodes.length > 1) throw new Error(`Ambiguous phone label: ${cue}`);
-    const node = nodes[0];
+    const preferred = android
+      ? nodes.filter((node) => node.kind === "button" || node.editable)
+      : [];
+    const targets = preferred.length ? preferred : nodes;
+    if (
+      targets.length > 1 &&
+      !(
+        android &&
+        targets.every((node) => JSON.stringify(node.rect) === JSON.stringify(targets[0]?.rect))
+      )
+    )
+      throw new Error(`Ambiguous phone label: ${cue}`);
+    const node = targets[0];
     if (!node) return undefined;
     return `@${node.ref}${screen.refsGeneration === undefined ? "" : `~s${screen.refsGeneration}`}`;
   };
@@ -163,12 +185,17 @@ export function agentDevice(
     )
       throw new Error("Invalid phone label target");
     const [cue, anchor] = target as [string, string?];
-    const found = await matchingRef(cue, anchor, prefix === withinPrefix ? "within" : "below");
+    const match = () => matchingRef(cue, anchor, prefix === withinPrefix ? "within" : "below");
+    let found = await match();
+    if (platform === "android" && anchor === undefined && found === undefined) {
+      await run("wait", "text", cue, "5000").catch(() => undefined);
+      found = await match();
+    }
     if (found === undefined) throw new Error(`No actionable phone label: ${cue}`);
     return found;
   };
   return {
-    open: (link) => run("open", app, link),
+    open: (link) => run("open", app, link, ...phoneOpenFlags(platform)),
     findText: (name) => run("find", "text", name, "click"),
     longpress: async (name, ms = 650) => run("longpress", await resolveTarget(name), String(ms)),
     tap: async (name) => run("press", await resolveTarget(name)),
@@ -181,7 +208,14 @@ export function agentDevice(
       await file(path);
     },
     record: async (path) => {
-      await run("record", "start", path, "--scope", "app", "--hide-touches");
+      await run(
+        "record",
+        "start",
+        path,
+        "--scope",
+        platform === "android" ? "device" : "app",
+        "--hide-touches",
+      );
       return async () => {
         const stopped = (await result("record", "stop")) as { telemetryPath?: string } | undefined;
         await file(path);

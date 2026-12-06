@@ -3,6 +3,8 @@ import { setDeviceOffline } from "../../faults/web-network.ts";
 import type { SimScenario } from "../../types.ts";
 
 const ready = { target: "text:Wrote the brief." };
+// The stale notice only appears while the connection is down; the chat text stays in both states.
+const stale = { target: "prefix:Offline." };
 export default {
   id: "faults.chat-device-offline",
   title: "The device goes offline while the healthy host retains this chat",
@@ -30,6 +32,6 @@ export default {
       if (state.online || state.canFetch)
         throw new Error("Fault witness: Chromium was not isolated from a healthy host");
     },
-    witness: [{ ...ready, scroll: true }],
+    witness: [stale, { ...ready, scroll: true }],
   },
 } satisfies SimScenario;

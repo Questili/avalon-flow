@@ -481,6 +481,13 @@ const agentReads = new Set([
   "refused",
   "refused-device",
 ]);
+const androidCopy: Readonly<Record<string, string>> = {
+  "kin-frame.no-host": "Avalon Flow isn't on that computer",
+  "subscriptions.busy": "Couldn't load subscriptions",
+  "subscriptions.offline": "Couldn't load subscriptions",
+  "subscriptions.empty": "No subscriptions yet",
+};
+
 function sharedView(name: string, scenario: SimScenario): RecipeView | undefined {
   if (
     name.startsWith("agent-page.") &&
@@ -611,8 +618,23 @@ export function otherOverride(scenario: SimScenario): PhoneOverride | undefined 
   if (!recipe || !("route" in recipe)) return recipe;
   const rules = phoneOtherRules(scenario);
   const setup = phoneAgentSetup(scenario);
+  const text = androidCopy[name];
+  const androidAgentRead =
+    name.startsWith("agent-page.") && agentReads.has(name.slice("agent-page.".length))
+      ? authoredRecipe(scenario, inView(agent, []))
+      : undefined;
   return {
     ...recipe,
+    ...(text || androidAgentRead
+      ? {
+          android: {
+            witness: text
+              ? { text, inViewport: true }
+              : { ...androidAgentRead!.witness, scroll: "down" },
+            ...(scenario.rules?.length ? { ruleHits: scenario.rules.map(({ id }) => id) } : {}),
+          },
+        }
+      : {}),
     ...(rules === undefined ? {} : { rules }),
     ...(setup === undefined ? {} : { setup, ruleHits: ["phone-agent-directory-profile"] }),
     ...(ruleHits === undefined ? {} : { ruleHits }),

@@ -14,12 +14,17 @@ import { personFor, type Host } from "../capture/host.ts";
 import { withCleanup } from "../capture/lifecycle.ts";
 import { safePort } from "../kit/phone/device.ts";
 import type { Role, SimConnection } from "../types.ts";
+import {
+  pairingDeepLink,
+  phoneLoopback,
+  phoneMetroHost,
+  phoneOpenFlags,
+  phonePlatform,
+} from "./platform.ts";
 
 const decodeDirectory = Schema.decodeUnknownSync(KinOrgsListResult);
 
-type AxNode = {
-  readonly index?: number;
-  readonly parentIndex?: number;
+export type AxNode = {
   readonly ref: string;
   readonly type: string;
   readonly label?: string;
@@ -27,6 +32,15 @@ type AxNode = {
   readonly value?: string;
   readonly enabled?: boolean;
   readonly hittable?: boolean;
+  readonly kind?: string;
+  readonly bundleId?: string;
+  readonly selected?: boolean;
+  readonly text?: string;
+  readonly index?: number;
+  readonly parentIndex?: number;
+  readonly editable?: boolean;
+  readonly visibleToUser?: boolean;
+  readonly systemBar?: string;
   readonly rect?: {
     readonly x: number;
     readonly y: number;
@@ -34,9 +48,15 @@ type AxNode = {
     readonly height: number;
   };
 };
-type AxSnapshot = {
+export type AxSnapshot = {
   readonly refsGeneration?: number;
   readonly nodes: ReadonlyArray<AxNode>;
+  readonly viewport?: { readonly width: number; readonly height: number };
+  readonly appBundleId?: string;
+  readonly androidSnapshot?: {
+    readonly pixelDensity: number;
+    readonly foregroundWindowPackage?: string;
+  };
 };
 
 export function phoneSession(env = process.env) {
@@ -53,17 +73,22 @@ export function phoneSession(env = process.env) {
   if (!scheme || !/^[a-z][a-z0-9+.-]+$/.test(scheme))
     throw new Error("Set KIN_SIM_PHONE_SCHEME to the installed development client scheme");
   const link = (route: string) => `${scheme}://${route}`;
-  const android = env.KIN_SIM_PHONE_PLATFORM === "android";
-  const loopback = android ? "10.0.2.2" : "127.0.0.1";
+  const platform = phonePlatform(env);
   const manifestPort = safePort(env.KIN_SIM_PHONE_MANIFEST_PORT ?? String(port));
   const metro = new URLSearchParams({
-    url: `http://${loopback}:${manifestPort}`,
+    url: `http://${phoneMetroHost(platform, env.KIN_SIM_PHONE_METRO_HOST)}:${manifestPort}`,
     disableAutoLaunch: "1",
     disableFab: "1",
   });
   const run = (...args: string[]) => invokeAgentDevice(command, [...args, ...target, "--json"]);
   const open = (link: string, relaunch = false) =>
-    run("open", app, link, ...(relaunch ? ["--relaunch", "--no-post-gesture-stabilization"] : []));
+    run(
+      "open",
+      app,
+      link,
+      ...phoneOpenFlags(platform),
+      ...(relaunch ? ["--relaunch", "--no-post-gesture-stabilization"] : []),
+    );
   const snapshot = async (): Promise<AxSnapshot> => {
     const result = (await run("snapshot")) as Partial<AxSnapshot> | undefined;
     if (!Array.isArray(result?.nodes)) throw new Error("agent-device returned no AX tree");
@@ -72,9 +97,9 @@ export function phoneSession(env = process.env) {
   return {
     argv,
     app,
-    captureDevice: cachePoseSettings(agentDevice(argv, app)),
+    captureDevice: cachePoseSettings(agentDevice(argv, app, undefined, platform)),
     port,
-    android,
+    platform,
     scheme,
     link,
     snapshot,
@@ -126,31 +151,23 @@ export async function connectPhone(host: Host, session: PhoneSession, role: Role
       "pair",
       "--as",
       personFor(role),
-      ...(session.android ? ["--android"] : []),
+      ...(session.platform === "android" ? ["--android"] : []),
     ])
   ).split("\n")[0]!;
-  const outer = new URL(link);
-  const nested = outer.searchParams.get(role === "owner" ? "pairingUrl" : "link");
-  if (
-    !nested ||
-    new URL(nested).origin !==
-      `http://${session.android ? "10.0.2.2" : "127.0.0.1"}:${target.serverPort}`
-  ) {
-    throw new Error("Refused a pairing link outside the named fixture");
-  }
-  await session.open(link);
+  await session.open(pairingDeepLink(link, session, target.serverPort, role === "owner"));
   return phoneConnection(host, role);
 }
 
 const visible = (node: AxNode) =>
   node.rect !== undefined && node.rect.width > 0 && node.rect.height > 0;
+const button = (node: AxNode) => node.type === "Button" || node.kind === "button";
 const ref = (node: AxNode, snapshot: AxSnapshot) =>
   `@${node.ref}${snapshot.refsGeneration === undefined ? "" : `~s${snapshot.refsGeneration}`}`;
 
 export async function selectFixtureHost(host: Host, session: PhoneSession) {
   const label = captureHostLabel(host.instance);
   await session.open(session.link("kin"));
-  await session.run("wait", "text", "Settings", "12000");
+  if (session.platform === "ios") await session.run("wait", "text", "Settings", "12000");
   const screen = await session.snapshot();
   if (!screen.nodes.some((node) => visible(node) && node.label?.startsWith(`Showing ${label}. `)))
     return;
@@ -200,7 +217,7 @@ export async function disconnectPhone(host: Host, session: PhoneSession) {
 async function removeFixtureConnection(host: Host, session: PhoneSession) {
   const label = captureHostLabel(host.instance);
   const seed = readSeed(host.instance);
-  const server = new URL(host.sim.server).host;
+  const server = `${phoneLoopback(session.platform)}:${new URL(host.sim.server).port}`;
   if (!seed) throw new Error("No isolated seed available for role switch");
   const settings = session.link("settings/kin");
   await session.open(settings);
@@ -214,45 +231,94 @@ async function removeFixtureConnection(host: Host, session: PhoneSession) {
     screen.nodes.find(
       (node) =>
         visible(node) &&
-        node.type === "Button" &&
+        button(node) &&
         node.label?.startsWith("This phone,") &&
         node.label.includes(label),
     );
   let screen = await session.snapshot();
   let phone = phoneRow(screen);
+  const scrollPixels = String(Math.round(540 * (screen.androidSnapshot?.pixelDensity ?? 1)));
   for (let pass = 0; !phone && pass < 4; pass++) {
-    await session.run("scroll", "down", "--pixels", "540");
+    await session.run("scroll", "down", "--pixels", scrollPixels);
     screen = await session.snapshot();
     phone = phoneRow(screen);
   }
   if (!phone) throw new Error("Could not identify This phone as belonging to this isolated host");
   await session.run("press", ref(phone, screen));
-  await session.run("wait", "text", "This phone", "12000");
+  const android = session.platform === "android";
+  await session.run("wait", "text", android ? server : "This phone", "12000");
   screen = await session.snapshot();
-  if (
-    !screen.nodes.some(
-      (node) => visible(node) && node.label?.includes(label) && node.label.includes(server),
-    )
-  ) {
+  if (!hasFixtureAddress(screen, label, server, android))
     throw new Error("This phone does not show the expected isolated loopback address");
-  }
-  const exits = screen.nodes.filter(
-    (node) => visible(node) && node.type === "Button" && node.label === `Sign out of ${label}`,
-  );
-  if (exits.length !== 1) throw new Error("Cannot identify a unique sign-out control safely");
-  await session.run("press", ref(exits[0]!, screen));
-  await session.run("alert", "wait", "5000");
+  const exit = fixtureButton(screen, `Sign out of ${label}`, android);
+  if (!exit) throw new Error("Cannot identify a unique sign-out control safely");
+  await session.run("press", ref(exit, screen));
+  const detailText = ` on ${label} and removes the chats it holds.`;
+  if (android) await session.run("wait", "text", detailText.trim(), "5000");
+  else await session.run("alert", "wait", "5000");
   const confirmation = await session.snapshot();
   const detail = confirmation.nodes.some(
-    (node) => visible(node) && node.label?.includes(` on ${label} and removes the chats it holds.`),
+    (node) => visible(node) && node.label?.includes(detailText),
   );
-  const finish = confirmation.nodes.find(
-    (node) => visible(node) && node.type === "Button" && node.label === "Sign out",
-  );
+  const finish = fixtureButton(confirmation, "Sign out", android);
   if (!detail || !finish) {
-    await session.run("alert", "dismiss");
+    if (android) {
+      const cancel = fixtureButton(confirmation, "Cancel", true);
+      if (cancel) await session.run("press", ref(cancel, confirmation));
+    } else await session.run("alert", "dismiss");
     throw new Error("Refusing to sign out: the confirmation did not name only the isolated host");
   }
   await session.run("press", ref(finish, confirmation));
   await session.open(session.link(`kin/${encodeURIComponent(seed.environmentId)}/${ORG}/chats`));
+}
+
+export function hasFixtureAddress(
+  screen: AxSnapshot,
+  label: string,
+  server: string,
+  android: boolean,
+) {
+  if (android && !screen.appBundleId) return false;
+  const nodes = screen.nodes.filter(
+    (node) =>
+      visible(node) &&
+      (!android || (node.bundleId === screen.appBundleId && node.visibleToUser !== false)),
+  );
+  if (!android)
+    return nodes.some((node) => node.label?.includes(label) && node.label.includes(server));
+
+  const names = nodes.filter((node) => node.label === label);
+  const parent = names[0]?.parentIndex;
+  return (
+    names.length === 1 &&
+    parent !== undefined &&
+    nodes.some((node) => node.parentIndex === parent && node.label === server)
+  );
+}
+
+export function fixtureButton(snapshot: AxSnapshot, label: string, android: boolean) {
+  const nodes = snapshot.nodes.filter(
+    (node) =>
+      visible(node) &&
+      (!android ||
+        (snapshot.appBundleId &&
+          node.bundleId === snapshot.appBundleId &&
+          node.visibleToUser !== false &&
+          node.enabled !== false)),
+  );
+  const labelParents = new Set(
+    android ? nodes.filter((node) => node.label === label).map((node) => node.parentIndex) : [],
+  );
+  const matches = nodes.filter(
+    (node) =>
+      button(node) &&
+      (node.label === label || (node.index !== undefined && labelParents.has(node.index))),
+  );
+  if (matches.length === 1) return matches[0];
+  if (android && matches.length > 1) {
+    const first = matches[0]!;
+    if (matches.every((node) => JSON.stringify(node.rect) === JSON.stringify(first.rect)))
+      return first;
+  }
+  return undefined;
 }

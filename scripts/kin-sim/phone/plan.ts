@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema";
 import type { SimScenario } from "../types.ts";
 import { overrides as shared, type PhoneOverride, type PhoneStep } from "./overrides/chat-shell.ts";
 import { messagesMoneyOverride } from "./overrides/messages-money.ts";
@@ -5,6 +6,7 @@ import { overrides as shellA } from "./overrides/shell-a.ts";
 import { shellBOverrides } from "./overrides/shell-b.ts";
 import { shellCOverrides } from "./overrides/shell-c.ts";
 import type { PhoneWitness } from "./witness.ts";
+import type { PhonePlatform } from "./platform.ts";
 
 const overrides = {
   ...shared,
@@ -29,7 +31,11 @@ type Recipe = Extract<PhoneOverride, { route: string }>;
 const webSelector =
   /^(?:css[:=]|xpath[:=]|internal:|text:|contains:|prefix:|role:|role\s*=[a-z]+(?:\[|:)|(?:button|combobox|heading|link|menuitem|option|partial|searchbox|status|switch|textbox|key|sim)=|(?:button|link|option|busy|frame|broken-image|image|dialog-button|sim|browser):|narrow section picker$|\[[\w-]+[=~^$|*]?|[.#][\w-]+(?:[.# >+~:]|$))/;
 
-function requireNativeTarget(target: string, source: string) {
+function requireNativeTarget(
+  target: string,
+  source: string,
+  unavailable: (reason: string) => never,
+) {
   if (
     webSelector.test(target) ||
     /^[a-z][\w-]*(?:\[[\w-]+[=\]]|[#.][\w-]+(?=[:\s[#.]|$)|\s+>\s+|:(?:has|is|not|text|visible|nth-child)(?:\(|$))/i.test(
@@ -38,19 +44,40 @@ function requireNativeTarget(target: string, source: string) {
     /^[^"']+ >> /.test(target) ||
     /^[^"']+ › /.test(target)
   )
-    throw new Error(
+    unavailable(
       `Cannot run: ${source} uses web-only selector ${JSON.stringify(target)}; use native accessibility labels or a phone override`,
     );
 }
 
-function requireNativeWitness(witness: PhoneWitness) {
-  if ("text" in witness) requireNativeTarget(witness.text, "phone witness");
-  for (const item of witness.alongside ?? []) requireNativeWitness(item);
+function requireNativeWitness(witness: PhoneWitness, unavailable: (reason: string) => never) {
+  if ("text" in witness) requireNativeTarget(witness.text, "phone witness", unavailable);
+  for (const item of witness.alongside ?? []) requireNativeWitness(item, unavailable);
+}
+
+export class PhoneRecipeRefusal extends Schema.TaggedError<PhoneRecipeRefusal>()(
+  "PhoneRecipeRefusal",
+  { message: Schema.String },
+) {}
+
+function refuse(message: string): never {
+  throw new PhoneRecipeRefusal({ message });
+}
+
+function checkAndroidWitness(witness: PhoneWitness) {
+  if (witness.expanded !== undefined)
+    refuse("Android AX does not expose the required expanded state");
+  if (witness.type === "Alert") refuse("The recipe requires the iOS AX Alert role for its dialog");
+  if ("id" in witness && witness.id.startsWith("workspace-tab-") && witness.value !== undefined)
+    refuse("Android Compose tabs do not expose the iOS tab ID and badge value");
+  if (witness.rendered?.component === "KinFitted")
+    refuse("The Android measuring tree has no measurable KinFitted avatar host for this witness");
+  for (const other of witness.alongside ?? []) checkAndroidWitness(other);
 }
 
 export function planPhone(
   scenario: SimScenario,
   scheme: string,
+  platform: PhonePlatform = "ios",
 ): {
   readonly scenario: SimScenario;
   readonly witness: PhoneWitness;
@@ -63,26 +90,34 @@ export function planPhone(
   readonly afterSteps: Recipe["afterSteps"];
   readonly ruleHits: Recipe["ruleHits"];
 } {
+  const unavailable = (reason: string): never => {
+    if (platform === "android") refuse(reason);
+    throw new Error(reason);
+  };
   const override = getOverride(scenario);
-  if (override && "unavailable" in override) throw new Error(`Cannot run: ${override.unavailable}`);
+  if (override && "unavailable" in override)
+    return unavailable(`Cannot run: ${override.unavailable}`);
   const raw = override?.route ?? scenario.open.phone;
   const prefix = `${scheme}://`;
   const route = raw?.startsWith(prefix) ? raw.slice(prefix.length) : raw;
-  if (!route) throw new Error("No phone route");
+  if (!route) return unavailable("No phone route");
   if (
     !/^(?:kin(?:[/?]|$)|settings[/?]|connections\/new(?:[/?]|$))/.test(route) ||
     /\s|·|→|:\/\//.test(route) ||
     /^(?:kin\/join|connections\/new)\?/.test(route)
   ) {
-    throw new Error(
+    return unavailable(
       "No executable native deep link or approved route override; scenario provides prose instructions",
     );
   }
   const settle = override?.settle ?? scenario.settle;
+  const android = platform === "android" ? override?.android : undefined;
+  if (android && "unavailable" in android) return unavailable(android.unavailable);
   const witness =
+    android?.witness ??
     override?.witness ??
     (typeof settle === "object" && "text" in settle ? { text: settle.text } : null);
-  if (!witness) throw new Error("No scenario-specific on-screen witness");
+  if (!witness) return unavailable("No scenario-specific on-screen witness");
   if (
     override === undefined &&
     scenario.steps === undefined &&
@@ -91,16 +126,26 @@ export function planPhone(
         actions?.some((step) => step.do === "tap" || step.do === "type" || step.do === "files"),
     )
   )
-    throw new Error(
+    return unavailable(
       "Cannot run: the interaction only has web steps; declare native steps or a phone override",
     );
   const steps = override?.steps ?? scenario.steps ?? [];
+  if (platform === "android") {
+    if (scenario.at || scenario.timeZone || scenario.locale)
+      refuse("Android has no fixture clock or locale adapter for this recipe");
+    if (override?.startWithShelfClosed)
+      refuse("Android AX cannot verify the initial collapsed shelf");
+    if (steps.some((step) => step.target?.startsWith("css:")))
+      refuse("A web CSS selector has no Android device equivalent");
+    checkAndroidWitness(witness);
+  }
   for (const [index, step] of steps.entries()) {
-    if (step.target !== undefined) requireNativeTarget(step.target, `phone step ${index + 1}`);
+    if (step.target !== undefined)
+      requireNativeTarget(step.target, `phone step ${index + 1}`, unavailable);
   }
   if (typeof settle === "object" && "text" in settle)
-    requireNativeTarget(settle.text, "phone settle");
-  requireNativeWitness(witness);
+    requireNativeTarget(settle.text, "phone settle", unavailable);
+  requireNativeWitness(witness, unavailable);
   const link = prefix + route;
   const as = phoneRole(scenario);
   const freshJoin = override?.freshJoin === true;
@@ -108,7 +153,7 @@ export function planPhone(
     throw new Error("A fresh team join requires a non-owner seed role");
   const { setup: authoredSetup, rules: authoredRules, ...authored } = scenario;
   const setup = override?.setup === undefined ? authoredSetup : override.setup;
-  const rules = override?.rules === undefined ? authoredRules : override.rules;
+  const rules = android?.rules ?? (override?.rules === undefined ? authoredRules : override.rules);
   return {
     scenario: {
       ...authored,
@@ -125,7 +170,7 @@ export function planPhone(
     steps,
     resolveRoute: override?.resolveRoute,
     afterSteps: override?.afterSteps,
-    ruleHits: override?.ruleHits,
+    ruleHits: android?.ruleHits ?? override?.ruleHits,
     startWithShelfClosed: override?.startWithShelfClosed === true,
   };
 }
