@@ -83,7 +83,7 @@ export function subscriptionRows(count: 0 | 1 | 150): SimScenario {
     title: `Subscriptions: list with ${count} active entries`,
     covers: [
       `web.subscriptions.empty-view-active-length-0${suffix}`,
-      `web.subscriptions.empty-view-renewing-length-0${suffix}`,
+      ...(count < 150 ? [`web.subscriptions.empty-view-renewing-length-0${suffix}`] : []),
       ...(count === 0 ? ["web.subscriptions.empty-props-lines-length-0"] : []),
       ...(count === 1 ? ["web.subscriptions.status-props-canchange-props-oncancel-undefined"] : []),
     ],
