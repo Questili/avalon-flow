@@ -7,7 +7,7 @@ const remove = "kin.visuals.hosts.remove";
 const label = "Websites charts can load from";
 const sample = "maps.example";
 const openCharts = tap(label);
-const open = { web: "/kin?settings=connections", phone: "kin/:environmentId/:orgId/company" };
+const open = { web: "/kin?settings=connections", phone: "kin/:environmentId/:orgId/connections" };
 const hosts = (entries: ReadonlyArray<string>) =>
   replace(list, { orgId: "kin-default", hosts: entries });
 const chart = (

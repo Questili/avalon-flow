@@ -5,7 +5,14 @@ import * as NodeUtil from "node:util";
 import type { CDPSession, Page } from "playwright-core";
 import { SIZES } from "../../../kin-lookbook/manifest.ts";
 import { agentOf, deviceInvite, directChat, rpcAs } from "../../../kin-verify/actors.ts";
-import { instanceOf, mintPairing, ORG, readSeed, readState } from "../../../kin-verify/instance.ts";
+import {
+  instanceOf,
+  mintPairing,
+  ORG,
+  readSeed,
+  readState,
+  stopTree,
+} from "../../../kin-verify/instance.ts";
 import * as Web from "../../../kin-verify/web.ts";
 import { simHandle } from "../../core/handle.ts";
 import { applyScenario, listScenarios } from "../../core/scenarios.ts";
@@ -119,9 +126,14 @@ async function main() {
     throw new Error("No matching scenarios or widths.");
   await NodeFSP.mkdir(out, { recursive: true });
 
-  const sessions = new Map<string, Web.WebSession>();
+  let active:
+    | { readonly actor: string; readonly session: Web.WebSession; readonly pid: number | undefined }
+    | undefined;
+  const grouped = [...modules].sort((left, right) =>
+    left.scenario.as.localeCompare(right.scenario.as),
+  );
   try {
-    for (const entry of modules) {
+    for (const entry of grouped) {
       const { scenario } = entry;
       const targets = [];
       for (const size of sizes) {
@@ -130,15 +142,16 @@ async function main() {
       }
       if (targets.length === 0) continue;
       const actor = aliases[scenario.as];
-      let session = sessions.get(actor);
-      if (session === undefined) {
+      if (active?.actor !== actor) {
+        await stopTree(active?.pid);
+        active = undefined;
         await sim.online();
         await sim.setRules([]);
-        session = await Web.openWeb(instance, actor, {
+        const session = await Web.openWeb(instance, actor, {
           pairingUrl: () => web + "/pair#token=" + mintPairing(instance, "dev-host proof").token,
           inviteSecret: () => deviceInvite(instance, actor),
         });
-        sessions.set(actor, session);
+        active = { actor, session, pid: readState(instance)?.chrome?.[actor] };
         const { page } = session;
         await page.addInitScript(
           ({ origin, theme }) => {
@@ -150,8 +163,12 @@ async function main() {
           { origin: web, theme },
         );
         page.setDefaultTimeout(12_000);
+        await page
+          .context()
+          .grantPermissions(["clipboard-read", "clipboard-write"], { origin: web });
         await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
       }
+      const session = active.session;
       const { page } = session;
       const cdp = await page.context().newCDPSession(page);
       let prepared = false;
@@ -225,6 +242,7 @@ async function main() {
       }
     }
   } finally {
+    await stopTree(active?.pid);
     await sim.online();
     await sim.setRules([]);
   }

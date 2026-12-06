@@ -207,7 +207,7 @@ export const developers = {
   turns: dev(
     "turns",
     "Turns shows a timed-out reply, with attempts and timing",
-    [...feed(["empty-parts-length-0.one", "badge-outline"]), "phone.developer.rows.rows"],
+    [...feed(["badge-outline"]), "phone.developer.rows.rows"],
     "Turns",
     [read(turns, [oneTurn])],
     "Timed out",
@@ -276,8 +276,18 @@ export const developers = {
   ),
   noFacts: dev(
     "row-without-facts",
-    "A record has no supplemental facts",
+    "An allowance has no supplemental facts",
     feed(["empty-parts-length-0"]),
+    "Allowances",
+    [read(health, [{ ...full, at: null, resetsAt: null }])],
+    "Owner-level agent units today",
+    [],
+    "allowances",
+  ),
+  oneFact: dev(
+    "row-with-one-fact",
+    "A turn record has only its date as a supplemental fact",
+    feed(["empty-parts-length-0.one"]),
     "Turns",
     [read(turns, [why("studio-turn-unknown", "turn", "timed_out")])],
     "Timed out",

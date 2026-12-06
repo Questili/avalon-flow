@@ -149,6 +149,16 @@ export const hosts = {
       expect: "Only the owner or a co-owner can see this status.",
     },
   ),
+  statusDisconnected: host(
+    "status-reconnecting",
+    "The last computer status stays visible while reconnecting",
+    ["phone.host.status.disconnected"],
+    {
+      rules: [replace(statusList, [restart])],
+      steps: [wait(button("Mark as handled")), tap("sim=offline")],
+      expect: "Reconnecting. These are from before the connection dropped.",
+    },
+  ),
   statusPending: host(
     "mark-pending",
     "Marking a restart as handled",
@@ -185,7 +195,7 @@ export const hosts = {
   pageFailed: host(
     "page-failed",
     "The computer details cannot be read",
-    [...page(["failed-asyncresult-isfailure-result"]), "phone.host.status-failed-offline"],
+    page(["failed-asyncresult-isfailure-result"]),
     {
       rules: [defect(status)],
       expect: "Couldn't load how Avalon Flow's computer is doing.",
@@ -296,14 +306,14 @@ export const hosts = {
   ),
   unreadable: scenario(
     "host-no-host",
-    "The mobile link no longer points to a paired host",
+    "The mobile computer link is invalid",
     ["phone.host.unreadable"],
     { phone: "kin/%20/:orgId/host" },
   ),
   listFailed: scenario(
     "host-phone-status-list-failed",
     "The mobile Status list failed with retry",
-    ["phone.host.status.failed-retry"],
+    ["phone.host.status.failed-retry", "phone.host.status-failed-offline"],
     { phone: phoneHost },
     { rules: [defect(statusList)] },
   ),
@@ -311,37 +321,37 @@ export const hosts = {
     "phone-busy",
     "The computer reports it is busy",
     "phone.host.status-failed-busy",
-    fail(status, "unavailable", "The computer is busy."),
+    fail(statusList, "unavailable", "The computer is busy."),
   ),
   device: onlyPhone(
     "phone-device-refused",
     "The device is refused the computer status",
     "phone.host.status-failed-device-refused",
-    fail(status, "device", "This device was refused."),
+    fail(statusList, "device", "This device was refused."),
   ),
   refused: onlyPhone(
     "phone-not-allowed",
     "The computer refuses the status read",
     "phone.host.status-failed-not-allowed",
-    fail(status, "not_allowed", "This computer's details aren't shared."),
+    fail(statusList, "not_allowed", "This computer's details aren't shared."),
   ),
   gone: onlyPhone(
     "phone-gone",
     "The computer details are gone",
     "phone.host.status-failed-gone",
-    fail(status, "not_found", "That status is gone."),
+    fail(statusList, "not_found", "That status is gone."),
   ),
   conflict: onlyPhone(
     "phone-conflict",
     "The computer details changed in the meantime",
     "phone.host.status-failed-conflict",
-    fail(status, "conflict", "The status changed."),
+    fail(statusList, "conflict", "The status changed."),
   ),
   invalid: onlyPhone(
     "phone-invalid",
     "The computer cannot read invalid details",
     "phone.host.status-failed-invalid",
-    fail(status, "invalid_state", "The computer returned an invalid status."),
+    fail(statusList, "invalid_state", "The computer returned an invalid status."),
   ),
 } satisfies Record<string, SimScenario>;
 
