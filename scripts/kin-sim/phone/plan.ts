@@ -9,6 +9,7 @@ export function planPhone(
   readonly scenario: SimScenario;
   readonly witness: PhoneWitness;
   readonly link: string;
+  readonly startWithShelfClosed: boolean;
 } {
   const override = scenario.covers.length === 1 ? overrides[scenario.covers[0]!] : undefined;
   if (override && "unavailable" in override) throw new Error(`Cannot run: ${override.unavailable}`);
@@ -41,5 +42,6 @@ export function planPhone(
     },
     witness,
     link,
+    startWithShelfClosed: override?.startWithShelfClosed === true,
   };
 }

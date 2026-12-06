@@ -27,7 +27,7 @@ export async function capturePhonePose(input: {
   readonly dir: string;
 }) {
   const { host, phone, source, theme, size, dir } = input;
-  const { scenario, witness, link } = planPhone(input.scenario, phone.scheme);
+  const { scenario, witness, link, startWithShelfClosed } = planPhone(input.scenario, phone.scheme);
   const device = agentDevice(phone.argv, phone.app);
   const parent = NodePath.dirname(dir);
   await NodeFSP.mkdir(parent, { recursive: true });
@@ -55,9 +55,34 @@ export async function capturePhonePose(input: {
           if ((await host.sim.state()).offlineUntil === null)
             await phoneConnection(host, scenario.as);
         },
+        beforeSteps: async () => {
+          if (!startWithShelfClosed) return;
+          const selector = 'label="2 settled threads"';
+          await phone.run("scroll", "down", "--until", selector, "--max-passes", "6");
+          const screen = await phone.snapshot();
+          const shelf = screen.nodes.find(
+            (node) => node.label === "2 settled threads" && node.rect && node.rect.height > 0,
+          );
+          if (!shelf) throw new Error("Seeded Settled shelf was not visible after scrolling");
+          if (shelf.value === "expanded") {
+            await device.tap(selector);
+            await requireClosedShelf(phone);
+          }
+        },
         verify: async () => {
-          if ("text" in witness) await phone.run("wait", "text", witness.text, "12000");
-          const snapshot = await phone.snapshot();
+          if ("text" in witness && !witness.aboveDock)
+            await phone.run("wait", "text", witness.text, "12000");
+          else await device.settle("idle");
+          let snapshot = await phone.snapshot();
+          if (witness.aboveDock) {
+            try {
+              requireWitness(snapshot, witness);
+            } catch {
+              await device.scroll(450);
+              await device.settle("idle");
+              snapshot = await phone.snapshot();
+            }
+          }
           requireWitness(snapshot, witness);
           if (
             snapshot.nodes.some((node) => /^Showing .+ can't be reached\./.test(node.label ?? ""))
@@ -92,6 +117,8 @@ export async function capturePhonePose(input: {
         },
         analyzeMotion: async (out, telemetry, inputs) => {
           const events = NodePath.join(out, "inputs.json");
+          const meta = NodePath.join(out, "recording.json");
+          await writeJson(meta, { showTouches: false });
           await writeJson(
             events,
             inputs.map(({ action, atMs }) => ({
@@ -107,6 +134,8 @@ export async function capturePhonePose(input: {
               analyzer,
               NodePath.join(out, "video.mp4"),
               out,
+              "--metadata",
+              meta,
               ...(telemetry ? ["--telemetry", telemetry] : ["--extra-events", events]),
             ],
             { stdio: "inherit" },
@@ -123,4 +152,9 @@ export async function capturePhonePose(input: {
     targets: kit.targets?.length ?? 0,
     motion: scenario.motion === true,
   };
+}
+
+async function requireClosedShelf(phone: PhoneSession) {
+  await phone.run("wait", "stable", "300", "5000");
+  requireWitness(await phone.snapshot(), { text: "2 settled threads", expanded: false });
 }

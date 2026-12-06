@@ -5,7 +5,7 @@ import * as NodePath from "node:path";
 import { readHost, type Host } from "../capture/host.ts";
 import { ensureOutsideProtected, writeJson } from "../capture/manifest.ts";
 import { withCleanup } from "../capture/lifecycle.ts";
-import type { SimRule } from "../types.ts";
+import type { SimRule, TapeEntry } from "../types.ts";
 import { connectPhone, phoneConnection, phoneSession, type PhoneSession } from "./connection.ts";
 import { requireWitness } from "./witness.ts";
 
@@ -135,11 +135,32 @@ async function incident(
     });
   }
   await prove("cut-stream", async () => {
+    const tape = NodePath.join(out, "phone-cut.ndjson");
+    await sim.recordTape(tape);
     await shape(inbox, { kind: "cut", afterItems: 1 });
     await fresh();
     await open(chatsRoute);
     const file = await shot("cut-stream", "Chief of staff");
     await hit();
+    await sim.stopTape();
+    const [, ...lines] = (await NodeFSP.readFile(tape, "utf8")).trim().split("\n");
+    const frames = lines.map((line) => JSON.parse(line) as TapeEntry);
+    const matching = frames.filter((frame) => frame.kind === "request" && frame.method === inbox);
+    NodeAssert.ok(
+      matching.some((request) => {
+        const replies = frames.filter(
+          (reply) => reply.conn === request.conn && reply.id === request.id,
+        );
+        return (
+          replies.filter((reply) => reply.kind === "item").length === 1 &&
+          replies.some(
+            (reply) =>
+              reply.kind === "exit" && (reply.payload as { _tag?: string })?._tag === "Success",
+          )
+        );
+      }),
+      "No phone inbox request with one item and a successful Exit in the tape",
+    );
     return file;
   });
   await prove("offline-online", async () => {

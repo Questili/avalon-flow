@@ -9,6 +9,7 @@ export type PhoneOverride =
       readonly settle?: SimScenario["settle"];
       readonly rules?: SimScenario["rules"];
       readonly motion?: boolean;
+      readonly startWithShelfClosed?: true;
     }
   | { readonly unavailable: string };
 
@@ -18,22 +19,33 @@ const home = (text: string) => ({ route: chats, witness: { text } });
 const chat = (text: string) => ({ route: chief, witness: { text } });
 const skeleton = () => ({
   route: chats,
-  witness: { text: "Loading chats", type: "ProgressIndicator" },
+  witness: { text: "Loading chats" },
   settle: { ms: 0 },
 });
+
+const scheduledRow = {
+  route: chats,
+  witness: { text: "Reminders and repeating agent runs", aboveDock: true },
+} as const;
 
 export const overrides: Readonly<Record<string, PhoneOverride>> = {
   "phone.chats.loading": skeleton(),
   "phone.chats.skeleton": skeleton(),
-  "phone.chats.scheduled-entry": home("Reminders and repeating agent runs"),
-  "phone.scheduled.entry-row": home("Reminders and repeating agent runs"),
+  "phone.chats.scheduled-entry": scheduledRow,
+  "phone.scheduled.entry-row": scheduledRow,
   "phone.chats.intro-line": home("Avalon Flow is your company's assistant"),
   "phone.chats.settled-shelf-open": {
     ...home("Team room"),
-    steps: [{ do: "tap", target: 'label^="Settled ("' }],
+    witness: { text: "Team room", aboveDock: true },
+    startWithShelfClosed: true,
+    steps: [{ do: "tap", target: 'label="2 settled threads"' }],
     motion: true,
   },
-  "phone.chats.settled-shelf-closed": home("Settled ("),
+  "phone.chats.settled-shelf-closed": {
+    route: chats,
+    witness: { text: "settled threads", aboveDock: true, expanded: false },
+    startWithShelfClosed: true,
+  },
   "phone.chat.composer": chat("Message Chief of staff"),
   "phone.waiting.empty": {
     route: "kin/waiting",

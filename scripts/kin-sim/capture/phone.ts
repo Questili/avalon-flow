@@ -31,6 +31,7 @@ export async function runPhone(input: {
   readonly out: string;
   readonly link?: string;
   readonly prepare?: () => Promise<void>;
+  readonly beforeSteps?: () => Promise<void>;
   readonly verify?: () => Promise<void>;
   readonly analyzeMotion?: (
     dir: string,
@@ -47,6 +48,7 @@ export async function runPhone(input: {
   await device.setTextSize(input.size);
   await input.prepare?.();
   await device.open(link);
+  await input.beforeSteps?.();
   const motion = NodePath.join(out, "motion");
   if (scenario.motion) await NodeFSP.mkdir(motion, { recursive: true });
   const stop = scenario.motion

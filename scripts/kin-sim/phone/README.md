@@ -19,15 +19,13 @@ argument. Use an unused port and record the PID. The separate transform cache
 doesn't clear the cache owned by other Metro processes.
 
 ```sh
-(
-  cd apps/mobile
-  export APP_VARIANT=development EXPO_PUBLIC_KIN_ONLY=1 EXPO_NO_DOTENV=1 EXPO_NO_TELEMETRY=1
-  export EXPO_NO_METRO_LAZY=1 CI=1
-  export EXPO_METRO_CACHE_OUTPUT_DIR="$(mktemp -d /private/tmp/simphone-metro.XXXXXX)"
-  echo "Metro PID $$, port $KIN_SIM_METRO_PORT"
-  exec node node_modules/expo/bin/cli start --dev-client --scheme t3code-dev \
-    --localhost --port "$KIN_SIM_METRO_PORT"
-)
+cd apps/mobile
+export APP_VARIANT=development EXPO_PUBLIC_KIN_ONLY=1 EXPO_NO_DOTENV=1 EXPO_NO_TELEMETRY=1
+export EXPO_NO_METRO_LAZY=1 CI=1
+export EXPO_METRO_CACHE_OUTPUT_DIR="$(mktemp -d /private/tmp/simphone-metro.XXXXXX)"
+echo "Metro PID $$, port $KIN_SIM_METRO_PORT"
+exec node node_modules/expo/bin/cli start --dev-client --scheme t3code-dev \
+  --localhost --port "$KIN_SIM_METRO_PORT"
 ```
 
 In a second terminal, run the loopback manifest adapter. If the stock Expo
@@ -45,17 +43,20 @@ node scripts/kin-sim/phone/metro-manifest.ts "$KIN_SIM_METRO_PORT" "$KIN_SIM_PHO
 From the checkout root:
 
 ```sh
-node scripts/kin-sim/phone/run.ts --instance simphone connect --cold
-node scripts/kin-sim/phone/run.ts --instance simphone connect --as teammate
-node scripts/kin-sim/phone/prove.ts simphone /absolute/outside-checkout/powers
+node scripts/kin-sim.ts capture phone connect --name simphone --cold
+node scripts/kin-sim.ts capture phone connect --name simphone --as teammate
+node scripts/kin-sim.ts capture phone prove --name simphone --out /absolute/outside-checkout/powers
 node scripts/kin-sim.ts --instance simphone capture --surface phone \
   --reuse-instance simphone --out /absolute/outside-checkout/run --resume
 ```
 
 The connect command pairs over the real app, then checks the fixture's
 reported phone socket and seeded role. Use `--as owner|co-owner|lead|teammate`
-to change roles. It only signs out when the app confirmation names the single
-fixture host, never when it lists other computers. During a first cold bundle
+to change roles. During sign-out it gives the fixture team its own invented
+name through an isolated directory rule. This keeps other saved fixture
+connections to the default team name out of the sign-out group. It only
+confirms when the app names the single fixture host, never when it lists other
+computers; the directory rule is removed afterward. During a first cold bundle
 allow time for Metro; a blank screen is not a successful UI check. The capture
 runner uses a named, disposable simulator; rules are reset between poses, but
 stateful setups can leave records in that simulator. Start a fresh fixture if
@@ -69,12 +70,13 @@ include phone-kit analysis. `--resume` uses the same manifest as web, skips
 validated completed poses and retains other surfaces. Each new pose records
 its checkout commit. Specify `--surface phone` independently of web so that
 the serial device is not tied to the browser hosts. `--only` accepts a
-comma-separated list of scenario IDs.
+comma-separated list of scenario IDs. Generate the per-scenario ledger with
+`node scripts/kin-sim.ts capture phone report --out /absolute/outside-checkout/run`.
 
 Before closing the device, remove only the fixture connection:
 
 ```sh
-node scripts/kin-sim/phone/run.ts --instance simphone disconnect
+node scripts/kin-sim.ts capture phone disconnect --name simphone
 node scripts/kin-sim.ts --instance simphone down
 ```
 

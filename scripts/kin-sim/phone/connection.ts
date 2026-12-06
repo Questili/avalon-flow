@@ -1,17 +1,23 @@
 // @effect-diagnostics nodeBuiltinImport:off -- drives the caller's isolated development client.
 import * as NodeTimersPromises from "node:timers/promises";
+import { KinOrgsListResult } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { ORG, readSeed, readState } from "../../kin-verify/instance.ts";
 import { captureHostLabel } from "../core/instance.ts";
 import { invokeAgentDevice, parseDeviceArgv } from "../capture/agent-device.ts";
 import { personFor, type Host } from "../capture/host.ts";
+import { withCleanup } from "../capture/lifecycle.ts";
 import { safePort } from "../kit/phone/device.ts";
 import type { Role, SimConnection } from "../types.ts";
+
+const decodeDirectory = Schema.decodeUnknownSync(KinOrgsListResult);
 
 type AxNode = {
   readonly ref: string;
   readonly type: string;
   readonly label?: string;
   readonly identifier?: string;
+  readonly value?: string;
   readonly rect?: {
     readonly x: number;
     readonly y: number;
@@ -48,7 +54,7 @@ export function phoneSession(env = process.env) {
   });
   const run = (...args: string[]) => invokeAgentDevice(command, [...args, ...target, "--json"]);
   const open = (link: string, relaunch = false) =>
-    run("open", app, link, ...(relaunch ? ["--relaunch"] : []));
+    run("open", app, link, ...(relaunch ? ["--relaunch", "--no-post-gesture-stabilization"] : []));
   const snapshot = async (): Promise<AxSnapshot> => {
     const result = (await run("snapshot")) as Partial<AxSnapshot> | undefined;
     if (!Array.isArray(result?.nodes)) throw new Error("agent-device returned no AX tree");
@@ -142,30 +148,70 @@ export async function selectFixtureHost(host: Host, session: PhoneSession) {
 }
 
 export async function disconnectPhone(host: Host, session: PhoneSession) {
+  const state = await host.sim.state();
+  if (state.rules.length || state.offlineUntil !== null || state.tape.recording)
+    throw new Error("Clear simulator rules and go online before signing out of the fixture");
+  const label = captureHostLabel(host.instance);
+  const seed = readSeed(host.instance);
+  const phones = state.connections.filter((connection) => connection.surface === "phone");
+  if (phones.length !== 1 || !phones[0]?.person || !seed)
+    throw new Error("Could not identify exactly one seeded phone socket for sign-out");
+  const person = phones[0].person;
+  if (!Object.values(seed.people).some((entry) => entry.personId === person))
+    throw new Error("Phone socket does not belong to a seeded person");
+  const method = "kin.orgs.list";
+  const directory = decodeDirectory(await host.sim.rpc(person, method));
+  if (!directory.orgs.some((org) => org.orgId === ORG))
+    throw new Error("The phone's organization is missing from the fixture");
+  const id = "phone-capture-isolated-sign-out";
+  await host.sim.addRule({
+    id,
+    match: { method, person },
+    action: {
+      kind: "replace",
+      value: {
+        ...directory,
+        orgs: directory.orgs.map((org) => (org.orgId === ORG ? { ...org, name: label } : org)),
+      },
+    },
+  });
+  await withCleanup(
+    async () => {
+      await session.launch();
+      await removeFixtureConnection(host, session);
+    },
+    () => host.sim.removeRule(id),
+    "Fixture sign-out and rule cleanup failed",
+  );
+}
+
+async function removeFixtureConnection(host: Host, session: PhoneSession) {
   const label = captureHostLabel(host.instance);
   const seed = readSeed(host.instance);
   const server = new URL(host.sim.server).host;
   if (!seed) throw new Error("No isolated seed available for role switch");
-  await session.open(session.link("settings/kin"));
-  await session.run("wait", "text", "Settings", "12000");
-  let screen = await session.snapshot();
-  let phone = screen.nodes.find(
-    (node) =>
-      visible(node) &&
-      node.type === "Button" &&
-      node.label?.startsWith("This phone,") &&
-      node.label.includes(label),
-  );
-  if (!phone) {
-    await session.run("scroll", "bottom");
-    screen = await session.snapshot();
-    phone = screen.nodes.find(
+  const settings = session.link("settings/kin");
+  await session.open(settings);
+  try {
+    await session.run("wait", "text", "Your profile", "4000");
+  } catch {
+    await session.open(settings);
+    await session.run("wait", "text", "Your profile", "12000");
+  }
+  const phoneRow = (screen: AxSnapshot) =>
+    screen.nodes.find(
       (node) =>
         visible(node) &&
         node.type === "Button" &&
         node.label?.startsWith("This phone,") &&
         node.label.includes(label),
     );
+  let screen = await session.snapshot();
+  let phone = phoneRow(screen);
+  for (let pass = 0; !phone && pass < 4; pass++) {
+    await session.run("scroll", "down", "--pixels", "540");
+    screen = await session.snapshot();
+    phone = phoneRow(screen);
   }
   if (!phone) throw new Error("Could not identify This phone as belonging to this isolated host");
   await session.run("press", ref(phone, screen));
@@ -179,10 +225,11 @@ export async function disconnectPhone(host: Host, session: PhoneSession) {
     throw new Error("This phone does not show the expected isolated loopback address");
   }
   const exits = screen.nodes.filter(
-    (node) => visible(node) && node.type === "Button" && node.label?.startsWith("Sign out of "),
+    (node) => visible(node) && node.type === "Button" && node.label === `Sign out of ${label}`,
   );
   if (exits.length !== 1) throw new Error("Cannot identify a unique sign-out control safely");
   await session.run("press", ref(exits[0]!, screen));
+  await session.run("alert", "wait", "5000");
   const confirmation = await session.snapshot();
   const detail = confirmation.nodes.some(
     (node) => visible(node) && node.label?.includes(` on ${label} and removes the chats it holds.`),

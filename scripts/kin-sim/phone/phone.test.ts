@@ -35,6 +35,14 @@ it("accepts the state witness only on a measured non-application node", () => {
   expect(() =>
     requireWitness({ nodes: [{ ...visible, rect: { ...rect, height: 0 } }] }, { text }),
   ).toThrow("No visible phone witness");
+  const dock = { ref: "dock", type: "TabBar", rect: { x: 8, y: 791, width: 382, height: 83 } };
+  expect(() => requireWitness({ nodes: [visible, dock] }, { text, aboveDock: true })).not.toThrow();
+  expect(() =>
+    requireWitness(
+      { nodes: [{ ...visible, rect: { ...rect, y: 810 } }, dock] },
+      { text, aboveDock: true },
+    ),
+  ).toThrow("No visible phone witness");
 });
 
 it("keeps Metro bundle parameters except bytecode and rejects non-local assets", () => {
