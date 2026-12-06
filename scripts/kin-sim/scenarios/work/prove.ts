@@ -1,0 +1,175 @@
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - real-browser scenario proof command.
+import * as NodeAssert from "node:assert/strict";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+import * as NodeUtil from "node:util";
+import type { Page } from "playwright-core";
+import { SIZES } from "../../../kin-lookbook/manifest.ts";
+import { deviceInvite } from "../../../kin-verify/actors.ts";
+import {
+  instanceOf,
+  isInside,
+  LIVE_T3,
+  mintPairing,
+  readState,
+} from "../../../kin-verify/instance.ts";
+import { openWeb, routeUrl } from "../../../kin-verify/web.ts";
+import { simHandle } from "../../core/handle.ts";
+import { applyScenario, listScenarios } from "../../core/scenarios.ts";
+import type { Fixture, Marker } from "./read-states.ts";
+
+const people = { owner: "owner", "co-owner": "meera", lead: "dev", teammate: "zoya" } as const;
+const scenarioDir = NodePath.dirname(import.meta.filename);
+const timeout = 30_000;
+
+async function checkMarker(page: Page, marker: Marker) {
+  if ("status" in marker) {
+    await page
+      .getByRole("status", { name: marker.status, exact: true })
+      .first()
+      .waitFor({ timeout });
+  } else if ("button" in marker) {
+    const button = page.getByRole("button", { name: marker.button, exact: true }).first();
+    await button.waitFor({ timeout, state: marker.hidden ? "hidden" : "visible" });
+    if (marker.disabled !== undefined) NodeAssert.equal(await button.isDisabled(), marker.disabled);
+  } else {
+    await page
+      .getByText(marker.text, { exact: true })
+      .filter({ visible: true })
+      .first()
+      .waitFor({ timeout });
+    if (marker.retry !== undefined)
+      await page
+        .getByRole("button", { name: "Try again", exact: true })
+        .first()
+        .waitFor({
+          timeout,
+          state: marker.retry ? "visible" : "hidden",
+        });
+  }
+}
+
+async function walk(page: Page, steps: Fixture["steps"]) {
+  for (const step of steps ?? []) {
+    if (step.do === "wait") {
+      if (step.target)
+        await page
+          .getByText(step.target, { exact: true })
+          .filter({ visible: true })
+          .first()
+          .waitFor({ timeout });
+      else await page.waitForTimeout(step.ms ?? 0);
+      continue;
+    }
+    const target = step.target;
+    if (target === undefined) throw new Error(`Missing target for ${step.do}`);
+    const label = target.startsWith("role:");
+    const [, role, name] = label ? target.split(":", 3) : [];
+    const locator = label
+      ? page.getByRole(role as Parameters<Page["getByRole"]>[0], { name, exact: true })
+      : target.startsWith("css:")
+        ? page.locator(target.slice(4))
+        : page.getByText(target, { exact: true });
+    const visible = locator.filter({ visible: true }).first();
+    if (step.do === "tap") await visible.click({ timeout });
+    else if (step.do === "type") await visible.fill(step.value ?? "", { timeout });
+    else await visible.scrollIntoViewIfNeeded({ timeout });
+  }
+}
+
+async function main() {
+  const { values } = NodeUtil.parseArgs({
+    options: {
+      instance: { type: "string" },
+      only: { type: "string" },
+      out: { type: "string" },
+      kit: { type: "boolean" },
+    },
+    strict: true,
+  });
+  if (!values.instance || !values.only || !values.out)
+    throw new Error("Usage: prove.ts --instance scwork --only <id,id> --out <dir> [--kit]");
+  process.env.KIN_VERIFY_HEADLESS = "1";
+  const instance = instanceOf(values.instance);
+  const sim = simHandle(instance);
+  const out = NodePath.resolve(values.out);
+  NodeAssert.ok(!isInside(out, LIVE_T3), "Proof output must not be written to the live install");
+  await NodeFSP.mkdir(out, { recursive: true });
+  NodeAssert.ok(
+    !isInside(await NodeFSP.realpath(out), LIVE_T3),
+    "Proof output must not resolve to the live install",
+  );
+  const modules = await listScenarios(scenarioDir);
+  const web = readState(instance)!.web;
+  for (const id of values.only.split(",")) {
+    const module = modules.find((value) => value.scenario.id === id);
+    if (!module || !/^work\.[a-z0-9.-]+$/.test(id)) throw new Error(`Unknown work scenario ${id}`);
+    const { marker } = (await import(NodeURL.pathToFileURL(module.path).href)).default as Fixture;
+    const { as, open, steps, rules } = module.scenario;
+    if (open.web === undefined || marker === undefined)
+      throw new Error(`No web proof marker for ${id}`);
+    try {
+      const person = people[as];
+      await sim.online();
+      await sim.setRules([]);
+      const session = await openWeb(instance, person, {
+        pairingUrl: () => `${web}/pair#token=${mintPairing(instance, "work scenario proof").token}`,
+        inviteSecret: () => deviceInvite(instance, person),
+      });
+      const { page } = session;
+      await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+      await page.evaluate(() => localStorage.setItem("t3code:theme-appearance-mode", "light"));
+      const cdp = await page.context().newCDPSession(page);
+      const url = routeUrl(session, open.web);
+      NodeAssert.equal(new URL(url).origin, new URL(sim.web).origin);
+      for (const { width, height } of SIZES) {
+        await applyScenario(sim, module);
+        await page.setViewportSize({ width, height });
+        await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: width === 390 });
+        await page.goto(url, { waitUntil: "domcontentloaded" });
+        try {
+          await walk(page, steps);
+          await checkMarker(page, marker);
+        } catch (cause) {
+          const snapshot = await page
+            .locator("main")
+            .first()
+            .ariaSnapshot({ timeout: 500 })
+            .catch(() => "");
+          throw new Error(
+            `${width}px at ${new URL(page.url()).pathname}: ${String(cause)}\n${snapshot.slice(0, 2800)}`,
+            { cause },
+          );
+        }
+        await page.evaluate(async () => void (await document.fonts.ready));
+        for (const rule of rules ?? []) {
+          const active = (await sim.state()).rules.find((entry) => entry.id === rule.id);
+          NodeAssert.ok((active?.hits ?? 0) > 0, `Rule ${rule.id} was never exercised`);
+        }
+        const shot = await page.screenshot({ scale: "css", caret: "hide" });
+        await NodeFSP.writeFile(NodePath.join(out, `${id}-${width}.png`), shot);
+        if (values.kit) {
+          const { measure } = await import("../../kit/web/measure.ts");
+          await measure(page, NodePath.join(out, id, String(width)), { shot });
+        }
+        console.log(`${id} ${width}: captured after verifying ${JSON.stringify(marker)}`);
+      }
+      await cdp.detach();
+    } catch (error) {
+      process.exitCode = 1;
+      console.error(`${id}: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      await sim.online();
+      await sim.setRules([]);
+    }
+  }
+  process.exit(process.exitCode ?? 0);
+}
+
+if (import.meta.main) {
+  void main().catch((error: unknown) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
