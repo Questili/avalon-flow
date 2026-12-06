@@ -171,11 +171,21 @@ const box = ({ x, y, width, height }: Rect): Box => [x, y, width, height];
 
 export const webKitFile = (kit: WebKit, screen: Screen): ReviewedKit => {
   const nodes = new Map(screen.nodes.map((n) => [n.selector, n]));
+  const modal = screen.nodes.findLast((n) => n.modal && n.visibleRect !== null);
+  const inScope = (selector: string) => {
+    if (!modal) return true;
+    for (let node = nodes.get(selector); node; node = screen.nodes[node.parent])
+      if (node.i === modal.i) return true;
+    return false;
+  };
+  const scopedRuns = screen.runs.filter((run) => inScope(run.ref.selector));
   const findings: KitFinding[] = [
     ...kit.reviewFindings,
     ...kit.findings
       .filter(
         (f) =>
+          f.elements.at(0) !== undefined &&
+          inScope(f.elements[0].selector) &&
           ![
             "near-type-sizes",
             "button-heights",
@@ -214,15 +224,20 @@ export const webKitFile = (kit: WebKit, screen: Screen): ReviewedKit => {
     details: kit,
     review: kit.review,
     scorecard: scorecard(findings),
-    type: kit.typography.faces.map(({ face, count }) => ({
-      size: face.size,
-      weight: face.weight,
-      color: face.color,
-      count,
-      boxes: screen.runs
-        .filter((one) => JSON.stringify(one.face) === JSON.stringify(face))
-        .map((one) => box(one.ref.rect)),
-    })),
+    type: kit.typography.faces.flatMap(({ face }) => {
+      const matches = scopedRuns.filter((one) => JSON.stringify(one.face) === JSON.stringify(face));
+      return matches.length
+        ? [
+            {
+              size: face.size,
+              weight: face.weight,
+              color: face.color,
+              count: matches.length,
+              boxes: matches.map((one) => box(one.ref.rect)),
+            },
+          ]
+        : [];
+    }),
     spacing: {
       gaps: [...kit.spacing.horizontal, ...kit.spacing.vertical].map(({ px, occurrences }) => ({
         px,
@@ -230,12 +245,14 @@ export const webKitFile = (kit: WebKit, screen: Screen): ReviewedKit => {
       })),
       leftEdges: kit.spacing.leftEdges.map(({ px, occurrences }) => ({ px, count: occurrences })),
     },
-    targets: kit.targets.targets.map((target) => ({
-      label: target.element.text || target.element.selector,
-      box: box(target.element.rect),
-      ...(target.hitRect === null ? {} : { hit: box(target.hitRect) }),
-      problems: [...(target.small ? ["small"] : []), ...(target.smaller ? ["shrunk"] : [])],
-    })),
+    targets: kit.targets.targets
+      .filter((t) => inScope(t.element.selector))
+      .map((target) => ({
+        label: target.element.text || target.element.selector,
+        box: box(target.element.rect),
+        ...(target.hitRect === null ? {} : { hit: box(target.hitRect) }),
+        problems: [...(target.small ? ["small"] : []), ...(target.smaller ? ["shrunk"] : [])],
+      })),
     layers: kit.layers.map((layer) => ({
       name: layer.element.text || layer.element.selector,
       box: box(layer.element.rect),

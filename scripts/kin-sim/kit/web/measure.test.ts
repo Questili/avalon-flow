@@ -274,11 +274,16 @@ it("measures named rows, token scale, interaction states, opacity, stacking and 
 
 it("does not score the blurred page behind the front modal as active controls", async () => {
   await withPage(
-    '<button>Behind</button><div role="dialog" data-slot="dialog-popup" aria-label="Rename">' +
+    '<button style="height:19px">Behind</button><div role="dialog" data-slot="dialog-popup" aria-label="Rename">' +
       '<h1>Rename</h1><button>Cancel</button><button disabled data-variant="default">Save</button></div>',
     async (page, out) => {
       const kit = await measure(page, out);
       expect(kit.review.feedback.map((f) => f.element.name)).toEqual(["Cancel"]);
+      const file = JSON.parse(
+        await NodeFSP.readFile(NodePath.join(out, "kit.json"), "utf8"),
+      ) as import("./review.ts").ReviewedKit;
+      expect(file.targets?.map((t) => t.label)).toEqual(["Cancel"]);
+      expect(file.findings?.some((f) => f.message.includes("Behind"))).toBe(false);
       expect(kit.review.groups).toEqual([
         expect.objectContaining({ primaryOrder: "last", axis: "horizontal" }),
       ]);

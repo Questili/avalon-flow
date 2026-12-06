@@ -228,7 +228,7 @@
             [
               "coverage",
               "/coverage",
-              `Coverage${missing ? ` <span class="num" style="color:var(--high)">${missing} missing</span>` : ""}`,
+              `Coverage${missing ? ` <span class="num coverage-count" style="color:var(--high)">${missing} missing</span>` : ""}`,
             ],
             ["scores", "/scores", "Scorecards"],
             ["marks", "/marks", `Marked <span class="num">${n}</span>`],
@@ -942,7 +942,7 @@ ${scores.checks.map((c) => `<tr><td><button class="quiet small" data-check="${es
 <h3>Primary placement</h3>
 <p class="lead">Groups with one primary. Counts show occurrences and the number of distinct screens. Compare first and last to see whether placement is consistent.</p>
 <div class="score-table"><table class="data num"><thead><tr><th>Group direction</th><th class="n">First</th><th class="n">Middle</th><th class="n">Last</th></tr></thead><tbody>
-${scores.order.map((c) => `<tr><td>${esc(c.axis)}</td><td class="n">${c.first} <span class="meta">(${c.firstScreens} screens)</span></td><td class="n">${c.middle} <span class="meta">(${c.middleScreens} screens)</span></td><td class="n">${c.last} <span class="meta">(${c.lastScreens} screens)</span></td></tr>`).join("")}
+${scores.order.map((c) => `<tr><td>${esc(c.axis)}</td><td class="n">${c.first} <span class="meta">(${c.firstScreens} ${c.firstScreens === 1 ? "screen" : "screens"})</span></td><td class="n">${c.middle} <span class="meta">(${c.middleScreens} ${c.middleScreens === 1 ? "screen" : "screens"})</span></td><td class="n">${c.last} <span class="meta">(${c.lastScreens} ${c.lastScreens === 1 ? "screen" : "screens"})</span></td></tr>`).join("")}
 </tbody></table></div>
 <h3>${checkKey ? esc(checks[checkKey]) + " by capture" : "All findings by capture"}${checkKey ? ' <button class="quiet small" data-check="">Clear check</button>' : ""}</h3>
 <div class="score-table"><table class="data num"><thead><tr>${th("Screen", "screen", sort, "score")}<th>Pose</th>${th("Worst first", "worst", sort, "score", true)}${th("High", "high", sort, "score", true)}${th("Medium", "medium", sort, "score", true)}${th("Low", "low", sort, "score", true)}</tr></thead><tbody>

@@ -838,7 +838,8 @@ kbd {
     padding-inline: 7px;
   }
 
-  .stage-bar .hint {
+  .stage-bar .hint,
+  .coverage-count {
     display: none;
   }
 
@@ -849,4 +850,8 @@ kbd {
   .detail {
     grid-template-rows: minmax(0, 1fr) minmax(0, 49%);
   }
+}
+
+.score-table .sev + .sev {
+  margin-inline-start: 8px;
 }
