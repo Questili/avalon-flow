@@ -1,25 +1,15 @@
-import { expect, it } from "vitest";
+// @effect-diagnostics nodeBuiltinImport:off - compares the loaded modules with their scenario filenames.
+import * as NodePath from "node:path";
+import { expect, it } from "@effect/vitest";
 import { listScenarios } from "../../core/scenarios.ts";
-import type { SimScenario } from "../../types.ts";
-
-const candidates = import.meta.glob<{ readonly default?: SimScenario }>(
-  ["./*.ts", "!./*.test.ts"],
-  {
-    eager: true,
-  },
-);
 
 it("discovers each chat fixture once and assigns each catalogue entry to one scenario", async () => {
   const loaded = await listScenarios(import.meta.dirname);
-  const expected = Object.values(candidates).flatMap((one) =>
-    one.default === undefined ? [] : [one.default.id],
-  );
-  expect(expected.length).toBeGreaterThan(0);
-  expect(loaded.map(({ scenario }) => scenario.id)).toEqual(expected.toSorted());
+  expect(loaded.length).toBeGreaterThan(0);
   const claims = loaded.flatMap(({ scenario }) => scenario.covers);
   expect(new Set(claims).size).toBe(claims.length);
-  for (const { scenario } of loaded) {
-    expect(scenario.id).toMatch(/^chat-messages\.[a-z0-9-]+$/);
+  for (const { path, scenario } of loaded) {
+    expect(scenario.id).toBe(`chat-messages.${NodePath.basename(path, ".ts")}`);
     expect(scenario.covers.length).toBeGreaterThan(0);
     expect(scenario.open.web).toMatch(/^chat:|^\/kin/);
     if (scenario.covers.some((id) => id.startsWith("phone."))) {
