@@ -1,0 +1,26 @@
+# Phone measuring kit
+
+Use the bound launcher returned by T3 Code's `device_open`. Open the development client against the isolated verify instance's Metro and pair it to that instance before measuring. For `kin-verify`, the instance selector comes **before** the command: `node scripts/kin-verify.ts --instance kitphone up`. The kit never opens, pairs, or changes device settings on its own.
+
+```sh
+export KIN_SIM_AGENT_DEVICE=/absolute/path/to/the/bound/agent-device
+export KIN_SIM_METRO_PORT=8081 # read the actual port in verify/metro.log
+node scripts/kin-sim/kit/phone/measure.ts --out /tmp/phone-shot
+node scripts/kin-sim/kit/phone/measure.ts motion --do "press @e12" --hide-touches --out /tmp/phone-motion
+```
+
+Take a fresh `snapshot -i` for the action ref. Use `--kind keyboard-open` or `--kind keyboard-close` to time the bottom region as well as the whole screen, and `--kind scroll` for vertical displacement measurements. `--target` selects a Metro target by its `/json/list` id if several are attached. Use a new output directory for each recording. The analyzer also accepts additional video-relative times:
+
+```sh
+python3 -B scripts/kin-sim/kit/phone/motion.py video.mp4 /tmp/phone-analysis --extra-events events.json
+```
+
+`events.json` is an array of objects such as `{"kind":"back","tMs":1240}`. Include `--telemetry video.gesture-telemetry.json` for other, timed taps. `--metadata recording.json` supplies viewport and keyboard region when reprocessing an existing recording. Without telemetry or an externally timed event, the CLI labels host-dispatch and runner-uptime alignment as estimates, not input latency.
+
+Screen output is `shot.png`, `tree.json` (raw dev React/Fabric evidence), `ax.json`, `kit.json` and `annotated.png`. Geometry in `kit.json` is in points; boxes are `[left, top, right, bottom]`. Red outlines call out geometry or contrast to check, green outlines show modeled hit rectangles or AX boundaries, and orange marks the harder-to-reach top third.
+
+A Fabric hit rectangle applies declared hit slop and parent clipping. It does not prove dispatch through UIKit gesture recognizers or overlapping siblings. AX-only controls expose their visible rectangle, not their native hit area. Native tab/header text may have no style data, and text wrapping, opacity compositing, contrast on heterogeneous backgrounds, and stacked fill findings are candidates for review, not pixel-accurate diagnoses. The raw tree retains mounted hosts even when native stacking excludes them from the visible census. Use captures with invented data only; the raw evidence can contain visible chat text.
+
+Motion output adds `video.mp4`, `recording.json`, `motion.json`, a timeline and per-action filmstrips. The analyzer uses encoded frame timestamps: use raw recording for clean frames, but check the measured rate rather than assuming the simulator delivered 60 fps. Repeated frames are not evidence of an app frame drop without a render trace. Scroll matching reports its sample coverage.
+
+Run the CLI tests with `vp test run scripts/kin-sim/kit/phone/measure.test.ts`. Run the pure screen and motion tests with `python3 -B scripts/kin-sim/kit/phone/analysis_checks.py`. The analyzer needs system Python with Pillow and NumPy, and FFmpeg/ffprobe for recordings. No app or workspace dependencies change.
