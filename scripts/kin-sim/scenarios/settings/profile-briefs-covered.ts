@@ -1,13 +1,10 @@
 import { answer, settings } from "./fixtures.ts";
 
-export default settings({
+const scenario = settings({
   name: "profile-briefs-covered",
   title: "Profile: today's brief covers the afternoon check-in",
   page: "profile",
-  covers: [
-    "web.briefs-settings.variant-brief-on-kincoveredline-brief-null",
-    "web.briefs-settings.variant-kinbriefturnsoff-brief",
-  ],
+  covers: ["web.briefs-settings.variant-brief-on-kincoveredline-brief-null"],
   rules: [
     answer("kin.briefs.list", {
       zone: "UTC",
@@ -26,3 +23,16 @@ export default settings({
   ],
   text: "Covered by today's brief",
 });
+
+export default {
+  ...scenario,
+  webProof: {
+    ...scenario.webProof,
+    witness: [
+      {
+        target: `css=[data-slot="kin-settings-row"]:has-text("Covered by today's brief")`,
+        scroll: true,
+      },
+    ],
+  },
+};

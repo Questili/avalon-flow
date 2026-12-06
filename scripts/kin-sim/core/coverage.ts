@@ -1,8 +1,15 @@
 // @effect-diagnostics nodeBuiltinImport:off -- accounting for the local scenario registry and named capture run.
 import * as NodePath from "node:path";
+import { sameBrand } from "../brand/state.ts";
 import { roles } from "../catalogue/model.ts";
 import { readAliases, resolveCover, type LoadedEntry } from "../catalogue/index.ts";
-import { capturePath, hasMeasuredArtifacts, type CaptureManifest } from "../capture/manifest.ts";
+import {
+  capturePath,
+  hasMeasuredArtifacts,
+  hasMeasuredPhoneArtifacts,
+  type CaptureManifest,
+} from "../capture/manifest.ts";
+import { phoneSizes } from "../capture/phone.ts";
 import { listScenarios, preflightPhone } from "../capture/run.ts";
 import { isBrandedWeb, preflightWeb, webSizes } from "../capture/web.ts";
 import {
@@ -11,14 +18,33 @@ import {
   isBrandedDesktop,
   preflightDesktop,
 } from "../capture/desktop.ts";
+import { brandedIPhone, isBrandedPhoneMetro } from "../phone/build.ts";
 import { phoneRole } from "../phone/plan.ts";
 import type { Role, Surface } from "../types.ts";
 
 const roleKey = (id: string, role: Role) => `${id}\0${role}`;
-const requiredWeb = new Set(
-  ["light", "dark"].flatMap((theme) => webSizes.map(({ width }) => `${theme}-${width}`)),
-);
-const requiredDesktop = new Set(desktopPoses.map(({ theme, width }) => `${theme}-${width}`));
+const allPoses = (sizes: readonly (number | string)[]) =>
+  new Set(["light", "dark"].flatMap((theme) => sizes.map((size) => `${theme}-${size}`)));
+const proofSurfaces = {
+  web: {
+    required: allPoses(webSizes.map(({ width }) => width)),
+    isBranded: isBrandedWeb,
+    build: "web-kin-only",
+    measure: hasMeasuredArtifacts,
+  },
+  desktop: {
+    required: new Set(desktopPoses.map(({ theme, width }) => `${theme}-${width}`)),
+    isBranded: isBrandedDesktop,
+    build: "desktop",
+    measure: hasMeasuredArtifacts,
+  },
+  phone: {
+    required: allPoses(phoneSizes),
+    isBranded: isBrandedPhoneMetro,
+    build: "phone-kin-only",
+    measure: hasMeasuredPhoneArtifacts,
+  },
+} as const;
 type CoverageCounts = {
   catalogued: number;
   authored: number;
@@ -46,11 +72,10 @@ function byRole(catalogue: ReadonlyArray<LoadedEntry>, aliases: ReturnType<typeo
 async function provenClaims(
   catalogue: ReadonlyArray<LoadedEntry>,
   run: NamedRun,
-  surface: "web" | "desktop",
+  surface: Surface,
   aliases: ReturnType<typeof readAliases>,
 ) {
-  const required = surface === "web" ? requiredWeb : requiredDesktop;
-  const isBranded = surface === "web" ? isBrandedWeb : isBrandedDesktop;
+  const { required, isBranded, build, measure } = proofSurfaces[surface];
   const claims = byRole(catalogue, aliases);
   const proven = new Set<string>();
   type Pose = CaptureManifest["captures"][number];
@@ -76,7 +101,6 @@ async function provenClaims(
     const subject = claims(first.covers, surface, first.as);
     if (subject.length !== 1) continue;
     const entry = subject[0]!;
-    const build = surface === "web" ? "web-kin-only" : "desktop";
     if (entry.product === "t3-coding" || (entry.builds && !entry.builds.includes(build))) continue;
     if (
       poses.some((item) => {
@@ -87,24 +111,25 @@ async function provenClaims(
           rejected.has(path) ||
           item.commit !== first.commit ||
           item.status !== "accepted" ||
-          (surface === "desktop" && item.hostNameAudit !== "passed") ||
+          (surface !== "web" && item.hostNameAudit !== "passed") ||
+          item.publicWeb === true ||
           item.kitSummary?.pending === true ||
-          !item.witness?.length ||
-          item.witnessControls?.base !== "rejected" ||
-          item.witnessControls?.unbranded !== "rejected" ||
+          item.expectedRules?.some((id) => (item.ruleHits?.[id] ?? 0) < 1) ||
+          (surface === "phone"
+            ? item.phonePlatform !== undefined || item.phoneBuild !== brandedIPhone.variant
+            : !item.witness?.length ||
+              item.witnessControls?.base !== "rejected" ||
+              item.witnessControls?.unbranded !== "rejected") ||
           item.note ||
           !isBranded(item.brand) ||
-          item.brand?.sourceCommit !== brand.sourceCommit ||
-          item.brand?.brandingDigest !== brand.brandingDigest ||
+          !sameBrand(brand, item.brand) ||
           covered.length !== 1 ||
           covered[0] !== entry
         );
       })
     )
       continue;
-    if (
-      (await Promise.all(poses.map((item) => hasMeasuredArtifacts(run.dir, item)))).every(Boolean)
-    )
+    if ((await Promise.all(poses.map((item) => measure(run.dir, item)))).every(Boolean))
       proven.add(roleKey(entry.id, first.as));
   }
   return proven;
@@ -122,6 +147,12 @@ export const provenDesktopClaims = (
   aliases = readAliases(),
 ) => provenClaims(catalogue, run, "desktop", aliases);
 
+export const provenPhoneClaims = (
+  catalogue: ReadonlyArray<LoadedEntry>,
+  run: NamedRun,
+  aliases = readAliases(),
+) => provenClaims(catalogue, run, "phone", aliases);
+
 export async function coverage(
   catalogue: ReadonlyArray<LoadedEntry>,
   run?: NamedRun,
@@ -138,14 +169,19 @@ export async function coverage(
     preflight: () => unknown,
   ) {
     const keys = claims(covers, surface, role).map(({ id }) => roleKey(id, role));
-    for (const key of keys) authored.add(key);
     if (!keys.length) return;
     try {
       preflight();
-    } catch {
-      return;
+      for (const key of keys) executable.add(key);
+    } catch (error) {
+      if (
+        surface === "phone" &&
+        error instanceof Error &&
+        error.message.endsWith("scenario provides prose instructions")
+      )
+        return;
     }
-    for (const key of keys) executable.add(key);
+    for (const key of keys) authored.add(key);
   }
 
   for (const { scenario } of await listScenarios()) {
@@ -164,6 +200,7 @@ export async function coverage(
     const bySurface = await Promise.all([
       provenWebClaims(catalogue, run, aliases),
       provenDesktopClaims(catalogue, run, aliases),
+      provenPhoneClaims(catalogue, run, aliases),
     ]);
     for (const claims of bySurface) for (const key of claims) proven.add(key);
   }

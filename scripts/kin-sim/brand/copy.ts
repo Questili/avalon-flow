@@ -8,7 +8,9 @@ import { vitePlusCommand } from "../../check-changed-command.ts";
 import { LIVE_T3, ROOT, gitHead, isInside } from "../../kin-verify/instance.ts";
 import { brandState, type BrandProfile, type SimBrand } from "./state.ts";
 
-export const BRAND_CACHE = "/Volumes/Files & Device Backups/kin-work/brand-cache";
+export const BRAND_CACHE = NodePath.resolve(
+  process.env.KIN_SIM_BRAND_CACHE ?? "/Volumes/Files & Device Backups/kin-work/brand-cache",
+);
 const marker = ".kin-sim-build.json";
 
 export function brandCacheDirectory(override = process.env.KIN_SIM_BRAND_CACHE) {

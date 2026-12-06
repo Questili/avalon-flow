@@ -2,7 +2,7 @@ import { KinAgentId, type KinMailRuleCardState } from "@t3tools/contracts";
 import { backlogScene, hold } from "./fixtures.ts";
 
 const what = "File new print invoices sent by the workshop.";
-export default backlogScene(
+const scenario = backlogScene(
   "mail-rule-turn-on-pending",
   "Turning on a mail rule waits for the host",
   {
@@ -38,5 +38,10 @@ export default backlogScene(
       { do: "wait", target: "busy:Turn on" },
     ],
     settle: { text: what },
+    webProof: {
+      witness: [{ target: "busy:Turn on", scroll: true }, { target: `text:${what}` }],
+    },
   },
 );
+
+export default { ...scenario, at: "2026-12-06T12:00:00.000Z" };

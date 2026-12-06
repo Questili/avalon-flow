@@ -1,5 +1,8 @@
 import { expect, it } from "vite-plus/test";
 import { agentDevice } from "../capture/agent-device.ts";
+import { brandedIPhone, phoneBuild, requireBrandedIPhone } from "./build.ts";
+import { phoneSession } from "./connection.ts";
+import { assertPhoneResume } from "./platform.ts";
 import { useJavaScriptBundle } from "./metro-manifest.ts";
 import { planPhone, phoneRole } from "./plan.ts";
 import { requireRenderedAction, requireRenderedWitness } from "./rendered-witness.ts";
@@ -395,5 +398,71 @@ it("rejects a known clipped painted witness even when its full accessibility lab
       { ...clipped, text: "unrelated text" },
       { ...clipped, kind: "truncation-candidate" },
     ]),
+  ).not.toThrow();
+});
+
+it("selects fixed branded iPhone identities and leaves the stock client selectable", () => {
+  const env = { KIN_SIM_AGENT_DEVICE: "/bound", KIN_SIM_METRO_PORT: "18176" };
+  expect(phoneSession(env)).toMatchObject({
+    build: "unbranded",
+    app: "com.t3tools.t3code.dev",
+    scheme: "t3code-dev",
+  });
+  const branded = { ...env, KIN_SIM_PHONE_BUILD: "avalon-flow-ios-dev" };
+  const selected = phoneSession(branded);
+  expect(selected).toMatchObject({
+    build: brandedIPhone.variant,
+    app: brandedIPhone.app,
+    scheme: brandedIPhone.scheme,
+  });
+  expect(selected.link("kin")).toBe("kin-dev://kin");
+  expect(
+    phoneBuild({ KIN_SIM_APP_ID: brandedIPhone.app, KIN_SIM_PHONE_SCHEME: brandedIPhone.scheme })
+      .build,
+  ).toBe("unknown");
+  expect(() => phoneBuild({ ...branded, KIN_SIM_APP_ID: "com.t3tools.t3code.dev" })).toThrow(
+    "requires com.gldroger.kin.dev",
+  );
+  expect(() => phoneBuild({ ...branded, KIN_SIM_PHONE_SCHEME: "t3code-dev" })).toThrow("kin-dev");
+  expect(() => phoneBuild({ ...branded, KIN_SIM_PHONE_PLATFORM: "android" })).toThrow(
+    "requires an iOS device",
+  );
+  const nativeApp = {
+    id: brandedIPhone.app,
+    name: brandedIPhone.name,
+    buildNumber: brandedIPhone.buildNumber,
+  };
+  expect(() => requireBrandedIPhone(nativeApp)).not.toThrow();
+  expect(() => requireBrandedIPhone({ ...nativeApp, buildNumber: "1" })).toThrow(
+    "installed Avalon Flow iOS development client",
+  );
+  expect(() =>
+    requireBrandedIPhone({ ...nativeApp, id: "com.t3tools.t3code.dev", name: "T3 Code Dev" }),
+  ).toThrow("installed Avalon Flow iOS development client");
+});
+
+it("never resumes legacy or explicit stock poses into a branded iPhone run", () => {
+  const pose = { surface: "phone", hostNameAudit: "passed" } as const;
+  expect(() => assertPhoneResume("ios", "unverified", true, [pose], "unbranded")).not.toThrow();
+  expect(() => assertPhoneResume("ios", "unverified", true, [pose], brandedIPhone.variant)).toThrow(
+    "same native build",
+  );
+  expect(() =>
+    assertPhoneResume(
+      "ios",
+      "unverified",
+      true,
+      [{ ...pose, phoneBuild: "unbranded" }],
+      brandedIPhone.variant,
+    ),
+  ).toThrow("same native build");
+  expect(() =>
+    assertPhoneResume(
+      "ios",
+      "unverified",
+      true,
+      [{ ...pose, phoneBuild: brandedIPhone.variant }],
+      brandedIPhone.variant,
+    ),
   ).not.toThrow();
 });

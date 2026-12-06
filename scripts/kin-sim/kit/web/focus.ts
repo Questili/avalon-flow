@@ -45,8 +45,8 @@ export async function focusMeasures(
   page: Page,
   reader: JSHandle<ReturnType<typeof browserReader>>,
   findings: Array<Finding>,
+  limit = 32,
 ) {
-  const limit = 32;
   const pixelSampleLimit = 6;
   let pixelSamples = 0;
   const initial = await page.evaluateHandle(

@@ -782,6 +782,7 @@ rect{fill:none;stroke-width:1;vector-effect:non-scaling-stroke}
 <div class="meta">${esc(c.surface)} ${esc(c.theme)} ${esc(c.size)} ${esc(c.role)}</div>
 <div class="meta">${esc(brandLabel(c))} · ${esc(brandDetails(c))}</div>
 <div class="meta">${c.brandLeakCount === undefined ? "Brand leak check not recorded" : `${c.brandLeakCount} upstream brand signals (see kit.json)`}</div>
+${(c.brandFindings ?? []).map((finding) => `<p class="meta">${esc(finding)}</p>`).join("")}
 ${c.against ? `<div class="meta">${c.against.share === 0 ? "No pixel changed" : `${pct(c.against.share)} of pixels changed`} since run ${esc(DATA.against.commit)}</div>` : DATA.against ? `<div class="meta">Not in run ${esc(DATA.against.commit)}</div>` : ""}
 <div class="key">${esc(c.key)}</div>
 <section><div class="markbox${mark ? " on" : ""}"><label><input type="checkbox" id="mark" ${mark ? "checked" : ""}> Looks wrong <kbd>x</kbd></label>

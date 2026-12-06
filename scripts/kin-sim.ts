@@ -30,6 +30,7 @@ const HELP = `kin-sim [--instance name] <command>
   coverage [run dir]             catalogued, authored, executable, and proven by surface and role
   brand-sweep <new out dir> [id,id]  audit the instance at both web widths
   gallery <run dir> [--against <run dir>] [--sheets]
+  preflight-web                  check authored web steps and witnesses at both widths
   state | methods               show simulator state or RPC contracts`;
 
 export async function main(argv: ReadonlyArray<string>) {
@@ -147,6 +148,25 @@ export async function main(argv: ReadonlyArray<string>) {
   if (command === "gallery") {
     const { runGalleryCli } = await import("./kin-sim/gallery/build.ts");
     return runGalleryCli(args.slice(1));
+  }
+  if (command === "preflight-web") {
+    const { listScenarios } = await import("./kin-sim/core/scenarios.ts");
+    const { preflightWeb, webSizes } = await import("./kin-sim/capture/web.ts");
+    const scenarios = (await listScenarios()).filter(({ scenario }) => scenario.open.web);
+    const unsupported = scenarios.flatMap(({ scenario }) => {
+      const issues = webSizes.flatMap(({ width }) => {
+        try {
+          preflightWeb(scenario, width);
+          return [];
+        } catch (error) {
+          return [{ width, error: String(error) }];
+        }
+      });
+      return issues.length ? [{ id: scenario.id, issues }] : [];
+    });
+    console.log(JSON.stringify({ scenarios: scenarios.length, unsupported }, null, 2));
+    if (unsupported.length) process.exitCode = 1;
+    return;
   }
   if (command === "coverage") {
     const { readCatalogue } = await import("./kin-sim/catalogue/index.ts");

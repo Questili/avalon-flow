@@ -123,7 +123,13 @@ export function phoneReviewExpression(capabilities: ReturnType<typeof phoneSourc
         };
       }
     }
-    return { ...tree, reviewSource: source };
+    const application = globalThis.expo?.modules?.ExpoApplication;
+    const nativeApp = {
+      id: application?.applicationId,
+      name: application?.applicationName,
+      buildNumber: application?.nativeBuildVersion,
+    };
+    return { ...tree, nativeApp, reviewSource: source };
   })()`;
 }
 

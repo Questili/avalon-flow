@@ -342,7 +342,9 @@ export interface CaptureIdentity extends Variant {
   readonly covers: ReadonlyArray<string>;
   readonly screen?: string;
   readonly state?: string;
+  readonly tier?: "owner" | "role-views" | "remaining";
   readonly phonePlatform?: "android";
+  readonly phoneBuild?: import("./phone/build.ts").PhoneBuild;
 }
 
 export type WebWitnessReceipt = {
@@ -359,7 +361,11 @@ export interface CaptureEntry extends CaptureIdentity {
   readonly hostNameAudit?: "passed";
   readonly brand?: import("./brand/state.ts").SimBrand;
   readonly brandLeakCount?: number;
+  readonly brandFindings?: ReadonlyArray<string>;
   readonly witness?: ReadonlyArray<string>;
+  readonly witnessKind?: "state-specific" | "settle-text";
+  readonly expectedRules?: ReadonlyArray<string>;
+  readonly publicWeb?: true;
   readonly witnessControls?: WebWitnessReceipt;
   readonly status?: "accepted";
   readonly ruleHits?: Readonly<Record<string, number>>;

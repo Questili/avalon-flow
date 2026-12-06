@@ -12,7 +12,7 @@ sim panel
 sim down
 ```
 
-The default web build is Avalon Flow with the web and host brand scopes and `VITE_KIN_WEB_ONLY=1`. Startup requires the external build cache and verifies the compiled web assets before serving them. There is no fallback to stock T3 Code. Use `up --unbranded` only for a stock control. The panel uses the loopback control address; the app uses its separate web address. For an interactive seeded role, see [verify-kin](../../.agents/skills/verify-kin/SKILL.md).
+The default web build is Avalon Flow with the web and host brand scopes and `VITE_KIN_WEB_ONLY=1`. Set `KIN_SIM_BRAND_CACHE` to an absolute disposable cache directory on Linux. Startup uses that cache and verifies the compiled web assets before serving them. There is no fallback to stock T3 Code. Use `up --unbranded` only for a stock control. The panel uses the loopback control address; the app uses its separate web address. For an interactive seeded role, see [verify-kin](../../.agents/skills/verify-kin/SKILL.md).
 
 ## Shape a response
 
@@ -39,9 +39,13 @@ node scripts/kin-sim.ts coverage /absolute/new/run
 node scripts/kin-sim.ts gallery /absolute/new/run --against /absolute/previous/run --sheets
 ```
 
-Web capture defaults to light and dark at 390 and 1440 CSS pixels. Use `--web-poses light-1440` for a quick check; it cannot prove a four-pose state. Owned hosts are disposable; `--snapshot-seed` can share baseline seed data between owned hosts but not for custom instants or zones. `--reuse-instance <name>` is for a clean, read-only web lane you own. It refuses missing or stock brand receipts unless you explicitly pair `up --unbranded` with `capture --unbranded`. That control produces no accepted poses. Stop a reused host yourself.
+Web capture defaults to light and dark at 390 and 1440 CSS pixels. Use `--web-poses light-1440` for a quick check; it cannot prove a four-pose state. Owned hosts are disposable; `--snapshot-seed` can share baseline seed data between owned hosts but not for custom instants or zones. `--reuse-instance <name>` is for a clean, read-only web lane you own. It refuses missing or stock brand receipts unless you explicitly pair `up --unbranded` with `capture --unbranded`. The hosted build sets `VITE_KIN_WEB_ONLY=1`. `--unbranded` enables the full client for diagnosis. Give that run a separate output directory. Only hosted branded pictures can contribute proof. Stop a reused host yourself.
 
 Before accepting a web pose, capture checks the same declared visible, hidden and disabled anchors in a fresh browser context at the scenario's base route, with the same role, theme and width, before setup, rules and steps. If the anchors still pass, or the control cannot be evaluated, the manifest records **unproven** and no pose is accepted. The intended pose must still pass the browser witness and expected rule-hit checks. Target a state-specific control or text, not a heading that is present before the state changes. The stock control uses the build receipt, not a second browser or a second build per pose. A narrower or later control cannot substitute for a failed one.
+
+When a recipe has setup or browser actions beyond the base route, the runner also replays that recipe with shaping disabled. It keeps the same role, theme, width and route. Mutating recipes use independently seeded hosts. A witness visible with the rules off leaves the pose unproven.
+
+To order a full web sweep, pass `--only-authored --snapshot-seed --audit-host --no-gallery --resume --priority-evidence <older-run>`. The queue takes four owner poses per catalogue state, then two light widths for authored role-specific views, then the remaining poses. Prior accepted recipes guide ordering. Proof uses captures from the named current run. On Linux, read `/proc/pressure/memory` and `free -m` before starting concurrent lanes. The disk guard defaults to 15 GiB free. Set a different floor with `--min-free-gib`, with a minimum of 10 GiB. The 390 px pose uses touch and a coarse pointer. Capture walks at most twelve Tab stops and compares focus-indicator pixels at up to six visible stops. It can miss later indicators and traps.
 
 The kit walks Tab order last. A document that navigates while it is walked fails the capture as stale, with one exception: on a device-offline recipe, a reload that lands on the browser's own `chrome-error://chromewebdata/` is kept, because that page is then the state under test. Any other destination fails, offline or not, and a finding with no element still reaches `kit.json` under the label "Page".
 
@@ -52,9 +56,9 @@ Each accepted pose has `shot.png` and `kit.json`. The latter includes the measur
 The CLI and gallery report the same units: catalogue ID × permitted role, separated by product and surface.
 
 - **Catalogued:** the ID is in the current inventory for that role and surface. `node scripts/kin-sim/catalogue/generate.ts --stats` reports the inventory without writing; use `--check` to verify the tracked inventory.
-- **Authored:** at least one declaration for that role and surface names the ID or an equivalent alias. Excluded and unknown IDs do not count.
+- **Authored:** at least one declaration for that role and surface names the ID or an equivalent alias. Excluded and unknown IDs do not count. A phone declaration with only manual directions or an invalid native route does not count unless it has a native route override.
 - **Executable:** at least one applicable recipe passes its runner's preflight, including both web width variants or the native route/witness plan. This does not promise a route, callback or witness will succeed at runtime.
-- **Proven:** in the named run only, the same web or desktop scenario, role and build have all four accepted poses, screenshots and measured kits. One witness cannot credit multiple unrelated state IDs. Legacy, partial, stock, inconclusive and failed captures do not count. No named run means zero proven. Phone does not yet produce comparable differential receipts.
+- **Proven:** in the named run only, the same scenario, role and build have all four accepted poses, screenshots and measured kits. Web also requires the differential receipts above. Desktop requires its own differential, brand and host-name audit receipts. Branded iPhone requires an installed-app identity match, branded Metro provenance, a host-name audit and a native witness receipt for every pose; it does not run the web-style base comparison. One witness cannot credit multiple unrelated state IDs. Legacy, partial, stock, inconclusive and failed captures do not count. No named run means zero proven. Android does not count toward proof.
 
 The gallery's picture browser and historical counts are separate from proof. Role declarations come from the current catalogue, not from this command testing server permissions. A fixture only proves the state that was rendered, not that production naturally returns the shaped response.
 
@@ -63,7 +67,7 @@ The gallery's picture browser and historical counts are separate from proof. Rol
 - **Time and data:** a recipe can set a UTC instant, IANA time zone and locale. Run `prove-time … --with-negative` for an existing clock proof. The server/browser clock is distinct from wire speed; native time capture still refuses until the Hermes adapter is wired. See [time and stress data](../../scripts/kin-sim/time/README.md).
 - **Roles:** `node scripts/kin-sim/roles/cli.ts coverage --details` lists derived and original recipe candidates. A role candidate is not a runtime permission proof. Review unavailable reasons and avoid inferring a lead or teammate view from an owner capture.
 - **Desktop:** `capture --surface desktop --plan` lists recipes and unavailable states. Use the [hidden Linux runner](#capture-desktop-on-linux) to exercise Avalon Flow’s teammate shell.
-- **Phone:** use a separately authorized bound device and its own [capture setup](../../scripts/kin-sim/phone/README.md). The four poses use light/dark and normal/largest text. A managed Metro brand receipt identifies the JavaScript bundle, not the installed app icon, OS identity, or entitlements.
+- **Phone:** use a separately authorized bound device and its own [capture setup](../../scripts/kin-sim/phone/README.md). The four poses use light and dark with normal and largest text. `--poses light-normal,dark-largest` limits a diagnostic run to those poses. Use the Metro manifest adapter described in the phone setup when the Expo dev client needs it. Use the [branded iPhone development client](../../scripts/kin-sim/phone/ios.md) for proof. Metro identifies the JavaScript bundle, not the installed app. The development client is not the signed store binary.
 - **Motion and brand:** use [motion review](../../scripts/kin-sim/review/README.md) for interaction packets and [brand sweep](../../scripts/kin-sim/brand/README.md) for targeted build checks. Neither adds four-pose proof to a catalogue entry.
 
 ## Capture desktop on Linux

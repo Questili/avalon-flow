@@ -1,13 +1,16 @@
 # Capture the native Avalon Flow development client
 
-Use a dedicated iOS Simulator with the installed unbranded development client.
-Open it in the T3 Device panel. Export the **exact** absolute command and its
-target arguments returned by `device_open` (an array, not a shell command):
+For proof, use the [branded iPhone simulator build](ios.md). Stock iOS captures
+are diagnostic only, even with a branded Metro bundle. For Android, see
+[the Android recipe](android.md).
+
+On a dedicated iOS Simulator, open the device in the T3 Device panel. Export
+the **exact** command from `device_open` as an array, not a shell command. A
+bound launcher needs only its path. These are the stock-client settings:
 
 ```sh
 export KIN_SIM_AGENT_DEVICE='["/absolute/bound/agent-device","--platform","ios","--udid","…","--config","…","--session","…"]'
-export KIN_SIM_APP_ID=com.t3tools.t3code.dev
-export KIN_SIM_PHONE_SCHEME=t3code-dev
+export KIN_SIM_PHONE_BUILD=unbranded
 export KIN_SIM_METRO_PORT=18176
 export KIN_SIM_PHONE_MANIFEST_PORT=18177
 KIN_VERIFY_HEADLESS=1 node scripts/kin-sim.ts --instance simphone up
@@ -70,10 +73,12 @@ host can use a rendered witness alongside the route anchor. If an on-screen
 state also occurs without the intended fault, name the required simulator
 rule hit in the recipe. Prose isn't executable, and an idle screen isn't evidence.
 Capture writes each accepted native pose only after the witness, requested
-appearance and text size, and measuring kit have passed. Motion scenarios
-include phone-kit analysis. `--resume` uses the same manifest as web, skips
-validated completed poses and retains other surfaces. Each new pose records
-its checkout commit. Specify `--surface phone` independently of web so that
+appearance and text size, and measuring kit have passed. Branded iPhone poses
+also require the managed branded Metro receipt, the installed app's identity
+from iOS, and `--audit-host`. Each new pose records the native build variant
+separately from Metro's JavaScript provenance. Motion scenarios include
+phone-kit analysis. `--resume` skips validated poses and retains other
+surfaces; use a new directory to switch native builds or Metro sources. Specify `--surface phone` independently of web so that
 the serial device is not tied to the browser hosts. `--only` accepts a
 comma-separated list of scenario IDs. To walk the default pose first, add
 `--poses light-normal`; omit it on the resume command to fill all other poses.

@@ -4,7 +4,9 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { PNG } from "pngjs";
 import { expect, it } from "vite-plus/test";
-import { provenDesktopClaims, provenWebClaims } from "./coverage.ts";
+import { coverage, provenDesktopClaims, provenPhoneClaims, provenWebClaims } from "./coverage.ts";
+import { brandedIPhone } from "../phone/build.ts";
+import { readCatalogue, type LoadedEntry } from "../catalogue/index.ts";
 import { brandState } from "../brand/state.ts";
 import { capturePath, writeJson } from "../capture/manifest.ts";
 import { desktopSizes } from "../capture/desktop-display.ts";
@@ -94,6 +96,8 @@ it.each(["web", "desktop"] as const)(
       { brand: brandState(commit, surface) },
       { brand: brandState(commit, surface, "c".repeat(64)) },
       { witness: [] },
+      { publicWeb: true },
+      { expectedRules: ["shaping"], ruleHits: {} },
       { kit: "absent.json" },
       { shot: "absent.png" },
     ] as const)
@@ -134,3 +138,149 @@ it.each(["web", "desktop"] as const)(
     expect(await measure(captures)).toEqual([]);
   },
 );
+
+it("counts native phone recipes, not prose directions without a native route", async () => {
+  const inventory = new Map(readCatalogue().map((entry) => [entry.id, entry]));
+  const ids = [
+    "phone.agent-face.landing",
+    "phone.chat.card.host-trouble.busy",
+    "phone.agent-face.failed",
+  ];
+  const { rows } = await coverage(ids.map((id) => inventory.get(id)!));
+  expect(
+    rows
+      .filter(({ role }) => role === "owner")
+      .map(({ entry, authored, executable }) => [entry.id, authored, executable]),
+  ).toEqual([
+    [ids[0], false, false],
+    [ids[1], true, false],
+    [ids[2], true, true],
+  ]);
+});
+
+it("credits only four audited, measured poses from the actual branded iPhone client", async () => {
+  const id = "phone.fixture.ready";
+  const entry = {
+    id,
+    surface: "phone",
+    roles: ["owner", "lead"],
+    screen: "Fixture",
+    reach: "",
+    state: "ready",
+    source: "",
+    cause: "",
+    builds: ["phone-kin-only"],
+  } satisfies LoadedEntry;
+  const commit = "a".repeat(40);
+  const brand = brandState(commit, "phone", "b".repeat(64));
+  const nativeApp = {
+    id: brandedIPhone.app,
+    name: brandedIPhone.name,
+    buildNumber: brandedIPhone.buildNumber,
+  };
+  await using temp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "phone-coverage-"),
+  );
+  const captures: CaptureEntry[] = [];
+  for (const theme of ["light", "dark"] as const)
+    for (const size of ["normal", "largest"] as const) {
+      const item = {
+        scenario: "fixture",
+        title: "",
+        surface: "phone",
+        as: "owner",
+        theme,
+        size,
+        covers: [id],
+        phoneBuild: brandedIPhone.variant,
+      } as const;
+      const path = capturePath(item);
+      const dir = NodePath.join(temp.path, path);
+      const shot = `${path}/shot.png`;
+      const kit = `${path}/kit.json`;
+      await NodeFSP.mkdir(dir, { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(temp.path, shot),
+        PNG.sync.write(new PNG({ width: 8, height: 12 })),
+      );
+      await writeJson(NodePath.join(temp.path, kit), {
+        version: 1,
+        surface: "phone",
+        viewport: { width: 8, height: 12 },
+        targets: [],
+        findings: [],
+      });
+      await writeJson(NodePath.join(dir, "tree.json"), {
+        nativeApp,
+        theme,
+        screen: { fontScale: size === "normal" ? 1 : 3 },
+      });
+      await writeJson(NodePath.join(dir, "witness.json"), {
+        role: item.as,
+        scenario: item.scenario,
+        witness: { text: "Ready" },
+        hits: [],
+      });
+      captures.push({
+        ...item,
+        commit,
+        kitSummary: {},
+        shot,
+        kit,
+        status: "accepted",
+        hostNameAudit: "passed",
+        brand,
+      });
+    }
+
+  const measure = async (
+    captures: readonly CaptureEntry[],
+    failed: CaptureManifest["failed"] = [],
+  ) => [
+    ...(await provenPhoneClaims([entry], {
+      dir: temp.path,
+      manifest: { version: 1, commit, capturedAt: "", captures, failed },
+    })),
+  ];
+  expect(await measure(captures)).toEqual([id + "\0owner"]);
+  const { totals } = await coverage([entry], {
+    dir: temp.path,
+    manifest: { version: 1, commit, capturedAt: "", captures, failed: [] },
+  });
+  expect(totals.map(({ role, proven }) => [role, proven])).toEqual([
+    ["owner", 1],
+    ["lead", 0],
+  ]);
+  const [first, ...rest] = captures as [CaptureEntry, ...CaptureEntry[]];
+  for (const patch of [
+    { phoneBuild: "unbranded" },
+    { phoneBuild: "unknown" },
+    { phonePlatform: "android" },
+    { brand: brandState(commit, "phone") },
+    { brand: brandState(commit, "phone", "c".repeat(64)) },
+    { as: "lead" },
+    { commit: "d".repeat(40) },
+    { kitSummary: { pending: true } },
+  ] as const)
+    expect(await measure([{ ...first, ...patch }, ...rest]), JSON.stringify(patch)).toEqual([]);
+  const { phoneBuild: _, ...legacy } = first;
+  expect(await measure([legacy, ...rest])).toEqual([]);
+  const { hostNameAudit: _audit, ...unaudited } = first;
+  expect(await measure([unaudited, ...rest])).toEqual([]);
+  expect(await measure(rest)).toEqual([]);
+  expect(await measure([...captures, first])).toEqual([]);
+  expect(await measure(captures, [{ ...first, status: "failed", error: "failed" }])).toEqual([]);
+
+  await writeJson(NodePath.join(temp.path, capturePath(first), "tree.json"), {
+    nativeApp: { id: "com.t3tools.t3code.dev", name: "T3 Code Dev" },
+    theme: first.theme,
+    screen: { fontScale: 1 },
+  });
+  expect(await measure(captures), "stock binary with branded JS").toEqual([]);
+  await writeJson(NodePath.join(temp.path, capturePath(first), "tree.json"), {
+    nativeApp: { ...nativeApp, buildNumber: "1" },
+    theme: first.theme,
+    screen: { fontScale: 1 },
+  });
+  expect(await measure(captures), "rebranded identity but untouched native icon").toEqual([]);
+});
