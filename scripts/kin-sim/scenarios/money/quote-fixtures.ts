@@ -42,7 +42,11 @@ export function holdQuote(action: keyof typeof actions) {
       ...(action === "unaccept"
         ? { rules: [rule] }
         : { setup: quoteShape(action === "undecline" ? "declined" : "draft", rule) }),
-      steps: action === "send" ? [tap(button), tap(button)] : [tap(button)],
+      steps:
+        action === "send"
+          ? [tap(button), tap(`Mark this quote sent? › role:button:${button}`)]
+          : [tap(button)],
+      webProof: { witness: [{ target: `role:button:${button}`, disabled: true }] },
       phone: `Money → Quotes → ${key} → ${button}`,
       covers: covers.map((entry) => `web.invoice-actions-result.${entry}`),
     },

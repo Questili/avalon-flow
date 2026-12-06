@@ -386,7 +386,10 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                       runWeb(host, scenario, source, webPose, webVariant, webBrand, {
                         mode: "baseline",
                       }),
-                    );
+                    ).catch((cause: unknown) => {
+                      if (cause instanceof AggregateError) throw cause;
+                      throw new Error(`Rule-off baseline failed: ${String(cause)}`, { cause });
+                    });
                     if (baseline.kind !== "baseline") throw new Error("Missing baseline proof");
                     options.signal?.throwIfAborted();
                     const result = await onHost("", (host) =>

@@ -28,6 +28,7 @@ const view = (name: string) => "web.kin-chat." + name;
 const decodeEvent = Schema.decodeUnknownSync(KinChatStreamEvent);
 const decodeAccess = Schema.decodeUnknownSync(KinAccessMeResult);
 const fixedAt = "2026-12-06T09:05:00.000Z";
+const workingAt = Date.parse(fixedAt) + 20_000;
 
 function notice(
   kind: "system" | "no-agent" | "open",
@@ -338,6 +339,7 @@ export const feedCases = {
     },
     {
       setup: (sim) => working(sim, false, true),
+      screenAt: workingAt,
       hits: held,
     },
   ),
@@ -346,7 +348,7 @@ export const feedCases = {
     "An active group turn offers Stop beside the blank composer",
     [view("variant-action-kind-stop-props-stop-null"), view("variant-showname")],
     { label: "Stop Chief of staff" },
-    { setup: (sim) => working(sim, false, false), hits: held },
+    { setup: (sim) => working(sim, false, false), screenAt: workingAt, hits: held },
   ),
   "chat-stop-menu": webCase(
     "chat-stop-menu",
@@ -355,6 +357,7 @@ export const feedCases = {
     { text: "Stop all" },
     {
       setup: (sim) => working(sim, true, false),
+      screenAt: workingAt,
       hits: held,
       steps: [{ do: "tap", target: 'css:button[aria-label="Stop"]' }],
     },

@@ -1,5 +1,5 @@
 import { concerned, listReply } from "./deal-fixtures.ts";
-import { failureWords, readFailure } from "./read-states.ts";
+import { failureWords, readFailure, webFailureWitness } from "./read-states.ts";
 import {
   concern,
   dealsRoute,
@@ -72,5 +72,6 @@ export function failed(failure: keyof typeof failureWords) {
     steps,
     rules: [readFailure("kin.work.deals", failure, { concern }), listReply(concerned)],
     settle: failureWords[failure],
+    webProof: { witness: webFailureWitness(failure) },
   });
 }

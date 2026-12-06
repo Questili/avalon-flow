@@ -3,21 +3,33 @@ import { planPhone } from "../phone/plan.ts";
 import type { CaptureEntry } from "./manifest.ts";
 import { fullOnlyReason, type WebVariant } from "./web-variant.ts";
 
-interface Claim {
+interface Claim extends Pick<CaptureEntry, "witnessKind" | "expectedRules" | "ruleHits"> {
   readonly as: Role;
   readonly surface: Surface;
   readonly covers: ReadonlyArray<string>;
+  readonly publicWeb?: boolean;
 }
 
 const pairKey = (id: string, role: Role) => `${id}\t${role}`;
 
+const emptyCounts = () => ({ poses: 0, stateSpecific: 0, settleText: 0, requiredRuleHits: 0 });
+
 function claimCounts(claims: ReadonlyArray<Claim>) {
-  const counts = new Map<string, number>();
+  const counts = new Map<string, ReturnType<typeof emptyCounts>>();
   for (const claim of claims) {
+    if (claim.publicWeb) continue;
+    const requiredRules = claim.expectedRules ?? [];
+    const hit =
+      requiredRules.length > 0 && requiredRules.every((rule) => (claim.ruleHits?.[rule] ?? 0) > 0);
     for (const id of new Set(claim.covers)) {
       if (!id.startsWith(claim.surface + ".")) continue;
       const key = pairKey(id, claim.as);
-      counts.set(key, (counts.get(key) ?? 0) + 1);
+      const row = counts.get(key) ?? emptyCounts();
+      row.poses++;
+      row.stateSpecific += Number(claim.witnessKind === "state-specific");
+      row.settleText += Number(claim.witnessKind === "settle-text");
+      row.requiredRuleHits += Number(hit);
+      counts.set(key, row);
     }
   }
   return counts;
@@ -27,10 +39,17 @@ export function authoredClaims(scenarios: ReadonlyArray<SimScenario>, webVariant
   const result: Claim[] = [];
   for (const scenario of scenarios) {
     if (scenario.open.web && (webVariant !== "hosted" || fullOnlyReason(scenario) === undefined))
-      result.push({ as: scenario.as, covers: scenario.covers, surface: "web" });
+      result.push({
+        as: scenario.as,
+        covers: scenario.covers,
+        surface: "web",
+        ...(scenario.webProof?.public ? { publicWeb: true } : {}),
+      });
     if (scenario.open.phone) {
       try {
-        const plan = planPhone(scenario, "t3code-dev");
+        const scheme =
+          /^([a-z][a-z0-9+.-]*):\/\//i.exec(scenario.open.phone)?.[1] ?? "avalonflow-dev";
+        const plan = planPhone(scenario, scheme);
         result.push({ as: plan.scenario.as, covers: scenario.covers, surface: "phone" });
       } catch {
         // Recipes whose route or witness cannot run do not contribute authored coverage.
@@ -92,12 +111,14 @@ export function coveragePairs(
   return catalogue.flatMap((entry) =>
     [...new Set(entry.roles)].map((role) => {
       const key = pairKey(entry.id, role);
+      const { poses, ...evidence } = capturedCounts.get(key) ?? emptyCounts();
       return {
         entry,
         role,
-        authored: authoredCounts.get(key) ?? 0,
-        captures: capturedCounts.get(key) ?? 0,
-        complete: completedCounts.get(key) ?? 0,
+        authored: authoredCounts.get(key)?.poses ?? 0,
+        captures: poses,
+        complete: completedCounts.get(key)?.poses ?? 0,
+        ...evidence,
       };
     }),
   );

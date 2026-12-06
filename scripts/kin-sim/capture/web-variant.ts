@@ -24,6 +24,8 @@ const codingSettings = new Set([
 ]);
 
 export function fullOnlyReason(scenario: SimScenario) {
+  if (scenario.covers.some((id) => id.endsWith(".variant-task-unknownenvironment")))
+    return "The hosted web app hides the task's coding thread and its unpaired-host notice.";
   const pathname = scenario.open.web?.split(/[?#]/, 1)[0]?.replace(/\/$/, "");
   if (
     pathname &&

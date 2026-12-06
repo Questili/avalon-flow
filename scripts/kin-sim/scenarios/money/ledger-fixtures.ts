@@ -9,6 +9,7 @@ import { bankSenders, plainMoney, replace, tap, type } from "./fixtures.ts";
 
 export const alertsPage = "money?settings=connections&at=kin-bank-senders";
 export const phoneCompany = "Settings → Company details → Bank alert addresses";
+export const submitNewSender = tap("Add bank alert address › role:button:Add address");
 export const newSenderFields = [
   tap("Add address"),
   type("Alert email address", "statements@cedar-mutual.example"),

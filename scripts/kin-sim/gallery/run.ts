@@ -46,6 +46,7 @@ export interface Capture {
   readonly brandFindings?: ReadonlyArray<string>;
   readonly publicWeb?: boolean;
   readonly witnessKind?: WitnessKind;
+  readonly expectedRules?: ReadonlyArray<string>;
   readonly ruleHits?: Readonly<Record<string, number>>;
   readonly surface: Surface;
   readonly theme: "light" | "dark";
@@ -405,6 +406,7 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
       ...(one.publicWeb ? { publicWeb: true } : {}),
       ...(one.brandFindings ? { brandFindings: one.brandFindings } : {}),
       ...(one.witnessKind ? { witnessKind: one.witnessKind } : {}),
+      ...(one.expectedRules ? { expectedRules: one.expectedRules } : {}),
       ...(one.ruleHits ? { ruleHits: one.ruleHits } : {}),
       surface: one.surface,
       theme: one.theme,
@@ -451,7 +453,19 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
 
 export function coverageOf(
   catalogue: ReadonlyArray<CatalogueEntry>,
-  captures: ReadonlyArray<Pick<Capture, "covers" | "scenario" | "surface" | "role" | "publicWeb">>,
+  captures: ReadonlyArray<
+    Pick<
+      Capture,
+      | "covers"
+      | "scenario"
+      | "surface"
+      | "role"
+      | "publicWeb"
+      | "witnessKind"
+      | "expectedRules"
+      | "ruleHits"
+    >
+  >,
   manifestCoverage?: CaptureManifest["coverage"],
 ) {
   const authored = new Map(manifestCoverage?.map((pair) => [`${pair.id}\t${pair.role}`, pair]));

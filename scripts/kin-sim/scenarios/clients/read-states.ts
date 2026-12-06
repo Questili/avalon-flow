@@ -91,6 +91,19 @@ export const failureWords = {
   invalid: invalidWords,
 } as const;
 
+export function webFailureWitness(failure: Failure) {
+  const message = failureWords[failure];
+  const qualifier = message.includes(".. ") ? message.split(".. ")[1] : undefined;
+  return [
+    {
+      target: qualifier
+        ? `css=[role="alert"]:has-text("Deals didn't load"):has-text(${JSON.stringify(qualifier)})`
+        : message,
+      scroll: true,
+    },
+  ];
+}
+
 export function failedRead(kind: Read, failure: Failure) {
   const target = reads[kind];
   return scene(`${target.id}-${failure}`, {
@@ -102,6 +115,7 @@ export function failedRead(kind: Read, failure: Failure) {
     open: target.open,
     rules: [readFailure(`kin.work.${kind}`, failure)],
     settle: failureWords[failure],
+    webProof: { witness: webFailureWitness(failure) },
   });
 }
 

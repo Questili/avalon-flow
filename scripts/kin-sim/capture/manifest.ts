@@ -53,6 +53,9 @@ export type CaptureManifest = Omit<SharedCaptureManifest, "captures" | "failed">
     readonly authored: number;
     readonly captures: number;
     readonly complete: number;
+    readonly stateSpecific: number;
+    readonly settleText: number;
+    readonly requiredRuleHits: number;
   }>;
 };
 

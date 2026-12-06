@@ -40,12 +40,25 @@ const pulseRead = (facts: ReadonlyArray<typeof fact>) => {
   ];
 };
 const change = "kin.pulse.handle";
+const pulseScenario = (
+  name: string,
+  title: string,
+  covers: ReadonlyArray<string>,
+  route: SimScenario["open"],
+  options: NonNullable<Parameters<typeof scenario>[4]>,
+) =>
+  scenario(name, title, covers, route, {
+    ...options,
+    expectedRules: (options.rules ?? [])
+      .filter((rule) => rule.match.method.endsWith(".subscribe") || rule.match.method === change)
+      .map(({ id }) => id),
+  });
 const pulse = {
-  urgent: scenario("pulse-project", "A late task needs attention on its project", [], open, {
+  urgent: pulseScenario("pulse-project", "A late task needs attention on its project", [], open, {
     rules: pulseRead([fact]),
     expect: "Check the paper swatches",
   }),
-  pending: scenario(
+  pending: pulseScenario(
     "pulse-handle-pending",
     "The answered fact leaves while I've got it is pending",
     [],
@@ -74,7 +87,7 @@ const pulse = {
       ),
     },
   ),
-  failed: scenario(
+  failed: pulseScenario(
     "pulse-handle-failed",
     "The project fact could not be marked handled",
     [],
@@ -85,16 +98,22 @@ const pulse = {
       expect: "Couldn't save that. Check your connection to the server and try again.",
     },
   ),
-  many: scenario("pulse-project-many", "The project has several urgent Pulse facts", [], open, {
-    rules: pulseRead(
-      Array.from({ length: 20 }, (_, index) => ({
-        ...fact,
-        key: `task_late:W-1:studio-proof-${index + 1}`,
-        subject: { ...fact.subject, title: `Paper swatch check ${index + 1}` },
-      })),
-    ),
-    expect: "Paper swatch check 1",
-  }),
+  many: pulseScenario(
+    "pulse-project-many",
+    "The project has several urgent Pulse facts",
+    [],
+    open,
+    {
+      rules: pulseRead(
+        Array.from({ length: 20 }, (_, index) => ({
+          ...fact,
+          key: `task_late:W-1:studio-proof-${index + 1}`,
+          subject: { ...fact.subject, title: `Paper swatch check ${index + 1}` },
+        })),
+      ),
+      expect: "Paper swatch check 1",
+    },
+  ),
 };
 
 export const pulseAs = (name: keyof typeof pulse, person: SimScenario["as"]) =>

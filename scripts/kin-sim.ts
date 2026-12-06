@@ -118,20 +118,22 @@ export async function main(argv: ReadonlyArray<string>) {
         : ["web", "desktop", "phone"],
     );
     const entries = readCatalogue().filter((entry) => surfaces.has(entry.surface));
+    const webVariant = manifest?.webVariant ?? "hosted";
     const authored = authoredClaims(
       scenarios.map(({ scenario }) => scenario),
-      manifest?.webVariant,
+      webVariant,
     );
     const captures = manifest?.captures ?? [];
     const pairs = coveragePairs(entries, authored, captures, completePoseClaims(captures));
     console.log(
-      "Area\tState\tRole\tCatalogue\tAuthored" +
+      "Area\tBuild\tState\tRole\tCatalogue\tAuthored" +
         (manifest ? "\tAny pose\tCaptured in all four poses with proof" : ""),
     );
     for (const row of coverageByRole(pairs))
       console.log(
         [
           row.area,
+          row.area.startsWith("web.") ? webVariant : row.area.split(".", 1)[0],
           row.state,
           row.role,
           row.catalogue,

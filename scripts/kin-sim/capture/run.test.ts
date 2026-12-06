@@ -244,4 +244,6 @@ it("only credits four witnessed poses from the same role, recipe and commit", ()
     ["owner", 1],
     ["teammate", 0],
   ]);
+  expect(cover[0]).toMatchObject({ stateSpecific: 4, settleText: 0, requiredRuleHits: 4 });
+  expect(cover[1]).toMatchObject({ stateSpecific: 0, settleText: 0, requiredRuleHits: 0 });
 });

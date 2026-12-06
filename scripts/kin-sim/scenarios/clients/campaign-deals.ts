@@ -2,7 +2,7 @@ import { KinProjectPage } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import type { SimHandle, SimRule } from "../../types.ts";
 import { concerned, listReply } from "./deal-fixtures.ts";
-import { readFailure, failureWords } from "./read-states.ts";
+import { readFailure, failureWords, webFailureWitness } from "./read-states.ts";
 import { fail, hold, ids, reply, scene, tap } from "./shared.ts";
 
 const key = "P-1";
@@ -74,5 +74,6 @@ export function failed(failure: keyof typeof failureWords) {
     steps,
     setup: campaign(readFailure("kin.work.deals", failure, scope)),
     settle: failureWords[failure],
+    webProof: { witness: webFailureWitness(failure) },
   });
 }

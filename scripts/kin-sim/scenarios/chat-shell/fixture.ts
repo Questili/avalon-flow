@@ -147,6 +147,7 @@ interface WebFixture extends Omit<Partial<WebOptions>, "as"> {
   readonly afterSteps?: (sim: SimHandle) => Promise<void>;
   readonly reload?: boolean;
   readonly transient?: boolean;
+  readonly screenAt?: number;
   readonly hits?: ReadonlyArray<string>;
   readonly setup?: (sim: SimHandle) => Promise<string>;
 }
@@ -190,6 +191,7 @@ export function webCase(
       exactPath: true,
       public: open.web.startsWith("/kin/invite"),
       steady: !options.transient,
+      ...(options.screenAt === undefined ? {} : { screenAt: options.screenAt }),
       ...(options.hits || options.rules
         ? { expectedRules: options.hits ?? options.rules?.map((rule) => rule.id) ?? [] }
         : {}),

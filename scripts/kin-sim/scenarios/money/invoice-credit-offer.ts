@@ -7,7 +7,7 @@ export default scene(
   invoice,
   "Credit note",
   {
-    steps: [tap("More")],
+    steps: [tap("role:button:More")],
     covers: [
       "web.invoice-actions-result.menu",
       "web.invoice-actions-result.variant-can-make",

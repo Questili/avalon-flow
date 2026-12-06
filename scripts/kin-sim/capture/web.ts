@@ -177,6 +177,7 @@ function baselineMismatch(cause: unknown): boolean {
   return (
     cause.name === "AssertionError" ||
     cause.message.startsWith("Witness outside the viewport or covered:") ||
+    cause.message.includes("Element is not attached to the DOM") ||
     (cause.cause !== undefined && baselineMismatch(cause.cause))
   );
 }
@@ -379,6 +380,11 @@ async function captureWeb(
         });
         if (new URL(page.url()).origin !== url.origin)
           throw new Error("Baseline left the isolated web origin");
+        if (
+          page.viewportSize()?.width !== pose.width ||
+          page.viewportSize()?.height !== pose.height
+        )
+          await page.setViewportSize({ width: pose.width, height: pose.height });
         await page.bringToFront();
         const witnessPresent = await (async () => {
           await proof?.check?.(page);
