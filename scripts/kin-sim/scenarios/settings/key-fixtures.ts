@@ -1,4 +1,4 @@
-import { KIN_TASKS_KEY_PATH } from "@t3tools/contracts";
+import { KIN_TASKS_KEY_LIMIT, KIN_TASKS_KEY_PATH } from "@t3tools/contracts";
 import { answer, tap, type } from "./fixtures.ts";
 
 export const keyLabel = "Paper catalogue workstation";
@@ -33,3 +33,14 @@ export const makeKey = [
   type("What is it for?", keyLabel),
   tap("Make key"),
 ];
+
+export const keysFull = answer("kin.tasksKeys.list", {
+  keys: Array.from({ length: KIN_TASKS_KEY_LIMIT }, (_, index) => ({
+    ...key,
+    sessionId: `session_settings_demo_${index + 1}`,
+    label: `Archival paper catalogue workstation for a long editorial project ${index + 1}`,
+    lastUsedAt: index % 2 === 0 ? "2026-12-05T15:30:00.000Z" : null,
+    reach: index % 2 === 0 ? "everything" : "tasks",
+  })),
+  origin: "https://host.paper.example",
+});
