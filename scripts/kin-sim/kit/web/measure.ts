@@ -110,6 +110,7 @@ export async function measure(page: Page, out: string, options: { readonly shot?
           color: layerColor(l.order - 1),
           label: "L" + l.order,
         })),
+        true,
       ),
       markedPng(shot, width, height, [...findingMarks.values()]),
       markedPng(

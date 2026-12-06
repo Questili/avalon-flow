@@ -56,8 +56,14 @@ export async function runWebKitCli(args: ReadonlyArray<string>) {
     },
   });
   const { page } = session;
-  await Web.view(session, { width: size.width, height: size.height, colorScheme: values.theme });
+  await page.setViewportSize({ width: size.width, height: size.height });
   await page.emulateMedia({ colorScheme: values.theme, reducedMotion: "reduce" });
+  await page.addInitScript(
+    ({ origin, theme }) => {
+      if (location.origin === origin) localStorage.setItem("t3code:theme-appearance-mode", theme);
+    },
+    { origin: url.origin, theme: values.theme },
+  );
   const touch = await page.context().newCDPSession(page);
   await touch.send("Emulation.setTouchEmulationEnabled", { enabled: size.width === 390 });
   await Web.open(session, url.href);

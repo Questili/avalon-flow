@@ -17,6 +17,7 @@ export async function markedPng(
   width: number,
   height: number,
   marks: ReadonlyArray<Mark>,
+  numberEvery = false,
 ) {
   const outlines: Array<string> = [];
   const badges: Array<string> = [];
@@ -59,7 +60,36 @@ export async function markedPng(
         height: bh,
       })),
     );
-    const badge = candidates.find((candidate) => !used.some((b) => intersects(candidate, b)));
+    const free = (candidate: Rect) => !used.some((b) => intersects(candidate, b));
+    let badge = candidates.find(free);
+    if (badge === undefined && numberEvery) {
+      let nearest = Infinity;
+      for (let dy = 0; dy <= height - bh; dy += bh + 1) {
+        for (let dx = 0; dx <= width - bw; dx += bw + 1) {
+          const distance = (dx - x) ** 2 + (dy - y) ** 2;
+          const candidate = { x: dx, y: dy, width: bw, height: bh };
+          if (distance < nearest && free(candidate)) {
+            nearest = distance;
+            badge = candidate;
+          }
+        }
+      }
+      if (badge !== undefined) {
+        outlines.push(
+          '<path d="M' +
+            x +
+            "," +
+            y +
+            "L" +
+            (badge.x + bw / 2) +
+            "," +
+            (badge.y + bh / 2) +
+            '" stroke="' +
+            mark.color +
+            '" stroke-width="1.25" fill="none"/>',
+        );
+      }
+    }
     if (badge === undefined) continue;
     used.push(badge);
     badges.push(
