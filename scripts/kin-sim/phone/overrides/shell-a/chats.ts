@@ -72,6 +72,35 @@ const fromWeb = (web: {
 const receipt = "Wrote the brief.";
 const earlier = "Load earlier messages";
 const paging = fromWeb(detailCases["chat-earlier-available"]);
+const earlierMessage = "The approved cover stock is in the bindery.";
+const earlierMessageId = KinMessageId.make("sim-shell-a-earlier-proof");
+const landOnEarlier = async (sim: SimHandle, link: string) => {
+  const route = await paging.resolveRoute(sim, link);
+  const original = (await sim.state()).rules.find((rule) => rule.match.method === chat);
+  if (original?.action.kind !== "replace") throw new Error("Expected a seeded short backlog");
+  const event = decodeEvent(original.action.value);
+  if (event._tag !== "backlog" || event.messages[0] === undefined)
+    throw new Error("No later message to anchor the fixture history");
+  const first = event.messages[0];
+  await sim.addRule(
+    replace("kin.chat.history", {
+      messages: [
+        {
+          ...first,
+          messageId: earlierMessageId,
+          seq: first.seq - 1,
+          body: earlierMessage,
+          createdAt: "2026-11-29T09:05:00.000Z",
+        },
+      ],
+      widgets: [],
+      hasMore: false,
+    }),
+  );
+  const to = new URL(route);
+  to.searchParams.set("message", earlierMessageId);
+  return to.toString();
+};
 const working = fromWeb(feedCases["chat-stop-one"]);
 const retired = fromWeb(feedCases["chat-retired-composer"]);
 const live = fromWeb(liveFeedCases["chat-unseen-messages"]);
@@ -445,6 +474,15 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
       rendered: { component: "LoadingStrip" },
     },
     { resolveRoute: freshChief("cold-loading"), ruleHits: [chat + ":hang", inbox + ":replace"] },
+  ),
+  "chat.landing-on-message": recipe(
+    chief,
+    { text: earlierMessage, minimumHeight: 16 },
+    {
+      rules: null,
+      resolveRoute: landOnEarlier,
+      ruleHits: [...held, "kin.chat.history:replace"],
+    },
   ),
   "chat.load-earlier": recipe(chief, { text: earlier, exact: true, scroll: "up" }, paging),
   "chat.load-earlier-failed": recipe(chief, "Couldn't load earlier messages.", {

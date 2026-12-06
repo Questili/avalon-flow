@@ -235,7 +235,7 @@ export const collectionRecipes: Readonly<Record<string, PhoneOverride>> = {
         { text: "Chief of staff", inViewport: true },
         { text: "Zoya Sheikh", inViewport: true },
       ],
-      rendered: { component: "KinAvatar" },
+      rendered: { host: "RNSVGPath" },
       scroll: "down",
     },
     {
