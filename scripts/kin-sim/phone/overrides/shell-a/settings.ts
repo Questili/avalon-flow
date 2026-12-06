@@ -1,4 +1,3 @@
-import { KIN_BILL_SENDERS } from "../../../../../packages/client-runtime/src/kin/kinBillSenders.ts";
 import { KinBriefsResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import type { SimHandle } from "../../../types.ts";
@@ -47,9 +46,11 @@ const senderRules = [replace(senderList, { rows: senders })];
 const emptySenders = replace(senderList, { rows: [] });
 const show = (text: string) => ({ text, scroll: "down", inViewport: true }) as const;
 const waitTap = (label: string) => steps(waitFor(label), tap(label));
+const noBillingSenders =
+  "No billing senders yet. When Avalon Flow sees mail that looks like a bill from a new address, a card in chat asks whether to read its bills.";
 const add = steps(
   scrollToLabel("No billing senders yet"),
-  tapBelow(KIN_BILL_SENDERS.add, KIN_BILL_SENDERS.empty),
+  tapBelow("Add address", noBillingSenders),
 );
 const fill = steps(
   ...add,
@@ -57,11 +58,8 @@ const fill = steps(
   type("Email address", newSender),
   tap("Continue"),
 );
-const approve = steps(
-  ...fill,
-  waitFor(KIN_BILL_SENDERS.readTitle(newSender)),
-  tapWithin("Approve", KIN_BILL_SENDERS.readTitle(newSender)),
-);
+const approveNewSender = `Read bills from ${newSender}?`;
+const approve = steps(...fill, waitFor(approveNewSender), tapWithin("Approve", approveNewSender));
 const decline = steps(scrollTo(`Decline: ${sender}`), tap(`Decline: ${sender}`));
 const decodeBriefs = Schema.decodeUnknownSync(KinBriefsResult);
 const briefs = async (sim: SimHandle) => {
@@ -224,7 +222,7 @@ export const settingsRecipes: Readonly<Record<string, PhoneOverride>> = {
     rules: [emptySenders],
     steps: add,
   }),
-  "bill-sender-add.confirm": recipe(company, `Read bills from ${newSender}?`, {
+  "bill-sender-add.confirm": recipe(company, approveNewSender, {
     rules: [emptySenders],
     steps: fill,
   }),
