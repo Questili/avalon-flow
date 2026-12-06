@@ -1,3 +1,4 @@
+import { postAttachments } from "../../../scenarios/chat-messages/attachment-fixtures.ts";
 import { KinBillsListResult, KinPulseEvent } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import {
@@ -16,63 +17,92 @@ import { bills, org, recipe, scrollTo, steps, tap, waitFor } from "./recipe.ts";
 
 const record = "INV-1";
 const billing = "Ambermill print proofs.pdf";
+const inkPhoto = "Ambermill paper invoice.png";
 const batchId = "sim-ambermill-bills";
 const batch = bills + "?batch=" + batchId;
 const at = "2026-12-06T09:05:00.000Z";
 const listBills = "kin.bills.list";
 const decodeBills = Schema.decodeUnknownSync(KinBillsListResult);
-const billBatch = (dismissed: boolean) => async (sim: SimHandle) => {
-  const { agents, people } = await seedFor(sim);
-  const chatId = agents.finance!.ownerChatId;
-  const rows = [
-    { name: billing, state: "unreadable", read: {}, problem: "The printed amount was too faint." },
-    { name: "Ambermill bindery.pdf", state: "reading", read: {} },
-    {
-      name: "Ambermill card stock.pdf",
-      state: "read",
-      read: { vendor: "Ambermill paper", amount: "42.00" },
-      expense: { key: "EXP-1", rev: 1, title: "Ambermill card stock", state: "suggested" },
-    },
-  ].map((row, index) => ({
-    ...row,
-    batchId,
-    addedAt: at,
-    sha256: String(index + 1).repeat(64),
-    file: {
-      attachmentId: "sim-bill-" + index,
-      name: row.name,
-      mimeType: "application/pdf",
-      chatId,
-      messageId: "sim-bill-list",
-    },
-  }));
-  await sim.addRule(
-    replace(
-      listBills,
-      decodeBills({
-        batches: [
-          {
-            batchId,
-            addedBy: people.owner!.personId,
-            addedAt: at,
-            chatId,
-            widgetId: "sim-bill-widget",
-            bills: dismissed ? 0 : 3,
-            states: {
-              reading: dismissed ? 0 : 1,
-              read: dismissed ? 0 : 1,
-              kept: 0,
-              dropped: 0,
-              duplicate: 0,
-              unreadable: dismissed ? 0 : 1,
+const billBatch =
+  (dismissed: boolean, picture = false) =>
+  async (sim: SimHandle) => {
+    const { agents, people } = await seedFor(sim);
+    const chatId = agents.finance!.ownerChatId;
+    const photo = picture ? await postAttachments(sim, [inkPhoto], "") : null;
+    const attachment = photo?.attachments?.[0];
+    if (picture && (!photo || !attachment || attachment.type !== "image"))
+      throw new Error("No invented invoice photo was posted to the fixture");
+    const rows = [
+      {
+        name: billing,
+        state: "unreadable",
+        read: {},
+        problem: "The printed amount was too faint.",
+      },
+      { name: "Ambermill bindery.pdf", state: "reading", read: {} },
+      {
+        name: "Ambermill card stock.pdf",
+        state: "read",
+        read: { vendor: "Ambermill paper", amount: "42.00" },
+        expense: { key: "EXP-1", rev: 1, title: "Ambermill card stock", state: "suggested" },
+      },
+    ].map((row, index) => ({
+      ...row,
+      batchId,
+      addedAt: at,
+      sha256: String(index + 1).repeat(64),
+      file: {
+        attachmentId: "sim-bill-" + index,
+        name: row.name,
+        mimeType: "application/pdf",
+        chatId,
+        messageId: "sim-bill-list",
+      },
+    }));
+    const billRows =
+      photo && attachment
+        ? [
+            {
+              ...rows[0]!,
+              name: inkPhoto,
+              file: {
+                attachmentId: attachment.id,
+                name: inkPhoto,
+                mimeType: "image/png",
+                chatId: photo.chatId,
+                messageId: photo.messageId,
+              },
             },
-          },
-        ],
-        bills: dismissed ? [] : rows,
-      }),
-    ),
-  );
-};
+            ...rows.slice(1),
+          ]
+        : rows;
+    await sim.addRule(
+      replace(
+        listBills,
+        decodeBills({
+          batches: [
+            {
+              batchId,
+              addedBy: people.owner!.personId,
+              addedAt: at,
+              chatId,
+              widgetId: "sim-bill-widget",
+              bills: dismissed ? 0 : 3,
+              states: {
+                reading: dismissed ? 0 : 1,
+                read: dismissed ? 0 : 1,
+                kept: 0,
+                dropped: 0,
+                duplicate: 0,
+                unreadable: dismissed ? 0 : 1,
+              },
+            },
+          ],
+          bills: dismissed ? [] : billRows,
+        }),
+      ),
+    );
+  };
 const billRulesHit = [listBills + ":replace"];
 const dismissBill = "Dismiss: " + billing;
 const billBatchRecipe = {
@@ -113,6 +143,17 @@ const scroll = (text: string) => ({ text, scroll: "down" as const });
 const setAside = org + "/work/" + record;
 
 export const collectionRecipes: Readonly<Record<string, PhoneOverride>> = {
+  "bills.picture": recipe(
+    batch,
+    {
+      text: `Open ${inkPhoto}`,
+      type: "Button",
+      exact: true,
+      rendered: { component: "ExpoImage" },
+      scroll: "down",
+    },
+    { setup: billBatch(false, true), ruleHits: billRulesHit },
+  ),
   "bills.many": recipe(batch, showAlongside(billing, "Read again"), billBatchRecipe),
   "bills.all-dismissed": recipe(batch, "Every bill added that day was dismissed.", {
     setup: billBatch(true),

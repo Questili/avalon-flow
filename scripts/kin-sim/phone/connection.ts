@@ -4,7 +4,12 @@ import { KinOrgsListResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { ORG, readSeed, readState } from "../../kin-verify/instance.ts";
 import { captureHostLabel } from "../core/instance.ts";
-import { invokeAgentDevice, parseDeviceArgv } from "../capture/agent-device.ts";
+import {
+  agentDevice,
+  cachePoseSettings,
+  invokeAgentDevice,
+  parseDeviceArgv,
+} from "../capture/agent-device.ts";
 import { personFor, type Host } from "../capture/host.ts";
 import { withCleanup } from "../capture/lifecycle.ts";
 import { safePort } from "../kit/phone/device.ts";
@@ -64,6 +69,7 @@ export function phoneSession(env = process.env) {
   return {
     argv,
     app,
+    captureDevice: cachePoseSettings(agentDevice(argv, app)),
     port,
     android,
     scheme,

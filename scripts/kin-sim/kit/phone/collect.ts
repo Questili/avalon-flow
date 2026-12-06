@@ -51,6 +51,14 @@ export const collectExpression = String.raw`(() => {
     }
     return null;
   }
+  const facePoses = new Set(["idle", "dozing", "thinking", "reading", "writing", "tool", "waiting", "failed", "done", "noticed"]);
+  function renderedFacePose(fiber) {
+    for (let f = fiber.return; f; f = f.return) {
+      if (f.type?.name !== "LiveFace") continue;
+      const pose = f.memoizedProps?.pose;
+      return facePoses.has(pose) ? pose : undefined;
+    }
+  }
   function walk(fiber, parent, hidden, inText) {
     for (let f = fiber; f; f = f.sibling) {
       let nextParent = parent, nextText = inText;
@@ -76,6 +84,7 @@ export const collectExpression = String.raw`(() => {
         const componentName = component?.displayName ?? component?.name;
         nodes.push({
           component: typeof componentName === "string" ? componentName : undefined,
+          facePose: /RNSVG(?:Path|SvgView)/.test(f.type) ? renderedFacePose(f) : undefined,
           id: nextParent, parent, host: f.type, rect: rectFor(f), hidden: nextHidden, style,
           nativeTag: f.stateNode.canonical?.nativeTag ?? f.stateNode._nativeTag,
           text: text && !input ? textOf(f) : input ? p.placeholder : undefined,

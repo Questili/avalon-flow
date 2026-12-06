@@ -2,7 +2,6 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import { agentDevice } from "../capture/agent-device.ts";
 import { type Host } from "../capture/host.ts";
 import { withCleanup } from "../capture/lifecycle.ts";
 import { writeJson } from "../capture/manifest.ts";
@@ -30,7 +29,8 @@ export async function capturePhonePose(input: {
   const { host, phone, source, theme, size, dir } = input;
   const plan = planPhone(input.scenario, phone.scheme);
   const { scenario, witness, link, startWithShelfClosed } = plan;
-  const device = agentDevice(phone.argv, phone.app);
+  const { captureDevice } = phone;
+  const device = captureDevice.device;
   const parent = NodePath.dirname(dir);
   await NodeFSP.mkdir(parent, { recursive: true });
   await using staged = await NodeFSP.mkdtempDisposable(NodePath.join(parent, ".phone-pose-"));
@@ -86,9 +86,6 @@ export async function capturePhonePose(input: {
           }
         },
         verify: async () => {
-          if ("text" in witness && !witness.aboveDock && !witness.scroll)
-            await phone.run("wait", "text", witness.text, "12000");
-          else await device.settle("idle");
           const snapshot = await visibleWitness(phone, device, witness);
           if (
             snapshot.nodes.some((node) => /^Showing .+ can't be reached\./.test(node.label ?? ""))
@@ -127,8 +124,10 @@ export async function capturePhonePose(input: {
           if (
             tree.theme !== theme ||
             (size === "normal" ? tree.screen?.fontScale !== 1 : (tree.screen?.fontScale ?? 0) <= 2)
-          )
+          ) {
+            captureDevice.reset();
             throw new Error(`Phone did not render the requested ${theme} / ${size} pose`);
+          }
           if (witness.rendered) {
             const rect = requireRenderedWitness(tree, witness.rendered);
             await writeJson(NodePath.join(out, "rendered-witness.json"), {
@@ -194,6 +193,14 @@ async function visibleWitness(phone: PhoneSession, device: CaptureDevice, witnes
         await device.settle("idle");
         snapshot = await phone.snapshot();
       }
+    }
+  } else if ("text" in witness) {
+    try {
+      requireWitness(snapshot, witness);
+      return snapshot;
+    } catch {
+      await phone.run("wait", "text", witness.text, "12000");
+      snapshot = await phone.snapshot();
     }
   }
   requireWitness(snapshot, witness);

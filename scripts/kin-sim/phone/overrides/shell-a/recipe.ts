@@ -50,3 +50,10 @@ export function failures(
     ]),
   );
 }
+
+export function nativeChatLink(link: string, path: string) {
+  const match = /^\/kin\/([^/?#]+)\/([^/?#]+)\/([^/?#]+)(\?[^#]*)?$/.exec(path);
+  if (!match) throw new Error("Expected a seeded web chat path");
+  const [, environment, company, id, query] = match;
+  return `${new URL(link).protocol}//kin/${environment}/${company}/chats/${id}${query ?? ""}`;
+}

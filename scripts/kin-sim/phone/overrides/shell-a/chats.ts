@@ -1,3 +1,5 @@
+import { KinMessageId } from "@t3tools/contracts";
+import { backlogScene } from "../../../scenarios/chat-messages/fixtures.ts";
 import waitFixture from "../../../scenarios/chat-messages/wait-choice-menu.ts";
 import {
   postAttachments,
@@ -34,7 +36,17 @@ import { pinCases } from "../../../scenarios/chat-shell/web-pin-cases.ts";
 import type { SimHandle } from "../../../types.ts";
 import type { PhoneOverride } from "../chat-shell.ts";
 import { overrides as shared } from "../chat-shell.ts";
-import { chief, org, recipe, scrollTo, steps, tap, type, waitFor } from "./recipe.ts";
+import {
+  chief,
+  nativeChatLink,
+  org,
+  recipe,
+  scrollTo,
+  steps,
+  tap,
+  type,
+  waitFor,
+} from "./recipe.ts";
 
 const finance = org + "/chats/{financeChat}";
 const held = [chat + ":replace"];
@@ -42,7 +54,7 @@ const decodeEvent = Schema.decodeUnknownSync(KinChatStreamEvent);
 const decodeLeads = Schema.decodeUnknownSync(KinLeadsListResult);
 const decodeOrgs = Schema.decodeUnknownSync(KinOrgsListResult);
 const decodeChat = Schema.decodeUnknownSync(KinChat);
-const pathFrom = (link: string, path: string) => link.split("://")[0] + ":/" + path;
+
 const fromWeb = (web: {
   readonly prepare?: ((sim: SimHandle) => Promise<string>) | undefined;
   readonly hits: ReadonlyArray<string>;
@@ -50,7 +62,7 @@ const fromWeb = (web: {
   setup: null,
   resolveRoute: async (sim: SimHandle, link: string) => {
     if (!web.prepare) throw new Error("The reusable web fixture doesn't define a seed route");
-    return pathFrom(link, await web.prepare(sim));
+    return nativeChatLink(link, await web.prepare(sim));
   },
   ruleHits: web.hits,
 });
@@ -69,7 +81,7 @@ const preparePair = async (sim: SimHandle) => {
 };
 const pair = {
   resolveRoute: async (sim: SimHandle, link: string) =>
-    pathFrom(link, await toChat(sim, await preparePair(sim))),
+    nativeChatLink(link, await toChat(sim, await preparePair(sim))),
 };
 const goOffline = async (sim: SimHandle) => {
   await sim.offline(90_000);
@@ -111,7 +123,7 @@ const moreFeed = (count: number) => ({
       };
     });
     await sim.addRule(replace(chat, decodeEvent({ ...blankChat, messages, lastSeq: count })));
-    return pathFrom(link, await toChat(sim, chatId));
+    return nativeChatLink(link, await toChat(sim, chatId));
   },
   ruleHits: held,
 });
@@ -140,12 +152,45 @@ const readOnly = async (sim: SimHandle, chatId: string) => {
   );
 };
 
+const failedPrint = backlogScene("sim-phone-failed-face", "The print check could not start", {
+  covers: [],
+  messages: [
+    { by: "viewer", body: "Check the paper proofs." },
+    {
+      by: "system",
+      messageId: KinMessageId.make("kin-failed:sim-phone-print"),
+      body: "Couldn't start checking the paper proofs.",
+    },
+  ],
+  settle: "idle",
+});
+const actualFace = (pose: "idle" | "reading" | "failed") => ({
+  text: "Chief of staff.",
+  exact: true,
+  type: "Button",
+  rendered: { facePose: pose },
+});
+const failedFaceRecipe = recipe(chief, actualFace("failed"), {
+  ...(failedPrint.setup ? { setup: failedPrint.setup } : {}),
+  ruleHits: ["sim-phone-failed-face"],
+});
+
 export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
+  "agent-face.idle": recipe(chief, actualFace("idle"), {
+    rules: [replace(chat, blankChat)],
+    ruleHits: held,
+  }),
+  "agent-face.working": recipe(chief, actualFace("reading"), {
+    ...(waitFixture.setup ? { setup: waitFixture.setup } : {}),
+    ruleHits: ["wait-choice-menu"],
+  }),
+  "agent-face.failed": failedFaceRecipe,
+  "chat.bar-face-failed": failedFaceRecipe,
   "chat.access-ended": recipe(chief, "Join again", {
     as: "teammate",
     rules: [unauthorized(chat)],
     resolveRoute: async (sim, link) =>
-      pathFrom(link, await toChat(sim, await mainChat(sim, "teammate"))),
+      nativeChatLink(link, await toChat(sim, await mainChat(sim, "teammate"))),
   }),
   "chat.bar-privacy-line": recipe(chief, "Only you two can read this.", pair),
   "chat.bar-task-line": recipe(chief, "Working on 1 task", fromWeb(feedCases["chat-cards-group"])),
@@ -178,7 +223,7 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
       resolveRoute: async (sim, link) => {
         const id = await preparePair(sim);
         await readOnly(sim, id);
-        return pathFrom(link, await toChat(sim, id));
+        return nativeChatLink(link, await toChat(sim, id));
       },
       ruleHits: [inbox + ":replace"],
     },
@@ -204,7 +249,7 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
             leads: value.leads.filter((row) => row.agentId !== agentId),
           }),
         );
-        return pathFrom(link, path);
+        return nativeChatLink(link, path);
       },
     },
   ),
@@ -246,7 +291,7 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
     as: "teammate",
     rules: [replace(chat, blankChat)],
     resolveRoute: async (sim, link) =>
-      pathFrom(link, await toChat(sim, await mainChat(sim, "teammate"))),
+      nativeChatLink(link, await toChat(sim, await mainChat(sim, "teammate"))),
   }),
   "chat.error-after-load": recipe(
     chief,
@@ -304,7 +349,7 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
             reason: null,
           }),
         );
-        return pathFrom(link, await toChat(sim, id));
+        return nativeChatLink(link, await toChat(sim, id));
       },
       ruleHits: ["kin.org.get:replace"],
     },

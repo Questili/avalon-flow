@@ -124,3 +124,16 @@ it("applies the phone's recipe without changing the authored scenario", () => {
     "Requires a second isolated host",
   );
 });
+
+it("does not count the same visible avatar when its actual rendered face pose differs", () => {
+  const host = "RNSVGPath";
+  const rect = { x: 80, y: 74, width: 12, height: 8 };
+  const tree = {
+    safeAreaFrame: { x: 0, y: 0, width: 402, height: 874 },
+    nodes: [{ host, rect, facePose: "reading" as const }],
+  };
+  expect(requireRenderedWitness(tree, { facePose: "reading" })).toEqual(rect);
+  expect(() => requireRenderedWitness(tree, { facePose: "idle" })).toThrow(
+    "No visible rendered phone witness: idle",
+  );
+});

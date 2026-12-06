@@ -93,3 +93,28 @@ export function agentDevice(
       ),
   };
 }
+
+export function cachePoseSettings(source: CaptureDevice) {
+  let theme: Parameters<CaptureDevice["setAppearance"]>[0] | undefined;
+  let size: Parameters<CaptureDevice["setTextSize"]>[0] | undefined;
+  const device: CaptureDevice = {
+    ...source,
+    setAppearance: async (next) => {
+      if (theme === next) return;
+      await source.setAppearance(next);
+      theme = next;
+    },
+    setTextSize: async (next) => {
+      if (size === next) return;
+      await source.setTextSize(next);
+      size = next;
+    },
+  };
+  return {
+    device,
+    reset: () => {
+      theme = undefined;
+      size = undefined;
+    },
+  };
+}

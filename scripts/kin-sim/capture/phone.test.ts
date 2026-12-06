@@ -3,7 +3,12 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { agentDevice, invokeAgentDevice, parseDeviceArgv } from "./agent-device.ts";
+import {
+  agentDevice,
+  cachePoseSettings,
+  invokeAgentDevice,
+  parseDeviceArgv,
+} from "./agent-device.ts";
 import { type CaptureDevice, phoneSizes, runPhone } from "./phone.ts";
 import type { SimScenario } from "../types.ts";
 
@@ -190,5 +195,25 @@ it("resolves a scenario link after setup and runs live control after native step
     ["settle", { ms: 0 }],
     ["verify"],
     ["shot", "shot.png"],
+  ]);
+});
+
+it("reapplies the measured pose after invalidation but does not repeat unchanged device settings", async () => {
+  const calls: unknown[][] = [];
+  const { device, reset } = cachePoseSettings(fakeDevice(calls));
+  await device.setAppearance("light");
+  await device.setTextSize("normal");
+  await device.setAppearance("light");
+  await device.setTextSize("normal");
+  await device.setAppearance("dark");
+  reset();
+  await device.setAppearance("dark");
+  await device.setTextSize("normal");
+  expect(calls).toEqual([
+    ["appearance", "light"],
+    ["text-size", "normal"],
+    ["appearance", "dark"],
+    ["appearance", "dark"],
+    ["text-size", "normal"],
   ]);
 });

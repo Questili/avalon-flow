@@ -108,8 +108,14 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   );
   if (missing.length) throw new Error(`Unknown scenarios: ${missing.join(", ")}`);
   const selected = all.filter(({ scenario }) => !options.only || options.only.has(scenario.id));
-  if (options.surface === "phone")
-    selected.sort((a, b) => Number(authoredSetup(b.scenario)) - Number(authoredSetup(a.scenario)));
+  if (options.surface === "phone") {
+    const roles = ["owner", "co-owner", "lead", "teammate"];
+    selected.sort(
+      (a, b) =>
+        roles.indexOf(phoneRole(a.scenario)) - roles.indexOf(phoneRole(b.scenario)) ||
+        Number(authoredSetup(b.scenario)) - Number(authoredSetup(a.scenario)),
+    );
+  }
   const capturedAt = new Date().toISOString();
   const prior = options.resume
     ? await readManifest(out).catch((error: unknown) => {
