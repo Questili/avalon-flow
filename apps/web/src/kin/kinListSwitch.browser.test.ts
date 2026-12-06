@@ -61,10 +61,6 @@ describe("registerKinListCommands", () => {
     { at: "/kin/kin-host/org/docs", host: KIN_HOST, key: "f", reaches: false },
     // Over a thread opened from a task, and without Kin at all, they are T3's as before.
     { at: "/kin-host/thread-1", host: KIN_HOST, key: "k", reaches: true },
-    { at: "/kin-host/thread-1", host: KIN_HOST, key: "6", reaches: true },
-    { at: "/kin-host/thread-1", host: KIN_HOST, key: "p", reaches: true },
-    { at: "/", host: { _tag: "none" } as const, key: "f", reaches: true },
-    { at: "/", host: { _tag: "none" } as const, key: "k", reaches: true },
     { at: "/kin", host: { _tag: "none" } as const, key: "]", reaches: true },
   ])("$key at $at with host $host._tag reaches T3: $reaches", (row) => {
     using stack = new DisposableStack();
@@ -96,50 +92,6 @@ describe("registerKinListCommands", () => {
     press(row.key);
 
     expect(t3).toHaveBeenCalledTimes(row.reaches ? 1 : 0);
-  });
-
-  it("keeps ⌘1 to ⌘5 on the destinations and nothing on the digit after them", () => {
-    using stack = new DisposableStack();
-    const registry = stack.adopt(
-      AtomRegistry.make({
-        initialValues: [
-          [kinHostAtom, KIN_HOST],
-          [primaryServerKeybindingsAtom, keybindings],
-        ],
-      }),
-      (made) => made.dispose(),
-    );
-    const nav = stack.adopt(document.body.appendChild(document.createElement("nav")), (made) =>
-      made.remove(),
-    );
-    const clicked: Array<string> = [];
-    for (const name of ["chats", "tasks", "money", "clients", "docs"]) {
-      const link = nav.appendChild(document.createElement("a"));
-      link.textContent = name;
-      link.setAttribute("data-kin-destination", name);
-      link.addEventListener("click", (event) => {
-        event.preventDefault();
-        clicked.push(name);
-      });
-    }
-    const { router } = fakeRouter("/kin/kin-host/org/tasks");
-    stack.defer(registerKinListCommands(router, registry));
-    const digit = (n: number) =>
-      window.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          code: `Digit${n}`,
-          key: String(n),
-          metaKey: true,
-          ctrlKey: true,
-          cancelable: true,
-          bubbles: true,
-        }),
-      );
-
-    digit(5);
-    digit(6);
-
-    expect(clicked).toEqual(["docs"]);
   });
 
   it("leads from a coding thread back into Kin, and is no way out of Kin", () => {

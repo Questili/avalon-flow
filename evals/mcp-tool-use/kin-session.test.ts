@@ -568,8 +568,9 @@ const ownerFirstRequest = (effort?: string) =>
     ).toString(),
   );
 
-it("puts the Kin deferred names in the Environment system message after the wake", () => {
-  const { messages } = ownerFirstRequest();
+it("renders the owner wake, permitted tool inventory, and default effort in one request", () => {
+  const { messages, tools, output_config, model } = ownerFirstRequest();
+
   assert.equal(messages.at(-2).role, "user");
   assert.notInclude(JSON.stringify(messages.at(-2)), "The following deferred tools");
   assert.equal(messages.at(-1).role, "system");
@@ -578,10 +579,7 @@ it("puts the Kin deferred names in the Environment system message after the wake
     content,
     /# Environment.*The following deferred tools.*<total_tokens>.*Today's date/s,
   );
-});
 
-it("advertises ToolSearch and owner native tools by their real names", () => {
-  const { tools } = ownerFirstRequest();
   assert.includeMembers(
     tools.map(({ name }: { name: string }) => name),
     ["Bash", "Edit", "Read", "Write", "ToolSearch"],
@@ -590,16 +588,10 @@ it("advertises ToolSearch and owner native tools by their real names", () => {
     JSON.stringify(tools.map(({ name }: { name: string }) => name)),
     /mcp__select_sight__/,
   );
-});
 
-it("describes ToolSearch as finding names in a system message", () => {
-  const { tools } = ownerFirstRequest();
   const tool = tools.find(({ name }: { name: string }) => name.endsWith("ToolSearch"));
   assert.include(tool.description, "Deferred tools appear by name in a message from the system.");
-});
 
-it("sorts the actual owner inventory and omits tools of unconnected or engineering seats", () => {
-  const { messages } = ownerFirstRequest();
   const deferred = messages
     .flatMap(({ content }: { content: Array<{ text: string }> }) =>
       content.flatMap(
@@ -613,23 +605,13 @@ it("sorts the actual owner inventory and omits tools of unconnected or engineeri
     deferred.join("\n"),
     /mcp__t3-code__(?:kin_github_|device_|preview_|watch_pull_request|t3_worktree_|t3_project_create)/,
   );
-});
 
-it("uses the product's default effort for Kin", () => {
-  const { output_config, model } = ownerFirstRequest();
   assert.equal(
     output_config.effort,
     compileClaudeModelSelection({ model, instanceId: ProviderInstanceId.make("claudeAgent") })
       .effort,
   );
-});
 
-it("lets the run override Kin's default effort", () => {
-  assert.equal(ownerFirstRequest("low").output_config.effort, "low");
-});
-
-it("uses the thirteen-tool Claude owner core, keeps WebSearch deferred, and drops WebFetch", () => {
-  const { tools, messages } = ownerFirstRequest();
   assert.sameMembers(
     tools
       .map(({ name }: { name: string }) => name)
@@ -653,4 +635,8 @@ it("uses the thirteen-tool Claude owner core, keeps WebSearch deferred, and drop
   const announcement = String(messages.at(-1).content[0]?.text).split("\n");
   assert.include(announcement, "WebSearch");
   assert.notInclude(announcement, "WebFetch");
+});
+
+it("lets the run override Kin's default effort", () => {
+  assert.equal(ownerFirstRequest("low").output_config.effort, "low");
 });

@@ -217,17 +217,18 @@ describe("away_set", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect.each([
-    ["2026-11-17", "Tue 17 Nov has passed on their calendar (today is Wed 18 Nov)"],
-    ["2027-11-19", "Fri 19 Nov 2027 is more than a year away"],
-  ] as const)("%s is refused", ([until, why]) =>
+  it.effect("refuses dates outside the calendar window without changing the stored date", () =>
     Effect.gen(function* () {
       yield* setup("own");
       const before = yield* awayDates();
-      const exit = yield* Effect.exit(setAway(turn("own"), { until }));
-      assert.include(JSON.stringify(exit), why);
-      assert.deepStrictEqual(yield* awayDates(), before);
-      // A year from today is still allowed.
+      for (const [until, why] of [
+        ["2026-11-17", "Tue 17 Nov has passed on their calendar (today is Wed 18 Nov)"],
+        ["2027-11-19", "Fri 19 Nov 2027 is more than a year away"],
+      ] as const) {
+        const exit = yield* Effect.exit(setAway(turn("own"), { until }));
+        assert.include(JSON.stringify(exit), why);
+        assert.deepStrictEqual(yield* awayDates(), before);
+      }
       assert.strictEqual(
         (yield* setAway(turn("own"), { until: "2027-11-18" })).until,
         "2027-11-18",

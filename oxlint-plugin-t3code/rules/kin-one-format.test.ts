@@ -39,15 +39,11 @@ state.invalid(
 );
 state.invalid("catches a loopback prefix by hand", 'const local = host.startsWith("127.");');
 state.valid(
-  "allows a zone-name lookup",
-  'const name = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" });',
+  "allows shared formatting, a non-currency number, and time zone lookups",
+  [
+    '{ const name = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" }); }',
+    "{ const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone; }",
+    '{ const shown = new Intl.NumberFormat("en-US").format(n); }',
+    '{ const shown = formatKinWhen(at, "day", { zone }); }',
+  ].join("\n"),
 );
-state.valid(
-  "allows a zone read",
-  "const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;",
-);
-state.valid(
-  "allows a plain number format",
-  'const shown = new Intl.NumberFormat("en-US").format(n);',
-);
-state.valid("allows the one source", 'const shown = formatKinWhen(at, "day", { zone });');

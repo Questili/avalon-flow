@@ -250,6 +250,7 @@ describe("a client's page", () => {
     const onAddTask = vi.fn();
     await using _screen = await render(clientScreen(onAddTask));
     await expect.element(page.getByText("Prospect · from Harbour trade fair")).toBeVisible();
+    expect(page.getByText(/^Renews /).elements()).toHaveLength(0);
     await expect.element(page.getByText(/^Looked after by\s*Zoya$/)).toBeVisible();
     await expect.element(page.getByText("No next step")).toHaveClass(/text-warning-foreground/);
     await userEvent.click(page.getByRole("button", { name: "Add a task for them" }));
@@ -356,13 +357,6 @@ describe("a client's page", () => {
     expect(page.getByText("Promised", { exact: true }).elements()).toHaveLength(2);
     await expect.element(page.getByText("At the site visit")).toBeVisible();
     await expect.element(page.getByText("From a mail")).toBeVisible();
-  });
-
-  it("has no contract line for a client with no renewal", async () => {
-    setup({ page: clientPage({}) });
-    await using _screen = await render(clientScreen(null));
-    await expect.element(page.getByText("Brightwater Clinics").first()).toBeVisible();
-    expect(page.getByText(/^Renews /).elements()).toHaveLength(0);
   });
 
   it("keeps terms, who sees it and closing from a teammate the host says may only edit", async () => {

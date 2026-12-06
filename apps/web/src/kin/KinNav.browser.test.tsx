@@ -102,6 +102,17 @@ describe("KinNav in a narrow window", () => {
 
     await userEvent.keyboard("{Meta>}{Control>}5{/Control}{/Meta}");
     await vi.waitFor(() => expect(pathname()).toBe(placesPath("docs")));
+    const unmapped = new KeyboardEvent("keydown", {
+      code: "Digit6",
+      key: "6",
+      metaKey: true,
+      ctrlKey: true,
+      cancelable: true,
+      bubbles: true,
+    });
+    window.dispatchEvent(unmapped);
+    expect(unmapped.defaultPrevented).toBe(false);
+    expect(pathname()).toBe(placesPath("docs"));
     await vi.waitFor(() => expect(sheetShown()).toBe(false));
   });
 

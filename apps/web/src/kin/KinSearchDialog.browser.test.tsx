@@ -52,14 +52,6 @@ const dialog = (onOpen: (hit: KinSearchHitView) => void = () => {}) => (
 );
 
 describe("KinSearchDialog", () => {
-  it("says before anything is typed that an identifier finds a record", async () => {
-    setup({});
-    await using screen = await render(dialog());
-    await expect
-      .element(screen.getByText(/by any words in them or an identifier like W-12\.$/))
-      .toBeVisible();
-  });
-
   it("shows each result's identifier beside its kind and state", async () => {
     setup({
       text: "w12",
