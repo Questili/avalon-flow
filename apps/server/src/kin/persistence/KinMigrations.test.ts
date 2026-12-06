@@ -3452,6 +3452,16 @@ describe("Kin migrations", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("registers the K264 personal schedule backfill without changing the Kin schema", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const before = yield* kinSchema;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 264`;
+      assert.deepStrictEqual(yield* runKinMigrations(), [[264, "PersonalScheduleBackfill"]]);
+      assert.deepStrictEqual(yield* kinSchema, before);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("K262 upgrades the existing block ledger and preserves details on replay", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

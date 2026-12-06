@@ -10,6 +10,23 @@ const key = (itemId: string, kind: "schedule" | "deferral", sourceEvent: string)
 
 export const MEMBER_SCHEDULE_LIMIT = 20;
 
+export const privateDirectChatSql = (
+  sql: SqlClient.SqlClient,
+  org: Fragment,
+  chat: Fragment,
+  person: Fragment,
+  agent: Fragment,
+) => sql`EXISTS (SELECT 1 FROM kin_chats direct
+    JOIN kin_chat_members m ON m.org_id = direct.org_id AND m.chat_id = direct.chat_id
+      AND m.principal_kind = 'person' AND m.left_at IS NULL AND m.person_id = ${person}
+    JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id AND p.removed_at IS NULL
+    WHERE direct.org_id = ${org} AND direct.chat_id = ${chat} AND direct.kind = 'direct'
+      AND direct.archived_at IS NULL AND direct.direct_key = ${person} || ':' || ${agent}
+      AND NOT EXISTS (SELECT 1 FROM kin_chat_members x WHERE x.org_id = direct.org_id
+        AND x.chat_id = direct.chat_id AND x.left_at IS NULL AND
+        ((x.principal_kind = 'person' AND x.person_id IS NOT ${person})
+          OR (x.principal_kind = 'agent' AND x.agent_id IS NOT ${agent}))))`;
+
 export const privateDirectChat = Effect.fn("KinScheduled.privateDirectChat")(function* (
   sql: SqlClient.SqlClient,
   orgId: string,
@@ -17,18 +34,14 @@ export const privateDirectChat = Effect.fn("KinScheduled.privateDirectChat")(fun
   personId: string,
   agentId: string,
 ) {
-  const [chat] = yield* sql`SELECT 1 FROM kin_chats c
-    JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
-      AND m.principal_kind = 'person' AND m.left_at IS NULL AND m.person_id = ${personId}
-    JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id AND p.removed_at IS NULL
-    WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId} AND c.kind = 'direct'
-      AND c.archived_at IS NULL AND c.direct_key = ${`${personId}:${agentId}`}
-      AND NOT EXISTS (SELECT 1 FROM kin_chat_members x WHERE x.org_id = c.org_id
-        AND x.chat_id = c.chat_id AND x.left_at IS NULL AND
-        ((x.principal_kind = 'person' AND x.person_id IS NOT ${personId})
-          OR (x.principal_kind = 'agent' AND x.agent_id IS NOT ${agentId})))
-    ORDER BY c.chat_id LIMIT 1`;
-  return chat !== undefined;
+  const [row] = yield* sql<{ allowed: number }>`SELECT ${privateDirectChatSql(
+    sql,
+    sql`${orgId}`,
+    sql`${chatId}`,
+    sql`${personId}`,
+    sql`${agentId}`,
+  )} AS allowed`;
+  return row?.allowed === 1;
 });
 
 type Turn = { readonly orgId: KinOrgId; readonly wakeupId: string };
