@@ -12478,5 +12478,1255 @@
     "roles": ["owner", "co-owner"],
     "source": "apps/mobile/src/features/chats/KinTouchFormScreen.tsx:116",
     "cause": "kin.work.logTouch fails: notice"
+  },
+  {
+    "id": "phone.docs.unavailable",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:892",
+    "cause": "kin.docs.list refused: KIN_DOCS.unavailable"
+  },
+  {
+    "id": "phone.docs.offline",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "offline",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:894",
+    "cause": "kin.docs.subscribe not loaded and offline: kinWorkOffline(docs)"
+  },
+  {
+    "id": "phone.docs.loading",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:896",
+    "cause": "kin.docs.list loading"
+  },
+  {
+    "id": "phone.docs.list-failed-offline",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:898",
+    "cause": "kin.docs.list fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.docs.list-failed-busy",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:898",
+    "cause": "kin.docs.list fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.docs.list-failed-device-refused",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:898",
+    "cause": "kin.docs.list fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.docs.list-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:898",
+    "cause": "kin.docs.list fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.docs.list-failed-gone",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:898",
+    "cause": "kin.docs.list fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.docs.list-failed-conflict",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:898",
+    "cause": "kin.docs.list fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.docs.list-failed-invalid",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:898",
+    "cause": "kin.docs.list fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.docs.no-match",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "empty:no-match",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:904",
+    "cause": "search / filter matches nothing: KIN_DOCS.noMatch"
+  },
+  {
+    "id": "phone.docs.none-mine",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "empty:mine",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:906",
+    "cause": "Mine side empty while others have docs: KIN_DOCS.noneMine"
+  },
+  {
+    "id": "phone.docs.none",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "empty",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:912",
+    "cause": "no docs at all (or no archived docs): empty copy"
+  },
+  {
+    "id": "phone.docs.none-scoped",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "empty:scoped",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:912",
+    "cause": "teammate sees no docs: kinNothingShown(docs)"
+  },
+  {
+    "id": "phone.docs.one",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:858",
+    "cause": "one doc"
+  },
+  {
+    "id": "phone.docs.many",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:858",
+    "cause": "docs with labels, readers"
+  },
+  {
+    "id": "phone.docs.huge",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "huge",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:858",
+    "cause": "hundreds of docs, long titles"
+  },
+  {
+    "id": "phone.docs.files-chip",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "filter:files",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:881",
+    "cause": "Files chip: file rows under docs"
+  },
+  {
+    "id": "phone.docs.pending-offline",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "offline",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:925",
+    "cause": "docs still pending and offline (second list)"
+  },
+  {
+    "id": "phone.docs.pending-loading",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:928",
+    "cause": "docs still pending"
+  },
+  {
+    "id": "phone.docs.pending-failed",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "failed:load",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:931",
+    "cause": "pending docs failed: notice"
+  },
+  {
+    "id": "phone.docs.deleted-notice",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "banner:deleted",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:842",
+    "cause": "a doc just deleted: KIN_DOCS.deletedNotice with Undo"
+  },
+  {
+    "id": "phone.docs.delete-problem",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "failed:delete",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:836",
+    "cause": "kin.docs.delete fails"
+  },
+  {
+    "id": "phone.docs.what-we-sell-failed",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "failed:start-doc",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:256",
+    "cause": "kin.docs.startWhatWeSell fails: notice"
+  },
+  {
+    "id": "phone.docs.file-allowed",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "ready:file",
+    "roles": ["owner", "co-owner", "lead"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:550",
+    "cause": "kin.docs.file permitted: file action"
+  },
+  {
+    "id": "phone.docs.archived",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "filter:archived",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:914",
+    "cause": "archived filter on"
+  },
+  {
+    "id": "phone.docs.scope-note",
+    "surface": "phone",
+    "screen": "Docs",
+    "reach": "Home → dock → Docs",
+    "state": "banner:scope",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:523",
+    "cause": "teammate: kinScopeNote(docs)"
+  },
+  {
+    "id": "phone.docs-under.many",
+    "surface": "phone",
+    "screen": "Docs under a client/project",
+    "reach": "Client / Project",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:1059",
+    "cause": "docs filed under the record"
+  },
+  {
+    "id": "phone.search-hits.search-failed-offline",
+    "surface": "phone",
+    "screen": "Search hits (docs / tasks / search)",
+    "reach": "Docs / Tasks search, Search sheet",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:360",
+    "cause": "kin.search fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.search-hits.search-failed-busy",
+    "surface": "phone",
+    "screen": "Search hits (docs / tasks / search)",
+    "reach": "Docs / Tasks search, Search sheet",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:360",
+    "cause": "kin.search fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.search-hits.search-failed-device-refused",
+    "surface": "phone",
+    "screen": "Search hits (docs / tasks / search)",
+    "reach": "Docs / Tasks search, Search sheet",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:360",
+    "cause": "kin.search fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.search-hits.search-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Search hits (docs / tasks / search)",
+    "reach": "Docs / Tasks search, Search sheet",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:360",
+    "cause": "kin.search fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.search-hits.search-failed-gone",
+    "surface": "phone",
+    "screen": "Search hits (docs / tasks / search)",
+    "reach": "Docs / Tasks search, Search sheet",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:360",
+    "cause": "kin.search fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.search-hits.search-failed-conflict",
+    "surface": "phone",
+    "screen": "Search hits (docs / tasks / search)",
+    "reach": "Docs / Tasks search, Search sheet",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:360",
+    "cause": "kin.search fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.search-hits.search-failed-invalid",
+    "surface": "phone",
+    "screen": "Search hits (docs / tasks / search)",
+    "reach": "Docs / Tasks search, Search sheet",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:360",
+    "cause": "kin.search fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.search-hits.searching",
+    "surface": "phone",
+    "screen": "Search hits (docs / tasks / search)",
+    "reach": "Docs / Tasks search, Search sheet",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:362",
+    "cause": "kin.search in flight"
+  },
+  {
+    "id": "phone.search-hits.nothing",
+    "surface": "phone",
+    "screen": "Search hits (docs / tasks / search)",
+    "reach": "Docs / Tasks search, Search sheet",
+    "state": "empty:no-match",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:367",
+    "cause": "kin.search answered nothing: kinSearchNothing(answered, scope)"
+  },
+  {
+    "id": "phone.search-hits.hits",
+    "surface": "phone",
+    "screen": "Search hits (docs / tasks / search)",
+    "reach": "Docs / Tasks search, Search sheet",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:345",
+    "cause": "hits grouped by kind"
+  },
+  {
+    "id": "phone.search-hits.notice",
+    "surface": "phone",
+    "screen": "Search hits (docs / tasks / search)",
+    "reach": "Docs / Tasks search, Search sheet",
+    "state": "banner:scope",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocsList.tsx:374",
+    "cause": "partial / scoped search notice"
+  },
+  {
+    "id": "phone.doc.bad-link",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "refused:bad-link",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:194",
+    "cause": "route without a doc"
+  },
+  {
+    "id": "phone.doc.loading",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:233",
+    "cause": "kin.docs.get loading"
+  },
+  {
+    "id": "phone.doc.gone",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:235",
+    "cause": "KIN_DOCS.gone"
+  },
+  {
+    "id": "phone.doc.private-now",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "refused:private",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:237",
+    "cause": "doc made private by someone: KIN_DOCS.privateNow(by)"
+  },
+  {
+    "id": "phone.doc.unavailable",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:239",
+    "cause": "KIN_DOCS.unavailable"
+  },
+  {
+    "id": "phone.doc.failed",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "failed:load",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:241",
+    "cause": "KIN_DOCS.failed + Retry"
+  },
+  {
+    "id": "phone.doc.read",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:692",
+    "cause": "doc rendered (markdown)"
+  },
+  {
+    "id": "phone.doc.huge",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "huge",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:692",
+    "cause": "very long doc with many sections"
+  },
+  {
+    "id": "phone.doc.editing",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "editing",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:624",
+    "cause": "editing a section (kin.docs.editSection)"
+  },
+  {
+    "id": "phone.doc.edit-problem",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:624",
+    "cause": "editSection fails"
+  },
+  {
+    "id": "phone.doc.saved",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "banner:saved",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:885",
+    "cause": "saved notice"
+  },
+  {
+    "id": "phone.doc.stale",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "offline:stale",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:880",
+    "cause": "\"Offline. Showing the last copy read.\""
+  },
+  {
+    "id": "phone.doc.label-problem",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "failed:label",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:851",
+    "cause": "kin.docs.label fails"
+  },
+  {
+    "id": "phone.doc.delete-problem",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "failed:delete",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:854",
+    "cause": "kin.docs.delete fails"
+  },
+  {
+    "id": "phone.doc.restored",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "banner:restored",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:890",
+    "cause": "restored notice"
+  },
+  {
+    "id": "phone.doc.restore-problem",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "failed:restore",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:882",
+    "cause": "kin.docs.restore fails"
+  },
+  {
+    "id": "phone.doc.copied",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "banner:copied",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:887",
+    "cause": "copied notice"
+  },
+  {
+    "id": "phone.doc.old-version",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "held:old-version",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:906",
+    "cause": "viewing an old version: notice with Restore when permitted"
+  },
+  {
+    "id": "phone.doc.restore-allowed",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "ready:restore",
+    "roles": ["owner", "co-owner", "lead"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:259",
+    "cause": "kin.docs.restore permitted"
+  },
+  {
+    "id": "phone.doc.render-allowed",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "ready:render",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:390",
+    "cause": "kin.docs.render permitted: Make PDF"
+  },
+  {
+    "id": "phone.doc.file-allowed",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "ready:file",
+    "roles": ["owner", "co-owner", "lead"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:425",
+    "cause": "kin.docs.file permitted"
+  },
+  {
+    "id": "phone.doc.readers",
+    "surface": "phone",
+    "screen": "Doc",
+    "reach": "Docs → a doc (kin/:env/:org/docs/:doc)",
+    "state": "many:readers",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocScreen.tsx:692",
+    "cause": "readers row (kin.docs.readers)"
+  },
+  {
+    "id": "phone.doc-changes.bad-link",
+    "surface": "phone",
+    "screen": "Doc changes (sheet)",
+    "reach": "Doc → Changes",
+    "state": "refused:bad-link",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:75",
+    "cause": "deep link without a valid doc key / environment: names a place this viewer can open"
+  },
+  {
+    "id": "phone.doc-changes.gone",
+    "surface": "phone",
+    "screen": "Doc changes (sheet)",
+    "reach": "Doc → Changes",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:75",
+    "cause": "link with a valid doc key whose record is gone or hidden from this viewer (kinWorkGone)"
+  },
+  {
+    "id": "phone.doc-changes.first-version",
+    "surface": "phone",
+    "screen": "Doc changes (sheet)",
+    "reach": "Doc → Changes",
+    "state": "empty:first-version",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:127",
+    "cause": "doc has only its first version"
+  },
+  {
+    "id": "phone.doc-changes.unavailable",
+    "surface": "phone",
+    "screen": "Doc changes (sheet)",
+    "reach": "Doc → Changes",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:129",
+    "cause": "KIN_DOCS.unavailable"
+  },
+  {
+    "id": "phone.doc-changes.gone-after-load",
+    "surface": "phone",
+    "screen": "Doc changes (sheet)",
+    "reach": "Doc → Changes",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:130",
+    "cause": "doc gone"
+  },
+  {
+    "id": "phone.doc-changes.failed",
+    "surface": "phone",
+    "screen": "Doc changes (sheet)",
+    "reach": "Doc → Changes",
+    "state": "failed:load",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:133",
+    "cause": "kin.docs.diff fails"
+  },
+  {
+    "id": "phone.doc-changes.loading",
+    "surface": "phone",
+    "screen": "Doc changes (sheet)",
+    "reach": "Doc → Changes",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:147",
+    "cause": "kin.docs.diff loading"
+  },
+  {
+    "id": "phone.doc-changes.restore-problem",
+    "surface": "phone",
+    "screen": "Doc changes (sheet)",
+    "reach": "Doc → Changes",
+    "state": "failed:restore",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:173",
+    "cause": "restore fails"
+  },
+  {
+    "id": "phone.doc-changes.same",
+    "surface": "phone",
+    "screen": "Doc changes (sheet)",
+    "reach": "Doc → Changes",
+    "state": "empty:same",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:176",
+    "cause": "versions identical: kinDocSameWords"
+  },
+  {
+    "id": "phone.doc-changes.diff-loading",
+    "surface": "phone",
+    "screen": "Doc changes (sheet)",
+    "reach": "Doc → Changes",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:178",
+    "cause": "diff loading"
+  },
+  {
+    "id": "phone.doc-changes.diff",
+    "surface": "phone",
+    "screen": "Doc changes (sheet)",
+    "reach": "Doc → Changes",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:202",
+    "cause": "changes view with additions and removals"
+  },
+  {
+    "id": "phone.doc-changes.diff-identical",
+    "surface": "phone",
+    "screen": "Doc changes (sheet)",
+    "reach": "Doc → Changes",
+    "state": "empty:same",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocChangesView.tsx:204",
+    "cause": "KinDocChangesView identical: KIN_DOCS.noChanges"
+  },
+  {
+    "id": "phone.doc-history.bad-link",
+    "surface": "phone",
+    "screen": "Doc history (sheet)",
+    "reach": "Doc → History",
+    "state": "refused:bad-link",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:238",
+    "cause": "deep link without a valid doc key / environment: names a place this viewer can open"
+  },
+  {
+    "id": "phone.doc-history.gone",
+    "surface": "phone",
+    "screen": "Doc history (sheet)",
+    "reach": "Doc → History",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:238",
+    "cause": "link with a valid doc key whose record is gone or hidden from this viewer (kinWorkGone)"
+  },
+  {
+    "id": "phone.doc-history.restore-problem",
+    "surface": "phone",
+    "screen": "Doc history (sheet)",
+    "reach": "Doc → History",
+    "state": "failed:restore",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:289",
+    "cause": "restore fails"
+  },
+  {
+    "id": "phone.doc-history.unavailable",
+    "surface": "phone",
+    "screen": "Doc history (sheet)",
+    "reach": "Doc → History",
+    "state": "refused:not-allowed",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:292",
+    "cause": "unavailable"
+  },
+  {
+    "id": "phone.doc-history.loading",
+    "surface": "phone",
+    "screen": "Doc history (sheet)",
+    "reach": "Doc → History",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:294",
+    "cause": "kin.docs.history loading"
+  },
+  {
+    "id": "phone.doc-history.failed",
+    "surface": "phone",
+    "screen": "Doc history (sheet)",
+    "reach": "Doc → History",
+    "state": "failed:load",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:296",
+    "cause": "kin.docs.history fails"
+  },
+  {
+    "id": "phone.doc-history.many",
+    "surface": "phone",
+    "screen": "Doc history (sheet)",
+    "reach": "Doc → History",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:300",
+    "cause": "versions listed"
+  },
+  {
+    "id": "phone.search.bad-link",
+    "surface": "phone",
+    "screen": "Search (sheet)",
+    "reach": "Money / Docs → Search (kin/:env/:org/search)",
+    "state": "refused:bad-link",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:371",
+    "cause": "deep link without a valid search key / environment: names a place this viewer can open"
+  },
+  {
+    "id": "phone.search.gone",
+    "surface": "phone",
+    "screen": "Search (sheet)",
+    "reach": "Money / Docs → Search (kin/:env/:org/search)",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:371",
+    "cause": "link with a valid search key whose record is gone or hidden from this viewer (kinWorkGone)"
+  },
+  {
+    "id": "phone.search.hint",
+    "surface": "phone",
+    "screen": "Search (sheet)",
+    "reach": "Money / Docs → Search (kin/:env/:org/search)",
+    "state": "empty:hint",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:410",
+    "cause": "nothing typed: kinSearchHint(scope)"
+  },
+  {
+    "id": "phone.search.hits",
+    "surface": "phone",
+    "screen": "Search (sheet)",
+    "reach": "Money / Docs → Search (kin/:env/:org/search)",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinDocVersionScreens.tsx:364",
+    "cause": "search hits (KinSearchHits)"
+  },
+  {
+    "id": "phone.doc-file.gone",
+    "surface": "phone",
+    "screen": "File a doc (sheet)",
+    "reach": "Docs → File",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead"],
+    "source": "apps/mobile/src/features/chats/KinDocFileScreen.tsx:96",
+    "cause": "doc gone"
+  },
+  {
+    "id": "phone.doc-file.loading",
+    "surface": "phone",
+    "screen": "File a doc (sheet)",
+    "reach": "Docs → File",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead"],
+    "source": "apps/mobile/src/features/chats/KinDocFileScreen.tsx:111",
+    "cause": "loading"
+  },
+  {
+    "id": "phone.doc-file.failed",
+    "surface": "phone",
+    "screen": "File a doc (sheet)",
+    "reach": "Docs → File",
+    "state": "failed:load",
+    "roles": ["owner", "co-owner", "lead"],
+    "source": "apps/mobile/src/features/chats/KinDocFileScreen.tsx:114",
+    "cause": "KIN_DOCS.failed"
+  },
+  {
+    "id": "phone.doc-file.ready",
+    "surface": "phone",
+    "screen": "File a doc (sheet)",
+    "reach": "Docs → File",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead"],
+    "source": "apps/mobile/src/features/chats/KinDocFileScreen.tsx:184",
+    "cause": "client / project pickers"
+  },
+  {
+    "id": "phone.doc-file.not-allowed",
+    "surface": "phone",
+    "screen": "File a doc (sheet)",
+    "reach": "Docs → File",
+    "state": "disabled",
+    "roles": ["owner", "co-owner", "lead"],
+    "source": "apps/mobile/src/features/chats/KinDocFileScreen.tsx:128",
+    "cause": "kin.docs.file not permitted"
+  },
+  {
+    "id": "phone.doc-file.problem",
+    "surface": "phone",
+    "screen": "File a doc (sheet)",
+    "reach": "Docs → File",
+    "state": "failed:save",
+    "roles": ["owner", "co-owner", "lead"],
+    "source": "apps/mobile/src/features/chats/KinDocFileScreen.tsx:169",
+    "cause": "kin.docs.file fails: ErrorBanner"
+  },
+  {
+    "id": "phone.notes-versions.many",
+    "surface": "phone",
+    "screen": "Notes versions",
+    "reach": "Task / Project notes",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinNotesVersions.tsx:13",
+    "cause": "earlier versions"
+  },
+  {
+    "id": "phone.notes-versions.restore-confirm",
+    "surface": "phone",
+    "screen": "Notes versions",
+    "reach": "Task / Project notes",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinNotesVersions.tsx:47",
+    "cause": "Restore this version? confirm"
+  },
+  {
+    "id": "phone.files.entry",
+    "surface": "phone",
+    "screen": "Files entry row",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "one",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:104",
+    "cause": "Files entry row"
+  },
+  {
+    "id": "phone.files.off",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "refused:older-server",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:365",
+    "cause": "kin.files.list unknown to the host (kinHostLacksCall): KIN_FILES.off"
+  },
+  {
+    "id": "phone.files.offline",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "offline",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:367",
+    "cause": "nothing listed and not connected"
+  },
+  {
+    "id": "phone.files.list-failed-offline",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:373",
+    "cause": "kin.files.list fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.files.list-failed-busy",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:373",
+    "cause": "kin.files.list fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.files.list-failed-device-refused",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:373",
+    "cause": "kin.files.list fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.files.list-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:373",
+    "cause": "kin.files.list fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.files.list-failed-gone",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:373",
+    "cause": "kin.files.list fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.files.list-failed-conflict",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:373",
+    "cause": "kin.files.list fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.files.list-failed-invalid",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:373",
+    "cause": "kin.files.list fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.files.trash-failed",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "failed:load",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:373",
+    "cause": "trash view failed: trashLoadFailed"
+  },
+  {
+    "id": "phone.files.loading",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:379",
+    "cause": "kin.files.list loading"
+  },
+  {
+    "id": "phone.files.searching",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:382",
+    "cause": "kin.files.search in flight"
+  },
+  {
+    "id": "phone.files.search-nothing",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "empty:no-match",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:385",
+    "cause": "search found nothing / problem"
+  },
+  {
+    "id": "phone.files.trash-empty",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "empty",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:389",
+    "cause": "empty trash"
+  },
+  {
+    "id": "phone.files.folder-empty",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "empty",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:395",
+    "cause": "empty folder (can add / read only)"
+  },
+  {
+    "id": "phone.files.folder-empty-read-only",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "empty:read-only",
+    "roles": ["lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:395",
+    "cause": "empty folder for someone who cannot add"
+  },
+  {
+    "id": "phone.files.many",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "many",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:133",
+    "cause": "folders and files"
+  },
+  {
+    "id": "phone.files.huge",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "huge",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:133",
+    "cause": "very deep / long folders"
+  },
+  {
+    "id": "phone.files.problem",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "failed:action",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:509",
+    "cause": "a file action fails"
+  },
+  {
+    "id": "phone.files.busy",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "pending:action",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:519",
+    "cause": "upload / move / trash in flight"
+  },
+  {
+    "id": "phone.files.trash-confirm",
+    "surface": "phone",
+    "screen": "Files",
+    "reach": "Docs → Files row (kin/:env/:org/files)",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFilesScreen.tsx:340",
+    "cause": "empty trash / delete confirm"
+  },
+  {
+    "id": "phone.file-name.ready",
+    "surface": "phone",
+    "screen": "Rename / new folder (sheet)",
+    "reach": "Files → Rename / New folder",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFileSheets.tsx:106",
+    "cause": "name field (kin.files.rename / makeFolder)"
+  },
+  {
+    "id": "phone.file-move.ready",
+    "surface": "phone",
+    "screen": "Move file (sheet)",
+    "reach": "Files → Move",
+    "state": "ready",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFileSheets.tsx:234",
+    "cause": "folder picker"
+  },
+  {
+    "id": "phone.file-move.wider",
+    "surface": "phone",
+    "screen": "Move file (sheet)",
+    "reach": "Files → Move",
+    "state": "dialog:confirm",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFileSheets.tsx:308",
+    "cause": "moving widens who can see it: confirm"
+  },
+  {
+    "id": "phone.file-move.folders-failed-offline",
+    "surface": "phone",
+    "screen": "Move file (sheet)",
+    "reach": "Files → Move",
+    "state": "failed:no-answer",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFileSheets.tsx:346",
+    "cause": "kin.files.list fails with a non-KinChatError (transport failure / defect / socket closed mid-request): \"<title> Check your connection\" + Retry"
+  },
+  {
+    "id": "phone.file-move.folders-failed-busy",
+    "surface": "phone",
+    "screen": "Move file (sheet)",
+    "reach": "Files → Move",
+    "state": "failed:busy",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFileSheets.tsx:346",
+    "cause": "kin.files.list fails with KinChatError reason \"unavailable\" or \"disabled\": busy text + Retry"
+  },
+  {
+    "id": "phone.file-move.folders-failed-device-refused",
+    "surface": "phone",
+    "screen": "Move file (sheet)",
+    "reach": "Files → Move",
+    "state": "refused:device",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFileSheets.tsx:346",
+    "cause": "kin.files.list fails with EnvironmentAuthorizationError: \"This device isn't allowed to do that.\", no Retry"
+  },
+  {
+    "id": "phone.file-move.folders-failed-not-allowed",
+    "surface": "phone",
+    "screen": "Move file (sheet)",
+    "reach": "Files → Move",
+    "state": "refused:not-allowed",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFileSheets.tsx:346",
+    "cause": "kin.files.list fails with KinChatError reason \"not_allowed\": host's words or \"You can't do that here.\", no Retry"
+  },
+  {
+    "id": "phone.file-move.folders-failed-gone",
+    "surface": "phone",
+    "screen": "Move file (sheet)",
+    "reach": "Files → Move",
+    "state": "failed:not-found",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFileSheets.tsx:346",
+    "cause": "kin.files.list fails with KinChatError reason \"not_found\": \"That isn't there any more.\", no Retry"
+  },
+  {
+    "id": "phone.file-move.folders-failed-conflict",
+    "surface": "phone",
+    "screen": "Move file (sheet)",
+    "reach": "Files → Move",
+    "state": "failed:conflict",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFileSheets.tsx:346",
+    "cause": "kin.files.list fails with KinChatError reason \"conflict\": changed-meanwhile text, no Retry"
+  },
+  {
+    "id": "phone.file-move.folders-failed-invalid",
+    "surface": "phone",
+    "screen": "Move file (sheet)",
+    "reach": "Files → Move",
+    "state": "failed:invalid",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFileSheets.tsx:346",
+    "cause": "kin.files.list fails with KinChatError of any other reason: host's words or \"Check the details.\", no Retry"
+  },
+  {
+    "id": "phone.file-move.loading",
+    "surface": "phone",
+    "screen": "Move file (sheet)",
+    "reach": "Files → Move",
+    "state": "loading",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinFileSheets.tsx:353",
+    "cause": "folders loading"
   }
 ]
