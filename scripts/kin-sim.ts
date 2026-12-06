@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off - simulator CLI.
 import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import type { SimState } from "./kin-sim/types.ts";
 import { instanceOf } from "./kin-verify/instance.ts";
 import { addresses, controlRequest, down, up } from "./kin-sim/core/instance.ts";
 
@@ -8,6 +10,7 @@ const HELP = `kin-sim [--instance name] <command>
   up [--seed lifecycle]         start the isolated simulator
   down                          stop this simulator and its browsers
   rules set <file.json> | rules clear
+  tape record [path] | tape stop | tape load <path> | tape unload
   clock <scale>                 set simulation speed (0 pauses)
   offline <ms> | online | drop [conn]
   state | methods               show simulator state or RPC contracts`;
@@ -48,7 +51,37 @@ export async function main(argv: ReadonlyArray<string>) {
     const { proveWire } = await import("./kin-sim/core/prove-wire.ts");
     return proveWire(instance);
   }
+  if (command === "prove-tape") {
+    const { proveTape } = await import("./kin-sim/core/prove-tape.ts");
+    return proveTape(instance);
+  }
   const { control } = addresses(instance);
+  if (command === "tape") {
+    if (action === "record" || action === "stop") {
+      const state = await controlRequest<SimState>(
+        control,
+        "tape/record",
+        "POST",
+        action === "stop"
+          ? { action: "stop" }
+          : { action: "start", ...(path === undefined ? {} : { path: NodePath.resolve(path) }) },
+      );
+      console.log(action === "stop" ? "tape recording stopped" : `recording ${state.tape.path}`);
+      return;
+    }
+    if (action === "load" && path !== undefined) {
+      const state = await controlRequest<SimState>(control, "tape/load", "POST", {
+        path: NodePath.resolve(path),
+      });
+      console.log(`loaded ${state.tape.path}`);
+      return;
+    }
+    if (action === "unload") {
+      await controlRequest(control, "tape/unload", "POST");
+      console.log("tape unloaded");
+      return;
+    }
+  }
   if (command === "clock" && action !== undefined) {
     await controlRequest(control, "clock", "POST", { scale: Number(action) });
     console.log(`clock ${action}`);

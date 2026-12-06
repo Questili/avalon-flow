@@ -46,6 +46,15 @@ const decodeInjection = Schema.decodeUnknownSync(
   }),
 );
 
+const decodeRecord = Schema.decodeUnknownSync(
+  Schema.Union([
+    Schema.Struct({ action: Schema.Literal("start"), path: Schema.optionalKey(Text) }),
+    Schema.Struct({ action: Schema.Literal("stop") }),
+  ]),
+);
+const decodePath = Schema.decodeUnknownSync(Schema.Struct({ path: Text }));
+type TapeOptions = () => { readonly path: string; readonly commit: string; readonly seed: string };
+
 function eventStream(res: NodeHttp.ServerResponse, sim: Simulator) {
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
@@ -63,7 +72,7 @@ function eventStream(res: NodeHttp.ServerResponse, sim: Simulator) {
   res.once("close", unsubscribe);
 }
 
-export async function startControl(sim: Simulator, port = 0) {
+export async function startControl(sim: Simulator, port = 0, tapeOptions?: TapeOptions) {
   const server = NodeHttp.createServer((req, res) => {
     const address = server.address();
     const host = typeof address === "object" && address !== null ? `127.0.0.1:${address.port}` : "";
@@ -109,6 +118,28 @@ export async function startControl(sim: Simulator, port = 0) {
           }
           return json(res, 200, sim.state());
         }
+        case "POST /sim/tape/record": {
+          const record = decodeRecord(await body(req));
+          if (record.action === "start") {
+            if (tapeOptions === undefined) throw new Error("No tape recording location configured");
+            const options = tapeOptions();
+            sim.recordTape(record.path ?? options.path, options);
+          } else {
+            sim.tape.stop();
+            sim.emit({ kind: "tape", note: "recording stopped" });
+          }
+          return json(res, 200, sim.state());
+        }
+        case "POST /sim/tape/load": {
+          const input = decodePath(await body(req));
+          sim.tape.load(input.path);
+          sim.emit({ kind: "tape", note: "tape loaded" });
+          return json(res, 200, sim.state());
+        }
+        case "POST /sim/tape/unload":
+          sim.tape.unload();
+          sim.emit({ kind: "tape", note: "tape unloaded" });
+          return json(res, 200, sim.state());
         case "POST /sim/inject": {
           const input = decodeInjection(await body(req));
           return json(res, 200, {

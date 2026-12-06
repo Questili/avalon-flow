@@ -1,7 +1,15 @@
-// @effect-diagnostics nodeBuiltinImport:off - preloaded only by the simulator's isolated dev host.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off - preloaded only by the simulator's isolated dev host.
+import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { database } from "../../kin-verify/actors.ts";
-import { ROOT, instanceOf, readJson, readSeed, writeJson } from "../../kin-verify/instance.ts";
+import {
+  ROOT,
+  instanceOf,
+  readJson,
+  readSeed,
+  readState,
+  writeJson,
+} from "../../kin-verify/instance.ts";
 import { controlPort, startControl } from "./control.ts";
 import { interpose, type WebSocketFactory } from "./protocol.ts";
 import { Simulator } from "./state.ts";
@@ -20,7 +28,15 @@ if (
   }
   const sim = new Simulator(name);
   const path = NodePath.join(instance.meta, "sim-control.json");
-  const server = await startControl(sim, readJson<{ port: number }>(path)?.port);
+  const server = await startControl(sim, readJson<{ port: number }>(path)?.port, () => {
+    const dir = NodePath.join(instance.meta, "tapes");
+    NodeFS.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return {
+      path: NodePath.join(dir, `${new Date().toISOString().replaceAll(":", "-")}.ndjson`),
+      seed: readSeed(instance)?.name ?? "unknown",
+      commit: readState(instance)?.commit ?? "unknown",
+    };
+  });
   writeJson(path, { port: controlPort(server), pid: process.pid });
   server.unref();
 

@@ -1,5 +1,7 @@
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
 import * as Latch from "effect/Latch";
 import * as Semaphore from "effect/Semaphore";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -12,6 +14,7 @@ import type {
 } from "effect/rpc/RpcMessage";
 import { isStreamSchema } from "effect/rpc/RpcSchema";
 import type * as RpcServer from "effect/rpc/RpcServer";
+import type { TapeResponse } from "./tape.ts";
 import { rpcMethods } from "./methods.ts";
 import { delayFor } from "./rules.ts";
 import { matchesInjection, type Simulator } from "./state.ts";
@@ -42,9 +45,11 @@ const newRequest = (
     began: performance.now(),
     semaphore: Semaphore.makeUnsafe(1),
     cancel: Latch.makeUnsafe(false),
+    ackAvailable: Latch.makeUnsafe(true),
     acks: [] as Array<boolean>,
     items: 0,
     forwarded: false,
+    replaying: false,
     ended: false,
   };
 };
@@ -58,6 +63,7 @@ export const interpose = (
   Effect.map(factory, ({ protocol, httpEffect }) => {
     // Effect creates this protocol once per authenticated upgrade, not once per host.
     const pending = new Map<string, Pending>();
+    const replayScope = Scope.makeUnsafe();
     let connection: Connection | undefined;
     let forward: Parameters<Protocol["run"]>[0];
 
@@ -86,6 +92,7 @@ export const interpose = (
       Effect.suspend(() => {
         if (active.ended || active.cancel.isOpen()) return Effect.void;
         active.acks.push(ack);
+        if (active.acks.length >= 32) active.ackAvailable.closeUnsafe();
         active.items += values.length;
         for (const item of values) sim.emit({ ...metadata(active), kind: "item", payload: item });
         return protocol.send(active.client, {
@@ -135,6 +142,28 @@ export const interpose = (
       yield* finish(active, success(active.stream || active.request.discard ? null : value));
     });
 
+    const replay = Effect.fnUntraced(function* (
+      active: Pending,
+      responses: ReadonlyArray<TapeResponse>,
+    ) {
+      let previous = 0;
+      active.replaying = true;
+      for (const frame of responses) {
+        yield* wait(active, frame.t - previous);
+        if (active.cancel.isOpen()) return;
+        previous = frame.t;
+        if (frame.kind === "exit") {
+          return yield* active.semaphore.withPermit(finish(active, frame.exit));
+        }
+        if (active.request.discard || active.request.isNotification) continue;
+        yield* Effect.raceFirst(active.ackAvailable.await, active.cancel.await);
+        if (active.cancel.isOpen()) return;
+        yield* active.semaphore.withPermit(sendItems(active, [frame.value], false));
+      }
+      // A live subscription normally had no exit at the end of the recording.
+      if (!active.request.isNotification && !active.cancel.isOpen()) yield* active.cancel.await;
+    });
+
     const begin = (client: number, request: RequestEncoded): Effect.Effect<void> =>
       Effect.suspend(() => {
         const id = String(request.id);
@@ -165,6 +194,19 @@ export const interpose = (
           reply = finish(active, failure({ _tag: "Die", defect: action.message }));
         } else if (action?.kind === "hang") {
           return Effect.void;
+        } else if (action?.kind === "tape") {
+          try {
+            const frames = sim.tape.take(people[0], request.tag, request.payload);
+            if (frames === undefined) throw new Error(`No taped request matches ${request.tag}`);
+            return replay(active, frames).pipe(
+              Effect.ensuring(Effect.sync(() => pending.delete(id))),
+              Effect.forkIn(replayScope),
+              Effect.asVoid,
+            );
+          } catch (error) {
+            const defect = error instanceof Error ? error.message : String(error);
+            reply = finish(active, failure({ _tag: "Die", defect }));
+          }
         } else if (action?.kind === "replace") {
           reply = sendReplacement(active, action.value);
         } else if (action?.kind === "cut" && active.stream && action.afterItems === 0) {
@@ -181,7 +223,10 @@ export const interpose = (
         if (request._tag === "Request") return begin(client, request);
         if (request._tag === "Ack") {
           const active = pending.get(String(request.requestId));
-          return active?.acks.shift() === true ? forward(client, request) : Effect.void;
+          if (active === undefined) return Effect.void;
+          const relay = active.acks.shift();
+          if (active.acks.length < 32) active.ackAvailable.openUnsafe();
+          return relay === true ? forward(client, request) : Effect.void;
         }
         if (request._tag === "Interrupt") {
           const id = String(request.requestId);
@@ -227,7 +272,8 @@ export const interpose = (
     return {
       protocol: wrapped,
       httpEffect: Effect.gen(function* () {
-        if (sim.delayUpgradeMs > 0) yield* Effect.sleep(sim.delayUpgradeMs);
+        if (sim.offlineUntil === null && sim.delayUpgradeMs > 0)
+          yield* Effect.sleep(sim.delayUpgradeMs);
         if (sim.offlineUntil !== null) {
           sim.emit({ kind: "connection", note: "upgrade refused offline" });
           return HttpServerResponse.empty({ status: 503 });
@@ -250,7 +296,7 @@ export const interpose = (
                         Effect.suspend(() => {
                           if (
                             !active.stream ||
-                            !active.forwarded ||
+                            (!active.forwarded && !active.replaying) ||
                             active.ended ||
                             active.cancel.isOpen() ||
                             active.acks.length >= 32 ||
@@ -273,7 +319,7 @@ export const interpose = (
               for (const active of pending.values()) active.cancel.openUnsafe();
               pending.clear();
               sim.close(conn);
-            }),
+            }).pipe(Effect.andThen(Scope.close(replayScope, Exit.void))),
         );
       }),
     };

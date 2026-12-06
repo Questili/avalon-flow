@@ -2,6 +2,7 @@
 import * as Effect from "effect/Effect";
 import type { SimEvent, SimState } from "../types.ts";
 import { SimClock } from "./clock.ts";
+import { TapeStore } from "./tape.ts";
 import { methods } from "./methods.ts";
 import { methodMatches, payloadMatches, RuleBook } from "./rules.ts";
 
@@ -19,6 +20,7 @@ export const matchesInjection = (method: string, payload: unknown, injection: In
 export class Simulator {
   readonly rules = new RuleBook();
   readonly clock: SimClock;
+  readonly tape = new TapeStore();
   private sequence = 0;
   private eventCount = 0;
   private connections = new Map<
@@ -40,6 +42,14 @@ export class Simulator {
     this.clock = clock;
   }
 
+  recordTape(path: string, info: { readonly commit: string; readonly seed: string }) {
+    this.tape.start(path, info);
+    for (const { data } of this.connections.values()) {
+      this.emit({ ...data, kind: "connection", note: "open" });
+    }
+    this.emit({ kind: "tape", note: "recording started" });
+  }
+
   get offlineUntil() {
     return this.offlineDeadline !== null && this.offlineDeadline > Date.now()
       ? this.offlineDeadline
@@ -56,7 +66,7 @@ export class Simulator {
   }
 
   emit(event: EventInput) {
-    if (this.listeners.size === 0) return;
+    if (this.listeners.size === 0 && !this.tape.active) return;
     const data: SimEvent = {
       ...event,
       seq: ++this.eventCount,
@@ -65,6 +75,17 @@ export class Simulator {
         ? {}
         : { size: Buffer.byteLength(JSON.stringify(event.payload)) }),
     };
+    if (this.tape.active) {
+      try {
+        this.tape.capture(data);
+      } catch (error) {
+        this.tape.stop();
+        this.emit({
+          kind: "tape",
+          note: `recording stopped: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
+    }
     for (const listener of this.listeners) listener(data);
   }
 
@@ -142,7 +163,7 @@ export class Simulator {
             ? "shaped"
             : "live",
       rules,
-      tape: { loaded: false, recording: false },
+      tape: this.tape.state,
       clock: { scale: this.clock.scale },
       connections: [...this.connections.values()].map(({ data }) => data),
       offlineUntil: this.offlineUntil,

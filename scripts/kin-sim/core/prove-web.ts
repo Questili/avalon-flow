@@ -6,14 +6,17 @@ import { openWeb, routeUrl, snapshot } from "../../kin-verify/web.ts";
 import type { SimRule } from "../types.ts";
 import { addresses, controlRequest } from "./instance.ts";
 
-export async function proveWeb(instance: Instance) {
-  const { control } = addresses(instance);
-  const { page, base, ...web } = await openWeb(instance, "owner", {
+export const proofSession = (instance: Instance) =>
+  openWeb(instance, "owner", {
     pairingUrl: () =>
       `${readState(instance)!.web}/pair#token=${mintPairing(instance, "kin-sim web proof").token}`,
     inviteSecret: () => deviceInvite(instance, "owner"),
   });
-  const session = { page, base, ...web };
+
+export async function proveWeb(instance: Instance) {
+  const { control } = addresses(instance);
+  const session = await proofSession(instance);
+  const { page } = session;
   const rule = (action: SimRule["action"]) =>
     controlRequest(control, "rules", "PUT", [
       { id: "web-proof", match: { method: "kin.work.list", person: "owner" }, action },
