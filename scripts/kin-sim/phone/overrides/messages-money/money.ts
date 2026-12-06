@@ -1,3 +1,5 @@
+import { KIN_MONEY_PARTS } from "@t3tools/contracts";
+import { moneyAmount } from "../../../scenarios/money/fixtures.ts";
 import type { PhoneStep } from "../chat-shell.ts";
 import type { SimScenario } from "../../../types.ts";
 import type { PhoneWitness } from "../../witness.ts";
@@ -44,10 +46,11 @@ const heldMoneyWrites: Readonly<Record<string, string>> = {
   "quote.accept-pending": "hold.kin.work.update",
   "quote.decline-pending": "hold.kin.work.void",
 };
-const outlookRead: Readonly<Record<string, PhoneWitness>> = {
-  "outlook.loading": { text: "Loading…", exact: true },
-  "outlook.read-conflict": { text: changed },
-  "outlook.read-invalid": { text: invalid },
+const forecastPart = KIN_MONEY_PARTS[2];
+const forecastRead: Readonly<Record<string, PhoneWitness>> = {
+  [`${forecastPart}.loading`]: { text: "Loading…", exact: true },
+  [`${forecastPart}.read-conflict`]: { text: changed },
+  [`${forecastPart}.read-invalid`]: { text: invalid },
 };
 const invoicePdf = [tap("More"), tap("Make its PDF")];
 const add = (label: string): readonly PhoneStep[] => [...money, tap("Add"), tap(label)];
@@ -67,7 +70,8 @@ const alert = (text: string): PhoneWitness => ({
   exact: true,
   alongside: [{ text: "Cancel", type: "Button", inViewport: true }],
 });
-const unapplyTitle = "Un-apply the ₹1,200.00 credit?";
+const partialPayment = moneyAmount(120_000);
+const unapplyTitle = `Un-apply the ${partialPayment} credit?`;
 const undoSplitTitle = "Undo everything B-28 paid?";
 const openUndoSplit = [seek("From B-28 with other invoices"), tap("Undo")];
 
@@ -329,7 +333,7 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
   "payment.refused": on(invoice, [
     ...reveal("Record payment"),
     type("Amount received", "1200"),
-    tap("Record ₹1,200.00 received"),
+    tap(`Record ${partialPayment} received`),
   ]),
   "payment.unapply-credit": on(invoice, [...reveal("Un-apply")]),
   "payment.unapply-pending": on(
@@ -405,7 +409,7 @@ export function moneyOverride(scenario: SimScenario): PhoneOverride | undefined 
   if (!scenario.id.startsWith("money.")) return undefined;
   const name = scenario.id.slice("money.".length);
   if (scenario.open.phone === `Money → ${forecastLabel}`) {
-    const witness = outlookRead[name];
+    const witness = forecastRead[name];
     const recipe = authoredRecipe(
       scenario,
       onMoney(
