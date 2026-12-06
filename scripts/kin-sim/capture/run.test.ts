@@ -16,7 +16,12 @@ import {
 import { motionNumbers, thumbnail } from "./motion-analysis.ts";
 import { fixBrowserDate } from "./browser-clock.ts";
 import { brandState } from "../brand/state.ts";
-import { assertReusableWebBrand, listScenarios, parsePhonePoses, parseWebPoses } from "./run.ts";
+import {
+  assertReusableCaptureBrand,
+  listScenarios,
+  parsePhonePoses,
+  parseWebPoses,
+} from "./run.ts";
 
 it("accepts a comma-separated subset of native poses, not browser sizes or empty selections", () => {
   expect([...parsePhonePoses("light-normal, dark-largest, light-normal")]).toEqual([
@@ -31,13 +36,24 @@ it("rejects implicit stock and unknown web build reuse, even with the same sourc
   const commit = "a".repeat(40);
   const branded = brandState(commit, "web", "b".repeat(64));
   const stock = brandState(commit, "web");
-  expect(() => assertReusableWebBrand(branded)).not.toThrow();
-  expect(() => assertReusableWebBrand(stock)).toThrow("no Avalon Flow web brand receipt");
-  expect(() => assertReusableWebBrand(undefined)).toThrow("no Avalon Flow web brand receipt");
-  expect(() => assertReusableWebBrand(stock, true)).not.toThrow();
-  expect(() => assertReusableWebBrand(branded, true)).toThrow("needs an instance started");
+  expect(() => assertReusableCaptureBrand(branded, {})).not.toThrow();
+  expect(() => assertReusableCaptureBrand(stock, {})).toThrow("no Avalon Flow web brand receipt");
+  expect(() => assertReusableCaptureBrand(undefined, {})).toThrow(
+    "no Avalon Flow web brand receipt",
+  );
+  expect(() => assertReusableCaptureBrand(stock, { unbranded: true })).not.toThrow();
+  expect(() => assertReusableCaptureBrand(branded, { unbranded: true })).toThrow(
+    "needs an instance started",
+  );
   expect([...parseWebPoses("dark-390,light-1440,dark-390")]).toEqual(["dark-390", "light-1440"]);
   expect(() => parseWebPoses("light-normal")).toThrow("Unknown web pose");
+});
+
+it("does not require a web build receipt for a native-only capture", () => {
+  expect(() => assertReusableCaptureBrand(undefined, { surface: "phone" })).not.toThrow();
+  expect(() => assertReusableCaptureBrand(undefined, { surface: "web" })).toThrow(
+    "no Avalon Flow web brand receipt",
+  );
 });
 
 it("discovers the ten runnable web examples with independent role and screen declarations", async () => {

@@ -101,7 +101,11 @@ export const parseWebPoses = (input: string) =>
     "web",
   );
 
-export function assertReusableWebBrand(brand: SimBrand | undefined, unbranded = false) {
+export function assertReusableCaptureBrand(
+  brand: SimBrand | undefined,
+  { surface, unbranded }: Pick<CaptureOptions, "surface" | "unbranded">,
+) {
+  if (surface === "phone") return;
   if (unbranded) {
     if (brand?.variant !== "unbranded" || brand.profile !== "web")
       throw new Error("--unbranded needs an instance started with up --unbranded");
@@ -204,7 +208,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     options.reuseInstance === undefined
       ? undefined
       : await readHost(options.reuseInstance, process.env, true);
-  if (reused) assertReusableWebBrand(reused.brand, options.unbranded);
+  if (reused) assertReusableCaptureBrand(reused.brand, options);
   const expectedWebBrand = reused
     ? reused.brand
     : options.surface === "phone"
