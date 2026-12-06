@@ -2,17 +2,24 @@
 import * as NodePath from "node:path";
 import { roles } from "../catalogue/model.ts";
 import { readAliases, resolveCover, type LoadedEntry } from "../catalogue/index.ts";
-import { capturePath, hasMeasuredWebArtifacts, type CaptureManifest } from "../capture/manifest.ts";
+import {
+  capturePath,
+  hasMeasuredPhoneArtifacts,
+  hasMeasuredWebArtifacts,
+  type CaptureManifest,
+} from "../capture/manifest.ts";
 import { listScenarios, preflightPhone } from "../capture/run.ts";
 import { isBrandedWeb, preflightWeb, webSizes } from "../capture/web.ts";
 import { desktopPlan } from "../capture/desktop.ts";
+import { phoneSizes } from "../capture/phone.ts";
+import { brandedIPhone, isBrandedPhoneMetro } from "../phone/build.ts";
+import { sameBrand } from "../brand/state.ts";
 import { phoneRole } from "../phone/plan.ts";
 import type { Role, Surface } from "../types.ts";
 
 const roleKey = (id: string, role: Role) => `${id}\0${role}`;
-const required = new Set(
-  ["light", "dark"].flatMap((theme) => webSizes.map(({ width }) => `${theme}-${width}`)),
-);
+const allPoses = (sizes: readonly (number | string)[]) =>
+  new Set(["light", "dark"].flatMap((theme) => sizes.map((size) => `${theme}-${size}`)));
 type CoverageCounts = {
   catalogued: number;
   authored: number;
@@ -37,11 +44,17 @@ function byRole(catalogue: ReadonlyArray<LoadedEntry>, aliases: ReturnType<typeo
   };
 }
 
-export async function provenWebClaims(
+async function provenClaims(
+  surface: "web" | "phone",
   catalogue: ReadonlyArray<LoadedEntry>,
   run: NamedRun,
-  aliases = readAliases(),
+  aliases: ReturnType<typeof readAliases>,
 ) {
+  const web = surface === "web";
+  const required = allPoses(web ? webSizes.map(({ width }) => width) : phoneSizes);
+  const isEligibleBrand = web ? isBrandedWeb : isBrandedPhoneMetro;
+  const measure = web ? hasMeasuredWebArtifacts : hasMeasuredPhoneArtifacts;
+  const build = web ? "web-kin-only" : "phone-kin-only";
   const claims = byRole(catalogue, aliases);
   const proven = new Set<string>();
   type Pose = CaptureManifest["captures"][number];
@@ -51,7 +64,7 @@ export async function provenWebClaims(
   for (const item of run.manifest.captures) {
     const path = capturePath(item);
     byPath.set(path, (byPath.get(path) ?? 0) + 1);
-    if (item.surface !== "web" || !required.has(`${item.theme}-${item.size}`)) continue;
+    if (item.surface !== surface || !required.has(`${item.theme}-${item.size}`)) continue;
     const key = JSON.stringify([item.scenario, item.as]);
     const poses = groups.get(key) ?? [];
     poses.push(item);
@@ -63,44 +76,54 @@ export async function provenWebClaims(
     if ([...required].some((pose) => !found.has(pose))) continue;
     const first = poses[0]!;
     const brand = first.brand;
-    if (!isBrandedWeb(brand) || !brand || !first.commit) continue;
-    const subject = claims(first.covers, "web", first.as);
+    if (!isEligibleBrand(brand) || !brand || !first.commit) continue;
+    const subject = claims(first.covers, surface, first.as);
     if (subject.length !== 1) continue;
     const entry = subject[0]!;
-    if (entry.product === "t3-coding" || (entry.builds && !entry.builds.includes("web-kin-only")))
-      continue;
+    if (entry.product === "t3-coding" || (entry.builds && !entry.builds.includes(build))) continue;
     if (
       poses.some((item) => {
         const path = capturePath(item);
-        const covered = claims(item.covers, "web", item.as);
+        const covered = claims(item.covers, surface, item.as);
         return (
           byPath.get(path) !== 1 ||
           rejected.has(path) ||
           item.commit !== first.commit ||
           item.status !== "accepted" ||
           item.kitSummary?.pending === true ||
-          !item.witness?.length ||
-          item.witnessControls?.base !== "rejected" ||
-          item.witnessControls?.unbranded !== "rejected" ||
           item.note ||
-          !isBrandedWeb(item.brand) ||
-          item.brand?.sourceCommit !== brand.sourceCommit ||
-          item.brand?.brandingDigest !== brand.brandingDigest ||
+          !isEligibleBrand(item.brand) ||
+          !sameBrand(brand, item.brand) ||
+          (web
+            ? !item.witness?.length ||
+              item.witnessControls?.base !== "rejected" ||
+              item.witnessControls?.unbranded !== "rejected"
+            : item.phonePlatform !== undefined ||
+              item.phoneBuild !== brandedIPhone.variant ||
+              item.hostNameAudit !== "passed") ||
           covered.length !== 1 ||
           covered[0] !== entry
         );
       })
     )
       continue;
-    if (
-      (await Promise.all(poses.map((item) => hasMeasuredWebArtifacts(run.dir, item)))).every(
-        Boolean,
-      )
-    )
+    if ((await Promise.all(poses.map((item) => measure(run.dir, item)))).every(Boolean))
       proven.add(roleKey(entry.id, first.as));
   }
   return proven;
 }
+
+export const provenWebClaims = (
+  catalogue: ReadonlyArray<LoadedEntry>,
+  run: NamedRun,
+  aliases = readAliases(),
+) => provenClaims("web", catalogue, run, aliases);
+
+export const provenPhoneClaims = (
+  catalogue: ReadonlyArray<LoadedEntry>,
+  run: NamedRun,
+  aliases = readAliases(),
+) => provenClaims("phone", catalogue, run, aliases);
 
 export async function coverage(
   catalogue: ReadonlyArray<LoadedEntry>,
@@ -139,7 +162,12 @@ export async function coverage(
   for (const { scenario } of desktopPlan())
     if (scenario) record([scenario.id], "desktop", scenario.as, () => undefined);
 
-  const proven = run ? await provenWebClaims(catalogue, run, aliases) : new Set<string>();
+  const proven = run
+    ? new Set([
+        ...(await provenWebClaims(catalogue, run, aliases)),
+        ...(await provenPhoneClaims(catalogue, run, aliases)),
+      ])
+    : new Set<string>();
 
   const rows = catalogue.flatMap((entry) =>
     roles

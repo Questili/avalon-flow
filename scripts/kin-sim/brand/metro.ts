@@ -6,6 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { isAlive } from "../../kin-verify/instance.ts";
 import { ensureOutsideProtected } from "../capture/manifest.ts";
+import { phoneBuild } from "../phone/build.ts";
 import { safePort } from "../kit/phone/device.ts";
 import { brandCopy } from "./copy.ts";
 import type { SimBrand } from "./state.ts";
@@ -46,11 +47,9 @@ export async function metroBrand(device: Pick<MetroReceipt, "port" | "app" | "sc
 async function startMetro(unbranded: boolean) {
   const configured = process.env;
   const port = safePort(configured.KIN_SIM_METRO_PORT ?? "");
-  const scheme = configured.KIN_SIM_PHONE_SCHEME;
-  const app = configured.KIN_SIM_APP_ID;
+  const { app, scheme } = phoneBuild(configured);
   const receiptFile = configured.KIN_SIM_METRO_RECEIPT;
-  if (!scheme || !/^[a-z][a-z0-9+.-]+$/.test(scheme) || !app || !receiptFile)
-    throw new Error("Set KIN_SIM_PHONE_SCHEME, KIN_SIM_APP_ID and KIN_SIM_METRO_RECEIPT");
+  if (!receiptFile) throw new Error("Set KIN_SIM_METRO_RECEIPT");
   const path = await ensureOutsideProtected(receiptFile);
   const { root, brand } = brandCopy("phone", unbranded);
   const probe = NodeNet.createServer();

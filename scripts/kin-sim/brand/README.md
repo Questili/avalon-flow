@@ -71,13 +71,13 @@ Electron Builder rejects shell-special characters in the staging path: give
 `TMPDIR` a shell-safe path (a short local symlink to the external temp folder
 works), not a path containing `&`.
 
-For phone, follow the [existing phone recipe](../phone/README.md), but replace
-its Metro command with this managed launcher (from the source checkout):
+For iPhone proof, use the [branded native build and managed Metro](../phone/ios.md).
+To diagnose differences with stock native assets, follow the [phone recipe](../phone/README.md)
+and replace its Metro command with this managed launcher (from the source checkout):
 
 ```sh
 # Both terminals use these values, plus the normal bound device arguments.
-export KIN_SIM_APP_ID=com.t3tools.t3code.dev
-export KIN_SIM_PHONE_SCHEME=t3code-dev
+export KIN_SIM_PHONE_BUILD=unbranded
 export KIN_SIM_METRO_PORT=18176
 export KIN_SIM_METRO_RECEIPT=/absolute/new/path-for-metro.json
 node scripts/kin-sim/brand/metro.ts

@@ -12,15 +12,10 @@ import {
 } from "../capture/agent-device.ts";
 import { personFor, type Host } from "../capture/host.ts";
 import { withCleanup } from "../capture/lifecycle.ts";
+import { phoneBuild } from "./build.ts";
 import { safePort } from "../kit/phone/device.ts";
 import type { Role, SimConnection } from "../types.ts";
-import {
-  pairingDeepLink,
-  phoneLoopback,
-  phoneMetroHost,
-  phoneOpenFlags,
-  phonePlatform,
-} from "./platform.ts";
+import { pairingDeepLink, phoneLoopback, phoneMetroHost, phoneOpenFlags } from "./platform.ts";
 
 const decodeDirectory = Schema.decodeUnknownSync(KinOrgsListResult);
 
@@ -60,20 +55,13 @@ export type AxSnapshot = {
 };
 
 export function phoneSession(env = process.env) {
-  if (!env.KIN_SIM_AGENT_DEVICE || !env.KIN_SIM_APP_ID || !env.KIN_SIM_METRO_PORT) {
-    throw new Error(
-      "Set KIN_SIM_AGENT_DEVICE (from device_open), KIN_SIM_APP_ID and KIN_SIM_METRO_PORT",
-    );
-  }
+  if (!env.KIN_SIM_AGENT_DEVICE || !env.KIN_SIM_METRO_PORT)
+    throw new Error("Set KIN_SIM_AGENT_DEVICE (from device_open) and KIN_SIM_METRO_PORT");
   const argv = parseDeviceArgv(env.KIN_SIM_AGENT_DEVICE);
   const [command, ...target] = argv;
-  const app = env.KIN_SIM_APP_ID;
+  const { app, scheme, platform, build } = phoneBuild(env);
   const port = safePort(env.KIN_SIM_METRO_PORT);
-  const scheme = env.KIN_SIM_PHONE_SCHEME;
-  if (!scheme || !/^[a-z][a-z0-9+.-]+$/.test(scheme))
-    throw new Error("Set KIN_SIM_PHONE_SCHEME to the installed development client scheme");
   const link = (route: string) => `${scheme}://${route}`;
-  const platform = phonePlatform(env);
   const manifestPort = safePort(env.KIN_SIM_PHONE_MANIFEST_PORT ?? String(port));
   const metro = new URLSearchParams({
     url: `http://${phoneMetroHost(platform, env.KIN_SIM_PHONE_METRO_HOST)}:${manifestPort}`,
@@ -97,6 +85,7 @@ export function phoneSession(env = process.env) {
   return {
     argv,
     app,
+    build,
     captureDevice: cachePoseSettings(agentDevice(argv, app, undefined, platform)),
     port,
     platform,

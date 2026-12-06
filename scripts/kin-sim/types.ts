@@ -343,6 +343,7 @@ export interface CaptureIdentity extends Variant {
   readonly screen?: string;
   readonly state?: string;
   readonly phonePlatform?: "android";
+  readonly phoneBuild?: import("./phone/build.ts").PhoneBuild;
 }
 
 export type WebWitnessReceipt = {
