@@ -161,6 +161,15 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
   "expense.new": onMoney(expense, "What it was"),
   "expense.save-pending": onMoney([...expenseFields, tap("Save expense")], held("Save expense")),
   "expense.save-refused": onMoney([...expenseFields, tap("Save expense")]),
+  "home.bank-conflict": onMoney(money, {
+    text: "This changed while you were looking at it.",
+    scroll: "down",
+    minimumHeight: 28,
+  }),
+  "home.bank-invalid": onMoney(money, {
+    text: "This money request did not complete.",
+    scroll: "down",
+  }),
   "home.bank-estimate": onMoney(money, "Estimate"),
   "home.goals": onMoney([...more, ...reveal("Goals")], {
     text: "Goals",
@@ -179,20 +188,31 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
   }),
   "invoice.credit-confirm": on(invoice, [...reveal("Apply")]),
   "invoice.documents-empty": on(invoice, [...reveal("Details")]),
-  "invoice.documents-one": on(invoice, [...reveal("Details")]),
+  "invoice.documents-one": on(invoice, [...reveal("Details")], {
+    text: "December retainer, issued PDF copy 1",
+    type: "Button",
+    scroll: "down",
+    minimumHeight: 30,
+  }),
   "invoice.draft": invoiceDeclares,
   "invoice.file-pending": on(
     invoice,
-    [...invoicePdf, tap("Preview"), ...reveal("File it")],
-    held("File it"),
+    [
+      ...invoicePdf,
+      tap("Preview"),
+      { do: "wait", target: "invoice.pdf" },
+      tap("Close"),
+      tap("File it"),
+    ],
+    { ...held("File it"), rendered: { host: "ActivityIndicatorView" } },
   ),
   "invoice.foreign-estimate": on(invoice, [...reveal("Total about")]),
   "invoice.foreign-missing": invoiceDeclares,
-  "invoice.foreign-set-rate": on(
-    invoice,
-    [...reveal("Set a rate for AED")],
-    "Use this rate for estimates",
-  ),
+  "invoice.foreign-set-rate": on(invoice, [...reveal("Set a rate for AED")], {
+    text: "Currency",
+    valueIncludes: "AED",
+    scroll: "down",
+  }),
   "invoice.foreign-settled": invoiceDeclares,
   "invoice.issue-number-loading": on(invoice, [...reveal("Issue invoice")]),
   "invoice.issue-refused": on(invoice, [...reveal("Issue invoice"), tap("Issue")]),
@@ -216,6 +236,14 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
   "invoice.preview-ready": preview,
   "invoice.preview-refused": preview,
   "invoice.sent": on(invoice, [seek("Sent to accounts+1@orbitdental.example")]),
+  "invoice.templates-empty": on(invoice, invoicePdf, {
+    text: "No invoice template yet",
+    alongside: [{ text: "Ask an agent to set one up.", inViewport: true }],
+  }),
+  "invoice.templates-loading": on(invoice, invoicePdf, {
+    text: "Loading templates",
+    rendered: { host: "ActivityIndicatorView" },
+  }),
   "invoice.unvoid-pending": on(invoice, [...reveal("Undo void")], held("Undo void")),
   "invoice.void-confirm": on(invoice, [tap("More"), tap("Void")], alert("Void this invoice?")),
   "list.expenses-bills-added": on(`${root}/lists/expenses`, []),
@@ -354,6 +382,9 @@ export function moneyOverride(scenario: SimScenario): PhoneOverride | undefined 
     "route" in recipe &&
     (name === "bank-senders.busy" ||
       name === "bank-senders.conflict" ||
+      name === "home.bank-conflict" ||
+      name === "home.bank-invalid" ||
+      name === "invoice.file-pending" ||
       name === "bank-senders.offline" ||
       name === "receipts.empty-fold-hidden")
   ) {
