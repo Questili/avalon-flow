@@ -91,7 +91,7 @@ it("compares PNG pixels independently of kit values and never treats a pending k
   });
 });
 
-it("separates first response, settling, a stalled gap, late layout and other long tasks", () => {
+it("separates release response, settling, late layout and other long tasks", () => {
   const frames = [
     [0, 0],
     [30, 80],
@@ -100,7 +100,6 @@ it("separates first response, settling, a stalled gap, late layout and other lon
   ].map(([at, px]) => ({
     at: at!,
     pixels: Buffer.alloc(thumbnail.width * thumbnail.height * 3, px!),
-    file: `${at}.jpg`,
   }));
   expect(
     motionNumbers(
@@ -108,6 +107,7 @@ it("separates first response, settling, a stalled gap, late layout and other lon
       {
         inputs: [
           { at: 20, action: "tap", index: 0, type: "pointerdown", label: "Open", probeMs: 0 },
+          { at: 25, action: "tap", index: 0, type: "pointerup", label: "Open", probeMs: 0 },
           { at: 405, action: "tap", index: 1, type: "pointerdown", label: "Save", probeMs: 0 },
         ],
         scroll: [],
@@ -123,12 +123,13 @@ it("separates first response, settling, a stalled gap, late layout and other lon
     ),
   ).toMatchObject([
     {
-      firstResponseMs: 10,
+      firstResponseMs: 5,
+      firstVisual: { observedIntervalMs: [0, 5] },
       settledMs: 125,
       burstFrames: 2,
       stalledFramesAtMs: [],
       lateChanges: [{ atMs: 370 }],
-      lateLayoutShifts: [{ atMs: 365, value: 0.1 }],
+      layoutShifts: [{ atMs: 365, value: 0.1 }],
       longTasks: [{ atMs: 35, duration: 90 }],
     },
     {
