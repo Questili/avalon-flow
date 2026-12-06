@@ -6,6 +6,7 @@ import { hang, reject, replace } from "../../../scenarios/chat-shell/fixture.ts"
 import { problemRule } from "../../../scenarios/chat-shell/phone.ts";
 import type { PhoneOverride } from "../chat-shell.ts";
 import {
+  accessMethod,
   bills,
   chief,
   company,
@@ -13,6 +14,7 @@ import {
   findText,
   org,
   recipe,
+  refuseOwnerControls,
   scrollTo,
   scrollToLabel,
   steps,
@@ -217,6 +219,15 @@ export const settingsRecipes: Readonly<Record<string, PhoneOverride>> = {
     steps: approve,
     ruleHits: [addSender + ":replace"],
   }),
+  "bill-sender-add.gate-refused": recipe(
+    company,
+    { text: "Company details aren't open to you", absentLabels: ["Email address"] },
+    {
+      steps: steps(...add, waitFor("Use the exact From address on the bill emails.")),
+      afterSteps: refuseOwnerControls,
+      ruleHits: [accessMethod + ":replace"],
+    },
+  ),
   "bill-sender-add.problem": recipe(company, "Check the details and try again.", {
     steps: approve,
   }),

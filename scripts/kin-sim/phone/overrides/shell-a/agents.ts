@@ -1,13 +1,16 @@
-import { KinAccessMeResult, KinAgentPage, KinLeadsListResult } from "@t3tools/contracts";
+import { KinAgentPage, KinLeadsListResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { hang, reject, replace, seedFor } from "../../../scenarios/chat-shell/fixture.ts";
 import type { SimRule, SimScenario } from "../../../types.ts";
 import type { PhoneOverride } from "../chat-shell.ts";
 import {
+  accessMethod,
   agent,
   agents,
   failures,
   finance,
+  memberView,
+  refuseOwnerControls,
   recipe,
   scrollTo,
   steps,
@@ -22,12 +25,6 @@ import {
 const leads = "kin.leads.list";
 const pageMethod = "kin.lead.page";
 const decodePage = Schema.decodeUnknownSync(KinAgentPage);
-const accessMethod = "kin.access.me";
-const decodeAccess = Schema.decodeUnknownSync(KinAccessMeResult);
-const memberView = async (sim: Parameters<NonNullable<SimScenario["setup"]>>[0]) => {
-  const access = decodeAccess(await sim.rpc("owner", accessMethod, { orgId: "kin-default" }));
-  return replace(accessMethod, { ...access, access: "member" });
-};
 const demoChanges = [
   {
     seq: 1,
@@ -420,6 +417,16 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
       rules: [hang("kin.lead.create")],
       steps: make,
       ruleHits: ["kin.lead.create:hang"],
+    },
+  ),
+  "agent-form.not-permitted": recipe(
+    agents,
+    { text: "This phone isn't allowed to add agents on this server.", minimumHeight: 16 },
+    {
+      rules: null,
+      steps: steps(...create, waitFor("What it's responsible for")),
+      afterSteps: refuseOwnerControls,
+      ruleHits: [accessMethod + ":replace"],
     },
   ),
   "agent-form.problem": recipe(agents, "Check the details and try again.", { steps: make }),

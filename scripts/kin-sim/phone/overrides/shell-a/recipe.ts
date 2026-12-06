@@ -1,3 +1,7 @@
+import { KinAccessMeResult, KinRefreshes } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { replace } from "../../../scenarios/chat-shell/fixture.ts";
+import type { SimHandle } from "../../../types.ts";
 import type { PhoneWitness } from "../../witness.ts";
 import type { PhoneOverride, PhoneStep } from "../chat-shell.ts";
 
@@ -64,4 +68,22 @@ export function nativeChatLink(link: string, path: string) {
   if (!match) throw new Error("Expected a seeded web chat path");
   const [, environment, company, id, query] = match;
   return `${new URL(link).protocol}//kin/${environment}/${company}/chats/${id}${query ?? ""}`;
+}
+
+export const accessMethod = "kin.access.me";
+const decodeAccess = Schema.decodeUnknownSync(KinAccessMeResult);
+export async function memberView(sim: SimHandle) {
+  const access = decodeAccess(await sim.rpc("owner", accessMethod, { orgId: "kin-default" }));
+  return replace(accessMethod, { ...access, access: "member" });
+}
+
+const decodeRevisions = Schema.decodeUnknownSync(Schema.Array(KinRefreshes));
+export async function refuseOwnerControls(sim: SimHandle) {
+  const method = "kin.refreshes.subscribe";
+  const target = { orgId: "kin-default" };
+  const [held] = decodeRevisions(await sim.rpc("owner", method, target));
+  if (held === undefined) throw new Error("The fixture did not announce any read revisions");
+  await sim.addRule(await memberView(sim));
+  if ((await sim.inject(method, { ...held, people: (held.people ?? 0) + 1 }, target)) === 0)
+    throw new Error("The open form did not receive its simulated access change");
 }
