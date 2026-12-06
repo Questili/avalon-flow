@@ -52,7 +52,10 @@ import type { KinNumbers } from "./numbers/KinNumbers.ts";
 
 import type { KinFollowUpItems } from "./watches/followUps.ts";
 
+import type { KinWhy } from "./why/KinWhy.ts";
+
 export type Services =
+  | KinWhy
   | KinAsks
   | KinFollowUpItems
   | KinNumbers

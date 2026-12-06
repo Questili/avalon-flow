@@ -346,8 +346,7 @@ const make = Effect.gen(function* () {
         : yield* bridge.value.lane(row);
     const owed = status !== "completed" || Option.isNone(handoff) ? [] : yield* workOwed(row);
     // Why it failed, from the error itself; a time-out has none and keeps the plain retries.
-    const cause =
-      status !== "failed" || Option.isNone(care) ? undefined : (setup ?? troubleCause(failure));
+    const cause = status !== "failed" ? undefined : (setup ?? troubleCause(failure));
     const claimed = cause === undefined && Option.isNone(lane) ? [] : yield* claimedEvents(row);
     const now = yield* Clock.currentTimeMillis;
     let holdUntil: number | undefined;
@@ -362,7 +361,12 @@ const make = Effect.gen(function* () {
       quiet = true;
     }
     const resetAt = providerResetAt(failure);
-    if (holdUntil === undefined && cause !== undefined && HELD_CAUSES.has(cause))
+    if (
+      holdUntil === undefined &&
+      Option.isSome(care) &&
+      cause !== undefined &&
+      HELD_CAUSES.has(cause)
+    )
       holdUntil =
         cause === "usage_limit" && resetAt !== undefined
           ? Math.max(now + 60_000, Date.parse(resetAt) + 60_000)
@@ -371,6 +375,7 @@ const make = Effect.gen(function* () {
       orgId: row.orgId,
       wakeupId: row.wakeupId,
       status,
+      ...(cause === undefined ? {} : { why: cause }),
       ...(result === "skipped" ? { ending: "skipped" as const } : {}),
       ...(holdUntil === undefined ? {} : { holdUntil }),
       ...(forced ? { final: true } : {}),
@@ -1765,6 +1770,7 @@ const make = Effect.gen(function* () {
             orgId: row.orgId,
             wakeupId: row.wakeupId,
             countAttempt: false,
+            why: "paused",
             notBefore: (yield* Clock.currentTimeMillis) + PAUSE_POLL_INTERVAL_MS,
           });
         else {
@@ -2131,6 +2137,7 @@ const make = Effect.gen(function* () {
                 orgId,
                 wakeupId,
                 countAttempt: false,
+                why: "paused",
                 notBefore: (yield* Clock.currentTimeMillis) + PAUSE_POLL_INTERVAL_MS,
               });
               return;

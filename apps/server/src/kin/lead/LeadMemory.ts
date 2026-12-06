@@ -1,4 +1,5 @@
 import { capText, cutText } from "../text.ts";
+import { SHARED_WRITES_PER_DAY, SHARED_BYTES_PER_DAY } from "../why/sharedMemoryCaps.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import type { KinOrgId, KinAgentId, MemoryTrust } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -339,8 +340,6 @@ const REPEAT_STOPPED = "Stopped: no further runs. A run already started isn't re
 const SHARE_NEEDS_OWNER =
   "Only the owner's own message, in a chat only they read, lets the team know something. Ask the owner first.";
 // What a teammate's messages can cause shared turns to save, per person per day.
-const SHARED_WRITES_PER_DAY = 20;
-const SHARED_BYTES_PER_DAY = 20_000;
 const busy = () =>
   new KinChatError({
     reason: "unavailable",

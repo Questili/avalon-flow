@@ -56,6 +56,12 @@ ops/kin/phone-update/publish.sh --deploy "$FEED_DIR"
 
 Use `--first` only on an empty feed. For Android, substitute its fingerprint and `--platform android`. For Android after the first publish, and for every later publish, replace `--first` with `--previous "$LAST_FEED_DIR"` (the latest deployed prebuilt directory) or `--previous "${KIN_UPDATES_URL%/manifest}"` (the live feed origin). Save the latest deployed directory and publish one at a time: deploying from an older snapshot can undo another release. The feed keeps each channel, runtime and platform's latest manifest as well as previously served assets, so older installs and downloads still have their files.
 
+### Three traps the first builds hit
+
+- **The Android build can embed the wrong fingerprint.** Gradle computes it midway through the build, when the update library's own plugin folder already holds build files, so it differs from the value a clean checkout gives, and no update would ever match. Compute it before Gradle and pin it: `export EXPO_UPDATES_FINGERPRINT_OVERRIDE=$(./node_modules/.bin/expo-updates runtimeversion:resolve --platform android --workflow managed | tail -1 | jq -r .runtimeVersion)`. Afterwards `unzip -p "$APK" assets/fingerprint` must print the same value.
+- **The app version is part of the fingerprint.** A build profile that sets `T3CODE_MOBILE_VERSION` (the TestFlight profile does) changes it, so publish with the same value set. For an iOS archive, `unzip -p "$IPA" 'Payload/*.app/EXUpdates.bundle/fingerprint'` is the value to pass as `KIN_LAST_BUILD_FINGERPRINT`.
+- **Publish after the build, not before.** The app only takes an update newer than the bundle it shipped with. An update signed before a build was made is ignored by that build, with "no update available" and no error.
+
 ### Confirm or roll back
 
 Open the app online on a phone with the matching build, let it download the update, then fully close and reopen it. In **This phone → About → Running update**, compare the displayed first eight characters with that platform's update ID in the deployed `index.json`. **Built-in** means the app is running the bundle shipped in the install.

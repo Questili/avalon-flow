@@ -49,6 +49,9 @@ it.layer(layer)("Kin retention", (it) => {
       for (const days of [8, 7, 6])
         yield* sql`INSERT INTO kin_gate_hits (at, rule, attempted, place, org_id)
           VALUES (${now - days * DAY}, 'role', 'kin.example', 'member', 'ambermill')`;
+      for (const days of [8, 7, 6])
+        yield* sql`INSERT INTO kin_push_outcomes (at, org_id, person_id, platform, outcome, reason)
+          VALUES (${now - days * DAY}, 'ambermill', 'rhea', 'ios', 'suppressed', 'watching_chat')`;
       yield* TestClock.setTime(now);
       yield* KinRetention.prune();
       assert.deepStrictEqual(yield* sql`SELECT at FROM kin_gate_hits ORDER BY at`, [
@@ -61,6 +64,10 @@ it.layer(layer)("Kin retention", (it) => {
         }>`SELECT alert_id AS id FROM kin_bank_alerts ORDER BY alert_id`).map((row) => row.id),
         ["held-recent", "recorded-old", "sender-old", "unparsed-old"],
       );
+      assert.deepStrictEqual(yield* sql`SELECT at FROM kin_push_outcomes ORDER BY at`, [
+        { at: now - 7 * DAY },
+        { at: now - 6 * DAY },
+      ]);
       const kept = yield* sql<{ wakeupId: string; n: number }>`SELECT wakeup_id AS "wakeupId",
           COUNT(*) AS n FROM kin_lead_tool_calls WHERE org_id = 'ambermill'
         GROUP BY wakeup_id ORDER BY wakeup_id`;

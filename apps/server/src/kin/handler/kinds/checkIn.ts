@@ -13,6 +13,7 @@ import * as KinEventQueue from "../../lead/KinEventQueue.ts";
 import * as RoutineContent from "../../lead/RoutineContent.ts";
 import { queueCheckIn } from "../../pulse/checkIn.ts";
 import { fromConnections, noOutside } from "../../pulse/outside.ts";
+import { NOTHING_TO_REPORT } from "../../scheduled/runs.ts";
 import { hostTimeZone } from "../../triggers/kinSchedules.ts";
 import { textLocale } from "../../work/companyProfile.ts";
 import { alertsOnMail } from "../../work/statements/alertMail.ts";
@@ -78,7 +79,11 @@ export const makeCheckIn = Effect.fn("KinHandler.makeCheckIn")(function* () {
             },
       );
       return {
-        outcome: "queued",
+        ...(result._tag === "nothing_new" ||
+        result._tag === "folded" ||
+        result._tag === "past_its_day"
+          ? { outcome: "skipped" as const, code: result._tag, reason: NOTHING_TO_REPORT }
+          : { outcome: "queued" as const }),
         afterCommit: outsideSource.seen(orgId, outside.seen),
       } as const;
     });

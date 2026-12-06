@@ -548,7 +548,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
           Effect.provideService(SqlClient.SqlClient, sql),
         )
       )
-        return;
+        return { outcome: "skipped", code: "section_off", chatId: item?.chat, hold: true } as const;
       if (skippedRecord !== undefined) {
         yield* skipSetAside(orgId, itemId, run, snapshot, skippedRecord, now);
         return { outcome: "skipped", reason: "its record is set aside" } as const;
@@ -663,6 +663,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
     );
     return {
       act: prepared._tag === "Success" ? prepared.success : Effect.fail(prepared.failure),
+      chatId: committed?.head.chat,
       ...(committed !== undefined && (yield* reminderPerson(sql, committed.head)) !== undefined
         ? { title: committed.head.title }
         : {}),

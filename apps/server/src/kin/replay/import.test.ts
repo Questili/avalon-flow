@@ -120,8 +120,10 @@ describe("sealed replay import", () => {
       db.exec(`
         INSERT INTO kin_org_state (org_id,last_alive_at,offline_notices_json)
           VALUES ('kin-default',100,'[{"from":50,"to":100}]');
-        INSERT INTO kin_events (event_id,org_id,agent_id,tag,priority,json,received_at,queued_at)
-          VALUES ('queued','kin-default','lead','routine','P1','{}',100,100);
+        INSERT INTO kin_events (event_id,org_id,agent_id,tag,priority,json,received_at,queued_at,why_wakeup_id)
+          VALUES ('queued','kin-default','lead','routine','P1','{}',100,100,'wake-running');
+        INSERT INTO kin_push_outcomes (at,org_id,person_id,chat_id,platform,outcome,reason)
+          VALUES (100,'kin-default','kin-default-owner','chat','ios','suppressed','watching_chat');
         INSERT INTO kin_triggers (trigger_id,org_id,subject_json,schedule_json,time_zone,enabled,next_run_at,created_at,updated_at)
           VALUES ('due','kin-default','{"type":"routine","routine":"owner_check"}',
             '{"type":"once","at":"1970-01-01T00:00:00.200Z"}','UTC',1,200,100,100);
@@ -155,6 +157,12 @@ describe("sealed replay import", () => {
       expect(
         recordedMoments(imported, "kin-default").find((moment) => moment.ref === "hold"),
       ).toMatchObject({ kind: "held", code: "sealed_at_import" });
+      expect(
+        imported.prepare("SELECT why_wakeup_id FROM kin_events WHERE event_id='queued'").get(),
+      ).toEqual({ why_wakeup_id: "wake-running" });
+      expect(imported.prepare("SELECT outcome,reason FROM kin_push_outcomes").all()).toEqual([
+        { outcome: "suppressed", reason: "watching_chat" },
+      ]);
       expect(imported.prepare("SELECT state_reason FROM kin_pending_actions").get()).toEqual({
         state_reason: "sealed_at_import",
       });
@@ -301,6 +309,7 @@ describe("sealed replay import", () => {
       "new_integration_credential",
     ],
     ["ALTER TABLE auth_sessions ADD COLUMN future_session_data TEXT", "future_session_data"],
+    ["ALTER TABLE kin_push_outcomes ADD COLUMN provider_payload TEXT", "provider_payload"],
     ["CREATE TABLE future_work (id TEXT PRIMARY KEY)", "table future_work"],
   ] as const)("refuses unreviewed snapshot schema (%s) before publishing", ([statement, refused]) =>
     Effect.gen(function* () {
