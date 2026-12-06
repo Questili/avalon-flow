@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as Schema from "effect/Schema";
 import { ROOT } from "../../kin-verify/instance.ts";
+import { withRoleVariants } from "../roles/variants.ts";
 import type { SimHandle, SimScenario } from "../types.ts";
 import { decodeRules, Millis, Text } from "./rules.ts";
 
@@ -88,7 +89,9 @@ export async function listScenarios(dir = defaultDir): Promise<ReadonlyArray<Sce
       );
     }
   }
-  return modules.sort(({ scenario: a }, { scenario: b }) => a.id.localeCompare(b.id));
+  return (dir === defaultDir ? withRoleVariants(modules) : modules).sort(
+    ({ scenario: a }, { scenario: b }) => a.id.localeCompare(b.id),
+  );
 }
 
 export async function applyScenario(sim: SimHandle, { path, scenario }: ScenarioModule) {
