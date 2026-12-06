@@ -57,3 +57,18 @@ it("keeps Metro bundle parameters except bytecode and rejects non-local assets",
   expect(manifest.launchAsset.url).toContain("transform.bytecode=1");
   expect(() => useJavaScriptBundle(manifest, 18177)).toThrow("not on the requested loopback");
 });
+
+it("requires both the expected control value and disappearance of a second state", () => {
+  const rect = { x: 30, y: 200, width: 140, height: 20 };
+  const toggle = { type: "Switch", label: "Deals", value: "0", ref: "e1", rect };
+  const sheet = { type: "StaticText", label: "Pinned in this chat", ref: "e2", rect };
+  expect(() =>
+    requireWitness({ nodes: [toggle] }, { text: "Deals", value: "0", absentText: sheet.label }),
+  ).not.toThrow();
+  expect(() => requireWitness({ nodes: [toggle] }, { text: "Deals", value: "1" })).toThrow(
+    "No visible phone witness",
+  );
+  expect(() =>
+    requireWitness({ nodes: [toggle, sheet] }, { text: "Deals", absentText: sheet.label }),
+  ).toThrow("Phone witness still shows");
+});

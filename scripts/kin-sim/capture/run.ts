@@ -354,7 +354,9 @@ async function captureCli(options: CaptureOptions) {
         (!options.surface || failure.surface === options.surface) &&
         (!options.only || options.only.has(failure.scenario)) &&
         (!options.poses ||
-          (failure.surface === "phone" && options.poses.has(`${failure.theme}-${failure.size}`))),
+          (failure.surface === "phone" &&
+            typeof failure.size === "string" &&
+            options.poses.has(`${failure.theme}-${failure.size}`))),
     );
     if (selectedFailures.length)
       throw new Error(`${selectedFailures.length} requested captures failed; see manifest.json`);

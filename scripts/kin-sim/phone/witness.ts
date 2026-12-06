@@ -2,6 +2,8 @@ import type { PhoneSession } from "./connection.ts";
 
 export type PhoneWitness = ({ readonly text: string } | { readonly id: string }) & {
   readonly type?: string;
+  readonly value?: string;
+  readonly absentText?: string;
   readonly aboveDock?: true;
   readonly expanded?: boolean;
 };
@@ -18,6 +20,7 @@ export function requireWitness(
     (node) =>
       node.type !== "Application" &&
       (witness.type === undefined || witness.type === node.type) &&
+      (witness.value === undefined || witness.value === node.value) &&
       node.rect !== undefined &&
       node.rect.width > 0 &&
       node.rect.height > 0 &&
@@ -28,4 +31,17 @@ export function requireWitness(
         : node.identifier === target),
   );
   if (!match) throw new Error(`No visible phone witness: ${target}`);
+  const absent = witness.absentText?.toLowerCase();
+  if (
+    absent !== undefined &&
+    snapshot.nodes.some(
+      (node) =>
+        node.type !== "Application" &&
+        node.label?.toLowerCase().includes(absent) &&
+        node.rect !== undefined &&
+        node.rect.width > 0 &&
+        node.rect.height > 0,
+    )
+  )
+    throw new Error(`Phone witness still shows: ${witness.absentText}`);
 }
