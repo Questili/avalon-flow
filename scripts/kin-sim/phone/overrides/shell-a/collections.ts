@@ -16,6 +16,7 @@ import type { PhoneOverride } from "../chat-shell.ts";
 import {
   bills,
   org,
+  readOwnerAccess,
   recipe,
   scrollTo,
   scrollToLabel,
@@ -37,6 +38,8 @@ const billBatch =
   (dismissed: boolean, picture = false) =>
   async (sim: SimHandle) => {
     const { agents, people } = await seedFor(sim);
+    const { homeCurrency } = await readOwnerAccess(sim);
+    if (!homeCurrency) throw new Error("The fixture team has no default bill currency");
     const chatId = agents.finance!.ownerChatId;
     const photo = picture ? await postAttachments(sim, [inkPhoto], "") : null;
     const attachment = photo?.attachments?.[0];
@@ -53,7 +56,12 @@ const billBatch =
       {
         name: "Ambermill card stock.pdf",
         state: "read",
-        read: { vendor: "Ambermill paper", amount: "42.00", currency: "INR", date: "2026-12-06" },
+        read: {
+          vendor: "Ambermill paper",
+          amount: "42.00",
+          currency: homeCurrency,
+          date: "2026-12-06",
+        },
         expense: { key: "EXP-1", rev: 1, title: "Ambermill card stock", state: "open" },
       },
     ].map((row, index) => ({

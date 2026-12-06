@@ -72,9 +72,12 @@ export function nativeChatLink(link: string, path: string) {
 
 export const accessMethod = "kin.access.me";
 const decodeAccess = Schema.decodeUnknownSync(KinAccessMeResult);
+export async function readOwnerAccess(sim: SimHandle) {
+  return decodeAccess(await sim.rpc("owner", accessMethod, { orgId: "kin-default" }));
+}
+
 export async function memberView(sim: SimHandle) {
-  const access = decodeAccess(await sim.rpc("owner", accessMethod, { orgId: "kin-default" }));
-  return replace(accessMethod, { ...access, access: "member" });
+  return replace(accessMethod, { ...(await readOwnerAccess(sim)), access: "member" });
 }
 
 const decodeRevisions = Schema.decodeUnknownSync(Schema.Array(KinRefreshes));
