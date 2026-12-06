@@ -3605,7 +3605,7 @@ const make = Effect.gen(function* () {
         return yield* new KinChatError({
           reason: "not_allowed",
           message: kinIsPeopleChat(chat)
-            ? "Only the owner can clear this chat."
+            ? "A chat between two people can't be cleared."
             : "Only the owner or a co-owner can clear this group.",
         });
       if (input.preview === true) return { keptFiles: yield* repo.docKeptFiles(chat) };

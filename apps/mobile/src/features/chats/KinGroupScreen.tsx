@@ -28,6 +28,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinClearChat";
 import {
   kinGroupCountLabel,
+  kinGroupManaged,
   kinGroupMemberViews,
   kinGroupNameCheck,
   kinGroupProblem,
@@ -64,6 +65,7 @@ import { KinAvatar } from "./components/KinAvatar";
 import { KinLoading } from "./components/KinScreenState";
 import { kinClient } from "./state/kinClient";
 import { useKinHostAt } from "./state/useKinHost";
+import { useKinIsOwnerLevel } from "./state/kinChatOnly";
 import { KinWorkToggleRow } from "./components/KinWorkPieces";
 
 export type KinGroupParams = {
@@ -80,7 +82,7 @@ const decodeChatId = Schema.decodeUnknownOption(KinChatId);
 const mutedNow = (group: KinChatMembersResult, personId: string | null) =>
   personId !== null && kinChatMuted(group, new Set([personId]), Date.now());
 
-/** A group as its members see it: who is in it and which lead answers. Its owner changes both. */
+/** A group as its members see it: who is in it and which lead answers. */
 export function KinGroupScreen({ route }: StaticScreenProps<KinGroupParams>) {
   const navigation = useNavigation();
   const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
@@ -182,18 +184,12 @@ function KinGroupDetails(props: {
   // Only an agent still at work can be chosen to answer.
   const answerers = leads.filter((lead) => !lead.retired);
   const silent = leads.find((lead) => lead.answers && lead.retired) ?? null;
-  const owns = group.members.some(
-    (member) =>
-      member.leftAt === null &&
-      member.role === "owner" &&
-      member.principal._tag === "person" &&
-      member.principal.personId === personId,
-  );
+  const manages = kinGroupManaged(group, {
+    personId,
+    ownerLevel: useKinIsOwnerLevel(environmentId),
+  });
   // The host decides again on every call; this only hides what it would refuse.
-  const canChange =
-    useAtomValue(kinClient.groupRename.permissionAtom(environmentId)) &&
-    owns &&
-    group.chat.kind !== "direct";
+  const canChange = useAtomValue(kinClient.groupRename.permissionAtom(environmentId)) && manages;
   // Where the answerer is chosen, its row needn't say the same words again.
   const choosesAnswerer =
     canChange && (answerers.length > 1 || (silent !== null && answerers.length > 0));
@@ -338,7 +334,7 @@ function KinGroupDetails(props: {
       {problem === null ? null : <ErrorBanner message={problem} />}
       <ListSection title="Members" footer={leads.length === 0 ? KIN_GROUP_FORM.noAgent : undefined}>
         {members.map((member, index) => {
-          const removable = canChange && member.kind !== "owner";
+          const removable = canChange && member.kind !== "owner" && !member.you;
           const removing = busy === member.memberId;
           return (
             <View
