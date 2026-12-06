@@ -7,7 +7,8 @@ import { instanceOf, mintPairing } from "../../../kin-verify/instance.ts";
 import * as Web from "../../../kin-verify/web.ts";
 import { simHandle } from "../../core/handle.ts";
 import { applyScenario, listScenarios } from "../../core/scenarios.ts";
-import type { SimScenario } from "../../types.ts";
+import type { SimHandle, SimScenario } from "../../types.ts";
+import { madeUpFile } from "./attachment-fixtures.ts";
 
 const people = { owner: "owner", "co-owner": "meera", lead: "dev", teammate: "zoya" } as const;
 
@@ -20,11 +21,24 @@ async function chatRoute(instance: ReturnType<typeof instanceOf>, person: string
   }
 }
 
-async function perform(session: Web.WebSession, step: NonNullable<SimScenario["steps"]>[number]) {
+async function perform(
+  session: Web.WebSession,
+  sim: SimHandle,
+  step: NonNullable<SimScenario["steps"]>[number],
+) {
   const { page } = session;
   switch (step.do) {
     case "tap":
       if (step.target === undefined) throw new Error("A tap needs an accessible name");
+      if (step.target === "Attach files" && step.value !== undefined) {
+        const files = await Promise.all(step.value.split("\n").map(madeUpFile));
+        const [chooser] = await Promise.all([
+          page.waitForEvent("filechooser"),
+          page.getByRole("button", { name: step.target, exact: true }).click(),
+        ]);
+        await chooser.setFiles(files);
+        break;
+      }
       await page
         .getByRole("button", { name: step.target, exact: true })
         .or(page.getByRole("link", { name: step.target, exact: true }))
@@ -38,11 +52,25 @@ async function perform(session: Web.WebSession, step: NonNullable<SimScenario["s
       await page
         .getByRole("textbox", { name: step.target, exact: true })
         .or(page.getByRole("combobox", { name: step.target, exact: true }))
+        .or(page.getByLabel(step.target, { exact: true }))
         .filter({ visible: true })
         .fill(step.value);
       break;
     case "wait":
-      if (step.target !== undefined)
+      if (step.target === "sim:offline" && step.ms !== undefined) {
+        await sim.offline(step.ms);
+      } else if (step.target === "browser:fast-forward" && step.ms !== undefined) {
+        await page.clock.fastForward(step.ms);
+      } else if (step.target?.startsWith("busy:")) {
+        await page
+          .getByRole("button", { name: step.target.slice(5), exact: true })
+          .and(page.locator('[aria-busy="true"]'))
+          .waitFor();
+      } else if (step.target?.startsWith("button:")) {
+        await page.getByRole("button", { name: step.target.slice(7), exact: true }).waitFor();
+      } else if (step.target?.startsWith("link:")) {
+        await page.getByRole("link", { name: step.target.slice(5) }).waitFor();
+      } else if (step.target !== undefined)
         await page.getByText(step.target).filter({ visible: true }).first().waitFor();
       else if (step.ms !== undefined) await page.waitForTimeout(step.ms);
       break;
@@ -93,40 +121,61 @@ async function main() {
       const route = scenario.open.web.startsWith("chat:")
         ? await chatRoute(instance, person, scenario.open.web.slice(5))
         : scenario.open.web;
-      for (const size of SIZES) {
-        const context = await browser.newContext({
-          viewport: { width: size.width, height: size.height },
-          hasTouch: size.width === 390,
-          colorScheme: theme,
-          reducedMotion: "reduce",
-          storageState,
-        });
+      const context = await browser.newContext({
+        viewport: { width: SIZES[0].width, height: SIZES[0].height },
+        colorScheme: theme,
+        reducedMotion: "reduce",
+        storageState,
+      });
+      try {
+        await context.addInitScript(
+          ({ origin, mode }) => {
+            if (location.origin === origin)
+              localStorage.setItem("t3code:theme-appearance-mode", mode);
+          },
+          { origin: sim.web, mode: theme },
+        );
+        const page = await context.newPage();
+        page.setDefaultTimeout(20_000);
+        const session = { ...signedIn, page };
+        if (scenario.steps?.some(({ target }) => target === "browser:fast-forward")) {
+          await page.clock.install();
+        }
+        await page.goto(Web.routeUrl(session, route), { waitUntil: "domcontentloaded" });
         try {
-          await context.addInitScript(
-            ({ origin, mode }) => {
-              if (location.origin === origin)
-                localStorage.setItem("t3code:theme-appearance-mode", mode);
-            },
-            { origin: sim.web, mode: theme },
-          );
-          const page = await context.newPage();
-          page.setDefaultTimeout(20_000);
-          const session = { ...signedIn, page };
-          await page.goto(Web.routeUrl(session, route), { waitUntil: "domcontentloaded" });
-          for (const step of scenario.steps ?? []) await perform(session, step);
+          for (const step of scenario.steps ?? []) await perform(session, sim, step);
           const settle = scenario.settle;
           if (settle === "idle") await page.waitForLoadState("networkidle");
           else if ("ms" in settle) await page.waitForTimeout(settle.ms);
           else await page.getByText(settle.text).filter({ visible: true }).first().waitFor();
+        } catch (cause) {
+          const route = new URL(page.url()).pathname;
+          const body = (
+            await page
+              .locator("main")
+              .first()
+              .innerText({ timeout: 800 })
+              .catch(() => "No chat main region")
+          ).slice(-550);
+          throw new Error(`State not reached at ${route}: ${body.replaceAll("\n", " | ")}`, {
+            cause,
+          });
+        }
+        const touch = await context.newCDPSession(page);
+        for (const size of SIZES) {
+          await page.setViewportSize({ width: size.width, height: size.height });
+          await touch.send("Emulation.setTouchEmulationEnabled", { enabled: size.width === 390 });
+          for (const step of scenario.steps ?? [])
+            if (step.do === "scroll") await perform(session, sim, step);
           const file = await Web.screenshot(
             session,
             NodePath.join(out, `${scenario.id}-${size.width}.png`),
             false,
           );
           console.log(`${scenario.id} ${size.width}px: ${file}`);
-        } finally {
-          await context.close();
         }
+      } finally {
+        await context.close();
       }
     } catch (error) {
       console.error(`${scenario.id}: ${error instanceof Error ? error.message : String(error)}`);
