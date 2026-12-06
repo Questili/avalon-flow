@@ -27,6 +27,9 @@ const composer = "Message Chief of staff";
 const prepareComposer: readonly PhoneStep[] = [textWait(composer), { do: "wait" }];
 const send = (value: string) => [...prepareComposer, type(composer, value), tap("Send")];
 
+const outbox = (message: string, status: string) =>
+  scene(`You: ${message} ${status}`, send(message));
+
 export const chat: Readonly<Record<string, PhoneOverride>> = {
   "phone-empty-composer": pending("Send", []),
   "phone-long-composer": scene({ text: composer, type: "TextView", valueIncludes: "Proof 12:" }, [
@@ -48,7 +51,7 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     textWait("Not sent: you can't post here"),
     hold("Please move the blue sample pickup to four."),
   ]),
-  "send-pending": scene("Sending…", send("The signed cover proof is on the table.")),
+  "send-pending": outbox("The signed cover proof is on the table.", "Sending…"),
   "send-offline": scene("Waiting for connection", [
     textWait(composer),
     { do: "offline", ms: 60_000 },
@@ -61,9 +64,9 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     textWait("Waiting for connection"),
     { do: "wait", ms: 181_000 },
   ]),
-  "send-refused": scene(
-    "Not sent: you can't post here",
-    send("Can we move the print pickup to Thursday?"),
+  "send-refused": outbox(
+    "Can we move the print pickup to Thursday?",
+    "Not sent: you can't post here.",
   ),
   "approval-retired": scene("Approvals were removed from Avalon Flow."),
   "ask-dismiss-pending": pending("Dismiss this question without choosing"),
