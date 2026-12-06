@@ -94,7 +94,7 @@ export function requireRenderedWitness(tree: RenderedTree, witness: RenderedPhon
       rect.x + rect.width <= frame.x + frame.width - (inset?.right ?? 0) + 1 &&
       rect.y + rect.height <= frame.y + frame.height - (inset?.bottom ?? 0) + 1,
   );
-  if (!match)
+  if (!match?.rect)
     throw new Error(
       `No visible rendered phone witness: ${witness.text ?? witness.label ?? witness.component ?? witness.host}`,
     );
@@ -102,7 +102,7 @@ export function requireRenderedWitness(tree: RenderedTree, witness: RenderedPhon
 }
 
 /** Fallback for a visible control omitted from AX by its accessible container. */
-export function requireRenderedAction(value: unknown, label: string) {
+export function requireRenderedAction(value: unknown, label: string, near?: string) {
   if (
     !value ||
     typeof value !== "object" ||
@@ -113,8 +113,18 @@ export function requireRenderedAction(value: unknown, label: string) {
     throw new Error("No measurable phone frame for rendered action");
   const tree = value as RenderedTree;
   if (!Array.isArray(tree.nodes)) throw new Error("No measurable phone controls");
+  const heading = near === undefined ? null : requireRenderedWitness(tree, { text: near });
   const nodes = tree.nodes.filter(
-    (node: RenderedNode) => node.action === true && !node.disabled && node.label === label,
+    (node: RenderedNode) =>
+      node.action === true &&
+      !node.disabled &&
+      node.label === label &&
+      (heading === null ||
+        (node.rect &&
+          node.rect.y >= heading.y &&
+          node.rect.y - heading.y - heading.height <= 44 &&
+          node.rect.x + node.rect.width >= heading.x &&
+          node.rect.x <= heading.x + heading.width)),
   );
   if (nodes.length !== 1) throw new Error(`Expected one enabled rendered phone action: ${label}`);
   return requireRenderedWitness({ ...tree, nodes }, { label, minimumHeight: 12 })!;

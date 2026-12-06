@@ -2,6 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeTimersPromises from "node:timers/promises";
 import { agentDevice } from "../capture/agent-device.ts";
 import { type Host } from "../capture/host.ts";
 import { withCleanup } from "../capture/lifecycle.ts";
@@ -18,6 +19,9 @@ import { requireRenderedAction, requireRenderedWitness } from "./rendered-witnes
 import { planPhone } from "./plan.ts";
 import { requireWitness, type PhoneWitness } from "./witness.ts";
 
+const swatchFinder = NodePath.resolve(import.meta.dirname, "../kit/phone/swatch.py");
+const swatchTap = /^picker-swatch:([0-9a-f]{6}),([0-9a-f]{6}),([0-9a-f]{6})@(\d{1,4}),(\d{1,4})$/i;
+const optionalButton = "ax-optional-button:";
 const analyzer = NodePath.resolve(import.meta.dirname, "../kit/phone/motion.py");
 
 export async function capturePhonePose(input: {
@@ -37,15 +41,68 @@ export async function capturePhonePose(input: {
   const device: CaptureDevice = {
     ...native,
     tap: async (selector) => {
+      if (selector.startsWith(optionalButton)) {
+        const label = selector.slice(optionalButton.length);
+        const screen = await phone.snapshot();
+        const matches = screen.nodes.filter(
+          (node) =>
+            node.label === label &&
+            node.type === "Button" &&
+            node.hittable !== false &&
+            node.enabled !== false &&
+            node.rect &&
+            node.rect.width > 0 &&
+            node.rect.height > 0,
+        );
+        if (matches.length > 1) throw new Error(`Ambiguous optional phone button: ${label}`);
+        const match = matches[0];
+        if (!match) return;
+        await native.tap(
+          `@${match.ref}${screen.refsGeneration === undefined ? "" : `~s${screen.refsGeneration}`}`,
+        );
+        return;
+      }
+      const swatch = swatchTap.exec(selector);
+      if (swatch) {
+        const shot = NodePath.join(staged.path, "temporary-picker.png");
+        const colors = swatch.slice(1, 4);
+        try {
+          const deadline = performance.now() + 6_000;
+          let found: RegExpMatchArray | null = null;
+          do {
+            await native.screenshot(shot);
+            const result = NodeChildProcess.spawnSync(
+              "python3",
+              ["-B", swatchFinder, shot, ...colors],
+              {
+                encoding: "utf8",
+                timeout: 4_000,
+              },
+            );
+            if (result.error) throw result.error;
+            if (result.status === 0) found = result.stdout.trim().match(/^(\d+) (\d+)$/);
+            if (found || performance.now() >= deadline) break;
+            await NodeTimersPromises.setTimeout(200);
+          } while (performance.now() < deadline);
+          if (!found)
+            throw new Error("Could not identify exactly one invented swatch in the picker");
+          await phone.run("press", found[1]!, found[2]!);
+          await phone.run("press", swatch[4]!, swatch[5]!);
+        } finally {
+          await NodeFSP.rm(shot, { force: true });
+        }
+        return;
+      }
       if (!selector.startsWith(renderedAction)) return native.tap(selector);
-      const label = selector.slice(renderedAction.length);
+      const [label, near] = selector.slice(renderedAction.length).split("|");
+      if (!label) throw new Error("Rendered phone action requires an exact label");
       await native.settle("idle");
       const screen = await phone.snapshot();
       const keyboard = screen.nodes.find((node) => node.type === "Keyboard")?.rect;
       const dock = screen.nodes.find((node) => node.type === "TabBar")?.rect;
       const header = screen.nodes.find((node) => node.type === "NavigationBar")?.rect;
       const frame = await inspect(phone.port, collectExpression, process.env.KIN_SIM_METRO_TARGET);
-      const rect = requireRenderedAction(frame, label);
+      const rect = requireRenderedAction(frame, label, near);
       if (
         rect.y < (header ? header.y + header.height : 0) ||
         rect.y + rect.height > Math.min(keyboard?.y ?? Infinity, dock?.y ?? Infinity)
