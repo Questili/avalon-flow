@@ -118,7 +118,6 @@ import {
   type KinReactionEmoji,
   type KinWaitingItem,
   type KinWakeupId,
-  kinHasActiveWakeup,
   kinWhenFormat,
 } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -209,7 +208,7 @@ import {
   KinSystemRow,
 } from "./KinMessageRows";
 import { useKinDeveloperHints } from "./KinDeveloper";
-import { kinDeveloperUnanswered } from "@t3tools/client-runtime/kin/kinDeveloper";
+import { kinDeveloperChatHints, kinDeveloperHint } from "@t3tools/client-runtime/kin/kinDeveloper";
 import { useKinPresenceNow, useNowMinuteMs } from "./useKinClock";
 import { KinStandInLine } from "./KinStandInLine";
 import { KIN_COMPOSER_ATTRIBUTE } from "./KinPageLine";
@@ -1068,8 +1067,11 @@ function KinChatFeed(props: {
   };
 
   const developerHints = useKinDeveloperHints(props.environmentId);
-  const unanswered = developerHints
-    ? kinDeveloperUnanswered(props.chat.value.messages, props.presence.some(kinHasActiveWakeup))
+  const hints = developerHints
+    ? kinDeveloperChatHints(props.chat.value.messages, {
+        presence: props.presence,
+        connected: props.connected,
+      })
     : null;
   const renderMessage = (
     item: Extract<KinFeedRow, { readonly type: "message" }>,
@@ -1114,9 +1116,7 @@ function KinChatFeed(props: {
         previewKey={previewKey}
         connected={props.connected}
         developer={
-          unanswered === null
-            ? null
-            : { chatId: props.chatId, unanswered: unanswered.has(message.messageId) }
+          hints === null ? null : { chatId: props.chatId, hint: kinDeveloperHint(message, hints) }
         }
         {...(group === undefined
           ? {}
@@ -1342,7 +1342,7 @@ function KinChatFeed(props: {
           )
         }
         // Both reach rows only through renderItem, which the list doesn't watch.
-        extraData={[marked, streamed.widgets, streamed.reactions, canReact, display, unanswered]}
+        extraData={[marked, streamed.widgets, streamed.reactions, canReact, display, hints]}
         estimatedItemSize={72}
         recycleItems={false}
         alignItemsAtEnd

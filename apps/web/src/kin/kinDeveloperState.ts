@@ -1,9 +1,10 @@
 import {
   kinDeveloperSection,
+  type KinDeveloperFocus,
   type KinDeveloperSection,
 } from "@t3tools/client-runtime/kin/kinDeveloper";
 import type { KinBlockDays } from "@t3tools/client-runtime/kin/kinBlocks";
-import type { EnvironmentId, KinChatId, KinMessageId, KinWakeupId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -50,14 +51,6 @@ export const kinDeveloperCornerAtom = Atom.make<KinDeveloperCorner>(
 export const kinDeveloperMarkerHiddenAtom = Atom.make(false).pipe(
   Atom.withLabel("kin:developer:marker-hidden"),
 );
-
-/** One reply or one message in a chat, which a hint in the chat opens the panel on. */
-export interface KinDeveloperFocus {
-  readonly environmentId: EnvironmentId;
-  readonly chatId: KinChatId;
-  readonly wakeupId: KinWakeupId | null;
-  readonly messageId: KinMessageId | null;
-}
 
 export interface KinDeveloperPanel {
   readonly section: KinDeveloperSection;
