@@ -127,7 +127,9 @@ export function checkInAction(pending: boolean) {
     ],
     steps: [tap(`role:switch:Turn off: ${title}`)],
     ...(pending ? {} : { phone: `${phone} → long-press ${title} → Pause` }),
-    settle: pending ? moment : text(message),
+    settle: pending
+      ? moment
+      : text("contains:Couldn't change the check-in. Avalon Flow isn't answering right now."),
     proof: pending
       ? {
           disabled: [`role:switch:Turn off: ${title}`, "role:switch:Turn on: Shipping-label count"],

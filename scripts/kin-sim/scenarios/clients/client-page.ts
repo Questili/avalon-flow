@@ -130,9 +130,17 @@ export const contacts = scene("client-contacts", {
   covers: ["phone.client.contacts"],
   open: { web: clientRoute, phone: `${phoneClient} → Contacts` },
   setup: clientFixture((page) => ({ ...page, contacts: [contact] })),
-  steps: [tap("Contacts")],
+  steps: [tap('css=section button:has(:text-is("Contacts"))')],
   settle: callName,
-  webProof: { witness: [{ target: callName, within: "role:dialog:Contacts", scroll: true }] },
+  webProof: {
+    witness: [
+      {
+        target: `text:${callName} · Clinic operations`,
+        within: 'css=[data-slot=sheet-popup]:has([data-slot=sheet-title]:text-is("Contacts"))',
+        scroll: true,
+      },
+    ],
+  },
 });
 
 export const credit = scene("client-credit", {

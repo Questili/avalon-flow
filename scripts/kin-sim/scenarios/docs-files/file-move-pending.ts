@@ -1,3 +1,4 @@
+import { folderInRoot } from "./file-fixtures.ts";
 import { button, rule, scenario, tap } from "./support.ts";
 
 export default scenario({
@@ -6,6 +7,10 @@ export default scenario({
   covers: ["web.files.pending-kin-files-cancel", "web.files.pending"],
   open: { web: "files", phone: "Docs → Files → Clients actions → Move to… → Company → Move here" },
   rules: [rule("kin.files.move", { kind: "hang" })],
+  setup: async (sim) => {
+    await folderInRoot(sim, "Clients");
+    await folderInRoot(sim, "Company");
+  },
   steps: [
     tap(button("More actions for Clients")),
     tap("role:menuitem:Move to…"),
