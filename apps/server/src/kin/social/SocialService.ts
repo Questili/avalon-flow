@@ -51,7 +51,8 @@ import { KinConnectionSecrets } from "../connections/ConnectionSecrets.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
-import { aborted, ownerAlone, turnChat } from "../lead/Audience.ts";
+import { readableFrom } from "../chat/sharing.ts";
+import { aborted, effectiveAudience, turnChat } from "../lead/Audience.ts";
 import { markOutside } from "../lead/OutsideContent.ts";
 import { mayActAsOwner, ownerLevel } from "../people/KinAccess.ts";
 import { textLocale } from "../work/companyProfile.ts";
@@ -212,6 +213,8 @@ export class KinSocial extends Context.Service<
 >()("t3/kin/social/SocialService/KinSocial") {}
 
 type Ctx =
+  | FileSystem.FileSystem
+  | ServerConfig
   | SqlClient.SqlClient
   | KinChatRepository
   | KinChatHub
@@ -779,7 +782,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
   const mediaFile = Effect.fn("KinSocial.mediaFile")(function* (
     orgId: KinOrgId,
     attachmentId: string,
-    chatId?: string,
+    chatId: string,
   ) {
     const [row] = yield* sql<{
       name: string | null;
@@ -789,10 +792,14 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         SELECT json_extract(j.value, '$.name') AS name, json_extract(j.value, '$.mimeType') AS "mimeType",
           json_extract(j.value, '$.sizeBytes') AS bytes
         FROM kin_message_attachments a
-        JOIN kin_messages m ON m.org_id = a.org_id AND m.message_id = a.message_id
-        JOIN json_each(COALESCE(m.attachments_json, '[]')) j ON json_extract(j.value, '$.id') = a.attachment_id
-        WHERE a.org_id = ${orgId} AND a.attachment_id = ${attachmentId} AND m.status <> 'deleted'
-          ${chatId === undefined ? sql`` : sql`AND m.chat_id = ${chatId}`}
+        JOIN kin_messages ON kin_messages.org_id = a.org_id AND kin_messages.message_id = a.message_id
+        JOIN json_each(COALESCE(kin_messages.attachments_json, '[]')) j ON json_extract(j.value, '$.id') = a.attachment_id
+        WHERE a.org_id = ${orgId} AND a.attachment_id = ${attachmentId}
+          AND kin_messages.status <> 'deleted' AND kin_messages.chat_id = ${chatId}
+          AND NOT EXISTS (SELECT 1 FROM kin_chat_members reader
+            WHERE reader.org_id = a.org_id AND reader.chat_id = ${chatId}
+              AND reader.principal_kind = 'person' AND reader.left_at IS NULL
+              AND NOT ${readableFrom(sql, orgId, sql`COALESCE(reader.joined_seq, 0)`)})
         ORDER BY a.attachment_id LIMIT 1`;
     if (row === undefined || row.mimeType === null)
       return yield* invalid(
@@ -813,19 +820,28 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
 
   const ownDraftChat = notAllowed("Start a new social draft in your own chat with this agent.");
 
+  const canManageDrafts = Effect.fn("KinSocial.canManageDrafts")(function* (
+    lead: Effect.Success<ReturnType<typeof resolveLead>>,
+  ) {
+    return (
+      !(yield* aborted(lead)) &&
+      (yield* isSocialSeat(lead.orgId, lead.agentId)) &&
+      (yield* effectiveAudience(lead)) === "owner_only"
+    );
+  });
+
   const draft = Effect.fn("KinSocial.draft")(function* (
     scope: McpInvocationScope,
     input: DraftInput,
   ) {
     const lead = yield* liveLead(scope);
     if (yield* aborted(lead)) return yield* ownDraftChat;
-    const socialOwnerTurn =
-      (yield* isSocialSeat(lead.orgId, lead.agentId)) && (yield* ownerAlone(lead));
+    const socialOwnerTurn = yield* canManageDrafts(lead);
     const person = socialOwnerTurn ? null : yield* mailboxPerson(lead);
-    const chat = socialOwnerTurn ? undefined : yield* turnChat(lead);
+    const chat = yield* turnChat(lead);
     if (
-      !socialOwnerTurn &&
-      (person === null || chat === undefined || input.postId !== undefined || input.remove === true)
+      chat === undefined ||
+      (!socialOwnerTurn && (person === null || input.postId !== undefined || input.remove === true))
     )
       return yield* ownDraftChat;
     const now = yield* Clock.currentTimeMillis;
@@ -836,22 +852,30 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
       return yield* invalid("No draft by that postId.");
     if (existing !== undefined && existing.state !== "draft" && existing.state !== "proposed")
       return yield* invalid(
-        `That post is ${existing.state}; it can't change now. To change a scheduled post, the owner taps Undo on its card, then you draft it again.`,
+        `That post is ${existing.state}; it can't change now. To change a scheduled post, the owner or a co-owner taps Undo on its card, then you draft it again.`,
       );
     if (input.remove === true) {
       if (existing === undefined) return yield* invalid("remove needs the postId.");
-      yield* sql`UPDATE kin_social_posts SET state = 'discarded', updated_at = ${now}
-          WHERE org_id = ${lead.orgId} AND post_id = ${existing.postId}`.pipe(
-        Effect.mapError(() => unavailable("Avalon Flow couldn't change the draft.")),
+      yield* Effect.gen(function* () {
+        if (!(yield* canManageDrafts(lead))) return yield* ownDraftChat;
+        const discarded =
+          yield* sql`UPDATE kin_social_posts SET state = 'discarded', updated_at = ${now}
+          WHERE org_id = ${lead.orgId} AND post_id = ${existing.postId} AND state = ${existing.state}
+          RETURNING post_id`;
+        if (discarded.length === 0)
+          return yield* invalid("That post changed on its card meanwhile. Read the card again.");
+        if (existing.cardId !== null && existing.state === "proposed")
+          yield* Cards.refreshWeekCard(lead.orgId, existing.cardId, (card) => ({
+            ...card,
+            replaced: true,
+          }));
+      }).pipe(
+        sql.withTransaction,
+        Effect.provide(context),
+        Effect.mapError((error) =>
+          isKinError(error) ? error : unavailable("Avalon Flow couldn't change the draft."),
+        ),
       );
-      if (existing.cardId !== null && existing.state === "proposed")
-        yield* Cards.refreshWeekCard(lead.orgId, existing.cardId, (card) => ({
-          ...card,
-          replaced: true,
-        })).pipe(
-          Effect.provide(context),
-          Effect.mapError(() => unavailable("Avalon Flow couldn't update the card.")),
-        );
       return { postId: existing.postId, state: "discarded" };
     }
     const groupName =
@@ -899,13 +923,16 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
           : mediaOf(existing)
         : input.media === ""
           ? null
-          : yield* mediaFile(lead.orgId, input.media, chat?.chatId);
+          : yield* mediaFile(lead.orgId, input.media, chat.chatId);
     const problem = mediaProblem(account.platform, caption, media);
     if (problem !== undefined) return yield* invalid(problem);
     const postId = existing?.postId ?? newId("sp_");
     const mediaJson = encodeMedia(media);
     const saved = yield* Effect.gen(function* () {
-      if (!socialOwnerTurn && (yield* mailboxPerson(lead)) !== person) return yield* ownDraftChat;
+      if (
+        socialOwnerTurn ? !(yield* canManageDrafts(lead)) : (yield* mailboxPerson(lead)) !== person
+      )
+        return yield* ownDraftChat;
       if (existing === undefined)
         yield* sql`INSERT INTO kin_social_posts (org_id, post_id, kind, group_id, account_id, caption,
               media_json, at_ms, state, agent_id, created_at, updated_at)
@@ -947,8 +974,8 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
       when: whenLabel(atMs, { zone, locale: KIN_TEXT_LOCALE }),
       state: "draft",
       next: socialOwnerTurn
-        ? "Drafts reach the owner only on a card: social_week for this group."
-        : "Saved as a draft. Social can put it on a card for the owner to confirm; nothing will be posted until then.",
+        ? "Use social_week to show this group’s drafts on a Confirm card."
+        : "Saved as a draft. Social can put it on a card for the owner or a co-owner to confirm; nothing will be posted until then.",
     };
   });
 
@@ -957,38 +984,39 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     input: { readonly group: string; readonly title?: string | undefined },
   ) {
     const lead = yield* seat(scope);
-    const now = yield* Clock.currentTimeMillis;
-    const group = yield* groupNamed(lead.orgId, input.group);
-    const drafts = yield* draftsOfGroup(lead.orgId, group.groupId, now + CONFIRM_LEAD_MS);
-    // Under the owner's Approve its card carries the saved post alone, so his Confirm sends only it.
-    const bound = yield* boundPost(lead).pipe(Effect.provide(context));
-    if (bound !== undefined) {
-      if (bound.postId === undefined || !drafts.some((one) => one.postId === bound.postId))
-        return yield* invalid(POST_FIRST);
-      if (drafts.some((one) => one.postId !== bound.postId)) return yield* invalid(POST_ALONE);
-    }
-    if (drafts.length === 0)
-      return yield* invalid(
-        `${group.label} has no drafts still to come. Save some with social_draft first.`,
-      );
-    const clock = { zone: yield* ownerZone(lead.orgId), locale: yield* textLocale(lead.orgId) };
-    const title =
-      input.title?.trim().slice(0, 120) ||
-      `${group.label}: ${drafts.length} post${drafts.length === 1 ? "" : "s"} from ${whenLabel(drafts[0]!.atMs, clock).split(" · ")[0]}`;
-    const made = yield* Cards.writeWeekCard({
-      orgId: lead.orgId,
-      agentId: lead.agentId,
-      group,
-      drafts,
-      title,
+    const made = yield* Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const group = yield* groupNamed(lead.orgId, input.group);
+      const drafts = yield* draftsOfGroup(lead.orgId, group.groupId, now + CONFIRM_LEAD_MS);
+      // A card made under Approve covers only that approved post.
+      const bound = yield* boundPost(lead);
+      if (bound !== undefined) {
+        if (bound.postId === undefined || !drafts.some((one) => one.postId === bound.postId))
+          return yield* invalid(POST_FIRST);
+        if (drafts.some((one) => one.postId !== bound.postId)) return yield* invalid(POST_ALONE);
+      }
+      if (drafts.length === 0)
+        return yield* invalid(
+          `${group.label} has no drafts still to come. Save some with social_draft first.`,
+        );
+      const clock = { zone: yield* ownerZone(lead.orgId), locale: yield* textLocale(lead.orgId) };
+      const title =
+        input.title?.trim().slice(0, 120) ||
+        `${group.label}: ${drafts.length} post${drafts.length === 1 ? "" : "s"} from ${whenLabel(drafts[0]!.atMs, clock).split(" · ")[0]}`;
+      const card = yield* Cards.writeWeekCard({
+        orgId: lead.orgId,
+        agentId: lead.agentId,
+        wakeupId: lead.wakeupId,
+        group,
+        drafts,
+        title,
+      });
+      if (bound?.postId !== undefined)
+        yield* recordPostCard(lead.orgId, bound.questionId, bound.postId, card.cardId);
+      return { ...card, group: group.label };
     }).pipe(
-      // The card that carries an approval's bound post is recorded beside it.
-      Effect.tap((card) =>
-        bound?.postId === undefined
-          ? Effect.void
-          : recordPostCard(lead.orgId, bound.questionId, bound.postId, card.cardId),
-      ),
       sql.withTransaction,
+      Effect.scoped,
       Effect.provide(context),
       Effect.tapError((error) =>
         isKinError(error) ? Effect.void : Effect.logWarning("Kin social card failed", { error }),
@@ -999,9 +1027,9 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     );
     return {
       cardId: made.cardId,
-      group: group.label,
+      group: made.group,
       posts: made.card.posts.length,
-      said: "The card is in your chat with the owner. Nothing is scheduled until they tap Confirm.",
+      said: "The card is in this chat. Nothing is scheduled until the owner or a co-owner taps Confirm.",
     };
   });
 
@@ -1012,9 +1040,12 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     if (atMs === undefined)
       return yield* invalid("at is a time with its offset, such as 2026-11-18T19:00:00+05:30.");
     if (atMs < now) return yield* invalid("at is in the past.");
-    const media = input.media === undefined ? null : yield* mediaFile(lead.orgId, input.media);
+    const lane = yield* turnChat(lead);
+    if (lane === undefined) return yield* notAllowed("Social's pack needs a chat.");
     const packId = newId("pk_");
     const made = yield* Effect.gen(function* () {
+      const media =
+        input.media === undefined ? null : yield* mediaFile(lead.orgId, input.media, lane.chatId);
       yield* sql`INSERT INTO kin_social_posts (org_id, post_id, kind, where_text, caption, media_json,
             at_ms, state, agent_id, created_at, updated_at)
           VALUES (${lead.orgId}, ${packId}, 'pack', ${input.where}, ${input.caption},
@@ -1022,6 +1053,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
       return yield* Cards.writePackCard({
         orgId: lead.orgId,
         agentId: lead.agentId,
+        wakeupId: lead.wakeupId,
         packId,
         where: input.where,
         why: input.why,
@@ -1032,6 +1064,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
       });
     }).pipe(
       sql.withTransaction,
+      Effect.scoped,
       Effect.provide(context),
       Effect.tapError((error) =>
         isKinError(error) ? Effect.void : Effect.logWarning("Kin social pack failed", { error }),

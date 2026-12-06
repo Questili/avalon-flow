@@ -2,6 +2,7 @@ import {
   KIN_GROUP_TITLE_MAX_LENGTH,
   KIN_TEAM_ROOM_TEAM_ID,
   KinChatError,
+  kinIsPeopleChat,
   type KinAgentId,
   type KinChatMembersResult,
   type KinMemberId,
@@ -27,6 +28,27 @@ type GroupMember = KinChatMembersResult["members"][number];
 export const kinGroupTakesAdds = (chat: { readonly teamId: string | null }) =>
   chat.teamId !== KIN_TEAM_ROOM_TEAM_ID;
 
+/**
+ * Whether the viewer is offered a group's rename, answerer, add, remove, clear and delete: an
+ * owner-level member, where the host says so. The host decides again on every call.
+ */
+export function kinGroupManaged(
+  group: Pick<KinChatMembersResult, "chat" | "members" | "canManage">,
+  viewer: { readonly personId: string | null; readonly ownerLevel: boolean },
+): boolean {
+  if (!viewer.ownerLevel || group.chat.kind === "direct" || kinIsPeopleChat(group.chat))
+    return false;
+  const mine = group.members.find(
+    (member) =>
+      member.leftAt === null &&
+      member.principal._tag === "person" &&
+      member.principal.personId === viewer.personId,
+  );
+  if (mine === undefined) return false;
+  // An older host doesn't say; there only the group's maker could change it.
+  return group.canManage ?? mine.role === "owner";
+}
+
 /** A group's name as the host will store it, or what to fix. */
 export function kinGroupNameCheck(
   name: string,
@@ -42,13 +64,12 @@ export function kinGroupNameCheck(
 
 const isChatError = Schema.is(KinChatError);
 
-/** Why a group change didn't happen, in the owner's words. `doing` reads "rename this group". */
+/** Why a group change didn't happen; a refusal in the host's words. `doing`: "rename this group". */
 export function kinGroupProblem(error: unknown, doing: string): string {
   if (isChatError(error) && error.reason === "limit") return "This group is full.";
   if (isChatError(error) && error.reason === "disabled")
     return "Avalon Flow is turned off on this server.";
   return kinFailureText(error, `Couldn't ${doing}.`, {
-    refused: `Only the group's owner can ${doing}.`,
     gone: "That group, agent or person is no longer here.",
     device: `This device isn't allowed to ${doing}.`,
   });
@@ -64,6 +85,8 @@ export interface KinGroupMemberView {
   readonly principal: KinPrincipal;
   /** The lead that answers a message naming no one. */
   readonly answers: boolean;
+  /** The viewer's own row, which offers no Remove: once out, they can't add themselves back. */
+  readonly you: boolean;
   /** An agent its owner retired: still listed, and it answers nothing. */
   readonly retired: boolean;
 }
@@ -124,6 +147,7 @@ export function kinGroupMemberViews(
           avatar: avatarOf(principal, member.displayName),
           principal,
           answers,
+          you,
           retired,
         };
       })

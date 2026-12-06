@@ -1,9 +1,32 @@
-import type { KinMessage } from "@t3tools/contracts";
+import {
+  kinIsPeopleChat,
+  type KinChat,
+  type KinMessage,
+  type KinPersonId,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import type * as SqlClient from "effect/sql/SqlClient";
+import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
-import { ownerLevelSql } from "../people/KinAccess.ts";
+import { isOwnerLevelSql, ownerLevelSql } from "../people/KinAccess.ts";
+
+export const canManageGroup = Effect.fn("KinChatSharing.canManageGroup")(function* (
+  chat: Pick<KinChat, "orgId" | "chatId" | "kind" | "teamId">,
+  personId: KinPersonId,
+) {
+  if (chat.kind === "direct" || kinIsPeopleChat(chat)) return false;
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql`SELECT 1 FROM kin_people p
+    WHERE p.org_id = ${chat.orgId} AND p.person_id = ${personId} AND p.removed_at IS NULL
+      AND ${sql.literal(isOwnerLevelSql("p"))}
+      AND EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = p.org_id
+        AND m.chat_id = ${chat.chatId} AND m.principal_kind = 'person' AND m.role = 'owner')
+      AND EXISTS (SELECT 1 FROM kin_chat_members mine WHERE mine.org_id = p.org_id
+        AND mine.chat_id = ${chat.chatId} AND mine.principal_kind = 'person'
+        AND mine.person_id = p.person_id AND mine.left_at IS NULL)
+    LIMIT 1`;
+  return row !== undefined;
+});
 
 /**
  * SQL over trusted column names: `person` is not the chat's owner, its `owner` member. Every
