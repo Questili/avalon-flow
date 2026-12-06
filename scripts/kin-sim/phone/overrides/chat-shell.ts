@@ -100,7 +100,7 @@ export const overrides: Readonly<Record<string, PhoneOverride>> = {
   "phone.chat.empty-say-hello": chat("Say hello"),
   "phone.chat.unpaired": {
     route: "kin/8cf4b9de-2509-4569-85f8-ad21d6dbb39b/{orgId}/chats/{chiefChat}",
-    witness: { text: "This phone isn't connected to that Avalon Flow" },
+    witness: { text: "This phone isn't connected to that Avalon Flow", unobscured: true },
   },
   "phone.update.updating": {
     unavailable:

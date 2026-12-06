@@ -464,7 +464,10 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
   ),
   "chat.group-stop-notice": recipe(
     chief,
-    "All agents are stopped. Messages wait until you resume them in Settings.",
+    {
+      text: "All agents are stopped. Messages wait until you resume them in Settings.",
+      unobscured: true,
+    },
     {
       resolveRoute: async (sim, link) => {
         const id = await printableGroup(sim, "Ambermill stop notice", { agents: true });

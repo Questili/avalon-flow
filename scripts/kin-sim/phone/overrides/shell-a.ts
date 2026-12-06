@@ -12,7 +12,7 @@ const shell: Readonly<Record<string, PhoneOverride>> = {
   ...collectionRecipes,
   "appearance.ready": recipe(
     "settings/kin",
-    { text: "Text size", scroll: "down", inViewport: true },
+    { text: "Text size", type: "Slider", scroll: "down", inViewport: true },
     {
       steps: steps(scrollTo("Appearance"), tap("Appearance")),
     },
