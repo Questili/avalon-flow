@@ -122,6 +122,7 @@ function inferKind(origin: string, oldKind: string, view: string, condition: str
   if (/(?:\.status|\.state) (?:===|!==)/.test(condition)) return "status";
   if (/(?:Notice|Alert|Error|Banner|Failed)/.test(view) && problem) return "failed";
   if (/^(?:loading|empty|many|failed|streaming|offline|pending)$/.test(oldKind)) return "variant";
+  if (oldKind === "first-run" && /\.isNew\b/.test(condition)) return "editing";
   if (oldKind === "first-run" && /^!/.test(condition)) return "variant";
   return oldKind;
 }

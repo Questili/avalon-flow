@@ -216,11 +216,20 @@ export function explainBranch(node: ts.Node, kind: string, resolver: CauseResolv
       : undefined) ??
     (nearest ? (nearest.positive ? "" : "not ") + textOf(nearest.condition) : undefined);
   const opening = ["dialog", "sheet", "menu", "popover"].includes(kind) && input === undefined;
+  let catchesFailure = false;
+  if (kind === "toast")
+    for (let parent = node.parent; parent && !ts.isFunctionLike(parent); parent = parent.parent)
+      if (ts.isCatchClause(parent)) {
+        catchesFailure = true;
+        break;
+      }
   const outcome = priorFailureGuard
     ? priorFailureGuard.positive
       ? textOf(priorFailureGuard.condition)
       : `not (${textOf(priorFailureGuard.condition)})`
-    : undefined;
+    : catchesFailure
+      ? "the attempted operation throws"
+      : undefined;
   const condition = input
     ? `Rendered when ${input}${outcome ? ` and ${outcome}` : ""}.`
     : opening

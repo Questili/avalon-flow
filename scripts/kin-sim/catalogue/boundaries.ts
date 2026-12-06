@@ -140,7 +140,7 @@ export function boundaryStates(read: (path: string) => string | undefined): Inve
       roleEvidence:
         "Invoice document action is behind the invoice command permission on the Money screen.",
       prerequisite:
-        "Invented invoice and template, HTTP response control, and a browser with an enabled PDF renderer.",
+        "Invented invoice and template, a valid preview RPC result, and a browser with an enabled PDF renderer.",
     },
     [
       [
@@ -148,21 +148,21 @@ export function boundaryStates(read: (path: string) => string | undefined): Inve
         "ready:document",
         "Invoice pages painted inside the preview",
         "src={shown.url}",
-        "Return actual PDF bytes for the preview reference; verify the document pixels, not just the iframe or toolbar.",
+        "kin.docs.render returns a preview file with PDF bytes; verify that its local blob paints, not just the iframe or toolbar.",
       ],
       [
-        "invoice-actions-result.pdf-http-failed",
+        "invoice-actions-result.pdf-preview-missing",
         "failed:document",
         "Invoice preview failed",
         "{KIN_INVOICES.previewFailed}",
-        "Generate preview successfully, then reject or truncate the HTTP PDF body so loading the blob fails.",
+        "kin.docs.render succeeds but answers with no preview files; the invoice dialog shows its preview failure.",
       ],
       [
-        "invoice-actions-result.pdf-http-wait",
+        "invoice-actions-result.pdf-preview-wait",
         "loading:document",
         "Preparing the preview",
         "{KIN_INVOICES.previewing}",
-        "Hold the preview file HTTP response while the preview action remains busy.",
+        "Hold the kin.docs.render response while the preview action remains busy; the preview uses a local blob, not a second HTTP fetch.",
       ],
     ],
   );
