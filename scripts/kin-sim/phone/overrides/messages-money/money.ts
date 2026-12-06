@@ -20,7 +20,6 @@ import {
 } from "./steps.ts";
 
 const invoices = `${root}/lists/invoices`;
-const expenses = `${root}/lists/expenses`;
 const invoice = `${root}/work/INV-1`;
 const company = `${root}/company`;
 const look = [...money, ...reveal("To look at")];
@@ -32,13 +31,14 @@ const forecastLabel = "Next 30 days";
 const forecast = [...money, ...reveal(forecastLabel)];
 const invoicePdf = [tap("More"), tap("Make its PDF")];
 const add = (label: string): readonly PhoneStep[] => [...money, tap("Add"), tap(label)];
-const expense = [tap("New expense")];
+const expense = add("Expense");
 const expenseFields = [
   ...expense,
   type("What it was", "Draft stock for the proof run"),
   type("Amount", "1250"),
 ];
-const openBillFix = [...reveal("Fix and keep")];
+const billBatch = `${root}/bills?batch=sim-paper-week`;
+const openBillFix = reveal("Fix and keep: Moss Paperworks");
 const seek = (label: string): PhoneStep => ({ do: "scroll", target: contains(label) });
 const sayWho = [...money, ...reveal("Say who paid"), tap("Meera Iyer")];
 const namePartner = [...sayWho, tap("Still owed")];
@@ -49,7 +49,10 @@ const bankList = on(company, [seek("Couldn't load bank alert addresses")], {
   type: "Button",
   alongside: [{ text: "Try again", type: "Button", inViewport: true }],
 });
-const bankAdd = [seek("Add address"), tap("Add address")];
+const bankAdd: readonly PhoneStep[] = [
+  seek("Add address"),
+  { do: "tap", target: 'label="Add address" role="button"' },
+];
 const invoiceDeclares = on(invoice, []);
 const preview = on(invoice, [...invoicePdf, tap("Preview")]);
 const entryList = on(invoices, []);
@@ -79,7 +82,12 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
   ]),
   "bank-senders.add-form": on(company, bankAdd, "Nothing is marked paid without a tap."),
   "bank-senders.busy": bankList,
-  "bank-senders.conflict": on(company, [seek("This changed while you were looking")]),
+  "bank-senders.conflict": on(company, [], {
+    text: "This changed while you were looking at it.",
+    scroll: "down",
+    minimumHeight: 28,
+    withoutText: ["Couldn't load bank alert addresses. Try again."],
+  }),
   "bank-senders.invalid": on(company, [seek("This money request did not complete.")]),
   "bank-senders.loading": on(
     company,
@@ -89,11 +97,13 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
   "bank-senders.offline": bankList,
   "bank-senders.one": on(company, [seek("balance-notifications@cedar-mutual.example")]),
   "bank-senders.ready": on(company, [seek("Waiting for the owner")]),
-  "bank-senders.remove-confirm": on(
-    company,
-    [...reveal("Remove")],
-    alert("Remove balance-notifications@cedar-mutual.example?"),
-  ),
+  "bank-senders.remove-confirm": on(company, [...reveal("Remove")], {
+    text: "Remove balance-notifications@cedar-mutual.example?",
+    alongside: [
+      { text: "Remove address", type: "Button" },
+      { text: "Cancel", type: "Button" },
+    ],
+  }),
   "bank-senders.remove-refused": on(company, [...reveal("Remove"), tap("Remove address")]),
   "bank.reconciliation": on(finance, []),
   "bank.reconciliation-superseded": on(finance, []),
@@ -103,34 +113,54 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
     seek("Not counted yet"),
   ]),
   "behind.empty": onMoney([...money, ...reveal("Rhea Kapoor is owed")]),
-  "behind.many": onMoney([...money, ...reveal("Rhea Kapoor is owed")]),
+  "behind.many": onMoney([...money, ...reveal("Rhea Kapoor is owed")], {
+    text: "160 expenses they paid",
+    alongside: [{ text: "Paper swatches – order 1", inViewport: true }],
+  }),
   "behind.one": onMoney([...money, ...reveal("Rhea Kapoor is owed")]),
-  "bills.batch-fix": on(`${root}/bills`, openBillFix, "Moss Paperworks"),
-  "bills.fix-date-required": on(`${root}/bills`, [...openBillFix, tap("Keep")]),
-  "bills.fix-discard": on(
-    `${root}/bills`,
-    [...openBillFix, type("Amount", "740"), tap("Cancel")],
-    alert("Discard this expense?"),
-  ),
-  "bills.fix-save-refused": on(`${root}/bills`, undefined),
+  "bills.batch-fix": on(billBatch, openBillFix, {
+    text: "Still needed: date",
+    alongside: [{ text: "Keep", type: "Button", inViewport: true }],
+  }),
+  "bills.fix-date-required": on(billBatch, [...openBillFix, tap("Keep")]),
+  "bills.fix-discard": on(billBatch, [...openBillFix, type("Amount", "740"), tap("Close")], {
+    text: "Discard this expense?",
+    alongside: [{ text: "Discard", type: "Button" }],
+  }),
+  "bills.fix-save-refused": on(billBatch, [
+    ...openBillFix,
+    ...reveal("Date"),
+    ...reveal("Today"),
+    tap("Keep"),
+  ]),
   "budget.form": onMoney(add("Set a budget")),
   "budget.form-problem": onMoney([...add("Set a budget"), tap("Save budget")]),
+  "budget.read-conflict": onMoney(budgets, {
+    text: "This changed while you were looking at it.",
+    alongside: [{ text: "Budgets", type: "Button", expanded: true, inViewport: true }],
+    minimumHeight: 28,
+  }),
+  "budget.read-invalid": onMoney(budgets, {
+    text: "This money request did not complete.",
+    alongside: [{ text: "Budgets", type: "Button", expanded: true, inViewport: true }],
+  }),
   "budget.remove-confirm": onMoney(
     [...budgets, ...reveal("Paper Room"), ...reveal("Remove budget")],
-    alert("Remove this budget?"),
+    {
+      text: "Remove this budget?",
+      alongside: [
+        { text: "Remove budget", type: "Button" },
+        { text: "Cancel", type: "Button" },
+      ],
+    },
   ),
-  "expense.discard": on(
-    expenses,
-    [...expenseFields, tap("Cancel")],
-    alert("Discard this expense?"),
-  ),
-  "expense.new": on(expenses, expense, "What it was"),
-  "expense.save-pending": on(
-    expenses,
-    [...expenseFields, tap("Save expense")],
-    held("Save expense"),
-  ),
-  "expense.save-refused": on(expenses, [...expenseFields, tap("Save expense")]),
+  "expense.discard": onMoney([...expenseFields, tap("Close")], {
+    text: "Discard this expense?",
+    alongside: [{ text: "Discard", type: "Button" }],
+  }),
+  "expense.new": onMoney(expense, "What it was"),
+  "expense.save-pending": onMoney([...expenseFields, tap("Save expense")], held("Save expense")),
+  "expense.save-refused": onMoney([...expenseFields, tap("Save expense")]),
   "home.bank-estimate": onMoney(money, "Estimate"),
   "home.goals": onMoney([...more, ...reveal("Goals")], {
     text: "Goals",
@@ -323,6 +353,7 @@ export function moneyOverride(scenario: SimScenario): PhoneOverride | undefined 
     recipe &&
     "route" in recipe &&
     (name === "bank-senders.busy" ||
+      name === "bank-senders.conflict" ||
       name === "bank-senders.offline" ||
       name === "receipts.empty-fold-hidden")
   ) {
