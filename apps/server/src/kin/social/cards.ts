@@ -21,14 +21,24 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { resolveAttachmentRelativePath } from "../../attachmentPaths.ts";
+import {
+  attachmentFileExtension,
+  createAttachmentId,
+  parseAttachmentFileExtension,
+  resolveAttachmentPathById,
+} from "../../attachmentStore.ts";
+import { ServerConfig } from "../../config.ts";
+import { KIN_ATTACHMENT_ID_PREFIX } from "../chat/attachmentIds.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { effectiveAudience, turnChat } from "../lead/Audience.ts";
-import { chatShared } from "../chat/sharing.ts";
+import { chatShared, readableFrom } from "../chat/sharing.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { textLocale, type TextClock } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
@@ -99,6 +109,7 @@ const cardPost = (
   group: GroupRow | undefined,
   clock: TextClock,
   now: number,
+  media: KinSocialMedia | null,
 ): KinSocialCardPost | undefined => {
   const account =
     group === undefined
@@ -115,7 +126,7 @@ const cardPost = (
     postId: post.postId,
     account,
     caption: post.caption,
-    media: mediaOf(post),
+    media,
     at: iso(post.atMs),
     when: whenLabel(post.atMs, clock),
     state,
@@ -135,14 +146,22 @@ const weekState = Effect.fn("KinSocialCards.weekState")(function* (
   cardId: string,
   previous: Pick<
     KinSocialWeekCard,
-    "groupId" | "group" | "title" | "confirmedAt" | "clientReview" | "replaced"
+    "groupId" | "group" | "title" | "confirmedAt" | "clientReview" | "replaced" | "posts"
   >,
+  copied = new Map<string, KinSocialMedia>(),
 ) {
   const now = yield* Clock.currentTimeMillis;
   const clock = { zone: yield* ownerZone(orgId), locale: yield* textLocale(orgId) };
   const group = yield* ownerLevelGroup(orgId, previous.groupId);
   const rows = yield* postsOfCard(orgId, cardId);
-  const posts = rows.flatMap((row) => cardPost(row, group, clock, now) ?? []);
+  const shown = new Map(previous.posts.map((post) => [post.postId, post.media]));
+  const posts = rows.flatMap((row) => {
+    const source = mediaOf(row);
+    const media =
+      shown.get(row.postId) ??
+      (source === null ? null : (copied.get(source.attachmentId) ?? source));
+    return cardPost(row, group, clock, now, media) ?? [];
+  });
   const proposed = rows.filter((row) => row.state === "proposed");
   return {
     text: WEEK_TEXT,
@@ -225,25 +244,33 @@ export const writeWeekCard = Effect.fn("KinSocialCards.writeWeek")(function* (in
     createdAt: at,
     editedAt: null,
   });
-  // The card's pictures are read as this message's, so the owner's screens may show them.
-  const files = new Set(input.drafts.flatMap((draft) => mediaOf(draft)?.attachmentId ?? []));
-  for (const attachmentId of files)
-    yield* showFile({ orgId: input.orgId, chatId, messageId: message.messageId, attachmentId });
+  const media = new Map<string, KinSocialMedia>();
+  for (const row of input.drafts) {
+    const source = mediaOf(row);
+    if (source !== null && !media.has(source.attachmentId))
+      media.set(source.attachmentId, yield* showFile(message, source));
+  }
   const ids = input.drafts.map((draft) => draft.postId);
   yield* sql`UPDATE kin_social_posts SET state = 'proposed', card_id = ${widgetId},
       updated_at = ${now}
     WHERE org_id = ${input.orgId} AND post_id IN ${sql.in(ids)}`;
-  const card = yield* weekState(input.orgId, widgetId, {
-    groupId: input.group.groupId,
-    group: { kind: input.group.partyId === null ? "own" : "client", label: input.group.label },
-    title: input.title,
-    confirmedAt: null,
-    clientReview:
-      input.group.partyId === null
-        ? null
-        : { ok: false, notedAt: null, preview: null, making: false },
-    replaced: false,
-  });
+  const card = yield* weekState(
+    input.orgId,
+    widgetId,
+    {
+      groupId: input.group.groupId,
+      group: { kind: input.group.partyId === null ? "own" : "client", label: input.group.label },
+      title: input.title,
+      confirmedAt: null,
+      clientReview:
+        input.group.partyId === null
+          ? null
+          : { ok: false, notedAt: null, preview: null, making: false },
+      replaced: false,
+      posts: [],
+    },
+    media,
+  );
   const widget = {
     orgId: input.orgId,
     chatId,
@@ -329,6 +356,7 @@ export const applyWeekTap = Effect.fn("KinSocialCards.applyWeek")(function* (
   widget: KinWidget,
   tap: Effect.Success<ReturnType<typeof describeWeekTap>>,
   personId: string,
+  canReadMedia: (attachmentId: string) => Effect.Effect<boolean>,
 ) {
   yield* ownerTap(widget, personId);
   if (
@@ -369,6 +397,10 @@ export const applyWeekTap = Effect.fn("KinSocialCards.applyWeek")(function* (
         return yield* invalid(
           "The posts changed since this card was drawn. Look again, then Confirm.",
         );
+      for (const { media } of card.posts) {
+        if (media !== null && !(yield* canReadMedia(media.attachmentId)))
+          return yield* unavailableMedia();
+      }
       const group = yield* ownerLevelGroup(orgId, card.groupId);
       if (group === undefined)
         return yield* invalid(
@@ -407,6 +439,9 @@ export const applyWeekTap = Effect.fn("KinSocialCards.applyWeek")(function* (
     }
     case "retry": {
       if (row?.state !== "failed") return yield* invalid("Only a failed post can be retried.");
+      const media = card.posts.find((post) => post.postId === row.postId)?.media;
+      if (media !== undefined && media !== null && !(yield* canReadMedia(media.attachmentId)))
+        return yield* unavailableMedia();
       // A fresh go-ahead: confirmed now, so a post whose time passed goes out now. attempt_at stays,
       // so an Undo still finds what an earlier attempt may have made.
       yield* sql`UPDATE kin_social_posts SET state = 'scheduling', reason = NULL,
@@ -431,20 +466,63 @@ export const applyWeekTap = Effect.fn("KinSocialCards.applyWeek")(function* (
   return { state, closed: done && state.confirmedAt !== null };
 });
 
-/**
- * A file belongs to one message. A picture sent in a chat stays that message's and the card shows
- * it from there; only a file no message holds yet (a preview Kin made) becomes the card's.
- */
-const showFile = Effect.fn("KinSocialCards.showFile")(function* (input: {
-  readonly orgId: KinOrgId;
-  readonly chatId: KinChatId;
-  readonly messageId: KinMessageId;
-  readonly attachmentId: string;
-}) {
+const unavailableMedia = () =>
+  invalid(
+    "Avalon Flow can't open a picture or video for this card. Re-attach it in this chat and ask Social for a new card.",
+  );
+
+/** A cross-chat copy belongs to the card's message, never to the uploader's chat. */
+const showFile = Effect.fn("KinSocialCards.showFile")(function* (
+  card: Pick<KinWidget, "orgId" | "chatId" | "messageId">,
+  media: KinSocialMedia,
+) {
   const sql = yield* SqlClient.SqlClient;
-  const held = yield* sql`SELECT 1 FROM kin_message_attachments
-    WHERE attachment_id = ${input.attachmentId} LIMIT 1`;
-  if (held.length === 0) yield* (yield* KinChatRepository).attachCardFile(input);
+  const { attachmentsDir } = yield* ServerConfig;
+  const fs = yield* FileSystem.FileSystem;
+  const [source] = yield* sql<{ here: number }>`SELECT
+      (a.chat_id = ${card.chatId} AND NOT EXISTS (
+        SELECT 1 FROM kin_chat_members reader
+        WHERE reader.org_id = a.org_id AND reader.chat_id = a.chat_id
+          AND reader.principal_kind = 'person' AND reader.left_at IS NULL
+          AND NOT ${readableFrom(sql, card.orgId, sql`COALESCE(reader.joined_seq, 0)`)}
+      )) AS here
+    FROM kin_message_attachments a
+    JOIN kin_messages USING (org_id, chat_id, message_id)
+    WHERE a.org_id = ${card.orgId} AND a.attachment_id = ${media.attachmentId}
+      AND kin_messages.status <> 'deleted'`;
+  const path = resolveAttachmentPathById({ attachmentsDir, attachmentId: media.attachmentId });
+  if (source === undefined || path === null) return yield* unavailableMedia();
+  if (source.here === 1) return media;
+
+  const extension = attachmentFileExtension(path);
+  const attachmentId = createAttachmentId(
+    KIN_ATTACHMENT_ID_PREFIX.slice(0, -1),
+    parseAttachmentFileExtension(media.attachmentId) ?? undefined,
+  );
+  const target =
+    attachmentId === null
+      ? null
+      : resolveAttachmentRelativePath({
+          attachmentsDir,
+          relativePath: `${attachmentId}${extension}`,
+        });
+  if (attachmentId === null || target === null) return yield* unavailableMedia();
+  const discard = fs.remove(target, { force: true }).pipe(Effect.ignore);
+  let committed = false;
+  yield* Effect.acquireRelease(
+    fs.copyFile(path, target).pipe(
+      Effect.onError(() => discard),
+      Effect.mapError(unavailableMedia),
+    ),
+    () => (committed ? Effect.void : discard),
+  );
+  yield* (yield* KinChatRepository).attachCardFile({ ...card, attachmentId });
+  yield* sql.afterCommit(
+    Effect.sync(() => {
+      committed = true;
+    }),
+  );
+  return { ...media, attachmentId };
 });
 
 /** A pack: everything to post by hand, in the turn's owner-level chat. */
@@ -485,20 +563,14 @@ export const writePackCard = Effect.fn("KinSocialCards.writePack")(function* (in
     createdAt: at,
     editedAt: null,
   });
-  if (input.media !== null)
-    yield* showFile({
-      orgId: input.orgId,
-      chatId,
-      messageId: message.messageId,
-      attachmentId: input.media.attachmentId,
-    });
+  const media = input.media === null ? null : yield* showFile(message, input.media);
   const state: KinSocialPackCard = {
     text: PACK_TEXT,
     packId: input.packId,
     where: input.where,
     why: input.why,
     caption: input.caption,
-    media: input.media,
+    media,
     at: iso(input.atMs),
     when: whenLabel(input.atMs, {
       zone: yield* ownerZone(input.orgId),

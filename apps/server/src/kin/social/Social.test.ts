@@ -1,12 +1,15 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  AuthKinChatScope,
+  AuthSessionId,
   EnvironmentId,
   KIN_SOCIAL_PACK_CARD,
   KIN_SOCIAL_WEEK_CARD,
   KinAgentId,
   KinChatError,
   KinChatId,
+  type KinAttachment,
   KinMemberId,
   KinPersonId,
   KinSocialPackCard,
@@ -30,6 +33,15 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 
+import {
+  createPendingAttachmentId,
+  parseAttachmentFileExtension,
+  resolveAttachmentPathById,
+} from "../../attachmentStore.ts";
+import { recordTestUploadOwner, testUploadOwner } from "../../assets/AttachmentUpload.testkit.ts";
+import * as DocumentText from "../../provider/DocumentText.ts";
+import * as AttachmentStore from "../chat/KinAttachmentStore.ts";
+import { authorizeAttachmentRead } from "../chat/attachmentAccess.ts";
 import { ServerConfig } from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import * as Chat from "../chat/KinChatService.ts";
@@ -117,6 +129,7 @@ const harness = (renderer: Layer.Layer<never> = Layer.empty) => {
   const layer = socialLayer.pipe(
     Layer.provideMerge(Layer.mergeAll(secrets, identity, http, renderer)),
     Layer.provideMerge(fixture()),
+    Layer.provide(AttachmentStore.layer.pipe(Layer.provide(DocumentText.layer))),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-social-" })),
     Layer.provideMerge(NodeServices.layer),
   );
@@ -872,6 +885,205 @@ it.effect("Social's full seat and confirmation follow the asking owner-level per
     }),
   );
 });
+
+it.effect.each(["owner", "co-owner"] as const)(
+  "shows the %s's Social draft image in the other person's card without sharing their chat",
+  (source) => {
+    const { fake, run } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        const chats = yield* Chat.KinChatService;
+        const sql = yield* SqlClient.SqlClient;
+        const fs = yield* FileSystem.FileSystem;
+        const { attachmentsDir } = yield* ServerConfig;
+        const mate = KinPersonId.make("mate");
+        const member = KinPersonId.make("social-member");
+        yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = ${mate}`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES (${member}, ${orgId}, 'beryl', 'Beryl', ${iso(NOW)}, 'member')`;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        const ownChat = KinChatId.make(`chat-${orgId}`);
+        const mateChat = (yield* chats.createDirect(person(mate)[0]!, { orgId, agentId: lead }))
+          .chatId;
+        const [uploader, sourceChat, reader, targetChat] =
+          source === "owner" ? [owner, ownChat, mate, mateChat] : [mate, mateChat, owner, ownChat];
+        const threadId = scope.thread!.threadId;
+        yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at, chat_id)
+          VALUES (${threadId}, ${orgId}, ${lead}, ${iso(NOW)}, ${sourceChat})`;
+        const startTurn = Effect.fn("test.startTurn")(function* (
+          who: KinPersonId,
+          chatId: KinChatId,
+          attachments?: readonly KinAttachment[],
+        ) {
+          const message = yield* chats.send(person(who)[0]!, {
+            chatId,
+            body: "Plan next week",
+            clientMessageId: `plan-${who}`,
+            attachments,
+            uploader: testUploadOwner(who),
+          });
+          const turn = { orgId, agentId: lead, wakeupId: "turn-1" };
+          yield* sql`UPDATE kin_agent_threads SET chat_id = ${chatId}
+            WHERE org_id = ${orgId} AND thread_id = ${threadId}`;
+          yield* sql`DELETE FROM kin_events WHERE org_id = ${orgId} AND wakeup_id = ${turn.wakeupId}`;
+          yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, wakeup_id)
+            VALUES (${message.messageId}, ${orgId}, ${lead}, 'chat.message', 'P1',
+              ${JSON.stringify({ chatId, messageId: message.messageId })}, 0, 0, 'claimed', ${turn.wakeupId})`;
+          yield* recordAudience(turn, yield* turnAudience(turn));
+          return message;
+        });
+        const bytes = Uint8Array.from(
+          Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jv54AAAAASUVORK5CYII=",
+            "base64",
+          ),
+        );
+        const uploads = yield* Effect.forEach(["launch.png", "extra.png", "private.png"], (name) =>
+          Effect.gen(function* () {
+            const id = createPendingAttachmentId();
+            yield* fs.writeFile(`${attachmentsDir}/${id}.png`, bytes);
+            recordTestUploadOwner(attachmentsDir, id, testUploadOwner(uploader));
+            return {
+              type: "image" as const,
+              id,
+              name,
+              mimeType: "image/png",
+              sizeBytes: bytes.length,
+            };
+          }),
+        );
+        const upload = yield* startTurn(uploader, sourceChat, uploads);
+        const image = upload.attachments![0]!.id;
+        const extra = upload.attachments![1]!.id;
+        const privateFile = upload.attachments![2]!.id;
+
+        const read = Effect.fn("test.readThumbnail")(function* (
+          who: KinPersonId,
+          attachmentId: string,
+        ) {
+          const kin = Option.some(
+            Context.make(
+              KinIdentity,
+              KinIdentity.of({
+                ...(yield* KinIdentity),
+                resolve: () => Effect.succeed(person(who)),
+              }),
+            ).pipe(Context.add(Chat.KinChatService, chats), Context.add(SqlClient.SqlClient, sql)),
+          );
+          return yield* authorizeAttachmentRead(
+            {
+              sessionId: AuthSessionId.make(`session-${who}`),
+              subject: who,
+              method: "browser-session-cookie",
+              scopes: [AuthKinChatScope],
+            },
+            { _tag: "attachment", attachmentId },
+            kin,
+          ).pipe(
+            Effect.as("served"),
+            Effect.catchTags({ AssetAttachmentNotFoundError: () => Effect.succeed("not found") }),
+          );
+        });
+        const post = {
+          group: "our own",
+          account: "instagram",
+          caption: "The spring launch is next week.",
+          media: image,
+          at: iso(NOW + DAY),
+        };
+        const { cardId: packId } = decodeWeekResult(
+          yield* social.pack(scope, {
+            where: "Channel",
+            why: "Not connected",
+            caption: post.caption,
+            media: image,
+            at: post.at,
+            reminderId: null,
+          }),
+        );
+        const pack = decodePack(
+          (yield* sql<{ state: string }>`SELECT state_json AS state FROM kin_widgets
+          WHERE org_id = ${orgId} AND widget_id = ${packId}`)[0]!.state,
+        );
+        assert.equal(yield* read(uploader, pack.media!.attachmentId), "served");
+        assert.equal(yield* read(reader, pack.media!.attachmentId), "not found");
+        assert.equal(yield* read(member, pack.media!.attachmentId), "not found");
+        yield* social.draft(scope, post);
+        yield* social.draft(scope, {
+          ...post,
+          at: iso(NOW + 2 * DAY),
+          caption: "An extra launch post.",
+          media: extra,
+        });
+        assert.equal(yield* read(reader, image), "not found");
+
+        yield* startTurn(reader, targetChat);
+        yield* social.week(scope, { group: post.group });
+        const [first] = yield* weekCard;
+        const cardImage = first!.card.posts[0]!.media!.attachmentId;
+        assert.equal(yield* read(reader, cardImage), "served");
+        assert.isNull(
+          parseAttachmentFileExtension(cardImage),
+          "the asset route treats suffixed IDs as downloads",
+        );
+        assert.equal(yield* read(reader, image), "not found");
+        assert.equal(yield* read(reader, privateFile), "not found");
+        assert.equal(yield* read(member, cardImage), "not found");
+        assert.equal(
+          yield* failure(
+            chats.history(person(reader), { chatId: sourceChat, beforeSeq: 100, limit: 20 }),
+          ),
+          "Avalon Flow record not found.",
+        );
+        const cardPath = resolveAttachmentPathById({ attachmentsDir, attachmentId: cardImage });
+        assert.isNotNull(cardPath);
+        assert.deepStrictEqual(yield* fs.readFile(cardPath!), bytes);
+
+        yield* at(NOW + 1);
+        const extraPath = resolveAttachmentPathById({ attachmentsDir, attachmentId: extra });
+        assert.isNotNull(extraPath);
+        yield* fs.rename(extraPath!, `${extraPath}.hidden`);
+        const before = (yield* fs.readDirectory(attachmentsDir)).toSorted();
+        assert.match(yield* failure(social.week(scope, { group: post.group })), /can't open/);
+        assert.deepStrictEqual((yield* fs.readDirectory(attachmentsDir)).toSorted(), before);
+        assert.lengthOf(yield* weekCard, 1);
+        yield* fs.rename(`${extraPath}.hidden`, extraPath!);
+        yield* social.week(scope, { group: post.group });
+        const [replaced, replacement] = yield* weekCard;
+        assert.isTrue(replaced!.card.replaced);
+        assert.equal(yield* read(reader, cardImage), "served");
+        const toRemove = replacement!.card.posts[1]!;
+        const removedImage = toRemove.media!.attachmentId;
+        assert.equal(yield* read(reader, removedImage), "served");
+        yield* tap(replacement!, "remove", toRemove.postId, reader);
+        const latest = (yield* weekCard).at(-1)!;
+        assert.equal(latest.card.posts[1]!.state, "removed");
+        assert.equal(yield* read(reader, removedImage), "served");
+        const latestImage = latest.card.posts[0]!.media!.attachmentId;
+        assert.equal(yield* read(reader, latestImage), "served");
+        const latestPath = resolveAttachmentPathById({ attachmentsDir, attachmentId: latestImage });
+        assert.isNotNull(latestPath);
+        yield* fs.rename(latestPath!, `${latestPath}.hidden`);
+        assert.match(
+          yield* failure(tap(latest, "confirm", latest.card.digest, reader)),
+          /can't open/,
+        );
+        yield* social.runDue;
+        assert.lengthOf(fake.load().posts, 0);
+        yield* fs.rename(`${latestPath}.hidden`, latestPath!);
+        yield* tap(latest, "confirm", latest.card.digest, reader);
+        yield* social.runDue;
+        assert.lengthOf(fake.load().posts, 1);
+        const updated = (yield* weekCard).at(-1)!;
+        assert.equal(updated.card.posts[0]!.media!.attachmentId, latestImage);
+        assert.equal(yield* read(reader, latestImage), "served");
+      }),
+    );
+  },
+);
 
 it.effect("refuses Social's tools to any other agent and confirms only safe times", () => {
   const { fake, run } = harness();

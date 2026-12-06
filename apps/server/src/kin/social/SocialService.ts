@@ -213,6 +213,8 @@ export class KinSocial extends Context.Service<
 >()("t3/kin/social/SocialService/KinSocial") {}
 
 type Ctx =
+  | FileSystem.FileSystem
+  | ServerConfig
   | SqlClient.SqlClient
   | KinChatRepository
   | KinChatHub
@@ -1014,6 +1016,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
       return { ...card, group: group.label };
     }).pipe(
       sql.withTransaction,
+      Effect.scoped,
       Effect.provide(context),
       Effect.tapError((error) =>
         isKinError(error) ? Effect.void : Effect.logWarning("Kin social card failed", { error }),
@@ -1039,10 +1042,10 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     if (atMs < now) return yield* invalid("at is in the past.");
     const lane = yield* turnChat(lead);
     if (lane === undefined) return yield* notAllowed("Social's pack needs a chat.");
-    const media =
-      input.media === undefined ? null : yield* mediaFile(lead.orgId, input.media, lane.chatId);
     const packId = newId("pk_");
     const made = yield* Effect.gen(function* () {
+      const media =
+        input.media === undefined ? null : yield* mediaFile(lead.orgId, input.media, lane.chatId);
       yield* sql`INSERT INTO kin_social_posts (org_id, post_id, kind, where_text, caption, media_json,
             at_ms, state, agent_id, created_at, updated_at)
           VALUES (${lead.orgId}, ${packId}, 'pack', ${input.where}, ${input.caption},
@@ -1061,6 +1064,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
       });
     }).pipe(
       sql.withTransaction,
+      Effect.scoped,
       Effect.provide(context),
       Effect.tapError((error) =>
         isKinError(error) ? Effect.void : Effect.logWarning("Kin social pack failed", { error }),

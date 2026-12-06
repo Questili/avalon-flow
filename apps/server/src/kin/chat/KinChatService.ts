@@ -1,3 +1,5 @@
+import { resolveAttachmentPathById } from "../../attachmentStore.ts";
+import { ServerConfig } from "../../config.ts";
 import { capText } from "../text.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { laneFor } from "../reply/replyLane.ts";
@@ -915,6 +917,7 @@ const make = Effect.gen(function* () {
   });
   // Absent where no attachments directory exists; a send with files is then refused.
   const attachmentStore = yield* Effect.serviceOption(KinAttachmentStore);
+  const serverConfig = yield* Effect.serviceOption(ServerConfig);
   const stop = yield* Effect.serviceOption(KinStop);
   const identities = yield* Effect.serviceOption(KinIdentity);
   // A deferral card's [Start now] hands its work to the lead's queue in the tap's transaction.
@@ -1900,7 +1903,21 @@ const make = Effect.gen(function* () {
       let applied: { readonly state: unknown; readonly closed: boolean } | null = null;
       // The owner's Confirm binds to the posts the card shows; the scheduler hands them over.
       if (socialTap !== null)
-        applied = yield* SocialCards.applyWeekTap(widget, socialTap, identity.personId).pipe(
+        applied = yield* SocialCards.applyWeekTap(
+          widget,
+          socialTap,
+          identity.personId,
+          (attachmentId) =>
+            Option.isNone(serverConfig) ||
+            resolveAttachmentPathById({
+              attachmentsDir: serverConfig.value.attachmentsDir,
+              attachmentId,
+            }) === null
+              ? Effect.succeed(false)
+              : self
+                  .attachmentReadable(identity, attachmentId)
+                  .pipe(Effect.orElseSucceed(() => false)),
+        ).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(Repository.KinChatRepository, repo),
           Effect.provideService(Hub.KinChatHub, hub),
