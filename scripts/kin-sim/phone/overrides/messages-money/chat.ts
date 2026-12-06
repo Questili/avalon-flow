@@ -22,6 +22,11 @@ const scene = (witness: string | PhoneWitness, steps: readonly PhoneStep[] = [],
 const pending = (button: string, steps: readonly PhoneStep[] = [tap(button)], route = chief) =>
   scene(held(button), steps, route);
 
+const withRuleHit = (recipe: ReturnType<typeof scene>, id: string) => ({
+  ...recipe,
+  ruleHits: [id],
+});
+
 const fixtureChat = `${root}/chats/{fixtureChat}`;
 const composer = "Message Chief of staff";
 const prepareComposer: readonly PhoneStep[] = [textWait(composer), { do: "wait" }];
@@ -382,11 +387,20 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   }),
   "reply-footer-standalone": scene("Changed W-2"),
   rtl: scene("النسخة الجديدة جاهزة للمراجعة."),
-  "send-edited-mail-pending": scene("Sending…", [
-    tap("Edit"),
-    type("Mail message", "Please leave the signed cover at the desk."),
-    tap("Send edited mail"),
-  ]),
+  "send-edited-mail-pending": withRuleHit(
+    scene(
+      {
+        text: "Sending…",
+        rendered: { host: "ActivityIndicatorView" },
+      },
+      [
+        tap("Edit"),
+        type("Mail message", "Please leave the signed cover at the desk."),
+        tap("Send edited mail"),
+      ],
+    ),
+    "send-edited-mail-hung",
+  ),
   "send-mail-details": scene({
     text: "Print invoice INV-1.pdf",
     scroll: "up",
@@ -402,11 +416,20 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     minimumHeight: 14,
   }),
   "send-mail-from": scene("Ambermill Accounts", [tap("Change")]),
-  "send-mail-saving": scene("Saving…", [
-    tap("Edit"),
-    type("Mail message", "Please have the matte proof ready after 4:00 on Thursday. Thanks!"),
-    tap("Save"),
-  ]),
+  "send-mail-saving": withRuleHit(
+    scene(
+      {
+        text: "Saving…",
+        rendered: { host: "ActivityIndicatorView" },
+      },
+      [
+        tap("Edit"),
+        type("Mail message", "Please have the matte proof ready after 4:00 on Thursday. Thanks!"),
+        tap("Save"),
+      ],
+    ),
+    "save-mail-edit-pending",
+  ),
   "send-mail-sender-pending": {
     ...scene(
       {
@@ -425,11 +448,24 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     rendered: { text: "Sending", minimumHeight: 14 },
   }),
   "send-mail-sent": scene({ text: "Email sent", scroll: "up" }),
-  "social-action-refused": scene(
-    "The announcement could not be removed. Check the draft before trying again.",
-    reveal("Remove"),
+  "social-action-refused": withRuleHit(
+    scene(
+      {
+        text: "The announcement could not be removed. Check the draft before trying again.",
+        minimumHeight: 14,
+        rendered: {
+          text: "The announcement could not be removed. Check the draft before trying again.",
+          minimumHeight: 14,
+        },
+      },
+      reveal("Remove"),
+    ),
+    "remove-post-refused",
   ),
-  "social-action-stale": scene("This card changed", [tap("Remove")]),
+  "social-action-stale": withRuleHit(
+    scene({ text: "This card changed", minimumHeight: 14 }, [tap("Remove")]),
+    "remove-post-stale",
+  ),
   "social-client-ok-pending": scene({ text: "Lumen Grove said OK", enabled: false }, [
     { do: "tap", target: 'label="Lumen Grove said OK" role="switch"' },
   ]),
