@@ -5,6 +5,7 @@ export type PhoneOverride =
   | {
       readonly route: string;
       readonly witness: PhoneWitness;
+      readonly setup?: SimScenario["setup"];
       readonly steps?: SimScenario["steps"];
       readonly settle?: SimScenario["settle"];
       readonly rules?: SimScenario["rules"];
