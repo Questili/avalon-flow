@@ -20,6 +20,7 @@ import {
 } from "./steps.ts";
 
 const invoices = `${root}/lists/invoices`;
+const expenses = `${root}/lists/expenses`;
 const invoice = `${root}/work/INV-1`;
 const company = `${root}/company`;
 const look = [...money, ...reveal("To look at")];
@@ -31,7 +32,7 @@ const forecastLabel = "Next 30 days";
 const forecast = [...money, ...reveal(forecastLabel)];
 const invoicePdf = [tap("More"), tap("Make its PDF")];
 const add = (label: string): readonly PhoneStep[] => [...money, tap("Add"), tap(label)];
-const expense = add("Expense");
+const expense = [tap("New expense")];
 const expenseFields = [
   ...expense,
   type("What it was", "Draft stock for the proof run"),
@@ -101,10 +102,18 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
     [...budgets, ...reveal("Paper Room"), ...reveal("Remove budget")],
     alert("Remove this budget?"),
   ),
-  "expense.discard": onMoney([...expenseFields, tap("Cancel")], alert("Discard this expense?")),
-  "expense.new": onMoney(expense, "What it was"),
-  "expense.save-pending": onMoney([...expenseFields, tap("Save expense")], held("Save expense")),
-  "expense.save-refused": onMoney([...expenseFields, tap("Save expense")]),
+  "expense.discard": on(
+    expenses,
+    [...expenseFields, tap("Cancel")],
+    alert("Discard this expense?"),
+  ),
+  "expense.new": on(expenses, expense, "What it was"),
+  "expense.save-pending": on(
+    expenses,
+    [...expenseFields, tap("Save expense")],
+    held("Save expense"),
+  ),
+  "expense.save-refused": on(expenses, [...expenseFields, tap("Save expense")]),
   "home.bank-estimate": onMoney(money, "Estimate"),
   "home.goals": onMoney([...more, ...reveal("Goals")], {
     text: "Goals",
@@ -153,7 +162,7 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
     [tap("New invoice"), type("What it's for", "Proof reprint"), tap("Cancel")],
     alert("Discard this invoice?"),
   ),
-  "invoice.new-no-client": onMoney([...add("Invoice"), tap("Save draft")]),
+  "invoice.new-no-client": on(invoices, [tap("New invoice"), tap("Save draft")]),
   "invoice.no-payments": on(invoice, [seek("No payments yet.")]),
   "invoice.preview-no-file": preview,
   "invoice.preview-pending": preview,
@@ -170,6 +179,10 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
     "Showing Orbit Dental Care",
   ),
   "list.invoices-by-month": on(invoices, [tap("Filters"), tap("Group by"), tap("Month")]),
+  "list.invoices-loading": on(invoices, [], {
+    text: "Loading entries",
+    rendered: { host: "ActivityIndicatorView" },
+  }),
   "list.invoices-table": on(invoices, [tap("Filters"), tap("View"), tap("Table")], "Date"),
   "look.suggested": onMoney([...look, seek("Printed sample pack")]),
   "look.suggested-decline": onMoney(

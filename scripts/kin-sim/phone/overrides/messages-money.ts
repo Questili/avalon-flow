@@ -32,7 +32,11 @@ export function messagesMoneyOverride(scenario: SimScenario): PhoneOverride | un
     messagesMoneyOverrides[scenario.id] ?? moneyOverride(scenario) ?? otherOverride(scenario);
   if (!recipe || "unavailable" in recipe) return recipe;
   if (emptyComposer.has(scenario.id)) {
-    return { ...recipe, rules: [composerBacklog, ...(scenario.rules ?? [])] };
+    return {
+      ...recipe,
+      rules: [composerBacklog, ...(scenario.rules ?? [])],
+      ruleHits: [composerBacklog.id, ...(scenario.rules?.map(({ id }) => id) ?? [])],
+    };
   }
   const setup = freshChatSetup(scenario);
   return {

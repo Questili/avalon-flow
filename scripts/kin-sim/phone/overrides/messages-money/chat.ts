@@ -73,7 +73,10 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   "ask-in-place": scene("Which paper should I set aside for the final proofs?", [
     { do: "tap", target: contains("I asked you a question about the proofs.") },
   ]),
-  "ask-in-place-loading": scene("I left you a private question about the cover proofs."),
+  "ask-in-place-loading": scene(
+    { text: "Asked of you", rendered: { host: "ActivityIndicatorView" } },
+    [{ do: "tap", target: contains("I left you a private question about the cover proofs.") }],
+  ),
   "ask-words": pending("Send", [
     tap("Reply in words"),
     type("What should the printer change?", "Keep the running title clear of the binding."),
