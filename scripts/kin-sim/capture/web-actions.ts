@@ -87,16 +87,20 @@ export async function inViewport(locator: Locator) {
             resolve(false);
             return;
           }
-          const x = rect.left + rect.width / 2;
-          const y = rect.top + rect.height / 2;
-          const top = element.ownerDocument.elementFromPoint(x, y);
-          const computed = getComputedStyle(element);
+          for (let current: Element | null = element; current; current = current.parentElement) {
+            if (Number(getComputedStyle(current).opacity) === 0) {
+              resolve(false);
+              return;
+            }
+          }
           resolve(
-            computed.opacity !== "0" &&
-              (top === null ||
-                element.contains(top) ||
-                top.contains(element) ||
-                computed.pointerEvents === "none"),
+            [0.25, 0.5, 0.75].some((fraction) => {
+              const top = element.ownerDocument.elementFromPoint(
+                rect.left + rect.width * fraction,
+                rect.top + rect.height / 2,
+              );
+              return top !== null && (element.contains(top) || top.contains(element));
+            }),
           );
         });
         observer.observe(element);
@@ -117,22 +121,21 @@ export async function checkAnchor(page: Page, anchor: WebAnchor, viewport = true
     await candidates.first().waitFor({ state: "hidden" });
     return;
   }
-  const first = candidates.first();
+  const matching =
+    anchor.disabled === undefined
+      ? candidates
+      : candidates.and(
+          page.locator(
+            anchor.disabled
+              ? ':disabled, [aria-disabled="true"]'
+              : ':not(:disabled, [aria-disabled="true"])',
+          ),
+        );
+  const first = matching.first();
   await first.waitFor();
-  if (anchor.disabled !== undefined) {
-    await first
-      .and(
-        page.locator(
-          anchor.disabled
-            ? ':disabled, [aria-disabled="true"]'
-            : ':not(:disabled, [aria-disabled="true"])',
-        ),
-      )
-      .waitFor();
-  }
   if (!viewport) return;
   if (anchor.scroll) await first.scrollIntoViewIfNeeded();
-  for (const candidate of await candidates.all()) {
+  for (const candidate of await matching.all()) {
     if (await inViewport(candidate).catch(() => false)) return;
   }
   throw new Error(`Witness outside the viewport or covered: ${anchor.target}`);

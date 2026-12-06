@@ -13,7 +13,7 @@ import { Argument, Command, Flag } from "effect/cli";
 
 import { build as buildGallery } from "../gallery/build.ts";
 import { listScenarios as authoredScenarios } from "../core/scenarios.ts";
-import { gitHead } from "../../kin-verify/instance.ts";
+import { gitHead, instanceOf } from "../../kin-verify/instance.ts";
 import { capturePhonePose } from "../phone/capture.ts";
 import { phoneSession } from "../phone/connection.ts";
 import examples from "./examples/index.ts";
@@ -86,6 +86,7 @@ export interface CaptureOptions {
   readonly onlyAuthored?: boolean;
   readonly auditHost?: boolean;
   readonly noGallery?: boolean;
+  readonly snapshotSeed?: boolean;
   readonly signal?: AbortSignal;
   readonly log?: (message: string) => void;
 }
@@ -210,8 +211,11 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     if (state.rules.length > 0 || state.clock.scale !== 1 || state.offlineUntil !== null)
       throw new Error("Clear simulator rules, restore clock 1, and go online before reusing it");
   }
+  let seedFrom: string | undefined;
   const useHost: typeof usingHost = (name, body) =>
-    reused === undefined ? usingHost(name, body) : body(reused);
+    reused === undefined
+      ? usingHost(name, body, seedFrom ? { from: seedFrom } : undefined)
+      : body(reused);
   const needsDevice =
     options.surface !== "web" && selected.some(({ scenario }) => scenario.open.phone);
   if (needsDevice && (options.surface !== "phone" || !reused))
@@ -357,7 +361,12 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   if (!files.includes(".capture-run"))
     await (await NodeFSP.open(NodePath.join(out, ".capture-run"), "wx", 0o600)).close();
   const lock = NodePath.join(out, ".capture-active");
-  await (await NodeFSP.open(lock, "wx", 0o600)).close();
+  const lease = await NodeFSP.open(lock, "wx", 0o600);
+  try {
+    await lease.writeFile(`${process.pid}\n`);
+  } finally {
+    await lease.close();
+  }
   const workerFailures: unknown[] = [];
   let checkpoint = Promise.resolve();
   let lastCheckpoint = -Infinity;
@@ -390,8 +399,23 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     async () => {
       await writeManifest(out, manifest());
       if (web.length || shared.length) await checkDisk();
-      await runQueue(shared, reused === undefined ? jobs : 1, true);
-      await runQueue(web, reused === undefined ? jobs : 1);
+      const captureWeb = async () => {
+        await runQueue(shared, reused === undefined ? jobs : 1, true);
+        await runQueue(web, reused === undefined ? jobs : 1);
+      };
+      if ((web.length || shared.length) && options.snapshotSeed && !reused) {
+        const name = `webrun-${nonce}-seed`;
+        const directory = NodePath.dirname(instanceOf(name).home);
+        await NodeFSP.mkdir(directory, { recursive: true });
+        await using snapshot = await NodeFSP.mkdtempDisposable(
+          NodePath.join(directory, "webrun-snapshot-"),
+        );
+        await checkDisk();
+        await usingHost(name, async () => undefined, { saveTo: snapshot.path });
+        seedFrom = snapshot.path;
+        await captureWeb();
+        seedFrom = undefined;
+      } else await captureWeb();
       await runQueue(phone, 1);
       await checkpoint;
       const result = manifest();
@@ -461,8 +485,20 @@ const command = Command.make(
     onlyAuthored: Flag.Boolean("only-authored").pipe(Flag.withDefault(false)),
     auditHost: Flag.Boolean("audit-host").pipe(Flag.withDefault(false)),
     noGallery: Flag.Boolean("no-gallery").pipe(Flag.withDefault(false)),
+    snapshotSeed: Flag.Boolean("snapshot-seed").pipe(Flag.withDefault(false)),
   },
-  ({ only, surface, out, jobs, reuseInstance, resume, onlyAuthored, auditHost, noGallery }) =>
+  ({
+    only,
+    surface,
+    out,
+    jobs,
+    reuseInstance,
+    resume,
+    onlyAuthored,
+    auditHost,
+    noGallery,
+    snapshotSeed,
+  }) =>
     Effect.tryPromise({
       try: () =>
         captureCli({
@@ -476,6 +512,7 @@ const command = Command.make(
           onlyAuthored,
           auditHost,
           noGallery,
+          snapshotSeed,
           ...(Option.isSome(reuseInstance) ? { reuseInstance: reuseInstance.value } : {}),
           log: console.log,
         }),

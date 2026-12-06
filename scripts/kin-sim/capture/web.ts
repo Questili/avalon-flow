@@ -227,15 +227,22 @@ export async function runWeb(
         before,
         proof?.setupAfter ? initialHits : undefined,
       );
+      const viewport = page.viewportSize();
+      if (viewport?.width !== pose.width || viewport.height !== pose.height)
+        throw new Error(`Expected ${pose.width}×${pose.height} at capture time`);
+      const dark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
+      if (dark !== (pose.theme === "dark")) throw new Error(`Theme did not reach ${pose.theme}`);
       const note = (await blankPdf(page)) ? "PDF area not drawn by this browser" : undefined;
       const shot = await page.screenshot({
         scale: "css",
         caret: "hide",
-        animations: scenario.motion ? "allow" : "disabled",
+        animations: scenario.motion || proof?.steady === false ? "allow" : "disabled",
       });
+      if (proof?.steady === false)
+        for (const anchor of anchors) await checkAnchor(page, { ...anchor, scroll: false });
+      await audit?.(shot);
       recording = undefined;
       if (motion) await motion.stop();
-      await audit?.(shot);
       const kit = await measure(page, dir, { shot });
       if (note) {
         const file = NodePath.join(dir, "kit.json");

@@ -319,6 +319,7 @@
           refilter();
           renderFilters();
           renderGrid(true);
+          document.querySelector(`select[data-filter="${el.dataset.filter}"]`)?.focus();
         });
         $("#filters").addEventListener("input", (event) => {
           const el = /** @type {HTMLInputElement} */ (event.target);

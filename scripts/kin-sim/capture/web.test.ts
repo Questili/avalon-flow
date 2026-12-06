@@ -55,6 +55,7 @@ describe("web proof", () => {
           <div style="position:relative">
             <p>Covered state</p><div style="position:absolute;inset:0;background:white"></div>
           </div>
+          <div style="opacity:0"><p>Transparent state</p></div>
           <label>Caption <input aria-label="Caption"></label>
           <button type="button" onclick="document.querySelector('#file').click()">Pick file</button>
           <input type="file" id="file" hidden>
@@ -68,6 +69,9 @@ describe("web proof", () => {
         "outside the viewport",
       );
       await expect(checkAnchor(page, { target: "State below the fold" })).rejects.toThrow(
+        "outside the viewport",
+      );
+      await expect(checkAnchor(page, { target: "Transparent state" })).rejects.toThrow(
         "outside the viewport",
       );
       await checkAnchor(page, { target: "State below the fold", scroll: true });
