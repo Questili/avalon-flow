@@ -189,7 +189,7 @@ export function surfaceMeasures(screen: Screen, paint: Paint | null, findings: A
     let parent = screen.nodes[n.parent];
     while (parent !== undefined && parent.bg[3] === 0 && !parent.complex)
       parent = screen.nodes[parent.parent];
-    if (parent !== undefined && !parent.complex) {
+    if (n.bg[3] === 1 && parent !== undefined && !parent.complex) {
       const effective = solidBackground(screen, n.parent);
       if (effective.slice(0, 3).every((v, i) => Math.abs(v - n.bg[i]!) <= 0.5)) {
         const result = { element: ref(n), ancestor: ref(parent), fill: n.fill };

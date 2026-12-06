@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 import type { Page } from "playwright-core";
 import sharp from "sharp";
 import { isInside, LIVE_T3 } from "../../../kin-verify/instance.ts";
-import type { Box, KitFile, Rect } from "../../types.ts";
+import type { Box, Rect, KitFinding } from "../../types.ts";
 import { browserReader, type Screen } from "./dom.ts";
 import { focusMeasures } from "./focus.ts";
 import { ref, spacingAndButtons, targetMeasures } from "./geometry.ts";
@@ -13,6 +13,8 @@ import { layerColor, markedPng } from "./overlay.ts";
 import { paintOrder } from "./paint.ts";
 import { surfaceMeasures } from "./surfaces.ts";
 import { typography } from "./type.ts";
+import { reviewWeb } from "./review-web.ts";
+import { elementName, scorecard, type ReviewedKit } from "./review.ts";
 
 const screenshot = { scale: "css", caret: "hide" } as const;
 const hiddenInk =
@@ -60,6 +62,7 @@ export async function measure(page: Page, out: string, options: { readonly shot?
     const measured = surfaceMeasures(screen, order, type.findings);
     const geometry = spacingAndButtons(screen, type.findings);
     const targets = targetMeasures(screen, targetRefs, samples, type.findings);
+    const { findings: reviewFindings, ...review } = await reviewWeb(page, screen);
     const focus = await focusMeasures(page, reader, type.findings);
     const kit = {
       version: 1,
@@ -73,6 +76,8 @@ export async function measure(page: Page, out: string, options: { readonly shot?
       targets,
       focus,
       findings: type.findings.map((f, i) => ({ id: i + 1, ...f })),
+      review,
+      reviewFindings,
       artifacts: files,
     };
     const findingMarks = new Map<
@@ -145,7 +150,7 @@ export async function measure(page: Page, out: string, options: { readonly shot?
     await Promise.all([
       NodeFSP.writeFile(
         NodePath.join(out, files.figures),
-        JSON.stringify(webKitFile(kit, screen.runs), null, 2) + "\n",
+        JSON.stringify(webKitFile(kit, screen), null, 2) + "\n",
       ),
       NodeFSP.writeFile(NodePath.join(out, files.shot), shot),
       NodeFSP.writeFile(NodePath.join(out, files.hierarchy), images[0]),
@@ -164,50 +169,99 @@ export type WebKit = Awaited<ReturnType<typeof measure>>;
 
 const box = ({ x, y, width, height }: Rect): Box => [x, y, width, height];
 
-export const webKitFile = (kit: WebKit, runs: Screen["runs"]): KitFile => ({
-  version: 1,
-  surface: "web",
-  viewport: kit.viewport,
-  details: kit,
-  type: kit.typography.faces.map(({ face, count }) => ({
-    size: face.size,
-    weight: face.weight,
-    color: face.color,
-    count,
-    boxes: runs
-      .filter((one) => JSON.stringify(one.face) === JSON.stringify(face))
-      .map((one) => box(one.ref.rect)),
-  })),
-  spacing: {
-    gaps: [...kit.spacing.horizontal, ...kit.spacing.vertical].map(({ px, occurrences }) => ({
-      px,
-      count: occurrences,
+export const webKitFile = (kit: WebKit, screen: Screen): ReviewedKit => {
+  const nodes = new Map(screen.nodes.map((n) => [n.selector, n]));
+  const modal = screen.nodes.findLast((n) => n.modal && n.visibleRect !== null);
+  const inScope = (selector: string) => {
+    if (!modal) return true;
+    for (let node = nodes.get(selector); node; node = screen.nodes[node.parent])
+      if (node.i === modal.i) return true;
+    return false;
+  };
+  const scopedRuns = screen.runs.filter((run) => inScope(run.ref.selector));
+  const findings: KitFinding[] = [
+    ...kit.reviewFindings,
+    ...kit.findings
+      .filter(
+        (f) =>
+          f.elements[0] !== undefined &&
+          inScope(f.elements[0].selector) &&
+          ![
+            "near-type-sizes",
+            "button-heights",
+            "button-alignment",
+            "multiple-primary-buttons",
+          ].includes(f.code),
+      )
+      .map((f): KitFinding => ({
+        severity: /clipped|overflow|contrast/.test(f.code)
+          ? "high"
+          : /small|hit|focus/.test(f.code)
+            ? "medium"
+            : "low",
+        kind: f.code,
+        message:
+          [
+            ...new Set(
+              f.elements.slice(0, 4).map((el) =>
+                elementName({
+                  name: el.text,
+                  role: nodes.get(el.selector)?.role ?? "text",
+                  box: box(el.rect),
+                }),
+              ),
+            ),
+          ].join(", ") +
+          ": " +
+          f.detail,
+        boxes: f.elements.map(({ rect }) => box(rect)),
+      })),
+  ];
+  return {
+    version: 1,
+    surface: "web",
+    viewport: kit.viewport,
+    details: kit,
+    review: kit.review,
+    scorecard: scorecard(findings),
+    type: kit.typography.faces.flatMap(({ face }) => {
+      const matches = scopedRuns.filter((one) => JSON.stringify(one.face) === JSON.stringify(face));
+      return matches.length
+        ? [
+            {
+              size: face.size,
+              weight: face.weight,
+              color: face.color,
+              count: matches.length,
+              boxes: matches.map((one) => box(one.ref.rect)),
+            },
+          ]
+        : [];
+    }),
+    spacing: {
+      gaps: [...kit.spacing.horizontal, ...kit.spacing.vertical].map(({ px, occurrences }) => ({
+        px,
+        count: occurrences,
+      })),
+      leftEdges: kit.spacing.leftEdges.map(({ px, occurrences }) => ({ px, count: occurrences })),
+    },
+    targets: kit.targets.targets
+      .filter((t) => inScope(t.element.selector))
+      .map((target) => ({
+        label: target.element.text || target.element.selector,
+        box: box(target.element.rect),
+        ...(target.hitRect === null ? {} : { hit: box(target.hitRect) }),
+        problems: [...(target.small ? ["small"] : []), ...(target.smaller ? ["shrunk"] : [])],
+      })),
+    layers: kit.layers.map((layer) => ({
+      name: layer.element.text || layer.element.selector,
+      box: box(layer.element.rect),
+      fill: layer.fill,
+      shadow: layer.shadow,
+      opacity: layer.opacity,
     })),
-    leftEdges: kit.spacing.leftEdges.map(({ px, occurrences }) => ({ px, count: occurrences })),
-  },
-  targets: kit.targets.targets.map((target) => ({
-    label: target.element.text || target.element.selector,
-    box: box(target.element.rect),
-    ...(target.hitRect === null ? {} : { hit: box(target.hitRect) }),
-    problems: [...(target.small ? ["small"] : []), ...(target.smaller ? ["shrunk"] : [])],
-  })),
-  layers: kit.layers.map((layer) => ({
-    name: layer.element.text || layer.element.selector,
-    box: box(layer.element.rect),
-    fill: layer.fill,
-    shadow: layer.shadow,
-    opacity: layer.opacity,
-  })),
-  bars: { count: kit.bars.bars.length, heightShare: kit.bars.viewportHeightShare },
-  emptyRects: kit.emptySpace.rectangles.map(({ rect }) => box(rect)),
-  findings: kit.findings.map((f) => ({
-    severity: /clipped|overflow|contrast/.test(f.code)
-      ? "high"
-      : /small|hit|focus/.test(f.code)
-        ? "medium"
-        : "low",
-    kind: f.code,
-    message: f.detail,
-    boxes: f.elements.map(({ rect }) => box(rect)),
-  })),
-});
+    bars: { count: kit.bars.bars.length, heightShare: kit.bars.viewportHeightShare },
+    emptyRects: kit.emptySpace.rectangles.map(({ rect }) => box(rect)),
+    findings,
+  };
+};

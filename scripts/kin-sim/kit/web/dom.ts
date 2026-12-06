@@ -23,15 +23,51 @@ export function browserReader() {
   const asRect = ({ x, y, width, height }: Rect): Rect => ({ x, y, width, height });
   const labels = (el: Element) =>
     (
+      el
+        .getAttribute("aria-labelledby")
+        ?.split(/\s+/)
+        .map((id) => document.getElementById(id)?.textContent ?? "")
+        .join(" ")
+        .trim() ||
       el.getAttribute("aria-label") ||
-      el.textContent ||
+      ("labels" in el && el.labels instanceof NodeList
+        ? [...el.labels].map((label) => label.textContent).join(" ")
+        : "") ||
+      (el instanceof HTMLElement ? el.innerText : el.textContent) ||
       el.getAttribute("alt") ||
       el.getAttribute("title") ||
+      el.getAttribute("placeholder") ||
       ""
     )
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 100);
+
+  const htmlRoles: Record<string, string> = {
+    a: "link",
+    header: "header",
+    nav: "navigation",
+    aside: "sidebar",
+    footer: "footer",
+    ul: "list",
+    ol: "list",
+    li: "list item",
+    section: "section",
+    form: "form",
+    input: "input",
+    textarea: "text input",
+    select: "select",
+    p: "paragraph",
+    svg: "icon",
+    button: "button",
+    dialog: "dialog",
+    label: "label",
+    main: "main",
+    summary: "disclosure",
+  };
+  const roleOf = (el: Element) =>
+    el.getAttribute("role")?.split(/\s+/)[0] ??
+    (/^h[1-6]$/.test(el.localName) ? "heading" : (htmlRoles[el.localName] ?? "region"));
 
   const active = () => {
     let el = document.activeElement;
@@ -213,8 +249,15 @@ export function browserReader() {
         width: el.clientWidth,
         height: el.clientHeight,
       };
+      const react = Object.keys(el).find((key) => key.startsWith("__reactProps$"));
+      const props =
+        react === undefined
+          ? undefined
+          : (el as unknown as Record<string, Record<string, unknown>>)[react];
       const control =
         ((el instanceof HTMLElement && el.onclick !== null && css.cursor === "pointer") ||
+          typeof props?.onClick === "function" ||
+          typeof props?.onLongPress === "function" ||
           el.matches(
             'button, a[href], area[href], input:not([type="hidden"]), select, textarea, summary, label, [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"]), [onclick], [role~="button"], [role~="link"], [role~="checkbox"], [role~="radio"], [role~="tab"], [role~="switch"], [role^="menuitem"], [role~="combobox"], [role~="option"], [role~="slider"], [role~="textbox"]',
           )) &&
@@ -236,6 +279,9 @@ export function browserReader() {
         opacity,
         stackReasons,
         topLayer,
+        modal: el.matches(
+          ':modal, [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [role="dialog"][data-slot="dialog-popup"]',
+        ),
         hidden: css.display === "none" || css.contentVisibility === "hidden" || opacity === 0,
         invisible:
           css.visibility !== "visible" ||
@@ -253,6 +299,45 @@ export function browserReader() {
         fill: css.backgroundColor,
         control,
         button,
+        role: roleOf(el),
+        heading: /^h[1-6]$/.test(el.localName)
+          ? Number(el.localName[1])
+          : roleOf(el) === "heading"
+            ? Number(el.getAttribute("aria-level") ?? 2)
+            : 0,
+        longPress: typeof props?.onLongPress === "function" || el.hasAttribute("data-long-press"),
+        contextMenu: typeof props?.onContextMenu === "function" || el.hasAttribute("oncontextmenu"),
+        eventFeedback: [
+          "onPointerDown",
+          "onPointerEnter",
+          "onMouseEnter",
+          "onFocus",
+          "onTouchStart",
+        ].some((name) => typeof props?.[name] === "function"),
+        focusable: el instanceof HTMLElement && (el.tabIndex >= 0 || el.isContentEditable),
+        textInput: el.matches(
+          "textarea:not([readonly]), input:not([readonly]):not([type]), input:not([readonly]):is([type=text],[type=email],[type=search],[type=url],[type=tel],[type=number],[type=password]), [contenteditable]:not([contenteditable=false])",
+        ),
+        fontSize: Number.parseFloat(css.fontSize),
+        icon: el.matches('svg:not(svg svg), [role="img"][data-icon]'),
+        badge: el.matches('[data-slot="badge"], [data-badge], [class~="badge"]'),
+        destructive:
+          /^(destructive|danger|critical)$/.test(primaryHint) ||
+          el.matches(".bg-destructive, [data-destructive=true]"),
+        radius: Math.max(
+          ...[
+            css.borderTopLeftRadius,
+            css.borderTopRightRadius,
+            css.borderBottomRightRadius,
+            css.borderBottomLeftRadius,
+          ].map((value) => Number.parseFloat(value) || 0),
+        ),
+        painted:
+          css.borderTopStyle !== "none" ||
+          css.borderBottomStyle !== "none" ||
+          css.boxShadow !== "none",
+        scrolls:
+          /^(auto|scroll|overlay)$/.test(css.overflowY) && el.scrollHeight > el.clientHeight + 2,
         primary:
           /^(primary|default|solid)$/.test(primaryHint) ||
           el.matches("[data-primary=true], .bg-primary"),
@@ -262,6 +347,7 @@ export function browserReader() {
           (el.matches('[role="img"]') ||
             (!el.matches("html, body") && css.backgroundRepeat === "no-repeat")),
         display: css.display,
+        alignItems: css.alignItems,
         float: css.cssFloat,
         overflowX: css.overflowX,
         overflowY: css.overflowY,
@@ -335,6 +421,8 @@ export function browserReader() {
       readonly rgba: Rgba;
       readonly chars: number;
       readonly body: boolean;
+      readonly capHeight: number;
+      readonly baseline: number | null;
       readonly complex: boolean;
       readonly clip: { readonly kind: "clipped" | "ellipsised"; readonly at: number } | null;
     }> = [];
@@ -373,6 +461,14 @@ export function browserReader() {
         );
       });
       const foreground = css.getPropertyValue("-webkit-text-fill-color") || css.color;
+      ctx.font = [css.fontStyle, css.fontWeight, css.fontSize, css.fontFamily].join(" ");
+      const metrics = ctx.measureText("H");
+      const capHeight = Math.round(metrics.actualBoundingBoxAscent * 10) / 10;
+      const baseline =
+        lines.length === 1
+          ? lines[0]!.y +
+            (lines[0]!.height + metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2
+          : null;
       runs.push({
         element: i,
         ref: { selector: node.selector, text: text.slice(0, 100), rect: bounds(lines) },
@@ -385,6 +481,8 @@ export function browserReader() {
           color: foreground,
         },
         rgba: color(foreground),
+        capHeight,
+        baseline,
         chars: [...text].length,
         body:
           el.closest('p, li, blockquote, dd, dt, td, [role="paragraph"]') !== null &&
@@ -503,6 +601,7 @@ export function browserReader() {
 
     return {
       viewport,
+      rootFontSize: Number.parseFloat(style[0]!.fontSize),
       coarsePointer: matchMedia("(pointer: coarse)").matches,
       clientWidth,
       clientHeight,

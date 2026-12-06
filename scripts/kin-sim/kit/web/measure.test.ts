@@ -191,3 +191,102 @@ it("rejects an invalid one-off capture before it opens a browser", async () => {
     ]),
   ).rejects.toThrow("--theme light|dark");
 });
+
+it("measures named rows, token scale, interaction states, opacity, stacking and visible size", async () => {
+  await withPage(
+    `<!doctype html><style>
+  body{margin:0;background:#fff;color:#111;font:16px sans-serif}
+  h1,h2,h3{margin:0}
+  .row{display:flex;gap:4px;align-items:center;margin:4px;height:45px}
+  button{box-sizing:border-box;width:70px;height:30px;outline:none;border:0;background:#ddd}
+  #silent{height:22px;transform:translateY(7px)}
+  #good:hover{background:#aaf} #good:active{scale:.9}
+  #good:focus-visible,#hover-only:focus-visible{outline:2px solid blue}
+  #title{font-size:16px} #broken{font-size:17px} #sound{font-size:14px}
+  #zoom{font-size:14px;height:30px} #large-input{font-size:16px;height:30px}
+  #round{height:40px;border-radius:12px;background:yellow}
+  #round-wrap{height:40px;background:green}
+  #bare{border-radius:12px;background:yellow;margin:4px;height:40px}
+  #scroll{position:relative;height:140px;overflow:auto}
+  #scroll article{height:280px}
+  #solid,#glass{position:sticky;bottom:0;height:24px;background:#eee}
+  #glass{background:#eee8;backdrop-filter:blur(4px)}
+  #stack{display:grid;justify-items:center;margin-top:6px} #wide{width:130px}
+</style>
+<main>
+ <div class="row" aria-label="Shortcuts"><button id="good">With response</button><button id="silent" data-long-press>Quiet action</button></div>
+ <div class="row" aria-label="Header row"><h1 id="title">Title</h1><button aria-label="Menu" style="height:40px"><svg aria-hidden="true" width="12" height="12"></svg></button></div>
+ <h2 id="broken">Oversized subheading</h2><h3 id="sound">Smaller third heading</h3>
+ <input aria-label="Short field" id="zoom"><input aria-label="Large field" id="large-input">
+ <p style="font-size:10px"><span data-slot="badge">8</span> <span>Footnote</span></p>
+ <div class="row"><button data-variant="destructive">Delete</button><button data-variant="default">Confirm</button><button>Cancel</button></div>
+ <div id="stack"><button data-variant="default" id="wide" disabled>Save</button><button>Dismiss</button></div>
+ <div aria-label="Transparent tint" style="background:#fff8;height:6px"></div><div id="round-wrap"><div id="round" aria-label="Rounded panel"></div></div><div id="bare" aria-label="Rounded direct"></div>
+ <div id="scroll"><article>Long content</article><footer id="solid" aria-label="Solid bar">Solid</footer></div>
+ <footer id="glass" aria-label="Glass bar">Glass</footer><button id="hover-only" data-variant="default">Only focus</button>
+</main>`,
+    async (page, out) => {
+      await page.locator("#scroll").evaluate((el) => {
+        el.scrollTop = 180;
+      });
+      const kit = await measure(page, out);
+      const file = JSON.parse(
+        await NodeFSP.readFile(NodePath.join(out, "kit.json"), "utf8"),
+      ) as import("./review.ts").ReviewedKit;
+      const report = file.review!;
+      const flags = (kind: string) =>
+        file.findings!.filter((f) => f.kind === kind).map((f) => f.message);
+      expect(report.rows.find((r) => r.parent.name === "Shortcuts")).toMatchObject({
+        verdict: "off by 7 px",
+        heightSpread: 8,
+      });
+      expect(report.rows.some((r) => r.alignedBy === "centre")).toBe(true);
+      expect(flags("row-optical-height").join()).toContain("“Menu” button");
+      expect(flags("near-type-sizes").join()).toContain("16 and 17");
+      expect(flags("off-type-scale").join()).toContain("17 px");
+      expect(flags("heading-hierarchy")).toHaveLength(1);
+      expect(flags("mobile-input-zoom")).toEqual([expect.stringContaining("“Short field” input")]);
+      expect(report.feedback.find((f) => f.element.name === "With response")).toMatchObject({
+        hover: "colour only",
+        pressed: "scale or motion",
+        focusVisible: "colour only",
+      });
+      expect(flags("no-interaction-feedback").join()).toContain("“Quiet action” button");
+      expect(flags("no-long-press-feedback")).toEqual([expect.stringContaining("Quiet action")]);
+      expect(flags("no-press-feedback")).toContainEqual(expect.stringContaining("Only focus"));
+      expect(flags("no-press-feedback").join()).not.toContain("With response");
+      expect(flags("redundant-fill").join()).not.toContain("Transparent tint");
+      expect(report.groups.find((g) => g.members[0]?.name === "Save")?.primaryOrder).toBe("first");
+      expect(flags("square-corner-fill")).toEqual([expect.stringContaining("Rounded panel")]);
+      expect(flags("opaque-scroll-fill")).toEqual([expect.stringContaining("Solid bar")]);
+      expect(flags("group-destructive-gap")).toEqual([expect.stringContaining("only 4 px")]);
+      expect(flags("group-stack-widths").join()).toContain("60 px");
+      expect(flags("group-multiple-primaries")).toHaveLength(1);
+      expect(flags("small-icon").join()).toContain("12×12");
+      expect(flags("small-badge").join()).toContain("“8”");
+      expect(flags("small-visible-text").join()).toContain("“Footnote”");
+      expect(flags("small-visible-control")).toEqual([expect.stringContaining("Quiet action")]);
+      expect(file.scorecard?.groups.high).toBe(1);
+      expect(kit.reviewFindings.length).toBeGreaterThan(10);
+    },
+  );
+});
+
+it("does not score the blurred page behind the front modal as active controls", async () => {
+  await withPage(
+    '<button style="height:19px">Behind</button><div role="dialog" data-slot="dialog-popup" aria-label="Rename">' +
+      '<h1>Rename</h1><button>Cancel</button><button disabled data-variant="default">Save</button></div>',
+    async (page, out) => {
+      const kit = await measure(page, out);
+      expect(kit.review.feedback.map((f) => f.element.name)).toEqual(["Cancel"]);
+      const file = JSON.parse(
+        await NodeFSP.readFile(NodePath.join(out, "kit.json"), "utf8"),
+      ) as import("./review.ts").ReviewedKit;
+      expect(file.targets?.map((t) => t.label)).toEqual(["Cancel"]);
+      expect(file.findings?.some((f) => f.message.includes("Behind"))).toBe(false);
+      expect(kit.review.groups).toEqual([
+        expect.objectContaining({ primaryOrder: "last", axis: "horizontal" }),
+      ]);
+    },
+  );
+});
