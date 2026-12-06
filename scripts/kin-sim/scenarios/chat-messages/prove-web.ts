@@ -41,6 +41,15 @@ async function chatRoute(instance: ReturnType<typeof instanceOf>, person: string
   }
 }
 
+function visualFrame(page: Web.WebSession["page"], title: string) {
+  return page
+    .locator(`iframe[title=${JSON.stringify(title)}]`)
+    .last()
+    .contentFrame()
+    .locator("iframe")
+    .contentFrame();
+}
+
 async function perform(
   session: Web.WebSession,
   sim: SimHandle,
@@ -57,6 +66,12 @@ async function perform(
           page.getByRole("button", { name: step.target, exact: true }).click(),
         ]);
         await chooser.setFiles(files);
+        break;
+      }
+      if (step.target.startsWith("frame:") && step.value !== undefined) {
+        await visualFrame(page, step.target.slice(6))
+          .getByRole("link", { name: step.value, exact: true })
+          .click();
         break;
       }
       await page
@@ -89,7 +104,7 @@ async function perform(
       } else if (step.target?.startsWith("frame:") && step.value !== undefined) {
         const iframe = page.locator(`iframe[title=${JSON.stringify(step.target.slice(6))}]`).last();
         await iframe.scrollIntoViewIfNeeded();
-        const frame = iframe.contentFrame();
+        const frame = visualFrame(page, step.target.slice(6));
         try {
           await frame.getByText(step.value, { exact: true }).first().waitFor();
         } catch (cause) {
@@ -224,6 +239,12 @@ async function main() {
           await touch.send("Emulation.setTouchEmulationEnabled", { enabled: size.width === 390 });
           for (const step of scenario.steps ?? [])
             if (step.do === "scroll") await perform(session, sim, step);
+          await page.waitForFunction(
+            `document.getAnimations().every(
+              ({ effect, playState }) => playState !== "running"
+                || effect?.getComputedTiming().endTime === Infinity,
+            )`,
+          );
           const file = await Web.screenshot(
             session,
             NodePath.join(out, `${scenario.id}-${size.width}.png`),

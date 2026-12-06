@@ -1,4 +1,4 @@
-import { hold } from "./fixtures.ts";
+import { hold, phone } from "./fixtures.ts";
 import { socialPost, socialWeek } from "./social-fixtures.ts";
 
 const target = "Make a preview to send the client";
@@ -10,6 +10,7 @@ export default socialWeek(
     covers: [
       "web.social-week-card.variant-canact-forclient-canpreview",
       "web.social-week-card.pending-2",
+      ...phone("card.social.week-preview"),
     ],
     state: {
       group: { kind: "client", label: "Lumen Grove" },
