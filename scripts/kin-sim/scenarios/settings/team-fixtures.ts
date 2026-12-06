@@ -1,7 +1,7 @@
 import { KinPeopleListResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import type { SimHandle } from "../../types.ts";
-import { answer } from "./fixtures.ts";
+import { answer, chatFailure } from "./fixtures.ts";
 
 const wire = Schema.toCodecJson(KinPeopleListResult);
 const decode = Schema.decodeUnknownSync(wire);
@@ -31,4 +31,28 @@ export function teamSize(size: 1 | 35) {
       answer("kin.people.listInvites", { invites: [] }),
     ]);
   };
+}
+
+export async function removedTeammate(sim: SimHandle) {
+  const current = decode(await sim.rpc("owner", "kin.people.list"));
+  const person = current.people.find((entry) => entry.displayName === "Zoya Sheikh");
+  if (person === undefined) throw new Error("Bring-back scenario requires the lifecycle team");
+  await sim.setRules([
+    answer(
+      "kin.people.list",
+      encode({
+        ...current,
+        joined: current.joined.filter((joined) => joined !== person.personId),
+        removed: [
+          ...(current.removed ?? []).filter((entry) => entry.personId !== person.personId),
+          { personId: person.personId, access: "member" },
+        ],
+      }),
+    ),
+    chatFailure(
+      "kin.people.createInvite",
+      "conflict",
+      "Zoya Sheikh already belonged to the team. Bring her back, or make a link for someone else.",
+    ),
+  ]);
 }

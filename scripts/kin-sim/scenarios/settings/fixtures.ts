@@ -1,3 +1,4 @@
+import type { KinChatError } from "@t3tools/contracts";
 import { faultMatrix } from "../../faults/index.ts";
 import type { SimRule, SimScenario } from "../../types.ts";
 
@@ -67,5 +68,17 @@ export function settings(input: Input): SimScenario {
     ...(input.rules === undefined ? {} : { rules: input.rules }),
     ...(input.steps === undefined ? {} : { steps: input.steps }),
     settle: input.text === undefined ? "idle" : { text: input.text },
+  };
+}
+
+export function chatFailure(
+  method: string,
+  reason: KinChatError["reason"],
+  message: string,
+): SimRule {
+  return {
+    id: `fault.${method}.${reason}`,
+    match: { method },
+    action: { kind: "fail", error: { _tag: "KinChatError", reason, message } },
   };
 }
