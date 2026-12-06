@@ -126,13 +126,18 @@ export async function compareRuns(beforeDir: string, afterDir: string) {
   };
 }
 
+const skipMissing = (error: unknown) => {
+  if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+};
+
 export async function validatedResumeEntries(out: string, manifest: CaptureManifest) {
   const entries: CaptureEntry[] = [];
   for (const item of manifest.captures) {
     const [shot, kit] = await Promise.all([
-      artifact(out, item, "shot"),
-      artifact(out, item, "kit"),
+      artifact(out, item, "shot").catch(skipMissing),
+      artifact(out, item, "kit").catch(skipMissing),
     ]);
+    if (!shot || !kit) continue;
     if (!shot.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
       throw new Error(`Refusing to resume an invalid screenshot: ${item.shot}`);
     }
@@ -151,7 +156,10 @@ export async function validatedResumeEntries(out: string, manifest: CaptureManif
     if (item.motion) {
       const expected = `${capturePath(item)}/motion/motion.json`;
       if (item.motion !== expected) throw new Error(`Invalid motion path: ${item.motion}`);
-      await NodeFSP.access(await ensureOutsideProtected(NodePath.join(out, expected)));
+      const exists = await NodeFSP.access(
+        await ensureOutsideProtected(NodePath.join(out, expected)),
+      ).then(() => true, skipMissing);
+      if (!exists) continue;
     }
     entries.push(item);
   }

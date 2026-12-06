@@ -10,6 +10,8 @@ import {
   capturePath,
   compareRuns,
   type CaptureEntry,
+  readManifest,
+  validatedResumeEntries,
   writeJson,
   writeManifest,
 } from "./manifest.ts";
@@ -89,6 +91,13 @@ it("compares PNG pixels independently of kit values and never treats a pending k
     kitState: "pending",
     kitNumbersChanged: null,
   });
+
+  const manifest = await readManifest(a);
+  const shot = NodePath.join(a, manifest.captures[0]!.shot);
+  await NodeFSP.writeFile(shot, "not a PNG");
+  await expect(validatedResumeEntries(a, manifest)).rejects.toThrow("invalid screenshot");
+  await NodeFSP.unlink(shot);
+  expect(await validatedResumeEntries(a, manifest)).toEqual([]);
 });
 
 it("separates first response, settling, a stalled gap, late layout and other long tasks", () => {
