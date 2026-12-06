@@ -90,6 +90,39 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual([f["pressed"] for f in review["feedback"]], ["none", "scale or motion"])
         self.assertEqual([f["longPress"] for f in review["feedback"]], ["none", "haptic"])
 
+    def test_contrast_ignores_dense_glyph_ink(self):
+        pixels = np.full((100, 100, 3), 255, np.uint8)
+        pixels[22:38, 12:48] = 160
+        tree = {"nodes": [
+            {"id": 1, "parent": None, "host": "RCTText", "rect": {"x": 10, "y": 20, "width": 40, "height": 20},
+             "text": "Explanation", "style": {"color": "#a0a0a0", "fontSize": 14}},
+        ]}
+        r = analyze(tree, {"viewport": {"width": 100, "height": 100}, "nodes": []}, Image.fromarray(pixels))
+        item = next(f for f in r["findings"] if f["kind"] == "low-contrast-candidate")
+        self.assertEqual(item["ratio"], 2.61)
+
+    def test_sheet_excludes_dimmed_background_and_offsets_front_frame(self):
+        def r(x, y, width, height):
+            return dict(x=x, y=y, width=width, height=height)
+        tree = {"safeAreaFrame": {"width": 100}, "safeArea": {"top": 10, "bottom": 5, "left": 0, "right": 0},
+                "nodes": [
+            {"id": 0, "parent": None, "host": "RCTView", "style": {}, "rect": r(0, 0, 100, 200)},
+            {"id": 1, "parent": 0, "host": "RCTView", "style": {}, "rect": r(8, 2, 44, 30),
+             "action": True, "label": "Background"},
+            {"id": 2, "parent": 0, "host": "RNSSheetHost", "style": {}, "rect": r(0, 0, 100, 100)},
+            {"id": 3, "parent": 2, "host": "RCTView", "style": {}, "rect": r(8, 3, 44, 26),
+             "action": True, "label": "Front"},
+        ]}
+        ax = {"viewport": {"width": 100, "height": 200}, "nodes": [
+            {"kind": "other", "role": "UIDimmingView", "rect": r(0, 0, 100, 200)},
+            {"kind": "button", "role": "_UIGrabber", "label": "Sheet Grabber", "rect": r(28, 101, 44, 16)},
+            {"kind": "button", "label": "Front", "rect": r(8, 103, 44, 26)},
+        ]}
+        got = analyze(tree, ax, Image.new("RGB", (100, 200), "white"))
+        self.assertNotIn("target-in-unsafe-band", got["findingCounts"])
+        self.assertEqual([t["label"] for t in got["targets"]], ["Front", "Sheet Grabber"])
+        self.assertEqual(got["targets"][0]["visibleBox"], [8, 103, 52, 129])
+
     def test_empty_rectangle_excludes_occupancy(self):
         self.assertEqual(empty_rectangles((0, 0, 40, 40), [(0, 0, 40, 20)], 1),
                          [{"box": [0, 20, 40, 40], "areaPt2": 800}])

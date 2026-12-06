@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import type { DesignFrame } from "../web/design.ts";
 import { collectExpression } from "./collect.ts";
 import { device, safePort } from "./device.ts";
 import { inspect } from "./inspector.ts";
@@ -73,6 +74,20 @@ export function phoneReviewExpression(capabilities: ReturnType<typeof phoneSourc
           textRole ??= props.textRole;
         }
         const props = pressedProps ?? f.memoizedProps ?? {};
+        const host = f.memoizedProps ?? {};
+        const style = rnEntry ? metro(rnEntry[0]).StyleSheet.flatten(host.style) ?? {} : {};
+        const owner = nameOf(f._debugOwner ?? {});
+        const selected = host.accessibilityState?.selected === true || host.accessibilityState?.checked === true;
+        const strokeWidth = Number(host.strokeWidth);
+        const svgWidth = Number(host.vbWidth ?? String(host.viewBox ?? "").split(/\s+/)[2]);
+        const modal = host.accessibilityViewIsModal === true || host["aria-modal"] === true;
+        const skeleton = /Skeleton/.test(owner) && !/Skeletons$/.test(owner) ||
+          /^skeleton(?:[-_]|$)/i.test(host.testID ?? "");
+        const describedBy = host.accessibilityDescribedBy ?? host["aria-describedby"];
+        const fields = Object.fromEntries(["gap", "rowGap", "columnGap", "borderTopLeftRadius",
+          "borderTopRightRadius", "borderBottomLeftRadius", "borderBottomRightRadius"].flatMap((key) =>
+            typeof style[key] === "number" ? [[key, style[key]]] : []));
+
         const modifiers = className.trim().split(/\\s+/);
         const active = modifiers.filter(c => c.includes("active:"));
         const applied = (classes) => classes.some(c => /opacity|scale|translate|rotate|animate/.test(c)) ? "scale or motion" :
@@ -92,12 +107,14 @@ export function phoneReviewExpression(capabilities: ReturnType<typeof phoneSourc
         if (pressed === "none" && !pressedProps) pressed = "unknown";
         const longPress = typeof props.onLongPress === "function";
         source[tag] = {
+          selected, modal, skeleton, describedBy, fields, svgWidth,
+          strokeWidth: Number.isFinite(strokeWidth) ? strokeWidth : undefined,
           pressed, hover: row && rowHover ? "colour only" : applied(modifiers.filter(c => c.includes("hover:"))),
           focusVisible: applied(modifiers.filter(c => c.includes("focus-visible:"))),
           longPress: longPress ? (isBubble && bubbleHaptic ? "haptic" : callbackResponse(props.onLongPress)) : null,
-          evidence: isBubble && longPress && bubbleHaptic ? "${bubblePath}" :
+          evidence: "Inferred from source (not observed): " + (isBubble && longPress && bubbleHaptic ? "${bubblePath}" :
             row && rowHover ? "${hoverPath}; Android ripple only on Android" :
-            pressedProps ? "React Pressable props and callback source (not executed)" : "Native host feedback not exposed",
+            pressedProps ? "React Pressable props and callback source (not executed)" : "Native host feedback not exposed"),
           textRole, primary: modifiers.includes("bg-primary"),
           destructive: modifiers.some(c => c === "bg-danger" || c === "bg-destructive"),
         };
@@ -109,6 +126,7 @@ export function phoneReviewExpression(capabilities: ReturnType<typeof phoneSourc
 
 export function phoneReviewKit(
   report: PhoneMeasurement & {
+    readonly design?: DesignFrame;
     readonly reviewInput?: Omit<ReviewInput, "unit" | "scale">;
   },
 ): ReviewedKit {
@@ -118,10 +136,16 @@ export function phoneReviewKit(
     siblingSets: [],
     controls: [],
     icons: [],
-    feedback: [],
     fills: [],
     text: [],
     ...raw,
+    feedback: (raw?.feedback ?? []).map((item) => ({
+      ...item,
+      inferred: true,
+      evidence: item.evidence.startsWith("Inferred from source")
+        ? item.evidence
+        : "Inferred from source (not observed): " + item.evidence,
+    })),
     unit: "pt",
     scale: mobileScale,
   });
@@ -144,7 +168,13 @@ export function phoneReviewKit(
       };
     }),
   ];
-  return { ...kit, findings, review, scorecard: scorecard(findings) };
+  return {
+    ...kit,
+    ...(report.design ? { design: report.design } : {}),
+    findings,
+    review,
+    scorecard: scorecard(findings),
+  };
 }
 
 export async function measurePhone(args: readonly string[] = process.argv.slice(2)) {

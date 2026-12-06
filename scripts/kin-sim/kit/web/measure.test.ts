@@ -290,3 +290,33 @@ it("does not score the blurred page behind the front modal as active controls", 
     },
   );
 });
+
+it("ranks the heading above a larger area of body copy", async () => {
+  await withPage(
+    '<h1 style="font:700 24px sans-serif">Tasks</h1><p style="font:400 14px sans-serif">' +
+      "A much longer passage fills more area than the heading. ".repeat(12) +
+      "</p>",
+    async (page, out) => {
+      expect((await measure(page, out)).hierarchy[0]?.element.text).toBe("Tasks");
+    },
+  );
+});
+
+it("uses a coarse pointer for the narrow capture pose, not just touch events", async () => {
+  const { webPoseDevice } = await import("./pose.ts");
+  expect(webPoseDevice(390)).toMatchObject({ isMobile: true, hasTouch: true });
+  const browser = await chromium.launch({ executablePath: chromePath() });
+  try {
+    const context = await browser.newContext({
+      ...webPoseDevice(390),
+      viewport: { width: 390, height: 844 },
+    });
+    const page = await context.newPage();
+    await page.setContent('<meta name="viewport" content="width=device-width"><div>Test</div>');
+    expect(
+      await page.evaluate(() => [matchMedia("(pointer: coarse)").matches, innerWidth]),
+    ).toEqual([true, 390]);
+  } finally {
+    await browser.close();
+  }
+});

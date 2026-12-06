@@ -2,6 +2,7 @@
 """Measure visible Fabric hosts with native accessibility and screenshot corroboration."""
 import json
 import math
+import re
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -144,6 +145,72 @@ def empty_rectangles(viewport, occupied, limit=3):
     return result
 
 
+def perimeter_background(pixels, rect, sx, sy):
+    l, t, r, b = rect
+    crop = pixels[max(0, round(t*sy)):round(b*sy), max(0, round(l*sx)):round(r*sx)]
+    if min(crop.shape[:2], default=0) < 4:
+        return None
+    depth = max(1, round(min(crop.shape[:2]) * .08))
+    border = np.concatenate((crop[:depth].reshape(-1, 3), crop[-depth:].reshape(-1, 3),
+                             crop[depth:-depth, :depth].reshape(-1, 3),
+                             crop[depth:-depth, -depth:].reshape(-1, 3)))
+    # Avoid inventing an intermediate colour across mixed surfaces.
+    bins, counts = np.unique(border // 8, axis=0, return_counts=True)
+    winner = int(counts.argmax())
+    if counts[winner] / len(border) < .7:
+        return None
+    return np.median(border[np.all(border // 8 == bins[winner], axis=1)], axis=0)
+
+
+def front_sheet(nodes, ax_nodes):
+    modal_hosts = {"RNSSheetHost", "RCTModalHostView", "RNSModalScreen"}
+    grabber = next((a for a in ax_nodes if a.get("role") == "_UIGrabber" and box(a.get("rect"))), None)
+    dimming = any(a.get("role") == "UIDimmingView" or a.get("identifier") == "PopoverDismissRegion"
+                  for a in ax_nodes)
+    def visible_chain(n):
+        while n:
+            if n.get("hidden") or n.get("activityMode") == "detached" or n["style"].get("display") == "none":
+                return False
+            n = nodes.get(n.get("parent"))
+        return True
+
+    modal = next((n for n in reversed(list(nodes.values()))
+                  if visible_chain(n) and (n.get("modal") or
+                      n["host"] in modal_hosts and (dimming or grabber or n["host"] == "RCTModalHostView"))), None)
+    if not modal:
+        return None, None, None
+    root = modal["id"]
+    def descendant(n):
+        while n:
+            if n["id"] == root:
+                return True
+            n = nodes.get(n.get("parent"))
+        return False
+
+    # Native sheet views can report sheet-local coordinates. Only use absolute
+    # geometry after matching a unique named AX anchor to its Fabric host.
+    if modal["host"] == "RNSSheetHost":
+        axis = []
+        for n in nodes.values():
+            name, r = n.get("label") or n.get("text"), box(n.get("rect"))
+            if not name or not r or not descendant(n):
+                continue
+            matches = [a for a in ax_nodes if a.get("label") == name and a.get("hittable") is not False]
+            if len(matches) != 1 or not (b := box(matches[0].get("rect"))):
+                continue
+            if abs(r[0]-b[0]) <= 3 and abs((r[3]-r[1])-(b[3]-b[1])) <= 4:
+                offset = b[1]-r[1]
+                if not grabber or abs((box(grabber["rect"])[1] + 12) - offset) < 50:
+                    axis.append(round(offset))
+        offset, count = Counter(axis).most_common(1)[0] if axis else (None, 0)
+        if count < len(axis) / 2:
+            offset = None
+    else:
+        offset = 0
+    floor = box(grabber["rect"])[1] if grabber else None
+    return root, offset, floor
+
+
 def analyze(tree, ax, shot):
     w, h = (ax["viewport"][key] for key in ("width", "height"))
     screen = (0, 0, w, h)
@@ -174,9 +241,37 @@ def analyze(tree, ax, shot):
     ax_nodes = [n for n in ax["nodes"] if not system_keyboard_node(n)]
     findings = []
     nodes = {n["id"]: n for n in tree["nodes"]}
+    source = tree.get("reviewSource", {})
+    nodes = {ident: {**n, "modal": n.get("modal") or source.get(str(n.get("nativeTag")), {}).get("modal")}
+             for ident, n in nodes.items()}
     children = defaultdict(list)
     for n in nodes.values():
         children[n["parent"]].append(n)
+    front, modal_offset, modal_floor = front_sheet(nodes, ax_nodes)
+    if front is not None:
+        def front_branch(n):
+            while n:
+                if n["id"] == front:
+                    return True
+                n = nodes.get(n.get("parent"))
+            return False
+        nodes = {key: {**n, "parent": None if key == front else n["parent"]}
+                 for key, n in nodes.items() if front_branch(n)}
+        if nodes[front]["host"] == "RNSSheetHost":
+            # The host's own rect is in the presenting screen's space.
+            nodes[front] = {**nodes[front], "rect": None}
+        if modal_offset is not None and modal_offset != 0:
+            for n in nodes.values():
+                if n.get("rect"):
+                    n["rect"] = {**n["rect"], "y": n["rect"]["y"] + modal_offset}
+        if modal_offset is None:
+            safe, body = None, screen
+        ax_nodes = [n for n in ax_nodes if n.get("hittable") is not False and
+                    (not modal_floor or (box(n.get("rect")) or (0, 0))[1] >= modal_floor - 2)]
+        children = defaultdict(list)
+        for n in nodes.values():
+            children[n["parent"]].append(n)
+
     covered = set()
     for parent, siblings in children.items():
         if parent is None or nodes[parent]["host"] != "RNSStackHost":
@@ -192,7 +287,6 @@ def analyze(tree, ax, shot):
     visible, layers, targets, texts, occupied = {}, [], [], [], []
     styles = {}
     review_text = []
-    source = tree.get("reviewSource", {})
     sx, sy = shot.width / w, shot.height / h
     pixels = np.asarray(shot).astype(np.int16)
 
@@ -324,6 +418,8 @@ def analyze(tree, ax, shot):
                 "box": bounds((r[0], r[1], r[2]-r[0], r[3]-r[1])),
                 "primary": facts.get("primary", False), "destructive": facts.get("destructive", False)}
 
+    contrasts = {}
+
     def text_metrics(n, r, shown, alpha, measured=True):
         text = n["text"]
         style = styles[n["id"]]
@@ -368,24 +464,18 @@ def analyze(tree, ax, shot):
             find("truncation-candidate", shown, **details, numberOfLines=n["numberOfLines"], evidence="estimated glyph widths")
         if safe and area(intersect(shown, body)) < area(shown) - 2:
             find("text-in-unsafe-band", shown, **details)
-        if key_box and intersect(shown, key_box):
+        if key_box and (front is None or modal_offset is not None) and intersect(shown, key_box):
             find("text-behind-keyboard", shown, **details)
         fg = color(style.get("color"))
-        if fg:
-            l, t, rr, b = shown
-            crop = pixels[int(t*sy):math.ceil(b*sy), int(l*sx):math.ceil(rr*sx)]
-            if crop.size:
-                samples = crop.reshape(-1, 3)
-                bg = np.median(samples, axis=0)
-                if np.max(np.abs(bg - fg[:3])) <= 3:
-                    bg = None
-                if bg is not None:
-                    blend = np.array(fg[:3]) * (alpha*fg[3]/255) + bg * (1-alpha*fg[3]/255)
-                    ratio = contrast(blend, bg)
-                    threshold = 3 if effective >= 24 or (effective >= 18.66 and str(style.get("fontWeight")) in {"bold","700","800","900"}) else 4.5
-                    if ratio < threshold:
-                        find("low-contrast-candidate", shown, **details, ratio=ratio, threshold=threshold,
-                             evidence="declared foreground vs screenshot median background")
+        bg = perimeter_background(pixels, shown, sx, sy) if fg and (front is None or modal_offset is not None) else None
+        if bg is not None:
+            blend = np.array(fg[:3]) * (alpha*fg[3]/255) + bg * (1-alpha*fg[3]/255)
+            ratio = contrast(blend, bg)
+            threshold = 3 if effective >= 24 or (effective >= 18.66 and str(style.get("fontWeight")) in {"bold","700","800","900"}) else 4.5
+            contrasts[n["id"]] = {"ratio": ratio, "minimum": threshold}
+            if ratio < threshold:
+                find("low-contrast-candidate", shown, **details, ratio=ratio, threshold=threshold,
+                     evidence="declared foreground vs dominant screenshot perimeter outside central glyph ink")
 
     census = Counter()
     for n, r, shown, alpha in texts:
@@ -407,7 +497,7 @@ def analyze(tree, ax, shot):
                 find("small-hit-area" if hit else "small-ax-frame-hit-unknown", hit or r, target=t["label"], id=t["id"])
         if safe and area(intersect(r, body)) < area(r) - 2:
             find("target-in-unsafe-band", r, target=t["label"], id=t["id"])
-        if key_box and intersect(r, key_box):
+        if key_box and (front is None or modal_offset is not None) and intersect(r, key_box):
             find("target-behind-keyboard", r, target=t["label"], id=t["id"])
         siblings[t["parent"]].append(t)
     button_groups = []
@@ -446,11 +536,12 @@ def analyze(tree, ax, shot):
         element["control"] = True
         element["iconOnly"] = not any(c["id"] in text_by_id for c in children[ident]) and not n.get("input")
         target_by_id[ident] = element
-        feedback.append({"element": element, "pressed": facts.get("pressed", "unknown"),
+        feedback.append({"element": element, "inferred": True, "pressed": facts.get("pressed", "unknown"),
                          "hover": facts.get("hover", "not applicable"),
                          "focusVisible": facts.get("focusVisible", "not applicable"),
                          "longPress": facts.get("longPress", "unknown" if "onLongPress" in n.get("onPressLike", []) else None),
-                         "evidence": facts.get("evidence", "Native or recorded frame without component source")})
+                         "evidence": (facts["evidence"] if facts.get("evidence", "").startswith("Inferred from source") else
+                                      "Inferred from source (not observed): " + facts.get("evidence", "Native host feedback not exposed"))})
 
     def representative(n):
         ident = n["id"]
@@ -513,12 +604,163 @@ def analyze(tree, ax, shot):
     review = {"siblingSets": review_rows, "groupSets": review_groups,
               "text": [t for _, t in review_text], "controls": list(target_by_id.values()),
               "icons": icons, "feedback": feedback, "fills": fills}
+    def to_box(r):
+        return [r[0], r[1], round(r[2]-r[0], 2), round(r[3]-r[1], 2)]
+
+    def element_for(n, r, role, name=None):
+        ident = n.get("testID") or n.get("label") or n.get("text") or name
+        key = f"{role}:{ident}" if ident else f"frame:{n.get('id', role)}"
+        return {"key": key, "name": str(ident or role)[:100], "box": to_box(r)}
+
+    def rgb(value):
+        c = color(value)
+        return "#%02x%02x%02x" % tuple(c[:3]) if c and c[3] == 255 else None
+
+    scales, design_text, design_controls, design_regions, skeleton, colour_uses = [], [], [], [], [], []
+    def use(element, scale, value):
+        if value not in (0, None, "", "none"):
+            scales.append({**element, "scale": scale, "value": value})
+
+    token_names = defaultdict(list)
+    appearance = tree.get("theme")
+    defaults = Path(__file__).resolve().parents[4] / "apps/mobile/generated-uniwind-default-theme-variables.json"
+    palette = json.loads(defaults.read_text()).get(appearance, {})
+    for token, value in palette.items():
+        if c := rgb(value):
+            token_names[c].append(token)
+
+    def ancestors(n):
+        while n:
+            yield n
+            n = nodes.get(n.get("parent"))
+
+    def design_facts(n):
+        return source.get(str(n.get("nativeTag")), {})
+
+    blocked_description_ids = {ident for n in nodes.values() if n.get("disabled")
+                               for ident in str(design_facts(n).get("describedBy") or "").split()}
+    for n, r, shown, _ in texts:
+        ident = n["id"]
+        text = n["text"]
+        row = next((parent for parent in ancestors(nodes.get(n["parent"])) if parent.get("action")
+                    or parent.get("role") in {"row", "listitem"}), None)
+        facts = design_facts(n)
+        s = styles[ident]
+        size = s.get("fontSize")
+        element = element_for(n, shown, "text")
+        face = next((t for node, t in review_text if node["id"] == ident), {})
+        effective = face.get("size")
+        desc = (n.get("testID") in blocked_description_ids or facts.get("textRole") == "disabledExplanation")
+        t = {**element, "full": text, "disabledExplanation": desc,
+             "evidence": "native-estimate", "prose": False}
+        if effective:
+            t["font"] = effective
+            use(element, "type", size)
+        if ident in contrasts:
+            t["contrast"] = contrasts[ident]
+        use(element, "palette", rgb(s.get("color")))
+        # Non-Latin shaping and attributed runs require native line measurements.
+        plain = text.isascii() and not any(c.get("textContainer") == ident for c in children[ident])
+        if plain and size and effective and r[2]-r[0] >= 12:
+            measure = font(round(effective * 3))
+            capacity = 3*(r[2]-r[0])
+            if n.get("numberOfLines") == 1 and n.get("ellipsizeMode") in (None, "tail") and measure.getlength(text) > capacity:
+                end = 0
+                for index in range(1, min(len(text), 512)):
+                    if measure.getlength(text[:index] + "…") > capacity:
+                        break
+                    end = index
+                t["clip"] = "ellipsised"
+                if end > 0 and row:
+                    t.update(row=str(row["id"]), siblings=str(row["parent"]), visible=text[:end].rstrip() + "…")
+            if len(text) >= 50 and not row and not n.get("numberOfLines") and facts.get("textRole") in {"body", "footnote"}:
+                lines = [""]
+                for word in text.split():
+                    line = (lines[-1] + " " + word).strip()
+                    if lines[-1] and measure.getlength(line) > capacity:
+                        lines.append(word)
+                    else:
+                        lines[-1] = line
+                t.update(prose=True, lines=lines)
+        design_text.append(t)
+
+    layer_ids = set(layers_by_id)
+    for ident, r in visible.items():
+        n = nodes[ident]
+        facts = design_facts(n)
+        s = {**n["style"], **facts.get("fields", {})}
+        element = element_for(n, r, n.get("role") or n["host"])
+        if facts.get("skeleton") and (ident in layer_ids or n.get("testID")):
+            skeleton.append(element)
+        if n.get("role") in {"header", "dialog", "alert"} or n.get("testID"):
+            design_regions.append(element)
+        if ident in layer_ids or n.get("action"):
+            for key in ("backgroundColor", "borderColor"):
+                use(element, "palette", rgb(s.get(key)))
+            for radius in set(s.get(key) for key in ("borderRadius", "borderTopLeftRadius", "borderTopRightRadius",
+                              "borderBottomLeftRadius", "borderBottomRightRadius")):
+                if isinstance(radius, (int, float)):
+                    use(element, "radius", "pill" if radius >= min(r[2]-r[0], r[3]-r[1])/2 else radius)
+            for value in set(s.get(key) for key in ("padding", "paddingHorizontal", "paddingVertical", "paddingTop",
+                             "paddingRight", "paddingBottom", "paddingLeft", "gap", "rowGap", "columnGap")):
+                if isinstance(value, (int, float)) and value >= 2:
+                    use(element, "spacing", value)
+            shadow = layers_by_id.get(ident, {}).get("shadow") or {}
+            if shadow:
+                use(element, "elevation", json.dumps(shadow, sort_keys=True, separators=(",", ":")))
+        if "Symbol" in n["host"] or "SvgView" in n["host"]:
+            use(element, "icon-size", round(max(r[2]-r[0], r[3]-r[1]), 1))
+            view_width = facts.get("svgWidth") or 0
+            strokes = {design_facts(c).get("strokeWidth") for c in children[ident]}
+            if view_width > 0:
+                for stroke in strokes:
+                    if stroke:
+                        use(element, "icon-stroke", round(24 * stroke / view_width, 2))
+
+    for target in targets:
+        n = nodes.get(target["id"], {})
+        r = target["visibleBox"]
+        label = target["label"]
+        element = {**element_for(n, r, "control", label), "name": label}
+        f = design_facts(n)
+        design_controls.append({**element, "enabled": True,
+              "evidence": "fabric-props" if n else "accessibility-frame",
+              "docked": any(p["style"].get("position") == "absolute" and
+                            (r[3] >= h*.8 or r[1] <= h*.15) for p in ancestors(n)),
+              "focused": bool(n.get("input") and key_box and any(a.get("focused") and a.get("label") == label for a in ax_nodes))})
+        bg = rgb(n.get("style", {}).get("backgroundColor"))
+        if bg and (bg == rgb(palette.get("--color-danger")) or bg == rgb(palette.get("--color-primary"))):
+            danger = bg == rgb(palette.get("--color-danger"))
+            intentional = f.get("destructive") or re.search(r"\b(delete|remove|discard|revoke|disconnect|retire|end access)\b", label, re.I)
+            colour_uses.append({**element, "ink": bg, "family": "danger" if danger else "accent",
+                 "intent": "danger" if intentional else "selected" if f.get("selected") else
+                           "primary" if f.get("primary") else "unknown" if not f else "neutral"})
+
+    design = {"version": 1, "surface": "phone", "width": w, "height": h,
+              "fontScale": (tree.get("window") or {}).get("fontScale"), "theme": appearance,
+              "scales": scales, "text": design_text, "controls": design_controls, "colour": colour_uses,
+              "regions": design_regions, "skeleton": skeleton,
+              "geometryUnknown": front is not None and modal_offset is None,
+              "tokens": {"spacing": list(range(4, 193, 4)), "radius": [4, 6, 8, 12, 16, 20, 24, 28, 32, "pill"],
+                         "type": [11, 12, 13, 14, 16, 18, 21, 26, 30],
+                         "icon-size": [12, 14, 16, 18, 20, 22, 24, 28, 32, 40, 48], "icon-stroke": [1.5, 2],
+                         "palette": list(token_names)},
+              "tokenNames": dict(token_names),
+              "unavailable": ["Native font layout, symbol weight and hit dispatch are not exposed by Fabric",
+                              "Palette reference is the bundled default; custom themes need a separately supplied reference",
+                              "Native elevations are inventoried without an approved scale"] +
+                             (["No absolute front-sheet AX anchor"] if front is not None and modal_offset is None else []) +
+                             (["Keyboard bounds not supplied"] if not key_box else [])}
+    if safe:
+        design["safe"] = to_box(body)
+    if key_box and (front is None or modal_offset is not None):
+        design["keyboard"] = to_box(key_box)
     return {
         "version": 1, "surface": "phone", "viewportPoints": [w,h], "theme": tree.get("theme"),
-        "reviewInput": review,
+        "reviewInput": review, "design": design,
         "fontScale": (tree.get("window") or {}).get("fontScale"), "safeAreaInsetsPt": safe,
         "keyboardBox": bounds(key_box), "reactHosts": len(nodes), "visibleReactHosts": len(visible),
-        "occludedStackScreenIds": sorted(covered),
+        "occludedStackScreenIds": sorted(covered), "frontSheetId": front, "sheetOffsetPt": modal_offset,
         "typeCensus": [{**json.loads(key), "count": count} for key, count in census.most_common()],
         "nativeTextWithoutStyle": native_text,
         "hierarchy": [{"id": key, "parent": nodes[key]["parent"], "host": nodes[key]["host"],
