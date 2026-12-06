@@ -1,4 +1,4 @@
-import { KinAccessMeResult } from "@t3tools/contracts";
+import { formatKinMoney, KIN_DEFAULT_HOME_CURRENCY, KinAccessMeResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { blankChat } from "../../../scenarios/chat-shell/fixture.ts";
 import type { SimHandle } from "../../../types.ts";
@@ -118,10 +118,13 @@ export const screenRecipes: Readonly<Record<string, PhoneOverride>> = {
   "home.access-ended": at("kin", "Your access to Avalon Flow has ended", { as: "teammate" }),
   "home.docked": at("kin", "Tasks", {}, { type: "Button" }),
 
-  "home.dock-badge-chats": { route: "kin", witness: { id: "workspace-tab-threads", value: "8" } },
+  "home.dock-badge-chats": {
+    route: "kin",
+    witness: { id: "workspace-tab-threads", value: "8 items" },
+  },
   "home.dock-badge-tasks": {
     route: "kin",
-    witness: { id: "workspace-tab-tasks", value: "7" },
+    witness: { id: "workspace-tab-tasks", value: "7 items" },
     rules: [
       returnValue("kin.open.subscribe", {
         _tag: "snapshot",
@@ -264,7 +267,7 @@ export const screenRecipes: Readonly<Record<string, PhoneOverride>> = {
   "this-phone.about": phone("About"),
   "this-phone.your-kin": phone("The computer your Avalon Flow runs on."),
   "this-phone.devices-row": phone("Your devices"),
-  "this-phone.other-teams": phone("Other teams on this phone"),
+  "this-phone.other-teams": { ...phone("Other teams on this phone"), as: "teammate" },
   "this-phone.connected": phone(" · Connected"),
   "this-phone.sign-out": phone("Sign out of Ambermill Studio"),
   "this-phone.forget": at(
@@ -308,9 +311,11 @@ export const screenRecipes: Readonly<Record<string, PhoneOverride>> = {
       reject("kin.work.recordPayment", "not_allowed", "The print deposit could not be recorded."),
     ],
     steps: [
-      tap("Record a payment"),
+      tap("Record payment"),
       fill("Amount received", "500"),
-      tap("Record ₹500.00 received"),
+      tap(
+        `Record ${formatKinMoney(50_000, KIN_DEFAULT_HOME_CURRENCY, { cents: "always" })} received`,
+      ),
     ],
   }),
   "touch-form.bad-link": {
