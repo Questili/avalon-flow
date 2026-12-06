@@ -19028,5 +19028,55 @@
     "roles": ["owner", "co-owner", "lead", "teammate"],
     "source": "apps/mobile/src/features/chats/notifications/KinChatPushWatch.tsx:36",
     "cause": "open chat suppresses its own push (kin.push.watch)"
+  },
+  {
+    "id": "phone.tasks.older-host.no-filters",
+    "surface": "phone",
+    "screen": "Tasks on an older server",
+    "reach": "Home → dock → Tasks",
+    "state": "refused:older-server",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinTasksList.tsx:146",
+    "cause": "kin.work.subscribe summary without clients (older host): no narrowing choices, tasks only"
+  },
+  {
+    "id": "phone.mail-rules.older-host.absent",
+    "surface": "phone",
+    "screen": "Mail rules on an older server",
+    "reach": "Connection",
+    "state": "refused:older-server",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/connections/KinMailRules.tsx:142",
+    "cause": "host lacks kin.mailRules.*: section absent"
+  },
+  {
+    "id": "phone.developer.older-host.lacks-call",
+    "surface": "phone",
+    "screen": "Developer feed on an older server",
+    "reach": "Settings → Developer",
+    "state": "refused:older-server",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/components/KinDeveloperRows.tsx:62",
+    "cause": "a kin.why.* call unknown to the host (kinHostLacksCall): older-server line instead of rows"
+  },
+  {
+    "id": "phone.work-form.older-host.no-may-change",
+    "surface": "phone",
+    "screen": "Record forms on an older server",
+    "reach": "Client / project forms",
+    "state": "refused:older-server",
+    "roles": ["owner", "co-owner"],
+    "source": "apps/mobile/src/features/chats/KinWorkFormScreens.tsx:277",
+    "cause": "older host sends no per-field change rights: every field editable as before"
+  },
+  {
+    "id": "phone.marketing.older-host.none",
+    "surface": "phone",
+    "screen": "Came-from fields on an older server",
+    "reach": "Client form",
+    "state": "refused:older-server",
+    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "source": "apps/mobile/src/features/chats/KinMarketing.tsx:42",
+    "cause": "older host: no tags or places offered"
   }
 ]
