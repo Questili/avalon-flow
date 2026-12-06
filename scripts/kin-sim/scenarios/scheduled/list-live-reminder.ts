@@ -6,6 +6,13 @@ import { listPhone, listWeb, scene, text } from "./shared.ts";
 
 const title = "Take the linen swatch to the studio";
 const decodeList = Schema.decodeUnknownSync(KinScheduledList);
+const isReminderResult = Schema.is(
+  Schema.Struct({
+    result: Schema.Struct({
+      structuredContent: Schema.Struct({ scheduled: Schema.Literal("reminder") }),
+    }),
+  }),
+);
 
 export default scene({
   id: "list-live-reminder",
@@ -35,7 +42,9 @@ export default scene({
         },
       ],
     });
-    if (!(await read()).items.some((item) => item.title === title)) {
+    if (
+      !results.some((result) => result.name === "kin_defer" && isReminderResult(result.response))
+    ) {
       throw new Error(
         `The scripted agent couldn't create the reminder: ${JSON.stringify(results)}`,
       );
