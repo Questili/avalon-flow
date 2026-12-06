@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off - preloaded only by the simulator's isolated dev host.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { database } from "../../kin-verify/actors.ts";
@@ -28,18 +29,26 @@ if (
   }
   const sim = new Simulator(name);
   const path = NodePath.join(instance.meta, "sim-control.json");
-  const server = await startControl(sim, readJson<{ port: number }>(path)?.port, () => {
-    const dir = NodePath.join(instance.meta, "tapes");
-    NodeFS.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    return {
-      path: NodePath.join(dir, `${new Date().toISOString().replaceAll(":", "-")}.ndjson`),
-      seed: readSeed(instance)?.name ?? "unknown",
-      commit: readState(instance)?.commit ?? "unknown",
-    };
-  });
+  const fileKey = NodeCrypto.randomBytes(32).toString("hex");
+  const server = await startControl(
+    sim,
+    readJson<{ port: number }>(path)?.port,
+    () => {
+      const dir = NodePath.join(instance.meta, "tapes");
+      NodeFS.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      return {
+        path: NodePath.join(dir, `${new Date().toISOString().replaceAll(":", "-")}.ndjson`),
+        seed: readSeed(instance)?.name ?? "unknown",
+        commit: readState(instance)?.commit ?? "unknown",
+      };
+    },
+    instance,
+    fileKey,
+  );
   writeJson(path, {
     port: controlPort(server),
     pid: process.pid,
+    fileKey,
     environmentLabel: process.env.T3CODE_ENVIRONMENT_LABEL?.trim(),
   });
   server.unref();
@@ -49,12 +58,15 @@ if (
   } = globalThis;
   globals.__kinSimProtocol = (factory, sessionId) => {
     let people: ReadonlyArray<string> = [];
+    let surface: string | undefined;
     try {
       using db = database(instance);
       const row = db
-        .prepare("SELECT person_id FROM kin_client_builds WHERE session_id = ?")
+        .prepare("SELECT person_id, surface FROM kin_client_builds WHERE session_id = ?")
         .get(sessionId);
       const person = row?.person_id;
+      if (row?.surface === "mobile") surface = "phone";
+      else if (row?.surface === "web" || row?.surface === "desktop") surface = row.surface;
       if (typeof person === "string") {
         const known = Object.entries(readSeed(instance)?.people ?? {}).find(
           ([, entry]) => entry.personId === person,
@@ -64,6 +76,6 @@ if (
     } catch {
       // The first socket can arrive before the seed has written its identity records.
     }
-    return interpose(factory, sim, people);
+    return interpose(factory, sim, people, undefined, surface);
   };
 }

@@ -5,13 +5,15 @@ export const CLOCK_STOPS = [0, 0.1, 0.25, 0.5, 1, 2];
 export const SYNTH_PROFILES = [
   { profile: "empty", label: "Empty" },
   { profile: "one", label: "One" },
+  { profile: "typical", label: "Typical" },
   { profile: "many", label: "Many" },
   { profile: "huge", label: "Huge" },
-  { profile: "longest", label: "Long text" },
+  { profile: "long-text", label: "Long text" },
   { profile: "rtl", label: "Right-to-left" },
   { profile: "emoji", label: "Emoji" },
-  { profile: "optional-missing", label: "No optionals" },
-  { profile: "optional-present", label: "All optionals" },
+  { profile: "all-optional-present", label: "All optionals" },
+  { profile: "boundaries", label: "Boundaries" },
+  { profile: "each-error", label: "Each error" },
 ];
 
 export const SWITCH_RULES = {
@@ -88,12 +90,11 @@ export function actionChips(method) {
     { group: "Wait", label: "10 s", action: { kind: "delay", ms: 10000 } },
     { group: "Wait", label: "Never answer", action: { kind: "hang" } },
   ];
-  for (const error of method.errors ?? [])
-    chips.push({
-      group: "Fail",
-      label: error,
-      action: { kind: "fail", error: { _tag: error, message: `Simulated ${error}` } },
-    });
+  for (const error of method.errors ?? []) {
+    const example = method.errorExamples?.[error];
+    if (example !== undefined)
+      chips.push({ group: "Fail", label: error, action: { kind: "fail", error: example } });
+  }
   chips.push({
     group: "Fail",
     label: "Undeclared defect",
@@ -105,6 +106,7 @@ export function actionChips(method) {
       { group: "Stream", label: "Slow 2 s", action: { kind: "pace", itemMs: 2000 } },
       { group: "Stream", label: "Cut after 1", action: { kind: "cut", afterItems: 1 } },
       { group: "Stream", label: "Cut after 5", action: { kind: "cut", afterItems: 5 } },
+      { group: "Stream", label: "Drop after 1", action: { kind: "drop", afterItems: 1 } },
     );
   }
   for (const { profile, label } of SYNTH_PROFILES)
@@ -119,6 +121,8 @@ export function describeAction(action) {
       return `wait ${seconds(action.ms)}${action.jitterMs ? ` ±${seconds(action.jitterMs)}` : ""}`;
     case "fail":
       return `fail ${action.error && typeof action.error === "object" && "_tag" in action.error ? action.error._tag : "error"}`;
+    case "drop":
+      return `drop socket after ${action.afterItems}`;
     case "defect":
       return "defect";
     case "hang":

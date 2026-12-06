@@ -6,12 +6,12 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import { allowedOrigin, panelAsset } from "./serve.ts";
+import { methodsWithFaults } from "../core/methods.ts";
 import type {
   CatalogueEntry,
   ScenarioSummary,
   SimConnection,
   SimEvent,
-  SimMethod,
   SimRule,
   SimState,
   TapeEntry,
@@ -127,7 +127,7 @@ class HttpError extends Error {
 
 export async function startStub(options: StubOptions = {}): Promise<Stub> {
   const random = mulberry(options.seed ?? 1206);
-  const methods = readJson<Array<SimMethod>>("methods.json");
+  const methods = methodsWithFaults();
   const scenarios = readJson<Array<ScenarioSummary>>("scenarios.json");
   const catalogue = readJson<Array<CatalogueEntry>>("catalogue.json");
   const started = Date.now();

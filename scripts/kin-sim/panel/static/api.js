@@ -1,11 +1,18 @@
 // The control API, as functions. Every call resolves to parsed JSON or throws an Error whose
 // message is the server's own `error` text.
 
-export function createApi(base) {
+const withPanelKey = (address, key) => {
+  if (!key) return address;
+  const url = new URL(address);
+  url.searchParams.set("panel-key", key);
+  return url.href;
+};
+
+export function createApi(base, key) {
   const call = async (method, path, body) => {
     let response;
     try {
-      response = await fetch(`${base}${path}`, {
+      response = await fetch(withPanelKey(`${base}${path}`, key), {
         method,
         headers: body === undefined ? {} : { "content-type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -66,7 +73,7 @@ export function createApi(base) {
 }
 
 /** `GET /sim/events`, batched about ten times a second so 500 events a second stay cheap to draw. */
-export function subscribeEvents(base, onBatch, onStatus) {
+export function subscribeEvents(base, onBatch, onStatus, key) {
   let pending = [];
   let frame = 0;
   const flush = () => {
@@ -75,7 +82,7 @@ export function subscribeEvents(base, onBatch, onStatus) {
     pending = [];
     onBatch(batch);
   };
-  const source = new EventSource(`${base}/sim/events`);
+  const source = new EventSource(withPanelKey(`${base}/sim/events`, key));
   source.onopen = () => onStatus("open");
   source.onerror = () =>
     onStatus(source.readyState === EventSource.CLOSED ? "closed" : "reconnecting");

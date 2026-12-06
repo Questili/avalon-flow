@@ -93,9 +93,15 @@ export class Simulator {
     person: string | undefined,
     drop: () => void,
     inject: (injection: Injection) => Effect.Effect<number>,
+    surface?: string,
   ) {
     const conn = String(++this.sequence);
-    const data = { conn, since: Date.now(), ...(person === undefined ? {} : { person }) };
+    const data = {
+      conn,
+      since: Date.now(),
+      ...(person === undefined ? {} : { person }),
+      ...(surface === undefined ? {} : { surface }),
+    };
     this.connections.set(conn, { data, drop, inject });
     this.emit({ ...data, kind: "connection", note: "open" });
     return data;
@@ -136,6 +142,12 @@ export class Simulator {
     this.emit({ kind: "connection", note: "slow-upgrade", ms });
   }
 
+  step() {
+    const stepped = this.clock.step();
+    if (!stepped) this.tape.step(this.clock.position);
+    this.emit({ kind: "clock", note: "step" });
+  }
+
   setScale(scale: number) {
     this.clock.setScale(scale);
     this.emit({ kind: "clock", note: `scale ${scale}` });
@@ -163,7 +175,12 @@ export class Simulator {
             ? "shaped"
             : "live",
       rules,
-      tape: this.tape.state,
+      tape: {
+        ...this.tape.state,
+        ...(this.tape.state.loaded
+          ? { at: this.tape.cursor(this.clock.position)!, playing: this.clock.scale > 0 }
+          : {}),
+      },
       clock: { scale: this.clock.scale },
       connections: [...this.connections.values()].map(({ data }) => data),
       offlineUntil: this.offlineUntil,

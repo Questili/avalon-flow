@@ -160,7 +160,15 @@ export class TapeStore {
     this.now = now;
   }
 
-  private loaded: { readonly path: string; readonly index: TapeIndex } | undefined;
+  private loaded:
+    | {
+        readonly path: string;
+        readonly header: Header;
+        readonly entries: ReadonlyArray<TapeEntry>;
+        readonly index: TapeIndex;
+        anchor: number;
+      }
+    | undefined;
   private recording: Recording | undefined;
 
   get active() {
@@ -234,7 +242,7 @@ export class TapeStore {
     tape.lastT = t;
   }
 
-  load(path: string) {
+  load(path: string, position = 0) {
     const source = safePath(path, ROOT);
     const fd = NodeFS.openSync(
       source,
@@ -246,12 +254,53 @@ export class TapeStore {
         throw new Error("Tape must be a regular file at most 256 MiB");
       const lines = NodeFS.readFileSync(fd, "utf8").trimEnd().split(/\r?\n/);
       const [header, ...body] = lines;
-      parseHeader(JSON.parse(header ?? ""));
+      const metadata = parseHeader(JSON.parse(header ?? ""));
       const entries = body.map((line) => parseEntry(JSON.parse(line)));
-      this.loaded = { path: source, index: new TapeIndex(entries) };
+      this.loaded = {
+        path: source,
+        header: metadata,
+        entries,
+        index: new TapeIndex(entries),
+        anchor: position,
+      };
     } finally {
       NodeFS.closeSync(fd);
     }
+  }
+
+  cursor(position: number) {
+    const tape = this.loaded;
+    if (tape === undefined) return undefined;
+    const end = tape.entries.at(-1)?.t ?? 0;
+    return Math.min(end, Math.max(0, position - tape.anchor));
+  }
+
+  timeline(position: number, playing: boolean) {
+    const tape = this.loaded;
+    if (tape === undefined) return { loaded: false } as const;
+    return {
+      loaded: true as const,
+      path: tape.path,
+      header: tape.header,
+      entries: tape.entries,
+      at: this.cursor(position) ?? 0,
+      playing,
+    };
+  }
+
+  seek(at: number, position: number) {
+    const tape = this.loaded;
+    if (tape === undefined) throw new Error("Load a tape before seeking");
+    const end = tape.entries.at(-1)?.t ?? 0;
+    tape.anchor = position - Math.min(end, Math.max(0, at));
+  }
+
+  step(position: number) {
+    const tape = this.loaded;
+    if (tape === undefined) return;
+    const at = this.cursor(position) ?? 0;
+    const next = tape.entries.find((one) => one.t > at);
+    if (next !== undefined) this.seek(next.t, position);
   }
 
   unload() {

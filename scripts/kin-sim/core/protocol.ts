@@ -62,6 +62,7 @@ export const interpose = (
   sim: Simulator,
   people: ReadonlyArray<string>,
   generate: SynthPlug = makeSynthPlug(),
+  surface?: string,
 ): WebSocketFactory =>
   Effect.map(factory, ({ protocol, httpEffect }) => {
     // Effect creates this protocol once per authenticated upgrade, not once per host.
@@ -109,8 +110,10 @@ export const interpose = (
         });
       });
 
-    const wait = (active: Pending, ms: number) =>
-      ms <= 0 ? Effect.void : Effect.raceFirst(sim.clock.wait(ms), active.cancel.await);
+    const wait = (active: Pending, ms: number, pauseAtZero = false) =>
+      ms <= 0 && !pauseAtZero
+        ? Effect.void
+        : Effect.raceFirst(sim.clock.wait(ms, pauseAtZero), active.cancel.await);
 
     const sendCapped = Effect.fnUntraced(function* (
       active: Pending,
@@ -174,7 +177,7 @@ export const interpose = (
       let previous = 0;
       active.replaying = true;
       for (const frame of responses) {
-        yield* wait(active, frame.t - previous);
+        yield* wait(active, frame.t - previous, true);
         if (active.cancel.isOpen()) return;
         previous = frame.t;
         if (frame.kind === "exit") {
@@ -366,6 +369,7 @@ export const interpose = (
                       ),
                     { concurrency: "unbounded" },
                   ).pipe(Effect.map((counts) => counts.reduce((sum, n) => sum + n, 0))),
+                surface,
               )),
           ),
           () => httpEffect,

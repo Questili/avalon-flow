@@ -1,6 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off - loopback-only simulator control port.
 import * as NodeHttp from "node:http";
 import * as Schema from "effect/Schema";
+import type { Instance } from "../../kin-verify/instance.ts";
+import { readCatalogue } from "../catalogue/index.ts";
+import { panelAsset } from "../panel/serve.ts";
+import { simHandle } from "./handle.ts";
+import { applyScenario, listScenarios, publicScenario } from "./scenarios.ts";
 import { methodsWithFaults } from "./methods.ts";
 import { decodeRule, decodeRules, Millis, Text } from "./rules.ts";
 import type { Simulator } from "./state.ts";
@@ -26,10 +31,18 @@ async function body(req: NodeHttp.IncomingMessage) {
 }
 
 const decodeClock = Schema.decodeUnknownSync(
-  Schema.Struct({
-    scale: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)),
-  }),
+  Schema.Union([
+    Schema.Struct({ scale: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)) }),
+    Schema.Struct({ step: Schema.Literal(1) }),
+  ]),
 );
+const decodePlayback = Schema.decodeUnknownSync(
+  Schema.Union([
+    Schema.Struct({ action: Schema.Literals(["play", "pause", "step"]) }),
+    Schema.Struct({ action: Schema.Literal("seek"), t: Millis }),
+  ]),
+);
+const decodeScenario = Schema.decodeUnknownSync(Schema.Struct({ id: Text }));
 const decodeConnection = Schema.decodeUnknownSync(
   Schema.Union([
     Schema.Struct({ action: Schema.Literal("drop"), conn: Schema.optionalKey(Text) }),
@@ -72,20 +85,104 @@ function eventStream(res: NodeHttp.ServerResponse, sim: Simulator) {
   res.once("close", unsubscribe);
 }
 
-export async function startControl(sim: Simulator, port = 0, tapeOptions?: TapeOptions) {
+export async function startControl(
+  sim: Simulator,
+  port = 0,
+  tapeOptions?: TapeOptions,
+  instance?: Instance,
+  fileKey?: string,
+) {
+  const applied = new Set<string>();
+  let applying = false;
+  let catalogue: ReturnType<typeof readCatalogue> | undefined;
+  let playScale = 1;
   const server = NodeHttp.createServer((req, res) => {
     const address = server.address();
     const host = typeof address === "object" && address !== null ? `127.0.0.1:${address.port}` : "";
-    if (
-      req.headers.host !== host ||
-      (req.headers.origin !== undefined && req.headers.origin !== `http://${host}`) ||
-      req.headers["sec-fetch-site"] === "cross-site"
-    ) {
-      json(res, 403, { error: "Simulator control is loopback and same-origin only" });
+    if (!host || req.headers.host !== host || !req.url?.startsWith("/")) {
+      json(res, 403, { error: "Simulator control requires its loopback address" });
       return;
     }
+    const url = URL.parse(req.url, `http://${host}`);
+    if (url === null) return json(res, 400, { error: "Invalid control URL" });
+    const filePanel =
+      req.headers.origin === "null" &&
+      fileKey !== undefined &&
+      url.searchParams.get("panel-key") === fileKey;
+    if (
+      url.host !== host ||
+      (!filePanel &&
+        ((req.headers.origin !== undefined && req.headers.origin !== `http://${host}`) ||
+          req.headers["sec-fetch-site"] === "cross-site"))
+    ) {
+      json(res, 403, {
+        error: "Simulator control is same-origin or requires an authorized panel file",
+      });
+      return;
+    }
+    if (filePanel) {
+      res.setHeader("Access-Control-Allow-Origin", "null");
+      res.setHeader("Vary", "Origin");
+      if (req.method === "OPTIONS") {
+        res.writeHead(204, {
+          "Access-Control-Allow-Methods": "GET, PUT, POST, DELETE, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type",
+          "Access-Control-Allow-Private-Network": "true",
+        });
+        res.end();
+        return;
+      }
+    }
     const route = async () => {
-      switch (`${req.method} ${req.url}`) {
+      switch (`${req.method} ${url.pathname}`) {
+        case "GET /sim/panel":
+        case "GET /sim/panel/": {
+          const asset = panelAsset(url.pathname);
+          if (asset === undefined) return json(res, 404, { error: "Panel not found" });
+          res.writeHead(200, { "Content-Type": asset.type, "Cache-Control": "no-store" });
+          return res.end(asset.body);
+        }
+        case "GET /sim/catalogue":
+          return json(res, 200, (catalogue ??= readCatalogue()));
+        case "GET /sim/scenarios": {
+          const scenarios = (await listScenarios()).map(({ scenario }) => publicScenario(scenario));
+          return json(res, 200, { scenarios, applied: [...applied] });
+        }
+        case "POST /sim/scenarios/apply": {
+          const { id } = decodeScenario(await body(req));
+          const found = (await listScenarios()).find(({ scenario }) => scenario.id === id);
+          if (found === undefined) return json(res, 404, { error: `No scenario ${id}` });
+          if (instance === undefined) throw new Error("No verify instance for scenario setup");
+          if (applying) return json(res, 409, { error: "Another scenario is being applied" });
+          applying = true;
+          try {
+            await applyScenario(simHandle(instance), found);
+            applied.add(id);
+            return json(res, 200, sim.state());
+          } finally {
+            applying = false;
+          }
+        }
+        case "GET /sim/tape":
+          return json(res, 200, sim.tape.timeline(sim.clock.position, sim.clock.scale > 0));
+        case "POST /sim/tape/play": {
+          const playback = decodePlayback(await body(req));
+          if (!sim.tape.state.loaded) throw new Error("Load a tape before changing playback");
+          if (playback.action === "seek") {
+            sim.tape.seek(playback.t, sim.clock.position);
+          } else if (playback.action === "play") {
+            sim.setScale(playScale);
+          } else if (playback.action === "pause") {
+            if (sim.clock.scale > 0) playScale = sim.clock.scale;
+            sim.setScale(0);
+          } else {
+            if (sim.clock.scale > 0) playScale = sim.clock.scale;
+            sim.setScale(0);
+            sim.step();
+          }
+          sim.emit({ kind: "tape", note: playback.action });
+          return json(res, 200, sim.state());
+        }
         case "GET /sim/state":
           return json(res, 200, sim.state());
         case "GET /sim/methods":
@@ -93,8 +190,12 @@ export async function startControl(sim: Simulator, port = 0, tapeOptions?: TapeO
         case "GET /sim/events":
           return eventStream(res, sim);
         case "POST /sim/clock": {
-          const { scale } = decodeClock(await body(req));
-          sim.setScale(scale);
+          const clock = decodeClock(await body(req));
+          if ("step" in clock) sim.step();
+          else {
+            if (clock.scale > 0) playScale = clock.scale;
+            sim.setScale(clock.scale);
+          }
           return json(res, 200, sim.state());
         }
         case "POST /sim/connection": {
@@ -132,7 +233,7 @@ export async function startControl(sim: Simulator, port = 0, tapeOptions?: TapeO
         }
         case "POST /sim/tape/load": {
           const input = decodePath(await body(req));
-          sim.tape.load(input.path);
+          sim.tape.load(input.path, sim.clock.position);
           sim.emit({ kind: "tape", note: "tape loaded" });
           return json(res, 200, sim.state());
         }
@@ -148,14 +249,14 @@ export async function startControl(sim: Simulator, port = 0, tapeOptions?: TapeO
         }
         case "PUT /sim/rules":
           sim.rules.replace(decodeRules(await body(req)));
-          return json(res, 200, sim.rules.active);
+          return json(res, 200, sim.state());
         case "POST /sim/rules":
           sim.rules.append(decodeRule(await body(req)));
-          return json(res, 200, sim.rules.active);
+          return json(res, 200, sim.state());
       }
-      if (req.method === "DELETE" && req.url?.startsWith("/sim/rules/")) {
-        sim.rules.remove(decodeURIComponent(req.url.slice("/sim/rules/".length)));
-        return json(res, 200, sim.rules.active);
+      if (req.method === "DELETE" && url.pathname.startsWith("/sim/rules/")) {
+        sim.rules.remove(decodeURIComponent(url.pathname.slice("/sim/rules/".length)));
+        return json(res, 200, sim.state());
       }
       return json(res, 404, { error: "No such control route" });
     };

@@ -17,9 +17,12 @@ import type { SimEvent } from "../types.ts";
 import { VerifyError } from "../../kin-verify/rpc.ts";
 
 const readControl = (instance: Instance) =>
-  readJson<{ readonly port: number; readonly pid: number; readonly environmentLabel?: string }>(
-    NodePath.join(instance.meta, "sim-control.json"),
-  );
+  readJson<{
+    readonly port: number;
+    readonly pid: number;
+    readonly fileKey?: string;
+    readonly environmentLabel?: string;
+  }>(NodePath.join(instance.meta, "sim-control.json"));
 
 export function addresses(instance: Instance) {
   const state = readState(instance);
@@ -46,6 +49,13 @@ export function captureHostLabel(instance: Instance) {
   return requireCaptureHostLabel(readControl(instance)?.environmentLabel);
 }
 
+export function panelFileSource(instance: Instance) {
+  const { control } = addresses(instance);
+  const key = readControl(instance)?.fileKey;
+  if (key === undefined) throw new VerifyError("Restart the simulator to authorize a panel file");
+  return { control, key };
+}
+
 function verify(instance: Instance, args: ReadonlyArray<string>, env?: NodeJS.ProcessEnv) {
   const child = NodeChildProcess.spawnSync(
     process.execPath,
@@ -65,6 +75,7 @@ export function up(instance: Instance, seed: string) {
   const state = readState(instance);
   if (state !== undefined && isAlive(state.pid)) {
     const { web, server, control } = addresses(instance);
+    requireCaptureHostLabel(readControl(instance)?.environmentLabel);
     const activeSeed = readSeed(instance)?.name;
     if (activeSeed !== seed)
       throw new VerifyError(

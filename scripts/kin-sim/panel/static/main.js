@@ -28,7 +28,9 @@ const remember = (patch) => {
   localStorage.setItem(STORE, JSON.stringify(saved));
 };
 
-let api = createApi(controlAddress(location, saved.control ?? null));
+const fileControl = document.querySelector('meta[name="sim-control"]')?.content;
+const fileKey = document.querySelector('meta[name="sim-file-key"]')?.content;
+let api = createApi(fileControl ?? controlAddress(location, saved.control ?? null), fileKey);
 let state = null;
 let methods = [];
 let scenarios = [];
@@ -700,13 +702,20 @@ function renderCoverage() {
       ? null
       : h(
           "details",
-          null,
+          {
+            ontoggle: (event) => {
+              const details = event.currentTarget;
+              if (details.open && !details.querySelector("ul"))
+                details.append(
+                  h(
+                    "ul",
+                    null,
+                    ...numbers.uncovered.map((entry) => h("li", { title: entry.cause }, entry.id)),
+                  ),
+                );
+            },
+          },
           h("summary", null, `${numbers.uncovered.length} states have no scenario`),
-          h(
-            "ul",
-            null,
-            ...numbers.uncovered.map((entry) => h("li", { title: entry.cause }, entry.id)),
-          ),
         ),
   );
 }
@@ -741,6 +750,35 @@ function showDetail(event, request) {
       event.kind === "exit" ||
       event.kind === "item" ||
       event.kind === "rule");
+  const canInject = methods.some((method) => method.stream && method.method === event.method);
+  const injection = canInject
+    ? h("textarea", {
+        rows: 4,
+        "aria-label": "Stream item JSON",
+        placeholder: "Stream item JSON",
+        value: event.kind === "item" ? payload : "",
+      })
+    : null;
+  const injectForm =
+    injection === null
+      ? null
+      : h(
+          "form",
+          {
+            onsubmit: async (submit) => {
+              submit.preventDefault();
+              try {
+                const item = JSON.parse(injection.value);
+                const result = await act(api.inject(event.method, item, request?.payload));
+                if (result) toast(`Injected into ${result.injected} matching streams`);
+              } catch {
+                toast("Enter a valid JSON item before injecting", true);
+              }
+            },
+          },
+          injection,
+          h("button", { type: "submit" }, "Inject item"),
+        );
   detail.replaceChildren(
     h(
       "header",
@@ -789,6 +827,7 @@ function showDetail(event, request) {
         "Close",
       ),
     ),
+    injectForm,
     h(
       "pre",
       null,
@@ -918,6 +957,7 @@ async function connect() {
         eventsStatus = status;
         renderBanner();
       },
+      api.base === fileControl ? fileKey : undefined,
     );
   } catch {
     setReachable(false);

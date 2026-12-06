@@ -18,13 +18,21 @@ const read = (name: string) => NodeFS.readFileSync(NodePath.join(STATIC_DIR, nam
  * The page with its stylesheet and modules inlined. Chrome refuses module imports from a
  * `file://` page, so one inline module is what lets the same page open as a file.
  */
-export const standalonePanel = (): string => {
+export const standalonePanel = (source?: {
+  readonly control: string;
+  readonly key: string;
+}): string => {
   const script = MODULES.map((name) =>
     read(name)
       .replace(/^import[\s\S]*?from\s+"\.\/[a-z-]+\.js";\n/gm, "")
       .replace(/^export (?=(?:async )?(?:function|const|let|class)\b)/gm, ""),
   ).join("\n");
+  const metadata =
+    source === undefined
+      ? ""
+      : `<meta name="sim-control" content="${source.control}"><meta name="sim-file-key" content="${source.key}">`;
   return read("index.html")
+    .replace("</head>", () => `${metadata}</head>`)
     .replace(
       '<link rel="stylesheet" href="panel.css" />',
       () => `<style>\n${read("panel.css")}</style>`,

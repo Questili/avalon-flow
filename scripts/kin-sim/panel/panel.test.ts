@@ -6,6 +6,8 @@ import * as NodeVM from "node:vm";
 
 import { assert, describe, it } from "@effect/vitest";
 
+import { methodsWithFaults } from "../core/methods.ts";
+import { profiles } from "../synth/profiles.ts";
 import { METHODS_FIXTURE, methodsFromContracts } from "./methods.ts";
 import { allowedOrigin, panelAsset, standalonePanel } from "./serve.ts";
 import {
@@ -58,9 +60,13 @@ describe("finding a method", () => {
 
 describe("rule chips", () => {
   it("offers each declared error, and stream actions only on streams", () => {
-    const mute = methods.find((one) => one.method === "kin.chats.mute")!;
+    const mute = methodsWithFaults().find((one) => one.method === "kin.chats.mute")!;
     const chips = actionChips({ ...mute, marks: [] });
-    assert.ok(chips.some((chip) => chip.label === "KinChatError" && chip.action.kind === "fail"));
+    const declared = chips.find((chip) => chip.label === "KinChatError");
+    assert.deepStrictEqual(declared?.action, {
+      kind: "fail",
+      error: mute.errorExamples?.KinChatError,
+    });
     assert.ok(!chips.some((chip) => chip.group === "Stream"));
     const stream = actionChips({
       ...methods.find((one) => one.method === "kin.chat.subscribe")!,
@@ -69,17 +75,23 @@ describe("rule chips", () => {
     assert.ok(stream.some((chip) => chip.action.kind === "pace"));
     assert.ok(stream.some((chip) => chip.action.kind === "cut"));
     assert.deepStrictEqual(
+      stream.flatMap(({ action }) => (action.kind === "synth" ? [action.profile] : [])),
+      profiles,
+    );
+    assert.deepStrictEqual(
       stream.filter((chip) => chip.group === "Synthetic").map((chip) => chip.label),
       [
         "Empty",
         "One",
+        "Typical",
         "Many",
         "Huge",
         "Long text",
         "Right-to-left",
         "Emoji",
-        "No optionals",
         "All optionals",
+        "Boundaries",
+        "Each error",
         "From tape",
       ],
     );

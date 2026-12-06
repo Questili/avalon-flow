@@ -8,6 +8,11 @@ import * as NodeURL from "node:url";
 
 import { chromium, type Page } from "playwright-core";
 
+import { instanceOf, ORG } from "../../kin-verify/instance.ts";
+import { rpcAs } from "../../kin-verify/actors.ts";
+import { RpcFailure } from "../../kin-verify/rpc.ts";
+import { addresses, controlRequest } from "../core/instance.ts";
+import type { SimState } from "../types.ts";
 import { chromePath } from "../../kin-verify/web.ts";
 import { standalonePanel } from "./serve.ts";
 import { type Stub, startStub } from "./stub-server.ts";
@@ -322,9 +327,110 @@ export async function walk(options: { readonly shots?: string } = {}): Promise<W
   }
 }
 
+async function walkReal(name: string, shots?: string) {
+  const instance = instanceOf(name);
+  const { control } = addresses(instance);
+  const state = () => controlRequest<SimState>(control, "state");
+  const browser = await chromium.launch({ executablePath: chromePath() });
+  const temp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-sim-panel-real-"));
+  const tapePath = NodePath.join(temp, "walk.ndjson");
+  const errors: string[] = [];
+  const input = { orgId: ORG };
+  let live: Awaited<ReturnType<typeof rpcAs>> | undefined;
+  try {
+    await controlRequest(control, "rules", "PUT", []);
+    await controlRequest(control, "clock", "POST", { scale: 1 });
+    const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+    page.on("pageerror", (error) => errors.push(String(error)));
+    await page.goto(`${control}/sim/panel`);
+    await page.locator("#instance", { hasText: name }).waitFor();
+    await page.locator("#mode", { hasText: "Live" }).waitFor();
+    live = await rpcAs(instance, "owner");
+    await page.locator("#connections li").first().waitFor();
+    await addRule(page, "kin.work.list", "KinChatError");
+    await page.locator("#rules li").first().waitFor();
+    const rule = (await state()).rules[0];
+    NodeAssert.equal(rule?.action.kind, "fail");
+    await NodeAssert.rejects(
+      live.call("kin.work.list", input),
+      (error) =>
+        error instanceof RpcFailure &&
+        rule?.action.kind === "fail" &&
+        JSON.stringify(error.error) === JSON.stringify(rule.action.error),
+    );
+    console.log("ok  rendered declared-error chip sends a wire-decodable KinChatError");
+    if (shots) await page.screenshot({ path: NodePath.join(shots, "panel-420.png") });
+    await page.locator("#clear-rules").click();
+    await until("rules cleared on host", async () => (await state()).rules.length === 0);
+    await page.keyboard.press("p");
+    await until("clock paused", async () => (await state()).clock.scale === 0);
+    await page.locator("#step:not([disabled])").click();
+    await page.locator("#toast", { hasText: "Stepped" }).waitFor();
+    await controlRequest(control, "clock", "POST", { scale: 1 });
+    await page.locator("[role=tab][data-tab=tape]").click();
+    await page.locator("#record-path").fill(tapePath);
+    await page.locator("#record").click();
+    await page.locator("#record", { hasText: "Stop and save" }).waitFor();
+    await live.call("kin.access.me", input);
+    await live.call("kin.access.me", input);
+    await page.locator("#record").click();
+    await page.locator("#record", { hasText: /^Record$/ }).waitFor();
+    await page.locator("#load-path").fill(tapePath);
+    await page.locator("#load").click();
+    await page.locator("#timeline-wrap:not([hidden])").waitFor();
+    if ((await state()).tape.playing) await page.locator("#play", { hasText: "Pause" }).click();
+    await page.locator("#tape-step:not([disabled])").click();
+    await until("tape step pauses clock", async () => (await state()).clock.scale === 0);
+    await page.locator("#timeline").click();
+    await page.locator("#play", { hasText: "Play" }).click();
+    await until("tape playing", async () => (await state()).tape.playing === true);
+    await page.locator("#unload").click();
+    await until("tape unloaded", async () => !(await state()).tape.loaded);
+    console.log("ok  real pause/step plus tape record, load, seek, play and unload");
+
+    const wide = await browser.newPage({
+      viewport: { width: 1280, height: 900 },
+      colorScheme: "dark",
+    });
+    wide.on("pageerror", (error) => errors.push(String(error)));
+    await wide.goto(`${control}/sim/panel`);
+    await wide.locator("#instance", { hasText: name }).waitFor();
+    await wide.locator("#coverage", { hasText: "have a scenario" }).waitFor();
+    const work = live.call("kin.work.subscribe", input, {
+      until: (items) => items.some((item) => JSON.stringify(item).includes("921234567")),
+      timeoutMs: 12_000,
+    });
+    void work.catch(() => undefined);
+    await wide.locator("#log-rows .line").filter({ hasText: "kin.work.subscribe" }).first().click();
+    await wide
+      .getByRole("textbox", { name: "Stream item JSON" })
+      .fill('{"_tag":"changed","seq":921234567}');
+    await wide.getByRole("button", { name: "Inject item" }).click();
+    await wide.locator("#toast", { hasText: /Injected into [1-9]/ }).waitFor();
+    NodeAssert.ok(JSON.stringify(await work).includes("921234567"));
+    console.log("ok  real traffic, shared catalogue and an injected item delivered over the wire");
+    if (shots) await wide.screenshot({ path: NodePath.join(shots, "panel-1280.png") });
+    NodeAssert.deepEqual(errors, []);
+  } finally {
+    live?.close();
+    await browser.close();
+    await controlRequest(control, "rules", "PUT", []);
+    await controlRequest(control, "clock", "POST", { scale: 1 });
+    await controlRequest(control, "connection", "POST", { action: "online" });
+    await controlRequest(control, "tape/record", "POST", { action: "stop" });
+    await controlRequest(control, "tape/unload", "POST");
+    NodeFS.rmSync(temp, { recursive: true, force: true });
+  }
+}
+
 if (process.argv[1] === NodeURL.fileURLToPath(import.meta.url)) {
   const index = process.argv.indexOf("--shots");
-  const result = await walk(index === -1 ? {} : { shots: process.argv[index + 1]! });
-  for (const step of result.steps) console.log(`ok  ${step}`);
-  for (const path of result.shots) console.log(`shot ${path}`);
+  const shots = index < 0 ? undefined : process.argv[index + 1];
+  const real = process.argv.indexOf("--instance");
+  if (real >= 0) await walkReal(process.argv[real + 1]!, shots);
+  else {
+    const result = await walk(shots === undefined ? {} : { shots });
+    for (const step of result.steps) console.log(`ok  ${step}`);
+    for (const path of result.shots) console.log(`shot ${path}`);
+  }
 }
