@@ -238,7 +238,7 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
     [
       ...invoicePdf,
       tap("Preview"),
-      { do: "wait", target: "invoice.pdf" },
+      { do: "wait", target: "Actions Menu" },
       tap("Close"),
       tap("File it"),
     ],
@@ -275,12 +275,10 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
   "invoice.preview-no-file": preview,
   "invoice.preview-pending": preview,
   "invoice.preview-ready": on(invoice, [...invoicePdf, tap("Preview")], {
-    text: "invoice.pdf",
+    text: "Actions Menu",
+    type: "Button",
     exact: true,
-    alongside: [
-      { text: "Actions Menu", type: "Button", inViewport: true },
-      { text: "Ambermill Studio LLP", inViewport: true },
-    ],
+    alongside: [{ text: "Ambermill Studio LLP", inViewport: true }],
   }),
   "invoice.preview-refused": preview,
   "invoice.sent": on(invoice, [seek("Sent to accounts+1@orbitdental.example")]),
