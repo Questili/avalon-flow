@@ -12,11 +12,12 @@ import {
   readState,
   writeState,
 } from "../../kin-verify/instance.ts";
+import { requireCaptureHostLabel, simulatorHostLabel } from "./host-label.ts";
 import type { SimEvent } from "../types.ts";
 import { VerifyError } from "../../kin-verify/rpc.ts";
 
 const readControl = (instance: Instance) =>
-  readJson<{ readonly port: number; readonly pid: number }>(
+  readJson<{ readonly port: number; readonly pid: number; readonly environmentLabel?: string }>(
     NodePath.join(instance.meta, "sim-control.json"),
   );
 
@@ -38,6 +39,11 @@ export function addresses(instance: Instance) {
     control: `http://127.0.0.1:${control.port}`,
     controlPort: control.port,
   };
+}
+
+export function captureHostLabel(instance: Instance) {
+  addresses(instance);
+  return requireCaptureHostLabel(readControl(instance)?.environmentLabel);
 }
 
 function verify(instance: Instance, args: ReadonlyArray<string>, env?: NodeJS.ProcessEnv) {
@@ -70,6 +76,7 @@ export function up(instance: Instance, seed: string) {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     KIN_SIM_INSTANCE: instance.name,
+    T3CODE_ENVIRONMENT_LABEL: simulatorHostLabel(process.env.T3CODE_ENVIRONMENT_LABEL),
     KIN_VERIFY_REAL_MODELS: "0",
     T3CODE_TELEMETRY_ENABLED: "false",
     NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${preload}`].filter(Boolean).join(" "),

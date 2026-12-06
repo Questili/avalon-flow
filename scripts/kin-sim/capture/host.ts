@@ -15,6 +15,7 @@ import {
   readState,
   ROOT,
 } from "../../kin-verify/instance.ts";
+import { captureHostLabel } from "../core/instance.ts";
 import { withCleanup } from "./lifecycle.ts";
 import { capturePreload } from "./preload.ts";
 import type { Role, SimHandle, SimScenario } from "../types.ts";
@@ -38,8 +39,9 @@ const normalizePerson = (person: string) =>
 
 export type Host = Awaited<ReturnType<typeof readHost>>;
 
-export async function readHost(name: string, env: NodeJS.ProcessEnv = process.env) {
+export async function readHost(name: string, env: NodeJS.ProcessEnv = process.env, reuse = false) {
   const instance = instanceOf(name);
+  captureHostLabel(instance);
   const state = readState(instance);
   const seed = readSeed(instance);
   if (!state?.origin || !state.web || !seed) throw new Error(`${name}: no ready seeded instance`);
@@ -56,6 +58,7 @@ export async function readHost(name: string, env: NodeJS.ProcessEnv = process.en
       throw new Error("Simulator control must be loopback HTTP");
     control = address.origin;
   }
+  if (reuse && control === undefined) throw new Error("Reuse requires a running kin-sim host");
   const request = async <A>(method: string, path: string, json?: unknown): Promise<A> => {
     if (!control) throw new Error("Simulator control is not available; use a host with CORE");
     if (!path.startsWith("/sim/")) throw new Error(`Not a simulator endpoint: ${path}`);
@@ -115,7 +118,9 @@ export async function readHost(name: string, env: NodeJS.ProcessEnv = process.en
     signIn: async (person: string) => {
       const { stdout } =
         person === "owner"
-          ? await exec(process.execPath, [import.meta.filename, "pair", name], { cwd: ROOT, env })
+          ? reuse
+            ? { stdout: mintPairing(instance, "kin-sim capture").token }
+            : await exec(process.execPath, [import.meta.filename, "pair", name], { cwd: ROOT, env })
           : { stdout: "" };
       return {
         pairingUrl: () => `${state.web}/pair#token=${stdout.trim()}`,
@@ -159,7 +164,7 @@ export async function verifyCommand(name: string, args: ReadonlyArray<string>, e
 
 export async function usingHost<A>(
   name: string,
-  simulation: boolean,
+  _simulation: boolean,
   body: (host: Host) => Promise<A>,
 ) {
   if (!name.startsWith("simcap")) throw new Error("Capture instances must start with simcap");
@@ -175,7 +180,6 @@ export async function usingHost<A>(
     TZ: TIME_ZONE,
     KIN_VERIFY_REAL_MODELS: "0",
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
-    T3CODE_ENVIRONMENT_LABEL: "Ambermill test server",
     T3CODE_TELEMETRY_ENABLED: "false",
     NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${capturePreload}`]
       .filter(Boolean)
@@ -183,23 +187,18 @@ export async function usingHost<A>(
   };
   delete env.KIN_VERIFY_NO_MODELS;
   delete env.KIN_VERIFY_FAKE_MAIL;
-  const useCore = simulation && (await exists(core));
   await NodeFSP.mkdir(instance.meta, { recursive: true });
   return withCleanup(
     async () => {
-      await exec(
-        process.execPath,
-        useCore
-          ? [core, "up", "--instance", name, "--seed", "lifecycle"]
-          : ["scripts/kin-verify.ts", "--instance", name, "up", "--seed", "lifecycle"],
-        { cwd: ROOT, env },
-      );
-      return await body(await readHost(name, useCore ? { ...env, NODE_OPTIONS: undefined } : env));
+      await exec(process.execPath, [core, "up", "--instance", name, "--seed", "lifecycle"], {
+        cwd: ROOT,
+        env,
+      });
+      return await body(await readHost(name, { ...env, NODE_OPTIONS: undefined }));
     },
     async () => {
       try {
-        if (useCore)
-          await exec(process.execPath, [core, "down", "--instance", name], { cwd: ROOT });
+        await exec(process.execPath, [core, "down", "--instance", name], { cwd: ROOT });
       } finally {
         await verifyCommand(name, ["down", "--wipe"]);
       }

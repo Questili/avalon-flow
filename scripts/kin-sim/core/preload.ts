@@ -37,7 +37,11 @@ if (
       commit: readState(instance)?.commit ?? "unknown",
     };
   });
-  writeJson(path, { port: controlPort(server), pid: process.pid });
+  writeJson(path, {
+    port: controlPort(server),
+    pid: process.pid,
+    environmentLabel: process.env.T3CODE_ENVIRONMENT_LABEL?.trim(),
+  });
   server.unref();
 
   const globals: typeof globalThis & {
