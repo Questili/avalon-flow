@@ -1,5 +1,5 @@
 import { docPhone, docWeb } from "./doc-fixtures.ts";
-import { saveGoal } from "./doc-interactions.ts";
+import { resetGoal, saveGoal } from "./doc-interactions.ts";
 import { rule, scenario } from "./support.ts";
 
 export default scenario({
@@ -11,6 +11,7 @@ export default scenario({
     "web.doc-page.pending-kin-docs-saving",
   ],
   open: { web: docWeb, phone: docPhone + " → Goal → Change this → change the text → Save" },
+  setup: resetGoal,
   rules: [rule("kin.docs.editSection", { kind: "hang" })],
   steps: saveGoal,
   settle: { text: "button=Saving…" },
