@@ -26,7 +26,9 @@ const scenarioDir = NodePath.dirname(import.meta.filename);
 const timeout = 30_000;
 
 async function checkMarker(page: Page, marker: Marker) {
-  if ("status" in marker) {
+  if ("selector" in marker) {
+    await page.locator(marker.selector).filter({ visible: true }).first().waitFor({ timeout });
+  } else if ("status" in marker) {
     await page
       .getByRole("status", { name: marker.status, exact: true })
       .first()

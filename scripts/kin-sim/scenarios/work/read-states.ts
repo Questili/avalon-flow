@@ -12,6 +12,7 @@ export type Marker =
       readonly startsWith?: true;
     }
   | { readonly status: string }
+  | { readonly selector: string }
   | {
       readonly button: string;
       readonly inDialog?: true;
