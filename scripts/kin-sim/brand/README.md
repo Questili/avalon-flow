@@ -52,7 +52,8 @@ browser-level faults. See each pose's `kit.json` for source (DOM, OCR, link,
 title, image) and state evidence. Some cases use explicitly labelled fixtures,
 including stored device labels and the scoped provider callback renderer; they
 do not prove real phone binaries, OAuth, or relay services. The exploratory
-`sidebar-disk` probe is opt-in until it can reliably open the warning. The
+`sidebar-disk` and `provider-disabled` probes are opt-in until their
+controls are reproducible. The
 synthetic connection diagnosis runs at 390 only; the wide client's saved row
 did not expose the same Details control.
 

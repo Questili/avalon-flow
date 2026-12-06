@@ -140,6 +140,7 @@ export const deepScenes: ReadonlyArray<BrandScene> = [
     "Providers and models",
     "This provider is installed but disabled for new sessions in T3 Code.",
     {
+      probe: true,
       setup: providerConfig("disabled"),
       async act(page) {
         await text(page, "Claude").click();
