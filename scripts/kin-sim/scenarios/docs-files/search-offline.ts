@@ -11,6 +11,6 @@ export default scenario({
   ],
   open: { web: "docs?open=search" },
   rules: [failure("kin.search", fault)],
-  steps: [type('css=[role="dialog"] input[type="search"]', "clinic")],
+  steps: [type("searchbox=Search tasks, clients, docs and money", "clinic")],
   settle: { text: failureText(fault, "Couldn't search") },
 });

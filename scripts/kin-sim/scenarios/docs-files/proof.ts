@@ -3,7 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { SIZES } from "../../../kin-lookbook/manifest.ts";
 import { deviceInvite } from "../../../kin-verify/actors.ts";
-import { instanceOf, mintPairing, readState } from "../../../kin-verify/instance.ts";
+import { instanceOf, mintPairing, readState, stopTree } from "../../../kin-verify/instance.ts";
 import { openWeb, routeUrl, type WebSession } from "../../../kin-verify/web.ts";
 import { simHandle } from "../../core/handle.ts";
 import { applyScenario, listScenarios } from "../../core/scenarios.ts";
@@ -85,31 +85,27 @@ async function capture(out: string, ids: string[], instanceName: string) {
   if (scenarios.length === 0 || (ids.length !== 0 && ids.length !== scenarios.length))
     throw new Error("Select existing web scenario IDs");
   await NodeFSP.mkdir(out, { recursive: true });
-  const sessions = new Map<string, WebSession>();
   try {
     for (const module of scenarios) {
       const { scenario } = module;
       const role = people[scenario.as];
       const route = scenario.open.web;
       if (route === undefined) throw new Error("A web proof needs a web route");
-      let session = sessions.get(role);
-      if (session === undefined) {
-        await sim.online();
-        await sim.setRules([]);
-        session = await openWeb(instance, role, {
-          pairingUrl: () =>
-            readState(instance)!.web +
-            "/pair#token=" +
-            mintPairing(instance, "Docs and Files proof").token,
-          inviteSecret: () => deviceInvite(instance, role),
-        });
-        await session.page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
-          origin: session.web,
-        });
-        sessions.set(role, session);
-      }
+      await sim.online();
+      await sim.setRules([]);
+      const session = await openWeb(instance, role, {
+        pairingUrl: () =>
+          readState(instance)!.web +
+          "/pair#token=" +
+          mintPairing(instance, "Docs and Files proof").token,
+        inviteSecret: () => deviceInvite(instance, role),
+      });
+      const browserPid = readState(instance)?.chrome?.[role];
       const { page } = session;
       try {
+        await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
+          origin: session.web,
+        });
         for (const { width, height } of SIZES) {
           await page.goto("about:blank");
           await applyScenario(sim, module);
@@ -138,6 +134,8 @@ async function capture(out: string, ids: string[], instanceName: string) {
             scale: "css",
             caret: "hide",
             animations: "disabled",
+            mask: [hostWarning],
+            maskColor: "#f5f5f5",
           });
           console.log(scenario.id, width, "captured");
         }
@@ -151,13 +149,18 @@ async function capture(out: string, ids: string[], instanceName: string) {
           .ariaSnapshot({ timeout })
           .catch(() => "");
         console.error(snapshot.split("\n").slice(-55).join("\n"));
+      } finally {
+        await page
+          .context()
+          .browser()
+          ?.close()
+          .catch(() => undefined);
+        await stopTree(browserPid);
       }
     }
   } finally {
     await sim.online();
     await sim.setRules([]);
-    const browsers = new Set([...sessions.values()].map(({ page }) => page.context().browser()));
-    for (const browser of browsers) await browser?.close();
   }
 }
 

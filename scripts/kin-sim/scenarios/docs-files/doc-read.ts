@@ -7,6 +7,7 @@ export default scenario({
   as: "lead",
   covers: [
     "web.doc-page.variant-inpane",
+    "web.doc-page.loading-comparing-undefined",
     "web.doc-page.badge-outline-kin-doc-kind-labels",
     "web.doc-page.variant-props-canfile",
     "web.doc-reader.variant-kindochascontents-doc-outline",

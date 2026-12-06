@@ -7,7 +7,7 @@ const shelf = "Exhibit upload workspace";
 export default scenario({
   id: "docs-files.file-uploaded",
   title: "A real text upload completes with Undo",
-  covers: ["web.files.toast-success-kin-files-undo"],
+  covers: ["web.files.toast-success-kin-files-undo", "web.files.variant-last"],
   open: { web: "files", phone: "Docs → Files → Exhibit upload workspace → Add a file" },
   setup: async (sim) => {
     const folder = await folderInRoot(sim, shelf);

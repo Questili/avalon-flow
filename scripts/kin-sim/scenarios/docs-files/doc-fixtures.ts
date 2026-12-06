@@ -62,3 +62,14 @@ export async function briefRows(sim: SimHandle) {
   if (brief === undefined) throw new Error("The lifecycle seed needs the clinic brief in Docs");
   return { list, brief };
 }
+
+export async function briefDetailRule(sim: SimHandle, details: Partial<KinDocDetail>) {
+  const doc = await readBrief(sim);
+  return rule("kin.docs.get", { kind: "replace", value: { ...doc, ...details } }, { key: BRIEF });
+}
+
+export const readersFixture = {
+  readers: "draft",
+  readersCan: ["draft", "owners", "team"],
+  draftOf: { name: "Zoya" },
+} as const satisfies Partial<KinDocDetail>;
