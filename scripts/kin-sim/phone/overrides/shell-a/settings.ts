@@ -1,3 +1,6 @@
+import { KinBriefsResult } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import type { SimHandle } from "../../../types.ts";
 import askFixture from "../../../scenarios/chat-messages/ask-in-place.ts";
 import { hang, reject, replace } from "../../../scenarios/chat-shell/fixture.ts";
 import { problemRule } from "../../../scenarios/chat-shell/phone.ts";
@@ -38,13 +41,19 @@ const add = steps(scrollTo("Add address"), tap("Add address"));
 const fill = steps(...add, type("Email address", newSender), tap("Continue"));
 const approve = steps(...fill, ...waitTap("Approve"));
 const decline = steps(scrollTo(`Decline: ${sender}`), tap(`Decline: ${sender}`));
-const briefs = replace("kin.briefs.list", {
-  zone: "Asia/Kolkata",
-  briefs: [
-    { kind: "morning", at: "09:00", days: [1, 2, 3, 4, 5], around: true, on: true },
-    { kind: "evening", at: "17:00", days: [1, 2, 3, 4, 5], around: true, on: false },
-  ],
-});
+const decodeBriefs = Schema.decodeUnknownSync(KinBriefsResult);
+const briefs = async (sim: SimHandle) => {
+  const { zone } = decodeBriefs(await sim.rpc("owner", "kin.briefs.list"));
+  await sim.addRule(
+    replace("kin.briefs.list", {
+      zone,
+      briefs: [
+        { kind: "morning", at: "09:00", days: [1, 2, 3, 4, 5], around: true, on: true },
+        { kind: "evening", at: "17:00", days: [1, 2, 3, 4, 5], around: true, on: false },
+      ],
+    }),
+  );
+};
 
 const profile = org + "/people/{ownerPerson}";
 const team = org + "/team";
@@ -206,12 +215,12 @@ export const settingsRecipes: Readonly<Record<string, PhoneOverride>> = {
     "settings/kin",
     { text: "Days", exact: true, scroll: "down" },
     {
-      rules: [briefs],
+      setup: briefs,
       steps: steps(
         scrollTo("Morning brief, Around 9:00 AM · Weekdays"),
         tap("Morning brief, Around 9:00 AM · Weekdays"),
       ),
     },
   ),
-  "briefs.section": recipe("settings/kin", show("Evening summary"), { rules: [briefs] }),
+  "briefs.section": recipe("settings/kin", show("Evening summary"), { setup: briefs }),
 };
