@@ -31,6 +31,7 @@ const approvedSender = "bindery@ambermill.example";
 const newSender = "paper-billing@ambermill.example";
 const senderList = "kin.billSenders.list";
 const addSender = "kin.billSenders.add";
+const addFailure = problemRule(addSender, "failed:save");
 const senders = ["waiting", "approved", "declined"].map((state, index) => ({
   address: [sender, approvedSender, "samples@ambermill.example"][index],
   name: ["Ambermill print desk", "Ambermill bindery", "Ambermill samples"][index],
@@ -243,9 +244,9 @@ export const settingsRecipes: Readonly<Record<string, PhoneOverride>> = {
       ruleHits: [accessMethod + ":replace"],
     },
   ),
-  "bill-sender-add.problem": recipe(company, "Check the details and try again.", {
-    rules: [emptySenders, problemRule(addSender, "failed:invalid")],
-    ruleHits: [addSender + ":invalid_state"],
+  "bill-sender-add.problem": recipe(company, failureWords.busy, {
+    rules: [emptySenders, addFailure],
+    ruleHits: [addFailure.id],
     steps: approve,
   }),
   "bill-senders.loading": recipe(company, show("Loading billing senders")),
