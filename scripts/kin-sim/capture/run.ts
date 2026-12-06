@@ -22,7 +22,8 @@ import { gitHead, instanceOf } from "../../kin-verify/instance.ts";
 import { capturePhonePose } from "../phone/capture.ts";
 import { phoneSession } from "../phone/connection.ts";
 import { PhoneRecipeRefusal, phoneRole, planPhone } from "../phone/plan.ts";
-import { assertPhoneResume, phonePlatform, type PhonePlatform } from "../phone/platform.ts";
+import { assertPhoneResume, phoneBuildOf, type PhonePlatform } from "../phone/platform.ts";
+import { brandedIPhone, isBrandedPhoneMetro, phoneBuild } from "../phone/build.ts";
 import examples from "./examples/index.ts";
 import { readHost, usingHost, type Host } from "./host.ts";
 import { withCleanup } from "./lifecycle.ts";
@@ -254,14 +255,17 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       })
     : undefined;
-  const platform = options.surface === "phone" ? phonePlatform() : "ios";
+  const native = options.surface === "phone" ? phoneBuild() : undefined;
+  const platform = native?.platform ?? "ios";
+  if (native?.build === brandedIPhone.variant && !audit)
+    throw new Error("Branded iPhone captures require --audit-host");
   const android = platform === "android";
   const renderer = process.env.KIN_SIM_ANDROID_RENDERER ?? "unverified";
   const entries = new Map<string, CaptureEntry>();
   const failed = new Map<string, CaptureManifest["failed"][number]>();
   if (prior) {
     if (options.surface === "phone")
-      assertPhoneResume(platform, renderer, audit !== undefined, prior.captures);
+      assertPhoneResume(platform, renderer, audit !== undefined, prior.captures, native?.build);
     for (const item of await validatedResumeEntries(out, prior))
       if (
         item.surface !== "web" ||
@@ -281,7 +285,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         (item.surface !== "web" || prior.commit === commit) &&
         (options.surface !== "phone" ||
           item.surface !== "phone" ||
-          (item.phonePlatform ?? "ios") === platform)
+          ((item.phonePlatform ?? "ios") === platform && phoneBuildOf(item) === native?.build))
       )
         failed.set(capturePath(item), item);
   }
@@ -432,10 +436,18 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     );
   const device = needsDevice ? phoneSession() : undefined;
   const phoneBrand = device ? await metroBrand(device) : undefined;
-  if (phoneBrand) {
-    for (const [path, entry] of entries)
-      if (entry.surface === "phone" && !sameBrand(entry.brand, phoneBrand)) entries.delete(path);
-  }
+  if (device?.build === brandedIPhone.variant && !isBrandedPhoneMetro(phoneBrand))
+    throw new Error("Branded iPhone captures require the managed Avalon Flow Metro receipt");
+  if (
+    device &&
+    [...entries.values()].some(
+      (entry) =>
+        entry.surface === "phone" &&
+        (entry.brand !== undefined || phoneBrand !== undefined) &&
+        !sameBrand(entry.brand, phoneBrand),
+    )
+  )
+    throw new Error("Resume phone captures with the same Metro build; use a new output directory");
 
   for (const { scenario, source } of selected) {
     const freshPerPose =
@@ -481,7 +493,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         as: pose.surface === "phone" ? phoneRole(scenario) : scenario.as,
         covers: scenario.covers,
         ...(tier ? { tier } : {}),
-        ...(pose.surface === "phone" && android ? { phonePlatform: "android" as const } : {}),
+        ...(pose.surface === "phone" && native
+          ? { phoneBuild: native.build, ...(android ? { phonePlatform: "android" as const } : {}) }
+          : {}),
       });
       const ready = group.filter((pose) => {
         const item = identity(pose);
@@ -615,7 +629,10 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                       ...(audit ? { audit } : {}),
                     });
                     motion = phone.motion;
-                    proof = { kitSummary: { findings: phone.findings, targets: phone.targets } };
+                    proof = {
+                      status: "accepted",
+                      kitSummary: { findings: phone.findings, targets: phone.targets },
+                    };
                   }
                   const brand = signedIn ? host.brand : phoneBrand;
                   const entry = {

@@ -1,3 +1,5 @@
+import type { PhoneBuild } from "./build.ts";
+
 export type PhonePlatform = "ios" | "android";
 
 export function phonePlatform(env = process.env): PhonePlatform {
@@ -28,21 +30,34 @@ export function assertPhoneResume(
   existing: ReadonlyArray<{
     readonly surface: string;
     readonly phonePlatform?: PhonePlatform;
+    readonly phoneBuild?: PhoneBuild;
     readonly timing?: { readonly renderer: string };
     readonly hostNameAudit?: "passed";
   }>,
+  build?: PhoneBuild,
 ) {
   for (const pose of existing) {
     if (pose.surface !== "phone") continue;
+    if (build !== undefined && phoneBuildOf(pose) !== build)
+      throw new Error(
+        "Resume phone captures with the same native build; use a new output directory",
+      );
     if (
       (pose.phonePlatform ?? "ios") !== platform ||
-      (platform === "android" &&
-        (pose.timing?.renderer !== renderer || (audit && pose.hostNameAudit !== "passed")))
+      (platform === "android" && pose.timing?.renderer !== renderer) ||
+      (audit && pose.hostNameAudit !== "passed")
     )
       throw new Error(
         "Resume phone captures with the same platform, renderer and screenshot audit",
       );
   }
+}
+
+export function phoneBuildOf(pose: {
+  readonly phonePlatform?: PhonePlatform;
+  readonly phoneBuild?: PhoneBuild;
+}) {
+  return pose.phoneBuild ?? (pose.phonePlatform === "android" ? "unknown" : "unbranded");
 }
 
 export function pairingDeepLink(

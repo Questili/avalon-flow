@@ -6,6 +6,8 @@ import { diffPixels } from "../../kin-lookbook/compare.ts";
 import { SIZES } from "../../kin-lookbook/manifest.ts";
 import { isInside, LIVE_T3, ROOT } from "../../kin-verify/instance.ts";
 import { desktopSizes } from "./desktop-display.ts";
+import { requireBrandedIPhone } from "../phone/build.ts";
+import { requirePhoneAppearance } from "../phone/rendered-witness.ts";
 import type { CaptureEntry, CaptureIdentity, CaptureManifest, Variant } from "../types.ts";
 
 export type { CaptureEntry, CaptureIdentity, CaptureManifest } from "../types.ts";
@@ -207,6 +209,51 @@ export async function hasMeasuredArtifacts(dir: string, item: CaptureEntry) {
       Array.isArray(kit.findings) &&
       kit.designChecks?.version === 1 &&
       Array.isArray(kit.designChecks.findings)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function hasMeasuredPhoneArtifacts(dir: string, item: CaptureEntry) {
+  if (item.size !== "normal" && item.size !== "largest") return false;
+  const readReceipt = async (file: string) =>
+    JSON.parse(
+      await NodeFSP.readFile(
+        await ensureOutsideProtected(NodePath.join(dir, capturePath(item), file)),
+        "utf8",
+      ),
+    );
+  try {
+    const [shot, bytes] = await Promise.all([
+      artifact(dir, item, "shot"),
+      artifact(dir, item, "kit"),
+    ]);
+    const [tree, receipt] = await Promise.all([
+      readReceipt("tree.json"),
+      readReceipt("witness.json"),
+    ]);
+    requireBrandedIPhone(tree?.nativeApp);
+    requirePhoneAppearance(tree, item.theme, item.size, "ios");
+    const kit = JSON.parse(bytes.toString());
+    const witness = receipt?.witness;
+    return (
+      shot.length >= 33 &&
+      shot.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) &&
+      shot.toString("ascii", 12, 16) === "IHDR" &&
+      kit?.version === 1 &&
+      kit.surface === "phone" &&
+      !kit.pending &&
+      kit.viewport?.width === shot.readUInt32BE(16) &&
+      kit.viewport?.height === shot.readUInt32BE(20) &&
+      Array.isArray(kit.targets) &&
+      Array.isArray(kit.findings) &&
+      receipt.role === item.as &&
+      receipt.scenario === item.scenario &&
+      Array.isArray(receipt.hits) &&
+      [witness?.text, witness?.id, witness?.type].some(
+        (anchor) => typeof anchor === "string" && anchor.trim().length > 0,
+      )
     );
   } catch {
     return false;

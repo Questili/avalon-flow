@@ -18,6 +18,7 @@ import {
   selectFixtureHost,
   type PhoneSession,
 } from "./connection.ts";
+import { brandedIPhone, requireBrandedIPhone } from "./build.ts";
 import { requirePhoneAppearance, requireRenderedWitness } from "./rendered-witness.ts";
 import { planPhone } from "./plan.ts";
 import { requireUnobscuredPhoneWitness, requireWitness, type PhoneWitness } from "./witness.ts";
@@ -144,6 +145,7 @@ export async function capturePhonePose(input: {
             await NodeFSP.readFile(NodePath.join(out, "tree.json"), "utf8"),
           ) as {
             theme?: string;
+            nativeApp?: Parameters<typeof requireBrandedIPhone>[0];
             safeArea?: Parameters<typeof requireRenderedWitness>[0]["safeArea"];
             safeAreaFrame?: Parameters<typeof requireRenderedWitness>[0]["safeAreaFrame"];
             nodes?: Parameters<typeof requireRenderedWitness>[0]["nodes"];
@@ -155,6 +157,7 @@ export async function capturePhonePose(input: {
             captureDevice.reset();
             throw error;
           }
+          if (phone.build === brandedIPhone.variant) requireBrandedIPhone(tree.nativeApp);
           if (phone.platform === "android") {
             if (!evidence || !tree.safeArea)
               throw new Error("Android capture has no native snapshot or rendered safe area");

@@ -5,6 +5,7 @@ import { messagesMoneyOverride } from "./overrides/messages-money.ts";
 import { overrides as shellA } from "./overrides/shell-a.ts";
 import { shellBOverrides } from "./overrides/shell-b.ts";
 import { shellCOverrides } from "./overrides/shell-c.ts";
+import { workAndAboutOverrides } from "./overrides/work-about.ts";
 import type { PhoneWitness } from "./witness.ts";
 import type { PhonePlatform } from "./platform.ts";
 
@@ -16,6 +17,7 @@ const overrides = {
 };
 
 const getOverride = (scenario: SimScenario) =>
+  workAndAboutOverrides[scenario.id] ??
   messagesMoneyOverride(scenario) ??
   (scenario.covers.length === 1
     ? overrides[scenario.covers[0] as keyof typeof overrides]

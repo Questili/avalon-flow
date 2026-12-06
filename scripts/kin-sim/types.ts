@@ -344,6 +344,7 @@ export interface CaptureIdentity extends Variant {
   readonly state?: string;
   readonly tier?: "owner" | "role-views" | "remaining";
   readonly phonePlatform?: "android";
+  readonly phoneBuild?: import("./phone/build.ts").PhoneBuild;
 }
 
 export type WebWitnessReceipt = {
