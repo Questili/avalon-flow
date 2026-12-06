@@ -1073,7 +1073,7 @@ describe("KinLeadProvision", () => {
                   source_event, said_by, audience, content_sha256, inbox_thread_id, created_at,
                   updated_at)
                 VALUES (${`scheduled-task:kin:schedule:${orgId}:${id}`}, ${orgId}, ${id},
-                  ${tech.agentId}, ${tech.ownerChatId}, 'event', 'owner', 'owner_only', 'hash',
+                  ${tech.agentId}, ${tech.ownerChatId}, 'event', ${tech.ownerPersonId}, 'owner_only', 'hash',
                   'inbox', 0, 1)`,
             ),
           );

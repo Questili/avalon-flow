@@ -95,6 +95,7 @@ import {
 import { ownerLevelAsked } from "../people/KinAccess.ts";
 import { recordedAudience } from "./Audience.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
+import { recordPersonalSetup } from "../scheduled/personal.ts";
 import { onHostClock } from "../pulse/checkInSeeds.ts";
 import { PRESETS } from "../work/registers.ts";
 import { invalidate as invalidateShell } from "../shell/KinShell.ts";
@@ -3301,6 +3302,14 @@ it.effect.each([
       yield* sql`UPDATE kin_schedules SET chat_id = ${direct}, said_by = ${meera}, audience = 'owner_only',
           source_event = ${`kin-settings:scheduled:${orgId}:${scheduledId}`}
         WHERE task_id = ${KinSchedules.scheduleTaskId(orgId, scheduledId)}`;
+      yield* recordPersonalSetup(
+        sql,
+        { orgId, wakeupId },
+        scheduledId,
+        "schedule",
+        `kin-settings:scheduled:${orgId}:${scheduledId}`,
+        meera,
+      );
       const event = decodeUnknownEvent({
         ...due(messageId, { type: "scheduled_task", itemId: scheduledId, runId: messageId }),
         chatId: direct,
@@ -3691,7 +3700,7 @@ it.effect("a scheduled run quotes the owner's instruction, and refuses a task wi
         'never', 0)`;
     yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
         source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at)
-      VALUES (${taskId}, ${orgId}, 'sch-native', ${agentId}, ${chatId}, 'set-event', 'owner',
+      VALUES (${taskId}, ${orgId}, 'sch-native', ${agentId}, ${chatId}, 'set-event', ${personId},
         'owner_only', ${yield* KinSchedules.promptSha256(approved)}, 'inbox', 0, 0)`;
     const native = yield* prompt.build({ ...input, events: [run("sch-native")] });
     expect(native).toContain("Do the work now");
