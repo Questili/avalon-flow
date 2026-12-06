@@ -32,8 +32,9 @@ export const kinDeveloperSavedAtom = connectionAtomRuntime.atom(
   read.pipe(Effect.orElseSucceed(() => OFF)),
 );
 
-const saveAtom = connectionAtomRuntime.fn(
-  (change: { readonly on?: boolean; readonly section?: KinDeveloperSection }, get) =>
+// Kept alive: "Turn off" leaves the screen at once, and the write must still land.
+const saveAtom = connectionAtomRuntime
+  .fn((change: { readonly on?: boolean; readonly section?: KinDeveloperSection }, get) =>
     read.pipe(
       Effect.orElseSucceed(() => OFF),
       Effect.flatMap((saved) =>
@@ -49,9 +50,9 @@ const saveAtom = connectionAtomRuntime.fn(
       Effect.andThen(Effect.sync(() => get.refresh(kinDeveloperSavedAtom))),
       Effect.catch(() => Effect.logWarning("Saving developer mode failed")),
     ),
-);
+  )
+  .pipe(Atom.keepAlive);
 
-/** The save runs only while a screen holds it: set from outside a component it is dropped. */
 export function useSaveKinDeveloper() {
   return useAtomSet(saveAtom);
 }
