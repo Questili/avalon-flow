@@ -108,3 +108,29 @@ describe("independent catalogue audit regressions", () => {
     expect(entries.get(busy.id)?.state).toBe("pending");
   });
 });
+
+it.each([
+  ["web.clients.role-can-owner", ["owner", "co-owner"]],
+  ["web.project-page.sheet-kin-clients-history", ["owner", "co-owner"]],
+  ["web.money.notice-kin-money-onlyowner", ["lead", "teammate"]],
+] as const)("derives the server-backed role boundary for %s", (id, roleList) => {
+  expect(entries.get(resolve(id).id)?.roles).toEqual(roleList);
+});
+
+it.each(["About", "Diagnostics", "Providers", "Usage"])(
+  "catalogues shipped %s separately from T3 coding",
+  (screen) => {
+    const included = [...entries.values()].filter(
+      (entry) => entry.screen === screen || entry.screen === `Settings › ${screen}`,
+    );
+    expect(
+      included.some(
+        (entry) => entry.product === "avalon-flow" && entry.builds?.includes("web-kin-only"),
+      ),
+    ).toBe(true);
+  },
+);
+
+it("rejects the invented Money outlook read-conflict state", () => {
+  expect(resolve("phone.money.outlook.outlook-failed-conflict").status).toBe("excluded");
+});

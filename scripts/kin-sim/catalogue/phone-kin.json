@@ -500,7 +500,7 @@
     "cause": "Notifications: Mute switch",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.chats.mute). Record and place grants still apply.",
     "label": "Agent details (sheet): Mute"
   },
   {
@@ -640,7 +640,7 @@
     "cause": "agent retired and kin.lead.restore permitted: Restore agent",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.lead.restore). Record and place grants still apply.",
     "label": "Agent details (sheet): Retired restore"
   },
   {
@@ -7051,20 +7051,6 @@
     "label": "Client: Refused"
   },
   {
-    "id": "phone.client.refused-gate",
-    "surface": "phone",
-    "screen": "Client",
-    "reach": "Clients → a client (kin/:env/:org/clients/:party)",
-    "state": "refused:not-allowed",
-    "roles": ["lead", "teammate"],
-    "source": "apps/mobile/src/features/chats/KinClientScreen.tsx:155",
-    "cause": "kin.work.party not permitted: KIN_CLIENT_REFUSED",
-    "builds": ["phone-kin-only"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Client: Refused gate"
-  },
-  {
     "id": "phone.client.refused-notice",
     "surface": "phone",
     "screen": "Client",
@@ -7467,7 +7453,7 @@
     "cause": "country change fails",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.work.setCompanyProfile). Record and place grants still apply.",
     "label": "Company details: Country problem"
   },
   {
@@ -7581,34 +7567,6 @@
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
     "label": "Company details: Busy"
-  },
-  {
-    "id": "phone.company.profile-failed-conflict",
-    "surface": "phone",
-    "screen": "Company details",
-    "reach": "Settings → Company details (kin/:env/:org/company)",
-    "state": "failed:conflict",
-    "roles": ["owner", "co-owner"],
-    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:92",
-    "cause": "kin.work.companyProfile → The read returns conflict; show that the item changed without Retry.",
-    "builds": ["phone-kin-only"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Company details: Conflict"
-  },
-  {
-    "id": "phone.company.profile-failed-invalid",
-    "surface": "phone",
-    "screen": "Company details",
-    "reach": "Settings → Company details (kin/:env/:org/company)",
-    "state": "failed:invalid",
-    "roles": ["owner", "co-owner"],
-    "source": "apps/mobile/src/features/chats/KinCompanyScreen.tsx:92",
-    "cause": "kin.work.companyProfile → The read returns an invalid request reason; show the host's message without Retry.",
-    "builds": ["phone-kin-only"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Company details: Invalid"
   },
   {
     "id": "phone.company.profile-failed-offline",
@@ -9287,7 +9245,7 @@
     "cause": "deal won and party became a client",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.work.createProject, kin.work.invoiceFromQuote); kinOwnerLevel. Record and place grants still apply.",
     "label": "Deal: Became client"
   },
   {
@@ -10379,7 +10337,7 @@
     "cause": "client / project pickers",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "File a doc (sheet): Ready"
   },
   {
@@ -12370,7 +12328,7 @@
     "cause": "after a GitHub change",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.github.app.look). Record and place grants still apply.",
     "label": "GitHub section: Said"
   },
   {
@@ -12790,7 +12748,7 @@
     "cause": "Notifications section: Mute notifications switch (kin.chats.mute)",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.chats.mute). Record and place grants still apply.",
     "label": "Group details (sheet): Mute"
   },
   {
@@ -15784,12 +15742,12 @@
     "screen": "Money page (bank / month / next 30 days / to look at / set-up)",
     "reach": "Money → a block (KinMoneyPage)",
     "state": "loading",
-    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "roles": ["owner", "co-owner"],
     "source": "apps/mobile/src/features/chats/KinMoneyPages.tsx:522",
     "cause": "to-look-at page loading",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.work.cash). Record and place grants still apply.",
     "label": "Money page (bank / month / next 30 days / to look at / set-up): Behind loading"
   },
   {
@@ -15910,12 +15868,12 @@
     "screen": "Money page (bank / month / next 30 days / to look at / set-up)",
     "reach": "Money → a block (KinMoneyPage)",
     "state": "empty",
-    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "roles": ["owner", "co-owner"],
     "source": "apps/mobile/src/features/chats/KinMoneyPages.tsx:562",
     "cause": "nothing behind: KIN_MONEY_HOME.nothingBehind",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.work.cash). Record and place grants still apply.",
     "label": "Money page (bank / month / next 30 days / to look at / set-up): Nothing behind"
   },
   {
@@ -16027,36 +15985,8 @@
     "cause": "kin.work.cash → The read returns unavailable or disabled; show the busy message and Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.work.cash). Record and place grants still apply.",
     "label": "Money: In the bank block: Busy"
-  },
-  {
-    "id": "phone.money.bank.cash-failed-conflict",
-    "surface": "phone",
-    "screen": "Money: In the bank block",
-    "reach": "Money",
-    "state": "failed:conflict",
-    "roles": ["owner", "co-owner"],
-    "source": "apps/mobile/src/features/chats/KinMoneyHome.tsx:222",
-    "cause": "kin.work.cash → The read returns conflict; show that the item changed without Retry.",
-    "builds": ["phone-kin-only"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money: In the bank block: Conflict"
-  },
-  {
-    "id": "phone.money.bank.cash-failed-invalid",
-    "surface": "phone",
-    "screen": "Money: In the bank block",
-    "reach": "Money",
-    "state": "failed:invalid",
-    "roles": ["owner", "co-owner"],
-    "source": "apps/mobile/src/features/chats/KinMoneyHome.tsx:222",
-    "cause": "kin.work.cash → The read returns an invalid request reason; show the host's message without Retry.",
-    "builds": ["phone-kin-only"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money: In the bank block: Invalid"
   },
   {
     "id": "phone.money.bank.cash-failed-offline",
@@ -16069,7 +15999,7 @@
     "cause": "kin.work.cash → The read returns no usable answer; show the connection advice and Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.work.cash). Record and place grants still apply.",
     "label": "Money: In the bank block: Read didn't answer; Retry"
   },
   {
@@ -16083,7 +16013,7 @@
     "cause": "figure is an estimate: warning chip",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.work.cash). Record and place grants still apply.",
     "label": "Money: In the bank block: Estimate"
   },
   {
@@ -16125,7 +16055,7 @@
     "cause": "no bank figure: muted title",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.work.cash). Record and place grants still apply.",
     "label": "Money: In the bank block: No figure"
   },
   {
@@ -16181,36 +16111,8 @@
     "cause": "kin.work.budgets → The read returns unavailable or disabled; show the busy message and Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.money.subscribe). Record and place grants still apply.",
     "label": "Money: Budgets section: Busy"
-  },
-  {
-    "id": "phone.money.budgets.budgets-failed-conflict",
-    "surface": "phone",
-    "screen": "Money: Budgets section",
-    "reach": "Money",
-    "state": "failed:conflict",
-    "roles": ["owner", "co-owner"],
-    "source": "apps/mobile/src/features/chats/KinMoneyAnswers.tsx:567",
-    "cause": "kin.work.budgets → The read returns conflict; show that the item changed without Retry.",
-    "builds": ["phone-kin-only"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money: Budgets section: Conflict"
-  },
-  {
-    "id": "phone.money.budgets.budgets-failed-invalid",
-    "surface": "phone",
-    "screen": "Money: Budgets section",
-    "reach": "Money",
-    "state": "failed:invalid",
-    "roles": ["owner", "co-owner"],
-    "source": "apps/mobile/src/features/chats/KinMoneyAnswers.tsx:567",
-    "cause": "kin.work.budgets → The read returns an invalid request reason; show the host's message without Retry.",
-    "builds": ["phone-kin-only"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money: Budgets section: Invalid"
   },
   {
     "id": "phone.money.budgets.budgets-failed-offline",
@@ -16223,7 +16125,7 @@
     "cause": "kin.work.budgets → The read returns no usable answer; show the connection advice and Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.money.subscribe). Record and place grants still apply.",
     "label": "Money: Budgets section: Read didn't answer; Retry"
   },
   {
@@ -16237,7 +16139,7 @@
     "cause": "budgets with progress",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.money.subscribe). Record and place grants still apply.",
     "label": "Money: Budgets section: Many"
   },
   {
@@ -16251,7 +16153,7 @@
     "cause": "kin.work.setBudget not permitted",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.money.subscribe). Record and place grants still apply.",
     "label": "Money: Budgets section: Read only"
   },
   {
@@ -16265,7 +16167,7 @@
     "cause": "country not set, teammate with money reach: KIN_MONEY.countryFirstMember",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Money (home): Country first member"
   },
   {
@@ -16279,7 +16181,7 @@
     "cause": "kin.work.companyProfile has no country (countryNeeded) and viewer is owner level: KIN_MONEY.countryFirst + Choose country",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Money (home): Country first owner"
   },
   {
@@ -16307,7 +16209,7 @@
     "cause": "no figures: KIN_MONEY.none (owner level)",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Money (home): Empty"
   },
   {
@@ -16405,7 +16307,7 @@
     "cause": "KinGoals beside the country-first state",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Money (home): Goals"
   },
   {
@@ -16433,7 +16335,7 @@
     "cause": "kin.work.money not ready and link unreachable: kinWorkOffline(money)",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Money (home): Offline"
   },
   {
@@ -16447,7 +16349,7 @@
     "cause": "kin.work.money refused: KIN_MONEY.onlyOwner",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Money (home): Only owner"
   },
   {
@@ -16461,36 +16363,8 @@
     "cause": "kin.work.outlook → The read returns unavailable or disabled; show the busy message and Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.money.subscribe). Record and place grants still apply.",
     "label": "Money: Next 30 days: Busy"
-  },
-  {
-    "id": "phone.money.outlook.outlook-failed-conflict",
-    "surface": "phone",
-    "screen": "Money: Next 30 days",
-    "reach": "Money",
-    "state": "failed:conflict",
-    "roles": ["owner", "co-owner"],
-    "source": "apps/mobile/src/features/chats/KinMoneyAnswers.tsx:339",
-    "cause": "kin.work.outlook → The read returns conflict; show that the item changed without Retry.",
-    "builds": ["phone-kin-only"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money: Next 30 days: Conflict"
-  },
-  {
-    "id": "phone.money.outlook.outlook-failed-invalid",
-    "surface": "phone",
-    "screen": "Money: Next 30 days",
-    "reach": "Money",
-    "state": "failed:invalid",
-    "roles": ["owner", "co-owner"],
-    "source": "apps/mobile/src/features/chats/KinMoneyAnswers.tsx:339",
-    "cause": "kin.work.outlook → The read returns an invalid request reason; show the host's message without Retry.",
-    "builds": ["phone-kin-only"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money: Next 30 days: Invalid"
   },
   {
     "id": "phone.money.outlook.outlook-failed-offline",
@@ -16503,7 +16377,7 @@
     "cause": "kin.work.outlook → The read returns no usable answer; show the connection advice and Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.money.subscribe). Record and place grants still apply.",
     "label": "Money: Next 30 days: Read didn't answer; Retry"
   },
   {
@@ -16517,7 +16391,7 @@
     "cause": "incoming and outgoing cash figures",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.money.subscribe). Record and place grants still apply.",
     "label": "Money: Next 30 days: Shown"
   },
   {
@@ -16531,7 +16405,7 @@
     "cause": "kin.work.money → The read returns unavailable or disabled; show the busy message and Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Money (home): Busy"
   },
   {
@@ -16545,7 +16419,7 @@
     "cause": "kin.work.money → The read returns conflict; show that the item changed without Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Money (home): Conflict"
   },
   {
@@ -16559,7 +16433,7 @@
     "cause": "kin.work.money → The read returns an invalid request reason; show the host's message without Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Money (home): Invalid"
   },
   {
@@ -16573,7 +16447,7 @@
     "cause": "kin.work.money → The read returns no usable answer; show the connection advice and Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Money (home): Read didn't answer; Retry"
   },
   {
@@ -16615,7 +16489,7 @@
     "cause": "unnamed partners from bank lines (kin.work.matchPartner)",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.money.subscribe). Record and place grants still apply.",
     "label": "Money: Partners to name: Many"
   },
   {
@@ -16643,7 +16517,7 @@
     "cause": "open quotes",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.money.subscribe). Record and place grants still apply.",
     "label": "Money: Quotes section: Many"
   },
   {
@@ -16713,7 +16587,7 @@
     "cause": "money shown from cache while stale: stale frame",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Money (home): Stale"
   },
   {
@@ -16799,20 +16673,6 @@
     "product": "avalon-flow",
     "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
     "label": "Money (home): Upcoming dates"
-  },
-  {
-    "id": "phone.money.upcoming-no-dates",
-    "surface": "phone",
-    "screen": "Money (home)",
-    "reach": "Home → dock → Money",
-    "state": "many:upcoming",
-    "roles": ["owner", "co-owner", "lead", "teammate"],
-    "source": "apps/mobile/src/features/chats/KinWorkMoney.tsx:396",
-    "cause": "upcoming items but dates not permitted: plain fold",
-    "builds": ["phone-kin-only"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money (home): Upcoming no dates"
   },
   {
     "id": "phone.my-mailbox.can-move",
@@ -17821,7 +17681,7 @@
     "cause": "kin.work.subscribe refused for this session: kinWorkOnlyOwner(clients)",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.money.subscribe). Record and place grants still apply.",
     "label": "Clients tab (place frame): Refused"
   },
   {
@@ -17919,7 +17779,7 @@
     "cause": "kin.work.subscribe refused for this session: kinWorkOnlyOwner(docs)",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.money.subscribe). Record and place grants still apply.",
     "label": "Docs tab (place frame): Refused"
   },
   {
@@ -18003,7 +17863,7 @@
     "cause": "kin.work.subscribe refused for this session: kinWorkOnlyOwner(money)",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.money.subscribe). Record and place grants still apply.",
     "label": "Money tab (place frame): Refused"
   },
   {
@@ -18087,7 +17947,7 @@
     "cause": "kin.work.subscribe refused for this session: kinWorkOnlyOwner(tasks)",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.money.subscribe). Record and place grants still apply.",
     "label": "Tasks tab (place frame): Refused"
   },
   {
@@ -18255,7 +18115,7 @@
     "cause": "GitHub username save fails",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.people.setGithubLogin). Record and place grants still apply.",
     "label": "Profile (sheet): Github problem"
   },
   {
@@ -18409,7 +18269,7 @@
     "cause": "kinWorkOnlyOwner(clients)",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Project form (sheet): Only owner"
   },
   {
@@ -18437,7 +18297,7 @@
     "cause": "\"You can't change the project lead\"",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Project lead (sheet): Cant change"
   },
   {
@@ -18465,7 +18325,7 @@
     "cause": "loading",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Project lead (sheet): Loading"
   },
   {
@@ -18493,7 +18353,7 @@
     "cause": "kin.work.project → The read returns unavailable or disabled; show the busy message and Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Project lead (sheet): Busy"
   },
   {
@@ -18507,7 +18367,7 @@
     "cause": "kin.work.project → The read returns conflict; show that the item changed without Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Project lead (sheet): Conflict"
   },
   {
@@ -18521,7 +18381,7 @@
     "cause": "kin.work.project → The read returns an invalid request reason; show the host's message without Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Project lead (sheet): Invalid"
   },
   {
@@ -18535,7 +18395,7 @@
     "cause": "kin.work.project → The read returns no usable answer; show the connection advice and Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Project lead (sheet): Read didn't answer; Retry"
   },
   {
@@ -18908,12 +18768,12 @@
     "screen": "Project",
     "reach": "Clients → a project (kin/:env/:org/projects/:project)",
     "state": "many:history",
-    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "roles": ["owner", "co-owner"],
     "source": "apps/mobile/src/features/chats/KinProjectScreen.tsx:606",
     "cause": "history lines",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: ProjectPage history mount. Record and place grants still apply.",
     "label": "Project: History"
   },
   {
@@ -18936,12 +18796,12 @@
     "screen": "Project",
     "reach": "Clients → a project (kin/:env/:org/projects/:project)",
     "state": "loading",
-    "roles": ["owner", "co-owner", "lead", "teammate"],
+    "roles": ["owner", "co-owner"],
     "source": "apps/mobile/src/features/chats/KinProjectScreen.tsx:588",
     "cause": "history loading",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: ProjectPage history mount. Record and place grants still apply.",
     "label": "Project: History loading"
   },
   {
@@ -19347,7 +19207,7 @@
     "cause": "people section",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: kinOwnerLevel. Record and place grants still apply.",
     "label": "Who can message whom: People"
   },
   {
@@ -19613,7 +19473,7 @@
     "cause": "kin.work.receipts loading",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.work.receipts). Record and place grants still apply.",
     "label": "Money: Receipts section: Loading"
   },
   {
@@ -19641,36 +19501,8 @@
     "cause": "kin.work.receipts → The read returns unavailable or disabled; show the busy message and Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.work.receipts). Record and place grants still apply.",
     "label": "Money: Receipts section: Busy"
-  },
-  {
-    "id": "phone.receipts.receipts-failed-conflict",
-    "surface": "phone",
-    "screen": "Money: Receipts section",
-    "reach": "Money",
-    "state": "failed:conflict",
-    "roles": ["owner", "co-owner"],
-    "source": "apps/mobile/src/features/chats/KinInvoice.tsx:916",
-    "cause": "kin.work.receipts → The read returns conflict; show that the item changed without Retry.",
-    "builds": ["phone-kin-only"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money: Receipts section: Conflict"
-  },
-  {
-    "id": "phone.receipts.receipts-failed-invalid",
-    "surface": "phone",
-    "screen": "Money: Receipts section",
-    "reach": "Money",
-    "state": "failed:invalid",
-    "roles": ["owner", "co-owner"],
-    "source": "apps/mobile/src/features/chats/KinInvoice.tsx:916",
-    "cause": "kin.work.receipts → The read returns an invalid request reason; show the host's message without Retry.",
-    "builds": ["phone-kin-only"],
-    "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
-    "label": "Money: Receipts section: Invalid"
   },
   {
     "id": "phone.receipts.receipts-failed-offline",
@@ -19683,7 +19515,7 @@
     "cause": "kin.work.receipts → The read returns no usable answer; show the connection advice and Retry.",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.work.receipts). Record and place grants still apply.",
     "label": "Money: Receipts section: Read didn't answer; Retry"
   },
   {
@@ -22582,7 +22414,7 @@
     "cause": "comment composer at the foot (kin.work.comment permitted)",
     "builds": ["phone-kin-only"],
     "product": "avalon-flow",
-    "roleEvidence": "Enclosing render guard and screen entry policy. Record and place grants still apply.",
+    "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.work.comment). Record and place grants still apply.",
     "label": "Task (record page): Note composer"
   },
   {
