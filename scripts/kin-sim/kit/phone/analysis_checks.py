@@ -207,15 +207,29 @@ class MotionTest(unittest.TestCase):
         frames[23:, 22:] = 180
         times = np.arange(30, dtype=float)*20
         times[12:] += 40
-        report, *_ = motion(frames, times, [{"kind": "back", "tMs": 35}])
+        event = {"kind": "back", "tMs": 35}
+        report, *_ = motion(frames, times, [event])
         json.dumps(report)
         action = report["actions"][0]
-        self.assertEqual(action["firstResponseMs"], 25)
+        self.assertIsNone(action["firstResponseMs"])
+        self.assertIsNone(action["latencyIntervalMs"])
+        self.assertEqual(action["latencyStatus"], "unknown, no device-to-video clock calibration")
+        self.assertEqual(action["firstVisualVideoOffsetMs"], 25)
         self.assertEqual(action["settledMs"], 145)
         self.assertTrue(action["blankFrameCandidates"])
-        self.assertTrue(action["stalledFramesAtMs"])
-        self.assertEqual(len(action["lateChanges"]), 1)
+        self.assertEqual(action["repeatedVisualFramesAtMs"], [45, 105, 125])
+        self.assertEqual(action["stalledFramesAtMs"], [])
+        self.assertIsNone(action["nativePresentationFrames"])
+        self.assertEqual([change["fromMs"] for change in action["lateChanges"]], [465])
         self.assertEqual(report["timestampGaps"], [{"atMs": 280, "intervalMs": 60}])
+
+        # The later recorder gap is outside the calibrated onset interval.
+        calibrated = {**event, "timingSource": "device-uptime-aligned-to-video",
+                      "calibration": {"overheadMs": 2, "errorMs": 3}}
+        measured = motion(frames, times, [calibrated])[0]["actions"][0]
+        self.assertEqual(measured["firstResponseMs"], 23)
+        self.assertEqual(measured["latencyIntervalMs"], [0, 26])
+        self.assertEqual(measured["latencyStatus"], "device clock, sampled visual onset")
 
     def test_translation_and_real_recorded_fixture(self):
         rng = np.random.default_rng(18)
@@ -227,7 +241,10 @@ class MotionTest(unittest.TestCase):
         self.assertGreater(report["frames"], 70)
         self.assertAlmostEqual(report["effectiveFps"], 30, places=1)
         action = report["actions"][0]
-        self.assertIsNotNone(action["firstResponseMs"])
+        self.assertIsNone(action["firstResponseMs"])
+        self.assertIsNone(action["latencyIntervalMs"])
+        self.assertEqual(action["latencyStatus"], "unknown, no device-to-video clock calibration")
+        self.assertEqual(action["firstVisualVideoOffsetMs"], 716.7)
         self.assertTrue(action["settleConfirmed"])
         self.assertGreater(action["peakChangePct"], 4)
 
