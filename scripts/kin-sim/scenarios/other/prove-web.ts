@@ -193,6 +193,13 @@ async function prove(name: string, out: string, ids: ReadonlyArray<string>) {
               await page
                 .waitForLoadState("networkidle", { timeout: 20_000 })
                 .catch(() => undefined);
+              if (scenario.id.startsWith("other.nav.")) {
+                const openSidebar = page.getByRole("button", {
+                  name: "Toggle main sidebar",
+                  pressed: true,
+                });
+                if (await openSidebar.isVisible()) await openSidebar.click();
+              }
               await drive(page, scenario);
             }
             await settle(page, scenario);

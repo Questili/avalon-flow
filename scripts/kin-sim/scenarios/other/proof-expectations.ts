@@ -30,6 +30,20 @@ export async function assertWebState(page: Page, id: string) {
     const mute = page.getByRole("switch", { name: "Mute notifications", exact: true });
     await mute.and(page.locator(":disabled, [aria-disabled=true]")).waitFor();
   }
+  if (id.startsWith("other.nav.")) {
+    await page.waitForFunction(() =>
+      Array.from(document.querySelectorAll('[data-kin-destination="chats"]')).some((link) => {
+        const rect = link.getBoundingClientRect();
+        return rect.right > 0 && rect.left < innerWidth && rect.height > 0 && rect.top >= 0;
+      }),
+    );
+  }
+  if (id === "other.nav.files-not-ready") {
+    await page.locator('[data-kin-destination="files"]').waitFor({ state: "hidden" });
+  }
+  if (id === "other.watch-line.no-watch") {
+    await page.locator('[data-slot="kin-watch-line"]').waitFor({ state: "hidden" });
+  }
   const pendingButtons: Readonly<Record<string, ReadonlyArray<string>>> = {
     "other.agent-page.pause-pending": ["Pause Finance"],
     "other.goals.mark-reached-pending": ["Mark reached", "Remove goal"],
@@ -42,6 +56,7 @@ export async function assertWebState(page: Page, id: string) {
     "other.credit-note.issue-pending": ["Issue", "Make its PDF"],
     "other.credit-note.void-pending": ["Void", "Make its PDF"],
     "other.credit-note.save-pending": ["Save draft", "Cancel"],
+    "other.watch-line.look-pending": ["Look now", "Stop watching"],
   };
   for (const label of pendingButtons[id] ?? []) {
     if (!(await page.getByRole("button", { name: label, exact: true }).isDisabled())) {

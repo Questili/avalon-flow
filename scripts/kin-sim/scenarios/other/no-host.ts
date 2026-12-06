@@ -5,7 +5,7 @@ const busy = readFault("kin.orgs.list", "busy");
 export default {
   id: "other.kin-frame.no-host",
   title: "Chats: no connected server runs Avalon Flow",
-  covers: ["web.kin-page-frame.empty-host-tag-none"],
+  covers: ["web.kin-page-frame.empty-host-tag-none", "web.kin-navigation.loading-target-null"],
   as: "owner",
   open: {
     web: "/kin",
