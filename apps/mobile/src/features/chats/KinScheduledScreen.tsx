@@ -56,7 +56,7 @@ import { KinListBanner } from "./components/KinListBanner";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinWorkLoading } from "./components/KinWorkPieces";
 import { useKinHostAt } from "./state/useKinHost";
-import { kinScheduled } from "./state/useKinScheduled";
+import { kinScheduled } from "./state/kinScheduled";
 import type { KinWorkTarget } from "./state/useKinWork";
 
 export type KinScheduledParams = {

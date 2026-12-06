@@ -47,7 +47,7 @@ vi.mock("@effect/atom-react", async () => {
           : true,
   };
 });
-vi.mock("./state/useKinScheduled", () => ({
+vi.mock("./state/kinScheduled", () => ({
   kinScheduled: {
     list: () => ({ read: "list" }),
     get: () => ({ read: "get" }),
