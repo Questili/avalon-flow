@@ -59,7 +59,10 @@ async function perform(
   switch (step.do) {
     case "tap":
       if (step.target === undefined) throw new Error("A tap needs an accessible name");
-      if (step.target === "Attach files" && step.value !== undefined) {
+      if (
+        (step.target === "Attach files" || step.target === "Add a file") &&
+        step.value !== undefined
+      ) {
         const files = await Promise.all(step.value.split("\n").map(madeUpFile));
         const [chooser] = await Promise.all([
           page.waitForEvent("filechooser"),

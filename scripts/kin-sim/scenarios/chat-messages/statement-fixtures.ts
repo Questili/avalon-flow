@@ -52,13 +52,15 @@ const review = {
 
 type StatementScene = Pick<SimScenario, "covers" | "steps" | "settle"> & {
   readonly rules?: ReadonlyArray<SimRule>;
+  readonly bank?: Partial<KinStatementReviewCard>;
+  readonly password?: Partial<KinStatementPasswordCard>;
 };
 
 export function statementScene(
   name: string,
   title: string,
   kind: "password" | "review",
-  scene: StatementScene,
+  { bank, password, ...scene }: StatementScene,
 ) {
   return backlogScene(name, title, {
     ...scene,
@@ -69,7 +71,7 @@ export function statementScene(
         row: 0,
         widget: {
           type: kind === "password" ? "statement_password" : "statement_review",
-          state: kind === "password" ? statement : review,
+          state: kind === "password" ? { ...statement, ...password } : { ...review, ...bank },
         },
       },
     ],
