@@ -44,6 +44,7 @@ import {
   scrollTo,
   steps,
   tap,
+  tapLabel,
   tapWithin,
   type,
   waitFor,
@@ -91,7 +92,7 @@ const goOffline = async (sim: SimHandle) => {
 const plainMessage = "The cotton-paper samples are ready to compare.";
 const moreFeed = (count: number) => ({
   resolveRoute: async (sim: SimHandle, link: string) => {
-    const chatId = await printableGroup(sim, "Ambermill paper samples");
+    const chatId = await printableGroup(sim, `Ambermill paper samples (${count} proofs)`);
     const seed = await seedFor(sim);
     const row = (await inboxRows(sim)).find((one) => one.chatId === chatId);
     const personId = seed.people.owner!.personId;
@@ -387,7 +388,12 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
   ),
   "chat.file-preview": recipe(
     finance,
-    { text: "Ambermill print collection.pdf", alongside: [{ text: "Done", type: "Button" }] },
+    {
+      text: "Ambermill print collection.pdf",
+      exact: true,
+      type: "StaticText",
+      absentLabels: ["Open Ambermill print collection.pdf"],
+    },
     {
       setup: async (sim) => {
         const row = await postAttachments(sim, ["Ambermill print collection.pdf"], "");
@@ -457,16 +463,27 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
   ),
   "chat.many": recipe(chief, "Ambermill proof 18:", moreFeed(18)),
   "chat.message-actions": recipe(chief, "Select text", {
-    ...fromWeb(detailCases["chat-one-message"]),
-    steps: steps(waitFor(plainMessage), { do: "longpress", target: tap(plainMessage).target }),
+    ...moreFeed(1),
+    steps: steps(waitFor("Ambermill proof 1:"), {
+      do: "longpress",
+      target: tapLabel("Ambermill proof 1:").target,
+    }),
   }),
-  "chat.mute": recipe(chief, "You get a notification for each new message in this chat.", {
-    ...fromWeb(webCases["chat-router"]),
-    steps: steps(tap("Avalon Flow notices.")),
-  }),
+  "chat.mute": recipe(
+    chief,
+    { text: "Mute notifications", exact: true, type: "Switch", scroll: "down" },
+    {
+      ...fromWeb(webCases["chat-router"]),
+      steps: steps(tap("Avalon Flow notices."), scrollTo("Mute notifications")),
+    },
+  ),
   "chat.mute-failed": recipe(chief, "Muting this chat", {
     ...fromWeb(webCases["chat-router"]),
-    steps: steps(tap("Avalon Flow notices."), tap("Mute notifications")),
+    steps: steps(tap("Avalon Flow notices."), scrollTo("Mute notifications"), {
+      do: "tap",
+      target: 'role=switch label="Mute notifications"',
+    }),
+    ruleHits: ["kin.chats.mute:invalid_state"],
   }),
   "chat.new-messages-pill": recipe(chief, "1 new message. Scroll to the latest.", {
     ...live,
@@ -487,7 +504,15 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
     }),
   },
   "chat.one": recipe(chief, plainMessage, fromWeb(detailCases["chat-one-message"])),
-  "chat.pins-strip": recipe(chief, "Show all 2 pinned items", fromWeb(pinCases["pin-strip-menu"])),
+  "chat.pins-strip": recipe(
+    chief,
+    {
+      text: "Printer proofs and two pins.",
+      type: "Button",
+      rendered: { component: "KinChatPinsStrip" },
+    },
+    fromWeb(pinCases["pin-strip-menu"]),
+  ),
   "chat.receipt-sheet": recipe(
     chief,
     {
