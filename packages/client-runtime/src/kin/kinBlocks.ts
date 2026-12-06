@@ -1,11 +1,4 @@
-import type {
-  KinBlock,
-  KinBlockGroup,
-  KinBlocksRecentInput,
-  KinBlocksTopInput,
-  KinMessage,
-  KinWakeupId,
-} from "@t3tools/contracts";
+import type { KinBlockGroup, KinBlocksRecentInput, KinBlocksTopInput } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { Atom } from "effect/reactivity";
 
@@ -67,25 +60,6 @@ export function kinBlockGroupLine(group: Pick<KinBlockGroup, "attempted" | "plac
 export const kinBlocksTotal = (groups: ReadonlyArray<Pick<KinBlockGroup, "count">>) =>
   groups.reduce((sum, group) => sum + group.count, 0);
 
-/** The turn of the chat's latest agent message, which the inline hint sits under. */
-export function kinLatestAgentTurn(
-  messages: ReadonlyArray<Pick<KinMessage, "author" | "sourceWakeupId">>,
-): KinWakeupId | null {
-  for (let at = messages.length - 1; at >= 0; at--) {
-    const message = messages[at];
-    if (message?.author._tag === "agent") return message.sourceWakeupId ?? null;
-  }
-  return null;
-}
-
-export const kinTurnBlockCount = (
-  blocks: ReadonlyArray<Pick<KinBlock, "wakeupId">>,
-  turn: string,
-) => blocks.filter((block) => block.wakeupId === turn).length;
-
-export const kinTurnBlocksHint = (count: number) =>
-  count === 1 ? "1 thing was blocked in this reply" : `${count} things were blocked in this reply`;
-
 export const KIN_BLOCK_DAYS = [1, 3, 7] as const;
 export type KinBlockDays = (typeof KIN_BLOCK_DAYS)[number];
 
@@ -93,7 +67,7 @@ export const KIN_DEVELOPER_COPY = {
   title: "Developer",
   setting: "Developer mode",
   settingDetail:
-    "On this device only: a marker in a corner counts what Avalon Flow's rules blocked, and opens a panel with each block.",
+    "On this device only: a marker in a corner counts what Avalon Flow's rules blocked, and opens a panel that explains blocks, missing replies, notifications, scheduled runs and allowances.",
   turnOn: "Turn on developer mode",
   turnOff: "Turn off developer mode",
   marker: (count: number) =>
@@ -107,7 +81,7 @@ export const KIN_DEVELOPER_COPY = {
   noBlocks: "Nothing was blocked in this time.",
   noChatBlocks: "Nothing was blocked in this chat in the last 7 days.",
   noTurnBlocks: "Nothing was blocked in this reply.",
-  noChatOpen: "Open a chat to see the blocks of its turns.",
+  noChatOpen: "Open a chat, or use a reply's hint, to see what happened in it.",
   thisTurn: "This reply",
   allTurns: "Whole chat",
   failed: "Couldn't read the block records.",

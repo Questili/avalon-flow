@@ -60,6 +60,8 @@ const kinHostAtoms = makeKinHostAtoms({
   markKnown: markKinHostKnown,
 });
 const kinHostAtAtom = kinHostAtoms.hostAtAtom;
+/** A named environment as a Kin host, for screens that let the person pick among several. */
+export const kinRouteHostAtom = kinHostAtAtom;
 
 export const kinHostAtom: Atom.Atom<KinHost> = Atom.make((get): KinHost => {
   const host = get(kinHostAtoms.hostAtom);

@@ -1,10 +1,7 @@
 import {
+  KIN_BLOCK_DETAIL_CODES,
+  KIN_BLOCK_NO_TURN_GATES,
   KIN_BLOCK_RULE_IDS,
-  KinAgentId,
-  KinMemberId,
-  KinPersonId,
-  KinWakeupId,
-  ThreadId,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -14,10 +11,8 @@ import {
   kinBlockGroupLine,
   kinBlockRule,
   kinBlocksTotal,
-  kinLatestAgentTurn,
-  kinTurnBlockCount,
-  kinTurnBlocksHint,
 } from "./kinBlocks.ts";
+import { KIN_BLOCK_DETAILS } from "./kinBlockRules.ts";
 
 describe("kinBlockRule", () => {
   it("names every recorded rule with what it stops", () => {
@@ -29,6 +24,25 @@ describe("kinBlockRule", () => {
     expect(kinBlockRule("session.outside").shown).toBe(
       "Blocked: this turn read outside content, so it has no shell now. Ask the owner to start it in a fresh turn.",
     );
+  });
+
+  it("has words for every detail code the host records", () => {
+    const details: Readonly<Record<string, Readonly<Record<string, unknown>>>> = KIN_BLOCK_DETAILS;
+    const missing = Object.entries(KIN_BLOCK_DETAIL_CODES).flatMap(([rule, codes]) =>
+      codes
+        .filter((code) => !Object.hasOwn(details[rule] ?? {}, code))
+        .map((code) => `${rule}:${code}`),
+    );
+    expect(missing).toEqual([]);
+  });
+
+  it("keeps the delegated task's no-turn case apart from the gates a turn-less call names", () => {
+    expect(KIN_BLOCK_NO_TURN_GATES).not.toContain("worker");
+    expect(KIN_BLOCK_DETAIL_CODES["tool.no_turn"]).toContain("worker");
+    expect(kinBlockRule("tool.no_turn", "worker")).toMatchObject({
+      name: "No turn for the delegated task",
+      shown: expect.stringContaining("other people read this chat"),
+    });
   });
 
   it("shows a rule it doesn't know by its raw id", () => {
@@ -54,33 +68,5 @@ describe("block words", () => {
     );
     expect(kinBlocksTotal([{ count: 3 }, { count: 4 }])).toBe(7);
     expect(KIN_DEVELOPER_COPY.marker(1)).toBe("1 block in the last 24 hours");
-    expect(kinTurnBlocksHint(2)).toBe("2 things were blocked in this reply");
-  });
-
-  it("finds the latest agent turn and counts its blocks", () => {
-    const agent = (turn: string | undefined) => ({
-      author: {
-        _tag: "agent" as const,
-        agentId: KinAgentId.make("growth"),
-        memberId: KinMemberId.make("m-growth"),
-        ownerPersonId: KinPersonId.make("owner"),
-        threadId: ThreadId.make("thread"),
-      },
-      ...(turn === undefined ? {} : { sourceWakeupId: KinWakeupId.make(turn) }),
-    });
-    const human = {
-      author: {
-        _tag: "human" as const,
-        personId: KinPersonId.make("owner"),
-        memberId: KinMemberId.make("m-owner"),
-      },
-    };
-    expect(kinLatestAgentTurn([agent("w-1"), human, agent("w-2"), human])).toBe("w-2");
-    expect(kinLatestAgentTurn([human])).toBeNull();
-    expect(kinLatestAgentTurn([agent("w-1"), agent(undefined)])).toBeNull();
-    const blocks = ["w-2", "w-1", "w-2", null].map((id) => ({
-      wakeupId: id === null ? null : KinWakeupId.make(id),
-    }));
-    expect(kinTurnBlockCount(blocks, "w-2")).toBe(2);
   });
 });

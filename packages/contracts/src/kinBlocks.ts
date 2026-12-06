@@ -84,8 +84,11 @@ export const KIN_BLOCK_NO_TURN_GATES = [
   "cap.daily_task",
   "tool.section",
   "tool.triage",
-  "worker",
 ] as const;
+/** Recorded beside the blocks but not refusals: kept out of the "Top blocks" ranking. */
+export const KIN_BLOCK_NOTE_RULES = [
+  "memory.claim",
+] as const satisfies ReadonlyArray<KinBlockRuleId>;
 export const KIN_BLOCK_SECTION_IDS = ["clients", "deals", "money", "invoices", "docs"] as const;
 const sections = KIN_BLOCK_SECTION_IDS.flatMap((id) => [`${id}.off`, `${id}.row`] as const);
 export const KIN_BLOCK_DETAIL_CODES = {
@@ -102,7 +105,7 @@ export const KIN_BLOCK_DETAIL_CODES = {
   ],
   "tool.triage": ["issue_only", "unbound_comment", "delegate_refused"],
   "tool.section": ["lookup_failed", ...sections],
-  "tool.no_turn": KIN_BLOCK_NO_TURN_GATES,
+  "tool.no_turn": [...KIN_BLOCK_NO_TURN_GATES, "worker"],
   "tool.shared": ["shared", "money_in_check"],
   "tool.outside": ["connected_text", "schedule", "own_message"],
   "tool.private": ["put_to_owner", "mailbox_memory", "privacy_check_failed", "delegated_mailbox"],
