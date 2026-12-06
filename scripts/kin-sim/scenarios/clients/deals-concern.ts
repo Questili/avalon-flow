@@ -36,7 +36,9 @@ export const ready = scene("deals-concern-ready", {
   open,
   steps,
   rules: [listReply(concerned)],
-  settle: 'css=[role=dialog] button:text-matches("^Clinic welcome packs", "")',
+  settle: [
+    { target: "text:Clinic welcome packs", within: "role:dialog:Paper samples", scroll: true },
+  ],
 });
 
 export function failed(failure: keyof typeof failureWords) {

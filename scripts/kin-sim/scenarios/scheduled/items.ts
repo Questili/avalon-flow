@@ -235,8 +235,8 @@ export function actionFailed() {
   const problem = "Avalon Flow couldn't find that scheduled item.";
   return item(
     {
-      id: "item-command-refused",
-      title: "The run command is refused and the item displays the host's reason",
+      id: "item-command-gone",
+      title: "The scheduled item is deleted before the run command reaches the host",
       covers: ["web.scheduled.banner-error", "phone.scheduled-item.problem"],
       steps: [tap("Run now")],
       settle: text("That isn't there any more."),

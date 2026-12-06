@@ -47,6 +47,18 @@ export function scene({
     ...(proof?.scroll ? [{ do: "scroll" as const, target: proof.scroll }] : []),
     ...assertions.map((anchor) => ({ do: "check" as const, anchor })),
   ];
+  const scopedList = rest.rules?.find(
+    ({ match }) => match.method === "kin.scheduled.list" && match.person === people[as],
+  );
+  const expectedRules = proof?.ruleHit
+    ? [proof.ruleHit]
+    : scopedList && rest.rules
+      ? rest.rules
+          .filter(
+            ({ match, id }) => match.method !== scopedList.match.method || id === scopedList.id,
+          )
+          .map(({ id }) => id)
+      : undefined;
   return {
     id: `scheduled.${id}`,
     as,
@@ -61,7 +73,7 @@ export function scene({
             ...(steps ? { steps } : {}),
             ...(after.length ? { after } : {}),
             ...(cues.length ? { witness: cues } : {}),
-            ...(proof?.ruleHit ? { expectedRules: [proof.ruleHit] } : {}),
+            ...(expectedRules ? { expectedRules } : {}),
           },
         }),
   };

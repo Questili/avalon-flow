@@ -1,7 +1,7 @@
 import { failure, scenario, chooseFile, fixtureFile } from "./support.ts";
 
 export default scenario({
-  id: "docs-files.file-upload-refused",
+  id: "docs-files.file-upload-failed",
   title: "Host becomes unavailable while finishing an upload",
   covers: ["web.files.banner-error", "phone.files.problem"],
   open: { web: "files", phone: "Docs → Files → Add a file → select an invented text file" },

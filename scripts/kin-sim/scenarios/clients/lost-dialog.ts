@@ -42,5 +42,5 @@ export const stageMenu = scene("deals-stage-menu", {
   open: { web: dealRoute, phone: `${phoneDeal} → Stage` },
   rules: [pageReply()],
   steps: [tap(`role:button:Move to… ${dealTitle}`)],
-  settle: [disabled("role:menuitem:New")],
+  settle: [disabled("role:menuitem:New ✓")],
 });

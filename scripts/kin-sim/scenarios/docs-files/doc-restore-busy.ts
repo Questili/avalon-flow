@@ -2,7 +2,7 @@ import { docPhone, docWeb, reviseBrief } from "./doc-fixtures.ts";
 import { button, failure, scenario, tap } from "./support.ts";
 
 export default scenario({
-  id: "docs-files.doc-restore-conflict",
+  id: "docs-files.doc-restore-busy",
   title: "The host is unavailable while restoring an old version",
   covers: [
     "web.doc-page.banner-error",

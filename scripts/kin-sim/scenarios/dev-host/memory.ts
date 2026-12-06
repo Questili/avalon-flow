@@ -1,4 +1,4 @@
-import { chatHintRules, chiefChat } from "./chat-fixture.ts";
+import { chatHintRules, chiefChat, developerQuestionText } from "./chat-fixture.ts";
 import type { SimScenario } from "../../types.ts";
 import {
   as,
@@ -185,8 +185,8 @@ export const memories = {
     "A memory links to the chat where it was said",
     ["phone.memory.item-origin-opens"],
     {
-      steps: [openItem],
-      expect: css('a[href*="message="]'),
+      steps: [openItem, tap(css('a[href*="message="]'))],
+      expect: developerQuestionText,
     },
   ),
   team: memory("team", "A memory is available to the team", ["phone.memory.item-team"], {

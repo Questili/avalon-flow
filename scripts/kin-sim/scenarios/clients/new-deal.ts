@@ -17,7 +17,12 @@ const open = { web: dealsRoute, phone: `${phoneDeals} → New deal` };
 const start = tap("role:button:New deal");
 const list = (...states: string[]) => ids("web.deals", ...states);
 const editClientDeal = { web: clientRoute, phone: `${phoneClient} → Deals → New deal` };
-const clientStart = [tap('css=button[aria-expanded=false]:has(:text-is("Deals"))'), start];
+const clientStart = [
+  tap('css=button[aria-expanded=false]:has(:text-is("Deals"))'),
+  tap(
+    'css=section:has(> div > button[aria-expanded=true]:has(:text-is("Deals"))) button:text-is("New deal")',
+  ),
+];
 
 export const ready = scene("deals-new", {
   title: "The New deal form with its client picker",
