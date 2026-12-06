@@ -3,7 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { agentDevice } from "../capture/agent-device.ts";
-import { type Host } from "../capture/host.ts";
+import { fixtureChatLink, type Host } from "../capture/host.ts";
 import { withCleanup } from "../capture/lifecycle.ts";
 import { writeJson } from "../capture/manifest.ts";
 import { runPhone, type CaptureDevice, type TextSize } from "../capture/phone.ts";
@@ -49,10 +49,16 @@ export async function capturePhonePose(input: {
         device,
         scenario,
         steps,
+        offline: (ms) => host.sim.offline(ms),
         theme,
         size,
         out: staged.path,
-        link: host.route(link),
+        link: async () => {
+          const route = host.route(link);
+          return route.includes("{fixtureChat}")
+            ? fixtureChatLink(route, (await host.sim.state()).rules)
+            : route;
+        },
         prepare: async () => {
           await applyScenario(host.sim, { path: NodePath.join(source, "scenario.ts"), scenario });
           await phone.launch();

@@ -18,7 +18,7 @@ import { captureHostLabel } from "../core/instance.ts";
 import { simHandle } from "../core/handle.ts";
 import { withCleanup } from "./lifecycle.ts";
 import { capturePreload } from "./preload.ts";
-import type { Role, SimHandle, SimScenario } from "../types.ts";
+import type { Role, SimHandle, SimRule, SimScenario } from "../types.ts";
 
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
 const core = NodePath.join(ROOT, "scripts/kin-sim.ts");
@@ -64,19 +64,44 @@ export async function readHost(name: string, env: NodeJS.ProcessEnv = process.en
     },
     verify: (args: ReadonlyArray<string>) => verifyCommand(name, args, env),
     route: (route: string) =>
-      route.replaceAll(/\{(environmentId|orgId|chiefChat|financeChat)\}/g, (_, key: string) => {
-        const value = (
-          {
-            environmentId: seed.environmentId,
-            orgId: ORG,
-            chiefChat: seed.agents.chief?.ownerChatId,
-            financeChat: seed.agents.finance?.ownerChatId,
-          } as Record<string, string | undefined>
-        )[key];
-        if (!value) throw new Error(`Route requires missing seed value ${key}`);
-        return encodeURIComponent(value);
-      }),
+      route.replaceAll(
+        /\{(environmentId|orgId|chiefChat|financeChat|chiefAgent|financeAgent)\}/g,
+        (_, key: string) => {
+          const value = (
+            {
+              environmentId: seed.environmentId,
+              orgId: ORG,
+              chiefChat: seed.agents.chief?.ownerChatId,
+              financeChat: seed.agents.finance?.ownerChatId,
+              chiefAgent: seed.agents.chief?.agentId,
+              financeAgent: seed.agents.finance?.agentId,
+            } as Record<string, string | undefined>
+          )[key];
+          if (!value) throw new Error(`Route requires missing seed value ${key}`);
+          return encodeURIComponent(value);
+        },
+      ),
   };
+}
+
+export function fixtureChatLink(route: string, rules: readonly SimRule[]) {
+  const matches = new Set(
+    rules.flatMap(({ match }) => {
+      const payload = match.payloadContains;
+      return match.method === "kin.chat.subscribe" &&
+        typeof payload === "object" &&
+        payload !== null &&
+        "chatId" in payload &&
+        typeof payload.chatId === "string" &&
+        payload.chatId.length > 0
+        ? [payload.chatId]
+        : [];
+    }),
+  );
+  const [chat] = matches;
+  if (matches.size !== 1 || chat === undefined)
+    throw new Error("Phone fixture route requires one exact chat subscription rule");
+  return route.replaceAll("{fixtureChat}", encodeURIComponent(chat));
 }
 
 export async function applyControls(sim: SimHandle, scenario: SimScenario, source: string) {

@@ -139,8 +139,7 @@ it("passes the exact device target argv and keeps a path containing spaces as on
       ["settings", "text-size", "accessibility-extra-extra-extra-large", ...target, "--json"],
     ],
     [launcher, ["open", "com.example.dev", "kin-test://home", ...target, "--json"]],
-    [launcher, ["press", "label=Name", ...target, "--json"]],
-    [launcher, ["type", "x y", ...target, "--json"]],
+    [launcher, ["fill", "label=Name", "x y", ...target, "--json"]],
   ]);
 });
 
@@ -152,4 +151,26 @@ it("does not expose the invoked command's link on process failure", async () => 
       "private-pairing-token",
     ]),
   ).rejects.toThrow(/^agent-device -e exited with 9$/);
+});
+
+it("uses a fresh pinned AX reference for a unique partial label", async () => {
+  const calls: unknown[][] = [];
+  const rect = { x: 30, y: 250, width: 180, height: 34 };
+  const matched = {
+    type: "Other",
+    label: "Agent. A sample message. 3:30 pm.",
+    rect,
+    ref: "e7",
+    hittable: true,
+  };
+  const device = agentDevice(["agent-device"], "com.example.dev", async (_, args) => {
+    calls.push([...args]);
+    if (args[0] === "snapshot") return { refsGeneration: 2, nodes: [matched] };
+  });
+  await device.longPress?.("ax-contains:A sample message");
+  expect(calls).toEqual([
+    ["snapshot", "--json"],
+    ["longpress", "@e7~s2", "--json"],
+  ]);
+  await expect(device.tap("ax-contains:Not present")).rejects.toThrow("No actionable phone label");
 });

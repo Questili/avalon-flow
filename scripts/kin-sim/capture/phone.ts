@@ -9,7 +9,10 @@ import type { KitFile, Settle, SimScenario, Step, Theme } from "../types.ts";
 
 export type TextSize = "normal" | "largest";
 
-export type PhoneStep = Step | { readonly do: "longpress"; readonly target: string };
+export type PhoneStep =
+  | Step
+  | { readonly do: "longpress"; readonly target: string }
+  | { readonly do: "offline"; readonly ms: number; readonly target?: undefined };
 
 export interface CaptureDevice {
   readonly open: (link: string) => Promise<void>;
@@ -30,10 +33,11 @@ export async function runPhone(input: {
   readonly device: CaptureDevice;
   readonly scenario: SimScenario;
   readonly steps?: ReadonlyArray<PhoneStep>;
+  readonly offline?: (ms: number) => Promise<void>;
   readonly theme: Theme;
   readonly size: TextSize;
   readonly out: string;
-  readonly link?: string;
+  readonly link?: string | (() => Promise<string>);
   readonly prepare?: () => Promise<void>;
   readonly beforeSteps?: () => Promise<void>;
   readonly verify?: () => Promise<void>;
@@ -51,7 +55,7 @@ export async function runPhone(input: {
   await device.setAppearance(input.theme);
   await device.setTextSize(input.size);
   await input.prepare?.();
-  await device.open(link);
+  await device.open(typeof link === "function" ? await link() : link);
   await input.beforeSteps?.();
   const motion = NodePath.join(out, "motion");
   if (scenario.motion) await NodeFSP.mkdir(motion, { recursive: true });
@@ -76,6 +80,11 @@ export async function runPhone(input: {
             target: step.target,
           });
         switch (step.do) {
+          case "offline":
+            if (!input.offline)
+              throw new Error("Phone capture has no simulator connection control");
+            await input.offline(step.ms);
+            break;
           case "longpress":
             if (!device.longPress) throw new Error("Device cannot long-press");
             await device.longPress(step.target);
