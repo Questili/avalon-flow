@@ -124,10 +124,8 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   "phone-attachments-offline": scene(
     {
       ...held("Attachments send once the server is connected."),
-      alongside: [
-        { text: "Offline. Last updated", inViewport: true },
-        { text: `Remove ${swatchName}`, type: "Button", inViewport: true },
-      ],
+      alongside: [{ text: `Remove ${swatchName}`, type: "Button", inViewport: true }],
+      rendered: { text: "Attachments send once the server is connected.", minimumHeight: 14 },
       withoutText: [swatchUploading, swatchRetry],
     },
     [
