@@ -95,10 +95,7 @@ const readErrorTypes = {
   offline: "failed:no-answer",
   busy: "failed:busy",
   "device-refused": "refused:device",
-  "not-allowed": "refused:not-allowed",
   gone: "failed:not-found",
-  conflict: "failed:conflict",
-  invalid: "failed:invalid",
 } as const;
 const askCue = "I asked you a question about the proofs.";
 const openAsk = steps(waitFor(askCue), scrollToLabel(askCue), tapLabel(askCue));
@@ -116,7 +113,7 @@ const askSetup =
 const senderErrors = Object.fromEntries(
   Object.entries(readErrorTypes).map(([key, error]) => {
     const rule = problemRule(senderList, error);
-    const hidden = key === "device-refused" || key === "not-allowed";
+    const hidden = key === "device-refused";
     const retry = key === "offline" || key === "busy" || key === "gone";
     return [
       `bill-senders.list-failed-${key}`,
@@ -147,7 +144,7 @@ const askErrors = Object.fromEntries(
     recipe(
       chief,
       show(
-        key === "gone" || key === "not-allowed"
+        key === "gone"
           ? "This is no longer waiting on you."
           : failureWords[key as keyof typeof failureWords],
       ),
