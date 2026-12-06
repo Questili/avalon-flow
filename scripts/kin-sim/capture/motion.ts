@@ -7,7 +7,7 @@ import type { WebAction } from "../types.ts";
 import { writeJson } from "./manifest.ts";
 import { motionNumbers, thumbnail, type Frame, type Observations } from "./motion-analysis.ts";
 import { packet } from "./motion-artifacts.ts";
-import { locatePress, paintOpportunity, rendererNow, scrollGesture } from "./motion-input.ts";
+import { paintOpportunity, rendererNow, scrollGesture } from "./motion-input.ts";
 import { targetOf, webTimeout } from "./web-actions.ts";
 import { traceMotion } from "./motion-trace.ts";
 
@@ -87,12 +87,14 @@ export async function startMotion(
       if (step.do === "tap" && step.target && !step.value && !step.target.startsWith("sim:")) {
         await arm(stepIndex, undefined);
         const target = targetOf(page, step.target, "tap").filter({ visible: true }).first();
-        const { touch, x, y } = await locatePress(page, target);
+        const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);
+        if (touch) await target.tap({ trial: true });
+        else await target.hover();
         await sampleRaster("pre-dispatch-raster");
         await arm(stepIndex, step.do);
         // A normal click/tap, never the separately replayed hold used for the press crop.
-        if (touch) await page.touchscreen.tap(x, y);
-        else await page.mouse.click(x, y);
+        if (touch) await target.tap();
+        else await target.click();
         return;
       }
       if (step.do === "scroll" && step.target && Number.isFinite(Number(step.value))) {

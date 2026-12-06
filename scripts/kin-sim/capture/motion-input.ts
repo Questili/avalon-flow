@@ -18,8 +18,23 @@ export async function locatePress(page: Page, target: Locator) {
   await target.click({ trial: true });
   const box = await target.boundingBox();
   if (!box) throw new Error("Press target disappeared before dispatch");
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
+  const point = await target.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const left = Math.max(0, rect.left);
+    const right = Math.min(innerWidth, rect.right);
+    const top = Math.max(0, rect.top);
+    const bottom = Math.min(innerHeight, rect.bottom);
+    for (const fy of [0.5, 0.25, 0.75]) {
+      for (const fx of [0.5, 0.25, 0.75]) {
+        const x = left + (right - left) * fx;
+        const y = top + (bottom - top) * fy;
+        if (element.contains(document.elementFromPoint(x, y))) return { x, y };
+      }
+    }
+    return null;
+  });
+  if (!point) throw new Error("No visible hit point on the held-press target");
+  const { x, y } = point;
   const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);
   if (!touch) await page.mouse.move(x, y);
   return { x, y, touch, box };
