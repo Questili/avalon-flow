@@ -17,7 +17,7 @@ import { nativeLane, LOST_SETUP } from "../scheduled/personal.ts";
 import { scheduledTaskWidgetId } from "../handler/kinds/task.ts";
 import { makeCardWriter } from "../lead/LeadDelivery.ts";
 import * as KinTriggerInbox from "./KinTriggerInbox.ts";
-import { type KinSchedule, readNativeTask, readSchedule, runnable } from "./kinSchedules.ts";
+import { type KinSchedule, readNativeTask, readSchedule } from "./kinSchedules.ts";
 import { matchesNativeInbox, matchesNativeTask, nativeFire, nativeTapRange } from "./nativeFire.ts";
 
 import { KIN_SCHEDULE_TASK_PREFIX } from "./taskIds.ts";
@@ -47,12 +47,12 @@ export const makeNativeTap = Effect.fn("KinSchedules.makeNativeTap")(function* (
 
   const refuse = Effect.fn("KinSchedules.refuseNativeTap")(function* (
     row: KinSchedule,
+    lane: Effect.Success<ReturnType<typeof nativeLane>>,
     pressedAt: number,
     receipt: string,
     now: number,
   ) {
     const { orgId, scheduleId } = row;
-    const lane = yield* nativeLane(sql, row);
     const why = lane === "missing" ? LOST_SETUP : refused;
     const widget = yield* repo.getWidget({
       orgId,
@@ -107,6 +107,7 @@ export const makeNativeTap = Effect.fn("KinSchedules.makeNativeTap")(function* (
     const pressedAt = row.runNowAt;
     if (row.deletedAt === null) {
       const now = yield* Clock.currentTimeMillis;
+      const lane = yield* nativeLane(sql, row);
       const run = `tap:${SecureRandom.uuidV4Unsafe()}:manual`;
       const expired = now - pressedAt >= HANDOFF_LIMIT_MS;
       const task = expired ? undefined : yield* readNativeTask(sql, row.taskId);
@@ -120,9 +121,10 @@ export const makeNativeTap = Effect.fn("KinSchedules.makeNativeTap")(function* (
         task === undefined ||
         thread === null ||
         !matchesNativeInbox(task, thread) ||
-        !(yield* runnable(sql, row, task))
+        lane === "missing" ||
+        lane === "closed"
       )
-        yield* refuse(row, pressedAt, `ns:${row.taskId}:${run}`, now);
+        yield* refuse(row, lane, pressedAt, `ns:${row.taskId}:${run}`, now);
       else {
         const fire = yield* nativeFire(row, run, now, now);
         if (!(yield* inbox.put(fire, now)))
