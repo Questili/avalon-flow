@@ -119,9 +119,9 @@ const goOffline = async (sim: SimHandle) => {
   await sim.drop();
 };
 const plainMessage = "The cotton-paper samples are ready to compare.";
-const moreFeed = (count: number) => ({
+const moreFeed = (count: number, title = `Ambermill paper samples (${count} proofs)`) => ({
   resolveRoute: async (sim: SimHandle, link: string) => {
-    const chatId = await printableGroup(sim, `Ambermill paper samples (${count} proofs)`);
+    const chatId = await printableGroup(sim, title);
     const seed = await seedFor(sim);
     const row = (await inboxRows(sim)).find((one) => one.chatId === chatId);
     const personId = seed.people.owner!.personId;
@@ -366,8 +366,13 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
     ruleHits: ["kin.orgs.list:replace", inbox + ":replace", ...held],
   }),
   "chat.empty-group": recipe(chief, "Everyone in this chat reads what you write here.", {
-    ...fromWeb(detailCases["chat-empty-group"]),
+    resolveRoute: async (sim, link) =>
+      nativeChatLink(
+        link,
+        await toChat(sim, await printableGroup(sim, "Ambermill empty proof room")),
+      ),
     rules: [replace(chat, blankChat)],
+    ruleHits: held,
   }),
   "chat.empty-intro": recipe(
     chief,
@@ -392,7 +397,7 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
       scroll: "up",
     },
     {
-      ...fromWeb(detailCases["chat-one-message"]),
+      ...moreFeed(1, "Ambermill reconnect proofs"),
       rules: [],
       steps: steps(waitFor(plainMessage)),
       afterSteps: async (sim) => {
