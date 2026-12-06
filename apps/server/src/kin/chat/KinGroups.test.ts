@@ -1725,7 +1725,7 @@ it.effect("owner-level group management keeps membership and private-chat bounda
       );
       assert.equal(
         yield* probe(chats.clear([actor], { chatId: pair.chatId, preview: true })),
-        "Only the owner or a co-owner can clear this group.",
+        actor === owner ? "allowed" : "Only the owner can clear this chat.",
       );
     }
     const groupRefusal = "Only the owner or a co-owner can change this group.";

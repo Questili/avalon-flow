@@ -3591,14 +3591,22 @@ const make = Effect.gen(function* () {
       const allowed =
         chat.kind === "direct"
           ? people.length === 1
-          : yield* canManageGroup(chat, identity.personId).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.mapError(toPersistenceSqlError("KinChatService.clear")),
-            );
+          : kinIsPeopleChat(chat)
+            ? member.role === "owner" &&
+              (yield* isOrgOwner(identity.orgId, identity.personId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.mapError(toPersistenceSqlError("KinChatService.clear")),
+              ))
+            : yield* canManageGroup(chat, identity.personId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.mapError(toPersistenceSqlError("KinChatService.clear")),
+              );
       if (!allowed)
         return yield* new KinChatError({
           reason: "not_allowed",
-          message: "Only the owner or a co-owner can clear this group.",
+          message: kinIsPeopleChat(chat)
+            ? "Only the owner can clear this chat."
+            : "Only the owner or a co-owner can clear this group.",
         });
       if (input.preview === true) return { keptFiles: yield* repo.docKeptFiles(chat) };
       const clearedAtMs = yield* Clock.currentTimeMillis;
