@@ -124,7 +124,12 @@ export const screenRecipes: Readonly<Record<string, PhoneOverride>> = {
       "Secure-storage catalog hydration renders a bare View with no visible state-specific witness and no server-controlled wait.",
   },
   "home.access-ended": at("kin", "Your access to Avalon Flow has ended", { as: "teammate" }),
-  "home.docked": at("kin", "Tasks", {}, { type: "Button" }),
+  "home.docked": at(
+    "kin",
+    "Tasks",
+    { android: { witness: { type: "TabBar" } } },
+    { type: "Button" },
+  ),
 
   "home.dock-badge-chats": {
     route: "kin",
@@ -186,6 +191,10 @@ export const screenRecipes: Readonly<Record<string, PhoneOverride>> = {
   "update.no-link": at("kin", "for the update link.", { rules: [requirement(null)] }),
   "update.store": at("kin", "Open the App Store", {
     rules: [requirement("https://apps.apple.com/app/id000000000")],
+    android: {
+      witness: { text: "Open Google Play", inViewport: true },
+      rules: [requirement("https://play.google.com/store/apps/details?id=example.sim.fixture")],
+    },
   }),
   "update.store-open-failed": {
     unavailable:

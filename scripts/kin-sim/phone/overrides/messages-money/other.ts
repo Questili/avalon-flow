@@ -287,6 +287,13 @@ const agentReads = new Set([
   "refused",
   "refused-device",
 ]);
+const androidCopy: Readonly<Record<string, string>> = {
+  "kin-frame.no-host": "Avalon Flow isn't on that computer",
+  "subscriptions.busy": "Couldn't load subscriptions",
+  "subscriptions.offline": "Couldn't load subscriptions",
+  "subscriptions.empty": "No subscriptions yet",
+};
+
 function sharedView(name: string): RecipeView | undefined {
   if (name.startsWith("agent-page.") && agentReads.has(name.slice("agent-page.".length)))
     return inView(agent, []);
@@ -300,5 +307,17 @@ export function otherOverride(scenario: SimScenario): PhoneOverride | undefined 
   if (!scenario.id.startsWith("other.")) return undefined;
   const name = scenario.id.slice("other.".length);
   const view = views[name] ?? sharedView(name);
-  return view && authoredRecipe(scenario, view);
+  const recipe = view && authoredRecipe(scenario, view);
+  if (!recipe || "unavailable" in recipe) return recipe;
+  const text = androidCopy[name];
+  const needsScroll =
+    name.startsWith("agent-page.") && agentReads.has(name.slice("agent-page.".length));
+  if (!text && !needsScroll) return recipe;
+  return {
+    ...recipe,
+    android: {
+      witness: text ? { text, inViewport: true } : { ...recipe.witness, scroll: "down" },
+      ...(scenario.rules?.length ? { ruleHits: scenario.rules.map(({ id }) => id) } : {}),
+    },
+  };
 }

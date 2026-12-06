@@ -335,6 +335,7 @@ export interface CaptureIdentity extends Variant {
   readonly covers: ReadonlyArray<string>;
   readonly screen?: string;
   readonly state?: string;
+  readonly phonePlatform?: "android";
 }
 
 export type WebWitnessReceipt = {
@@ -356,6 +357,7 @@ export interface CaptureEntry extends CaptureIdentity {
   readonly status?: "accepted";
   readonly ruleHits?: Readonly<Record<string, number>>;
   readonly commit?: string;
+  readonly timing?: { readonly renderer: string; readonly milliseconds: number };
 }
 
 export interface CaptureManifest {
@@ -377,6 +379,8 @@ export interface CaptureManifest {
     CaptureIdentity & {
       readonly error: string;
       readonly status?: "failed" | "unproven" | "unavailable";
+      readonly refused?: true;
+      readonly timing?: CaptureEntry["timing"];
     }
   >;
 }

@@ -20,7 +20,8 @@ import { listScenarios as authoredScenarios } from "../core/scenarios.ts";
 import { gitHead, instanceOf } from "../../kin-verify/instance.ts";
 import { capturePhonePose } from "../phone/capture.ts";
 import { phoneSession } from "../phone/connection.ts";
-import { phoneRole, planPhone } from "../phone/plan.ts";
+import { PhoneRecipeRefusal, phoneRole, planPhone } from "../phone/plan.ts";
+import { assertPhoneResume, phonePlatform, type PhonePlatform } from "../phone/platform.ts";
 import examples from "./examples/index.ts";
 import { readHost, usingHost, type Host } from "./host.ts";
 import { withCleanup } from "./lifecycle.ts";
@@ -46,6 +47,8 @@ import {
   webSizes,
 } from "./web.ts";
 import { hostAudit, requireFreeDisk } from "./host-audit.ts";
+
+const isPhoneRecipeRefusal = Schema.is(PhoneRecipeRefusal);
 
 const authoredSetup = (scenario: SimScenario) =>
   scenario.setup !== undefined || scenario.rules !== undefined;
@@ -116,13 +119,17 @@ export function assertReusableCaptureBrand(
   }
 }
 
-export function preflightPhone(scenario: SimScenario, scheme: string) {
-  if (scenario.at || scenario.timeZone || scenario.locale) {
+export function preflightPhone(
+  scenario: SimScenario,
+  scheme: string,
+  platform: PhonePlatform = "ios",
+) {
+  if (platform === "ios" && (scenario.at || scenario.timeZone || scenario.locale)) {
     throw new Error(
       "Phone timing recipes need the Hermes clock adapter; see scripts/kin-sim/time/README.md",
     );
   }
-  return planPhone(scenario, scheme);
+  return planPhone(scenario, scheme, platform);
 }
 
 const idPattern = /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/;
@@ -219,9 +226,14 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       })
     : undefined;
+  const platform = options.surface === "phone" ? phonePlatform() : "ios";
+  const android = platform === "android";
+  const renderer = process.env.KIN_SIM_ANDROID_RENDERER ?? "unverified";
   const entries = new Map<string, CaptureEntry>();
   const failed = new Map<string, CaptureManifest["failed"][number]>();
   if (prior) {
+    if (options.surface === "phone")
+      assertPhoneResume(platform, renderer, audit !== undefined, prior.captures);
     for (const item of await validatedResumeEntries(out, prior))
       if (
         item.surface !== "web" ||
@@ -235,7 +247,13 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
           (!options.auditHost || item.hostNameAudit === "passed"))
       )
         entries.set(capturePath(item), item);
-    for (const item of prior.failed) failed.set(capturePath(item), item);
+    for (const item of prior.failed)
+      if (
+        options.surface !== "phone" ||
+        item.surface !== "phone" ||
+        (item.phonePlatform ?? "ios") === platform
+      )
+        failed.set(capturePath(item), item);
   }
   const started = performance.now();
   let attempted = 0;
@@ -391,6 +409,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         title: scenario.title,
         as: pose.surface === "phone" ? phoneRole(scenario) : scenario.as,
         covers: scenario.covers,
+        ...(pose.surface === "phone" && android ? { phonePlatform: "android" as const } : {}),
       });
       const ready = group.filter((pose) => {
         const item = identity(pose);
@@ -398,15 +417,17 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         if (entries.has(path)) return false;
         try {
           if (pose.surface === "web") preflightWeb(scenario, Number(pose.size));
-          else if (device) preflightPhone(scenario, device.scheme);
+          else if (device) preflightPhone(scenario, device.scheme, device.platform);
           return true;
         } catch (error) {
+          const refused = item.phonePlatform === "android" && isPhoneRecipeRefusal(error);
           failed.set(path, {
             ...item,
             error: `Preflight: ${String(error)}`,
             status: "unavailable",
+            ...(refused ? { refused: true as const } : {}),
           });
-          options.log?.(`${path} UNAVAILABLE: ${String(error)}`);
+          options.log?.(`${path} ${refused ? "REFUSED" : "UNAVAILABLE"}: ${String(error)}`);
           return false;
         }
       });
@@ -429,6 +450,16 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                   complete.add(path);
                   continue;
                 }
+                const poseStarted = performance.now();
+                const timing = () =>
+                  android && pose.surface === "phone"
+                    ? {
+                        timing: {
+                          renderer,
+                          milliseconds: Math.round(performance.now() - poseStarted),
+                        },
+                      }
+                    : {};
                 try {
                   const dir = await ensureOutsideProtected(NodePath.join(out, path));
                   let proof: Pick<
@@ -465,6 +496,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                       theme: pose.theme,
                       size: pose.size,
                       dir,
+                      ...(audit ? { audit } : {}),
                     });
                     motion = phone.motion;
                     proof = { kitSummary: { findings: phone.findings, targets: phone.targets } };
@@ -476,8 +508,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                     shot: `${path}/shot.png`,
                     kit: `${path}/kit.json`,
                     ...proof,
+                    ...timing(),
                     ...(brand ? { brand } : {}),
-                    ...(signedIn && audit ? { hostNameAudit: "passed" as const } : {}),
+                    ...(audit ? { hostNameAudit: "passed" as const } : {}),
                     ...(motion ? { motion: `${path}/motion/motion.json` } : {}),
                   };
                   entries.set(path, entry);
@@ -486,8 +519,17 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                 } catch (error) {
                   const message = String(error).replace(/#(?:token=)?[\w-]{8,}/g, "#[redacted]");
                   const status = isUnprovenWebCapture(error) ? "unproven" : "failed";
-                  failed.set(path, { ...item, error: message, status });
-                  options.log?.(`${path} ${status.toUpperCase()}: ${message}`);
+                  const refused = item.phonePlatform === "android" && isPhoneRecipeRefusal(error);
+                  failed.set(path, {
+                    ...item,
+                    error: message,
+                    status,
+                    ...timing(),
+                    ...(refused ? { refused: true as const } : {}),
+                  });
+                  options.log?.(
+                    `${path} ${refused ? "REFUSED" : status.toUpperCase()}: ${message}`,
+                  );
                 }
                 complete.add(path);
                 attempted++;
