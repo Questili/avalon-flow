@@ -1,6 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import { useJavaScriptBundle } from "./metro-manifest.ts";
-import { planPhone } from "./plan.ts";
+import { planPhone, phoneRole } from "./plan.ts";
+import { requireRenderedWitness } from "./rendered-witness.ts";
 import { requireWitness } from "./witness.ts";
 import type { SimScenario } from "../types.ts";
 
@@ -58,6 +59,71 @@ it("keeps Metro bundle parameters except bytecode and rejects non-local assets",
   expect(() => useJavaScriptBundle(manifest, 18177)).toThrow("not on the requested loopback");
 });
 
+it("checks content frames against the navigation bar, keyboard and dock", () => {
+  const screen = [
+    { type: "Application", ref: "root", rect: { x: 0, y: 0, width: 402, height: 874 } },
+    { type: "NavigationBar", ref: "bar", rect: { x: 0, y: 62, width: 402, height: 54 } },
+    { type: "Keyboard", ref: "keyboard", rect: { x: 0, y: 570, width: 402, height: 304 } },
+    { type: "TabBar", ref: "dock", rect: { x: 8, y: 790, width: 386, height: 75 } },
+  ];
+  const text = "Update pending";
+  const item = (y: number) => ({
+    ref: "pending",
+    type: "StaticText",
+    label: text,
+    rect: { x: 30, y, width: 125, height: 24 },
+  });
+  const witness = { text, inViewport: true } as const;
+  expect(requireWitness({ nodes: [...screen, item(300)] }, witness).ref).toBe("pending");
+  for (const y of [-40, 93, 560, 800, 900]) {
+    expect(() => requireWitness({ nodes: [...screen, item(y)] }, witness)).toThrow(
+      "No visible phone witness",
+    );
+  }
+  expect(() => requireWitness({ nodes: [screen[0]!, screen[3]!, item(800)] }, witness)).toThrow(
+    "No visible phone witness",
+  );
+});
+
+it("requires the visible host for an AX-hidden loading strip", () => {
+  const witness = { host: "RCTView", component: "LoadingStrip" };
+  const frame = { x: 0, y: 116, width: 402, height: 4 };
+  const node = { ...witness, rect: frame, hidden: false };
+  const screen = {
+    safeAreaFrame: { x: 0, y: 0, width: 402, height: 874 },
+    safeArea: { top: 62, right: 0, bottom: 34, left: 0 },
+  };
+  expect(requireRenderedWitness({ ...screen, nodes: [node] }, witness)).toEqual(frame);
+  for (const wrong of [
+    { ...node, component: "Progress" },
+    { ...node, hidden: true },
+    { ...node, rect: { ...frame, y: 30 } },
+    { ...node, rect: { ...frame, y: 860 } },
+  ]) {
+    expect(() => requireRenderedWitness({ ...screen, nodes: [wrong] }, witness)).toThrow(
+      "No visible rendered phone witness: LoadingStrip",
+    );
+  }
+});
+
+it("applies the phone's recipe without changing the authored scenario", () => {
+  const authored = {
+    ...scenario,
+    id: "chat-shell.phone.chat.access-ended",
+    covers: ["phone.chat.access-ended"],
+    open: { phone: "Nonexecutable route prose" },
+  };
+  const plan = planPhone(authored, "test-dev");
+  expect(plan.link).toBe("test-dev://kin/{environmentId}/{orgId}/chats/{chiefChat}");
+  expect(plan.scenario.as).toBe("teammate");
+  expect(phoneRole(authored)).toBe(plan.scenario.as);
+  expect(authored.as).toBe("owner");
+  expect(plan.scenario.rules?.at(0)?.id).toBe("kin.chat.subscribe:authorization");
+  expect(plan.resolveRoute).toBeTypeOf("function");
+  expect(() => planPhone({ ...scenario, covers: ["phone.chat.stand-in"] }, "test-dev")).toThrow(
+    "Requires a second isolated host",
+  );
+});
 it("requires the native control state and typed value when specified", () => {
   const send = {
     ref: "send",

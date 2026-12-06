@@ -1,4 +1,4 @@
-import type { PhoneStep } from "../../../capture/phone.ts";
+import type { PhoneStep } from "../chat-shell.ts";
 import type { SimScenario } from "../../../types.ts";
 import type { PhoneWitness } from "../../witness.ts";
 import type { PhoneOverride } from "../chat-shell.ts";
@@ -30,7 +30,7 @@ export function recipe(
 ): PhoneOverride {
   return {
     route,
-    witness: typeof witness === "string" ? { text: witness } : witness,
+    witness: { inViewport: true, ...(typeof witness === "string" ? { text: witness } : witness) },
     steps,
     settle: "idle",
   };

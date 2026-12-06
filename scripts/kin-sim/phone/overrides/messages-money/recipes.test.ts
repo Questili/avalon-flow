@@ -3,6 +3,7 @@ import { listScenarios } from "../../../core/scenarios.ts";
 import type { SimRule } from "../../../types.ts";
 import { planPhone } from "../../plan.ts";
 import { messagesMoneyOverride } from "../messages-money.ts";
+import { fixtureChatLink } from "./route.ts";
 import { resetChatBacklog } from "./reset.ts";
 
 describe("native chat and money recipes", () => {
@@ -15,7 +16,7 @@ describe("native chat and money recipes", () => {
     const plan = planPhone(row!.scenario, "t3code-dev");
     expect(plan.link).toBe("t3code-dev://kin/{environmentId}/{orgId}/chats/{chiefChat}");
     expect(plan.steps[0]?.do).toBe("longpress");
-    expect(plan.witness).toEqual({ text: "More reactions", type: "Button" });
+    expect(plan.witness).toEqual({ text: "More reactions", type: "Button", inViewport: true });
   });
 
   it("has an executable plan for each registered recipe without changing its role or catalogue", async () => {
@@ -51,4 +52,21 @@ describe("native chat and money recipes", () => {
     const different = { ...rule, match: { method: "kin.chat.history" } };
     expect(resetChatBacklog(different)).toBe(different);
   });
+});
+
+it("resolves a phone chat only from one authored subscription matcher", () => {
+  const route = "t3code-dev://kin/test/test/chats/{fixtureChat}";
+  const rule = {
+    id: "fixture",
+    match: { method: "kin.chat.subscribe", payloadContains: { chatId: "invented/chat" } },
+    action: { kind: "hang" },
+  } as const;
+  expect(fixtureChatLink(route, [rule])).toBe("t3code-dev://kin/test/test/chats/invented%2Fchat");
+  expect(() => fixtureChatLink(route, [])).toThrow("one exact chat");
+  expect(() =>
+    fixtureChatLink(route, [
+      rule,
+      { ...rule, match: { ...rule.match, payloadContains: { chatId: "ambiguous" } } },
+    ]),
+  ).toThrow("one exact chat");
 });

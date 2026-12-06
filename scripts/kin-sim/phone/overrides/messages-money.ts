@@ -1,8 +1,9 @@
-import type { SimRule, SimScenario } from "../../types.ts";
+import type { SimHandle, SimRule, SimScenario } from "../../types.ts";
 import type { PhoneOverride } from "./chat-shell.ts";
 import { moneyOverride } from "./messages-money/money.ts";
 import { chat } from "./messages-money/chat.ts";
 import { otherOverride } from "./messages-money/other.ts";
+import { fixtureChatLink } from "./messages-money/route.ts";
 import { freshChatSetup, resetChatBacklog } from "./messages-money/reset.ts";
 
 const messagesMoneyOverrides: Readonly<Record<string, PhoneOverride>> = Object.fromEntries(
@@ -34,5 +35,14 @@ export function messagesMoneyOverride(scenario: SimScenario): PhoneOverride | un
     return { ...recipe, rules: [composerBacklog, ...(scenario.rules ?? [])] };
   }
   const setup = freshChatSetup(scenario);
-  return setup === undefined ? recipe : { ...recipe, setup };
+  return {
+    ...recipe,
+    ...(setup === undefined ? {} : { setup }),
+    ...(recipe.route.includes("{fixtureChat}")
+      ? {
+          resolveRoute: async (sim: SimHandle, route: string) =>
+            fixtureChatLink(route, (await sim.state()).rules),
+        }
+      : {}),
+  };
 }

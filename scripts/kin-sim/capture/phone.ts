@@ -5,18 +5,14 @@ import * as NodePerfHooks from "node:perf_hooks";
 import * as NodeTimersPromises from "node:timers/promises";
 import { withCleanup } from "./lifecycle.ts";
 import { writeJson } from "./manifest.ts";
-import type { KitFile, Settle, SimScenario, Step, Theme } from "../types.ts";
+import type { PhoneStep } from "../phone/overrides/chat-shell.ts";
+import type { KitFile, Settle, SimScenario, Theme } from "../types.ts";
 
 export type TextSize = "normal" | "largest";
 
-export type PhoneStep =
-  | Step
-  | { readonly do: "longpress"; readonly target: string }
-  | { readonly do: "offline"; readonly ms: number; readonly target?: undefined };
-
 export interface CaptureDevice {
   readonly open: (link: string) => Promise<void>;
-  readonly longPress?: (target: string) => Promise<void>;
+  readonly longpress?: (target: string, ms?: number) => Promise<void>;
   readonly tap: (target: string) => Promise<void>;
   readonly type: (value: string, target?: string) => Promise<void>;
   readonly screenshot: (path: string) => Promise<void>;
@@ -32,12 +28,13 @@ export const phoneSizes = ["normal", "largest"] as const;
 export async function runPhone(input: {
   readonly device: CaptureDevice;
   readonly scenario: SimScenario;
-  readonly steps?: ReadonlyArray<PhoneStep>;
-  readonly offline?: (ms: number) => Promise<void>;
   readonly theme: Theme;
   readonly size: TextSize;
   readonly out: string;
   readonly link?: string | (() => Promise<string>);
+  readonly steps?: ReadonlyArray<PhoneStep>;
+  readonly offline?: (ms: number) => Promise<void>;
+  readonly afterSteps?: () => Promise<void>;
   readonly prepare?: () => Promise<void>;
   readonly beforeSteps?: () => Promise<void>;
   readonly verify?: () => Promise<void>;
@@ -55,7 +52,7 @@ export async function runPhone(input: {
   await device.setAppearance(input.theme);
   await device.setTextSize(input.size);
   await input.prepare?.();
-  await device.open(typeof link === "function" ? await link() : link);
+  await device.open(typeof link === "string" ? link : await link());
   await input.beforeSteps?.();
   const motion = NodePath.join(out, "motion");
   if (scenario.motion) await NodeFSP.mkdir(motion, { recursive: true });
@@ -80,18 +77,18 @@ export async function runPhone(input: {
             target: step.target,
           });
         switch (step.do) {
+          case "tap":
+            if (!step.target) throw new Error("tap requires a target");
+            await device.tap(step.target);
+            break;
           case "offline":
             if (!input.offline)
               throw new Error("Phone capture has no simulator connection control");
             await input.offline(step.ms);
             break;
           case "longpress":
-            if (!device.longPress) throw new Error("Device cannot long-press");
-            await device.longPress(step.target);
-            break;
-          case "tap":
-            if (!step.target) throw new Error("tap requires a target");
-            await device.tap(step.target);
+            if (!device.longpress) throw new Error("This device cannot long-press");
+            await device.longpress(step.target, step.ms);
             break;
           case "type":
             if (step.value === undefined) throw new Error("type requires a value");
@@ -111,6 +108,7 @@ export async function runPhone(input: {
           }
         }
       }
+      await input.afterSteps?.();
       await device.settle(scenario.settle);
       await input.verify?.();
       await device.screenshot(NodePath.join(out, "shot.png"));

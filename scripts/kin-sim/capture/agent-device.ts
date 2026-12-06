@@ -86,7 +86,7 @@ export function agentDevice(
   };
   return {
     open: (link) => run("open", app, link),
-    longPress: async (name) => run("longpress", await resolveTarget(name)),
+    longpress: async (name, ms = 650) => run("longpress", await resolveTarget(name), String(ms)),
     tap: async (name) => run("press", await resolveTarget(name)),
     type: async (value, name) => {
       if (name !== undefined) await run("fill", await resolveTarget(name), value);

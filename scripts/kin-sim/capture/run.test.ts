@@ -13,7 +13,6 @@ import {
   writeJson,
   writeManifest,
 } from "./manifest.ts";
-import { fixtureChatLink } from "./host.ts";
 import { motionNumbers } from "./motion.ts";
 import { fixBrowserDate } from "./browser-clock.ts";
 import { listScenarios, parsePhonePoses } from "./run.ts";
@@ -181,21 +180,4 @@ it("seeds the same clock and ID stream namespace under different disposable inst
     expect(child.stdout).toBe(name);
     expect(JSON.parse(await NodeFSP.readFile(starts, "utf8"))).toEqual({ up: 1 });
   }
-});
-
-it("resolves a phone chat only from one authored subscription matcher", () => {
-  const route = "t3code-dev://kin/test/test/chats/{fixtureChat}";
-  const rule = {
-    id: "fixture",
-    match: { method: "kin.chat.subscribe", payloadContains: { chatId: "invented/chat" } },
-    action: { kind: "hang" },
-  } as const;
-  expect(fixtureChatLink(route, [rule])).toBe("t3code-dev://kin/test/test/chats/invented%2Fchat");
-  expect(() => fixtureChatLink(route, [])).toThrow("one exact chat");
-  expect(() =>
-    fixtureChatLink(route, [
-      rule,
-      { ...rule, match: { ...rule.match, payloadContains: { chatId: "ambiguous" } } },
-    ]),
-  ).toThrow("one exact chat");
 });

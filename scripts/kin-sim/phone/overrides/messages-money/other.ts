@@ -1,4 +1,4 @@
-import type { PhoneStep } from "../../../capture/phone.ts";
+import type { PhoneStep } from "../chat-shell.ts";
 import type { SimScenario } from "../../../types.ts";
 import type { PhoneWitness } from "../../witness.ts";
 import type { PhoneOverride } from "../chat-shell.ts";
@@ -26,7 +26,7 @@ const waiting = "kin/waiting";
 const subscriptions = `${root}/subscriptions`;
 const agent = `${root}/leads/{financeAgent}`;
 const chiefAgent = `${root}/leads/{chiefAgent}`;
-const devices = `${root}/people/kin-default-owner/devices`;
+const devices = `${root}/people/{ownerPerson}/devices`;
 const newReceipt = [...money, tap("Add"), tap("Receipt")];
 const task = `${root}/work/W-1`;
 const invoice = `${root}/work/INV-1`;

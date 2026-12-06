@@ -16,6 +16,7 @@ import { listScenarios as authoredScenarios } from "../core/scenarios.ts";
 import { gitHead } from "../../kin-verify/instance.ts";
 import { capturePhonePose } from "../phone/capture.ts";
 import { phoneSession } from "../phone/connection.ts";
+import { phoneRole } from "../phone/plan.ts";
 import examples from "./examples/index.ts";
 import { readHost, usingHost } from "./host.ts";
 import { withCleanup } from "./lifecycle.ts";
@@ -198,7 +199,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         ...pose,
         scenario: scenario.id,
         title: scenario.title,
-        as: scenario.as,
+        as: pose.surface === "phone" ? phoneRole(scenario) : scenario.as,
         covers: scenario.covers,
       });
       if (group.every((pose) => entries.has(capturePath(identity(pose))))) continue;

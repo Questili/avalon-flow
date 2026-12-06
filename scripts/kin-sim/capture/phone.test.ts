@@ -30,6 +30,7 @@ function fakeDevice(log: unknown[][], failTap?: Error): CaptureDevice {
   };
   return {
     open: (link) => record("open", link),
+    longpress: (target, ms) => record("longpress", target, ms),
     tap: async (target) => {
       await record("tap", target);
       if (failTap) throw failTap;
@@ -153,6 +154,43 @@ it("does not expose the invoked command's link on process failure", async () => 
   ).rejects.toThrow(/^agent-device -e exited with 9$/);
 });
 
+it("resolves a scenario link after setup and runs live control after native steps", async () => {
+  await using out = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "simcap-test-"));
+  const calls: unknown[][] = [];
+  await runPhone({
+    device: fakeDevice(calls),
+    scenario: { ...scenario, motion: false, settle: { ms: 0 } },
+    theme: "light",
+    size: "normal",
+    out: out.path,
+    prepare: async () => {
+      calls.push(["prepare"]);
+    },
+    link: async () => {
+      calls.push(["resolve"]);
+      return "kin-test://kin/fixture";
+    },
+    steps: [{ do: "longpress", target: 'label="Message"', ms: 700 }],
+    afterSteps: async () => {
+      calls.push(["fault"]);
+    },
+    verify: async () => {
+      calls.push(["verify"]);
+    },
+  });
+  expect(calls).toEqual([
+    ["appearance", "light"],
+    ["text-size", "normal"],
+    ["prepare"],
+    ["resolve"],
+    ["open", "kin-test://kin/fixture"],
+    ["longpress", 'label="Message"', 700],
+    ["fault"],
+    ["settle", { ms: 0 }],
+    ["verify"],
+    ["shot", "shot.png"],
+  ]);
+});
 it("uses a fresh pinned AX reference for a unique partial label", async () => {
   const calls: unknown[][] = [];
   const rect = { x: 30, y: 250, width: 180, height: 34 };
@@ -167,10 +205,10 @@ it("uses a fresh pinned AX reference for a unique partial label", async () => {
     calls.push([...args]);
     if (args[0] === "snapshot") return { refsGeneration: 2, nodes: [matched] };
   });
-  await device.longPress?.("ax-contains:A sample message");
+  await device.longpress?.("ax-contains:A sample message");
   expect(calls).toEqual([
     ["snapshot", "--json"],
-    ["longpress", "@e7~s2", "--json"],
+    ["longpress", "@e7~s2", "650", "--json"],
   ]);
   await expect(device.tap("ax-contains:Not present")).rejects.toThrow("No actionable phone label");
 });
