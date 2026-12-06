@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import { ROOT } from "../../kin-verify/instance.ts";
 import { withRoleVariants } from "../roles/variants.ts";
 import type { SimHandle, SimScenario } from "../types.ts";
-import { decodeRules, Millis, Text } from "./rules.ts";
+import { assertWireRule, decodeRules, Millis, Text } from "./rules.ts";
 
 const defaultDir = NodePath.join(ROOT, "scripts", "kin-sim", "scenarios");
 export interface ScenarioModule {
@@ -97,6 +97,7 @@ export async function listScenarios(dir = defaultDir): Promise<ReadonlyArray<Sce
 export async function applyScenario(sim: SimHandle, { path, scenario }: ScenarioModule) {
   if ((await sim.state()).tape.recording)
     throw new Error("Stop tape recording before applying a scenario");
+  if (scenario.rules !== undefined) for (const rule of scenario.rules) assertWireRule(rule);
   await sim.online();
   await sim.setRules([]);
   await sim.unloadTape();

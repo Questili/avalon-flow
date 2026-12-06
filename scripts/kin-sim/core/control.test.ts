@@ -61,3 +61,70 @@ it("allows an opaque panel only with this launch's capability and still rejects 
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+it("validates encoded values on both control write paths and never partially installs a batch", async () => {
+  const sim = new Simulator();
+  const server = await startControl(sim);
+  try {
+    const url = `http://127.0.0.1:${controlPort(server)}`;
+    const good = {
+      id: "keep",
+      match: { method: "kin.work.subscribe" },
+      action: { kind: "replace", value: [{ _tag: "changed", seq: 7 }] },
+    };
+    const bad = {
+      ...good,
+      id: "garbage",
+      action: { kind: "replace", value: { _tag: "new-host-variant" } },
+    };
+    await controlRequest(url, "rules", "PUT", [good]);
+    await expect(controlRequest(url, "rules", "POST", bad)).rejects.toThrow(
+      "invalid encoded replace",
+    );
+    await expect(controlRequest(url, "rules", "PUT", [bad])).rejects.toThrow(
+      "invalid encoded replace",
+    );
+    await expect(
+      controlRequest(url, "rules", "POST", {
+        ...bad,
+        action: { kind: "fail", error: { _tag: "MadeUpError" } },
+      }),
+    ).rejects.toThrow("invalid encoded fail");
+    await expect(
+      controlRequest(url, "rules", "POST", {
+        ...bad,
+        match: { method: "kin.work.list" },
+        action: {
+          kind: "fail",
+          afterItems: 1,
+          error: { _tag: "KinChatError", reason: "unavailable", message: "fixture" },
+        },
+      }),
+    ).rejects.toThrow("afterItems requires a stream");
+    expect(sim.rules.active).toEqual([good]);
+    const malformed = { ...bad, action: { ...bad.action, kind: "malformed" } };
+    await controlRequest(url, "rules", "POST", malformed);
+    expect(sim.rules.active).toEqual([good, malformed]);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+it("keeps browser offline intent distinct from server offline and versions every request", async () => {
+  const sim = new Simulator();
+  const server = await startControl(sim);
+  try {
+    const url = `http://127.0.0.1:${controlPort(server)}`;
+    expect(
+      await controlRequest(url, "connection", "POST", { action: "client-offline", offline: true }),
+    ).toMatchObject({
+      offlineUntil: null,
+      clientNetwork: { offline: true, revision: 1 },
+    });
+    expect(await controlRequest(url, "connection", "POST", { action: "online" })).toMatchObject({
+      clientNetwork: { offline: false, revision: 2 },
+    });
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

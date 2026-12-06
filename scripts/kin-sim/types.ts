@@ -19,14 +19,27 @@ export interface SimRule {
   };
   readonly action:
     | { readonly kind: "delay"; readonly ms: number; readonly jitterMs?: number }
-    | { readonly kind: "fail"; readonly error: unknown }
+    | {
+        readonly kind: "fail";
+        readonly error: unknown;
+        readonly afterMs?: number;
+        readonly afterItems?: number;
+        readonly itemMs?: number;
+      }
     | { readonly kind: "defect"; readonly message: string }
     | { readonly kind: "hang" }
     | { readonly kind: "pace"; readonly itemMs: number }
+    | { readonly kind: "bandwidth"; readonly bytesPerSecond: number }
     | { readonly kind: "cut"; readonly afterItems: number }
     | { readonly kind: "drop"; readonly afterItems: number }
-    | { readonly kind: "replace"; readonly value: unknown }
-    | { readonly kind: "synth"; readonly profile: string }
+    | { readonly kind: "replace"; readonly value: unknown; readonly end?: boolean }
+    | { readonly kind: "malformed"; readonly value: unknown; readonly end?: boolean }
+    | {
+        readonly kind: "synth";
+        readonly profile: string;
+        readonly end?: boolean;
+        readonly errorIndex?: number;
+      }
     | { readonly kind: "tape" };
   readonly times?: number;
 }

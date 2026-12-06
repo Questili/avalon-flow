@@ -1,6 +1,7 @@
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Latch from "effect/Latch";
 import * as Semaphore from "effect/Semaphore";
@@ -11,12 +12,14 @@ import type {
   RequestEncoded,
   ResponseChunkEncoded,
   ResponseExitEncoded,
+  FromServerEncoded,
 } from "effect/rpc/RpcMessage";
 import { isStreamSchema } from "effect/rpc/RpcSchema";
 import type * as RpcServer from "effect/rpc/RpcServer";
 import { makeSynthPlug, type SynthPlug } from "./synth-plug.ts";
 import type { TapeResponse } from "./tape.ts";
 import { rpcMethods } from "./methods.ts";
+import { installSocketSilence } from "./socket-silence.ts";
 import { delayFor } from "./rules.ts";
 import { matchesInjection, type Simulator } from "./state.ts";
 import type { SimRule, SimState } from "../types.ts";
@@ -28,6 +31,7 @@ type Connection = SimState["connections"][number];
 
 const failure = (reason: { _tag: "Fail"; error: unknown } | { _tag: "Die"; defect: unknown }) =>
   ({ _tag: "Failure", cause: [reason] }) as const;
+const encodeFrame = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const success = (value: unknown) => ({ _tag: "Success", value }) as const;
 
 const newRequest = (
@@ -50,7 +54,7 @@ const newRequest = (
     acks: [] as Array<boolean | "drop">,
     items: 0,
     forwarded: false,
-    replaying: false,
+    acceptsInjection: false,
     ended: false,
     awaitingDrop: false,
   };
@@ -77,19 +81,36 @@ export const interpose = (
       method: request.tag,
     });
 
+    const wireSend = (active: Pending, frame: FromServerEncoded, observe: () => void) =>
+      Effect.suspend(() => {
+        const action = active.action;
+        const delay =
+          action?.kind === "bandwidth"
+            ? (Buffer.byteLength(encodeFrame(frame)) * 1000) / action.bytesPerSecond
+            : 0;
+        return wait(active, delay).pipe(
+          Effect.andThen(() => {
+            if (active.cancel.isOpen()) return Effect.void;
+            observe();
+            return protocol.send(active.client, frame);
+          }),
+        );
+      });
+
     const finish = (active: Pending, exit: ResponseExitEncoded["exit"]) =>
       Effect.suspend(() => {
         if (active.ended || active.cancel.isOpen()) return Effect.void;
         active.ended = true;
         if (active.request.isNotification) return Effect.void;
-        sim.emit({
-          ...metadata(active),
-          kind: "exit",
-          payload: exit,
-          ok: exit._tag === "Success",
-          ms: Math.round(performance.now() - active.began),
-        });
-        return protocol.send(active.client, { _tag: "Exit", requestId: active.request.id, exit });
+        return wireSend(active, { _tag: "Exit", requestId: active.request.id, exit }, () =>
+          sim.emit({
+            ...metadata(active),
+            kind: "exit",
+            payload: exit,
+            ok: exit._tag === "Success",
+            ms: Math.round(performance.now() - active.began),
+          }),
+        );
       });
 
     const sendItems = (
@@ -102,11 +123,8 @@ export const interpose = (
         active.acks.push(ack);
         if (active.acks.length >= 32) active.ackAvailable.closeUnsafe();
         active.items += values.length;
-        for (const item of values) sim.emit({ ...metadata(active), kind: "item", payload: item });
-        return protocol.send(active.client, {
-          _tag: "Chunk",
-          requestId: active.request.id,
-          values,
+        return wireSend(active, { _tag: "Chunk", requestId: active.request.id, values }, () => {
+          for (const item of values) sim.emit({ ...metadata(active), kind: "item", payload: item });
         });
       });
 
@@ -115,6 +133,11 @@ export const interpose = (
         ? Effect.void
         : Effect.raceFirst(sim.clock.wait(ms, pauseAtZero), active.cancel.await);
 
+    const failAfter = (active: Pending, action: Extract<Action, { kind: "fail" }>) =>
+      wait(active, action.afterMs ?? 0).pipe(
+        Effect.andThen(finish(active, failure({ _tag: "Fail", error: action.error }))),
+      );
+
     const sendCapped = Effect.fnUntraced(function* (
       active: Pending,
       values: ResponseChunkEncoded["values"],
@@ -122,7 +145,10 @@ export const interpose = (
     ) {
       if (active.ended || active.cancel.isOpen()) return;
       const action = active.action;
-      if (action?.kind === "cut" || action?.kind === "drop") {
+      if (
+        (action?.kind === "cut" || action?.kind === "drop" || action?.kind === "fail") &&
+        action.afterItems !== undefined
+      ) {
         const remaining = action.afterItems - active.items;
         if (values.length >= remaining) {
           const [first, ...rest] = values.slice(0, remaining);
@@ -133,7 +159,8 @@ export const interpose = (
             return;
           }
           if (remaining > 0) yield* sendItems(active, [first, ...rest], false);
-          yield* finish(active, success(null));
+          yield* action.kind === "fail" ? failAfter(active, action) : finish(active, success(null));
+          if (!active.forwarded || active.cancel.isOpen()) return;
           return yield* forward(active.client, {
             _tag: "Interrupt",
             requestId: active.request.id,
@@ -148,24 +175,37 @@ export const interpose = (
       frame: ResponseChunkEncoded,
     ) {
       const action = active.action;
-      if (action?.kind === "pace") {
-        for (const [index, item] of frame.values.entries()) {
-          if (active.items > 0) yield* wait(active, action.itemMs);
-          if (active.cancel.isOpen()) return;
-          yield* active.semaphore.withPermit(
-            sendItems(active, [item], index === frame.values.length - 1),
-          );
-        }
+      const itemMs = action?.kind === "pace" || action?.kind === "fail" ? action.itemMs : undefined;
+      if (itemMs !== undefined) {
+        yield* active.semaphore.withPermit(
+          Effect.gen(function* () {
+            for (const [index, item] of frame.values.entries()) {
+              if (active.ended || active.cancel.isOpen()) return;
+              if (active.items > 0) yield* wait(active, itemMs);
+              yield* sendCapped(active, [item], index === frame.values.length - 1);
+            }
+          }),
+        );
         return;
       }
       yield* active.semaphore.withPermit(sendCapped(active, frame.values, true));
     });
 
-    const sendReplacement = Effect.fnUntraced(function* (active: Pending, value: unknown) {
+    const sendReplacement = Effect.fnUntraced(function* (
+      active: Pending,
+      value: unknown,
+      end: boolean,
+    ) {
       if (active.stream && !active.request.discard && !active.request.isNotification) {
         const items: ReadonlyArray<unknown> = Array.isArray(value) ? value : [value];
         const [first, ...rest] = items;
-        if (items.length > 0) yield* sendItems(active, [first, ...rest], false);
+        yield* active.semaphore.withPermit(
+          Effect.gen(function* () {
+            active.acceptsInjection = !end;
+            if (items.length > 0) yield* sendItems(active, [first, ...rest], false);
+          }),
+        );
+        if (!end) return yield* active.cancel.await;
       }
       yield* finish(active, success(active.stream || active.request.discard ? null : value));
     });
@@ -175,7 +215,7 @@ export const interpose = (
       responses: ReadonlyArray<TapeResponse>,
     ) {
       let previous = 0;
-      active.replaying = true;
+      active.acceptsInjection = true;
       for (const frame of responses) {
         yield* wait(active, frame.t - previous, true);
         if (active.cancel.isOpen()) return;
@@ -194,7 +234,12 @@ export const interpose = (
 
     const simulated = (active: Pending, reply: Effect.Effect<void>) =>
       reply.pipe(
-        Effect.ensuring(Effect.sync(() => pending.delete(String(active.request.id)))),
+        Effect.ensuring(
+          Effect.sync(() => {
+            const id = String(active.request.id);
+            if (pending.get(id) === active) pending.delete(id);
+          }),
+        ),
         Effect.forkIn(replayScope),
         Effect.asVoid,
       );
@@ -223,8 +268,8 @@ export const interpose = (
         }
 
         let reply: Effect.Effect<void> | undefined;
-        if (action?.kind === "fail") {
-          reply = finish(active, failure({ _tag: "Fail", error: action.error }));
+        if (action?.kind === "fail" && !(active.stream && (action.afterItems ?? 0) > 0)) {
+          return simulated(active, failAfter(active, action));
         } else if (action?.kind === "defect") {
           reply = finish(active, failure({ _tag: "Die", defect: action.message }));
         } else if (action?.kind === "hang") {
@@ -246,6 +291,7 @@ export const interpose = (
                 request.payload,
                 action.profile,
                 active.stream && action.profile !== "each-error",
+                action.errorIndex ?? match!.hit - 1,
               ),
             catch: (error) => (error instanceof Error ? error.message : String(error)),
           }).pipe(
@@ -253,13 +299,16 @@ export const interpose = (
               onSuccess: (value) =>
                 action.profile === "each-error"
                   ? finish(active, failure({ _tag: "Fail", error: value }))
-                  : sendReplacement(active, value),
+                  : sendReplacement(active, value, action.end === true),
               onFailure: (defect) => finish(active, failure({ _tag: "Die", defect })),
             }),
           );
           return simulated(active, Effect.raceFirst(reply, active.cancel.await));
-        } else if (action?.kind === "replace") {
-          reply = sendReplacement(active, action.value);
+        } else if (action?.kind === "replace" || action?.kind === "malformed") {
+          const replacement = sendReplacement(active, action.value, action.end === true);
+          return active.stream && action.end !== true
+            ? simulated(active, replacement)
+            : replacement.pipe(Effect.ensuring(Effect.sync(() => pending.delete(id))));
         } else if (action?.kind === "drop" && active.stream && action.afterItems === 0) {
           if (connection !== undefined) sim.drop(connection.conn);
           return Effect.void;
@@ -274,6 +323,12 @@ export const interpose = (
 
     const receive = (client: number, request: FromClientEncoded): Effect.Effect<void> =>
       Effect.suspend(() => {
+        if (
+          connection !== undefined &&
+          sim.isStalled(connection.conn) &&
+          request._tag !== "Interrupt"
+        )
+          return Effect.void;
         if (request._tag === "Request") return begin(client, request);
         if (request._tag === "Ack") {
           const active = pending.get(String(request.requestId));
@@ -354,7 +409,7 @@ export const interpose = (
                         Effect.suspend(() => {
                           if (
                             !active.stream ||
-                            (!active.forwarded && !active.replaying) ||
+                            (!active.forwarded && !active.acceptsInjection) ||
                             active.ended ||
                             active.cancel.isOpen() ||
                             active.acks.length >= 32 ||
@@ -372,7 +427,12 @@ export const interpose = (
                 surface,
               )),
           ),
-          () => httpEffect,
+          ({ conn }) =>
+            Effect.acquireUseRelease(
+              Effect.sync(() => installSocketSilence(socket, () => sim.isStalled(conn))),
+              () => httpEffect,
+              (restore) => Effect.sync(restore),
+            ),
           ({ conn }) =>
             Effect.sync(() => {
               for (const active of pending.values()) active.cancel.openUnsafe();

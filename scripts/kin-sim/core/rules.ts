@@ -1,9 +1,12 @@
 import * as Schema from "effect/Schema";
+import * as Rpc from "effect/rpc/Rpc";
+import { isStreamSchema } from "effect/rpc/RpcSchema";
+import { WsRpcGroup } from "@t3tools/contracts";
 import * as NodeUtil from "node:util";
 import type { SimRule } from "../types.ts";
 
 export const Millis = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 }));
-const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 export const Text = Schema.NonEmptyString;
 
 const Rule = Schema.Struct({
@@ -19,14 +22,33 @@ const Rule = Schema.Struct({
       ms: Millis,
       jitterMs: Schema.optionalKey(Millis),
     }),
-    Schema.Struct({ kind: Schema.Literal("fail"), error: Schema.Unknown }),
+    Schema.Struct({
+      kind: Schema.Literal("fail"),
+      error: Schema.Unknown,
+      afterMs: Schema.optionalKey(Millis),
+      afterItems: Schema.optionalKey(Count),
+      itemMs: Schema.optionalKey(Millis),
+    }),
     Schema.Struct({ kind: Schema.Literal("defect"), message: Text }),
     Schema.Struct({ kind: Schema.Literal("hang") }),
     Schema.Struct({ kind: Schema.Literal("pace"), itemMs: Millis }),
+    Schema.Struct({
+      kind: Schema.Literal("bandwidth"),
+      bytesPerSecond: Schema.Int.check(Schema.isGreaterThan(0)),
+    }),
     Schema.Struct({ kind: Schema.Literal("cut"), afterItems: Count }),
     Schema.Struct({ kind: Schema.Literal("drop"), afterItems: Count }),
-    Schema.Struct({ kind: Schema.Literal("replace"), value: Schema.Unknown }),
-    Schema.Struct({ kind: Schema.Literal("synth"), profile: Text }),
+    Schema.Struct({
+      kind: Schema.Literals(["replace", "malformed"]),
+      value: Schema.Unknown,
+      end: Schema.optionalKey(Schema.Boolean),
+    }),
+    Schema.Struct({
+      kind: Schema.Literal("synth"),
+      profile: Text,
+      end: Schema.optionalKey(Schema.Boolean),
+      errorIndex: Schema.optionalKey(Count),
+    }),
     Schema.Struct({ kind: Schema.Literal("tape") }),
   ]),
   times: Schema.optionalKey(Count),
@@ -49,6 +71,51 @@ export const payloadMatches = (payload: unknown, expected: unknown): boolean =>
 
 export const methodMatches = (pattern: string) =>
   new RegExp(`^${pattern.split("*").map(RegExp.escape).join(".*")}$`);
+
+const wireDecoders = new WeakMap<Schema.Constraint, (value: unknown) => unknown>();
+
+function decodeWire(schema: Schema.Constraint, value: unknown) {
+  let decoder = wireDecoders.get(schema);
+  if (decoder === undefined) {
+    decoder = Schema.decodeUnknownSync(
+      Schema.toCodecJson(schema as Schema.Codec<unknown, unknown>),
+    );
+    wireDecoders.set(schema, decoder);
+  }
+  return decoder(value);
+}
+
+export function assertWireRule({ id, match, action }: SimRule) {
+  if (action.kind !== "fail" && action.kind !== "replace" && action.kind !== "malformed") return;
+  const glob = methodMatches(match.method);
+  const methods = [...WsRpcGroup.requests.values()].filter((rpc) => glob.test(rpc._tag));
+  if (methods.length === 0) throw new Error(`Rule ${id}: no RPC matches ${match.method}`);
+  for (const rpc of methods) {
+    try {
+      const schema = rpc.successSchema;
+      const stream = isStreamSchema(schema);
+      if (action.kind === "fail") {
+        if (!stream && (action.afterItems ?? 0) > 0)
+          throw new Error("afterItems requires a stream");
+        decodeWire(Rpc.exitSchema(rpc).error, action.error);
+      } else if (action.kind === "replace") {
+        if (stream) {
+          const values: ReadonlyArray<unknown> = Array.isArray(action.value)
+            ? action.value
+            : [action.value];
+          for (const value of values) decodeWire(schema.success, value);
+        } else {
+          decodeWire(schema, action.value);
+        }
+      }
+    } catch (cause) {
+      throw new Error(
+        `Rule ${id} (${rpc._tag}): invalid encoded ${action.kind}: ${String(cause)}`,
+        { cause },
+      );
+    }
+  }
+}
 
 const compile = (rule: SimRule) => ({
   rule,

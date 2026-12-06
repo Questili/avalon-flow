@@ -110,7 +110,7 @@ export async function proveWire(instance: Instance) {
       (event) => event.kind === "connection" && event.note === "close" && event.conn === conn,
     );
     await controlRequest(control, "connection", "POST", { action: "offline", ms: 60_000 });
-    await NodeAssert.rejects(rpcAs(instance, "owner"), /websocket failed/);
+    await NodeAssert.rejects(rpcAs(instance, "owner"), /websocket ticket refused \(503\)/);
     await controlRequest(control, "connection", "POST", { action: "online" });
     const again = await rpcAs(instance, "owner");
     try {

@@ -10,6 +10,7 @@ import * as RpcSchema from "effect/rpc/RpcSchema";
 import { expect, it } from "vite-plus/test";
 
 import { generateFaults, renderFaultChecklist } from "./generate.ts";
+import { lintRuleMessage } from "./messages.ts";
 import { contractMethods } from "./contracts.ts";
 import { clientSiteIndex, faultMatrix, methods } from "./index.ts";
 
@@ -43,21 +44,41 @@ it("deterministically lists a unique actionable fault for each error and stream 
   const ids = new Set<string>();
   for (const { method, stream, errors } of contractMethods()) {
     const faults = matrix[method];
+    const rpc = WsRpcGroup.requests.get(method)!;
+    const decode = Schema.decodeUnknownSync(
+      Schema.toCodecJson(Rpc.exitSchema(rpc).error as Schema.Codec<unknown, unknown>),
+    );
+    const declared = (faults ?? []).flatMap(({ action }) =>
+      action.kind === "fail" ? [decode(action.error)] : [],
+    );
+    const chat = declared.flatMap((one) =>
+      typeof one === "object" && one !== null && "_tag" in one && one._tag === "KinChatError"
+        ? [one]
+        : [],
+    );
+    const kinChat = errors.some(({ tag }) => tag === "KinChatError");
+    expect(declared.length, method).toBe(errors.length + (kinChat ? 14 : 0));
+    expect(chat.length, method).toBe(kinChat ? 15 : 0);
+    if (kinChat) {
+      expect(
+        new Set(chat.map((one) => ("reason" in one ? one.reason : undefined))).size,
+        method,
+      ).toBe(12);
+      for (const field of ["mayHaveGone", "privateNow", "farAbove"])
+        expect(
+          chat.some((one) => field in one),
+          `${method} ${field}`,
+        ).toBe(true);
+    }
     expect(
-      faults?.map(({ action }) => action),
+      faults?.map(({ action }) => action.kind),
       method,
     ).toEqual([
-      ...errors.map(({ example }) => ({ kind: "fail", error: example })),
-      { kind: "delay", ms: 3000 },
-      { kind: "hang" },
-      { kind: "defect", message: expect.any(String) },
-      ...(stream
-        ? [
-            { kind: "pace", itemMs: 1000 },
-            { kind: "cut", afterItems: 1 },
-            { kind: "drop", afterItems: 1 },
-          ]
-        : []),
+      ...declared.map(() => "fail"),
+      "delay",
+      "hang",
+      "defect",
+      ...(stream ? ["pace", "cut", "drop"] : []),
     ]);
     for (const rule of faults ?? []) {
       expect(rule.match.method).toBe(method);
@@ -131,5 +152,35 @@ effectIt.layer(NodeServices.layer)("generated checklist", (it) => {
       );
       expect(existing === expected, "Regenerate README.generated.md").toBe(true);
     }),
+  );
+});
+
+it("accepts copy evidenced for a specific server method, rejecting invented or borrowed words", () => {
+  const error = {
+    _tag: "KinChatError",
+    reason: "unavailable",
+    message: "Too many changes waiting. Resume from the last received number.",
+  };
+  const rule = (method: string, message: string) => ({
+    id: "evidence",
+    match: { method },
+    action: { kind: "fail" as const, error: { ...error, message } },
+  });
+  const methods = ["kin.work.list", "kin.work.subscribe"];
+  expect(() => lintRuleMessage(rule("kin.work.subscribe", error.message), methods)).not.toThrow();
+  expect(() =>
+    lintRuleMessage(rule("kin.work.list", "Avalon Flow is unavailable."), methods),
+  ).not.toThrow();
+  expect(() => lintRuleMessage(rule("kin.work.list", error.message), methods)).toThrow(
+    "no matching server message",
+  );
+  expect(() =>
+    lintRuleMessage(
+      rule("kin.work.subscribe", "This studio is missing a required setting."),
+      methods,
+    ),
+  ).toThrow("no matching server message");
+  expect(() => lintRuleMessage(rule("kin.work.*", error.message), methods)).toThrow(
+    "kin.work.list",
   );
 });
