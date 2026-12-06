@@ -193,7 +193,7 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
       setup: list("retired", hang("kin.lead.restore")),
       rules: null,
       ruleHits: ["kin.lead.restore:hang"],
-      steps: steps(waitFor("Restore agent"), tap("Restore agent"), ...confirmRestore),
+      steps: steps(scrollTo("Restore agent"), tap("Restore agent"), ...confirmRestore),
     },
   ),
   "agent.retire-no-choices": recipe(
@@ -291,9 +291,11 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
       steps: reveal("What it can reach. 1 account"),
     },
   ),
-  "agent.sections.pause-failed": recipe(agent, "Check the details and try again.", {
-    steps: pause,
-  }),
+  "agent.sections.pause-failed": recipe(
+    agent,
+    { text: "Check the details and try again.", scroll: "down", minimumHeight: 15 },
+    { steps: pause },
+  ),
   "agent.changed.many": recipe(
     agent,
     { text: "Review the bindery samples", scroll: "down" },
@@ -319,7 +321,14 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
   ),
   "agent.changed.undoing": recipe(
     agent,
-    { text: "Check the print proofs", rendered: { host: "ActivityIndicatorView" } },
+    {
+      text: "Undoing…",
+      type: "Button",
+      exact: true,
+      valueIncludes: "busy",
+      scroll: "down",
+      minimumHeight: 30,
+    },
     {
       setup: shapePage("changes", hang("kin.lead.undoChange")),
       rules: null,

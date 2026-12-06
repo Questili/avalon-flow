@@ -263,7 +263,15 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
     { text: "Reading the print notes", rendered: { component: "KinFitted" } },
     readingFace,
   ),
-  "chat.composer": shared["phone.chat.composer"]!,
+  "chat.composer": recipe(
+    chief,
+    { text: "Message Chief of staff", exact: true, minimumHeight: 30 },
+    {
+      resolveRoute: freshChief("open-composer"),
+      rules: [replace(chat, blankChat)],
+      ruleHits: [inbox + ":replace", ...held],
+    },
+  ),
   "chat.composer-notices-only": recipe(
     chief,
     "Avalon Flow posts notices here. To ask for something, message an agent.",
@@ -554,7 +562,7 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
       resolveRoute: async (_sim, link) => link.replace(/[^/]+$/, "sim-reconnect-never-seen"),
     }),
   },
-  "chat.one": recipe(chief, plainMessage, fromWeb(detailCases["chat-one-message"])),
+  "chat.one": recipe(chief, plainMessage, moreFeed(1, "Ambermill single proof")),
   "chat.pins-strip": recipe(
     chief,
     {
