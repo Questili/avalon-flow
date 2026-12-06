@@ -142,9 +142,11 @@ const askErrors = Object.fromEntries(
     `ask-sheet.ask-failed-${key}`,
     recipe(
       chief,
-      key === "gone" || key === "not-allowed"
-        ? "This is no longer waiting on you."
-        : failureWords[key as keyof typeof failureWords],
+      show(
+        key === "gone" || key === "not-allowed"
+          ? "This is no longer waiting on you."
+          : failureWords[key as keyof typeof failureWords],
+      ),
       {
         setup: askSetup(key as keyof typeof readErrorTypes),
         rules: null,
@@ -168,7 +170,7 @@ export const settingsRecipes: Readonly<Record<string, PhoneOverride>> = {
       ruleHits: [askMethod + ":hang"],
     },
   ),
-  "ask-sheet.ready": recipe(chief, "Matte cream stock", {
+  "ask-sheet.ready": recipe(chief, show("Matte cream stock"), {
     ...(askFixture.setup ? { setup: askFixture.setup } : {}),
     steps: openAsk,
     ruleHits: ["read-private-paper-question"],

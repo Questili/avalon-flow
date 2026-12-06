@@ -58,7 +58,7 @@ export function failures(
   return Object.fromEntries(
     Object.entries(failureWords).map(([key, words]) => [
       prefix + key,
-      recipe(route, words, options),
+      recipe(route, { text: words, scroll: "down" }, options),
     ]),
   );
 }

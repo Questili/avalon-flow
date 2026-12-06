@@ -243,12 +243,7 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
   "agent.sections.loading": recipe(agent, "Loading this agent", {
     steps: steps(scrollTo("Loading this agent")),
   }),
-  ...Object.fromEntries(
-    Object.entries(failures("agent.sections.sections-failed-", agent)).map(([id, item]) => [
-      id,
-      { ...item, witness: { ...item.witness, scroll: "down" as const } },
-    ]),
-  ),
+  ...failures("agent.sections.sections-failed-", agent),
   "agent.sections.check-ins-empty": recipe(finance, "No check-ins.", {
     steps: reveal("Check-ins. None"),
   }),
@@ -441,7 +436,7 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
   "agents.add": recipe(agents, { text: "New agent", type: "Button" }),
   "agents.bad-link": recipe("kin/%20/{orgId}/agents", "This link doesn't open anything"),
   "agents.empty": recipe(agents, "No agents yet", { rules: [replace(leads, { leads: [] })] }),
-  "agents.loading": recipe(agents, "Loading agents"),
+  "agents.loading": recipe(agents, { text: "Loading agents", scroll: "down" }),
   ...failures("agents.list-failed-", agents),
   "agents.many": recipe(agents, "Finance", { setup: list("two") }),
   "agents.one": recipe(agents, "Chief of staff", { setup: list("one") }),
