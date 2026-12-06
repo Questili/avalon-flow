@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import { ROOT } from "../../kin-verify/instance.ts";
 import { withRoleVariants } from "../roles/variants.ts";
 import type { SimHandle, SimScenario } from "../types.ts";
+import { markForMotion, reviewScenarios } from "../review/scenarios.ts";
 import { assertWireRule, decodeRules, Millis, Text } from "./rules.ts";
 
 const defaultDir = NodePath.join(ROOT, "scripts", "kin-sim", "scenarios");
@@ -89,9 +90,21 @@ export async function listScenarios(dir = defaultDir): Promise<ReadonlyArray<Sce
       );
     }
   }
-  return (dir === defaultDir ? withRoleVariants(modules) : modules).sort(
-    ({ scenario: a }, { scenario: b }) => a.id.localeCompare(b.id),
-  );
+  if (dir !== defaultDir)
+    return modules.sort(({ scenario: a }, { scenario: b }) => a.id.localeCompare(b.id));
+  // Role variants are derived before motion marks so a marked interaction is recorded once, not per role.
+  const all = [...withRoleVariants(modules)];
+  for (const scenario of reviewScenarios) {
+    if (all.some((module) => module.scenario.id === scenario.id))
+      throw new Error(`Duplicate scenario id ${scenario.id}`);
+    all.push({
+      scenario,
+      path: NodeURL.fileURLToPath(new URL("../review/scenarios.ts", import.meta.url)),
+    });
+  }
+  return all
+    .map(({ path, scenario }) => ({ path, scenario: markForMotion(scenario) }))
+    .sort(({ scenario: a }, { scenario: b }) => a.id.localeCompare(b.id));
 }
 
 export async function applyScenario(sim: SimHandle, { path, scenario }: ScenarioModule) {

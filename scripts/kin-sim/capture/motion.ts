@@ -1,209 +1,214 @@
-// @effect-diagnostics nodeBuiltinImport:off -- writes native Chromium screencast artifacts.
+// @effect-diagnostics nodeBuiltinImport:off -- writes Chromium capture artifacts.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { Page } from "playwright-core";
 import sharp from "sharp";
-import { writeJson } from "./manifest.ts";
 import type { WebAction } from "../types.ts";
-
-interface Input {
-  readonly index: number;
-  readonly action: WebAction["do"];
-  readonly at: number;
-  readonly x?: number;
-  readonly y?: number;
-}
-
-interface Entry {
-  readonly at: number;
-  readonly duration: number;
-  readonly value?: number;
-  readonly hadRecentInput?: boolean;
-}
-
-interface Observations {
-  readonly inputs: ReadonlyArray<Input>;
-  readonly shifts: ReadonlyArray<Entry>;
-  readonly longTasks: ReadonlyArray<Entry>;
-}
-
-interface Frame {
-  readonly at: number;
-  readonly pixels: Buffer;
-  readonly file: string;
-}
-
-const QUIET_MS = 150;
-const MAX_RESPONSE_MS = 2_000;
-const longGapMs = 100;
-const thumbnail = { width: 160, height: 100 };
-
-function change(a: Buffer, b: Buffer) {
-  let differing = 0;
-  for (let i = 0; i < a.length; i += 3) {
-    if (
-      Math.max(
-        Math.abs(a[i]! - b[i]!),
-        Math.abs(a[i + 1]! - b[i + 1]!),
-        Math.abs(a[i + 2]! - b[i + 2]!),
-      ) > 16
-    )
-      differing++;
-  }
-  return differing / (a.length / 3);
-}
-
-export function motionNumbers(
-  frames: ReadonlyArray<Pick<Frame, "at" | "pixels">>,
-  observed: Observations,
-  ended: number,
-) {
-  const activity = frames.slice(1).flatMap((frame, index) => {
-    const fraction = change(frames[index]!.pixels, frame.pixels);
-    return fraction > 0.0005 ? [{ at: frame.at, fraction, index: index + 1 }] : [];
-  });
-  const actions = observed.inputs.filter(
-    (input, index, all) => !all.slice(0, index).some((seen) => seen.index === input.index),
-  );
-  return actions.map((input, index) => {
-    const until = actions[index + 1]?.at ?? ended;
-    const changed = activity.filter(({ at }) => at >= input.at && at < until);
-    const first =
-      frames[0] !== undefined &&
-      frames[0].at < input.at &&
-      changed[0]?.at !== undefined &&
-      changed[0].at <= input.at + MAX_RESPONSE_MS
-        ? changed[0]
-        : undefined;
-    const gap = changed.findIndex((item, i) => i > 0 && item.at - changed[i - 1]!.at > QUIET_MS);
-    const burst = first ? changed.slice(0, gap < 0 ? undefined : gap) : [];
-    const last = burst.at(-1);
-    const relative = (at: number) => Math.round(at - input.at);
-    const settled = last !== undefined && until - last.at >= QUIET_MS;
-    return {
-      ...input,
-      firstResponseMs: first === undefined ? null : relative(first.at),
-      settledMs: settled ? relative(last.at) : null,
-      burstFrames: burst.length,
-      stalledFramesAtMs: burst.flatMap(({ at }, i) =>
-        i > 0 && at - burst[i - 1]!.at > longGapMs ? [relative(at)] : [],
-      ),
-      lateChanges: changed
-        .slice(burst.length)
-        .map(({ at, fraction }) => ({ atMs: relative(at), changePct: fraction * 100 })),
-      peakChangePct: Math.max(0, ...burst.map(({ fraction }) => fraction * 100)),
-      lateLayoutShifts: settled
-        ? observed.shifts
-            .filter(({ at }) => at > last.at && at < until)
-            .map(({ at, ...entry }) => ({ ...entry, atMs: relative(at) }))
-        : [],
-      longTasks: observed.longTasks
-        .filter(({ at, duration }) => at + duration >= input.at && at < until)
-        .map(({ at, duration }) => ({ atMs: relative(at), duration })),
-    };
-  });
-}
+import { writeJson } from "./manifest.ts";
+import { motionNumbers, thumbnail, type Frame, type Observations } from "./motion-analysis.ts";
+import { packet } from "./motion-artifacts.ts";
+import { targetOf, webTimeout } from "./web-actions.ts";
+import { traceMotion } from "./motion-trace.ts";
 
 export async function startMotion(
   page: Page,
   dir: string,
   audit?: (shot: Buffer) => Promise<void>,
 ) {
-  await NodeFSP.mkdir(NodePath.join(dir, "frames"), { recursive: true });
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error("Motion needs a fixed viewport");
+  if (await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches))
+    throw new Error("Motion capture requires a no-preference pose");
+
   const cdp = await page.context().newCDPSession(page);
-  const raw: Array<{ at: number; jpg: Buffer }> = [];
-  const limit = 3_600;
+  const raw: Array<{ at: number; jpg: Buffer; source: "screencast" | "pre-dispatch-raster" }> = [];
+  const axe = new Map<number, string>();
+  const holds = new Map<number, { jpg: Buffer; before: number; after: number }>();
+  let stepIndex = -1;
+  const limit = 600;
   let discarded = 0;
+  let ended = false;
   cdp.on("Page.screencastFrame", ({ sessionId, data, metadata }) => {
     void cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined);
     if (metadata.timestamp === undefined || raw.length >= limit) {
       discarded++;
       return;
     }
-    raw.push({ at: metadata.timestamp * 1_000, jpg: Buffer.from(data, "base64") });
+    raw.push({
+      at: metadata.timestamp * 1000,
+      jpg: Buffer.from(data, "base64"),
+      source: "screencast",
+    });
   });
+  const stopTrace = await traceMotion(cdp, page);
   await cdp.send("Page.startScreencast", {
     format: "jpeg",
-    quality: 78,
-    maxWidth: 960,
-    maxHeight: 900,
+    quality: 90,
+    maxWidth: 1600,
+    maxHeight: 1200,
   });
+  const now = () => page.evaluate(() => performance.timeOrigin + performance.now());
+  const raster = async () => {
+    const before = await now();
+    const { data } = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 95 });
+    return { jpg: Buffer.from(data, "base64"), before, after: await now() };
+  };
+  const baseline = async () => {
+    const shot = await raster();
+    raw.push({ at: shot.after, jpg: shot.jpg, source: "pre-dispatch-raster" });
+  };
   return {
-    step: async (index: number, action: WebAction["do"]) =>
-      page.evaluate(`globalThis.kinSimMotion.step = ${JSON.stringify({ index, action })}`),
-    stop: async () => {
-      await page.waitForTimeout(800);
-      const ended = performance.timeOrigin + performance.now();
-      await cdp.send("Page.stopScreencast");
-      await cdp.detach();
-      const observed = (await page.evaluate(
-        "globalThis.kinSimMotion.observations",
-      )) as Observations;
-      if (audit) for (const { jpg } of raw) await audit(jpg);
-      const frames: Frame[] = [];
-      for (const { at, jpg } of raw.sort((a, b) => a.at - b.at)) {
-        const file = `frames/${String(frames.length).padStart(4, "0")}.jpg`;
-        await NodeFSP.writeFile(NodePath.join(dir, file), jpg);
-        frames.push({
-          at,
-          file,
-          pixels: await sharp(jpg)
-            .resize(thumbnail.width, thumbnail.height, { fit: "fill" })
-            .removeAlpha()
-            .raw()
-            .toBuffer(),
-        });
-      }
-      const sample = raw.filter((_, i) => i % Math.max(1, Math.ceil(raw.length / 10)) === 0);
-      if (sample.length > 0) {
-        const tiles = await Promise.all(
-          sample.map(({ jpg }) =>
-            sharp(jpg)
-              .resize(thumbnail.width, thumbnail.height, { fit: "contain" })
-              .png()
-              .toBuffer(),
-          ),
-        );
-        await sharp({
-          create: {
-            width: thumbnail.width * tiles.length,
-            height: thumbnail.height,
-            channels: 3,
-            background: "#171717",
-          },
-        })
-          .composite(tiles.map((input, i) => ({ input, left: i * thumbnail.width, top: 0 })))
-          .png()
-          .toFile(NodePath.join(dir, "filmstrip.png"));
-      }
-      const actions = motionNumbers(frames, observed, ended);
-      const taps = actions.flatMap((entry, index) =>
-        entry.action !== "tap" || entry.firstResponseMs === null || entry.settledMs === null
-          ? []
-          : [
-              {
-                tap: index + 1,
-                atMs: Math.round(entry.at - (frames[0]?.at ?? entry.at)),
-                firstResponseMs: entry.firstResponseMs,
-                settledMs: entry.settledMs,
-                stalledFramesAtMs: entry.stalledFramesAtMs,
-                lateChanges: entry.lateChanges.map((late) => ({
-                  fromMs: late.atMs,
-                  toMs: late.atMs,
-                  areaPct: late.changePct,
-                })),
-              },
-            ],
+    step: async (index: number, action: WebAction["do"]) => {
+      stepIndex = index;
+      if (action === "tap" || action === "scroll" || action === "type")
+        axe.set(index, await page.locator("body").ariaSnapshot({ timeout: webTimeout }));
+      const observed = action === "tap" || action === "scroll" || action === "type";
+      await page.evaluate(
+        `globalThis.kinSimMotion.step = ${observed ? JSON.stringify({ index, action }) : "undefined"}`,
       );
-      await writeJson(NodePath.join(dir, "motion.json"), {
-        source:
-          "Chromium screencast; stalls are gaps in changed frames, not GPU presentation counts",
-        discarded,
-        inputs: observed.inputs,
-        frames: frames.map(({ at, file }) => ({ at, file })),
-        actions,
-        taps,
-      });
+    },
+    perform: async (step: WebAction, fallback: () => Promise<void>) => {
+      if (
+        step.do !== "tap" ||
+        step.ms === undefined ||
+        step.ms < 40 ||
+        !step.target ||
+        step.target.startsWith("sim:")
+      ) {
+        if (step.do === "scroll") await baseline();
+        return fallback();
+      }
+      const hold = Math.min(step.ms, 1200);
+      const target = targetOf(page, step.target, "tap").filter({ visible: true }).first();
+      await page.evaluate("globalThis.kinSimMotion.step = undefined");
+      await target.click({ trial: true });
+      axe.set(stepIndex, await page.locator("body").ariaSnapshot({ timeout: webTimeout }));
+      const box = await target.boundingBox();
+      if (!box) throw new Error("Motion tap target disappeared before dispatch");
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);
+      if (!touch) await page.mouse.move(x, y);
+      await baseline();
+      await page.evaluate(
+        `globalThis.kinSimMotion.step = ${JSON.stringify({ index: stepIndex, action: step.do })}`,
+      );
+      const drawHeld = async () => {
+        await page.waitForTimeout(hold);
+        holds.set(stepIndex, await raster());
+      };
+      if (touch) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+        try {
+          await drawHeld();
+        } finally {
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        }
+      } else {
+        await page.mouse.down();
+        try {
+          await drawHeld();
+        } finally {
+          await page.mouse.up();
+        }
+      }
+    },
+    stop: async (retain = true) => {
+      if (ended) return;
+      ended = true;
+      try {
+        if (!retain) {
+          await cdp.send("Page.stopScreencast");
+          await stopTrace();
+          return;
+        }
+        await page.waitForTimeout(1500);
+        const observed = (await page.evaluate(
+          "globalThis.kinSimMotion.observations",
+        )) as Observations;
+        const end = await page.evaluate(() => performance.timeOrigin + performance.now());
+        await cdp.send("Page.stopScreencast");
+        const trace = await stopTrace();
+        const axAfter = await page.locator("body").ariaSnapshot({ timeout: webTimeout });
+        const earliest = observed.inputs[0]?.at;
+        if (earliest === undefined) throw new Error("No trusted input reached the motion probe");
+        if (discarded)
+          throw new Error(`Motion recording exceeded its frame budget (${discarded} discarded)`);
+        const sorted = raw.sort((a, b) => a.at - b.at);
+        const first = sorted.findLastIndex(({ at }) => at < earliest);
+        const capture = sorted.slice(Math.max(0, first));
+        if (first < 0 || capture.length < 2)
+          throw new Error("Screencast did not bracket any trusted input");
+        await NodeFSP.mkdir(NodePath.join(dir, "frames"), { recursive: true });
+        const frames: Frame[] = [];
+        for (const { at, jpg } of capture) {
+          const file = `frames/${String(frames.length).padStart(4, "0")}.jpg`;
+          await audit?.(jpg);
+          await NodeFSP.writeFile(NodePath.join(dir, file), jpg);
+          frames.push({
+            at,
+            file,
+            pixels: await sharp(jpg)
+              .resize(thumbnail.width, thumbnail.height, { fit: "fill" })
+              .removeAlpha()
+              .raw()
+              .toBuffer(),
+          });
+        }
+        const actions = motionNumbers(frames, observed, end, viewport);
+        const jpgs = capture.map(({ jpg }) => jpg);
+        const folders: string[] = [];
+        for (const action of actions)
+          folders.push(
+            await packet(
+              dir,
+              action,
+              frames,
+              jpgs,
+              trace,
+              viewport,
+              axe.get(action.index),
+              axAfter,
+              holds.get(action.index),
+              audit,
+            ),
+          );
+        const taps = actions
+          .filter((entry) => entry.action === "tap")
+          .map((entry, index) => ({
+            tap: index + 1,
+            atMs: Math.round(entry.at - frames[0]!.at),
+            firstResponseMs: entry.firstResponseMs,
+            settledMs: entry.settledMs,
+            stalledFramesAtMs: entry.stalledFramesAtMs,
+            lateChanges: entry.lateChanges.map((late) => ({
+              fromMs: late.atMs,
+              toMs: late.atMs,
+              areaPct: late.changePct,
+            })),
+          }));
+        const firstStrip = NodePath.join(dir, folders[0]!, "frame-diffs-1.png");
+        await NodeFSP.copyFile(firstStrip, NodePath.join(dir, "filmstrip.png"));
+        await writeJson(NodePath.join(dir, "motion.json"), {
+          source:
+            "Trusted browser event timestamps and Chromium compositor screencast metadata; frame gaps are not app stalls",
+          reducedMotion: "no-preference",
+          analysisResolution: thumbnail,
+          viewport,
+          traceAlignmentErrorMs: trace.errorMs,
+          discarded,
+          inputs: observed.inputs,
+          frames: frames.map(({ at, file }, index) => ({
+            at,
+            file,
+            source: capture[index]!.source,
+          })),
+          actions: actions.map((action, index) => ({ ...action, packet: folders[index] })),
+          taps,
+        });
+      } finally {
+        await cdp.detach().catch(() => undefined);
+      }
     },
   };
 }

@@ -22,6 +22,7 @@ const HELP = `kin-sim [--instance name] <command>
   panel [--file new.html]        print the control panel URL or write a local panel
   capture [--only ids] [--surface web|phone] [--out dir] [--reuse-instance name]
   capture --surface desktop --plan
+  motion-review --only ids --out dir [--width 390|1440]
   coverage [run dir]             authored and captured catalogue coverage by area and state
   gallery <run dir> [--against <run dir>] [--sheets]
   state | methods               show simulator state or RPC contracts`;
@@ -116,6 +117,10 @@ export async function main(argv: ReadonlyArray<string>) {
     }
     const { runCaptureCli } = await import("./kin-sim/capture/run.ts");
     return runCaptureCli(args.slice(1));
+  }
+  if (command === "motion-review") {
+    const { runMotionReview } = await import("./kin-sim/review/prove-web.ts");
+    return runMotionReview(name, args.slice(1));
   }
   if (command === "gallery") {
     const { runGalleryCli } = await import("./kin-sim/gallery/build.ts");
