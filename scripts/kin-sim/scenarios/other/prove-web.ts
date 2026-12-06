@@ -39,7 +39,13 @@ function scope(page: Page, target: string) {
   const region = parts.length > 1 ? parts[0] : undefined;
   return {
     name,
-    root: region === undefined ? page : page.getByRole("region", { name: region, exact: true }),
+    root:
+      region === undefined
+        ? page
+        : page
+            .getByRole("region", { name: region, exact: true })
+            .or(page.getByRole("dialog", { name: region, exact: true }))
+            .or(page.getByRole("alertdialog", { name: region, exact: true })),
   };
 }
 

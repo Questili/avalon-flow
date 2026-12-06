@@ -32,9 +32,12 @@ export async function assertWebState(page: Page, id: string) {
     "other.waiting.answer-pending": ["Keep the date", "Move it one week"],
     "other.new-agent.pending": ["Create agent", "Cancel"],
     "other.group-sheet.rename-pending": ["Save name", "Cancel"],
+    "other.credit-note.issue-pending": ["Issue", "Make its PDF"],
+    "other.credit-note.void-pending": ["Void", "Make its PDF"],
+    "other.credit-note.save-pending": ["Save draft", "Cancel"],
   };
   for (const label of pendingButtons[id] ?? []) {
-    if (!(await page.getByRole("button", { name: label, exact: true }).isDisabled())) {
+    if (!(await page.getByRole("button", { name: label, exact: true }).first().isDisabled())) {
       throw new Error(`${label} should be disabled while its write is in flight`);
     }
   }
