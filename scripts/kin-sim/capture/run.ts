@@ -11,6 +11,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag } from "effect/cli";
 
+import { readCatalogue } from "../catalogue/index.ts";
+import { authoredClaims, coveragePairs } from "./coverage.ts";
+import { fullOnlyReason, type WebVariant } from "./web-variant.ts";
 import { build as buildGallery } from "../gallery/build.ts";
 import { listScenarios as authoredScenarios } from "../core/scenarios.ts";
 import { gitHead, instanceOf } from "../../kin-verify/instance.ts";
@@ -97,6 +100,7 @@ export async function listScenarios(): Promise<ReadonlyArray<Source>> {
 export interface CaptureOptions {
   readonly only?: ReadonlySet<string>;
   readonly out?: string;
+  readonly webVariant?: WebVariant;
   readonly surface?: CaptureSurface;
   readonly jobs?: number;
   readonly reuseInstance?: string;
@@ -111,8 +115,13 @@ export interface CaptureOptions {
   readonly log?: (message: string) => void;
 }
 
-const defaultOut = (commit: string) =>
-  NodePath.join(NodeOS.homedir(), ".kin-sim", "runs", commit.slice(0, 10));
+const defaultOut = (commit: string, variant?: WebVariant) =>
+  NodePath.join(
+    NodeOS.homedir(),
+    ".kin-sim",
+    "runs",
+    commit.slice(0, 10) + (variant === "full" ? "-full" : ""),
+  );
 
 export async function capture(options: CaptureOptions): Promise<CaptureManifest> {
   if (options.poses && options.surface !== "phone")
@@ -125,7 +134,8 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   const audit = options.auditHost ? await hostAudit() : undefined;
   if (!Number.isSafeInteger(jobs) || jobs < 1) throw new Error("--jobs must be a positive integer");
   const commit = gitHead();
-  const out = await ensureOutsideProtected(options.out ?? defaultOut(commit));
+  const webVariant = options.webVariant ?? "hosted";
+  const out = await ensureOutsideProtected(options.out ?? defaultOut(commit, webVariant));
   const all = await listScenarios();
   const missing = [...(options.only ?? [])].filter(
     (id) => !all.some(({ scenario }) => scenario.id === id),
@@ -144,20 +154,50 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       })
     : undefined;
+  const priorWeb =
+    prior?.webVariant ??
+    (prior && [...prior.captures, ...prior.failed].some((item) => item.surface === "web")
+      ? "full"
+      : undefined);
+  if (options.surface !== "phone" && priorWeb && priorWeb !== webVariant)
+    throw new Error(
+      `Output uses the ${priorWeb} web variant. Choose a fresh --out for ${webVariant}.`,
+    );
+  const unavailable = new Map<string, NonNullable<CaptureManifest["notInHostedWeb"]>[number]>();
+  for (const item of prior?.notInHostedWeb ?? []) unavailable.set(item.scenario, item);
+  if (options.surface !== "phone" && webVariant === "hosted")
+    for (const { scenario } of selected) {
+      const reason = fullOnlyReason(scenario);
+      if (scenario.open.web && reason)
+        unavailable.set(scenario.id, {
+          scenario: scenario.id,
+          as: scenario.as,
+          covers: scenario.covers,
+          title: scenario.title,
+          surface: "web",
+          reason,
+        });
+    }
   const entries = new Map<string, CaptureEntry>();
   const failed = new Map<string, CaptureManifest["failed"][number]>();
   if (prior) {
     for (const item of await validatedResumeEntries(out, prior))
-      if (!options.auditHost || item.surface !== "web" || item.hostNameAudit === "passed")
+      if (
+        (!options.auditHost || item.surface !== "web" || item.hostNameAudit === "passed") &&
+        !unavailable.has(item.scenario)
+      )
         entries.set(capturePath(item), item);
-    for (const item of prior.failed) failed.set(capturePath(item), item);
+    for (const item of prior.failed)
+      if (!unavailable.has(item.scenario)) failed.set(capturePath(item), item);
   }
   const started = performance.now();
   let attempted = 0;
   const requested = (["web", "phone"] as const).flatMap((surface) => {
     if (options.surface && options.surface !== surface) return [];
     const scenarios = selected.filter(
-      ({ scenario }) => scenario.open[surface] !== undefined,
+      ({ scenario }) =>
+        scenario.open[surface] !== undefined &&
+        (surface !== "web" || !unavailable.has(scenario.id)),
     ).length;
     const poses = surface === "phone" ? (options.poses?.size ?? phonePoses.length) : 4;
     return [{ surface, scenarios, poses: scenarios * poses }];
@@ -168,11 +208,27 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   };
   const sort = (a: CaptureIdentity, b: CaptureIdentity) =>
     capturePath(a).localeCompare(capturePath(b));
+  const recordingVariant = options.surface === "phone" ? priorWeb : webVariant;
+  const coverageSurfaces = new Set(
+    [...requested, ...(prior?.requested ?? []), ...(prior?.captures ?? [])].map(
+      (item) => item.surface,
+    ),
+  );
+  const catalogue = readCatalogue().filter((entry) => coverageSurfaces.has(entry.surface));
+  const authored = authoredClaims(
+    all.filter(({ scenario }) => !examples.includes(scenario)).map(({ scenario }) => scenario),
+    recordingVariant,
+  );
   const manifest = (): CaptureManifest => ({
     version: 1,
     commit: prior?.commit ?? commit,
     capturedAt: prior?.capturedAt ?? capturedAt,
     requested,
+    ...(recordingVariant ? { webVariant: recordingVariant } : {}),
+    ...(unavailable.size ? { notInHostedWeb: [...unavailable.values()] } : {}),
+    coverage: coveragePairs(catalogue, authored, [...entries.values()]).map(
+      ({ entry, ...pair }) => ({ id: entry.id, ...pair }),
+    ),
     lastPass: stats(),
     captures: [...entries.values()].sort(sort),
     failed: [...failed.values()].sort(sort),
@@ -230,7 +286,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   let seedFrom: string | undefined;
   const useHost: typeof usingHost = (name, body) =>
     reused === undefined
-      ? usingHost(name, body, seedFrom ? { from: seedFrom } : undefined)
+      ? usingHost(name, body, seedFrom ? { from: seedFrom } : undefined, webVariant)
       : body(reused);
   const needsDevice =
     options.surface !== "web" && selected.some(({ scenario }) => scenario.open.phone);
@@ -250,7 +306,11 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         (step) => step.do === "files" || step.do === "tap" || step.do === "type",
       );
     const groups: Array<ReadonlyArray<Variant>> = [];
-    if (scenario.open.web !== undefined && options.surface !== "phone") {
+    if (
+      scenario.open.web !== undefined &&
+      options.surface !== "phone" &&
+      !unavailable.has(scenario.id)
+    ) {
       const variants = themes.flatMap((theme) =>
         webSizes.map(({ width }) => ({ surface: "web", theme, size: width }) as const),
       );
@@ -272,6 +332,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         title: scenario.title,
         as: pose.surface === "phone" ? phoneRole(scenario) : scenario.as,
         covers: scenario.covers,
+        ...(surface === "web" ? { webVariant } : {}),
       });
       if (group.every((pose) => entries.has(capturePath(identity(pose))))) continue;
       (surface === "web" ? (freshPerPose ? web : shared) : phone).push(async (lane?: Host) => {
@@ -293,7 +354,10 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                 }
                 try {
                   const dir = await ensureOutsideProtected(NodePath.join(out, path));
-                  let proof: Pick<CaptureEntry, "kitSummary" | "note" | "witness" | "ruleHits">;
+                  let proof: Pick<
+                    CaptureEntry,
+                    "kitSummary" | "note" | "witness" | "ruleHits" | "witnessKind" | "expectedRules"
+                  >;
                   let motion = scenario.motion === true;
                   if (surface === "web") {
                     const size = webSizes.find(({ width }) => width === pose.size)!;
@@ -303,6 +367,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                       source,
                       { ...size, theme: pose.theme },
                       dir,
+                      webVariant,
                       audit,
                     );
                   } else {
@@ -368,7 +433,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       });
     }
   }
-  if (!web.length && !shared.length && !phone.length && !prior)
+  if (!web.length && !shared.length && !phone.length && !prior && !unavailable.size)
     throw new Error("No scenarios name a requested surface");
   await NodeFSP.mkdir(out, { recursive: true });
   const files = await NodeFSP.readdir(out);
@@ -427,7 +492,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
           NodePath.join(directory, "webrun-snapshot-"),
         );
         await checkDisk();
-        await usingHost(name, async () => undefined, { saveTo: snapshot.path });
+        await usingHost(name, async () => undefined, { saveTo: snapshot.path }, webVariant);
         seedFrom = snapshot.path;
         await captureWeb();
         seedFrom = undefined;
@@ -464,7 +529,7 @@ async function captureCli(options: CaptureOptions) {
     const manifest = await capture({ ...options, signal: controller.signal });
     if (manifest.captures.length > 0 && !options.noGallery) {
       const result = await buildGallery({
-        runDir: options.out ?? defaultOut(manifest.commit),
+        runDir: options.out ?? defaultOut(manifest.commit, manifest.webVariant),
         sheets: manifest.captures.length <= 200,
       });
       options.log?.(`gallery: ${result.page}`);
@@ -498,6 +563,10 @@ const command = Command.make(
       ["phone", "phone"],
     ]).pipe(Flag.optional),
     out: Flag.String("out").pipe(Flag.optional),
+    webVariant: Flag.ChoiceWithValue("web-variant", [
+      ["hosted", "hosted"],
+      ["full", "full"],
+    ]).pipe(Flag.withDefault("hosted" as const)),
     jobs: Flag.Int("jobs").pipe(Flag.withDefault(3)),
     reuseInstance: Flag.String("reuse-instance").pipe(Flag.optional),
     poses: Flag.String("poses").pipe(Flag.optional),
@@ -512,6 +581,7 @@ const command = Command.make(
     only,
     surface,
     out,
+    webVariant,
     jobs,
     reuseInstance,
     resume,
@@ -531,6 +601,7 @@ const command = Command.make(
           ...(Option.isSome(surface) ? { surface: surface.value } : {}),
           ...(Option.isSome(out) ? { out: out.value } : {}),
           jobs,
+          webVariant,
           resume,
           onlyAuthored,
           auditHost,

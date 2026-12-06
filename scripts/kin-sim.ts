@@ -15,8 +15,8 @@ const HELP = `kin-sim [--instance name] <command>
   offline <ms> | online | drop [conn]
   scenario list | scenario apply <id>
   panel [--file new.html]        print the control panel URL or write a local panel
-  capture [--only ids] [--surface web|phone] [--out dir] [--reuse-instance name]
-  coverage [run dir]             authored and captured catalogue coverage by area and state
+  capture [--only ids] [--surface web|phone] [--web-variant hosted|full] [--out dir] [--reuse-instance name]
+  coverage [run dir]             authored and captured catalogue coverage by area, state and role
   gallery <run dir> [--against <run dir>] [--sheets]
   state | methods               show simulator state or RPC contracts`;
 
@@ -93,7 +93,9 @@ export async function main(argv: ReadonlyArray<string>) {
     return runGalleryCli(args.slice(1));
   }
   if (command === "coverage") {
-    const { coverageByKind, readCatalogue } = await import("./kin-sim/catalogue/index.ts");
+    const { readCatalogue } = await import("./kin-sim/catalogue/index.ts");
+    const { authoredClaims, coveragePairs, coverageByRole } =
+      await import("./kin-sim/capture/coverage.ts");
     const { listScenarios } = await import("./kin-sim/core/scenarios.ts");
     const scenarios = await listScenarios();
     const manifest =
@@ -108,22 +110,27 @@ export async function main(argv: ReadonlyArray<string>) {
         : ["web", "desktop", "phone"],
     );
     const entries = readCatalogue().filter((entry) => surfaces.has(entry.surface));
-    const authored = new Set(scenarios.flatMap(({ scenario }) => scenario.covers));
-    const captured = new Set(
-      manifest?.captures.flatMap((item) =>
-        item.covers.filter((id) => id.startsWith(item.surface + ".")),
-      ) ?? [],
+    const authored = authoredClaims(
+      scenarios.map(({ scenario }) => scenario),
+      manifest?.webVariant,
     );
-    const counts = coverageByKind(entries, captured);
-    console.log("Area\tState\tCatalogue\tAuthored" + (manifest ? "\tCaptured" : ""));
-    for (const [index, row] of coverageByKind(entries, authored).entries())
+    const pairs = coveragePairs(entries, authored, manifest?.captures ?? []);
+    console.log("Area\tState\tRole\tCatalogue\tAuthored" + (manifest ? "\tCaptured" : ""));
+    for (const row of coverageByRole(pairs))
       console.log(
-        `${row.area}\t${row.kind}\t${row.entries}\t${row.covered}${manifest ? "\t" + counts[index]!.covered : ""}`,
+        [
+          row.area,
+          row.state,
+          row.role,
+          row.catalogue,
+          row.authored,
+          ...(manifest ? [row.captured] : []),
+        ].join("\t"),
       );
     console.log(
-      `Total: ${entries.filter(({ id }) => authored.has(id)).length}/${entries.length} authored` +
+      `Total role pairs: ${pairs.filter(({ authored }) => authored > 0).length}/${pairs.length} authored` +
         (manifest
-          ? `; ${entries.filter(({ id }) => captured.has(id)).length}/${entries.length} captured`
+          ? ` · ${pairs.filter(({ captures }) => captures > 0).length}/${pairs.length} captured`
           : ""),
     );
     return;

@@ -9,11 +9,12 @@ import type {
   MotionFile,
   Box,
   Role,
-  CaptureEntry,
-  CaptureManifest,
   Severity,
   Surface,
 } from "../types.ts";
+import type { CaptureEntry, CaptureManifest } from "../capture/manifest.ts";
+import type { WebVariant, WitnessKind } from "../capture/web-variant.ts";
+import { coveragePairs } from "../capture/coverage.ts";
 
 export interface Overlays {
   readonly targets: ReadonlyArray<{
@@ -40,6 +41,9 @@ export interface Capture {
   readonly note?: string;
   readonly covers: ReadonlyArray<string>;
   readonly role: Role;
+  readonly webVariant?: WebVariant;
+  readonly witnessKind?: WitnessKind;
+  readonly ruleHits?: Readonly<Record<string, number>>;
   readonly surface: Surface;
   readonly theme: "light" | "dark";
   readonly size: string;
@@ -66,6 +70,8 @@ export interface Run {
   readonly capturedAt: string;
   readonly captures: ReadonlyArray<Capture>;
   readonly failed: CaptureManifest["failed"];
+  readonly notInHostedWeb?: CaptureManifest["notInHostedWeb"];
+  readonly manifestCoverage?: CaptureManifest["coverage"];
 }
 
 const SIZE_ORDER = ["1440", "900", "390", "normal", "largest"];
@@ -386,6 +392,11 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
       ...(one.note ? { note: one.note } : {}),
       covers: one.covers,
       role: one.as,
+      ...(one.surface === "web"
+        ? { webVariant: one.webVariant ?? manifest.webVariant ?? "full" }
+        : {}),
+      ...(one.witnessKind ? { witnessKind: one.witnessKind } : {}),
+      ...(one.ruleHits ? { ruleHits: one.ruleHits } : {}),
       surface: one.surface,
       theme: one.theme,
       size: String(one.size),
@@ -423,31 +434,26 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
     capturedAt: manifest.capturedAt,
     captures: captures.toSorted((a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0)),
     failed: manifest.failed,
+    notInHostedWeb: manifest.notInHostedWeb,
+    manifestCoverage: manifest.coverage,
   };
-}
-
-export interface CoverageRow {
-  readonly entry: CatalogueEntry;
-  readonly captures: number;
-  readonly scenarios: ReadonlyArray<string>;
 }
 
 export function coverageOf(
   catalogue: ReadonlyArray<CatalogueEntry>,
-  captures: ReadonlyArray<Pick<Capture, "covers" | "scenario" | "surface">>,
+  captures: ReadonlyArray<Pick<Capture, "covers" | "scenario" | "surface" | "role">>,
+  manifestCoverage?: CaptureManifest["coverage"],
 ) {
-  const byEntry = new Map<string, Set<string>>();
-  const counts = new Map<string, number>();
-  for (const capture of captures)
-    for (const id of capture.covers) {
-      if (!id.startsWith(capture.surface + ".")) continue;
-      byEntry.set(id, (byEntry.get(id) ?? new Set()).add(capture.scenario));
-      counts.set(id, (counts.get(id) ?? 0) + 1);
-    }
-  const rows: ReadonlyArray<CoverageRow> = catalogue.map((entry) => ({
-    entry,
-    captures: counts.get(entry.id) ?? 0,
-    scenarios: [...(byEntry.get(entry.id) ?? [])],
+  const authored = new Map(
+    manifestCoverage?.map((pair) => [`${pair.id}\t${pair.role}`, pair.authored]),
+  );
+  const rows = coveragePairs(
+    catalogue,
+    [],
+    captures.map((capture) => ({ ...capture, as: capture.role })),
+  ).map((row) => ({
+    ...row,
+    authored: authored.get(`${row.entry.id}\t${row.role}`) ?? row.authored,
   }));
   const screens = new Map<
     string,

@@ -4,9 +4,37 @@ import * as NodePath from "node:path";
 import { PNG } from "pngjs";
 import { diffPixels } from "../../kin-lookbook/compare.ts";
 import { isInside, LIVE_T3, ROOT } from "../../kin-verify/instance.ts";
-import type { CaptureEntry, CaptureIdentity, CaptureManifest, Variant } from "../types.ts";
+import type {
+  CaptureEntry as SharedCaptureEntry,
+  CaptureIdentity as SharedCaptureIdentity,
+  CaptureManifest as SharedCaptureManifest,
+  Role,
+  Variant,
+} from "../types.ts";
+import type { WebVariant, WitnessKind } from "./web-variant.ts";
 
-export type { CaptureEntry, CaptureIdentity, CaptureManifest } from "../types.ts";
+export type CaptureIdentity = SharedCaptureIdentity & { readonly webVariant?: WebVariant };
+export type CaptureEntry = SharedCaptureEntry &
+  CaptureIdentity & {
+    readonly witnessKind?: WitnessKind;
+    readonly expectedRules?: ReadonlyArray<string>;
+  };
+type Unavailable = Pick<CaptureIdentity, "scenario" | "title" | "as" | "covers"> & {
+  readonly surface: "web";
+  readonly reason: string;
+};
+export type CaptureManifest = Omit<SharedCaptureManifest, "captures" | "failed"> & {
+  readonly webVariant?: WebVariant;
+  readonly captures: ReadonlyArray<CaptureEntry>;
+  readonly failed: ReadonlyArray<CaptureIdentity & { readonly error: string }>;
+  readonly notInHostedWeb?: ReadonlyArray<Unavailable>;
+  readonly coverage?: ReadonlyArray<{
+    readonly id: string;
+    readonly role: Role;
+    readonly authored: number;
+    readonly captures: number;
+  }>;
+};
 
 export const capturePath = (item: Pick<CaptureIdentity, "scenario" | keyof Variant>) =>
   `${item.scenario}/${item.surface}-${item.theme}-${item.size}`;

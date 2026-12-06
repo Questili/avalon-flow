@@ -19,6 +19,7 @@ import { simHandle } from "../core/handle.ts";
 import { withCleanup } from "./lifecycle.ts";
 import { copySeed } from "./seed-snapshot.ts";
 import { capturePreload } from "./preload.ts";
+import type { WebVariant } from "./web-variant.ts";
 import type { Role, SimHandle, SimScenario } from "../types.ts";
 
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -108,6 +109,7 @@ export async function usingHost<A>(
   name: string,
   body: (host: Host) => Promise<A>,
   seed?: { readonly from: string } | { readonly saveTo: string },
+  webVariant: WebVariant = "hosted",
 ) {
   if (!name.startsWith("webrun") && !name.startsWith("simcap"))
     throw new Error("Capture instances must start with webrun or simcap");
@@ -121,6 +123,7 @@ export async function usingHost<A>(
     ...process.env,
     ...settings,
     TZ: TIME_ZONE,
+    VITE_KIN_WEB_ONLY: webVariant === "hosted" ? "1" : "0",
     KIN_VERIFY_REAL_MODELS: "0",
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
     T3CODE_TELEMETRY_ENABLED: "false",

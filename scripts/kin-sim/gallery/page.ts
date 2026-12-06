@@ -27,7 +27,7 @@ export const captureDetails = (capture: Capture) => {
 };
 
 export function pageData({ run, catalogue, pictures, against, detailPaths }: PageInput) {
-  const coverage = coverageOf(catalogue, run.captures);
+  const coverage = coverageOf(catalogue, run.captures, run.manifestCoverage);
   return {
     run: { commit: run.commit, capturedAt: run.capturedAt },
     against: against === null ? null : { commit: against.commit },
@@ -50,12 +50,13 @@ export function pageData({ run, catalogue, pictures, against, detailPaths }: Pag
     }),
     catalogueById: Object.fromEntries(catalogue.map((entry) => [entry.id, entry])),
     coverage: {
-      rows: coverage.rows.map((row) => ({ entry: row.entry, captures: row.captures })),
+      rows: coverage.rows,
       screens: coverage.screens,
       unknownCovers: coverage.unknownCovers,
     },
     scores: scoreRun(run.captures),
     failed: run.failed,
+    notInHostedWeb: run.notInHostedWeb ?? [],
   };
 }
 

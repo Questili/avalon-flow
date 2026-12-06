@@ -15,6 +15,7 @@ import { motionBrowser } from "./motion-browser.ts";
 import type { SimScenario, Theme, WebAction, WebAnchor } from "../types.ts";
 import { checkAnchor, inViewport, settleWeb, webAction, webTimeout } from "./web-actions.ts";
 import { webUrl } from "./web-route.ts";
+import { verifyWebVariant, type WebVariant, type WitnessKind } from "./web-variant.ts";
 
 export const webSizes = SIZES.map(({ width, height }) => ({ width, height }));
 const themeKey = "t3code:theme-appearance-mode";
@@ -26,6 +27,7 @@ export interface WebPose {
 }
 
 type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
+const verifiedHosts = new WeakMap<Host, WebVariant>();
 const storageByHost = new WeakMap<Host, Map<string, StorageState>>();
 
 async function signInWeb(browser: Browser, host: Host, scenario: SimScenario) {
@@ -134,11 +136,18 @@ export async function runWeb(
   source: string,
   pose: WebPose,
   dir: string,
+  variant: WebVariant,
   audit?: (shot: Buffer) => Promise<void>,
 ) {
-  const browser = await chromium.launch({ executablePath: chromePath(), headless: true });
+  const browser = await chromium.launch({
+    executablePath: chromePath(),
+    headless: true,
+    handleSIGINT: false,
+    handleSIGTERM: false,
+    handleSIGHUP: false,
+  });
   return withCleanup(
-    () => captureWeb(browser, host, scenario, source, pose, dir, audit),
+    () => captureWeb(browser, host, scenario, source, pose, dir, variant, audit),
     () => browser.close(),
     "Web pose and browser cleanup failed",
   );
@@ -151,6 +160,7 @@ async function captureWeb(
   source: string,
   pose: WebPose,
   dir: string,
+  variant: WebVariant,
   audit?: (shot: Buffer) => Promise<void>,
 ) {
   const route = scenario.open.web;
@@ -159,6 +169,27 @@ async function captureWeb(
   const anchors = selectWitness(scenario, pose.width);
   if (!anchors.some((anchor) => !anchor.hidden))
     throw new Error("No positive web witness was declared");
+  const settled =
+    typeof scenario.settle === "object" && "text" in scenario.settle
+      ? scenario.settle.text
+      : undefined;
+  const textOf = (target: string) =>
+    target
+      .replace(/^(?:text:|contains:|partial=)/, "")
+      .replace(/^role:[^:]+:/, "")
+      .replace(/^\w+=/, "");
+  const witnessKind: WitnessKind =
+    settled &&
+    anchors.every(
+      ({ target, hidden, disabled, within }) =>
+        !hidden && disabled === undefined && !within && textOf(target) === textOf(settled),
+    ) &&
+    !proof?.check &&
+    !proof?.after?.some(
+      (step) => step.do === "check" && textOf(step.anchor.target) !== textOf(settled),
+    )
+      ? "settle-text"
+      : "state-specific";
 
   await reset(host);
   const storageState = await signInWeb(browser, host, scenario);
@@ -234,6 +265,10 @@ async function captureWeb(
         }
       };
       await page.goto(url.href, { waitUntil: "domcontentloaded" });
+      if (verifiedHosts.get(host) !== variant) {
+        await verifyWebVariant(page, variant);
+        verifiedHosts.set(host, variant);
+      }
       let initialHits: Readonly<Record<string, number>> = {};
       if (proof?.setupAfter) {
         await checkAnchor(page, proof.setupAfter.anchor, false);
@@ -322,6 +357,8 @@ async function captureWeb(
           targets: kit.targets.targets.length,
         },
         witness: anchors.filter((anchor) => !anchor.hidden).map((anchor) => anchor.target),
+        witnessKind,
+        expectedRules: expected,
         ruleHits,
         ...(note ? { note } : {}),
       };
