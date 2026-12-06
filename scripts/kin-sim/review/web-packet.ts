@@ -19,10 +19,7 @@ export async function writePress(
   const sy = meta.height / view.height;
   const width = Math.min(meta.width, Math.round((Math.min(box.width, 320) + 18) * sx));
   const height = Math.min(meta.height, Math.round((Math.min(box.height, 150) + 18) * sy));
-  const left = Math.max(
-    0,
-    Math.min(meta.width - width, Math.round((box.x + box.width / 2) * sx - width / 2)),
-  );
+  const left = Math.max(0, Math.min(meta.width - width, Math.round((box.x - 9) * sx)));
   const top = Math.max(
     0,
     Math.min(meta.height - height, Math.round((box.y + box.height / 2) * sy - height / 2)),
