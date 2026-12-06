@@ -1,0 +1,11 @@
+import { docPhone, docWeb } from "./doc-fixtures.ts";
+import { button, scenario, tap } from "./support.ts";
+
+export default scenario({
+  id: "docs-files.doc-copy-link",
+  title: "Copying a document link shows confirmation",
+  covers: ["web.doc-page.toast-success-kin-docs-copied"],
+  open: { web: docWeb, phone: docPhone + " → actions → Copy link" },
+  steps: [tap(button("Doc actions")), tap("menuitem=Copy link")],
+  settle: { text: "Link copied" },
+});

@@ -103,6 +103,9 @@ async function capture(out: string, ids: string[], instanceName: string) {
             mintPairing(instance, "Docs and Files proof").token,
           inviteSecret: () => deviceInvite(instance, role),
         });
+        await session.page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
+          origin: session.web,
+        });
         sessions.set(role, session);
       }
       const { page } = session;
@@ -123,6 +126,13 @@ async function capture(out: string, ids: string[], instanceName: string) {
             await page.waitForTimeout(settle.ms);
           }
           await page.evaluate(() => document.fonts.ready.then(() => undefined));
+          const hostWarning = page.getByRole("dialog", { name: /WSL froze/ });
+          if (await hostWarning.isVisible()) {
+            await hostWarning
+              .getByRole("button", { name: "Dismiss notification" })
+              .click({ force: true, timeout: 750 })
+              .catch(() => undefined);
+          }
           await page.screenshot({
             path: NodePath.join(out, scenario.id + "-" + width + ".png"),
             scale: "css",

@@ -19,13 +19,32 @@ export async function reviseBrief(sim: SimHandle) {
   if (doc.latest.version >= 2) return;
   const scope = doc.outline.find((section) => section.id === "scope");
   if (scope === undefined) throw new Error("The lifecycle brief needs its Scope heading");
-  await sim.rpc("owner", "kin.docs.editSection", {
-    key: doc.key,
-    section: scope.id,
-    hash: scope.hash,
-    text: "## Delivery scope\nPatients can opt in to email or SMS reminders from the staff view.",
-    clientRequestId: "sim-docs-files-revise-brief",
+  await sim.agentSay({
+    agent: "chief",
+    person: "owner",
+    say: "Update the clinic brief with the confirmed delivery scope.",
+    calls: [
+      {
+        name: "doc_edit",
+        arguments: {
+          key: doc.key,
+          summary: "Confirmed how patients choose reminders",
+          sourceEventId: "$event",
+          operations: [
+            {
+              op: "replace_section",
+              section: scope.id,
+              hash: scope.hash,
+              text: "## Delivery scope\nPatients can opt in to email or SMS reminders from the staff view.",
+            },
+          ],
+        },
+      },
+    ],
+    reply: "I added the confirmed delivery scope.",
   });
+  if ((await readBrief(sim)).latest.version < 2)
+    throw new Error("The scripted agent did not write the revised brief");
 }
 
 export const pauseDocsRows = rule("kin.docs.subscribe", { kind: "hang" });

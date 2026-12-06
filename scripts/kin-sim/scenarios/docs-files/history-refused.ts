@@ -1,4 +1,4 @@
-import { failure, failureText, scenario } from "./support.ts";
+import { failure, scenario } from "./support.ts";
 
 const fault = "refused";
 
@@ -11,5 +11,5 @@ export default scenario({
     phone: "Docs → Lumen Grove booking app: brief → History",
   },
   rules: [failure("kin.docs.history", fault)],
-  settle: { text: failureText(fault, "Couldn't load the history") },
+  settle: { text: "css=[role=dialog] [role=alert]" },
 });

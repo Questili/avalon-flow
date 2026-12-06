@@ -1,4 +1,4 @@
-import { failure, scenario } from "./support.ts";
+import { failure, scenario, tap } from "./support.ts";
 
 export default scenario({
   id: "docs-files.doc-refused",
@@ -8,7 +8,8 @@ export default scenario({
     "web.doc-page.notice-kin-docs-unavailable",
     "phone.doc.unavailable",
   ],
-  open: { web: "docs?doc=D-10", phone: "Docs → Lumen Grove booking app: brief" },
+  open: { web: "docs?view=map", phone: "Docs → Lumen Grove booking app: brief" },
   rules: [failure("kin.docs.get", "refused", { key: "D-10" })],
+  steps: [tap("css=[data-canvas-card][data-key=D-10] button")],
   settle: { text: "Docs aren't available to you yet" },
 });

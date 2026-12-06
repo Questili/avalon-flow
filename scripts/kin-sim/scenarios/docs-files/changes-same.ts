@@ -1,4 +1,4 @@
-import { docPhone, docWeb, reviseBrief } from "./doc-fixtures.ts";
+import { docPhone, docWeb, readBrief, reviseBrief } from "./doc-fixtures.ts";
 import { scenario } from "./support.ts";
 
 export default scenario({
@@ -13,6 +13,11 @@ export default scenario({
     web: docWeb + "&changes=2&from=2",
     phone: docPhone + " → compare version 2 with version 2",
   },
-  setup: reviseBrief,
+  setup: async (sim) => {
+    await reviseBrief(sim);
+    const { latest, key } = await readBrief(sim);
+    if (latest.version === 2)
+      await sim.rpc("owner", "kin.docs.restore", { key, version: 1, latest: 2 });
+  },
   settle: { text: "Nothing changed" },
 });

@@ -1,5 +1,5 @@
 import { docPhone, docWeb, reviseBrief } from "./doc-fixtures.ts";
-import { button, failure, failureText, scenario, tap } from "./support.ts";
+import { button, failure, scenario, tap } from "./support.ts";
 
 export default scenario({
   id: "docs-files.doc-restore-conflict",
@@ -16,5 +16,5 @@ export default scenario({
     tap(button("Restore this version")),
     tap("css=[role=alertdialog] button[aria-busy=false]"),
   ],
-  settle: { text: failureText("changed", "") },
+  settle: { text: "partial=An agent changed this doc while you were reading." },
 });

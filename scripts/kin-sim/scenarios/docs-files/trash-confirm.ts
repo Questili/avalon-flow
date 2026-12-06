@@ -1,4 +1,4 @@
-import { trashFixture } from "./file-fixtures.ts";
+import { paper, trashRows } from "./file-fixtures.ts";
 import { button, scenario, tap } from "./support.ts";
 
 export default scenario({
@@ -6,7 +6,7 @@ export default scenario({
   title: "Empty Trash asks before permanent deletion",
   covers: ["phone.files.trash-confirm"],
   open: { web: "files?view=trash", phone: "Docs → Files → Trash → Empty Trash" },
-  setup: (sim) => trashFixture(sim, "Retired proofs"),
+  rules: [trashRows([paper(1, "Retired proofs.pdf")])],
   steps: [tap(button("Empty Trash"))],
   settle: { text: button("Delete for good") },
 });

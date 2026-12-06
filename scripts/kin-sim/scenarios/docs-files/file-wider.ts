@@ -1,7 +1,8 @@
-import { folderInRoot } from "./file-fixtures.ts";
+import { folderInRoot, listFiles } from "./file-fixtures.ts";
 import { button, scenario, tap } from "./support.ts";
 
-const name = "Owners’ galley notes";
+const shelf = "Private plate room";
+const name = "Galley notes";
 
 export default scenario({
   id: "docs-files.file-wider",
@@ -9,15 +10,21 @@ export default scenario({
   covers: ["web.files.dialog-kin-files-widertitle", "phone.file-move.wider"],
   open: {
     web: "files",
-    phone: "Docs → Files → Owners’ galley notes actions → Move to… → Company → Move here",
+    phone:
+      "Docs → Files → Private plate room → Galley notes actions → Move to… → Up one folder → Company → Move here",
   },
   setup: async (sim) => {
-    const { id } = await folderInRoot(sim, name);
+    const { id } = await folderInRoot(sim, shelf);
     await sim.rpc("owner", "kin.files.setAudience", { id, audience: "owners" });
+    if (!(await listFiles(sim, { folderId: id })).items.some((item) => item.name === name)) {
+      await sim.rpc("owner", "kin.files.makeFolder", { parentId: id, name });
+    }
   },
   steps: [
+    tap(shelf),
     tap(button("More actions for " + name)),
     tap("menuitem=Move to…"),
+    tap(button("Up one folder")),
     tap(button("Company")),
     tap(button("Move here")),
   ],
