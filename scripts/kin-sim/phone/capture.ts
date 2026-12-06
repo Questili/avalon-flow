@@ -9,6 +9,7 @@ import { runPhone, type CaptureDevice, type TextSize } from "../capture/phone.ts
 import { applyScenario } from "../core/scenarios.ts";
 import { device as measuringDevice } from "../kit/phone/device.ts";
 import { measurePhoneFrame } from "../kit/phone/measure.ts";
+import type { PhoneMeasurement } from "../kit/phone/wire.ts";
 import type { SimScenario, Theme } from "../types.ts";
 import {
   connectPhone,
@@ -19,7 +20,7 @@ import {
 } from "./connection.ts";
 import { requireRenderedWitness } from "./rendered-witness.ts";
 import { planPhone } from "./plan.ts";
-import { requireWitness, type PhoneWitness } from "./witness.ts";
+import { requireUnclippedPhoneWitness, requireWitness, type PhoneWitness } from "./witness.ts";
 
 const analyzer = NodePath.resolve(import.meta.dirname, "../kit/phone/motion.py");
 
@@ -145,6 +146,12 @@ export async function capturePhonePose(input: {
           ) {
             captureDevice.reset();
             throw new Error(`Phone did not render the requested ${theme} / ${size} pose`);
+          }
+          if (witness.unclipped) {
+            const { findings } = JSON.parse(
+              await NodeFSP.readFile(NodePath.join(out, "phone-measurement.json"), "utf8"),
+            ) as PhoneMeasurement;
+            requireUnclippedPhoneWitness(witness, findings);
           }
           if (witness.rendered) {
             const rect = requireRenderedWitness(tree, witness.rendered);

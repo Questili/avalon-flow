@@ -331,14 +331,18 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
       ruleHits: ["kin.lead.undoChange:hang"],
     },
   ),
-  "agent.changed.undo-failed": recipe(agent, "Check the details and try again.", {
-    setup: shapePage(
-      "changes",
-      reject("kin.lead.undoChange", "invalid_state", "Check the details and try again."),
-    ),
-    rules: null,
-    steps: steps(...reveal("Changed lately. 2 changes"), ...reveal("Undo")),
-  }),
+  "agent.changed.undo-failed": recipe(
+    agent,
+    { text: "Check the details and try again.", unclipped: true },
+    {
+      setup: shapePage(
+        "changes",
+        reject("kin.lead.undoChange", "invalid_state", "Check the details and try again."),
+      ),
+      rules: null,
+      steps: steps(...reveal("Changed lately. 2 changes"), ...reveal("Undo")),
+    },
+  ),
   "agent.changed.empty": recipe(
     finance,
     { text: "It hasn't changed anything yet.", scroll: "down" },

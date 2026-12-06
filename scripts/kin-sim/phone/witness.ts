@@ -1,3 +1,4 @@
+import type { PhoneMeasurement } from "../kit/phone/wire.ts";
 import type { RenderedPhoneWitness } from "./rendered-witness.ts";
 import type { PhoneSession } from "./connection.ts";
 
@@ -20,6 +21,7 @@ export type PhoneWitness = (
   readonly rendered?: RenderedPhoneWitness;
   readonly scroll?: "up" | "down";
   readonly inViewport?: boolean;
+  readonly unclipped?: true;
 };
 
 export function requireWitness(
@@ -89,4 +91,21 @@ export function requireWitness(
       throw new Error(`Unexpected phone control or text: ${label}`);
   }
   return match;
+}
+
+export function requireUnclippedPhoneWitness(
+  witness: PhoneWitness,
+  findings: PhoneMeasurement["findings"],
+) {
+  if (
+    witness.unclipped &&
+    "text" in witness &&
+    findings.some(
+      ({ kind, text }) =>
+        (kind === "text-frame-clipped" || kind === "text-behind-keyboard") &&
+        text?.toLowerCase().includes(witness.text.toLowerCase()),
+    )
+  ) {
+    throw new Error(`Phone witness was clipped in the rendered frame: ${witness.text}`);
+  }
 }

@@ -2,7 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { useJavaScriptBundle } from "./metro-manifest.ts";
 import { planPhone, phoneRole } from "./plan.ts";
 import { requireRenderedWitness } from "./rendered-witness.ts";
-import { requireWitness } from "./witness.ts";
+import { requireUnclippedPhoneWitness, requireWitness } from "./witness.ts";
 import type { SimScenario } from "../types.ts";
 
 const scenario: SimScenario = {
@@ -231,4 +231,18 @@ it("distinguishes a missing Undo button from help text that mentions Undo", () =
       witness,
     ),
   ).toThrow("Unexpected phone control or text: Undo");
+});
+
+it("rejects a known clipped painted witness even when its full accessibility label exists", () => {
+  const witness = { text: "Too many chats are open", unclipped: true } as const;
+  const clipped = { kind: "text-frame-clipped", text: witness.text, box: [0, 0, 20, 10] } as const;
+  expect(() => requireUnclippedPhoneWitness(witness, [clipped])).toThrow(
+    "Phone witness was clipped in the rendered frame",
+  );
+  expect(() =>
+    requireUnclippedPhoneWitness(witness, [
+      { ...clipped, text: "unrelated text" },
+      { ...clipped, kind: "truncation-candidate" },
+    ]),
+  ).not.toThrow();
 });

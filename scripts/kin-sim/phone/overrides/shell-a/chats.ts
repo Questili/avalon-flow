@@ -477,14 +477,17 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
       ruleHits: ["kin.org.get:replace"],
     },
   ),
-  "chat.gone-disabled": shared["phone.chat.gone-disabled"]!,
+  "chat.gone-disabled": recipe(chief, {
+    text: "Avalon Flow is turned off on this server",
+    unclipped: true,
+  }),
   "chat.gone-left": recipe(
     chief,
     "You were removed from this chat",
     fromWeb(detailCases["chat-removed"]),
   ),
-  "chat.gone-limit": shared["phone.chat.gone-limit"]!,
-  "chat.gone-not-found": shared["phone.chat.gone-not-found"]!,
+  "chat.gone-limit": recipe(chief, { text: "Too many chats are open", unclipped: true }),
+  "chat.gone-not-found": recipe(chief, { text: "This chat isn't available", unclipped: true }),
   "chat.huge": recipe(chief, "Ambermill proof 1000:", moreFeed(1000)),
   "chat.loading": recipe(
     chief,
@@ -638,7 +641,7 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
     ...working,
     steps: steps(waitFor("Stop Chief of staff"), tap("Stop Chief of staff")),
   }),
-  "chat.unauthorized": shared["phone.chat.unauthorized"]!,
+  "chat.unauthorized": recipe(chief, { text: "This phone can't read your chats", unclipped: true }),
   "chat.unpaired": shared["phone.chat.unpaired"]!,
   "chat.waiting-sheet": recipe(
     chief,
