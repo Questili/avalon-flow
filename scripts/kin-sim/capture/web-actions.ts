@@ -2,7 +2,7 @@
 import type { Locator, Page } from "playwright-core";
 import type { Settle, SimHandle, Step, WebAction, WebAnchor, WebProof } from "../types.ts";
 
-export const webTimeout = 12_000;
+export const webTimeout = 25_000;
 type Root = Locator | Page;
 type Role = Parameters<Page["getByRole"]>[0];
 
