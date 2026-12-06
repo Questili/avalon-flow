@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   kinDeveloperSection,
   kinDeveloperServer,
@@ -11,7 +11,6 @@ import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import * as MobileSecureStorage from "../../../persistence/mobile-secure-storage";
-import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentPresentations } from "../../../state/presentation";
 import { kinHostAtAtom } from "./useKinHost";
 
@@ -52,9 +51,10 @@ const saveAtom = connectionAtomRuntime.fn(
     ),
 );
 
-export const setKinDeveloperOn = (on: boolean) => appAtomRegistry.set(saveAtom, { on });
-export const saveKinDeveloperSection = (section: KinDeveloperSection) =>
-  appAtomRegistry.set(saveAtom, { section });
+/** The save runs only while a screen holds it: set from outside a component it is dropped. */
+export function useSaveKinDeveloper() {
+  return useAtomSet(saveAtom);
+}
 
 /** Whether developer mode is on here; a local read, so a chat pays nothing for it while off. */
 export function useKinDeveloperOn(): boolean {

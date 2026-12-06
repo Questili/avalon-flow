@@ -83,8 +83,7 @@ vi.mock("./state/kinDeveloper", () => ({
   useKinDeveloperOn: () => state.on,
   useKinDeveloperLastSection: () => state.last,
   kinDeveloperServersAtom: { read: "servers" },
-  saveKinDeveloperSection: () => {},
-  setKinDeveloperOn: () => {},
+  useSaveKinDeveloper: () => () => {},
 }));
 vi.mock("./state/useKinHost", () => ({
   useKinHostAt: () => ({ _tag: "host", connected: state.connected }),

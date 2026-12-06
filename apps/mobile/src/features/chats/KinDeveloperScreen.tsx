@@ -67,10 +67,9 @@ import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import {
   kinDeveloperServersAtom,
-  saveKinDeveloperSection,
-  setKinDeveloperOn,
   useKinDeveloperLastSection,
   useKinDeveloperOn,
+  useSaveKinDeveloper,
 } from "./state/kinDeveloper";
 import { kinClient } from "./state/kinClient";
 import { useKinHostAt } from "./state/useKinHost";
@@ -145,6 +144,7 @@ export function KinDeveloperPage(props: {
   const on = useKinDeveloperOn();
   const host = useKinHostAt(environmentId);
   const last = useKinDeveloperLastSection();
+  const save = useSaveKinDeveloper();
   const [picked, setPicked] = useState<KinDeveloperSection | null>(null);
   const section = picked ?? props.section ?? (focus === null ? (last ?? "blocks") : "chat");
   const [days, setDays] = useState<KinBlockDays>(1);
@@ -164,7 +164,7 @@ export function KinDeveloperPage(props: {
   useFocusEffect(() => subscribeAppActive(reread));
   const choose = (next: KinDeveloperSection) => {
     setPicked(next);
-    saveKinDeveloperSection(next);
+    save({ section: next });
   };
   return (
     <KinWorkFrame
@@ -213,7 +213,7 @@ export function KinDeveloperPage(props: {
           tone="outline"
           label={on ? KIN_DEVELOPER_COPY.turnOff : KIN_DEVELOPER_COPY.turnOn}
           onPress={() => {
-            setKinDeveloperOn(!on);
+            save({ on: !on });
             if (on) navigation.goBack();
           }}
         />
@@ -230,6 +230,7 @@ export function KinDeveloperSettings(props: {
   const navigation = useNavigation();
   const permitted = useAtomValue(kinClient.blocksTopRead.permissionAtom(props.environmentId));
   const on = useKinDeveloperOn();
+  const save = useSaveKinDeveloper();
   if (!permitted) return null;
   return (
     <SettingsSection title={KIN_DEVELOPER_COPY.title}>
@@ -238,7 +239,7 @@ export function KinDeveloperSettings(props: {
         label={KIN_DEVELOPER_COPY.setting}
         subtitle={PANEL.turnOnPhone}
         value={on}
-        onValueChange={setKinDeveloperOn}
+        onValueChange={(next) => save({ on: next })}
       />
       {on ? (
         <SettingsRow
