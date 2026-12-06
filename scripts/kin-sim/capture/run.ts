@@ -11,6 +11,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag } from "effect/cli";
 
+import { sourceBrand } from "../brand/copy.ts";
+import { sameBrand } from "../brand/state.ts";
 import { metroBrand } from "../brand/metro.ts";
 import { build as buildGallery } from "../gallery/build.ts";
 import { listScenarios as authoredScenarios } from "../core/scenarios.ts";
@@ -140,6 +142,15 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   if (options.surface === "phone")
     selected.sort((a, b) => Number(authoredSetup(b.scenario)) - Number(authoredSetup(a.scenario)));
   const capturedAt = new Date().toISOString();
+  const reused =
+    options.reuseInstance === undefined
+      ? undefined
+      : await readHost(options.reuseInstance, process.env, true);
+  const expectedWebBrand = reused
+    ? reused.brand
+    : options.surface === "phone"
+      ? undefined
+      : sourceBrand("web", options.unbranded);
   const prior = options.resume
     ? await readManifest(out).catch((error: unknown) => {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
@@ -149,7 +160,13 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
   const failed = new Map<string, CaptureManifest["failed"][number]>();
   if (prior) {
     for (const item of await validatedResumeEntries(out, prior))
-      if (!options.auditHost || item.surface !== "web" || item.hostNameAudit === "passed")
+      if (
+        item.surface !== "web" ||
+        options.surface === "phone" ||
+        (item.brandLeakCount !== undefined &&
+          sameBrand(item.brand, expectedWebBrand) &&
+          (!options.auditHost || item.hostNameAudit === "passed"))
+      )
         entries.set(capturePath(item), item);
     for (const item of prior.failed) failed.set(capturePath(item), item);
   }
@@ -209,10 +226,6 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     return session;
   }
   const phone: Array<() => Promise<void>> = [];
-  const reused =
-    options.reuseInstance === undefined
-      ? undefined
-      : await readHost(options.reuseInstance, process.env, true);
   if (
     reused &&
     options.surface !== "phone" &&
@@ -253,6 +266,10 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     );
   const device = needsDevice ? phoneSession() : undefined;
   const phoneBrand = device ? await metroBrand(device) : undefined;
+  if (phoneBrand) {
+    for (const [path, entry] of entries)
+      if (entry.surface === "phone" && !sameBrand(entry.brand, phoneBrand)) entries.delete(path);
+  }
 
   for (const { scenario, source } of selected) {
     const freshPerPose =

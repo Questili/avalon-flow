@@ -14,8 +14,8 @@ import {
 } from "../../kin-verify/instance.ts";
 import { requireCaptureHostLabel, simulatorHostLabel } from "./host-label.ts";
 import type { SimEvent } from "../types.ts";
-import { brandCopy } from "../brand/copy.ts";
-import type { SimBrand } from "../brand/state.ts";
+import { brandCopy, sourceBrand } from "../brand/copy.ts";
+import { sameBrand, type SimBrand } from "../brand/state.ts";
 import { VerifyError } from "../../kin-verify/rpc.ts";
 
 const readControl = (instance: Instance) =>
@@ -82,9 +82,9 @@ export function up(instance: Instance, seed: string, unbranded = false) {
   if (state !== undefined && isAlive(state.pid)) {
     const { web, server, control } = addresses(instance);
     requireCaptureHostLabel(readControl(instance)?.environmentLabel);
-    if (instanceBrand(instance)?.variant !== (unbranded ? "unbranded" : "avalon-flow"))
+    if (!sameBrand(instanceBrand(instance), sourceBrand("web", unbranded)))
       throw new VerifyError(
-        `Instance ${instance.name} has a different or unrecorded brand; run down first`,
+        `Instance ${instance.name} has a different build, variant, or unrecorded brand; run down first`,
       );
     const activeSeed = readSeed(instance)?.name;
     if (activeSeed !== seed)

@@ -393,12 +393,11 @@
             )
             .join("");
 
-        const brandLabel = (c) =>
-          c.brand
-            ? c.brand.variant === "avalon-flow"
-              ? "Avalon Flow"
-              : "Unbranded"
-            : "Brand unknown";
+        const brandLabel = (c) => {
+          if (!c.brand) return "Brand unknown";
+          const label = c.brand.variant === "avalon-flow" ? "Avalon Flow" : "Unbranded";
+          return c.brand.profile === "phone" ? label + " JS" : label;
+        };
         const brandDetails = (c) =>
           c.brand
             ? [
