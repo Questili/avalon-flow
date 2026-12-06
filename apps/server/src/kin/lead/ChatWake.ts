@@ -46,6 +46,7 @@ import { HOUR_MS, MINUTE_MS } from "../durations.ts";
 import { plainFactCardTap } from "../pulse/plainFactCardTap.ts";
 import * as LeadDelivery from "./LeadDelivery.ts";
 import type { CardTapAnswer } from "./cardTapDeliveries.ts";
+import { rememberNoTurn } from "../why/turnWrites.ts";
 
 const decodeChoice = Schema.decodeUnknownOption(KinChoiceCardState);
 const decodeTap = Schema.decodeUnknownEffect(
@@ -349,6 +350,7 @@ const make = Effect.gen(function* () {
         Reach.agent(target.agentId),
       ).pipe(access))
     ) {
+      yield* rememberNoTurn(message, "reach_restricted").pipe(access);
       if (catchingUp)
         yield* catchUpRefusal(
           message,
@@ -362,6 +364,7 @@ const make = Effect.gen(function* () {
     }).pipe(access);
     if (used.turns < dailyTurns || !(yield* teammatesLimited(message.orgId).pipe(access)))
       return null;
+    yield* rememberNoTurn(message, "person_turn_limit").pipe(access);
     if (cardTap) return "limit";
     if (catchingUp) {
       const body =
@@ -431,6 +434,9 @@ const make = Effect.gen(function* () {
       Effect.mapError(toPersistenceSqlError("KinChatWake.retiredNotice")),
     );
     if (agent === undefined) return;
+    yield* rememberNoTurn(message, "agent_retired").pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
     const messageId = retiredNoticeId(message.messageId);
     const body =
       agent.kind === "direct"
@@ -794,6 +800,9 @@ export const unconfiguredLayer = Layer.effectDiscard(
             AND m.principal_kind = 'agent' AND m.left_at IS NULL
           ORDER BY a.created_at, a.agent_id LIMIT 1`;
         if (lead === undefined) return;
+        yield* rememberNoTurn(message, "memory").pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
         const pendingNoticeId = KinMessageId.make(UNANSWERED_NOTICE_PREFIX + message.messageId);
         if (catchingUp)
           return yield* unansweredNotice(

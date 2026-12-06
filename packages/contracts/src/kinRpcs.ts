@@ -58,6 +58,7 @@ import { KinRecommendationRpcs, KIN_RECOMMENDATION_RPC_SCOPES } from "./kinRecom
 import { KinHostRpcs, KIN_HOST_RPC_SCOPES } from "./kinHostCare.ts";
 import { KinWatchRpcs, KIN_WATCH_RPC_SCOPES } from "./kinWatches.ts";
 import { KinBlocksRpcs, KIN_BLOCKS_RPC_SCOPES } from "./kinBlocks.ts";
+import { KinWhyRpcs, KIN_WHY_RPC_SCOPES } from "./kinWhy.ts";
 import { KinBillRpcs, KIN_BILL_RPC_SCOPES } from "./kinBills.ts";
 import { KinBillSenderRpcs } from "./kinBillSenders.ts";
 import { KinAppRpcs, KIN_APP_RPC_SCOPES } from "./kinApp.ts";
@@ -260,6 +261,7 @@ export const KinRpcs = [
   ...KinHostRpcs,
   ...KinWatchRpcs,
   ...KinBlocksRpcs,
+  ...KinWhyRpcs,
   ...KinBillRpcs,
   ...KinAppRpcs,
 ] as const;
@@ -302,6 +304,7 @@ export const KIN_RPC_SCOPES = {
   ...KIN_HOST_RPC_SCOPES,
   ...KIN_WATCH_RPC_SCOPES,
   ...KIN_BLOCKS_RPC_SCOPES,
+  ...KIN_WHY_RPC_SCOPES,
   ...KIN_BILL_RPC_SCOPES,
   "kin.scheduled.list": AuthKinChatScope,
   "kin.scheduled.get": AuthKinChatScope,
@@ -639,6 +642,12 @@ const KIN_RPC_ACCESS = {
   "kin.host.status": "owner_level",
   "kin.blocks.top": "owner_level",
   "kin.blocks.recent": "owner_level",
+  "kin.why.turns": "owner_level",
+  "kin.why.health": "owner_level",
+  "kin.why.held": "owner_level",
+  "kin.why.push": "owner_level",
+  "kin.why.chat": "owner_level",
+  "kin.why.triggers": "owner_level",
   "kin.host.freeSpace": "owner_level",
   "kin.host.backUpNow": "owner_level",
   "kin.host.retry": "owner_level",
@@ -779,6 +788,12 @@ export const KIN_RPC_AGGREGATES = {
   "kin.host.status": "kin-host",
   "kin.blocks.top": "kin-host",
   "kin.blocks.recent": "kin-host",
+  "kin.why.turns": "kin-host",
+  "kin.why.health": "kin-host",
+  "kin.why.held": "kin-host",
+  "kin.why.push": "kin-host",
+  "kin.why.chat": "kin-host",
+  "kin.why.triggers": "kin-host",
   "kin.host.freeSpace": "kin-host",
   "kin.host.backUpNow": "kin-host",
   "kin.host.retry": "kin-host",

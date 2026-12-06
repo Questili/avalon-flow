@@ -22,6 +22,7 @@ import * as TriggerService from "../triggers/KinTriggerService.ts";
 import { fixture, item, orgId, seed } from "../triggers/routines.testkit.ts";
 import { scheduledTaskTriggerId } from "../widgets/scheduledTaskCard.ts";
 import * as Handler from "./KinHandler.ts";
+import * as KinWhy from "../why/KinWhy.ts";
 
 const start = Date.parse("2026-11-09T09:00:00.000Z");
 const taskAt = Date.parse("2026-11-10T02:30:00.000Z");
@@ -496,7 +497,11 @@ it.effect("a final reminder failure and the owner's one notice survive a restart
     }).pipe(Effect.provide(runtime));
 
     const failed = [
-      { attempts: 2, retryAt: null, outcome: '{"outcome":"failed","reason":"time passed"}' },
+      {
+        attempts: 2,
+        retryAt: null,
+        outcome: '{"outcome":"failed","reason":"time passed","chatId":"chat-a"}',
+      },
     ];
     const lines = [{ chat: "chat-a", body: 'Reminder "Check the samples" did not run.' }];
     yield* Effect.gen(function* () {
@@ -507,6 +512,17 @@ it.effect("a final reminder failure and the owner's one notice survive a restart
     }).pipe(Effect.provide(runtime));
     yield* Effect.gen(function* () {
       yield* drain;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_scheduled_memory SET chat_id = NULL WHERE org_id = ${orgId}`;
+      const filter = { orgId, chatId: KinChatId.make("chat-a") };
+      const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
+      for (const section of ["triggers", "chat"] as const)
+        assert.deepStrictEqual(
+          (yield* diagnostics[section](filter)).entries
+            .filter(({ kind }) => kind === "trigger")
+            .map(({ subject, code }) => [subject, code]),
+          [["deferral", "gave_up"]],
+        );
       assert.deepStrictEqual(yield* settled, failed);
       assert.deepStrictEqual(yield* reminderFailureLines, lines);
       assert.lengthOf(yield* queued, 0);

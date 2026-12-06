@@ -251,6 +251,13 @@ type Settings = {
 export class KinPictures extends Context.Service<
   KinPictures,
   {
+    readonly allowance: (orgId: KinOrgId) => Effect.Effect<
+      {
+        readonly used: number;
+        readonly limit: number | null;
+      },
+      KinChatError
+    >;
     readonly get: (
       people: ReadonlyArray<PersonIdentity>,
       input: KinPicturesInput,
@@ -645,7 +652,22 @@ const make = Effect.fn("KinPictures.make")(function* (vendor: KinImageVendor) {
     }),
   );
 
-  return KinPictures.of({ get, set, generate });
+  return KinPictures.of({
+    get,
+    set,
+    generate,
+    allowance: Effect.fn("KinPictures.allowance")(
+      function* (orgId) {
+        const { month } = yield* monthNow(orgId);
+        const settings = yield* settingsOf(orgId);
+        return {
+          used: yield* used(orgId, month),
+          limit: settings === undefined ? KIN_PICTURES_PROPOSED_LIMIT : settings.monthlyLimit,
+        };
+      },
+      Effect.mapError(() => unavailable),
+    ),
+  });
 });
 
 /** The picture service on `vendor`; every request goes out through the HTTP client beneath. */

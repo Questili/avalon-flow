@@ -511,16 +511,15 @@ describe("ChatWake", () => {
           VALUES ('lead-mate-member-a', 'a', 'mate-chat-a', 'agent', 'lead-a', 'member', ${createdAt})`;
         const { results, settle } = yield* start();
         const hub = yield* Hub.KinChatHub;
-        const fromMate = (messageId: string, seq: number) =>
-          hub.publish({
-            type: "message.posted",
-            orgId: KinOrgId.make("a"),
-            message: decodeMessage({
-              ...message("a", messageId, { chat: "mate-chat-a", seq }),
-              author: { _tag: "human", personId: "mate-a", memberId: "mate-member-a" },
-              authorRole: "member",
-            }),
+        const fromMate = Effect.fn("test.fromMate")(function* (messageId: string, seq: number) {
+          const said = decodeMessage({
+            ...message("a", messageId, { chat: "mate-chat-a", seq }),
+            author: { _tag: "human", personId: "mate-a", memberId: "mate-member-a" },
+            authorRole: "member",
           });
+          yield* storeMessage(said);
+          yield* hub.publish({ type: "message.posted", orgId: said.orgId, message: said });
+        });
         const woke = () => results.map((result) => result.event.dedupeKey);
         yield* fromMate("before", 1);
         yield* settle;
@@ -533,6 +532,15 @@ describe("ChatWake", () => {
         yield* fromMate("demoted", 3);
         yield* settle;
         assert.deepStrictEqual(woke(), ["chat-message:promoted:lead-a"]);
+        assert.deepStrictEqual(
+          yield* sql`SELECT message_id, why_no_turn FROM kin_messages
+            WHERE org_id = 'a' AND chat_id = 'mate-chat-a' AND author_kind = 'human' ORDER BY seq`,
+          [
+            { message_id: "before", why_no_turn: "reach_restricted" },
+            { message_id: "promoted", why_no_turn: null },
+            { message_id: "demoted", why_no_turn: "reach_restricted" },
+          ],
+        );
       }).pipe(Effect.provide(services)),
   );
 
