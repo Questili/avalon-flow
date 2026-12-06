@@ -4,107 +4,89 @@ import * as NodePath from "node:path";
 import { instanceOf } from "../../kin-verify/instance.ts";
 import { down, up } from "../core/instance.ts";
 import { offline } from "./fixture.ts";
-import { benchmark, instructions, prompts, type Prompt } from "./prompts.ts";
-import {
-  freeModel,
-  freeModels,
-  generate,
-  ProviderFailure,
-  type FreeModel,
-  type Generation,
-} from "./provider.ts";
+import { benchmark, prompts, stressPrompts, type Prompt } from "./prompts.ts";
+import { hostedModel } from "./provider.ts";
+import { collect, recordGenerations, spending } from "./ledger.ts";
 import { recordTape, assertRecordingInstance } from "./record.ts";
-import { verifyReplay } from "./replay.ts";
+import { verifyReplay, verifyWireTwice } from "./replay.ts";
+import { plan } from "./plan.ts";
 
-async function cachedGeneration(out: string, model: FreeModel, prompt: Prompt) {
-  const directory = NodePath.join(out, "generations");
-  NodeFS.mkdirSync(directory, { recursive: true });
-  const key = `${prompt.id}-${prompt.agent}-${model.slice("opencode/".length)}`;
-  const path = NodePath.join(directory, key + ".json");
-  const input = { text: prompt.text, instructions: instructions(prompt.agent) };
-  let saved: { input: unknown; generation: Generation } | undefined;
-  try {
-    saved = JSON.parse(NodeFS.readFileSync(path, "utf8")) as typeof saved;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
-  if (saved !== undefined) {
-    if (JSON.stringify(saved.input) !== JSON.stringify(input))
-      throw new Error("Prompt changed since this generation; choose a fresh output directory");
-    return saved.generation;
-  }
-  const generation = await generate(model, prompt);
-  NodeFS.writeFileSync(path, JSON.stringify({ input, generation }, null, 2) + "\n", {
-    flag: "wx",
-    mode: 0o600,
+function selected(input: string | undefined): ReadonlyArray<Prompt> {
+  if (input === undefined) return prompts;
+  const ids = input.split(",");
+  if (new Set(ids).size !== ids.length) throw new Error("Do not repeat prompt IDs");
+  return ids.map((id) => {
+    const prompt = [...prompts, ...stressPrompts].find((one) => one.id === id);
+    if (prompt === undefined) throw new Error(`Unknown prompt: ${id}`);
+    return prompt;
   });
-  return generation;
 }
 
 const usage = `node scripts/kin-sim/agent-tapes/cli.ts …
   list
   benchmark <out>
-  record <instance> <free-model> <out> [prompt-id,…]
+  collect <out> [prompt-id,…]
+  spend <out>
+  record <instance> <out> [prompt-id,…]
+  web-batch <instance> <tape-dir> <art-dir> [prompt-id,…]
+  verify-wire <instance> <tape-dir>
   verify <instance> <tape.ndjson> [art-dir] [width]
   offline-proof <new-instance> <scratch-dir> <art-dir> [prompt-id,…]`;
 
 export async function runAgentTapes(args: ReadonlyArray<string>) {
   const [command, a, b, c, d] = args;
   if (command === "list") {
-    for (const prompt of prompts) console.log(`${prompt.id}\t${prompt.shape}\t${prompt.expect}`);
+    for (const prompt of [...prompts, ...stressPrompts])
+      console.log(`${prompt.id}\t${prompt.shape}\t${prompt.expect}`);
     return;
   }
-  if (command === "benchmark" && a !== undefined) {
-    const limited = new Set<FreeModel>();
-    for (const prompt of benchmark)
-      for (const model of freeModels) {
-        if (limited.has(model)) {
-          console.log(
-            JSON.stringify({ model, prompt: prompt.id, failure: "not-run-after-rate-limit" }),
-          );
-          continue;
-        }
-        try {
-          const generation = await cachedGeneration(NodePath.resolve(a), model, prompt);
-          console.log(
-            JSON.stringify({ model, prompt: prompt.id, expected: prompt.expect, ...generation }),
-          );
-        } catch (error) {
-          if (!(error instanceof ProviderFailure) || error.kind === "payment") throw error;
-          if (error.kind === "rate-limit") limited.add(model);
-          console.log(
-            JSON.stringify({ model, prompt: prompt.id, failure: error.kind, status: error.status }),
-          );
-        }
-      }
-    return;
-  }
-  if (command === "record" && a !== undefined && b !== undefined && c !== undefined) {
-    const model = freeModel(b);
-    const instance = instanceOf(a);
-    const out = NodePath.resolve(c);
-    const ids = d?.split(",") ?? prompts.map((prompt) => prompt.id);
-    if (new Set(ids).size !== ids.length) throw new Error("Do not repeat prompt IDs");
-    const selected = ids.map((id) => {
-      const prompt = prompts.find((one) => one.id === id);
-      if (prompt === undefined) throw new Error(`Unknown prompt: ${id}`);
-      return prompt;
+  if ((command === "benchmark" || command === "collect") && a !== undefined) {
+    const out = NodePath.resolve(a);
+    await collect(out, command === "benchmark" ? benchmark : selected(b), (prompt, generation) => {
+      const { chunks, ...metrics } = generation;
+      console.log(
+        JSON.stringify({
+          id: prompt.id,
+          agent: prompt.agent,
+          expected: prompt.expect,
+          ...metrics,
+          textCharacters: chunks.reduce((sum, chunk) => sum + chunk.text.length, 0),
+          rejected: plan(generation).rejected,
+        }),
+      );
     });
+    console.log(JSON.stringify(spending(out)));
+    return;
+  }
+  if (command === "spend" && a !== undefined) {
+    console.log(JSON.stringify(spending(NodePath.resolve(a))));
+    return;
+  }
+  if (command === "record" && a !== undefined && b !== undefined) {
+    const instance = instanceOf(a);
+    const out = NodePath.resolve(b);
     await assertRecordingInstance(instance);
-    for (const prompt of selected) {
-      const id = prompt.id;
-      const destination = NodePath.join(out, `${id}.ndjson`);
-      if (NodeFS.existsSync(destination)) throw new Error(`Tape already exists: ${destination}`);
-      const roles =
-        prompt.mode === "group" || prompt.mode === "overlap"
-          ? (["chief", "finance"] as const)
-          : [prompt.agent];
-      const generations: Array<Generation> = [];
-      for (const agent of roles)
-        generations.push(await cachedGeneration(out, model, { ...prompt, agent }));
-      await recordTape(instance, prompt, model, generations, destination);
+    for (const prompt of selected(c)) {
+      const destination = NodePath.join(out, `${prompt.id}.ndjson`);
+      if (NodeFS.existsSync(destination)) continue;
+      await recordTape(instance, prompt, hostedModel, recordGenerations(out, prompt), destination);
       console.log(destination);
     }
+    return;
+  }
+  if (command === "web-batch" && a !== undefined && b !== undefined && c !== undefined) {
+    const { webBatch } = await import("./web-batch.ts");
+    await webBatch(instanceOf(a), NodePath.resolve(b), NodePath.resolve(c), d);
+    return;
+  }
+  if (command === "verify-wire" && a !== undefined && b !== undefined) {
+    const out = NodePath.resolve(b);
+    const tapes = NodeFS.readdirSync(out).filter(
+      (path) => path.endsWith(".ndjson") && path !== "generations.ndjson",
+    );
+    if (tapes.length === 0) throw new Error("No agent tapes found");
+    for (const path of tapes) await verifyWireTwice(instanceOf(a), NodePath.join(out, path));
+    console.log(`${tapes.length} tapes matched both wire replays`);
     return;
   }
   if (command === "verify" && a !== undefined && b !== undefined) {
@@ -132,7 +114,7 @@ export async function runAgentTapes(args: ReadonlyArray<string>) {
     try {
       up(instance, "lifecycle");
       for (const [id, generation] of selected) {
-        const prompt = prompts.find((one) => one.id === id)!;
+        const prompt = [...prompts, ...stressPrompts].find((one) => one.id === id)!;
         const path = NodePath.join(NodePath.resolve(b), `${id}.ndjson`);
         await recordTape(instance, prompt, null, [generation], path);
         await verifyReplay(instance, path, {

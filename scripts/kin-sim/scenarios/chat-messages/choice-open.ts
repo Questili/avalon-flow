@@ -1,7 +1,9 @@
-import { choiceQuestion, choiceScene } from "./choice-fixtures.ts";
+import { hostedScenario } from "../../agent-tapes/scenario.ts";
 import { web } from "./fixtures.ts";
 
-export default choiceScene("choice-open", "Question card with choices left open", {
+export default hostedScenario(import.meta.url, "launch-choice", {
+  id: "chat-messages.choice-open",
+  title: "Question card with choices left open",
   covers: web("card", "choice.shown", "choice.open"),
-  settle: { text: choiceQuestion },
+  witness: "button:Keep Friday",
 });
