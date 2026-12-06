@@ -1,9 +1,15 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { it as effectIt } from "@effect/vitest";
 import { WsRpcGroup } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcSchema from "effect/rpc/RpcSchema";
 import { expect, it } from "vite-plus/test";
 
+import { renderFaultChecklist } from "./generate.ts";
 import { faultMatrix, methods } from "./index.ts";
 
 it("lists the WebSocket methods and generates a wire-decodable example for every error tag", () => {
@@ -11,7 +17,7 @@ it("lists the WebSocket methods and generates a wire-decodable example for every
   expect(inventory.map(({ method }) => method)).toEqual([...WsRpcGroup.requests.keys()].sort());
 
   for (const { method, stream, errors } of inventory) {
-    const rpc: Rpc.AnyWithProps | undefined = WsRpcGroup.requests.get(method);
+    const rpc = WsRpcGroup.requests.get(method);
     if (!rpc) throw new Error(`Missing RPC ${method}`);
     expect(stream, method).toBe(RpcSchema.isStreamSchema(rpc.successSchema));
     const decode = Schema.decodeUnknownSync(
@@ -57,4 +63,40 @@ it("deterministically lists a unique actionable fault for each error and stream 
       ids.add(rule.id);
     }
   }
+});
+
+it("cites shared adapters and the web and mobile code that consumes them", () => {
+  const inventory = new Map(methods().map((method) => [method.method, method]));
+  for (const [method, web, mobile, shared] of [
+    ["kin.messages.send", "KinChatFeed", "KinComposer", "kinOutboxDelivery.ts"],
+    ["kin.chat.subscribe", "KinChatView", "KinLiveChat", "kinStreams.ts"],
+    ["kin.mailRules.history", "KinMailRulePage", "RulePage", "kinMailRules.ts"],
+  ] as const) {
+    const entry = inventory.get(method);
+    expect(entry?.surfaces, method).toEqual(expect.arrayContaining(["web", "mobile", "shared"]));
+    expect(entry?.callSites, method).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ surface: "web", component: web, line: expect.any(Number) }),
+        expect.objectContaining({ surface: "mobile", component: mobile, line: expect.any(Number) }),
+        expect.objectContaining({ surface: "shared", file: expect.stringContaining(shared) }),
+      ]),
+    );
+  }
+});
+
+effectIt.layer(NodeServices.layer)("generated checklist", (it) => {
+  it.effect("matches the RPC contracts and recorded client call sites", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const file = yield* path.fromFileUrl(new URL("./README.generated.md", import.meta.url));
+      const existing = yield* fs.readFileString(file);
+      const sites = Object.fromEntries(
+        methods().flatMap(({ method, callSites }) =>
+          callSites.length ? [[method, callSites]] : [],
+        ),
+      );
+      expect(renderFaultChecklist(sites) === existing, "Regenerate README.generated.md").toBe(true);
+    }),
+  );
 });

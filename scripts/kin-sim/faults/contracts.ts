@@ -7,8 +7,10 @@ import type * as SchemaAST from "effect/SchemaAST";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcSchema from "effect/rpc/RpcSchema";
 
-export const rpcContracts: ReadonlyArray<Rpc.AnyWithProps> = [...WsRpcGroup.requests.values()].sort(
-  (a, b) => (a._tag < b._tag ? -1 : a._tag > b._tag ? 1 : 0),
+export const rpcContracts: ReadonlyArray<
+  Rpc.Any & { readonly successSchema: Schema.Top; readonly errorSchema: Schema.Top }
+> = [...WsRpcGroup.requests.values()].sort((a, b) =>
+  a._tag < b._tag ? -1 : a._tag > b._tag ? 1 : 0,
 );
 
 function variants(ast: SchemaAST.AST): ReadonlyArray<SchemaAST.AST> {
@@ -32,7 +34,7 @@ function exampleFor(ast: SchemaAST.AST) {
   const schema = Schema.make(ast) as Schema.Codec<unknown, unknown>;
   const codec = Schema.toCodecJson(schema);
   const [sample] = Effect.runSync(
-    Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed: "kin-sim-faults", size: 0, runs: 1 }),
+    Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed: "kin-sim-faults", size: 0, count: 1 }),
   );
   const encoded = decodeTaggedRecord(Schema.encodeUnknownSync(codec)(sample));
   const readable = { ...encoded };
@@ -61,10 +63,11 @@ export function contractMethods() {
     for (const ast of variants(Rpc.exitSchema(rpc).error.ast)) {
       const sample = exampleFor(ast);
       const tag = sample._tag;
+      if (errors.has(tag)) continue;
       const example =
         tag === "EnvironmentAuthorizationError" && scope !== undefined
           ? { ...sample, ...authScopeRequiredResponse(scope) }
-          : { ...sample };
+          : structuredClone(sample);
       errors.set(tag, { tag, example, methodDeclared: declaredTags.has(tag) });
     }
     return { method: rpc._tag, stream, errors: [...errors.values()] };
