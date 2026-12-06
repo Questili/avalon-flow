@@ -172,3 +172,18 @@ it("rejects a dev error overlay even when the expected card is in the AX tree", 
     ),
   ).toThrow("Development error overlay");
 });
+
+it("refuses a clipped text sliver when a readable height is required", () => {
+  const text = "Undone: nothing was recorded.";
+  const clipped = {
+    type: "StaticText",
+    ref: "e1",
+    label: text,
+    rect: { x: 20, y: 810, width: 270, height: 2 },
+  };
+  expect(() => requireWitness({ nodes: [clipped] }, { text, minimumHeight: 12 })).toThrow(
+    "No visible phone witness",
+  );
+  const readable = { ...clipped, rect: { ...clipped.rect, height: 24 } };
+  expect(() => requireWitness({ nodes: [readable] }, { text, minimumHeight: 12 })).not.toThrow();
+});

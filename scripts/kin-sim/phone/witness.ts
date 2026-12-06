@@ -12,6 +12,7 @@ export type PhoneWitness = (
   readonly exact?: boolean;
   readonly enabled?: boolean;
   readonly valueIncludes?: string;
+  readonly minimumHeight?: number;
   readonly alongside?: ReadonlyArray<PhoneWitness>;
   readonly rendered?: RenderedPhoneWitness;
   readonly scroll?: "up" | "down";
@@ -49,6 +50,7 @@ export function requireWitness(
       node.rect !== undefined &&
       node.rect.width > 0 &&
       node.rect.height > 0 &&
+      node.rect.height >= (witness.minimumHeight ?? 0) &&
       (!witness.inViewport ||
         (isInViewport(node.rect) &&
           (!dock || node.type === "TabBar" || node.rect.y + node.rect.height <= dock.y) &&
