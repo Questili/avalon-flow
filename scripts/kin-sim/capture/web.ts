@@ -189,6 +189,8 @@ export async function runWeb(
       await proof?.afterSteps?.(host.sim);
       await walk(proof?.after);
       await proof?.check?.(page);
+      await page.bringToFront();
+      for (const anchor of anchors) if (!anchor.hidden) await checkAnchor(page, anchor, false);
       if (proof?.steady !== false) {
         if (scenario.settle === "idle" && !proof?.witness) await settleWeb(page, scenario.settle);
         else if (scenario.settle !== "idle" && "ms" in scenario.settle)
@@ -196,16 +198,9 @@ export async function runWeb(
         await page.waitForFunction(
           "document.fonts.status === 'loaded' && document.getAnimations().every(a => a.playState !== 'running' || a.effect?.getComputedTiming().endTime === Infinity)",
           null,
-          { timeout: 5_000 },
+          { timeout: webTimeout },
         );
       }
-      if (
-        page
-          .context()
-          .pages()
-          .some((one) => one !== page)
-      )
-        await page.bringToFront();
       if (
         new URL(page.url()).origin !== url.origin ||
         (proof?.exactPath && new URL(page.url()).pathname !== url.pathname)
@@ -264,7 +259,7 @@ export async function runWeb(
     } catch (cause) {
       const text = await page
         .locator("body")
-        .innerText({ timeout: 1000 })
+        .innerText({ timeout: 3000 })
         .then(
           (value) => value.replaceAll(/\s+/g, " ").slice(0, 1200),
           () => "(no page text)",
