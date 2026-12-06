@@ -14,6 +14,7 @@ export type PhoneWitness = (
   readonly valueIncludes?: string;
   readonly minimumHeight?: number;
   readonly alongside?: ReadonlyArray<PhoneWitness>;
+  readonly absentLabels?: ReadonlyArray<string>;
   readonly absentText?: ReadonlyArray<string>;
   readonly rendered?: RenderedPhoneWitness;
   readonly scroll?: "up" | "down";
@@ -73,6 +74,10 @@ export function requireWitness(
   for (const text of witness.absentText ?? []) {
     if (snapshot.nodes.some((node) => node.label?.toLowerCase().includes(text.toLowerCase())))
       throw new Error(`Unexpected phone control or text: ${text}`);
+  }
+  for (const label of witness.absentLabels ?? []) {
+    if (snapshot.nodes.some((node) => node.label === label))
+      throw new Error(`Unexpected phone control or text: ${label}`);
   }
   return match;
 }

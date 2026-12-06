@@ -14,8 +14,10 @@ import {
   org,
   recipe,
   scrollTo,
+  scrollToLabel,
   steps,
   tap,
+  tapLabel,
   type,
   waitFor,
 } from "./recipe.ts";
@@ -68,9 +70,9 @@ const handOver = "Give all open tasks to…";
 const handMethod = "kin.work.handOver";
 const hand = steps(
   waitFor("Zoya Sheikh"),
-  findText("Zoya Sheikh"),
-  scrollTo("Tasks"),
-  tap("Tasks"),
+  tapLabel("Zoya Sheikh"),
+  scrollToLabel("Tasks."),
+  tapLabel("Tasks."),
   scrollTo(handOver),
 );
 const choose = steps(...hand, tap(handOver));
@@ -238,10 +240,7 @@ export const settingsRecipes: Readonly<Record<string, PhoneOverride>> = {
     { text: "Days", exact: true, scroll: "down" },
     {
       setup: briefs,
-      steps: steps(
-        scrollTo("Morning brief, Around 9:00 AM · Weekdays"),
-        tap("Morning brief, Around 9:00 AM · Weekdays"),
-      ),
+      steps: steps(scrollToLabel("Morning brief,"), tapLabel("Morning brief,")),
     },
   ),
   "briefs.section": recipe("settings/kin", show("Evening summary"), { setup: briefs }),

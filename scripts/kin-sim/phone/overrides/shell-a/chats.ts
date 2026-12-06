@@ -303,7 +303,14 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
     ...fromWeb(detailCases["chat-empty-group"]),
     rules: [replace(chat, blankChat)],
   }),
-  "chat.empty-intro": recipe(chief, { text: "What can you do?", scroll: "down" }),
+  "chat.empty-intro": recipe(
+    chief,
+    { text: "What can you do?", scroll: "down" },
+    {
+      rules: [replace(chat, blankChat)],
+      ruleHits: held,
+    },
+  ),
   "chat.empty-retired": recipe(finance, "There's nothing here from you or Finance.", retired),
   "chat.empty-say-hello": recipe(chief, "Say hello to Chief of staff", {
     as: "teammate",

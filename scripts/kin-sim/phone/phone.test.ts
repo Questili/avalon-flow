@@ -201,3 +201,19 @@ it("refuses a clipped text sliver when a readable height is required", () => {
   const readable = { ...clipped, rect: { ...clipped.rect, height: 24 } };
   expect(() => requireWitness({ nodes: [readable] }, { text, minimumHeight: 12 })).not.toThrow();
 });
+
+it("distinguishes a missing Undo button from help text that mentions Undo", () => {
+  const rect = { x: 30, y: 200, width: 140, height: 20 };
+  const nodes = [
+    { type: "StaticText", label: "Check the print proofs", ref: "record", rect },
+    { type: "StaticText", label: "Undo puts back what it replaced.", ref: "help", rect },
+  ];
+  const witness = { text: "Check the print proofs", absentLabels: ["Undo"] };
+  expect(() => requireWitness({ nodes }, witness)).not.toThrow();
+  expect(() =>
+    requireWitness(
+      { nodes: [...nodes, { type: "Button", label: "Undo", ref: "undo", rect }] },
+      witness,
+    ),
+  ).toThrow("Unexpected phone control or text: Undo");
+});

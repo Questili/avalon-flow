@@ -1,4 +1,4 @@
-import { KinAgentPage, KinLeadsListResult } from "@t3tools/contracts";
+import { KinAccessMeResult, KinAgentPage, KinLeadsListResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { hang, reject, replace, seedFor } from "../../../scenarios/chat-shell/fixture.ts";
 import type { SimRule, SimScenario } from "../../../types.ts";
@@ -12,6 +12,7 @@ import {
   scrollTo,
   steps,
   tap,
+  tapLabel,
   type,
   waitFor,
 } from "./recipe.ts";
@@ -19,6 +20,12 @@ import {
 const leads = "kin.leads.list";
 const pageMethod = "kin.lead.page";
 const decodePage = Schema.decodeUnknownSync(KinAgentPage);
+const accessMethod = "kin.access.me";
+const decodeAccess = Schema.decodeUnknownSync(KinAccessMeResult);
+const memberView = async (sim: Parameters<NonNullable<SimScenario["setup"]>>[0]) => {
+  const access = decodeAccess(await sim.rpc("owner", accessMethod, { orgId: "kin-default" }));
+  return replace(accessMethod, { ...access, access: "member" });
+};
 const demoChanges = [
   {
     seq: 1,
@@ -146,7 +153,7 @@ const pause = steps(
   tap("Pause Chief of staff"),
 );
 const reveal = (label: string) => steps(scrollTo(label), tap(label));
-const retired = "Finance";
+const confirmRestore = steps(waitFor("Restore Finance?"), tap("Restore"));
 
 export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
   "agent.bad-link": recipe("kin/%20/{orgId}/leads/{chiefAgent}", "This link doesn't name an agent"),
@@ -160,6 +167,15 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
   }),
   "agent.own": recipe(agent, "Responsible for"),
   "agent.editable": recipe(agent, { text: "Edit Chief of staff", type: "Button" }),
+  "agent.retired": recipe(
+    finance,
+    { text: "On hold", scroll: "down", absentLabels: ["Restore agent", "Edit Finance"] },
+    {
+      setup: async (sim) => list("retired", await memberView(sim))(sim),
+      rules: null,
+      ruleHits: [leads + ":replace", accessMethod + ":replace"],
+    },
+  ),
   "agent.retired-restore": recipe(finance, "Restore agent", { setup: list("retired") }),
   "agent.restoring": recipe(
     finance,
@@ -168,7 +184,7 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
       setup: list("retired", hang("kin.lead.restore")),
       rules: null,
       ruleHits: ["kin.lead.restore:hang"],
-      steps: steps(waitFor("Restore agent"), tap("Restore agent")),
+      steps: steps(waitFor("Restore agent"), tap("Restore agent"), ...confirmRestore),
     },
   ),
   "agent.retire-no-choices": recipe(
@@ -258,6 +274,21 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
     { text: "Review the bindery samples", scroll: "down" },
     {
       setup: shapePage("changes"),
+      steps: reveal("Changed lately. 2 changes"),
+    },
+  ),
+  "agent.changed.cant-undo": recipe(
+    agent,
+    {
+      text: "Check the print proofs",
+      minimumHeight: 18,
+      scroll: "down",
+      absentLabels: ["Undo"],
+    },
+    {
+      setup: async (sim) => shapePage("changes", await memberView(sim))(sim),
+      rules: null,
+      ruleHits: [pageMethod + ":replace", accessMethod + ":replace"],
       steps: reveal("Changed lately. 2 changes"),
     },
   ),
@@ -371,7 +402,7 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
   ...failures("agents.list-failed-", agents),
   "agents.many": recipe(agents, "Finance", { setup: list("two") }),
   "agents.one": recipe(agents, "Chief of staff", { setup: list("one") }),
-  "agents.retired": recipe(agents, retired, {
+  "agents.retired": recipe(agents, "Finance, Retired", {
     setup: list("retired"),
     steps: reveal("Retired. 1 agent"),
   }),
@@ -379,7 +410,7 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
     setup: list("retired", hang("kin.lead.restore")),
     rules: null,
     ruleHits: ["kin.lead.restore:hang"],
-    steps: steps(...reveal("Retired. 1 agent"), tap(retired)),
+    steps: steps(...reveal("Retired. 1 agent"), tapLabel("Finance, Retired"), ...confirmRestore),
   }),
   "agents.team-agent": recipe(
     agents,

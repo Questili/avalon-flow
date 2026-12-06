@@ -23,6 +23,9 @@ export const recipe = (
 });
 export const tap = (label: string) =>
   ({ do: "tap", target: `label=${JSON.stringify(label)}` }) as const;
+export const tapLabel = (label: string) => ({ do: "tap", target: `ax-contains:${label}` }) as const;
+export const scrollToLabel = (label: string, direction = 1) =>
+  ({ do: "scroll", target: tapLabel(label).target, value: String(direction) }) as const;
 export const findText = (target: string) => ({ do: "find-text", target }) as const;
 export const waitFor = (target: string) => ({ do: "wait", target }) as const;
 export const scrollTo = (label: string, direction = 1) =>
