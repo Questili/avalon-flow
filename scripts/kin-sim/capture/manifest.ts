@@ -74,7 +74,9 @@ const artifact = async (dir: string, item: CaptureEntry, kind: "shot" | "kit") =
   const expected = `${capturePath(item)}/${kind}.${kind === "shot" ? "png" : "json"}`;
   if (
     item[kind] !== expected ||
-    !/^[\w.-]+\/(web|phone)-(light|dark)-(1440|390|normal|largest)\//.test(expected) ||
+    !/^[\w.-]+\/(?:web-(?:light|dark)-(?:1440|390)|phone-(?:light|dark)-(?:normal|largest)|desktop-(?:light|dark)-(?:1120|640))\//.test(
+      expected,
+    ) ||
     /^(\.|\.\.)\//.test(expected)
   )
     throw new Error(`Invalid ${kind} path in ${dir}/manifest.json: ${item[kind]}`);
