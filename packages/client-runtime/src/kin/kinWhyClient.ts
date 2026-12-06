@@ -12,6 +12,7 @@ import type { Atom } from "effect/reactivity";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { createKinQueryAtomFamily, createKinRpcCommand } from "./kinAccess.ts";
 import type { kinGuardedRead } from "./kinClient.ts";
+import { createKinRefreshTriggers } from "./kinRefresh.ts";
 
 export function makeKinWhy<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
@@ -32,6 +33,8 @@ export function makeKinWhy<R, ER>(
   const readHeld = guardedRead(held);
   const health = createKinRpcCommand(runtime, { label: "kin:why:health", tag: "kin.why.health" });
   const readHealth = guardedRead(health);
+  // Only these two reads have a topic the host already moves; the rest read again on open and focus.
+  const refreshOn = createKinRefreshTriggers(runtime);
   return {
     whyTurnsRead: turns,
     whyTurns: createKinQueryAtomFamily(runtime, {
@@ -48,6 +51,7 @@ export function makeKinWhy<R, ER>(
         return yield* readHealth(input);
       }),
       staleTimeMs: 15_000,
+      refreshTrigger: refreshOn("budget"),
     }),
     whyHeldRead: held,
     whyHeld: createKinQueryAtomFamily(runtime, {
@@ -72,6 +76,7 @@ export function makeKinWhy<R, ER>(
         return yield* readTriggers(input);
       }),
       staleTimeMs: 15_000,
+      refreshTrigger: refreshOn("scheduled"),
     }),
     whyChatRead: chat,
     whyChat: createKinQueryAtomFamily(runtime, {

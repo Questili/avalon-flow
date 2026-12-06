@@ -4,6 +4,7 @@ import { SETTINGS_SEARCH_ITEMS, settingsNavGroups } from "../components/settings
 import {
   KIN_CODING_SETTINGS,
   KIN_CODING_SETTING_ROWS,
+  kinKeyListed,
   kinKeyShown,
   kinCodingLanding,
   kinSettingHidden,
@@ -174,6 +175,7 @@ describe("the Kin web app's settings", () => {
           "keybinding-workspace.focusPrevious",
           "keybinding-navigation.back",
           "keybinding-navigation.forward",
+          "keybinding-kin.developer",
           "keybinding-sidebar.toggle",
           "keybinding-kin.switchList",
           "keybinding-themeEditor.toggle",
@@ -191,6 +193,14 @@ describe("the Kin web app's settings", () => {
     for (const id of KIN_CODING_SETTING_ROWS) expect(kinSettingHidden(id, true)).toBe(true);
     expect(kinKeyShown("composer.previousWorktree", true)).toBe(false);
     expect(kinKeyShown("commandPalette.toggle", true)).toBe(true);
+  });
+
+  it("lists the developer panel's shortcut only to someone who can open the panel", () => {
+    for (const kinOnly of [true, false]) {
+      expect(kinKeyListed("kin.developer", true, kinOnly)).toBe(true);
+      expect(kinKeyListed("kin.developer", false, kinOnly)).toBe(false);
+      expect(kinKeyListed("commandPalette.toggle", false, kinOnly)).toBe(true);
+    }
   });
 
   it("draws every row of every page in T3 Code's own build", () => {

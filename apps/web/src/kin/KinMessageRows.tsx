@@ -44,6 +44,8 @@ import {
   type KinAvatarView,
 } from "@t3tools/client-runtime/kin/kinScreenState";
 import { KinAvatar } from "./KinAvatar";
+import type { kinDeveloperHint } from "@t3tools/client-runtime/kin/kinDeveloper";
+import { KinDeveloperRowHint } from "./KinDeveloper";
 import { kinOutbox } from "./kinOutbox";
 import { openKinProfile } from "./KinProfileSheet";
 import { kinRecordPlace } from "./kinPlaces";
@@ -52,6 +54,7 @@ import {
   KIN_REACTION_EMOJI,
   KinOrgId,
   type EnvironmentId,
+  type KinChatId,
   type KinMessage,
   type KinMessageRef,
   KinPersonId,
@@ -205,6 +208,11 @@ export function KinMessageRow(props: {
   /** The reader's first name, for a brief's greeting. */
   readonly firstName?: string | null;
   readonly connected: boolean;
+  /** Developer mode on and permitted: this reply's turn, or this message that got no reply. */
+  readonly developer?: {
+    readonly chatId: KinChatId;
+    readonly hint: ReturnType<typeof kinDeveloperHint>;
+  } | null;
   /** The cards this row leads, drawn as one (`kinGroupCardRows`); `widget` is the first's. */
   readonly group?: {
     readonly question: KinWidget | undefined;
@@ -269,6 +277,16 @@ export function KinMessageRow(props: {
       />
     );
 
+  const developer = props.developer ?? null;
+  const developerHint =
+    developer === null || developer.hint === null ? null : (
+      <KinDeveloperRowHint
+        environmentId={props.environmentId}
+        chatId={developer.chatId}
+        wakeupId={developer.hint.wakeupId}
+        messageId={developer.hint.messageId}
+      />
+    );
   return (
     <div
       className={cn(
@@ -363,6 +381,7 @@ export function KinMessageRow(props: {
         {canReact && (hasBubble || !hasCard) ? (
           <KinReactMenu mine={mine} onReact={onReact} />
         ) : null}
+        {developerHint}
       </div>
       {inPlace.kind === "card" && !deleted ? (
         <div className="min-w-0 w-full max-w-[85%]">
