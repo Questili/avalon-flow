@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off - preloaded only by the simulator's isolated dev host.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { database } from "../../kin-verify/actors.ts";
 import {
@@ -11,6 +12,7 @@ import {
   readState,
   writeJson,
 } from "../../kin-verify/instance.ts";
+import { installHttpFaults } from "./http.ts";
 import { controlPort, startControl } from "./control.ts";
 import { interpose, type WebSocketFactory } from "./protocol.ts";
 import { Simulator } from "./state.ts";
@@ -30,14 +32,14 @@ if (
   const sim = new Simulator(name);
   const path = NodePath.join(instance.meta, "sim-control.json");
   const fileKey = NodeCrypto.randomBytes(32).toString("hex");
+  let tapeDir: string | undefined;
   const server = await startControl(
     sim,
     readJson<{ port: number }>(path)?.port,
     () => {
-      const dir = NodePath.join(instance.meta, "tapes");
-      NodeFS.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      tapeDir ??= NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), `kin-sim-${name}-tapes-`));
       return {
-        path: NodePath.join(dir, `${new Date().toISOString().replaceAll(":", "-")}.ndjson`),
+        path: NodePath.join(tapeDir, `${new Date().toISOString().replaceAll(":", "-")}.ndjson`),
         seed: readSeed(instance)?.name ?? "unknown",
         commit: readState(instance)?.commit ?? "unknown",
       };
@@ -53,10 +55,14 @@ if (
   });
   server.unref();
 
-  const globals: typeof globalThis & {
-    __kinSimProtocol?: (factory: WebSocketFactory, sessionId: string) => WebSocketFactory;
-  } = globalThis;
-  globals.__kinSimProtocol = (factory, sessionId) => {
+  const seam = new URL("apps/server/src/kin/simProtocol.ts", new URL("../../../", import.meta.url));
+  const { installKinSimProtocol } = (await import(seam.href)) as {
+    installKinSimProtocol: (
+      install: (original: WebSocketFactory, id: string) => WebSocketFactory,
+    ) => void;
+  };
+  installHttpFaults(sim, Number(process.env.T3CODE_PORT));
+  installKinSimProtocol((factory, sessionId) => {
     let people: ReadonlyArray<string> = [];
     let surface: string | undefined;
     try {
@@ -77,5 +83,5 @@ if (
       // The first socket can arrive before the seed has written its identity records.
     }
     return interpose(factory, sim, people, undefined, surface);
-  };
+  });
 }

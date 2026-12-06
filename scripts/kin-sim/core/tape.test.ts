@@ -86,3 +86,26 @@ it("writes NDJSON without overwriting, loads it atomically and unloads", () => {
     NodeFS.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it("seeks at a recorded request boundary and makes consumed requests playable again", () => {
+  const method = "kin.work.list";
+  const index = new TapeIndex([
+    { t: 10, kind: "request", conn: "fixture", id: "1", method, payload: { first: true } },
+    { t: 20, kind: "item", conn: "fixture", id: "1", payload: "first" },
+    { t: 30, kind: "request", conn: "fixture", id: "2", method, payload: {} },
+    { t: 31, kind: "item", conn: "fixture", id: "2", payload: "second" },
+  ]);
+  expect(index.take(undefined, method, { first: true })).toEqual([
+    { kind: "item", t: 10, value: "first" },
+  ]);
+  expect(index.take(undefined, method, {})).toEqual([{ kind: "item", t: 1, value: "second" }]);
+  expect(index.take(undefined, method, {})).toBeUndefined();
+  index.seek(25);
+  expect(index.take(undefined, method, { first: true })).toEqual([
+    { kind: "item", t: 1, value: "second" },
+  ]);
+  index.seek(0);
+  expect(index.take(undefined, method, { first: true })).toEqual([
+    { kind: "item", t: 10, value: "first" },
+  ]);
+});

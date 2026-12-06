@@ -72,8 +72,18 @@ export const payloadMatches = (payload: unknown, expected: unknown): boolean =>
 export const methodMatches = (pattern: string) =>
   new RegExp(`^${pattern.split("*").map(RegExp.escape).join(".*")}$`);
 
-const decodeWire = (schema: Schema.Constraint, value: unknown) =>
-  Schema.decodeUnknownSync(Schema.toCodecJson(schema as Schema.Codec<unknown, unknown>))(value);
+const wireDecoders = new WeakMap<Schema.Constraint, (value: unknown) => unknown>();
+
+function decodeWire(schema: Schema.Constraint, value: unknown) {
+  let decoder = wireDecoders.get(schema);
+  if (decoder === undefined) {
+    decoder = Schema.decodeUnknownSync(
+      Schema.toCodecJson(schema as Schema.Codec<unknown, unknown>),
+    );
+    wireDecoders.set(schema, decoder);
+  }
+  return decoder(value);
+}
 
 export function assertWireRule({ id, match, action }: SimRule) {
   if (action.kind !== "fail" && action.kind !== "replace" && action.kind !== "malformed") return;

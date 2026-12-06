@@ -1,6 +1,7 @@
 // @effect-diagnostics globalDate:off - records real traffic times, separate from the simulation clock.
 import * as Effect from "effect/Effect";
 import type { SimEvent, SimState } from "../types.ts";
+import { HttpRules } from "./http.ts";
 import { SimClock } from "./clock.ts";
 import { TapeStore } from "./tape.ts";
 import { methods } from "./methods.ts";
@@ -19,6 +20,7 @@ export const matchesInjection = (method: string, payload: unknown, injection: In
 
 export class Simulator {
   readonly rules = new RuleBook();
+  readonly httpRules = new HttpRules();
   readonly clock: SimClock;
   readonly tape = new TapeStore();
   private sequence = 0;
@@ -34,6 +36,8 @@ export class Simulator {
   private listeners = new Set<(event: SimEvent) => void>();
   private offlineDeadline: number | null = null;
   private upgradeDelay = 0;
+  private stalledUntil = new Map<string, number>();
+  private clientNetwork = { offline: false, revision: 0 };
 
   readonly instance: string | undefined;
 
@@ -111,6 +115,7 @@ export class Simulator {
     const connection = this.connections.get(conn);
     if (connection === undefined) return;
     this.connections.delete(conn);
+    this.stalledUntil.delete(conn);
     this.emit({ ...connection.data, kind: "connection", note: "close" });
   }
 
@@ -125,6 +130,31 @@ export class Simulator {
     return dropped;
   }
 
+  stall(ms: number, conn?: string) {
+    let count = 0;
+    const until = Date.now() + ms;
+    for (const id of this.connections.keys()) {
+      if (conn !== undefined && conn !== id) continue;
+      if (ms > 0) this.stalledUntil.set(id, until);
+      else this.stalledUntil.delete(id);
+      this.emit({ kind: "connection", note: ms > 0 ? "stall" : "unstall", conn: id, ms });
+      count++;
+    }
+    return count;
+  }
+
+  isStalled(conn: string) {
+    return (this.stalledUntil.get(conn) ?? 0) > Date.now();
+  }
+
+  setClientOffline(offline: boolean) {
+    this.clientNetwork = { offline, revision: this.clientNetwork.revision + 1 };
+    this.emit({
+      kind: "connection",
+      note: offline ? "client offline requested" : "client online requested",
+    });
+  }
+
   offline(ms: number) {
     this.offlineDeadline = Date.now() + ms;
     this.emit({ kind: "connection", note: "offline", ms });
@@ -134,6 +164,8 @@ export class Simulator {
   online() {
     this.offlineDeadline = null;
     this.upgradeDelay = 0;
+    this.stall(0);
+    if (this.clientNetwork.offline) this.setClientOffline(false);
     this.emit({ kind: "connection", note: "online" });
   }
 
@@ -163,7 +195,11 @@ export class Simulator {
     return counts.reduce((sum, n) => sum + n, 0);
   }
 
-  state(): SimState {
+  state(): SimState & {
+    readonly clientNetwork: { readonly offline: boolean; readonly revision: number };
+    readonly httpRules: HttpRules["state"];
+    readonly stalled: Readonly<Record<string, number>>;
+  } {
     const rules = this.rules.counters;
     return {
       ...(this.instance === undefined ? {} : { instance: this.instance }),
@@ -175,6 +211,9 @@ export class Simulator {
             ? "shaped"
             : "live",
       rules,
+      httpRules: this.httpRules.state,
+      clientNetwork: this.clientNetwork,
+      stalled: Object.fromEntries([...this.stalledUntil].filter(([conn]) => this.isStalled(conn))),
       ruleHits: this.rules.observations,
       tape: {
         ...this.tape.state,
