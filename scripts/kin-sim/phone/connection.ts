@@ -115,9 +115,11 @@ export async function connectPhone(host: Host, session: PhoneSession, role: Role
   const person = readSeed(host.instance)?.people[personFor(role)]?.personId;
   if (!person) throw new Error(`Unavailable seed role: ${role}`);
   const current = (await host.sim.state()).connections.filter((one) => one.surface === "phone");
-  if (current.some((one) => one.person !== undefined && one.person !== person))
+  if (current.some((one) => one.person !== undefined && one.person !== person)) {
+    // Find the isolated sign-out row before the next capture applies its requested text size.
+    await session.captureDevice.device.setTextSize("normal");
     await disconnectPhone(host, session);
-  else if (current.some((one) => one.person === person)) return phoneConnection(host, role);
+  } else if (current.some((one) => one.person === person)) return phoneConnection(host, role);
   const link = (
     await host.verify([
       "phone",
