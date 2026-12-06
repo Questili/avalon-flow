@@ -122,7 +122,7 @@ export function planPhone(
     steps,
     resolveRoute: override?.resolveRoute,
     afterSteps: override?.afterSteps,
-    ruleHits: override?.ruleHits,
+    ruleHits: android?.ruleHits ?? override?.ruleHits,
     startWithShelfClosed: override?.startWithShelfClosed === true,
   };
 }

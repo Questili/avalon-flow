@@ -12,7 +12,8 @@ export type PhoneOverride =
       readonly witness: PhoneWitness;
       readonly android?: {
         readonly witness: PhoneWitness;
-        readonly rules: readonly SimRule[];
+        readonly rules?: readonly SimRule[];
+        readonly ruleHits?: readonly string[];
       };
       readonly withoutPairing?: true;
       readonly steps?: ReadonlyArray<PhoneStep>;

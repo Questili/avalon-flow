@@ -16,6 +16,9 @@ import { requireWitness } from "./witness.ts";
 import { agentDevice } from "../capture/agent-device.ts";
 import { BRAND_CACHE, brandCacheDirectory } from "../brand/copy.ts";
 import storeUpdate from "../scenarios/chat-shell/phone/update/store.ts";
+import agentPageGone from "../scenarios/other/agent-page-gone.ts";
+import noHost from "../scenarios/other/no-host.ts";
+import subscriptionsChanged from "../scenarios/other/subscriptions-changed.ts";
 import type { SimScenario } from "../types.ts";
 
 const app = "com.example.kin.dev";
@@ -185,6 +188,26 @@ it("uses the store link and button for the platform without opening the link", (
     });
     expect(plan.steps).toEqual([]);
   }
+});
+
+it("requires the simulated read failure alongside Android's rendered copy", () => {
+  for (const [scenario, androidText, iosText] of [
+    [noHost, "Avalon Flow isn't on that computer", "No server with Avalon Flow"],
+    [
+      subscriptionsChanged,
+      "Couldn't load subscriptions",
+      "This changed while you were looking at it. Here is the latest, so check it and try again.",
+    ],
+  ] as const) {
+    const android = planPhone(scenario, "kin-dev", "android");
+    expect(android.witness).toMatchObject({ text: androidText, inViewport: true });
+    expect(android.ruleHits).toEqual(scenario.rules?.map(({ id }) => id));
+    const ios = planPhone(scenario, "kin-dev", "ios");
+    expect(ios.witness).toMatchObject({ text: iosText });
+    expect(ios.ruleHits).toBeUndefined();
+  }
+  expect(planPhone(agentPageGone, "kin-dev", "android").witness.scroll).toBe("down");
+  expect(planPhone(agentPageGone, "kin-dev", "ios").witness.scroll).toBeUndefined();
 });
 
 it("checks the requested Android theme and font multiplier on the rendered tree", () => {
