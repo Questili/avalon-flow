@@ -845,3 +845,40 @@ it.effect(
       assert.deepEqual(finished((yield* service.list(owner, list)).items), []);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect("lists at most the 50 most recently finished items", () =>
+  Effect.gen(function* () {
+    const service = yield* setup();
+    yield* TestClock.setTime(at + 300_000);
+    yield* (yield* TriggerScheduler.KinTriggerScheduler).runDue();
+    yield* (yield* Handler.KinHandler).drain(orgId);
+    const sql = yield* SqlClient.SqlClient;
+    // 55 more finished reminders like the one that fired, each settled a minute apart.
+    const copy = (table: string, key: string, value: string) =>
+      Effect.gen(function* () {
+        yield* sql.unsafe(`CREATE TEMP TABLE copies AS WITH RECURSIVE c(i) AS
+          (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 55)
+          SELECT c.i AS i, t.* FROM c, ${table} t WHERE t.org_id = '${orgId}' AND t.${key} = '${value}'`);
+        yield* sql.unsafe(
+          `UPDATE copies SET ${key} = replace(${key}, '${reminder.id}', 'def-cap-' || i)`,
+        );
+        yield* sql.unsafe("ALTER TABLE copies DROP COLUMN i");
+        yield* sql.unsafe(`INSERT INTO ${table} SELECT * FROM copies`);
+        yield* sql.unsafe("DROP TABLE copies");
+      });
+    yield* copy("kin_scheduled_memory", "id", reminderId);
+    yield* sql`UPDATE kin_scheduled_memory SET item_id = substr(id, 10, length(id) - 13)
+      WHERE org_id = ${orgId} AND id LIKE 'deferral:def-cap-%'`;
+    yield* copy("kin_triggers", "trigger_id", reminderId);
+    yield* copy("kin_deferral_runs", "item_id", reminder.id);
+    yield* sql`WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 55)
+      INSERT INTO kin_scheduled_results (org_id, id, fire_id, at, reason, counts_as_failure)
+      SELECT ${orgId}, 'deferral:def-cap-' || i || ':due', 'cap-' || i, ${at} + i * 60000, NULL, 0 FROM c`;
+    const finished = (yield* service.list(member, list)).items.filter((row) => row.completed);
+    assert.lengthOf(finished, 50);
+    assert.deepEqual(
+      finished.map((row) => row.id),
+      Array.from({ length: 50 }, (_, n) => scheduledId("once", `def-cap-${55 - n}`)),
+    );
+  }).pipe(Effect.provide(layer)),
+);
