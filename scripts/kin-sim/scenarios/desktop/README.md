@@ -35,8 +35,9 @@ node scripts/kin-sim.ts --instance hdesk capture --surface desktop \
   --out "$TMPDIR/desktop-smoke" --only desktop.kin-shell.join --pose light-1120
 ```
 
-Check that the application did not appear or activate before continuing. Verify the brand,
-witness, screenshot and kit in the manifest. For a serial four-pose run, repeat capture with a new
+Check that the application did not appear or activate before continuing. Verify the witness,
+screenshot and kit in the manifest. The launcher checks shell requirements, not a build receipt.
+Desktop captures omit brand provenance and the gallery labels it unknown. For a serial four-pose run, repeat capture with a new
 output directory and without `--only` or `--pose`. Run `down` once finished (the shell trap is a
 backstop). `tesseract` is required; PNGs that fail either the machine-name check or the state
 witness are never promoted from staging into the run.
