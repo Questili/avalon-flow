@@ -1430,6 +1430,11 @@ it.effect("publishes the bare system line after the chat and scheduled startup p
     yield* seed;
     yield* OfflineCatchUp.markStarted();
     yield* TestClock.setTime(DAY_START);
+    const sql = yield* SqlClient.SqlClient;
+    yield* recordSkips(orgId, "message", [
+      { ref: "older-than-retention", reason: "older_than_a_day", at: DAY_START - 31 * 24 * HOUR },
+    ]);
+    const oldSkip = sql`SELECT ref FROM kin_offline_skips WHERE ref = 'older-than-retention'`;
     const hub = yield* Hub.KinChatHub;
     const events = yield* Stream.toQueue(yield* hub.subscribeAll, { capacity: "unbounded" });
     const initialPass = Context.get(
@@ -1439,13 +1444,18 @@ it.effect("publishes the bare system line after the chat and scheduled startup p
     assert.isDefined(initialPass);
     if (initialPass === undefined) return;
     yield* initialPass.started;
+    const heartbeat = sql<{
+      at: number;
+    }>`SELECT last_alive_at AS at FROM kin_org_state WHERE org_id = ${orgId}`;
+    assert.deepStrictEqual(yield* heartbeat, [{ at: DAY_START }]);
+    assert.strictEqual((yield* initialPass.lastAlive)?.get(orgId), DAY_START - 4 * HOUR);
+    assert.deepStrictEqual(yield* oldSkip, [{ ref: "older-than-retention" }]);
     // Recorded by a first pass: the line is read only after a pass begun once they all ended.
     yield* recordSkips(orgId, "message", [
       { ref: "older", reason: "older_than_a_day", at: DAY_START - HOUR },
     ]);
 
     const scheduler = yield* Layer.build(Scheduler.layer);
-    const sql = yield* SqlClient.SqlClient;
     yield* initialPass.observe(Context.get(scheduler, Scheduler.Scheduler)).register(
       "kin-arrivals",
       sql`INSERT INTO kin_events (org_id, event_id, agent_id, tag, priority, json, received_at, queued_at)
@@ -1454,10 +1464,12 @@ it.effect("publishes the bare system line after the chat and scheduled startup p
     );
     yield* initialPass.sourcesRegistered(true);
     assert.lengthOf(yield* notices, 0);
-    yield* initialPass.chatDone;
+    yield* initialPass.chatDone([]);
     // Two ticks of the five-second scheduler: the second begins after every first pass ended.
     yield* TestClock.adjust("10 seconds");
     const posted = yield* Queue.take(events);
+    assert.deepStrictEqual(yield* heartbeat, [{ at: DAY_START }]);
+    assert.deepStrictEqual(yield* oldSkip, []);
     assert.strictEqual(posted.type, "message.posted");
     if (posted.type === "message.posted") {
       assert.strictEqual(posted.message.author._tag, "system");
@@ -1468,6 +1480,47 @@ it.effect("publishes the bare system line after the chat and scheduled startup p
       );
     }
   }).pipe(Effect.scoped, Effect.provide(services.pipe(withFixtureClock(DAY_START - 4 * HOUR)))),
+);
+
+it.effect(
+  "reports genuine downtime after a failed chat scan without including the intervening uptime",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* OfflineCatchUp.markStarted();
+      yield* TestClock.setTime(DAY_START);
+      const sql = yield* SqlClient.SqlClient;
+      const buildPass = Effect.gen(function* () {
+        const context = yield* Layer.build(OfflineCatchUp.layer);
+        const pass = Context.get(context, OfflineCatchUp.InitialPass);
+        if (pass === undefined) return yield* Effect.die("Initial pass unavailable");
+        return pass;
+      });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const pass = yield* buildPass;
+          yield* pass.started;
+          yield* pass.chatDone(null);
+          yield* TestClock.adjust(5 * HOUR);
+          assert.deepStrictEqual(yield* sql`SELECT last_alive_at FROM kin_org_state`, [
+            { last_alive_at: DAY_START + 5 * HOUR },
+          ]);
+          assert.deepStrictEqual(yield* notices, []);
+        }),
+      );
+
+      yield* TestClock.adjust("2 minutes");
+      const hub = yield* Hub.KinChatHub;
+      const events = yield* Stream.toQueue(yield* hub.subscribeAll, { capacity: "unbounded" });
+      const pass = yield* buildPass;
+      assert.strictEqual((yield* pass.lastAlive)?.get(orgId), DAY_START - 4 * HOUR);
+      yield* pass.sourcesRegistered(false);
+      yield* pass.chatDone([]);
+      yield* Queue.take(events);
+      assert.deepStrictEqual(yield* notices, [
+        "Avalon Flow was offline from 6:00 am to 10:00 am. Nothing arrived while it was off.",
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(services.pipe(withFixtureClock(DAY_START - 4 * HOUR)))),
 );
 
 const stoppedMailbox = {
