@@ -104,7 +104,7 @@ vi.mock(import("../kinClient"), async (importOriginal) => {
     refreshKinHost: () => host.refresh(),
     kinClient: {
       ...real.kinClient,
-      hostStatusList: () => list,
+      hostStatusList: (() => list) as unknown as typeof real.kinClient.hostStatusList,
       hostFreeSpace: fake(real.kinClient.hostFreeSpace, { permissionAtom: () => permission }),
       hostRestartHandled: fake(real.kinClient.hostRestartHandled, {
         run: async (

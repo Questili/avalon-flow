@@ -1326,7 +1326,9 @@ const make = Effect.gen(function* () {
             FROM kin_troubles WHERE org_id = ${orgId} AND closed_at IS NOT NULL
           ) WHERE latest = 1
         )) ORDER BY opened_at, trouble_id`;
-      const live: Array<Omit<KinHostStatusRow, "since"> & { sinceAt: number }> = [];
+      const live: Array<
+        Omit<KinHostStatusRow, "since" | "checkedAt" | "episode"> & { sinceAt: number }
+      > = [];
       const storageSince = storageSeen.get(orgId);
       if (storageSince !== undefined)
         live.push({
