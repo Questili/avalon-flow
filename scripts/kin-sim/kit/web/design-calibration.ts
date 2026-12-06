@@ -64,7 +64,7 @@ export async function calibratePaintedLayout() {
           <button style="background:var(--destructive)">${bad ? "Review order" : "Delete order"}</button>
           <button disabled aria-describedby="explanation">Send</button>
           <p id="explanation" style="--ink:${bad ? "#a0a0a0" : "#202024"}">Waiting for approval to send.</p>
-          <button style="min-height:72px;border-radius:${bad ? 13 + i * 2 : 8}px; padding:${bad ? 5 + i * 2 : 8}px;
+          <button style="min-height:72px;border-radius:${bad ? 13 + i * 2 : 8}px; padding:${bad ? 17 + i * 2 : 8}px;
             box-shadow:${bad ? "0 12px 14px #0006" : "var(--shadow-card)"}; color:${bad ? "#7e1d7e" : "#202024"};">
             <svg data-icon width="${bad ? 21 : 20}" height="${bad ? 21 : 20}" viewBox="0 0 24 24" stroke="#202024" stroke-width="${bad ? 3 : 2}"><path d="M3 12H21"/></svg>
             Confirm
@@ -182,7 +182,7 @@ export async function calibratePaintedLayout() {
     }
     await page.setContent(`
       <style>
-        :root { --spacing: 4px; --shadow-sm: 0px 2px 4px rgb(0 0 0 / .25); }
+        :root { --spacing: 4px; --primary: #143fbe; --shadow-sm: 0px 2px 4px rgb(0 0 0 / .25); }
         body { display: flex; flex-direction: column; height: 100dvh; margin: 0; }
         header, footer { flex: none; height: 36px; }
         main { overflow-y: auto; flex: 1; }
@@ -203,6 +203,8 @@ export async function calibratePaintedLayout() {
         <button id="seam" style="border:1px solid black;padding: 3px;box-shadow:
             oklab(0 0 0 / .25) 0px 2px 4px, oklab(.99 0 0 / .96) 0px 0px 0px .96px inset">Seam</button>
         <button id="odd" style="border:none;padding:3px;box-shadow: 0 12px 29px #0005">Odd</button>
+        <button role="switch" aria-checked="true" id="on-switch" style="background:var(--primary)">On</button>
+        <button role="switch" aria-checked="false" id="off-switch" style="background:var(--primary)">Off</button>
         <div data-app-sidebar style="--foreground:#f1f3f7;color:var(--foreground);background:black"><p id="local-palette">Sidebar ink</p></div>
         <p id="stray-palette" style="color:#f1f3f7">Stray ink</p>
         <span data-slot="input-control" style="border:1px solid black"><input data-slot="input" id="inset-input" style="padding:11px;border:none"></span>
@@ -223,6 +225,8 @@ export async function calibratePaintedLayout() {
       expect(attributed("off-scale-spacing", "seam")).toBe(false);
       expect(attributed("off-scale-spacing", "odd")).toBe(true);
       expect(attributed("off-scale-spacing", "inset-input")).toBe(false);
+      expect(attributed("semantic-colour", "on-switch")).toBe(false);
+      expect(attributed("semantic-colour", "off-switch")).toBe(true);
       expect(
         flags.find((f) => f.kind === "off-scale-palette" && f.detail.startsWith("#f1f3f7"))
           ?.elements[0]?.key,

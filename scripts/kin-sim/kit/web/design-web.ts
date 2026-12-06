@@ -333,7 +333,7 @@ export function readWebDesign(sample: WebSample): DesignFrame {
             element,
             "spacing",
             n,
-            b > 0 && spacingScale.some((step) => Math.abs(n + b - step) <= 0.1),
+            n < 2 || (b > 0 && spacingScale.some((step) => Math.abs(n + b - step) <= 0.1)),
           );
       }
     }
@@ -370,7 +370,7 @@ export function readWebDesign(sample: WebSample): DesignFrame {
     }
     if (control && bg && (danger.has(bg) || bg === accent)) {
       const selected = el.matches(
-        "[aria-pressed=true], [aria-selected=true], [aria-current]:not([aria-current=false]), [data-state=active]",
+        "[aria-pressed=true], [aria-selected=true], [aria-checked=true], [aria-current]:not([aria-current=false]), [data-state=active], [data-state=checked]",
       );
       const destructiveWords =
         /\b(delete|remove|discard|revoke|disconnect|retire|end access)\b/i.test(name);
