@@ -12,5 +12,5 @@ export default scenario({
   ],
   open: { web: docWeb + "&v=1", phone: docPhone + " → History → version 1 → Open" },
   setup: reviseBrief,
-  settle: { text: "button=Restore this version" },
+  settle: { text: "role:button:Restore this version" },
 });

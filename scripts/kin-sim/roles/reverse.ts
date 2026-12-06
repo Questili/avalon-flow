@@ -141,3 +141,19 @@ export function reverseScenarios(): ReadonlyArray<SimScenario> {
     },
   ];
 }
+
+// The native place reads the viewer's work stream, not the web Money summary component.
+export const nativeRoleScenarios = (): readonly SimScenario[] => [
+  {
+    id: "roles.money-refused.as-teammate.phone",
+    as: "teammate",
+    title: "The phone explains that Money is not shared",
+    covers: ["phone.place.money.refused"],
+    open: { phone: "kin/{environmentId}/{orgId}/money" },
+    settle: { text: "Only the owner can open this" },
+    setup: async (sim) => {
+      await assertPersona(sim, "teammate");
+      await expectRefusal(sim.rpc("teammate", "kin.work.money"), "reason", "not_allowed");
+    },
+  },
+];

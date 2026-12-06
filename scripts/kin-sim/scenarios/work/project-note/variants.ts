@@ -3,7 +3,7 @@ import { object, shapedAnswer } from "../shaped-answers.ts";
 import { projectPage } from "../surfaces.ts";
 
 const body = "Run the intake check with the front desk before moving a task to done.";
-const problem = "The studio's project note has already moved.";
+const problem = "Avalon Flow is unavailable.";
 const key = { key: "P-1" };
 const setup = shapedAnswer("owner", projectPage.method, key, key, (live) => {
   const project = object(live.project);
@@ -97,7 +97,7 @@ export function projectNote(
         "kin.work.projectNote",
         {
           kind: "fail",
-          error: { _tag: "KinChatError", reason: "invalid_state", message: problem },
+          error: { _tag: "KinChatError", reason: "unavailable", message: problem },
         },
         key,
       ),

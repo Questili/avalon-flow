@@ -1,3 +1,4 @@
+import { serverFailureRule } from "../../faults/scenario-rules.ts";
 import {
   blankChat,
   chat,
@@ -50,14 +51,11 @@ const nativeFailure = (method: string) =>
 export function problemRule(method: string, state: string): SimRule {
   if (state === "failed:no-answer") return nativeFailure(method);
   if (state === "refused:device" || state === "refused:unauthorized") return unauthorized(method);
-  if (state === "failed:busy") return reject(method, "unavailable", "The host is busy.");
-  if (state === "failed:conflict")
-    return reject(method, "conflict", "This changed while you had it open.");
-  if (state === "failed:not-found")
-    return reject(method, "not_found", "That entry isn't there any more.");
-  if (state === "refused:not-allowed")
-    return reject(method, "not_allowed", "You can't do that here.");
-  return reject(method, "invalid_state", "Check the details and try again.");
+  if (state === "failed:not-found") return serverFailureRule(method, "not_found");
+  if (state === "refused:not-allowed") return serverFailureRule(method, "not_allowed");
+  if (state === "failed:conflict" || state === "failed:invalid")
+    throw new Error(`No evidenced ${state} for ${method}`);
+  return serverFailureRule(method, "unavailable");
 }
 
 const groupOpening = (id: string) => (sim: SimHandle) =>
@@ -224,9 +222,10 @@ const selected: Readonly<Record<string, (as: Role) => Recipe>> = {
   }),
 
   "phone.chat.error-after-load": () => ({ rules: [nativeFailure(chat)] }),
-  "phone.chat.gone-disabled": () => ({ rules: [reject(chat, "disabled", "Chat disabled")] }),
-  "phone.chat.gone-limit": () => ({ rules: [reject(chat, "limit", "Chat subscription limit")] }),
-  "phone.chat.gone-not-found": () => ({ rules: [reject(chat, "not_found", "Chat not found")] }),
+  "phone.chat.gone-disabled": () => ({
+    rules: [reject(chat, "disabled", "Avalon Flow is not running on this host.")],
+  }),
+  "phone.chat.gone-not-found": () => ({ rules: [serverFailureRule(chat, "not_found")] }),
   "phone.chat.empty-group": () => ({
     rules: [replace(chat, blankChat)],
     setup: groupOpening("phone.group.no-agent"),
@@ -238,6 +237,7 @@ const selected: Readonly<Record<string, (as: Role) => Recipe>> = {
     rules: [hang("kin.chat.members")],
     setup: groupOpening("phone.group.loading"),
   }),
+  "phone.chat.load-earlier-loading": () => ({ rules: [hang("kin.chat.history")] }),
   "phone.group.failed": () => ({
     rules: [problemRule("kin.chat.members", "failed:load")],
     setup: groupOpening("phone.group.failed"),
@@ -258,16 +258,10 @@ const selected: Readonly<Record<string, (as: Role) => Recipe>> = {
   "phone.group-form.load-failed": () => ({
     rules: [problemRule("kin.people.list", "failed:load")],
   }),
-  "phone.group-form.field-error": () => ({
-    rules: [reject("kin.groups.create", "invalid_state", "Pick a different group name.")],
-  }),
   "phone.group-form.problem": () => ({ rules: [problemRule("kin.groups.create", "failed:save")] }),
   "phone.group-form.saving": () => ({ rules: [delay("kin.groups.create")] }),
   "phone.invite.problem": () => ({
     rules: [problemRule("kin.people.createInvite", "failed:save")],
-  }),
-  "phone.invite.refused": () => ({
-    rules: [reject("kin.people.createInvite", "limit", "This team has reached its invite limit.")],
   }),
   "phone.waiting.empty": () => ({ rules: [replace(inbox, snapshot())] }),
   "phone.chats.empty": () => ({ rules: [replace(inbox, snapshot())] }),

@@ -12,6 +12,6 @@ export default scenario({
       value: { hits: [], indexed: true, asOf: docsPage.asOf },
     }),
   ],
-  steps: [type("searchbox=Search tasks, clients, docs and money", "quillmaker")],
+  steps: [type("role:searchbox:Search tasks, clients, docs and money", "quillmaker")],
   settle: { text: "Nothing found" },
 });

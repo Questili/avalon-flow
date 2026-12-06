@@ -26,15 +26,3 @@ export function summary(entries: readonly InventoryEntry[]) {
     }),
   );
 }
-
-export function authoredSummary(
-  rows: readonly import("./index.ts").LoadedEntry[],
-  authored: ReadonlySet<string>,
-) {
-  const variants = ["avalon-flow", "t3-coding"] as const;
-  return variants.map((product) => ({
-    product,
-    entries: rows.filter((entry) => entry.product === product).length,
-    authored: rows.filter((entry) => entry.product === product && authored.has(entry.id)).length,
-  }));
-}

@@ -1,13 +1,13 @@
 import { KinImportRuns } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import type { SimHandle } from "../../types.ts";
-import { button, tap, type } from "./support.ts";
+import { button, tap, chooseFile } from "./support.ts";
 
 export const importWeb = "clients?open=import";
 export const importPhone = "Clients → Import a file";
 const fileName = "Silverleaf clients.csv";
 
-export const csv = type('css=input[type="file"]', fileName);
+export const csv = chooseFile("choose one", fileName);
 export const checkCsv = [csv, tap(button("Check 1 row"))] as const;
 export const importCsv = [...checkCsv, tap(button("Import"))] as const;
 const decodeRuns = Schema.decodeUnknownSync(KinImportRuns);

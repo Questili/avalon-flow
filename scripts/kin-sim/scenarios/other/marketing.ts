@@ -1,7 +1,7 @@
 import { KinProjectPage } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { replace } from "./list-variants.ts";
-import { hang, readFault, webFaultText } from "./read-faults.ts";
+import { hang, readFault } from "./read-faults.ts";
 import type { SimRule, SimScenario } from "./types.local.ts";
 
 const project = "kin.work.project";
@@ -81,9 +81,9 @@ export const marketingScenarios = [
       "list-failed",
       "cannot read the contact list",
       ["failed-asyncresult-isfailure-result"],
-      webFaultText("refused", ""),
+      "Avalon Flow is unavailable.",
     ),
-    setup: withCampaign(audience, [readFault(contacts, "refused")]),
+    setup: withCampaign(audience, [readFault(contacts, "busy")]),
     steps: list,
   },
   {
@@ -99,9 +99,9 @@ export const marketingScenarios = [
         "failed-asyncresult-isfailure-result-squashatomcommandfailure",
         "variant-typeof-state-object",
       ],
-      webFaultText("refused", ""),
+      "Avalon Flow is unavailable.",
     ),
-    setup: withCampaign(audience, [readyList, readFault(exporting, "refused")]),
+    setup: withCampaign(audience, [readyList, readFault(exporting, "busy")]),
     steps: [...list, { do: "tap", target: "Export list" }],
   },
 ] satisfies ReadonlyArray<SimScenario>;

@@ -6,7 +6,8 @@ import * as NodeUtil from "node:util";
 
 import { ASSETS, compareRuns, pool, thumbnails, writeSheets } from "./images.ts";
 import { captureDetails, inlineJson, renderPage } from "./page.ts";
-import { readCatalogue, readRun } from "./run.ts";
+import { coverage } from "../core/coverage.ts";
+import { readCatalogue, readManifest, readRun } from "./run.ts";
 
 export interface BuildOptions {
   readonly runDir: string;
@@ -23,6 +24,7 @@ export async function build(options: BuildOptions) {
       : undefined;
   const catalogue = readCatalogue(catalogueDirs);
   const run = readRun(runDir, catalogue);
+  const tiers = await coverage(catalogue, { dir: runDir, manifest: readManifest(runDir) });
   const pictures = await thumbnails(runDir, run.captures);
   let against = null;
   if (options.against !== undefined) {
@@ -51,7 +53,7 @@ export async function build(options: BuildOptions) {
     );
   }
   const page = NodePath.join(runDir, "index.html");
-  NodeFS.writeFileSync(page, renderPage({ run, catalogue, pictures, against, detailPaths }));
+  NodeFS.writeFileSync(page, renderPage({ run, catalogue, pictures, against, detailPaths, tiers }));
   const sheets =
     options.sheets === true ? await writeSheets(runDir, run.captures, pictures, run.commit) : [];
   return { page, run, catalogue, sheets };

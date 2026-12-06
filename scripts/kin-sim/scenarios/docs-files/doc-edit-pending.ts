@@ -14,5 +14,5 @@ export default scenario({
   setup: resetGoal,
   rules: [rule("kin.docs.editSection", { kind: "hang" })],
   steps: saveGoal,
-  settle: { text: "button=Saving…" },
+  settle: { text: "role:button:Saving…" },
 });

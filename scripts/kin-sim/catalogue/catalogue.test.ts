@@ -62,8 +62,8 @@ describe("catalogue", () => {
         ),
       ) as string[],
     );
-    expect(authored.size).toBeGreaterThanOrEqual(3_321);
     expect([...authored].filter((id) => resolution(id).status === "unknown")).toEqual([]);
+    expect(canonicalCovers(authored, inventory, aliases).size).toBeGreaterThanOrEqual(2_533);
     for (const [id, alias] of Object.entries(aliases)) {
       expect(ids.has(id)).toBe(false);
       if ("id" in alias) {
@@ -101,7 +101,13 @@ export function Screen() {
   if (result.failed) return <KinLoadFailed cause={null} />;
   return <Ready />;
 }`;
-    const read = sourceReader(NodePath, (p) => (p === pathName ? source : undefined));
+    const read = sourceReader(NodePath, (p) =>
+      p === pathName
+        ? source
+        : p === "apps/web/src/kin/kinNoCode.ts"
+          ? NodeFS.readFileSync(new URL(p, ROOT), "utf8")
+          : undefined,
+    );
     const candidate = (variant: string): Candidate => ({
       origin: "failed",
       failureVariant: variant,
@@ -191,7 +197,7 @@ export function useThings() {
     expect(entry("phone.company.profile-failed-busy")?.cause).toMatch(
       /^kin\.work\.companyProfile →/,
     );
-    expect(entry("web.receipts.failed-kin-receipts-loadfailed.changed")?.cause).toMatch(
+    expect(entry("web.receipts.failed-kin-receipts-loadfailed.busy")?.cause).toMatch(
       /^kin\.work\.receipts →/,
     );
   });

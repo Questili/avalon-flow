@@ -2,9 +2,11 @@ import ts from "typescript-legacy";
 import type { CatalogueEntry } from "../types.ts";
 import { explainBranch, causes, cashProjectionMethod } from "./causes.ts";
 import type { InventoryEntry, LegacyResolution } from "./model.ts";
-import { failureCause, visibility } from "./policy.ts";
+import { failureCause, shippedWeb, visibility } from "./policy.ts";
 import {
   busyFlag,
+  enclosingComponent,
+  textOf,
   copyFor,
   localTargets,
   predicates,
@@ -173,6 +175,7 @@ const phoneCorrections: Readonly<
 
 export function normalize(reader: SourceReader, candidates: readonly Candidate[]) {
   const resolver = causes(reader);
+  const web = shippedWeb(reader);
   const entries = new Map<string, InventoryEntry>();
   const aliases: Record<string, LegacyResolution> = {};
   const equivalents = new Map<string, string>();
@@ -181,7 +184,7 @@ export function normalize(reader: SourceReader, candidates: readonly Candidate[]
   }
   for (const raw of candidates) {
     const { origin, failureVariant, ...base } = raw;
-    const entry = { ...base, ...phoneCorrections[base.id] };
+    let entry = { ...base, ...phoneCorrections[base.id] };
     const splitAt = entry.source.lastIndexOf(":");
     const path = entry.source.slice(0, splitAt);
     const lineNo = Number(entry.source.slice(splitAt + 1));
@@ -208,6 +211,9 @@ export function normalize(reader: SourceReader, candidates: readonly Candidate[]
               .at(lineNo)
               .find((n) => ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n))
           : source.rendered(lineNo, origin);
+
+    if (path.endsWith("/SettingsPanels.tsx") && enclosingComponent(view) === "AboutSettingsPanel")
+      entry = { ...entry, screen: "Settings › About", reach: "/settings/about" };
 
     if (
       entry.id === "phone.settings.appearance-hidden-coding" ||
@@ -294,7 +300,9 @@ export function normalize(reader: SourceReader, candidates: readonly Candidate[]
         sourceRef = loc;
       } else if (!reviewed) {
         const stateKind = entry.state.split(":")[0];
-        const predicate = predicates(view)[0]?.condition.getText() ?? "";
+        const nearest = predicates(view)[0];
+        const predicate = nearest ? textOf(nearest.condition) : "";
+        const asserted = nearest ? nearest.positive === !predicate.startsWith("!") : false;
         const kind =
           /failed|error/i.test(predicate) &&
           jsx &&
@@ -310,7 +318,19 @@ export function normalize(reader: SourceReader, candidates: readonly Candidate[]
           );
           continue;
         }
-        state = kind;
+        state =
+          jsx &&
+          prop(view, "role")?.initializer?.getText() === '"alert"' &&
+          /problem|failed|failure|error/i.test(predicate)
+            ? "failed"
+            : jsx &&
+                /Skeleton|Loading|Spinner/.test(visual) &&
+                /AsyncResult\.isFailure/.test(predicate) &&
+                !asserted
+              ? "loading"
+              : jsx && /^(?:waiting|loading|isLoading)$/.test(predicate) && asserted
+                ? "loading"
+                : kind;
         if (entry.id === "web.chat-list-kin-sidebar.loading-2") {
           state = "loading:row-title";
         }
@@ -340,7 +360,7 @@ export function normalize(reader: SourceReader, candidates: readonly Candidate[]
           : `${entry.surface}|${entry.screen}|${loc}|${kind}`;
       }
     }
-    const access = visibility(entry, view, methods);
+    const access = visibility(entry, view, resolver, reader, web);
     if (access.builds.length === 0 || access.roles.length === 0) {
       exclude(entry.id, "The enclosing build or permission guard prevents this branch.");
       continue;

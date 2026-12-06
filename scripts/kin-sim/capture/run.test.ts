@@ -15,7 +15,8 @@ import {
 } from "./manifest.ts";
 import { motionNumbers, thumbnail } from "./motion-analysis.ts";
 import { fixBrowserDate } from "./browser-clock.ts";
-import { listScenarios, parsePhonePoses } from "./run.ts";
+import { brandState } from "../brand/state.ts";
+import { assertReusableWebBrand, listScenarios, parsePhonePoses, parseWebPoses } from "./run.ts";
 
 it("accepts a comma-separated subset of native poses, not browser sizes or empty selections", () => {
   expect([...parsePhonePoses("light-normal, dark-largest, light-normal")]).toEqual([
@@ -24,6 +25,19 @@ it("accepts a comma-separated subset of native poses, not browser sizes or empty
   ]);
   expect(() => parsePhonePoses("light-390")).toThrow("Unknown phone pose");
   expect(() => parsePhonePoses("")).toThrow("Unknown phone pose");
+});
+
+it("rejects implicit stock and unknown web build reuse, even with the same source commit", () => {
+  const commit = "a".repeat(40);
+  const branded = brandState(commit, "web", "b".repeat(64));
+  const stock = brandState(commit, "web");
+  expect(() => assertReusableWebBrand(branded)).not.toThrow();
+  expect(() => assertReusableWebBrand(stock)).toThrow("no Avalon Flow web brand receipt");
+  expect(() => assertReusableWebBrand(undefined)).toThrow("no Avalon Flow web brand receipt");
+  expect(() => assertReusableWebBrand(stock, true)).not.toThrow();
+  expect(() => assertReusableWebBrand(branded, true)).toThrow("needs an instance started");
+  expect([...parseWebPoses("dark-390,light-1440,dark-390")]).toEqual(["dark-390", "light-1440"]);
+  expect(() => parseWebPoses("light-normal")).toThrow("Unknown web pose");
 });
 
 it("discovers the ten runnable web examples with independent role and screen declarations", async () => {
@@ -91,7 +105,7 @@ it("compares PNG pixels independently of kit values and never treats a pending k
   });
 });
 
-it("separates first response, settling, a stalled gap, late layout and other long tasks", () => {
+it("separates release response, settling, late layout and other long tasks", () => {
   const frames = [
     [0, 0],
     [30, 80],
@@ -100,7 +114,6 @@ it("separates first response, settling, a stalled gap, late layout and other lon
   ].map(([at, px]) => ({
     at: at!,
     pixels: Buffer.alloc(thumbnail.width * thumbnail.height * 3, px!),
-    file: `${at}.jpg`,
   }));
   expect(
     motionNumbers(
@@ -108,6 +121,7 @@ it("separates first response, settling, a stalled gap, late layout and other lon
       {
         inputs: [
           { at: 20, action: "tap", index: 0, type: "pointerdown", label: "Open", probeMs: 0 },
+          { at: 25, action: "tap", index: 0, type: "pointerup", label: "Open", probeMs: 0 },
           { at: 405, action: "tap", index: 1, type: "pointerdown", label: "Save", probeMs: 0 },
         ],
         scroll: [],
@@ -123,12 +137,13 @@ it("separates first response, settling, a stalled gap, late layout and other lon
     ),
   ).toMatchObject([
     {
-      firstResponseMs: 10,
+      firstResponseMs: 5,
+      firstVisual: { observedIntervalMs: [0, 5] },
       settledMs: 125,
       burstFrames: 2,
       stalledFramesAtMs: [],
       lateChanges: [{ atMs: 370 }],
-      lateLayoutShifts: [{ atMs: 365, value: 0.1 }],
+      layoutShifts: [{ atMs: 365, value: 0.1 }],
       longTasks: [{ atMs: 35, duration: 90 }],
     },
     {

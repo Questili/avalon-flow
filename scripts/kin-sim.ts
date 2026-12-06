@@ -18,13 +18,15 @@ const HELP = `kin-sim [--instance name] <command>
   faults lint [scenario id]    reject unproven declared-error copy
   faults matrix <method>       show encoded fault examples for one RPC
   prove-packed-seam            build and exercise the production seam
+  agent-tapes <command>        list, benchmark, record or verify agent tapes
   scenario list | scenario apply <id>
   prove-time <scenario> <out> [390|1440] [--with-negative]
   panel [--file new.html]        print the control panel URL or write a local panel
   capture [--only ids] [--surface web|phone] [--out dir] [--reuse-instance name]
   capture --surface desktop --plan
+  multi --out <new directory> [--only ids] [--width 390|1440]
   motion-review --only ids --out dir [--width 390|1440]
-  coverage [run dir]             authored and captured catalogue coverage by area and state
+  coverage [run dir]             catalogued, authored, executable, and proven by surface and role
   brand-sweep <new out dir> [id,id]  audit the instance at both web widths
   gallery <run dir> [--against <run dir>] [--sheets]
   state | methods               show simulator state or RPC contracts`;
@@ -57,6 +59,14 @@ export async function main(argv: ReadonlyArray<string>) {
     return;
   }
   if (command === "down") return down(instance);
+  if (command === "multi") {
+    const { runMultiCli } = await import("./kin-sim/multi/cli.ts");
+    return runMultiCli(args.slice(1), name);
+  }
+  if (command === "agent-tapes") {
+    const { runAgentTapes } = await import("./kin-sim/agent-tapes/cli.ts");
+    return runAgentTapes(args.slice(1));
+  }
   if (command === "prove-packed-seam") {
     const { provePackedSeam } = await import("./kin-sim/core/prove-packed-seam.ts");
     return provePackedSeam();
@@ -138,51 +148,27 @@ export async function main(argv: ReadonlyArray<string>) {
     return runGalleryCli(args.slice(1));
   }
   if (command === "coverage") {
-    const { canonicalCovers, coverageByKind, readCatalogue } =
-      await import("./kin-sim/catalogue/index.ts");
-    const { authoredSummary } = await import("./kin-sim/catalogue/summary.ts");
-    const { listScenarios } = await import("./kin-sim/core/scenarios.ts");
-    const { desktopCases } = await import("./kin-sim/scenarios/desktop/matrix.ts");
-    const scenarios = await listScenarios();
-    const manifest =
-      action === undefined
-        ? undefined
-        : await (await import("./kin-sim/capture/manifest.ts")).readManifest(action);
-    const surfaces = new Set(
-      manifest
-        ? [...(manifest.requested ?? []), ...manifest.captures, ...manifest.failed].map(
-            (item) => item.surface,
-          )
-        : ["web", "desktop", "phone"],
+    const { readCatalogue } = await import("./kin-sim/catalogue/index.ts");
+    const { readManifest } = await import("./kin-sim/capture/manifest.ts");
+    const { coverage } = await import("./kin-sim/core/coverage.ts");
+    const result = await coverage(
+      readCatalogue(),
+      action === undefined ? undefined : { dir: action, manifest: await readManifest(action) },
     );
-    const entries = readCatalogue().filter((entry) => surfaces.has(entry.surface));
-    const authored = canonicalCovers(
-      [
-        ...scenarios.flatMap(({ scenario }) => scenario.covers),
-        ...desktopCases.map(({ id }) => id),
-      ],
-      entries,
-    );
-    const captured = canonicalCovers(
-      manifest?.captures.flatMap((item) =>
-        item.covers.filter((id) => id.startsWith(item.surface + ".")),
-      ) ?? [],
-      entries,
-    );
-    const counts = coverageByKind(entries, captured);
-    console.log("Area\tState\tCatalogue\tAuthored" + (manifest ? "\tCaptured" : ""));
-    for (const [index, row] of coverageByKind(entries, authored).entries())
+    console.log(`Run: ${result.run ?? "none (no pose proof counted)"}`);
+    console.log("Product\tSurface\tRole\tCatalogued\tAuthored\tExecutable\tPROVEN");
+    for (const row of result.totals)
       console.log(
-        `${row.area}\t${row.kind}\t${row.entries}\t${row.covered}${manifest ? "\t" + counts[index]!.covered : ""}`,
+        [
+          row.product,
+          row.surface,
+          row.role,
+          row.catalogued,
+          row.authored,
+          row.executable,
+          row.proven,
+        ].join("\t"),
       );
-    for (const row of authoredSummary(entries, authored))
-      console.log(`${row.product}: ${row.authored}/${row.entries} authored`);
-    console.log(
-      `Total: ${entries.filter(({ id }) => authored.has(id)).length}/${entries.length} authored` +
-        (manifest
-          ? `; ${entries.filter(({ id }) => captured.has(id)).length}/${entries.length} captured`
-          : ""),
-    );
     return;
   }
   const { control } = addresses(instance);

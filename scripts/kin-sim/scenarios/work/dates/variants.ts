@@ -9,7 +9,7 @@ const dates = {
   failedId: "web.dates.failed-kin-dates-loadfailed",
 };
 
-export function dateRead(state: "loading" | "offline" | "refused" | "empty") {
+export function dateRead(state: "loading" | "offline" | "empty") {
   if (state === "empty")
     return fixture({
       id: "work.dates.empty",
@@ -34,21 +34,6 @@ export function dateRead(state: "loading" | "offline" | "refused" | "empty") {
       ],
       marker: { text: "Nothing with a date here" },
     });
-  if (state === "refused")
-    return readState(
-      {
-        name: dates.name,
-        title: dates.title,
-        method: dates.method,
-        open: dates.open,
-        what: dates.what,
-      },
-      state,
-      ["web.dates.notice-kin-money-onlyowner"],
-      {
-        text: "Money isn't open to you",
-      },
-    );
   return readState(
     dates,
     state,

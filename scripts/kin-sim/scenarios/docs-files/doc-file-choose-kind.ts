@@ -7,6 +7,6 @@ export default scenario({
   title: "Filing a document shows the kind choices",
   covers: ["web.doc-file-dialog.popover-kin-doc-kinds-map"],
   open: { web: docWeb, phone: docPhone + " → File → Kind" },
-  steps: [...fileBrief, tap("combobox=Kind")],
-  settle: { text: "option=Spec" },
+  steps: [...fileBrief, tap("role:combobox:Kind")],
+  settle: { text: "role:option:Spec" },
 });

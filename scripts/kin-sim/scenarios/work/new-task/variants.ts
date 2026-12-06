@@ -45,8 +45,10 @@ export function taskForm(state: "empty" | "saving" | "failed") {
   return fixture({
     ...shared,
     covers: ["web.new-task-dialog.banner-error", "phone.task-new.problem"],
-    rules: [rule("kin.work.create", failureAction("kin.work.create", "invalid"))],
+    rules: [rule("kin.work.create", failureAction("kin.work.create", "busy"))],
     steps: makeTask,
-    marker: { text: "Check the active filter and try again." },
+    marker: {
+      text: "Couldn't add that task. Avalon Flow isn't answering right now. Try again in a moment.",
+    },
   });
 }

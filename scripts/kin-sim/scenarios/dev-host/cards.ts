@@ -1,4 +1,4 @@
-import type { SimRule, SimScenario } from "../../types.ts";
+import type { SimRule, SimScenario, WebProof } from "../../types.ts";
 import { chatRoute, chatWidgetRules, phoneChatRoute } from "./chat-fixture.ts";
 import { as, at, button, css, fail, hang, older, replace, scenario, tap } from "./fixtures.ts";
 
@@ -30,21 +30,28 @@ const memory = {
   ],
   more: 0,
 };
-const card = (
-  name: string,
-  title: string,
-  covers: string[],
-  type: string,
-  state: unknown,
-  expect: string,
-  rules: ReadonlyArray<SimRule> = [],
-  steps: NonNullable<SimScenario["steps"]> = [],
-) =>
-  scenario(`card-${name}`, title, covers, open, {
-    setup: chatWidgetRules(type, state, title, rules),
-    steps,
-    expect,
-  });
+const card =
+  (
+    name: string,
+    title: string,
+    covers: string[],
+    type: string,
+    state: unknown,
+    expect: string,
+    rules: ReadonlyArray<SimRule> = [],
+    steps: NonNullable<SimScenario["steps"]> = [],
+    webProof?: WebProof,
+  ) =>
+  (person: SimScenario["as"]): SimScenario =>
+    as(
+      scenario(`card-${name}`, title, covers, open, {
+        setup: chatWidgetRules(type, state, title, rules, person),
+        steps,
+        expect,
+        ...(webProof ? { webProof } : {}),
+      }),
+      person,
+    );
 
 export const cards = {
   trouble: card(
@@ -96,8 +103,8 @@ export const cards = {
     ],
     "host_trouble",
     trouble,
-    "The studio's turns could not be retried.",
-    [fail(retry, "invalid_state", "The studio's turns could not be retried.")],
+    "contains:Avalon Flow isn't answering right now.",
+    [fail(retry, "unavailable", "Avalon Flow is unavailable.")],
     [tap(button("Try again"))],
   ),
   troubleOlder: card(
@@ -119,6 +126,13 @@ export const cards = {
     button("Copied"),
     [],
     [tap(button("Copy details"))],
+    {
+      preparePage: (page) =>
+        page
+          .context()
+          .grantPermissions(["clipboard-write"], { origin: new URL(page.url()).origin }),
+      steady: false,
+    },
   ),
   memory: card(
     "memory-bookkeeping-hidden",
@@ -128,7 +142,6 @@ export const cards = {
     memory,
     css('main:not(:has([aria-label="Memory changes"])) :is(textarea, [contenteditable="true"])'),
   ),
-} satisfies Record<string, SimScenario>;
+};
 
-export const cardAs = (name: keyof typeof cards, person: SimScenario["as"]) =>
-  as(cards[name], person);
+export const cardAs = (name: keyof typeof cards, person: SimScenario["as"]) => cards[name](person);

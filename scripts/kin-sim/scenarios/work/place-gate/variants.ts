@@ -2,7 +2,7 @@ import { fixture, phoneWork, failureAction, rule, type Fixture } from "../read-s
 
 const method = "kin.work.subscribe";
 type Place = "tasks" | "clients" | "docs" | "money";
-type State = "loading" | "slow" | "failed" | "refused";
+type State = "loading" | "slow" | "failed";
 
 export function placeGate(place: Place, state: State) {
   const title = place[0]!.toUpperCase() + place.slice(1);
@@ -42,18 +42,6 @@ export function placeGate(place: Place, state: State) {
         marker: {
           text: "Couldn't load tasks. Check your connection to the server and try again.",
           retry: true,
-        },
-      };
-      break;
-    case "refused":
-      branch = {
-        covers: [
-          `${phone}.refused`,
-          ...(place === "tasks" ? [`${web}.failed-state-tag-refused`, `${web}.notice-notice`] : []),
-        ],
-        rules: [rule(method, failureAction(method, "refused"))],
-        marker: {
-          text: place === "clients" ? "Clients isn't on for you" : "Only the owner can open this",
         },
       };
       break;

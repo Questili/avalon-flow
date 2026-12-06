@@ -73,7 +73,11 @@ async function beforeReconnect(sim: SimHandle) {
         cause: [
           {
             _tag: "Fail",
-            error: { _tag: "KinChatError", reason: "disabled", message: "Chat disabled" },
+            error: {
+              _tag: "KinChatError",
+              reason: "disabled",
+              message: "Avalon Flow is not running on this host.",
+            },
           },
         ],
       },
@@ -191,7 +195,7 @@ export const detailCases = {
     { label: "Pairing code" },
     {
       steps: [tap("Connect a server")],
-      rules: [reject("kin.orgs.list", "disabled", "No Kin on this host.")],
+      rules: [reject("kin.orgs.list", "disabled", "Avalon Flow is not running on this host.")],
     },
   ),
   "invite-spent": webCase(
@@ -325,12 +329,10 @@ export const detailCases = {
     {
       setup: async (sim) => {
         const route = await feedAt(sim, 2, 50);
-        await sim.addRule(
-          reject("kin.chat.history", "invalid_state", "Earlier history is not available."),
-        );
+        await sim.addRule(reject("kin.chat.history", "unavailable", "Avalon Flow is unavailable."));
         return route;
       },
-      hits: [chat + ":replace", "kin.chat.history:invalid_state"],
+      hits: [chat + ":replace", "kin.chat.history:unavailable"],
       steps: [tap("Load earlier")],
     },
   ),
@@ -412,11 +414,11 @@ export const detailCases = {
     "list-agent-open-failed",
     "Opening an agent from an empty inbox fails",
     [list("toast-error-problem")],
-    { text: "Unable to open the print desk chat." },
+    { text: "Avalon Flow is unavailable." },
     {
       rules: [
         replace(inbox, snapshot()),
-        reject("kin.chats.createDirect", "invalid_state", "Unable to open the print desk chat."),
+        reject("kin.chats.createDirect", "unavailable", "Avalon Flow is unavailable."),
       ],
       steps: [tap('css:[aria-label="Message Chief of staff"]')],
     },
@@ -448,11 +450,9 @@ export const detailCases = {
   "group-rename-failed": group(
     "group-rename-failed",
     "A group rename fails without losing the details",
-    "The printer's group name wasn't saved.",
+    "Avalon Flow is unavailable.",
     {
-      rules: [
-        reject("kin.groups.rename", "invalid_state", "The printer's group name wasn't saved."),
-      ],
+      rules: [reject("kin.groups.rename", "unavailable", "Avalon Flow is unavailable.")],
       steps: [
         tap("Rename group"),
         { do: "type", target: "Name", value: "Paper and ink planning" },

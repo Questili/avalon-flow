@@ -46,8 +46,8 @@ export function taskAudience(state: "choices" | "pending" | "refused") {
               kind: "fail",
               error: {
                 _tag: "KinChatError",
-                reason: "not_allowed",
-                message: "The studio kept this task private.",
+                reason: "unavailable",
+                message: "Avalon Flow is unavailable.",
               },
             },
         { keys: ["W-1"], shared: true },

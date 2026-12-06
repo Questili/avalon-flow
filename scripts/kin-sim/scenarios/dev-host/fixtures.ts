@@ -1,4 +1,6 @@
-import type { SimRule, SimScenario } from "../../types.ts";
+import { AuthKinChatScope, authScopeRequiredResponse } from "@t3tools/contracts";
+import { deviceScopeError } from "../../faults/authorization.ts";
+import type { SimRule, SimScenario, WebProof } from "../../types.ts";
 
 export const hostRoute = "/kin?settings=host";
 export const memoryRoute = "/kin?settings=memory";
@@ -13,8 +15,12 @@ export const wait = (target: string) => ({ do: "wait", target }) as const;
 export const scroll = (target: string) => ({ do: "scroll", target }) as const;
 export const type = (target: string, value: string) => ({ do: "type", target, value }) as const;
 
-export const role = (kind: string, name: string) => `role=${kind}:${name}`;
+export const role = (kind: string, name: string) => `role:${kind}:${name}`;
 export const button = (name: string) => role("button", name);
+export const developerShortcut: NonNullable<WebProof["preparePage"]> = async (page) => {
+  const mac = await page.evaluate(() => /Mac/.test(navigator.platform));
+  await page.keyboard.press(`${mac ? "Meta" : "Control"}+Alt+Shift+KeyD`);
+};
 export const css = (selector: string) => `css=${selector}`;
 
 export function replace(method: string, value: unknown, payloadContains?: unknown): SimRule {
@@ -37,11 +43,35 @@ export function defect(method: string, message = "The simulated read failed."): 
   return { id: `${method}.defect`, match: { method }, action: { kind: "defect", message } };
 }
 
+export const awaitRule =
+  (rule: SimRule): NonNullable<WebProof["afterSteps"]> =>
+  async (sim) => {
+    const signal = AbortSignal.timeout(8000);
+    const events = await sim.events?.(signal);
+    try {
+      if (((await sim.state()).ruleHits?.[rule.id] ?? 0) > 0) return;
+      if (events)
+        for await (const event of events) {
+          if (event.kind === "rule" && event.rule === rule.id) return;
+        }
+      throw new Error(`Rule did not hit: ${rule.id}`);
+    } finally {
+      await events?.return(undefined);
+    }
+  };
+
 export const older = (method: string) => defect(method, `Unknown request tag: ${method}`);
 
 export function fail(
   method: string,
-  reason: "unavailable" | "not_allowed" | "not_found" | "conflict" | "invalid_state" | "device",
+  reason:
+    | "unavailable"
+    | "not_allowed"
+    | "not_found"
+    | "conflict"
+    | "invalid_state"
+    | "device"
+    | "owner-level",
   message: string,
   payloadContains?: unknown,
 ): SimRule {
@@ -52,8 +82,14 @@ export function fail(
       kind: "fail",
       error:
         reason === "device"
-          ? { _tag: "EnvironmentAuthorizationError", requiredScope: "kin:chat", message }
-          : { _tag: "KinChatError", reason, message },
+          ? deviceScopeError(method)
+          : reason === "owner-level"
+            ? {
+                _tag: "EnvironmentAuthorizationError",
+                ...authScopeRequiredResponse(AuthKinChatScope),
+                message,
+              }
+            : { _tag: "KinChatError", reason, message },
     },
   };
 }
@@ -69,9 +105,10 @@ export function scenario(
     readonly expect?: string;
     readonly setup?: NonNullable<SimScenario["setup"]>;
     readonly motion?: boolean;
+    readonly webProof?: WebProof;
   } = {},
 ): SimScenario {
-  const { expect, ...rest } = options;
+  const { expect, steps, webProof, ...rest } = options;
   return {
     id: `dev-host.${name}`,
     title,
@@ -79,6 +116,11 @@ export function scenario(
     as: "owner",
     open,
     ...rest,
+    ...(open.web === undefined
+      ? steps
+        ? { steps }
+        : {}
+      : { webProof: { ...webProof, ...(steps ? { steps } : {}) } }),
     settle: expect === undefined ? "idle" : { text: expect },
   };
 }

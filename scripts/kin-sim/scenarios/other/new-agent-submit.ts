@@ -21,9 +21,9 @@ export const agentCreateFailure = {
   id: "other.new-agent.failed",
   title: "New agent: the host rejects the create request",
   covers: ["web.new-edit-agent-dialog.banner-error"],
-  rules: [readFault(method, "invalid")],
+  rules: [readFault(method, "busy")],
   steps,
-  settle: { text: "This studio is missing a required setting." },
+  settle: { text: "Avalon Flow is unavailable." },
 } satisfies SimScenario;
 
 export const agentCreatePending = {

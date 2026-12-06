@@ -7,5 +7,5 @@ export default scenario({
   covers: ["web.doc-reader.menu-4", "web.doc-reader.variant-change-by-hand-props-onedit-null"],
   open: { web: docWeb, phone: docPhone + " → Goal → actions" },
   steps: [tap(button("Section actions"))],
-  settle: { text: "menuitem=Change this" },
+  settle: { text: "role:menuitem:Change this" },
 });

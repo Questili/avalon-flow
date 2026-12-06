@@ -1,6 +1,8 @@
 import type { KinDealStagesResult } from "@t3tools/contracts";
 import { stages } from "./deal-fixtures.ts";
 import {
+  disabled,
+  checkDisabled,
   fail,
   fill,
   hold,
@@ -9,7 +11,6 @@ import {
   reply,
   scene,
   scrollTo,
-  see,
   stagesRoute,
   tap,
 } from "./shared.ts";
@@ -20,8 +21,8 @@ const data = { stages, rev: 1, open: { "in-talks": 2 }, can: true } satisfies Ki
 const stageReply = (patch: Partial<KinDealStagesResult> = {}) =>
   reply("kin.work.dealStages", { ...data, quietDays: 14, ...patch });
 const edit = tap("Edit stage: In talks");
-const moveTo = 'role=combobox[name="Move them to"]';
-const quiet = 'role=combobox[name="Days before a deal is quiet"]';
+const moveTo = "role:combobox:Move them to";
+const quiet = "role:combobox:Days before a deal is quiet";
 const saved = "kin.work.setDealStages";
 
 export const ownerStages = scene("stages-owner", {
@@ -46,7 +47,7 @@ export const removal = scene("stages-remove-picker", {
   open,
   rules: [stageReply()],
   steps: [edit, tap("Remove stage"), tap(moveTo)],
-  settle: 'role=option[name="Proposal"]',
+  settle: "role:option:Proposal",
 });
 
 export const pendingEdit = scene("stages-edit-pending", {
@@ -62,10 +63,10 @@ export const pendingEdit = scene("stages-edit-pending", {
     edit,
     fill("Name", "Discussing paper samples"),
     tap("Save stage"),
-    see('role=button[name="Move up"][disabled=true]'),
-    see('role=button[name="Move down"][disabled=true]'),
+    checkDisabled("button:Move up"),
+    checkDisabled("button:Move down"),
   ],
-  settle: 'role=button[name="Remove stage"][disabled=true]',
+  settle: [disabled("button:Remove stage")],
 });
 
 export const pendingQuiet = scene("stages-quiet-pending", {
@@ -73,8 +74,8 @@ export const pendingQuiet = scene("stages-quiet-pending", {
   covers: webStage("pending-kin-deal-quiet-days"),
   open,
   rules: [stageReply(), hold("kin.work.setDealQuietDays")],
-  steps: [tap(quiet), tap('role=option[name="21 days"]'), scrollTo("Quiet deals")],
-  settle: quiet + "[disabled=true]",
+  steps: [tap(quiet), tap("role:option:21 days"), scrollTo("Quiet deals")],
+  settle: [disabled(quiet)],
 });
 
 export const failedEdit = scene("stages-edit-failed", {
@@ -83,10 +84,11 @@ export const failedEdit = scene("stages-edit-failed", {
   open,
   rules: [
     stageReply(),
-    fail(saved, "invalid_state", "This stage name is reserved for closed deals."),
+    fail(saved, "conflict", "Someone changed the stages since you opened them. Look again."),
   ],
   steps: [edit, fill("Name", "Archived samples"), tap("Save stage")],
-  settle: "This stage name is reserved for closed deals.",
+  settle:
+    "This changed while you were looking at it. Here is the latest, so check it and try again.",
 });
 
 export const failedQuiet = scene("stages-quiet-failed", {
@@ -95,12 +97,8 @@ export const failedQuiet = scene("stages-quiet-failed", {
   open,
   rules: [
     stageReply(),
-    fail(
-      "kin.work.setDealQuietDays",
-      "invalid_state",
-      "The quiet period could not be changed today.",
-    ),
+    fail("kin.work.setDealQuietDays", "unavailable", "Avalon Flow is unavailable."),
   ],
-  steps: [tap(quiet), tap('role=option[name="21 days"]')],
-  settle: "The quiet period could not be changed today.",
+  steps: [tap(quiet), tap("role:option:21 days")],
+  settle: "contains:Avalon Flow isn't answering right now.",
 });

@@ -4,7 +4,7 @@ import { tasks } from "../surfaces.ts";
 
 const key = "W-1";
 const title = "Design the booking flow screens";
-const gone = "This task moved to another project while you were looking at it.";
+const gone = "Avalon Flow is unavailable.";
 
 export function listRow(
   mode: "tick" | "pending" | "failed" | "undo" | "urgent" | "read-only" | "private" | "suggested",
@@ -86,7 +86,7 @@ export function listRow(
                   "kin.work.update",
                   {
                     kind: "fail",
-                    error: { _tag: "KinChatError", reason: "invalid_state", message: gone },
+                    error: { _tag: "KinChatError", reason: "unavailable", message: gone },
                   },
                   { key, state: "done" },
                 ),

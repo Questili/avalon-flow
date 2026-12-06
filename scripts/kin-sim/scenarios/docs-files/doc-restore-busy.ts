@@ -1,0 +1,20 @@
+import { docPhone, docWeb, reviseBrief } from "./doc-fixtures.ts";
+import { button, failure, scenario, tap } from "./support.ts";
+
+export default scenario({
+  id: "docs-files.doc-restore-busy",
+  title: "The host is unavailable while restoring an old version",
+  covers: [
+    "web.doc-page.banner-error",
+    "phone.doc.restore-problem",
+    "phone.doc-history.restore-problem",
+  ],
+  open: { web: docWeb + "&v=1", phone: docPhone + " → History → version 1 → Restore → Confirm" },
+  setup: reviseBrief,
+  rules: [failure("kin.docs.restore", "busy")],
+  steps: [
+    tap(button("Restore this version")),
+    tap("css=[role=alertdialog] button[aria-busy=false]"),
+  ],
+  settle: { text: "contains:Avalon Flow isn't answering right now." },
+});
