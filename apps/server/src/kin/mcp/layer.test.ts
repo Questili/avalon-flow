@@ -2108,6 +2108,20 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           });
         const workerIssued = yield* issueFor("worker-thread");
         assert.strictEqual(workerIssued.config.endpoint, "http://127.0.0.1:43123/mcp");
+        // A task under the lead whose run backs no turn: confined, recorded as the worker's no-turn case.
+        yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
+            parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
+          VALUES ('stray-task', ${threadId}, 'run-of-no-wakeup', 'invented-node', 'codex',
+            'stray-thread', 'app_owned', 'running', '1970-01-01T00:00:00.000Z', '{}')`;
+        const stray = yield* open(
+          "/mcp",
+          (yield* issueFor("stray-thread")).config.authorizationHeader,
+        );
+        assert.include(yield* stray.call("t3_thread_read", { threadId }), SHARED_REFUSAL);
+        assert.deepStrictEqual(
+          yield* sql`SELECT rule, detail, place FROM kin_gate_hits WHERE rule = 'tool.no_turn'`,
+          [{ rule: "tool.no_turn", detail: "worker", place: "delegated" }],
+        );
         const plain = yield* open("/mcp", ordinary.config.authorizationHeader);
         // A thread no lead's tree holds gets T3's endpoint exactly, with what T3 adds later: the
         // same list, calls and search as with Kin off.

@@ -42,6 +42,7 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { hasDesktopWindowChrome, kinWindowFullscreen } from "../kin/kinDesktopWindow";
+import { KinDeveloperHost } from "../kin/KinDeveloper";
 import { kinListShownAt } from "../kin/kinListSwitch";
 import { KinSidebar } from "../kin/KinSidebar";
 import { KIN_WEB_ONLY } from "../kin/kinWebOnly";
@@ -518,6 +519,7 @@ export function AppSidebarLayout({
           </>
         ) : null}
         {children}
+        <KinDeveloperHost />
         {kinOnly ? null : <BackgroundThreadAnnouncer />}
         <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}

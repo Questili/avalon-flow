@@ -207,7 +207,8 @@ import {
   KinPendingRow,
   KinSystemRow,
 } from "./KinMessageRows";
-import { KinDeveloperTurnHint } from "./KinDeveloper";
+import { useKinDeveloperHints } from "./KinDeveloper";
+import { kinDeveloperUnanswered } from "@t3tools/client-runtime/kin/kinDeveloper";
 import { useKinPresenceNow, useNowMinuteMs } from "./useKinClock";
 import { KinStandInLine } from "./KinStandInLine";
 import { KIN_COMPOSER_ATTRIBUTE } from "./KinPageLine";
@@ -1065,6 +1066,8 @@ function KinChatFeed(props: {
     return "queued";
   };
 
+  const developerHints = useKinDeveloperHints(props.environmentId);
+  const unanswered = developerHints ? kinDeveloperUnanswered(props.chat.value.messages) : null;
   const renderMessage = (
     item: Extract<KinFeedRow, { readonly type: "message" }>,
     group?: Extract<KinChatRow, { readonly type: "cards" }>,
@@ -1107,6 +1110,11 @@ function KinChatFeed(props: {
         }
         previewKey={previewKey}
         connected={props.connected}
+        developer={
+          unanswered === null
+            ? null
+            : { chatId: props.chatId, unanswered: unanswered.has(message.messageId) }
+        }
         {...(group === undefined
           ? {}
           : {
@@ -1331,7 +1339,7 @@ function KinChatFeed(props: {
           )
         }
         // Both reach rows only through renderItem, which the list doesn't watch.
-        extraData={[marked, streamed.widgets, streamed.reactions, canReact, display]}
+        extraData={[marked, streamed.widgets, streamed.reactions, canReact, display, unanswered]}
         estimatedItemSize={72}
         recycleItems={false}
         alignItemsAtEnd
@@ -1348,11 +1356,6 @@ function KinChatFeed(props: {
         ListEmptyComponent={empty}
         ListFooterComponent={
           <>
-            <KinDeveloperTurnHint
-              environmentId={props.environmentId}
-              orgId={props.orgId}
-              messages={props.chat.value.messages}
-            />
             <KinPresenceLines
               environmentId={props.environmentId}
               presence={props.presence}

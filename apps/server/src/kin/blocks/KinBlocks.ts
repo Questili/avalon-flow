@@ -1,5 +1,6 @@
 import {
   KIN_BLOCK_DETAIL_CODES,
+  KIN_BLOCK_NOTE_RULES,
   type KinBlockDetail,
   type KinChatId,
   type KinAgentId,
@@ -221,7 +222,7 @@ const top = Effect.fn("KinBlocks.top")(function* (orgId: KinOrgId, sinceDays: nu
     count: number;
   }>`
     SELECT rule, attempted, place, detail, COUNT(*) AS count FROM kin_gate_hits
-    WHERE org_id = ${orgId} AND at >= ${since}
+    WHERE org_id = ${orgId} AND at >= ${since} AND rule NOT IN ${sql.in(KIN_BLOCK_NOTE_RULES)}
     GROUP BY rule, attempted, place, detail ORDER BY count DESC, rule, attempted, place, detail`;
 });
 

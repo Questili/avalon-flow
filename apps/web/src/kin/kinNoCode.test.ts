@@ -174,6 +174,7 @@ describe("the Kin web app's settings", () => {
           "keybinding-workspace.focusPrevious",
           "keybinding-navigation.back",
           "keybinding-navigation.forward",
+          "keybinding-kin.developer",
           "keybinding-sidebar.toggle",
           "keybinding-kin.switchList",
           "keybinding-themeEditor.toggle",

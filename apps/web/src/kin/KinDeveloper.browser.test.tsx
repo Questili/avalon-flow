@@ -2,14 +2,14 @@ import {
   EnvironmentId,
   KinAgentId,
   KinChatId,
-  KinMemberId,
+  KinMessageId,
   KinOrgId,
   KinPersonId,
   KinWakeupId,
-  ThreadId,
   type KinBlock,
   type KinBlockGroup,
-  type KinBlocksRecentInput,
+  type KinWhyEntry,
+  type KinWhyHealthEntry,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -19,117 +19,204 @@ import "~/index.css";
 
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
-import { KinDeveloperHost, KinDeveloperSetting, KinDeveloperTurnHint } from "./KinDeveloper";
 import {
+  KinDeveloperHost,
+  KinDeveloperRowHint,
+  KinDeveloperSetting,
+  useKinDeveloperHints,
+} from "./KinDeveloper";
+import {
+  kinDeveloperEnvironmentAtom,
   kinDeveloperMarkerHiddenAtom,
   kinDeveloperOnAtom,
   kinDeveloperPanelAtom,
   setKinDeveloperOn,
+  toggleKinDeveloperPanel,
 } from "./kinDeveloperState";
 
 const environmentId = EnvironmentId.make("env-1");
 const orgId = KinOrgId.make("org-1");
+const chatId = KinChatId.make("chat-1");
 
 const host = vi.hoisted(() => ({
   permitted: true,
+  connected: true,
   groups: [] as ReadonlyArray<KinBlockGroup>,
-  recent: [] as ReadonlyArray<{
-    input: Partial<KinBlocksRecentInput>;
-    blocks: ReadonlyArray<KinBlock>;
-  }>,
-  asked: [] as Array<KinBlocksRecentInput>,
+  blocks: [] as ReadonlyArray<KinBlock>,
+  why: {} as Record<string, ReadonlyArray<KinWhyEntry>>,
+  health: [] as ReadonlyArray<KinWhyHealthEntry>,
+  asked: [] as Array<{ readonly read: string; readonly input: unknown }>,
+  permissionReads: 0,
 }));
 
 vi.mock(import("../state/use-atom-command"), () => ({ useAtomCommand: () => vi.fn() }) as never);
 vi.mock(import("@tanstack/react-router"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useParams: (() => ({ environmentId: "env-1", chatId: "chat-1" })) as never,
+  useParams: (() => ({ environmentId: "env-1", orgId: "org-1", chatId: "chat-1" })) as never,
+  Link: ((props: { readonly children: unknown }) => (
+    <a href="#chat">{props.children as never}</a>
+  )) as never,
 }));
-vi.mock(
-  import("./useKinHost"),
-  () =>
-    ({
-      useKinHost: () => ({ _tag: "host" }),
-      kinHostTarget: () => ({ environmentId: "env-1", orgId: "org-1" }),
-    }) as never,
-);
+vi.mock(import("./useKinHost"), async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    useKinHost: () => ({ _tag: "host", environmentId: "env-1" }),
+    kinRouteHostAtom: () =>
+      Atom.make(() => ({
+        _tag: "host",
+        environmentId: "env-1",
+        connected: host.connected,
+        probe: { _tag: "ready", orgs: { me: [{ orgId: "org-1" }] } },
+      })),
+  } as never;
+});
 vi.mock(import("./kinClient"), () => {
-  const answer = (value: unknown) => Atom.make(AsyncResult.success(value));
-  const matches = (want: Partial<KinBlocksRecentInput>, input: KinBlocksRecentInput) =>
-    (Object.keys(want) as Array<keyof KinBlocksRecentInput>).every(
-      (key) => JSON.stringify(want[key]) === JSON.stringify(input[key]),
-    );
+  const answer = (read: string, input: unknown, value: unknown) => {
+    host.asked.push({ read, input });
+    return Atom.make(AsyncResult.success(value));
+  };
+  const why = (read: string) => (request: { input: { chatId?: string } }) =>
+    answer(read, request.input, { entries: host.why[read] ?? [], next: null });
   return {
     kinClient: {
-      blocksTopRead: { permissionAtom: () => Atom.make(host.permitted) },
-      blocksTop: () => answer({ groups: host.groups }),
-      blocksRecent: ({ input }: { input: KinBlocksRecentInput }) => {
-        host.asked.push(input);
-        const found = host.recent.find((one) => matches(one.input, input));
-        return answer({ blocks: found?.blocks ?? [], next: null });
+      blocksTopRead: {
+        permissionAtom: () => {
+          host.permissionReads++;
+          return Atom.make(host.permitted);
+        },
       },
+      blocksTop: ({ input }: { input: unknown }) => answer("top", input, { groups: host.groups }),
+      blocksRecent: ({ input }: { input: unknown }) =>
+        answer("recent", input, { blocks: host.blocks, next: null }),
       blocksRecentRead: {},
+      whyTurns: why("turns"),
+      whyTurnsRead: {},
+      whyPush: why("push"),
+      whyPushRead: {},
+      whyTriggers: why("triggers"),
+      whyTriggersRead: {},
+      whyHeld: why("held"),
+      whyHeldRead: {},
+      whyChat: why("chat"),
+      whyChatRead: {},
+      whyHealth: ({ input }: { input: unknown }) =>
+        answer("health", input, { entries: host.health, next: null }),
+      whyHealthRead: {},
+      inbox: () =>
+        Atom.make(
+          AsyncResult.success({ value: { chats: [{ chatId: "chat-1", title: "Launch plan" }] } }),
+        ),
     },
   } as never;
 });
 
-// Invented blocks of an invented agent and teammate.
+// Invented people, agents and records.
+const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 11, 5, 9, minute));
 const growth = { agentId: KinAgentId.make("growth"), name: "Growth" };
 const zoya = { personId: KinPersonId.make("zoya"), name: "Zoya" };
-const block = (seq: number, rule: string, attempted: string, turn: string): KinBlock => ({
-  seq,
-  at: DateTime.makeUnsafe(Date.UTC(2026, 11, 5, 9, seq)),
-  rule,
-  attempted,
-  place: "shared",
-  agent: growth,
-  person: zoya,
-  wakeupId: KinWakeupId.make(turn),
+const block = (seq: number, rule: string, attempted: string, extra: Partial<KinBlock> = {}) =>
+  ({
+    seq,
+    at: at(seq),
+    rule,
+    attempted,
+    place: "shared",
+    agent: growth,
+    person: zoya,
+    wakeupId: KinWakeupId.make("w-2"),
+    ...extra,
+  }) as KinBlock;
+const row = (id: string, fields: Partial<KinWhyEntry>): KinWhyEntry => ({
+  kind: "turn",
+  id: id as KinWhyEntry["id"],
+  code: "unknown",
+  subject: null,
+  platform: null,
+  pushOutcome: null,
+  httpStatus: null,
+  at: at(10),
+  until: null,
+  chatId: null,
+  messageId: null,
+  eventId: null,
+  wakeupId: null,
+  agentId: null,
+  agentName: null,
+  targetAgentId: null,
+  targetAgentName: null,
+  personId: null,
+  personName: null,
+  attempts: null,
+  startedAt: null,
+  endedAt: null,
+  ...fields,
 });
 
 function seed(permitted = true) {
-  const reset = resetOnDispose();
   host.permitted = permitted;
+  host.connected = true;
   host.asked = [];
+  host.permissionReads = 0;
   host.groups = [
     { rule: "session.outside", attempted: "shell", place: "shared", count: 2 },
     { rule: "tool.later", attempted: "kin_memory_write", place: "owner", count: 1 },
   ];
-  host.recent = [
+  host.blocks = [
+    block(5, "hold.quiet", "notice", {
+      wakeupId: null,
+      chatId,
+      detail: "silent",
+      releaseAt: DateTime.makeUnsafe(Date.UTC(2026, 11, 6, 7)),
+    }),
+    block(4, "cap.daily", "turn", { detail: "silent", releaseAt: null }),
+    block(3, "memory.claim", "memory_write", { chatId }),
+  ];
+  host.why = {
+    turns: [
+      row("t-1", { kind: "turn", code: "timed_out", agentName: "Growth", chatId, attempts: 2 }),
+      row("m-1", { kind: "message", code: "reach_restricted", personName: "Zoya", chatId }),
+    ],
+    push: [
+      row("p-1", {
+        kind: "push",
+        code: "no_device",
+        pushOutcome: "skipped",
+        personName: "Zoya",
+        chatId,
+      }),
+      row("p-2", {
+        kind: "push",
+        code: "gateway_error",
+        pushOutcome: "failed",
+        platform: "android",
+        httpStatus: 503,
+      }),
+    ],
+    triggers: [row("s-1", { kind: "trigger", code: "nothing_new", subject: "check_in" })],
+    held: [
+      row("h-1", {
+        kind: "held_post",
+        code: "quiet_hours",
+        until: DateTime.makeUnsafe(Date.UTC(2026, 11, 6, 7)),
+      }),
+    ],
+    chat: [row("c-1", { kind: "turn", code: "skipped_reply", chatId })],
+  };
+  host.health = [
     {
-      input: { rule: "session.outside" },
-      blocks: [
-        block(2, "session.outside", "shell", "w-1"),
-        block(1, "session.outside", "shell", "w-1"),
-      ],
-    },
-    {
-      input: { chatId: KinChatId.make("chat-1"), wakeupId: KinWakeupId.make("w-2") },
-      blocks: [block(4, "tool.shared", "kin_memory_write", "w-2")],
-    },
-    {
-      input: { wakeupId: KinWakeupId.make("w-2") },
-      blocks: [
-        block(4, "tool.shared", "kin_memory_write", "w-2"),
-        block(3, "tool.shared", "web_fetch", "w-2"),
-      ],
-    },
-    {
-      input: { chatId: KinChatId.make("chat-1") },
-      blocks: [
-        {
-          ...block(5, "hold.quiet", "notice", "w-3"),
-          wakeupId: null,
-          chatId: KinChatId.make("chat-1"),
-          detail: "silent",
-          releaseAt: DateTime.makeUnsafe(Date.UTC(2026, 11, 6, 7)),
-        },
-        block(4, "tool.shared", "kin_memory_write", "w-2"),
-        block(2, "session.outside", "shell", "w-1"),
-      ],
+      kind: "scheduled_runs",
+      id: "zoya" as KinWhyHealthEntry["id"],
+      code: "allowance",
+      used: 20,
+      limit: 20,
+      resetsAt: DateTime.makeUnsafe(Date.UTC(2026, 11, 6, 0)),
+      at: null,
+      personId: zoya.personId,
+      personName: "Zoya",
+      providerId: null,
     },
   ];
-  return reset;
+  return resetOnDispose();
 }
 
 /** Developer mode back off on this device when the test ends. */
@@ -138,80 +225,158 @@ const resetOnDispose = (): Disposable => ({
     appAtomRegistry.set(kinDeveloperOnAtom, false);
     appAtomRegistry.set(kinDeveloperPanelAtom, null);
     appAtomRegistry.set(kinDeveloperMarkerHiddenAtom, false);
+    appAtomRegistry.set(kinDeveloperEnvironmentAtom, null);
     window.localStorage.clear();
   },
 });
 
-const agentSaid = (turn: string) => ({
-  seq: 7,
-  sourceWakeupId: KinWakeupId.make(turn),
-  author: {
-    _tag: "agent" as const,
-    agentId: growth.agentId,
-    memberId: KinMemberId.make("m-growth"),
-    ownerPersonId: KinPersonId.make("owner"),
-    threadId: ThreadId.make("thread-1"),
-  },
-});
+const asked = (read: string) =>
+  host.asked.filter((one) => one.read === read).map((one) => one.input);
+
+function HintProbe() {
+  return <span>{useKinDeveloperHints(environmentId) ? "hints on" : "hints off"}</span>;
+}
 
 describe("the developer panel", () => {
-  it("shows nothing until developer mode is on, then counts, explains and turns off", async () => {
+  it("costs nothing while developer mode is off", async () => {
     using _reset = seed();
     await using screen = await render(
       <AppAtomRegistryProvider>
         <KinDeveloperHost />
+        <HintProbe />
       </AppAtomRegistryProvider>,
     );
-    expect(screen.container.textContent).toBe("");
+    await expect.element(page.getByText("hints off")).toBeVisible();
+    expect(screen.container.textContent).toBe("hints off");
+    expect(host.asked).toEqual([]);
+    expect(host.permissionReads).toBe(0);
+  });
 
+  it("counts blocks, keeps claims apart, and turns off", async () => {
+    using _reset = seed();
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <KinDeveloperHost />
+      </AppAtomRegistryProvider>,
+    );
     setKinDeveloperOn(true);
     expect(window.localStorage.getItem("t3code:kin:developer")).toBe("1");
-    const marker = page.getByRole("button", { name: "3 blocks in the last 24 hours" });
-    await userEvent.click(marker);
+    await userEvent.click(page.getByRole("button", { name: "3 blocks in the last 24 hours" }));
 
-    const top = page.getByRole("region", { name: "Top blocks" });
-    await expect.element(top.getByText("Read outside content")).toBeVisible();
-    await expect.element(top.getByText("a shell command in a shared chat, 2 times")).toBeVisible();
-    // A rule this app doesn't know shows its raw id.
-    await expect.element(top.getByText("tool.later", { exact: true })).toBeVisible();
+    const blocks = page.getByRole("region", { name: "Blocks" });
+    await expect.element(blocks.getByText("Read outside content")).toBeVisible();
+    await expect.element(blocks.getByText("tool.later", { exact: true })).toBeVisible();
     await expect.element(page.getByText(/kept seven days and hold no message text/)).toBeVisible();
-
-    await userEvent.click(top.getByRole("button", { name: /Read outside content/ }));
-    await expect
-      .element(top.getByText(/What they were told: “Blocked: this turn read outside content/))
-      .toBeVisible();
-    await expect.element(top.getByText(/Growth · Zoya · Turn w-1/).first()).toBeVisible();
 
     await userEvent.click(page.getByRole("button", { name: "This chat" }));
     const chat = page.getByRole("region", { name: "This chat" });
-    await expect.element(chat.getByText("Shared chat")).toBeVisible();
+    await expect.element(chat.getByText("Reply skipped")).toBeVisible();
     await expect.element(chat.getByText("Quiet hours", { exact: true })).toBeVisible();
-    await expect.element(chat.getByText(/Scheduled to release at/)).toBeVisible();
-    await expect.element(chat.getByText("kin_memory_write in a shared chat")).toBeVisible();
-    await expect.element(chat.getByText("Read outside content")).toBeVisible();
+    await expect.element(chat.getByText(/^Releases at /)).toBeVisible();
+    await expect.element(chat.getByText("No set time")).toBeVisible();
+    await expect.element(chat.getByText("Not a refusal")).toBeVisible();
+    await expect.element(chat.getByText("Launch plan").first()).toBeVisible();
+    expect(asked("chat")).toContainEqual({ orgId, chatId });
+    expect(asked("recent")).toContainEqual({ orgId, days: 7, chatId });
+    expect(window.localStorage.getItem("t3code:kin:developer-section")).toBe("chat");
 
     await userEvent.click(page.getByRole("button", { name: "Turn off developer mode" }));
-    await expect.element(marker).not.toBeInTheDocument();
+    await expect.element(chat).not.toBeInTheDocument();
     expect(window.localStorage.getItem("t3code:kin:developer")).toBeNull();
   });
 
-  it("says when nothing was blocked, and lets the marker be put away until reload", async () => {
+  it("answers why: turns, messages, notifications, scheduled runs, holds and allowances", async () => {
     using _reset = seed();
-    host.groups = [];
     setKinDeveloperOn(true);
     await using _screen = await render(
       <AppAtomRegistryProvider>
         <KinDeveloperHost />
       </AppAtomRegistryProvider>,
     );
-    await userEvent.click(page.getByRole("button", { name: "0 blocks in the last 24 hours" }));
-    await expect.element(page.getByText("Nothing was blocked in this time.")).toBeVisible();
-    await userEvent.keyboard("{Escape}");
-    await userEvent.click(page.getByRole("button", { name: "Hide until reload" }));
+    toggleKinDeveloperPanel();
+    const open = async (label: string) => {
+      await userEvent.click(page.getByRole("button", { name: label, exact: true }));
+      return page.getByRole("region", { name: label });
+    };
+    const turns = await open("Turns");
+    await expect.element(turns.getByText("Timed out")).toBeVisible();
+    await expect.element(turns.getByText(/2 attempts/)).toBeVisible();
+    await expect.element(turns.getByText("Agent not reachable")).not.toBeInTheDocument();
+
+    const messages = await open("No turn");
+    await expect.element(messages.getByText("Agent not reachable")).toBeVisible();
+
+    const push = await open("Notifications");
+    await expect.element(push.getByText("No registered device")).toBeVisible();
     await expect
-      .element(page.getByRole("button", { name: "0 blocks in the last 24 hours" }))
-      .not.toBeInTheDocument();
-    expect(appAtomRegistry.get(kinDeveloperOnAtom)).toBe(true);
+      .element(push.getByText(/Send refused · Android · Gateway answered 503/))
+      .toBeVisible();
+
+    const scheduled = await open("Scheduled");
+    await expect.element(scheduled.getByText("Nothing new")).toBeVisible();
+    await expect.element(scheduled.getByText("Check-in")).toBeVisible();
+
+    const held = await open("Held");
+    await expect.element(held.getByText(/^Held until /)).toBeVisible();
+
+    const allowances = await open("Allowances");
+    await expect.element(allowances.getByText("Scheduled runs today")).toBeVisible();
+    await expect.element(allowances.getByText("20 of 20")).toBeVisible();
+    expect(window.localStorage.getItem("t3code:kin:developer-section")).toBe("allowances");
+
+    toggleKinDeveloperPanel();
+    await expect.element(allowances).not.toBeInTheDocument();
+    toggleKinDeveloperPanel();
+    await expect.element(page.getByRole("region", { name: "Allowances" })).toBeVisible();
+  });
+
+  it("opens on one reply or one unanswered message from its hint", async () => {
+    using _reset = seed();
+    setKinDeveloperOn(true);
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <KinDeveloperHost />
+        <KinDeveloperRowHint
+          environmentId={environmentId}
+          chatId={chatId}
+          wakeupId={KinWakeupId.make("w-2")}
+          messageId={KinMessageId.make("m-9")}
+        />
+        <KinDeveloperRowHint
+          environmentId={environmentId}
+          chatId={chatId}
+          wakeupId={null}
+          messageId={KinMessageId.make("m-7")}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: "What happened in this reply" }));
+    const chat = page.getByRole("region", { name: "This chat" });
+    await expect
+      .element(chat.getByRole("button", { name: "This reply" }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(asked("chat")).toContainEqual({ orgId, chatId, wakeupId: "w-2" });
+    expect(asked("recent")).toContainEqual({ orgId, days: 7, chatId, wakeupId: "w-2" });
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.click(page.getByRole("button", { name: "Why no reply" }));
+    await expect
+      .element(page.getByRole("button", { name: "This message" }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(asked("chat")).toContainEqual({ orgId, chatId, messageId: "m-7" });
+  });
+
+  it("says it is reconnecting instead of passing old rows off as current", async () => {
+    using _reset = seed();
+    host.connected = false;
+    setKinDeveloperOn(true);
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <KinDeveloperHost />
+      </AppAtomRegistryProvider>,
+    );
+    toggleKinDeveloperPanel();
+    await expect.element(page.getByText(/^Reconnecting to env-1\./)).toBeVisible();
   });
 
   it("is invisible to a teammate, even with the switch left on", async () => {
@@ -221,42 +386,12 @@ describe("the developer panel", () => {
       <AppAtomRegistryProvider>
         <KinDeveloperHost />
         <KinDeveloperSetting environmentId={environmentId} />
-        <KinDeveloperTurnHint
-          environmentId={environmentId}
-          orgId={orgId}
-          messages={[agentSaid("w-2")]}
-        />
+        <HintProbe />
       </AppAtomRegistryProvider>,
     );
-    expect(screen.container.textContent).toBe("");
+    await expect.element(page.getByText("hints off")).toBeVisible();
+    expect(screen.container.textContent).toBe("hints off");
     expect(host.asked).toEqual([]);
-  });
-
-  it("marks the latest reply's blocks and opens the panel on that reply", async () => {
-    using _reset = seed();
-    setKinDeveloperOn(true);
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <KinDeveloperHost />
-        <KinDeveloperTurnHint
-          environmentId={environmentId}
-          orgId={orgId}
-          messages={[agentSaid("w-2")]}
-        />
-      </AppAtomRegistryProvider>,
-    );
-    await userEvent.click(
-      page.getByRole("button", { name: "2 things were blocked in this reply" }),
-    );
-    const chat = page.getByRole("region", { name: "This chat" });
-    await expect
-      .element(chat.getByRole("button", { name: "This reply" }))
-      .toHaveAttribute("aria-pressed", "true");
-    await expect.element(chat.getByText("kin_memory_write in a shared chat")).toBeVisible();
-    expect(host.asked).toContainEqual({ orgId, days: 7, chatId: "chat-1", wakeupId: "w-2" });
-
-    await userEvent.click(chat.getByRole("button", { name: "Whole chat" }));
-    await expect.element(chat.getByText("Read outside content")).toBeVisible();
   });
 
   it("offers the switch in Settings for the owner level", async () => {

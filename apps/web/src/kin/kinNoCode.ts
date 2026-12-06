@@ -109,6 +109,7 @@ export const KIN_CODING_SETTING_ROWS: ReadonlySet<string> = new Set([
 const KIN_APP_KEYS: ReadonlySet<string> = new Set([
   "commandPalette.toggle",
   "kin.switchList",
+  "kin.developer",
   "sidebar.toggle",
   "navigation.back",
   "navigation.forward",

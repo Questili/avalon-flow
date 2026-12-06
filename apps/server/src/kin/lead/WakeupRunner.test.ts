@@ -1995,7 +1995,7 @@ describe("WakeupRunner", () => {
           ],
         );
         assert.deepStrictEqual(
-          yield* sql`SELECT rule, attempted, agent_id, wakeup_id
+          yield* sql`SELECT rule, attempted, agent_id, wakeup_id, chat_id
             FROM kin_gate_hits WHERE org_id = ${orgId} ORDER BY rowid`,
           (yield* sql<{ wakeupId: string }>`SELECT w.wakeup_id AS "wakeupId" FROM kin_wakeups w
             WHERE w.org_id = ${orgId} AND EXISTS (SELECT 1 FROM json_each(w.event_ids) WHERE value = 'quote')
@@ -2004,6 +2004,7 @@ describe("WakeupRunner", () => {
             attempted: "turn",
             agent_id: agentId,
             wakeup_id: wakeupId,
+            chat_id: "owner-chat",
           })),
         );
       }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
