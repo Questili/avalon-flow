@@ -18,8 +18,8 @@ export const checkSocialKey = [
   tap("Check the key"),
 ] as const;
 
-export function socialList(count: number, problem: string | null = null): SimRule {
-  return answer("kin.social.list", {
+export function socialView(count: number, problem: string | null = null) {
+  return {
     orgId: ORG,
     groups: [
       {
@@ -42,7 +42,11 @@ export function socialList(count: number, problem: string | null = null): SimRul
       keyUrl: "https://social.paper.example/settings",
       setup: "Make a key for one catalogue profile.",
     },
-  });
+  };
+}
+
+export function socialList(count: number, problem: string | null = null): SimRule {
+  return answer("kin.social.list", socialView(count, problem));
 }
 
 export function socialCheck(count: number): SimRule {

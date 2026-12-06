@@ -80,3 +80,31 @@ export const githubMayCreateApp = githubWatching(0, null, 0, {
   ownerUses: [],
 });
 export const createApp = tap("Create Avalon Flow's GitHub App");
+
+export const githubOffer = githubWatching(12, null, 0, { ...gitHubApp, instantOffer: true });
+export const githubCheckAgain = githubWatching(12, null, 0, {
+  ...gitHubApp,
+  accounts: gitHubApp.accounts.map((row) => ({
+    ...row,
+    installation: "none",
+    installable: false,
+    covered: 0,
+  })),
+  installed: 0,
+});
+export const githubBeforeSignIn = {
+  ...answer("kin.github.connect.status", {
+    orgId: ORG,
+    account: null,
+    signIn: null,
+    failed: null,
+  }),
+  id: "fixture.settings.github-before-sign-in",
+  times: 1,
+};
+export const protectiveRepos = githubRepos(2, () => ({
+  watched: true,
+  fork: false,
+  agentsAs: "app",
+  guard: { state: "open", branch: "main", byKin: false },
+}));
