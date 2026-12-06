@@ -37,7 +37,9 @@ async function checkMarker(page: Page, marker: Marker) {
   } else {
     const scope = marker.inDialog ? page.getByRole("dialog") : page;
     await scope
-      .getByText(marker.text, { exact: true })
+      .getByText(marker.startsWith ? new RegExp(`^${RegExp.escape(marker.text)}`) : marker.text, {
+        exact: true,
+      })
       .filter({ visible: true })
       .first()
       .waitFor({ timeout });
@@ -121,7 +123,9 @@ async function main() {
   for (const id of values.only.split(",")) {
     const module = modules.find((value) => value.scenario.id === id);
     if (!module || !/^work\.[a-z0-9.-]+$/.test(id)) throw new Error(`Unknown work scenario ${id}`);
-    const { marker } = (await import(NodeURL.pathToFileURL(module.path).href)).default as Fixture;
+    const { marker, beforeApply, proofRules } = (
+      await import(NodeURL.pathToFileURL(module.path).href)
+    ).default as Fixture;
     const { as, open, steps } = module.scenario;
     if (open.web === undefined || marker === undefined)
       throw new Error(`No web proof marker for ${id}`);
@@ -147,15 +151,21 @@ async function main() {
       const cdp = await page.context().newCDPSession(page);
       const url = routeUrl(session, open.web);
       NodeAssert.equal(new URL(url).origin, new URL(sim.web).origin);
-      await applyScenario(sim, module);
-      const intendedRules = (await sim.state()).rules;
+      if (beforeApply === undefined) await applyScenario(sim, module);
+      let intendedRules = (await sim.state()).rules;
       for (const [i, { width, height }] of SIZES.entries()) {
         await page.setViewportSize({ width, height });
         await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: width === 390 });
         if (i === 0) await page.goto(url, { waitUntil: "domcontentloaded" });
         try {
+          if (i === 0 && beforeApply !== undefined) {
+            await checkMarker(page, beforeApply);
+            await applyScenario(sim, module);
+            intendedRules = (await sim.state()).rules;
+          }
           await walk(page, i === 0 ? steps : steps?.filter((step) => step.do === "scroll"));
           await checkMarker(page, marker);
+          if (beforeApply !== undefined) await checkMarker(page, beforeApply);
         } catch (cause) {
           const snapshot = await page
             .locator("main")
@@ -170,7 +180,9 @@ async function main() {
         await page.evaluate(async () => void (await document.fonts.ready));
         if (intendedRules.length !== 0) {
           const active = (await sim.state()).rules;
-          for (const rule of intendedRules)
+          for (const rule of intendedRules.filter(
+            (entry) => proofRules?.includes(entry.id) ?? true,
+          ))
             NodeAssert.ok(
               active.some((entry) => entry.id === rule.id && entry.hits > 0),
               `Rule ${rule.id} was never exercised`,

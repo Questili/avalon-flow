@@ -5,7 +5,7 @@ export default fixture({
   title: "A built-in list's locked settings",
   covers: ["web.one-list.variant-locked"],
   as: "owner",
-  open: { web: "list/invoices", phone: `${phoneOrg}/lists/invoices (List → List settings)` },
+  open: { web: "list/work", phone: `${phoneOrg}/lists/work (List → List settings)` },
   steps: [{ do: "tap", target: "role:button:List settings" }],
   marker: { text: "This list is part of Avalon Flow and can't be changed here." },
 });

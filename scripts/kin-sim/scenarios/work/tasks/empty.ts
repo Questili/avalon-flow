@@ -6,7 +6,8 @@ export default fixture({
   title: "Tasks: nothing open",
   covers: ["web.tasks.notice-notice", "phone.tasks.nothing", "phone.tasks.nothing-add"],
   as: "owner",
-  open: tasks.open,
+  open: { ...tasks.open, phone: `${tasks.open.phone} (Tasks → Team / Everyone)` },
+  steps: [{ do: "tap", target: 'css:button[aria-label^="Team,"]' }],
   rules: [
     rule(
       tasks.method,
@@ -20,7 +21,7 @@ export default fixture({
           asOf: "2026-12-06T09:00:00.000Z",
         },
       },
-      tasks.match,
+      { open: true },
     ),
   ],
   marker: { text: "Nothing open" },

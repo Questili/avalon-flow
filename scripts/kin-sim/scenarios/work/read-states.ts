@@ -5,11 +5,20 @@ export const phoneOrg = "/kin/:environmentId/:orgId";
 export const phoneWork = `${phoneOrg}/work`;
 
 export type Marker =
-  | { readonly text: string; readonly retry?: boolean; readonly inDialog?: true }
+  | {
+      readonly text: string;
+      readonly retry?: boolean;
+      readonly inDialog?: true;
+      readonly startsWith?: true;
+    }
   | { readonly status: string }
   | { readonly button: string; readonly hidden?: boolean; readonly disabled?: boolean };
 
-export type Fixture = SimScenario & { readonly marker?: Marker };
+export type Fixture = SimScenario & {
+  readonly marker?: Marker;
+  readonly beforeApply?: Marker;
+  readonly proofRules?: ReadonlyArray<string>;
+};
 
 const matrix = faultMatrix();
 

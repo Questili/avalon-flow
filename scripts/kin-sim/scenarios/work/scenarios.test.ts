@@ -25,7 +25,11 @@ describe("Work simulator scenarios", () => {
       for (const rule of scenario.rules ?? []) {
         if (rule.match.method === "kin.work.list") {
           expect(rule.match.payloadContains).toEqual(
-            scenario.id.startsWith("work.tasks.") ? { byMove: true } : { list: "quotes" },
+            scenario.id === "work.tasks.empty"
+              ? { open: true }
+              : scenario.id.startsWith("work.tasks.")
+                ? { byMove: true }
+                : { list: "quotes" },
           );
         }
       }
