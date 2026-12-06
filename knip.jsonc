@@ -33,6 +33,7 @@
       "entry": [
         // These fixture scripts are injected into a browser page by path.
         "fixtures/*/*.js",
+        "kin-sim/panel/static/main.js",
         "kin-bench.ts",
         "kin-lookbook.ts",
         "kin-lookbook/preload.ts",
