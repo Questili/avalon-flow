@@ -202,7 +202,9 @@ async function prove(name: string, out: string, ids: ReadonlyArray<string>) {
             });
             const observations = await sim.state();
             for (const rule of scenario.rules ?? observations.rules) {
-              if (!observations.rules.some((seen) => seen.id === rule.id && seen.hits > 0))
+              const seen = observations.rules.find(({ id }) => id === rule.id);
+              const exhausted = seen === undefined && rule.times !== undefined && rule.times > 0;
+              if (!exhausted && (seen === undefined || seen.hits === 0))
                 throw new Error(`Rule did not hit: ${rule.id}`);
             }
             await page.screenshot({

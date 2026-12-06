@@ -1,3 +1,5 @@
+import { KinPeopleListDevicesResult } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { replace } from "./list-variants.ts";
 import { hang, readFault } from "./read-faults.ts";
 import type { SimScenario } from "./types.local.ts";
@@ -43,6 +45,11 @@ export const devicesLinkPending = {
   settle: { text: target },
 } satisfies SimScenario;
 
+const expiredLink = replace(link, {
+  linkId: "sim-expired-link",
+  secret: "not-a-real-invite",
+  expiresAt: "2025-12-01T10:00:00.000Z",
+});
 export const devicesExpired = {
   ...devicesFailed,
   id: "other.devices.link-expired",
@@ -52,13 +59,54 @@ export const devicesExpired = {
     "web.your-devices.banner-warning-kin-devices-copy-expireddetail",
     "web.your-devices.loading-left-expired-props-joined-null",
   ],
-  rules: [
-    replace(link, {
-      linkId: "sim-expired-link",
-      secret: "not-a-real-invite",
-      expiresAt: "2025-12-01T10:00:00.000Z",
-    }),
-  ],
+  rules: [expiredLink],
   steps: [{ do: "tap", target }],
   settle: { text: "Make a new link" },
+} satisfies SimScenario;
+
+export const devicesRenewPending = {
+  ...devicesExpired,
+  id: "other.devices.renew-pending",
+  title: "Your devices: renewing is still pending",
+  covers: ["web.your-devices.pending-kin-devices-copy-renew"],
+  rules: [{ ...expiredLink, times: 1 }, hang(link)],
+  steps: [...devicesExpired.steps, { do: "tap", target: "Make a new link" }],
+} satisfies SimScenario;
+
+export const devicesRenewFailed = {
+  ...devicesRenewPending,
+  id: "other.devices.renew-failed",
+  title: "Your devices: the renewal is refused",
+  covers: ["web.your-devices.banner-error"],
+  rules: [{ ...expiredLink, times: 1 }, readFault(link, "refused")],
+  settle: { text: "Your account can't link devices here." },
+} satisfies SimScenario;
+
+const decodeDevices = Schema.decodeUnknownSync(Schema.toCodecJson(KinPeopleListDevicesResult));
+const linked = "Ambermill review browser";
+export const devicesLinked = {
+  ...devicesExpired,
+  id: "other.devices.linked",
+  title: "Your devices: the link has been used",
+  covers: ["web.your-devices.variant-props-joined-null", "web.your-devices.banner-success"],
+  rules: [
+    expiredLink,
+    replace(
+      method,
+      decodeDevices({
+        devices: [
+          {
+            sessionId: "sim-ambermill-review-browser",
+            label: linked,
+            deviceType: "browser",
+            boundAt: "2026-12-01T10:00:00.000Z",
+            expiresAt: "2027-02-01T10:00:00.000Z",
+            revokedAt: null,
+            linkId: "sim-expired-link",
+          },
+        ],
+      }),
+    ),
+  ],
+  settle: { text: `${linked} is linked and signed in as you.` },
 } satisfies SimScenario;

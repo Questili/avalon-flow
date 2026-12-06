@@ -1,3 +1,4 @@
+import { replace } from "./list-variants.ts";
 import { moreMoney, plainMoney } from "./money-plain.ts";
 import { hang } from "./read-faults.ts";
 import type { SimScenario, SimRule } from "./types.local.ts";
@@ -90,4 +91,23 @@ export const goalPending = {
   rules: [plainMoney, goalRead(1), hang("kin.goals.save")],
   steps: [...editSteps, { do: "tap", target: "Mark reached" }],
   settle: { text: "Mark reached" },
+} satisfies SimScenario;
+
+export const goalMeasurePicker = {
+  ...goalEditing,
+  id: "other.goals.measure-picker",
+  title: "Goals: choose how a goal is measured",
+  covers: ["web.goals.popover-kin-goal-measures-map"],
+  steps: [...goalEditing.steps, { do: "tap", target: "Measures" }],
+  settle: { text: "Money received" },
+} satisfies SimScenario;
+
+export const goalPinPicker = {
+  ...goalEditing,
+  id: "other.goals.pin-picker",
+  title: "Goals: choose the chat to pin a goal in",
+  covers: ["web.goals.variant-pinning-props-orgid-undefined-goal-null"],
+  rules: [replace("kin.refreshes.subscribe", { streams: ["open", "pulse"], pins: 0 }), goalRead(1)],
+  steps: [...goalEditing.steps, { do: "tap", target: "Pin to a chat" }],
+  settle: { text: "Pin to a chat › Bind the winter catalogue" },
 } satisfies SimScenario;

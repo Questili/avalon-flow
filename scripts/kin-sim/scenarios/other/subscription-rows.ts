@@ -128,3 +128,22 @@ export const subscriptionCancelRefused = {
   steps: [{ do: "tap", target: `Mark cancelled: ${name}` }],
   settle: { text: "You cannot read this part of the studio." },
 } satisfies SimScenario;
+
+export const subscriptionCancelPending = {
+  ...subscriptionRows(1),
+  id: "other.subscriptions.cancel-pending",
+  title: "Subscriptions: a cancellation stays in flight",
+  covers: ["web.subscriptions.pending-cancel"],
+  setup: fixtureRows(1, false, [hang("kin.work.update")]),
+  steps: [{ do: "tap", target: `Mark cancelled: ${name}` }],
+  settle: { text: "Cancel" },
+} satisfies SimScenario;
+
+export const subscriptionUndoPending = {
+  ...subscriptionCancelled,
+  id: "other.subscriptions.undo-pending",
+  title: "Subscriptions: restoring a cancelled subscription stays in flight",
+  covers: ["web.subscriptions.pending-kin-subscriptions-undocancel"],
+  setup: fixtureRows(1, true, [hang("kin.work.update")]),
+  steps: [{ do: "tap", target: "Not cancelled" }],
+} satisfies SimScenario;
