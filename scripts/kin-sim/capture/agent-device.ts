@@ -54,22 +54,33 @@ export function agentDevice(
       throw new Error(`agent-device produced no local artifact: ${path}`);
   };
   const labelPrefix = "ax-contains:";
-  const matchingRef = async (cue: string, actionable: boolean) => {
+  const belowPrefix = "ax-below:";
+  const matchingRef = async (cue: string, actionable: boolean, below?: string) => {
     const screen = (await result("snapshot")) as Awaited<ReturnType<PhoneSession["snapshot"]>>;
     const frame = screen.nodes.find((node) => node.type === "Application")?.rect;
-    const matches = screen.nodes.filter((node) => {
+    const visible = screen.nodes.filter((node) => {
       const rect = node.rect;
       return (
         node.type !== "Application" &&
-        node.label?.includes(cue) &&
         rect !== undefined &&
         rect.width > 0 &&
         rect.height > 0 &&
-        (!actionable || node.hittable !== false) &&
         (frame === undefined ||
           (rect.y >= frame.y && rect.y + rect.height <= frame.y + frame.height))
       );
     });
+    let lowerEdge = -Infinity;
+    if (below !== undefined) {
+      const anchors = visible.filter((node) => node.label === below);
+      if (anchors.length !== 1) throw new Error(`No unique visible phone section: ${below}`);
+      lowerEdge = anchors[0]!.rect!.y + anchors[0]!.rect!.height;
+    }
+    const matches = visible.filter(
+      (node) =>
+        (below === undefined ? node.label?.includes(cue) : node.label === cue) &&
+        (!actionable || node.hittable !== false) &&
+        node.rect!.y >= lowerEdge,
+    );
     const exact = matches.filter((node) => node.label === cue);
     const nodes = exact.length ? exact : matches;
     if (nodes.length > 1 && actionable) throw new Error(`Ambiguous phone label: ${cue}`);
@@ -78,9 +89,18 @@ export function agentDevice(
     return `@${node.ref}${screen.refsGeneration === undefined ? "" : `~s${screen.refsGeneration}`}`;
   };
   const resolveTarget = async (selector: string) => {
-    if (!selector.startsWith(labelPrefix)) return selector;
-    const cue = selector.slice(labelPrefix.length);
-    const found = await matchingRef(cue, true);
+    if (!selector.startsWith(labelPrefix) && !selector.startsWith(belowPrefix)) return selector;
+    const target: unknown = selector.startsWith(belowPrefix)
+      ? JSON.parse(selector.slice(belowPrefix.length))
+      : [selector.slice(labelPrefix.length)];
+    if (
+      !Array.isArray(target) ||
+      target.length !== (selector.startsWith(belowPrefix) ? 2 : 1) ||
+      !target.every((value) => typeof value === "string" && value.length > 0)
+    )
+      throw new Error("Invalid phone label target");
+    const [cue, below] = target as [string, string?];
+    const found = await matchingRef(cue, true, below);
     if (found === undefined) throw new Error(`No actionable phone label: ${cue}`);
     return found;
   };

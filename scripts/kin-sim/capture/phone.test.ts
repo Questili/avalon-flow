@@ -243,3 +243,23 @@ it("uses a fresh pinned AX reference for a unique partial label", async () => {
   ]);
   await expect(device.tap("ax-contains:Not present")).rejects.toThrow("No actionable phone label");
 });
+
+it("chooses the duplicate row below its own section title, not the preceding section", async () => {
+  const calls: unknown[][] = [];
+  const rect = (y: number) => ({ x: 30, y, width: 180, height: 34 });
+  const wrong = { type: "Button", label: "Add address", rect: rect(220), ref: "e3" };
+  const heading = { type: "StaticText", label: "Billing senders", rect: rect(400), ref: "e6" };
+  const right = { ...wrong, rect: rect(444), ref: "e7" };
+  const device = agentDevice(["agent-device"], "com.example.dev", async (_, args) => {
+    calls.push([...args]);
+    if (args[0] === "snapshot") return { refsGeneration: 2, nodes: [wrong, heading, right] };
+  });
+  await device.tap('ax-below:["Add address","Billing senders"]');
+  expect(calls).toEqual([
+    ["snapshot", "--json"],
+    ["press", "@e7~s2", "--json"],
+  ]);
+  await expect(device.tap('ax-below:["Add address","Unknown section"]')).rejects.toThrow(
+    "No unique visible phone section",
+  );
+});

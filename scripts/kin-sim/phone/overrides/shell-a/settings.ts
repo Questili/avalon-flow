@@ -18,6 +18,7 @@ import {
   steps,
   tap,
   tapLabel,
+  tapBelow,
   type,
   waitFor,
 } from "./recipe.ts";
@@ -40,7 +41,8 @@ const senders = ["waiting", "approved", "declined"].map((state, index) => ({
 const senderRules = [replace(senderList, { rows: senders })];
 const show = (text: string) => ({ text, scroll: "down", inViewport: true }) as const;
 const waitTap = (label: string) => steps(waitFor(label), tap(label));
-const add = steps(scrollTo("Add address"), tap("Add address"));
+const billingSenders = "Billing senders";
+const add = steps(scrollTo(billingSenders), tapBelow("Add address", billingSenders));
 const fill = steps(
   ...add,
   waitFor("Email address"),

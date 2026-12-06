@@ -322,13 +322,15 @@ export const chatRecipes: Readonly<Record<string, PhoneOverride>> = {
     chief,
     {
       text: "Avalon Flow didn't answer.",
-      alongside: [{ text: receipt, inViewport: true }],
+      alongside: [{ text: plainMessage, inViewport: true }],
       scroll: "up",
     },
     {
+      ...fromWeb(detailCases["chat-one-message"]),
       rules: [],
-      steps: steps(waitFor(receipt)),
+      steps: steps(waitFor(plainMessage)),
       afterSteps: async (sim) => {
+        await sim.removeRule(chat + ":replace");
         await sim.addRule(defect(chat, "Updates to this chat couldn't load."));
         await sim.drop();
       },

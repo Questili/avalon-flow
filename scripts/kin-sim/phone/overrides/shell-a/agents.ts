@@ -13,6 +13,7 @@ import {
   steps,
   tap,
   tapLabel,
+  tapBelow,
   type,
   waitFor,
 } from "./recipe.ts";
@@ -144,8 +145,10 @@ const editRead =
     ]);
   };
 const create = steps(waitFor("New agent"), tap("New agent"));
+const createFirst = steps(waitFor("No agents yet"), tapBelow("New agent", "No agents yet"));
 const edit = steps(waitFor("Edit Chief of staff"), tap("Edit Chief of staff"));
 const make = steps(...create, type("Name", "Print desk"), tap("Create"));
+const makeFirst = steps(...createFirst, type("Name", "Print desk"), tap("Create"));
 const clear = steps(scrollTo("Clear chat"), tap("Clear chat"));
 const pause = steps(
   waitFor("Responsible for"),
@@ -341,7 +344,7 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
   }),
   "agent-form.first-agent": recipe(agents, "What does your company sell, and to whom?", {
     rules: [replace(leads, { leads: [] })],
-    steps: create,
+    steps: createFirst,
   }),
   "agent-form.models": recipe(
     agents,
@@ -349,14 +352,14 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
       text: "Your agents think with this. Agents you add later use the same one.",
       scroll: "down",
     },
-    { rules: [replace(leads, { leads: [] })], steps: create },
+    { rules: [replace(leads, { leads: [] })], steps: createFirst },
   ),
   "agent.model.model": recipe(
     agents,
     { text: "Model:", type: "Button", scroll: "down" },
     {
       rules: [replace(leads, { leads: [] })],
-      steps: create,
+      steps: createFirst,
     },
   ),
   "agent.model.effort": recipe(
@@ -364,7 +367,7 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
     { text: "Effort:", type: "Button", scroll: "down" },
     {
       rules: [replace(leads, { leads: [] })],
-      steps: create,
+      steps: createFirst,
     },
   ),
   "agent.model.effort-advice": recipe(
@@ -373,15 +376,14 @@ export const agentRecipes: Readonly<Record<string, PhoneOverride>> = {
       text: "Medium or High is recommended.",
       scroll: "down",
     },
-    { rules: [replace(leads, { leads: [] })], steps: create },
+    { rules: [replace(leads, { leads: [] })], steps: createFirst },
   ),
   "agent.model.model-disabled": recipe(
     agents,
     { text: "Model:", type: "Button", enabled: false, scroll: "down" },
     {
       rules: [replace(leads, { leads: [] }), hang("kin.lead.create")],
-      rules: [hang("kin.lead.create")],
-      steps: make,
+      steps: makeFirst,
       ruleHits: ["kin.lead.create:hang"],
     },
   ),
