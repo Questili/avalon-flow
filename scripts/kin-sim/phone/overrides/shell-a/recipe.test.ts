@@ -1,4 +1,6 @@
 import { expect, it } from "vite-plus/test";
+import { assertWireRule } from "../../../core/rules.ts";
+import { collectionRecipes } from "./collections.ts";
 import { nativeChatLink } from "./recipe.ts";
 
 it("opens a seeded chat on the registered native route, including its message anchor", () => {
@@ -8,4 +10,12 @@ it("opens a seeded chat on the registered native route, including its message an
   expect(() =>
     nativeChatLink("test-dev://kin/placeholder", "https://example.invalid/kin/env/team/print"),
   ).toThrow("Expected a seeded web chat path");
+});
+
+it("keeps the attention fixtures in the encoded RPC shape", () => {
+  for (const [id, plan] of Object.entries(collectionRecipes)) {
+    if (!id.startsWith("attention.") || !("route" in plan)) continue;
+    expect(plan.rules?.some((rule) => rule.match.method === "kin.pulse.subscribe")).toBe(true);
+    for (const rule of plan.rules ?? []) assertWireRule(rule);
+  }
 });

@@ -11,7 +11,7 @@ import {
   snapshot,
 } from "../../../scenarios/chat-shell/fixture.ts";
 import { attentionCount, attentionRecordAside } from "../../../scenarios/other/attention.ts";
-import type { SimHandle } from "../../../types.ts";
+import type { SimHandle, SimRule } from "../../../types.ts";
 import type { PhoneOverride } from "../chat-shell.ts";
 import {
   bills,
@@ -133,13 +133,18 @@ const look = steps(
   scrollToLabel("To look at"),
   tapLabel("To look at"),
 );
-const moneyRules = attentionCount(1).rules ?? [];
-const decodePulse = Schema.decodeUnknownSync(KinPulseEvent);
-const moneySnapshot = moneyRules.find(
-  (rule) => rule.match.method === "kin.pulse.subscribe",
-)?.action;
+const pulseMethod = "kin.pulse.subscribe";
+const pulseCodec = Schema.toCodecJson(KinPulseEvent);
+const encodePulse = Schema.encodeUnknownSync(pulseCodec);
+const decodePulse = Schema.decodeUnknownSync(pulseCodec);
+const wirePulse = (rule: SimRule): SimRule =>
+  rule.match.method === pulseMethod && rule.action.kind === "replace"
+    ? { ...rule, action: { ...rule.action, value: encodePulse(rule.action.value) } }
+    : rule;
+const moneyRules = (attentionCount(1).rules ?? []).map(wirePulse);
+const moneySnapshot = moneyRules.find((rule) => rule.match.method === pulseMethod)?.action;
 if (moneySnapshot?.kind !== "replace") throw new Error("No seeded attention snapshot");
-const money = decodePulse(JSON.parse(JSON.stringify(moneySnapshot.value)));
+const money = decodePulse(moneySnapshot.value);
 if (money._tag !== "snapshot") throw new Error("Expected an attention snapshot");
 const fact = money.read.facts[0]!;
 const pending = "The print workshop is still waiting on this deposit";
@@ -147,21 +152,24 @@ const showAlongside = (text: string, alongside: string) => ({
   text,
   alongside: [{ text: alongside, inViewport: true as const }],
 });
-const asideRules = attentionRecordAside.rules.filter(
-  (rule) => rule.match.method === "kin.pulse.subscribe",
+const asideRules = attentionRecordAside.rules
+  .filter((rule) => rule.match.method === pulseMethod)
+  .map(wirePulse);
+const readOnlyFact = replace(
+  pulseMethod,
+  encodePulse({
+    ...money,
+    read: {
+      ...money.read,
+      facts: [
+        {
+          ...fact,
+          subject: { kind: "agent", key: "print-watch", title: "Print monitoring needs attention" },
+        },
+      ],
+    },
+  }),
 );
-const readOnlyFact = replace("kin.pulse.subscribe", {
-  ...money,
-  read: {
-    ...money.read,
-    facts: [
-      {
-        ...fact,
-        subject: { kind: "agent", key: "print-watch", title: "Print monitoring needs attention" },
-      },
-    ],
-  },
-});
 const scroll = (text: string) => ({ text, scroll: "down" as const });
 const setAside = org + "/work/" + record;
 
