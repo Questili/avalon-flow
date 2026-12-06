@@ -3,6 +3,7 @@ import type { PhoneOverride } from "./chat-shell.ts";
 import { moneyOverride } from "./messages-money/money.ts";
 import { chat, swatchName } from "./messages-money/chat.ts";
 import { otherOverride } from "./messages-money/other.ts";
+import { nativeMailRevision } from "./messages-money/mail-revision.ts";
 import { fixtureChatLink } from "./messages-money/route.ts";
 import { freshChatSetup, resetChatBacklog } from "./messages-money/reset.ts";
 
@@ -47,12 +48,9 @@ export function messagesMoneyOverride(scenario: SimScenario): PhoneOverride | un
       ruleHits: [composerBacklog.id, ...rules.map(({ id }) => id)],
     };
   }
-  // These setups encode their baseline backlog as a tape, then replace the rule with replay.
-  const setup =
-    recipe.setup ??
-    (scenario.id.startsWith("chat-messages.mail-editor-")
-      ? scenario.setup
-      : freshChatSetup(scenario));
+  if (scenario.id.startsWith("chat-messages.mail-editor-") && scenario.setup)
+    return { ...recipe, ...nativeMailRevision(scenario.setup) };
+  const setup = recipe.setup ?? freshChatSetup(scenario);
   return {
     ...recipe,
     ...(setup === undefined ? {} : { setup }),

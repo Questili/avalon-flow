@@ -3,6 +3,7 @@ import { listScenarios } from "../../../core/scenarios.ts";
 import type { SimRule } from "../../../types.ts";
 import { planPhone } from "../../plan.ts";
 import { messagesMoneyOverride } from "../messages-money.ts";
+import { mailTimeline } from "./mail-revision.ts";
 import { fixtureChatLink } from "./route.ts";
 import { resetChatBacklog } from "./reset.ts";
 
@@ -102,4 +103,46 @@ it("resolves a phone chat only from one authored subscription matcher", () => {
       { ...rule, match: { ...rule.match, payloadContains: { chatId: "ambiguous" } } },
     ]),
   ).toThrow("one exact chat");
+});
+
+it("binds the authored mail revision to the same card as the reset baseline", () => {
+  const widget = {
+    orgId: "fixture-org",
+    chatId: "fixture-chat",
+    widgetId: "fixture-mail",
+    messageId: "fixture-message",
+    widgetClass: "generated",
+    type: "choice",
+    revision: 1,
+    state: {},
+    source: null,
+    feed: null,
+    awaiting: [],
+    pinnedAt: null,
+    closedAt: null,
+    updatedAt: "2026-12-01T12:00:00.000Z",
+  };
+  const baseline = { _tag: "backlog", messages: [], widgets: [widget], lastSeq: 1 };
+  const revision = { _tag: "widget", widget: { ...widget, revision: 2 } };
+  const request = {
+    t: 0,
+    conn: "mail-editor",
+    id: "subscribe",
+    kind: "request",
+    method: "kin.chat.subscribe",
+    payload: { chatId: widget.chatId },
+  };
+  const initial = { ...request, kind: "item", payload: baseline };
+  const update = { ...request, t: 1, kind: "item", payload: revision };
+  const makeTape = (next: unknown) =>
+    [{ tape: 1 }, request, initial, next].map((line) => JSON.stringify(line)).join("\n");
+  expect(mailTimeline(makeTape(update))).toEqual({ chatId: widget.chatId, baseline, revision });
+  expect(() =>
+    mailTimeline(
+      makeTape({
+        ...update,
+        payload: { ...revision, widget: { ...revision.widget, chatId: "wrong-chat" } },
+      }),
+    ),
+  ).toThrow("Mail revision does not match the staged card");
 });

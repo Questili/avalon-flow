@@ -61,6 +61,10 @@ const allowVisual = [
   textWait("This visual asks to load from print-previews.example."),
   { do: "tap", target: 'label="Allow" role="button"' } as const,
 ];
+const allowVisualForAll: PhoneStep = {
+  do: "tap",
+  target: 'label="Allow for every visual" role="button"',
+};
 const legacyApproval = {
   unavailable:
     "The native card renderer always shows the retired-approval notice; it has no closed or failed legacy approval state.",
@@ -323,7 +327,6 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
       },
       mailEdit("Please leave the proof inside the sample envelope."),
     ),
-    afterSteps: (sim) => sim.clock(1).then(() => undefined),
   },
   "mail-editor-review-sender": {
     ...scene(
@@ -338,7 +341,6 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
         textWait("The sender changed. Check the address above Send again."),
       ],
     ),
-    afterSteps: (sim) => sim.clock(1).then(() => undefined),
     ruleHits: ["save-editor-stale"],
   },
   "mail-rule-turn-on-pending": pending("Turn on"),
@@ -417,7 +419,7 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
   "send-mail-sent": scene("Email sent"),
   "social-action-refused": scene(
     "The announcement could not be removed. Check the draft before trying again.",
-    [tap("Remove")],
+    reveal("Remove"),
   ),
   "social-action-stale": scene("This card changed", [tap("Remove")]),
   "social-client-ok-pending": scene({ text: "Lumen Grove said OK", enabled: false }, [
@@ -494,10 +496,13 @@ export const chat: Readonly<Record<string, PhoneOverride>> = {
     },
     allowVisual,
   ),
-  "visual-allow-pending": scene("Allowing…", [...allowVisual, tap("Allow for every visual")]),
+  "visual-allow-pending": {
+    ...scene("Allowing…", [...allowVisual, allowVisualForAll]),
+    ruleHits: ["visual-allow-hung"],
+  },
   "visual-allow-refused": scene("The team does not allow this host.", [
     ...allowVisual,
-    tap("Allow for every visual"),
+    allowVisualForAll,
   ]),
   "visual-blocked-host": scene("print-previews.example"),
   "visual-download-rejected": scene("Couldn't save this file", [
