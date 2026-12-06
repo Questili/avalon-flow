@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { KinOrgsListResult } from "@t3tools/contracts";
+import { KinGroupSetCompanyResult, KinOrgsListResult } from "@t3tools/contracts";
 import {
   hang,
   inbox,
@@ -15,6 +15,7 @@ import {
 } from "./fixture.ts";
 import type { SimHandle } from "./types.local.ts";
 
+const decodeCompany = Schema.decodeUnknownSync(KinGroupSetCompanyResult);
 const decodeDirectory = Schema.decodeUnknownSync(KinOrgsListResult);
 const list = (id: string) => "web.chat-list-kin-sidebar." + id;
 const when = "2026-12-01T09:00:00.000Z";
@@ -87,7 +88,37 @@ const menu = {
   target: 'css:[aria-label="New chat, group, agent or teammate"]',
 } as const;
 
+async function companyChat(sim: SimHandle) {
+  const seed = await seedFor(sim);
+  const result = decodeCompany(
+    await sim.rpc("owner", "kin.groups.setCompany", { leadAgentId: seed.agents.chief!.agentId }),
+  );
+  if (result.chat === null) throw new Error("No Company chat in the fixture.");
+  return result.chat.chatId;
+}
+
 export const rowCases = {
+  "list-company-members-loading": webCase(
+    "list-company-members-loading",
+    "The company row is present before its member names arrive",
+    [list("loading-members-undefined")],
+    { css: 'a[aria-label^="Company chat"]:not(:has-text("You,"))' },
+    {
+      route: "/kin",
+      setup: async (sim) => {
+        const chatId = await companyChat(sim);
+        await sim.setRules([
+          {
+            id: "company-members-wait",
+            match: { method: "kin.chat.members", payloadContains: { chatId } },
+            action: { kind: "hang" },
+          },
+        ]);
+        return "/kin";
+      },
+      hits: ["company-members-wait"],
+    },
+  ),
   "list-waiting-for-teammate": webCase(
     "list-waiting-for-teammate",
     "The waiting banner has a read-only fold for Meera's question",
@@ -100,32 +131,39 @@ export const rowCases = {
       ],
     },
   ),
-  "list-empty-pending-directory": webCase(
-    "list-empty-pending-directory",
-    "Read inbox with no rows while the team directory is still pending",
+  "list-empty-no-target": webCase(
+    "list-empty-no-target",
+    "An empty inbox goes offline, without a target for the first-agent action",
     [list("loading-mine-null"), list("empty-kin-chats-empty-title")],
     { text: "No chats yet" },
-    { rules: [hang(orgs), replace(inbox, snapshot())] },
+    {
+      rules: [replace(inbox, snapshot()), replace("kin.leads.list", { leads: [] })],
+      hits: [inbox + ":replace"],
+      when: { text: "Create your first agent" },
+      onPage: async (sim) => {
+        await sim.offline(90_000);
+        await sim.drop();
+      },
+    },
   ),
   "list-row-title-loading": webCase(
     "list-row-title-loading",
     "An inbox row waits for the directory to supply its agent's name",
     [list("loading-2")],
-    { css: 'a[aria-label^="Chat"] [data-slot="skeleton"]' },
+    { css: 'a[href*="/kin-default/"] [data-slot="skeleton"]' },
     {
-      route: "/kin",
-      setup: async (sim) => {
+      when: { text: "Wrote the brief." },
+      onPage: async (sim) => {
         const row = (await inboxRows(sim)).find(
           ({ kind, title }) => kind === "direct" && title === null,
         );
         if (!row) throw new Error("No untitled seeded direct chat.");
         await sim.setRules([hang(orgs), replace(inbox, snapshot([{ ...row, unread: 1 }]))]);
-        return "/kin";
       },
+      reload: true,
       hits: [orgs + ":hang", inbox + ":replace"],
     },
   ),
-
   "list-unread-badge": webCase(
     "list-unread-badge",
     "Unread chat has a count on the row",
@@ -206,10 +244,7 @@ export const rowCases = {
     { css: 'a[aria-label^="Company chat"]:has-text("You,")' },
     {
       setup: async (sim) => {
-        const seed = await seedFor(sim);
-        await sim.rpc("owner", "kin.groups.setCompany", {
-          leadAgentId: seed.agents.chief!.agentId,
-        });
+        await companyChat(sim);
         return "/kin";
       },
       route: "/kin",

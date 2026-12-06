@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import {
   KinAccessMeResult,
+  KinChatMembersResult,
   KinChatStreamEvent,
   KinLeadsListResult,
   KinOrgsListResult,
@@ -24,6 +25,8 @@ import {
 import type { SimHandle } from "./types.local.ts";
 
 const view = (name: string) => "web.kin-chat." + name;
+const decodeMembers = Schema.decodeUnknownSync(KinChatMembersResult);
+const decodeEvents = Schema.decodeUnknownSync(Schema.Array(KinChatStreamEvent));
 const decodeEvent = Schema.decodeUnknownSync(KinChatStreamEvent);
 const decodeAccess = Schema.decodeUnknownSync(KinAccessMeResult);
 const fixedAt = "2026-12-06T09:05:00.000Z";
@@ -234,7 +237,95 @@ async function retiredFinance(sim: SimHandle) {
   return toChat(sim, await mainChat(sim, "owner", "finance"));
 }
 
+const liveGroup = "Print samples live updates";
+const sampleHistory = "Review the tiny labels, then compare all three paper weights. ".repeat(7);
+const sells = "Small-batch letterpress wedding stationery for independent design studios";
+
+async function liveHistory(sim: SimHandle) {
+  const chatId = await printableGroup(sim, liveGroup);
+  for (let seq = 1; seq <= 16; seq++) {
+    await sim.rpc("owner", "kin.messages.send", {
+      chatId,
+      clientMessageId: "sim-paper-note-" + seq,
+      body: "Proof note " + seq + ": " + sampleHistory,
+    });
+  }
+  return toChat(sim, chatId);
+}
+
+async function receiveAnotherMessage(sim: SimHandle) {
+  const chatId = await printableGroup(sim, liveGroup);
+  const seed = await seedFor(sim);
+  const personId = seed.people.zoya!.personId;
+  const membership = decodeMembers(await sim.rpc("owner", "kin.chat.members", { chatId }));
+  const author = membership.members.find(
+    (member) => member.principal._tag === "person" && member.principal.personId === personId,
+  );
+  if (!author) throw new Error("No Zoya membership in the isolated fixture group.");
+  const [backlog] = decodeEvents(await sim.rpc("owner", chat, { chatId }));
+  if (backlog?._tag !== "backlog") throw new Error("No live backlog to extend.");
+  const number = backlog.lastSeq + 1;
+  const item = decodeEvent({
+    _tag: "message",
+    message: {
+      orgId: "kin-default",
+      chatId,
+      messageId: "sim-paper-incoming-" + number,
+      seq: number,
+      author: { _tag: "human", personId, memberId: author.memberId },
+      authorRole: "member",
+      kind: "text",
+      body: "The printer has a new proof ready.",
+      mentions: [],
+      intent: null,
+      replyTo: null,
+      widgetId: null,
+      floorRunId: null,
+      status: "posted",
+      sentBy: null,
+      editedAt: null,
+      createdAt: fixedAt,
+    },
+  });
+  if ((await sim.inject(chat, item, { chatId })) === 0)
+    throw new Error("No live chat stream got the new message.");
+}
+
 export const feedCases = {
+  "chat-unseen-messages": webCase(
+    "chat-unseen-messages",
+    "A new message arrives while the viewer reads earlier messages",
+    [view("variant-unseen-0")],
+    { text: "New messages" },
+    {
+      setup: liveHistory,
+      when: { css: 'p:has-text("Proof note 16:")' },
+      steps: [
+        { do: "scroll", target: "css:main .scrollbar-gutter-both", value: "top" },
+        { do: "wait", target: 'css:button[aria-label="Scroll to end"]' },
+      ],
+      afterSteps: receiveAnotherMessage,
+    },
+  ),
+  "chat-intro-company-answer": webCase(
+    "chat-intro-company-answer",
+    "The introduction reflects what the company said it sells",
+    [view("variant-typeof-answer-string")],
+    {
+      text:
+        "You said you sell: " +
+        sells +
+        ". Say hello and Chief of staff will suggest how to set Avalon Flow up for that.",
+    },
+    {
+      setup: async (sim) => {
+        await sim.rpc("owner", "kin.docs.startWhatWeSell", { sells });
+        return toMainChat(sim);
+      },
+      rules: [replace(chat, blankChat)],
+    },
+  ),
+
   "chat-cards-group": webCase(
     "chat-cards-group",
     "Two native task cards are grouped under the same agent",
@@ -246,7 +337,10 @@ export const feedCases = {
     "chat-fold-collapsed",
     "A two-agent discussion is folded to its decision",
     [view("row.fold:collapsed")],
-    { text: "Select the cotton paper for the first proof" },
+    {
+      label:
+        "Chief of staff and Finance talked it over · Select the cotton paper for the first proof · 2 messages",
+    },
     { setup: (sim) => agentRows(sim, "fold"), hits: held },
   ),
   "chat-land-on-message": webCase(

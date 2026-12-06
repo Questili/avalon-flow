@@ -144,6 +144,8 @@ interface WebFixture extends Omit<Partial<WebOptions>, "as"> {
   readonly route?: string;
   readonly when?: Check;
   readonly onPage?: (sim: SimHandle) => Promise<void>;
+  readonly afterSteps?: (sim: SimHandle) => Promise<void>;
+  readonly reload?: boolean;
   readonly hits?: ReadonlyArray<string>;
   readonly setup?: (sim: SimHandle) => Promise<string>;
 }
@@ -184,6 +186,8 @@ export function webCase(
     prepare: options.setup,
     when: options.when,
     onPage: options.onPage,
+    afterSteps: options.afterSteps,
+    reload: options.reload ?? false,
   };
 }
 

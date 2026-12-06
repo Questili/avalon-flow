@@ -86,6 +86,7 @@ export async function proveWeb(
               .first()
               .waitFor({ timeout: 20_000 });
           await proof.onPage?.(sim);
+          if (proof.reload) await page.reload({ waitUntil: "domcontentloaded" });
           for (const step of prepared.steps ?? []) {
             const locator = step.target
               ? locate(
@@ -103,12 +104,19 @@ export async function proveWeb(
                 .getByRole("textbox", { name: step.target, exact: true })
                 .fill(step.value ?? "");
             }
-            if (step.do === "scroll" && locator) await locator.scrollIntoViewIfNeeded();
+            if (step.do === "scroll" && locator) {
+              if (step.value === "top")
+                await locator.evaluate((element) => {
+                  element.scrollTop = 0;
+                });
+              else await locator.scrollIntoViewIfNeeded();
+            }
             if (step.do === "wait") {
               if (locator) await locator.waitFor({ timeout: step.ms ?? 10000 });
               else if (step.ms) await new Promise((done) => setTimeout(done, step.ms));
             }
           }
+          await proof.afterSteps?.(sim);
           const witness = locate(page, proof.check).filter({ visible: true }).first();
           await witness.waitFor({ timeout: 20_000 });
           if (new URL(page.url()).pathname !== target.pathname) {

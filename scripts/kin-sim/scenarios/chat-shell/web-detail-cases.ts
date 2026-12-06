@@ -8,7 +8,6 @@ import {
   blankChat,
   chat,
   defect,
-  delay,
   hang,
   inbox,
   inboxRows,
@@ -23,14 +22,13 @@ import {
   webCase,
 } from "./fixture.ts";
 import type { SimHandle, SimScenario } from "./types.local.ts";
+import { pinCases } from "./web-pin-cases.ts";
 
 const decodeChatEvent = Schema.decodeUnknownSync(KinChatStreamEvent);
 const decodeChatEvents = Schema.decodeUnknownSync(Schema.Array(KinChatStreamEvent));
 const screen = (id: string) => "web.kin-chat.screen." + id;
 const view = (id: string) => "web.kin-chat." + id;
-const pin = (id: string) => "web.chat-pins-strip." + id;
 const list = (id: string) => "web.chat-list-kin-sidebar." + id;
-const pickPin = (id: string) => "web.pin-to-chat-dialog." + id;
 const groupTitle = "Print planning desk";
 const detailButton = '[aria-label="' + groupTitle + ': open details"]';
 const tap = (target: string) => ({ do: "tap", target }) as const;
@@ -97,19 +95,6 @@ async function beforeReconnect(sim: SimHandle) {
   return toChat(sim, chatId);
 }
 
-const taskRoute = async (sim: SimHandle) => (await toChat(sim, "tasks")) + "?task=W-1";
-const openPinDialog = [tap('css:button[aria-label="More"]'), tap("Pin to a chat")];
-const pickChief = [...openPinDialog, tap('css:[role="dialog"] button:has-text("Chief of staff")')];
-
-async function seedPin(sim: SimHandle, count: 1 | 2) {
-  const chatId = await printableGroup(
-    sim,
-    count === 1 ? "Printer proofs and one pin" : "Printer proofs and two pins",
-  );
-  await sim.rpc("owner", "kin.chat.pin", { chatId, key: "W-1" });
-  if (count === 2) await sim.rpc("owner", "kin.chat.pin", { chatId, key: "W-2" });
-  return toChat(sim, chatId);
-}
 async function feedAt(sim: SimHandle, count: number, firstSeq: number) {
   const chatId = await printableGroup(sim, "Paper sample exchange");
   const seed = await seedFor(sim);
@@ -194,6 +179,7 @@ const group = (
   );
 
 export const detailCases = {
+  ...pinCases,
   "pairing-dialog": webCase(
     "pairing-dialog",
     "The no-host connection action opens Pairing",
@@ -217,16 +203,6 @@ export const detailCases = {
     [view("loading-props-onopenprofile-null")],
     { css: "main h1:has-text('Print planning desk')" },
     { setup: namedGroup, rules: [hang("kin.chat.members")] },
-  ),
-  "pin-strip-empty": webCase(
-    "pin-strip-empty",
-    "No pinned strip on a chat without pins",
-    [pin("empty-supported-strip-count-0-strip-first-null")],
-    { text: "No messages yet" },
-    {
-      setup: emptyGroup,
-      rules: [replace("kin.chat.pins", { pins: [] })],
-    },
   ),
   "chat-removed": webCase(
     "chat-removed",
@@ -479,78 +455,6 @@ export const detailCases = {
         tap("Save name"),
       ],
     },
-  ),
-  "pin-strip-one": webCase(
-    "pin-strip-one",
-    "One task pinned under the chat title",
-    [
-      pin("empty-supported-strip-count-0-strip-first-null.one"),
-      pin("first-run-firstopens-null"),
-      view("variant-pinsready"),
-    ],
-    { label: "Show pinned item" },
-    { setup: (sim) => seedPin(sim, 1) },
-  ),
-  "pin-strip-menu": webCase(
-    "pin-strip-menu",
-    "Two pinned tasks, each with an unpin action",
-    [
-      pin("popover-kin-pins-copy-sheettitle"),
-      pin("variant-opens-null"),
-      pin("variant-item-canunpin"),
-    ],
-    { css: 'button[aria-label^="Unpin "]' },
-    { setup: (sim) => seedPin(sim, 2), steps: [tap('css:[aria-label="Show all 2 pinned items"]')] },
-  ),
-  "pin-strip-unpin-failed": webCase(
-    "pin-strip-unpin-failed",
-    "Unpin fails while the pinned task stays visible",
-    [pin("failed-asyncresult-isfailure-outcome")],
-    { text: "The pinned task couldn't be removed." },
-    {
-      setup: (sim) => seedPin(sim, 2),
-      rules: [reject("kin.chat.unpin", "invalid_state", "The pinned task couldn't be removed.")],
-      steps: [
-        tap('css:[aria-label="Show all 2 pinned items"]'),
-        tap('css:button[aria-label^="Unpin "]'),
-      ],
-    },
-  ),
-  "pin-dialog-loading": webCase(
-    "pin-dialog-loading",
-    "Pin picker opened while waiting for chat destinations",
-    [
-      pickPin("dialog-kin-pins-copy-pintochat"),
-      pickPin("loading-chats-null"),
-      pickPin("loading-kin-pins-copy-loadingchats"),
-    ],
-    { text: "Loading chats…" },
-    { setup: taskRoute, steps: openPinDialog, rules: [hang(inbox)] },
-  ),
-  "pin-dialog-pending": webCase(
-    "pin-dialog-pending",
-    "Pinning a task is in progress",
-    [pickPin("pending"), pickPin("loading")],
-    { css: '[role="dialog"] button:disabled:has-text("Chief of staff")' },
-    { setup: taskRoute, steps: pickChief, rules: [delay("kin.chat.pin")] },
-  ),
-  "pin-dialog-failed": webCase(
-    "pin-dialog-failed",
-    "Pinning fails and the destination picker stays open",
-    [pickPin("failed-asyncresult-isfailure-outcome"), pickPin("banner-error")],
-    { text: "The task wasn't pinned." },
-    {
-      setup: taskRoute,
-      steps: pickChief,
-      rules: [reject("kin.chat.pin", "invalid_state", "The task wasn't pinned.")],
-    },
-  ),
-  "pin-dialog-success": webCase(
-    "pin-dialog-success",
-    "Pinning finishes and names the destination",
-    [pickPin("toast-success-kin-pins-copy-pinnedto")],
-    { text: "Pinned to Chief of staff." },
-    { setup: taskRoute, steps: pickChief },
   ),
   "list-invalid-link": webCase(
     "list-invalid-link",
