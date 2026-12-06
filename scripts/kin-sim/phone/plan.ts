@@ -1,5 +1,6 @@
 import type { SimHandle, SimScenario } from "../types.ts";
 import { overrides } from "./overrides/chat-shell.ts";
+import { shellBOverrides } from "./overrides/shell-b.ts";
 import type { PhoneWitness } from "./witness.ts";
 
 export function planPhone(
@@ -12,7 +13,10 @@ export function planPhone(
   readonly startWithShelfClosed: boolean;
   readonly resolveLink?: (sim: SimHandle) => Promise<string>;
 } {
-  const override = scenario.covers.length === 1 ? overrides[scenario.covers[0]!] : undefined;
+  const override =
+    scenario.covers.length === 1
+      ? (shellBOverrides[scenario.covers[0]!] ?? overrides[scenario.covers[0]!])
+      : undefined;
   if (override && "unavailable" in override) throw new Error(`Cannot run: ${override.unavailable}`);
   const link = phoneLink(scheme, override?.route ?? scenario.open.phone);
   const settle = override?.settle ?? scenario.settle;
