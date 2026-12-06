@@ -32,25 +32,37 @@ export function substituteRoute(route: string, values: Readonly<Record<string, s
   });
 }
 
-function named(page: Page, name: string) {
-  return page
+function scope(page: Page, target: string) {
+  const parts = target.split(" › ");
+  const [name = target] = parts.slice(-1);
+  const region = parts.length > 1 ? parts[0] : undefined;
+  return {
+    name,
+    root: region === undefined ? page : page.getByRole("region", { name: region, exact: true }),
+  };
+}
+
+function named(page: Page, target: string) {
+  const { name, root } = scope(page, target);
+  return root
     .getByText(name, { exact: true })
-    .or(page.getByLabel(name, { exact: true }))
-    .or(page.getByRole("status", { name, exact: true }))
+    .or(root.getByLabel(name, { exact: true }))
+    .or(root.getByRole("status", { name, exact: true }))
     .filter({ visible: true })
     .first();
 }
 
-function tapTarget(page: Page, name: string): Locator {
-  return page
+function tapTarget(page: Page, target: string): Locator {
+  const { name, root } = scope(page, target);
+  return root
     .getByRole("button", { name, exact: true })
-    .or(page.getByRole("link", { name, exact: true }))
-    .or(page.getByRole("tab", { name, exact: true }))
-    .or(page.getByRole("option", { name, exact: true }))
-    .or(page.getByRole("menuitem", { name, exact: true }))
-    .or(page.getByRole("checkbox", { name, exact: true }))
-    .or(page.getByRole("combobox", { name, exact: true }))
-    .or(page.getByRole("button").filter({ has: page.getByText(name, { exact: true }) }))
+    .or(root.getByRole("link", { name, exact: true }))
+    .or(root.getByRole("tab", { name, exact: true }))
+    .or(root.getByRole("option", { name, exact: true }))
+    .or(root.getByRole("menuitem", { name, exact: true }))
+    .or(root.getByRole("checkbox", { name, exact: true }))
+    .or(root.getByRole("combobox", { name, exact: true }))
+    .or(root.getByRole("button").filter({ has: page.getByText(name, { exact: true }) }))
     .filter({ visible: true })
     .first();
 }
@@ -71,6 +83,9 @@ async function drive(page: Page, scenario: SimScenario) {
     }
     if (step.do === "scroll") await target.scrollIntoViewIfNeeded({ timeout: 15_000 });
   }
+}
+
+async function settle(page: Page, scenario: SimScenario) {
   if (scenario.settle === "idle") await page.waitForLoadState("networkidle");
   else if ("ms" in scenario.settle) await page.waitForTimeout(scenario.settle.ms);
   else {
@@ -147,17 +162,23 @@ async function prove(name: string, out: string, ids: ReadonlyArray<string>) {
       try {
         await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
         await cdp.send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
-        await page.goto("about:blank");
+        await page.bringToFront();
+        let opened = false;
         for (const size of SIZES) {
           const basename = `${scenario.id}-${size.width}`;
           try {
-            await page.goto("about:blank");
-            apply(scenario.id);
             await page.setViewportSize({ width: size.width, height: size.height });
             await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: size.width === 390 });
-            await page.goto(new URL(path, web).href, { waitUntil: "load" });
-            await page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => undefined);
-            await drive(page, scenario);
+            if (!opened) {
+              await page.goto("about:blank");
+              apply(scenario.id);
+              await page.goto(new URL(path, web).href, { waitUntil: "load" });
+              await page
+                .waitForLoadState("networkidle", { timeout: 20_000 })
+                .catch(() => undefined);
+              await drive(page, scenario);
+            }
+            await settle(page, scenario);
             await assertWebState(page, scenario.id);
             await page.evaluate(async () => {
               await document.fonts.ready;
@@ -172,9 +193,11 @@ async function prove(name: string, out: string, ids: ReadonlyArray<string>) {
               scale: "css",
               caret: "hide",
             });
+            opened = true;
             console.log(`CAPTURED ${basename}`);
           } catch (error) {
             failed = true;
+            opened = false;
             console.error(
               `FAILED ${basename}: ${error instanceof Error ? error.message : String(error)}`,
             );
