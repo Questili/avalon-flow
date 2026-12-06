@@ -126,10 +126,23 @@ export function partPayment(
   }, rules);
 }
 
-export const asQuoteDraft = async (sim: SimHandle) => {
-  const match = { key: "QT-2" };
-  const quote = decodeDetail(await sim.rpc("owner", getItem, match));
-  await sim.setRules([
-    replace(getItem, encodeDetail({ ...quote, state: "open", fields: {} }), match),
-  ]);
-};
+export function quoteShape(state: "draft" | "declined", ...rules: ReadonlyArray<SimRule>) {
+  return async (sim: SimHandle) => {
+    const match = { key: "QT-2" };
+    const quote = decodeDetail(await sim.rpc("owner", getItem, match));
+    await sim.setRules([
+      ...rules,
+      replace(
+        getItem,
+        encodeDetail({
+          ...quote,
+          state: state === "draft" ? "open" : "dropped",
+          fields: state === "draft" ? {} : quote.fields,
+        }),
+        match,
+      ),
+    ]);
+  };
+}
+
+export const asQuoteDraft = quoteShape("draft");
