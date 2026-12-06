@@ -91,7 +91,7 @@ const command = Command.make(
         const current = yield* fs.readFileString(target);
         if (canonicalJson(current) !== canonicalJson(contents))
           throw new Error(`${name} is stale; run node scripts/kin-sim/catalogue/generate.ts`);
-      } else {
+      } else if (!stats) {
         yield* fs.writeFileString(target, contents);
       }
     }
