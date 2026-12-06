@@ -221,6 +221,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
           scenario.rules !== undefined ||
           scenario.tape !== undefined ||
           scenario.clock !== undefined ||
+          scenario.at !== undefined ||
           usesPeerRoute(scenario) ||
           hasControlHooks(scenario) ||
           scenario.webProof?.isolated ||
@@ -237,9 +238,14 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       throw new Error("Clear simulator rules, restore clock 1, and go online before reusing it");
   }
   let seedFrom: string | undefined;
-  const useHost: typeof usingHost = (name, body) =>
+  const useHost: typeof usingHost = (name, body, _seed, time) =>
     reused === undefined
-      ? usingHost(name, body, seedFrom ? { from: seedFrom } : undefined)
+      ? usingHost(
+          name,
+          body,
+          seedFrom && time?.at === undefined ? { from: seedFrom } : undefined,
+          time,
+        )
       : body(reused);
   const needsDevice =
     options.surface !== "web" && selected.some(({ scenario }) => scenario.open.phone);
@@ -247,10 +253,22 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
     throw new Error(
       "Run native captures separately: --surface phone --reuse-instance <running isolated name>",
     );
+  if (
+    needsDevice &&
+    selected.some(
+      ({ scenario }) =>
+        scenario.open.phone && (scenario.at || scenario.timeZone || scenario.locale),
+    )
+  )
+    throw new Error(
+      "Phone timing recipes need the Hermes clock adapter; see scripts/kin-sim/time/README.md",
+    );
   const device = needsDevice ? phoneSession() : undefined;
 
   for (const { scenario, source } of selected) {
     const freshPerPose =
+      scenario.at !== undefined ||
+      scenario.timeZone !== undefined ||
       scenario.setup !== undefined ||
       scenario.webProof?.isolated ||
       usesPeerRoute(scenario) ||
@@ -357,7 +375,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
             }
           };
           if (lane) await onHost(lane);
-          else await useHost(name, onHost);
+          else await useHost(name, onHost, undefined, scenario);
         } catch (error) {
           if (diskError || options.signal?.aborted) return;
           const message = String(error).replace(/#(?:token=)?[\w-]{8,}/g, "#[redacted]");

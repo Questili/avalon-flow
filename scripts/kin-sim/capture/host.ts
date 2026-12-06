@@ -19,6 +19,8 @@ import { simHandle } from "../core/handle.ts";
 import { withCleanup } from "./lifecycle.ts";
 import { copySeed } from "./seed-snapshot.ts";
 import { capturePreload } from "./preload.ts";
+import { scenarioTime, type ScenarioTime } from "../time/settings.ts";
+import { writeEpoch } from "../time/server-clock.ts";
 import type { Role, SimHandle, SimScenario } from "../types.ts";
 
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -50,6 +52,9 @@ export async function readHost(name: string, env: NodeJS.ProcessEnv = process.en
   return {
     instance,
     sim: simHandle(instance),
+    ...(env.KIN_SIM_SCENARIO_TIME === "1" && !reuse
+      ? { setScreenAt: (epoch: number) => writeEpoch(instance.meta, epoch) }
+      : {}),
     screenAt: reuse ? undefined : FROZEN_AT + 30 * 60_000,
     signIn: async (person: string) => {
       const { stdout } =
@@ -108,26 +113,40 @@ export async function usingHost<A>(
   name: string,
   body: (host: Host) => Promise<A>,
   seed?: { readonly from: string } | { readonly saveTo: string },
+  time: ScenarioTime = {},
 ) {
-  if (!name.startsWith("webrun") && !name.startsWith("simcap"))
+  if (!name.startsWith("webrun") && !name.startsWith("simcap") && name !== "htime")
     throw new Error("Capture instances must start with webrun or simcap");
   const instance = instanceOf(name);
+  const { epoch, timeZone } = scenarioTime(time);
+  if (epoch !== undefined && seed) throw new Error("Timed scenarios cannot reuse seed snapshots");
   const settings = freezeEnv({
-    epoch: FROZEN_AT,
+    epoch: epoch ?? FROZEN_AT,
     origin: Date.now(),
     starts: NodePath.join(instance.meta, "capture-starts.json"),
   });
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ...settings,
-    TZ: TIME_ZONE,
+    TZ: timeZone ?? TIME_ZONE,
     KIN_VERIFY_REAL_MODELS: "0",
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
     T3CODE_TELEMETRY_ENABLED: "false",
-    NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${capturePreload}`]
+    NODE_OPTIONS: [
+      process.env.NODE_OPTIONS,
+      `--import=${capturePreload}`,
+      epoch === undefined
+        ? undefined
+        : `--import=${import.meta.resolve("../time/server-preload.ts")}`,
+    ]
       .filter(Boolean)
       .join(" "),
   };
+  if (epoch === undefined) delete env.KIN_SIM_SCENARIO_TIME;
+  else {
+    env.KIN_SIM_SCENARIO_TIME = "1";
+    env.KIN_SIM_INSTANCE = name;
+  }
   delete env.KIN_VERIFY_NO_MODELS;
   delete env.KIN_VERIFY_FAKE_MAIL;
   let owned = false;
@@ -140,6 +159,7 @@ export async function usingHost<A>(
       owned = true;
       if (seed && "from" in seed) await copySeed(seed.from, instance.home, false);
       else await NodeFSP.mkdir(instance.meta);
+      if (epoch !== undefined) await writeEpoch(instance.meta, epoch);
       await exec(process.execPath, [core, "up", "--instance", name, "--seed", "lifecycle"], {
         cwd: ROOT,
         env,
@@ -163,7 +183,7 @@ export async function usingHost<A>(
 
 if (import.meta.main && process.argv[2] === "pair") {
   const name = process.argv[3];
-  if (!name?.startsWith("webrun") && !name?.startsWith("simcap"))
+  if (!name?.startsWith("webrun") && !name?.startsWith("simcap") && name !== "htime")
     throw new Error("Not a capture instance");
   process.stdout.write(mintPairing(instanceOf(name), "kin-sim capture").token);
 }
