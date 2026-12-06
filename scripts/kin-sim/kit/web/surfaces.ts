@@ -61,7 +61,7 @@ function layersOf(screen: Screen, paint: Paint | null) {
   const ordered = screen.nodes
     .filter(
       (n) =>
-        n.visibleRect !== null &&
+        n.clippedRect !== null &&
         (n.stackReasons.length > 0 ||
           paint?.get(n.i)?.context === true ||
           n.zIndex !== null ||
@@ -76,7 +76,8 @@ function layersOf(screen: Screen, paint: Paint | null) {
     });
   return ordered.map((n, i) => ({
     order: i + 1,
-    element: ref(n),
+    element: ref(n, n.clippedRect!),
+    occluded: n.visibleRect === null,
     compositorOrder: paint?.get(n.i)?.paint ?? null,
     stackingContext: n.stackReasons.length > 0 || paint?.get(n.i)?.context === true,
     reasons: n.stackReasons,

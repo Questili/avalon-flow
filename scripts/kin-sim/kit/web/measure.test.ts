@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import { chromium, type Page } from "playwright-core";
 import { expect, it } from "vite-plus/test";
 import { chromePath } from "../../../kin-verify/web.ts";
+import { runWebKitCli } from "./cli.ts";
 import { measure } from "./measure.ts";
 
 async function withPage(html: string, run: (page: Page, out: string) => Promise<void>) {
@@ -25,10 +26,10 @@ async function withPage(html: string, run: (page: Page, out: string) => Promise<
 
 it("counts visible text and distinguishes CSS contrast from the background under an image", async () => {
   await withPage(
-    "<style>body { background: white; color: black; } #image { background: linear-gradient(to right,#fff 50%,#000 50%); }</style>" +
+    "<style>body { background: white; color: black; } section { position: relative; } #backdrop { position: absolute; inset: 0; background: linear-gradient(to right,#fff 50%,#000 50%); } #image { position: relative; }</style>" +
       '<p id="small" style="font-size:11px;color:#aaa">Small and faint</p>' +
       '<p id="near" style="font-size:12px">Nearby size</p>' +
-      '<p id="image">A line wide enough for half of it to overlap the black background on the right</p>' +
+      '<section><div id="backdrop"></div><p id="image">A line wide enough for half of it to overlap the black background on the right</p></section>' +
       '<p id="hidden" hidden>Not on screen</p>',
     async (page, out) => {
       const kit = await measure(page, out);
@@ -93,9 +94,17 @@ it("measures clipped, small, offset, and fully painted-over regions in a fixture
       '<button id="covered">Half</button><div id="mask"></div>' +
       '<section id="lines"><p id="same">Redundant white</p><p>Aligned two</p><p>Aligned three</p><p id="offset">Shifted left edge</p></section>' +
       '<div id="clipped">A label that is cut off</div><div id="ellipsis">A label with an ellipsis</div>' +
-      '<div id="translucent"><div id="opaque"></div></div><div id="spill">Outside the page</div>',
+      '<div id="translucent"><div id="opaque"></div></div><div id="spill">Outside the page</div><textarea id="short" placeholder="Short"></textarea>',
     async (page, out) => {
+      await page.evaluate(() => {
+        document.body.onclick = () => undefined;
+      });
       const kit = await measure(page, out);
+      expect(kit.targets.targets.some((t) => t.element.selector === "html > body")).toBe(false);
+      expect(
+        kit.contrast.runs.find((r) => r.element.selector === "#short")!.element.rect.width,
+      ).toBeLessThan(60);
+      expect(kit.emptySpace.viewportUsedShare).toBeLessThan(0.5);
       const found = (code: string, selector: string) =>
         kit.findings.some(
           (f) => f.code === code && f.elements.some((el) => el.selector === selector),
@@ -139,4 +148,45 @@ it("measures clipped, small, offset, and fully painted-over regions in a fixture
       );
     },
   );
+});
+
+it("walks real Tab order and compares pixel-level focus indicators", async () => {
+  await withPage(
+    "<!doctype html><style>button{outline:none} #ring:focus-visible{outline:3px solid #068;outline-offset:2px}" +
+      "#invisible{opacity:0} #off{position:fixed;left:-80px;top:200px}</style>" +
+      '<button id="silent">No indicator</button><button id="ring" tabindex="1">Ring</button>' +
+      '<button id="invisible">Invisible</button><button id="off">Offscreen</button>',
+    async (page, out) => {
+      await page.locator("#silent").focus();
+      const kit = await measure(page, out);
+      expect(kit.focus.order.map((s) => s.element.selector)).toEqual([
+        "#ring",
+        "#silent",
+        "#invisible",
+        "#off",
+      ]);
+      expect(kit.focus.order[0]).toMatchObject({ visibleIndicator: true, isFocusVisible: true });
+      expect(kit.focus.order[0]!.changedPixels).toBeGreaterThan(40);
+      expect(kit.focus.order[1]).toMatchObject({ visibleIndicator: false, changedPixels: 0 });
+      expect(kit.focus.order[2]).toMatchObject({ invisible: true, visibleIndicator: null });
+      expect(kit.focus.order[3]).toMatchObject({ offscreen: true });
+      expect(await page.locator(":focus").getAttribute("id")).toBe("silent");
+      for (const path of Object.values(kit.artifacts))
+        expect((await NodeFSP.stat(NodePath.join(out, path))).size).toBeGreaterThan(0);
+    },
+  );
+});
+
+it("rejects an invalid one-off capture before it opens a browser", async () => {
+  await expect(
+    runWebKitCli([
+      "http://localhost:1/kin",
+      "--width",
+      "390",
+      "--theme",
+      "purple",
+      "--out",
+      "/tmp/not-written",
+    ]),
+  ).rejects.toThrow("--theme light|dark");
 });

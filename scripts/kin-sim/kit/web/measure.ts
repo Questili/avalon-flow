@@ -3,9 +3,12 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { Page } from "playwright-core";
 import sharp from "sharp";
-import { readScreen } from "./dom.ts";
+import { isInside, LIVE_T3 } from "../../../kin-verify/instance.ts";
+import { browserReader } from "./dom.ts";
+import { focusMeasures } from "./focus.ts";
 import { ref, spacingAndButtons, targetMeasures } from "./geometry.ts";
 import { sampleHitAreas } from "./hit.ts";
+import { layerColor, markedPng } from "./overlay.ts";
 import { paintOrder } from "./paint.ts";
 import { surfaceMeasures } from "./surfaces.ts";
 import { typography } from "./type.ts";
@@ -13,40 +16,143 @@ import { typography } from "./type.ts";
 const screenshot = { scale: "css", caret: "hide" } as const;
 const hiddenInk =
   "*, *::before, *::after, *::placeholder { -webkit-text-fill-color: transparent !important; text-shadow: none !important; }";
+const files = {
+  shot: "shot.png",
+  figures: "kit.json",
+  hierarchy: "hierarchy.png",
+  layers: "layers.png",
+  findings: "findings.png",
+  targets: "targets.png",
+  emptySpace: "empty-space.png",
+} as const;
 
 export async function measure(page: Page, out: string, options: { readonly shot?: Buffer } = {}) {
-  const screen = await page.evaluate(readScreen);
-  const shot = options.shot ?? (await page.screenshot(screenshot));
-  const background = screen.runs.some((run) => run.complex)
-    ? await page.screenshot({ ...screenshot, style: hiddenInk })
-    : null;
-  const type = typography(screen, background);
-  const order = await paintOrder(page, screen);
-  const targetRefs = screen.nodes.flatMap((n) =>
-    n.control && n.clippedRect !== null ? [ref(n, n.clippedRect)] : [],
-  );
-  const samples = await page.evaluate(sampleHitAreas, targetRefs);
-  const measured = surfaceMeasures(screen, order, type.findings);
-  const geometry = spacingAndButtons(screen, type.findings);
-  const targets = targetMeasures(screen, targetRefs, samples, type.findings);
-  const kit = {
-    version: 1,
-    viewport: screen.viewport,
-    typography: type.census,
-    hierarchy: type.hierarchy,
-    contrast: type.contrast,
-    ...measured,
-    ...geometry,
-    targets,
-    findings: type.findings,
-  };
-  await NodeFSP.mkdir(out, { recursive: true });
-  await Promise.all([
-    NodeFSP.writeFile(NodePath.join(out, "kit.json"), JSON.stringify(kit, null, 2) + "\n"),
-    NodeFSP.writeFile(NodePath.join(out, "shot.png"), shot),
-    sharp(shot).grayscale().blur(8).png().toFile(NodePath.join(out, "hierarchy.png")),
-  ]);
-  return kit;
+  let parent = NodePath.resolve(out);
+  for (;;) {
+    if (isInside(parent, LIVE_T3))
+      throw new Error("Web kit output must be outside the live install");
+    const next = NodePath.dirname(parent);
+    if (next === parent) break;
+    parent = next;
+  }
+  for (const file of Object.values(files)) {
+    if (isInside(NodePath.join(out, file), LIVE_T3))
+      throw new Error("Web kit output must be outside the live install");
+  }
+  const reader = await page.evaluateHandle(browserReader);
+  try {
+    const screen = await page.evaluate((r) => r.screen(), reader);
+    const { width, height } = screen.viewport;
+    const shot = options.shot ?? (await page.screenshot(screenshot));
+    const metadata = await sharp(shot).metadata();
+    if (metadata.width !== width || metadata.height !== height)
+      throw new Error("Web kit needs a viewport screenshot at CSS pixel scale");
+    const background = screen.runs.some((run) => run.complex)
+      ? await page.screenshot({ ...screenshot, style: hiddenInk })
+      : null;
+    const type = typography(screen, background);
+    const order = await paintOrder(page, screen);
+    const targetRefs = screen.nodes.flatMap((n) =>
+      n.control && n.clippedRect !== null ? [ref(n, n.clippedRect)] : [],
+    );
+    const samples = await page.evaluate(sampleHitAreas, targetRefs);
+    const measured = surfaceMeasures(screen, order, type.findings);
+    const geometry = spacingAndButtons(screen, type.findings);
+    const targets = targetMeasures(screen, targetRefs, samples, type.findings);
+    const focus = await focusMeasures(page, reader, type.findings);
+    const kit = {
+      version: 1,
+      viewport: screen.viewport,
+      coarsePointer: screen.coarsePointer,
+      typography: type.census,
+      hierarchy: type.hierarchy,
+      contrast: type.contrast,
+      ...measured,
+      ...geometry,
+      targets,
+      focus,
+      findings: type.findings.map((f, i) => ({ id: i + 1, ...f })),
+      artifacts: files,
+    };
+    const findingMarks = new Map<
+      string,
+      {
+        rect: (typeof kit.findings)[number]["elements"][number]["rect"];
+        color: string;
+        label: string;
+      }
+    >();
+    for (const f of kit.findings) {
+      for (const el of f.elements) {
+        const key = JSON.stringify(el.rect);
+        if (!findingMarks.has(key))
+          findingMarks.set(key, { rect: el.rect, color: "#a72433", label: "F" + f.id });
+      }
+    }
+    const blurred = await sharp(shot).grayscale().blur(8).png().toBuffer();
+    const images = await Promise.all([
+      markedPng(
+        blurred,
+        width,
+        height,
+        kit.hierarchy.map((h, i) => ({
+          rect: h.element.rect,
+          color: "#142b40",
+          label: "H" + (i + 1),
+        })),
+      ),
+      markedPng(
+        shot,
+        width,
+        height,
+        kit.layers.map((l) => ({
+          rect: l.element.rect,
+          color: layerColor(l.order - 1),
+          label: "L" + l.order,
+        })),
+      ),
+      markedPng(shot, width, height, [...findingMarks.values()]),
+      markedPng(
+        shot,
+        width,
+        height,
+        kit.targets.targets.flatMap((t, i) =>
+          t.small || t.smaller
+            ? [
+                { rect: t.element.rect, color: "#a72433", label: "T" + (i + 1) },
+                ...(t.hitRect === null
+                  ? []
+                  : [{ rect: t.hitRect, color: "#147d7e", dashed: true }]),
+              ]
+            : [],
+        ),
+      ),
+      markedPng(
+        shot,
+        width,
+        height,
+        kit.emptySpace.rectangles.map((r, i) => ({
+          rect: r.rect,
+          color: "#147d7e",
+          dashed: true,
+          label: "E" + (i + 1),
+        })),
+      ),
+    ]);
+    await NodeFSP.mkdir(out, { recursive: true });
+    await Promise.all([
+      NodeFSP.writeFile(NodePath.join(out, files.figures), JSON.stringify(kit, null, 2) + "\n"),
+      NodeFSP.writeFile(NodePath.join(out, files.shot), shot),
+      NodeFSP.writeFile(NodePath.join(out, files.hierarchy), images[0]),
+      NodeFSP.writeFile(NodePath.join(out, files.layers), images[1]),
+      NodeFSP.writeFile(NodePath.join(out, files.findings), images[2]),
+      NodeFSP.writeFile(NodePath.join(out, files.targets), images[3]),
+      NodeFSP.writeFile(NodePath.join(out, files.emptySpace), images[4]),
+    ]);
+    return kit;
+  } finally {
+    await reader.dispose();
+  }
 }
 
 export type WebKit = Awaited<ReturnType<typeof measure>>;

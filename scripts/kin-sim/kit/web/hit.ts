@@ -27,7 +27,7 @@ export function sampleHitAreas(refs: ReadonlyArray<ElementRef>) {
     const top = Math.max(0, Math.floor(r.y) - pad);
     const right = Math.min(innerWidth, Math.ceil(r.x + r.width) + pad);
     const bottom = Math.min(innerHeight, Math.ceil(r.y + r.height) + pad);
-    const step = Math.max(2, Math.ceil(Math.sqrt(((right - left) * (bottom - top)) / 2500)));
+    const step = Math.max(2, Math.ceil(Math.sqrt(((right - left) * (bottom - top)) / 4600)));
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;

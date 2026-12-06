@@ -89,7 +89,7 @@ export function spacingAndButtons(screen: Screen, findings: Array<Finding>) {
         }
         if (next === undefined) continue;
         const gap = next.edges[along] - a.edges[along + 2]!;
-        if (gap < -0.25 || gap > 128) continue;
+        if (gap < -0.25) continue;
         all.push({ value: Math.max(0, gap), elements: [ref(a.n), ref(next.n)] });
       }
     }
@@ -250,6 +250,7 @@ export function targetMeasures(
       });
     return { element: el, visibleArea: area(el.rect), ...hit, small, smaller };
   });
+  const owners = new Map(screen.nodes.map((n) => [n.selector, n]));
   for (const [i, a] of targets.entries()) {
     for (const b of targets.slice(i + 1)) {
       if (!a.small && !b.small) continue;
@@ -257,8 +258,8 @@ export function targetMeasures(
       const br = b.hitRect ?? b.element.rect;
       const gap = round(distance(ar, br));
       if (gap >= 8) continue;
-      const na = screen.nodes.find((n) => n.selector === a.element.selector)!;
-      const nb = screen.nodes.find((n) => n.selector === b.element.selector)!;
+      const na = owners.get(a.element.selector)!;
+      const nb = owners.get(b.element.selector)!;
       if (na.tag === "label" || nb.tag === "label") continue;
       if (
         a.element.selector.startsWith(b.element.selector + " > ") ||
