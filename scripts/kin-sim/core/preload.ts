@@ -1,0 +1,49 @@
+// @effect-diagnostics nodeBuiltinImport:off - preloaded only by the simulator's isolated dev host.
+import * as NodePath from "node:path";
+import { database } from "../../kin-verify/actors.ts";
+import { ROOT, instanceOf, readJson, readSeed, writeJson } from "../../kin-verify/instance.ts";
+import { controlPort, startControl } from "./control.ts";
+import { interpose, type WebSocketFactory } from "./protocol.ts";
+import { Simulator } from "./state.ts";
+
+const name = process.env.KIN_SIM_INSTANCE;
+const entry = process.argv[1];
+if (
+  name !== undefined &&
+  entry !== undefined &&
+  NodePath.resolve(entry) === NodePath.join(ROOT, "apps/server/src/bin.ts") &&
+  process.env.T3CODE_DEV_INSTANCE === `kin-verify-${name}`
+) {
+  const instance = instanceOf(name);
+  if (process.env.T3CODE_HOME !== instance.home || process.env.KIN_VERIFY_DIR !== instance.meta) {
+    throw new Error("Simulator needs an isolated kin-verify home");
+  }
+  const sim = new Simulator();
+  const path = NodePath.join(instance.meta, "sim-control.json");
+  const server = await startControl(sim, readJson<{ port: number }>(path)?.port);
+  writeJson(path, { port: controlPort(server), pid: process.pid });
+  server.unref();
+
+  const globals: typeof globalThis & {
+    __kinSimProtocol?: (factory: WebSocketFactory, sessionId: string) => WebSocketFactory;
+  } = globalThis;
+  globals.__kinSimProtocol = (factory, sessionId) => {
+    let people: ReadonlyArray<string> = [];
+    try {
+      using db = database(instance);
+      const row = db
+        .prepare("SELECT person_id FROM kin_client_builds WHERE session_id = ?")
+        .get(sessionId);
+      const person = row?.person_id;
+      if (typeof person === "string") {
+        const known = Object.entries(readSeed(instance)?.people ?? {}).find(
+          ([, entry]) => entry.personId === person,
+        );
+        people = known === undefined ? [person] : [person, known[1].displayName, known[0]];
+      }
+    } catch {
+      // The first socket can arrive before the seed has written its identity records.
+    }
+    return interpose(factory, sim, people);
+  };
+}

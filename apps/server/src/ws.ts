@@ -4084,7 +4084,14 @@ export const layer = Layer.unwrap(
         yield* analytics.recordOwners(readClientOwners(request), "client");
         const reportProfiles = yield* serverBrowser.profileReporter;
         const rpcWebSocketHttpEffect = yield* Effect.gen(function* () {
-          const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
+          const factory = RpcServer.makeProtocolWithHttpEffectWebsocket;
+          const { protocol, httpEffect } = yield* (
+            (
+              globalThis as {
+                __kinSimProtocol?: (original: typeof factory, sessionId: string) => typeof factory;
+              }
+            ).__kinSimProtocol?.(factory, session.sessionId) ?? factory
+          );
           yield* RpcServer.make(rpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
             Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol)),
             Effect.provide(
