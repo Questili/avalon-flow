@@ -11,6 +11,8 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
   const real = await importOriginal();
   const { Atom } = await import("effect/reactivity");
   const Effect = await import("effect/Effect");
+  const { KinChatError } = await import("@t3tools/contracts");
+  const busy = () => new KinChatError({ reason: "unavailable", message: "" });
   const atoms = new Map<string, unknown>();
   return {
     ...real,
@@ -25,10 +27,10 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
               new Promise((resolve, reject) =>
                 host.answers.set(input.key, {
                   answer: resolve,
-                  fail: () => reject(new Error("offline")),
+                  fail: () => reject(busy()),
                 }),
               ),
-            catch: (cause) => cause,
+            catch: busy,
           }),
         );
         atoms.set(input.key, atom);
