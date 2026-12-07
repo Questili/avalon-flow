@@ -171,7 +171,7 @@ import {
   KinTaskLinkRemove,
   KinTaskWithLine,
 } from "./KinTaskRecord";
-import { KinTaskDiscussCard } from "./KinTaskDiscuss";
+import { KinTaskDiscussCard, useKinOpenTaskChat } from "./KinTaskDiscuss";
 import { KinListEntry } from "./KinWorkEntry";
 import { KinPeoplePickerMenu } from "./KinPeoplePicker";
 import { KinWorkAudienceRow } from "./KinWorkShareRow";
@@ -760,6 +760,7 @@ function KinWorkItem(
     readonly onClose: () => void;
   },
 ) {
+  const taskChat = { environmentId: props.environmentId, onOpen: useKinOpenTaskChat(props) };
   const { view, environmentId, orgId, saving, edit, shown, frame: Frame } = props;
   const canAddLink = useAtomValue(kinClient.workLinkAdd.permissionAtom(environmentId));
   const { orgs, people, joined, invited, names } = props.directory;
@@ -1414,6 +1415,7 @@ function KinWorkItem(
                 {view.tasks.map((row) => (
                   <li key={row.key}>
                     <KinWorkRow
+                      chat={taskChat}
                       row={row}
                       saving={false}
                       onOpen={() => props.onOpenKey(row.key)}

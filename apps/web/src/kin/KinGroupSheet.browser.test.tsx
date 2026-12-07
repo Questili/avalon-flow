@@ -25,7 +25,11 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("./useKinOwnerLevel", () => ({ useKinOwnerLevel: () => state.ownerLevel }));
-vi.mock("./KinAvatar", () => ({ KinAvatar: () => null }));
+vi.mock("./KinAvatar", () => ({
+  KinAvatar: (props: { readonly avatar: { readonly kind: string } }) => (
+    <span data-kin-avatar={props.avatar.kind} />
+  ),
+}));
 vi.mock("./KinPinSwitch", () => ({ KinPinSwitch: () => null }));
 vi.mock("./useKinClearPreview", () => ({
   useKinClearPreview: () => ({ kept: undefined, ask: () => undefined }),
@@ -152,6 +156,26 @@ describe("a group's controls", () => {
     await expect
       .element(page.getByRole("button", { name: "Remove Ana Ruiz" }))
       .not.toBeInTheDocument();
+  });
+
+  it("offers no Rename or Delete on a task's chat, which its task names and ends; Mute stays", async () => {
+    setup(true);
+    const task = group({ canManage: true });
+    const taskGroup = {
+      ...task,
+      chat: { ...task.chat, task: { key: "W-1", title: "Launch", state: "doing" } },
+    } as unknown as KinChatMembersResult;
+    await using _screen = await render(sheet(taskGroup, "ana"), { router: "/kin" });
+    await expect.element(page.getByRole("button", { name: "Clear chat" })).toBeVisible();
+    await expect.element(page.getByRole("switch", { name: "Mute notifications" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Rename group" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Delete group" }))
+      .not.toBeInTheDocument();
+    // Its face is its task's state, as in the chat list and the chat's header, not a group's blob.
+    expect(document.querySelector('[data-kin-avatar="group"]')).toBeNull();
   });
 
   it("shows the owner the same, and a teammate none", async () => {

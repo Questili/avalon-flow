@@ -1,8 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
-import { formatKinTime } from "@t3tools/client-runtime/kin/kinScreenState";
-import { kinTaskDiscussView, kinTaskDiscussWho } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
-import { kinWorkAvatar, type KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
+import {
+  kinTaskDiscussCard,
+  kinTaskRowDiscussion,
+} from "@t3tools/client-runtime/kin/kinTaskDiscuss";
+import { kinWorkName, type KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   KinOrgId,
@@ -15,9 +17,8 @@ import {
   type KinTaskDiscussion,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -30,45 +31,83 @@ import { useState } from "react";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Menu, MenuPopup, MenuTrigger } from "../components/ui/menu";
-import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
 import { KinPeoplePickerMenu } from "./KinPeoplePicker";
-import { openKinSide } from "./kinSideStore";
+import { kinSideRoomNow, openKinSide } from "./kinSideStore";
+import { kinTaskChatLive } from "./kinTaskChatLive";
 import { useKinChatOpensIn } from "./useKinChatOpensIn";
 import { useKinOpenAgentChat, useKinOpenChat } from "./useKinOpenChat";
 
 type Here = { readonly environmentId: EnvironmentId; readonly orgId: string };
 
-/** The reader's own row for a chat in their inbox, which its stream keeps current; null if none. */
-function useKinChatRow(environmentId: EnvironmentId, chatId: KinChatId | null) {
-  const inbox = useAtomValue(kinClient.inbox({ environmentId, input: {} }));
-  if (chatId === null) return null;
-  const held = Option.getOrNull(AsyncResult.value(inbox));
-  return held?.value.chats.find((chat) => chat.chatId === chatId) ?? null;
-}
+type TaskOf = { readonly key: KinRecordKey; readonly title: string };
 
 /**
  * Opens a task's chat where the person keeps things they open: with the side panel, the task
  * stays beside its chat on a wide window; with the main view, the chat takes the place and its
- * pinned task brings the task back over it.
+ * pinned task brings the task back over it. A list makes it once for all its rows.
  */
-function useKinOpenTaskChat(here: Here) {
+export function useKinOpenTaskChat(here: Here) {
   const navigate = useNavigate();
   const main = useKinChatOpensIn(here) === "main";
-  const wide = useMediaQuery("lg");
-  return (
-    chatId: KinChatId,
-    task: { readonly key: KinRecordKey; readonly title: string },
-    message?: KinMessageId,
-  ) => {
-    if (!main && wide) openKinSide(here, { kind: "record", key: task.key, title: task.title });
+  return (chatId: KinChatId, task: TaskOf, message?: KinMessageId) => {
+    if (!main && kinSideRoomNow())
+      openKinSide(here, { kind: "record", key: task.key, title: task.title });
     void navigate({
       to: "/kin/$environmentId/$orgId/$chatId",
       params: { environmentId: here.environmentId, orgId: here.orgId, chatId },
       search: message === undefined ? {} : { message },
     });
+  };
+}
+
+/** "Priya", "Priya and Daniel", "Priya and 2 others": who else is in a task's chat. */
+function useKinNamesLine() {
+  const gt = useGT();
+  return (names: ReadonlyArray<string>, withYou: boolean): string | null => {
+    const [first, second] = names;
+    if (first === undefined) return null;
+    if (second === undefined) return withYou ? gt`You and ${{ first }}` : first;
+    if (names.length === 2)
+      return withYou ? gt`You, ${{ first }} and ${{ second }}` : gt`${{ first }} and ${{ second }}`;
+    const count = names.length - 1;
+    return withYou
+      ? gt`${plural(
+          { count },
+          {
+            one: part`You, ${{ first }} and ${{ count }} other`,
+            other: part`You, ${{ first }} and ${{ count }} others`,
+          },
+        )}`
+      : gt`${plural(
+          { count },
+          {
+            one: part`${{ first }} and ${{ count }} other`,
+            other: part`${{ first }} and ${{ count }} others`,
+          },
+        )}`;
+  };
+}
+
+/** "Start a chat with Priya and Daniel": who a task's chat would hold besides the reader. */
+function useKinStartLine() {
+  const gt = useGT();
+  return (names: ReadonlyArray<string>): string => {
+    const [first, second] = names;
+    if (first === undefined)
+      return gt({ context: "row: start a task's chat, before anyone is named" })`Start a chat`;
+    if (second === undefined) return gt`Start a chat with ${{ first }}`;
+    if (names.length === 2) return gt`Start a chat with ${{ first }} and ${{ second }}`;
+    const count = names.length - 1;
+    return gt`${plural(
+      { count },
+      {
+        one: part`Start a chat with ${{ first }} and ${{ count }} other`,
+        other: part`Start a chat with ${{ first }} and ${{ count }} others`,
+      },
+    )}`;
   };
 }
 
@@ -94,16 +133,24 @@ export function KinTaskDiscussCard(
   const openTaskChat = useKinOpenTaskChat(props);
   const openChat = useKinOpenChat();
   const openAgentChat = useKinOpenAgentChat();
+  const namesLine = useKinNamesLine();
+  const startLine = useKinStartLine();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const live = useKinChatRow(environmentId, item.discussion?.chatId ?? null);
-  const view = kinTaskDiscussView({ discussion: item.discussion, live, names });
-  const dropped = item.state === "dropped";
+  const live = useAtomValue(kinTaskChatLive(environmentId, item.discussion?.chatId ?? null));
+  const you = gt`You`;
+  const card = kinTaskDiscussCard({
+    discussion: item.discussion,
+    state: item.state,
+    me: names.me,
+    canDiscuss,
+    now: props.now,
+    live,
+    nameOf: (who) => (who._tag === "system" ? "Avalon Flow" : kinWorkName(who, names, you)),
+  });
+  if (card === null) return null;
   const task = { key: item.key, title: item.title };
-  const failed = gt`Couldn't open the chat.`;
-
-  // Nothing to read and nothing anyone may start: a dropped task without a chat, or no right to.
-  if (view.chatId === null && (dropped || !canDiscuss)) return null;
+  const failed = gt`The chat didn't open.`;
 
   const run = async (withPersonId?: KinPersonId) => {
     setBusy(true);
@@ -125,16 +172,16 @@ export function KinTaskDiscussCard(
     if (agentProblem !== null) setProblem(agentProblem);
   };
   const open = () => {
-    if (view.chatId !== null && view.joined) return openTaskChat(view.chatId, task);
+    if (card.kind === "chat" && card.chatId !== null) return openTaskChat(card.chatId, task);
     void run();
   };
 
-  const title = gt`Discuss`;
+  const title = gt({ context: "heading: talk a task over with its people" })`Discuss`;
   const header = (
     <span className="flex min-w-0 items-center gap-2">
       <MessageSquareIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <span className="text-sm font-medium text-foreground">{title}</span>
-      {view.unread === 0 ? null : <Badge size="sm">{gt`${{ count: view.unread }} new`}</Badge>}
+      {card.unread === 0 ? null : <Badge size="sm">{gt`${{ count: card.unread }} new`}</Badge>}
     </span>
   );
   const problemLine =
@@ -144,7 +191,7 @@ export function KinTaskDiscussCard(
       </p>
     );
 
-  if (view.solo) {
+  if (card.kind === "solo") {
     const people = props.teammates.people.filter(
       (one) => one.principal._tag === "person" && one.principal.personId !== names.me,
     );
@@ -155,7 +202,7 @@ export function KinTaskDiscussCard(
       >
         {header}
         <p className="text-sm text-muted-foreground">
-          {gt`No teammate is on this task yet. Talk it over with your agent or pick someone.`}
+          {gt`Only you are on this task. Pick who to talk it over with.`}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -179,6 +226,7 @@ export function KinTaskDiscussCard(
                   choices={{ leads: [], people }}
                   me={names.me}
                   agentLine={null}
+                  searchLabel={gt`Search people`}
                   onPick={(to) => {
                     if (to.principal._tag === "person") void run(to.principal.personId);
                   }}
@@ -192,26 +240,19 @@ export function KinTaskDiscussCard(
     );
   }
 
-  const last = view.last;
-  const who = last === null ? null : kinTaskDiscussWho(last.who, names);
-  const others =
-    view.others.length === 0
-      ? null
-      : view.others.length <= 2
-        ? view.others.join(gt({ context: "joins two names" })` and `)
-        : gt`${{ first: view.others[0]! }} and ${{ count: view.others.length - 1 }} more`;
-  const footnote = dropped
-    ? gt`This task was dropped. Its chat stays to read.`
-    : !view.joined
-      ? gt`You're not in this chat yet. Opening it adds you.`
-      : null;
+  const { last } = card;
+  const members = card.chatId === null ? null : namesLine(card.others, card.kind === "chat");
+  const footnote =
+    card.note === "dropped"
+      ? gt`This task was dropped, so its chat is read only.`
+      : card.note === "join"
+        ? gt`You're not in this chat yet. Opening it adds you.`
+        : null;
   const label =
-    view.chatId === null
-      ? others === null
-        ? title
-        : gt`Discuss with ${{ others }}`
-      : view.unread > 0
-        ? gt`Discuss: ${{ count: view.unread }} new. Open the chat`
+    card.chatId === null
+      ? startLine(card.others)
+      : card.unread > 0
+        ? gt`Discuss: ${{ count: card.unread }} new. Open the chat`
         : gt`Discuss: open the chat`;
   return (
     <section aria-label={title} className="flex flex-col gap-1">
@@ -227,45 +268,41 @@ export function KinTaskDiscussCard(
           {header}
           <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         </span>
-        {view.chatId === null ? (
-          <span className="text-sm text-muted-foreground">
-            {others === null
-              ? gt`Start a chat about this task.`
-              : gt`Start a chat with ${{ others }}.`}
-          </span>
-        ) : last === null || who === null ? (
+        {card.chatId === null ? (
+          <span className="text-sm text-muted-foreground">{startLine(card.others)}</span>
+        ) : last === null ? (
           <span className="text-sm text-muted-foreground">{gt`No messages yet.`}</span>
         ) : (
           <span className="flex min-w-0 gap-2.5">
             <span className="pt-0.5">
-              {last.who._tag === "system" ? (
+              {last.avatar === null ? (
                 <MessageSquareIcon aria-hidden className="size-4 text-muted-foreground" />
               ) : (
-                <KinAvatar avatar={kinWorkAvatar(last.who)} size="xs" />
+                <KinAvatar avatar={last.avatar} size="xs" />
               )}
             </span>
             <span className="flex min-w-0 flex-1 flex-col gap-1">
               <span className="text-xs text-muted-foreground">
-                <span className="font-medium text-foreground">{who}</span>
-                {` · ${formatKinTime(new Date(last.at), props.now)}`}
+                <span className="font-medium text-foreground">{last.author}</span>
+                {` · ${last.when}`}
               </span>
-              {last.text === "" ? null : (
+              {last.body === "" ? null : (
                 <span className="line-clamp-2 text-sm wrap-break-word text-foreground">
-                  {last.text}
+                  {last.body}
                 </span>
               )}
-              {last.file === null ? null : (
+              {last.attachment === null ? null : (
                 <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                   <PaperclipIcon aria-hidden className="size-3.5 shrink-0" />
-                  <span className="truncate">{last.file}</span>
+                  <span className="truncate">{last.attachment}</span>
                 </span>
               )}
             </span>
           </span>
         )}
-        {view.chatId === null || others === null ? null : (
+        {members === null ? null : (
           <span className="border-t border-border pt-2 text-xs text-muted-foreground">
-            {view.joined ? gt`You, ${{ others }}` : others}
+            {members}
           </span>
         )}
         {footnote === null ? null : (
@@ -278,45 +315,34 @@ export function KinTaskDiscussCard(
 }
 
 /**
- * A task row's unread pill: it jumps straight to the task's chat, while the row opens the task.
- * Nothing shows while the chat has nothing new for this reader.
+ * A task row's chat, while it has something new for the reader: the count and its newest line,
+ * which jump straight to the chat while the row opens the task. Rows without a chat render none,
+ * and each reads only its own chat's row in the inbox.
  */
 export function KinTaskRowChat(props: {
   readonly environmentId: EnvironmentId;
-  readonly orgId: string;
-  readonly taskKey: KinRecordKey;
-  readonly title: string;
-  readonly discussion: KinTaskDiscussion | undefined;
-  readonly names: KinWorkNames;
+  readonly task: TaskOf;
+  readonly discussion: KinTaskDiscussion;
+  readonly onOpen: (chatId: KinChatId, task: TaskOf) => void;
 }) {
   const gt = useGT();
-  const chatId = props.discussion?.chatId ?? null;
-  const live = useKinChatRow(props.environmentId, chatId);
-  const openTaskChat = useKinOpenTaskChat(props);
-  const view = kinTaskDiscussView({ discussion: props.discussion, live, names: props.names });
-  if (view.chatId === null || view.unread === 0) return null;
-  const chat = view.chatId;
-  const last = view.last;
-  const preview =
-    last === null
-      ? null
-      : `${kinTaskDiscussWho(last.who, props.names)}: ${last.text || last.file || ""}`;
+  const live = useAtomValue(kinTaskChatLive(props.environmentId, props.discussion.chatId));
+  const talk = kinTaskRowDiscussion(props.discussion, live?.unread, live);
+  if (talk === null) return null;
   return (
-    <span className="flex shrink-0 pt-2.5 pe-1">
-      <Badge
-        size="sm"
-        title={preview ?? undefined}
-        aria-label={gt`${{ count: view.unread }} new in the chat about ${{ title: props.title }}`}
-        render={
-          <button
-            type="button"
-            onClick={() => openTaskChat(chat, { key: props.taskKey, title: props.title })}
-          />
-        }
-      >
-        <MessageSquareIcon aria-hidden />
-        {view.unread}
-      </Badge>
-    </span>
+    <button
+      type="button"
+      aria-label={gt`${{ count: talk.unread }} new in the chat about ${{ title: props.task.title }}`}
+      onClick={() => props.onOpen(talk.chatId, props.task)}
+      className="flex min-w-0 items-center gap-1.5 rounded-md px-2 py-0.5 text-start text-xs text-muted-foreground outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+    >
+      <span className="flex shrink-0">
+        <Badge size="sm">
+          <MessageSquareIcon aria-hidden />
+          {talk.unread}
+        </Badge>
+      </span>
+      {talk.preview === null ? null : <span className="min-w-0 truncate">{talk.preview}</span>}
+    </button>
   );
 }

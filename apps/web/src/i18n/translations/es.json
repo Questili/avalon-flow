@@ -9052,8 +9052,28 @@
   "fa966f3aa19e55e6": "Tarea",
   "b3b87fb870e58948": "Desfijar",
   "107ff5d9c23c6c12": "Fijar",
-  "12f79b9e893d99e5": "Esta tarea se descartó. Su chat sigue aquí para leerlo.",
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "En curso",
+        "done": "Hecha",
+        "open": "Sin empezar",
+        "other": "Descartada",
+        "waiting": "En espera"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Atrasada, vencía ", ["day"]],
+  "2d5f4160b3fae609": ["Vence ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " de ", ["total"], " pasos"],
+  "ff21dc1d868693ae": "La tarea de la que trata este chat",
+  "66572d546ffcd6f8": "Esta tarea se descartó, así que su chat es de solo lectura.",
   "3467c1409ffeabf9": "Volver a los chats",
+  "dc01acfd9ea3f2b4": "Lo que aún no habías enviado:",
+  "f8d2551d7d28bf3a": "Copiar",
+  "25981ae47a5c0a6d": "Descartar",
   "98445e1881643eb7": "Cargar actividad anterior",
   "4eb6c25012d3cca4": "Turn it on to run it now",
   "6830e0c8c5f82bd5": "Statement passwords",
@@ -9093,42 +9113,54 @@
   ],
   "fab5426401966a29": "Volver al chat",
   "d04daddd8fa18b9a": "Chat",
-  "a586878768b18110": "No se pudo abrir el chat.",
-  "8d7e2dd491423d66": "Elige a alguien del equipo para hablarlo.",
-  "45d7bdfd6ff6a8f5": "Hablarlo",
-  "4cc5324cb7ba4466": [["count"], " nuevos"],
-  "5cbad4e79158c3c4": "Aún no hay nadie del equipo en esta tarea. Háblala con tu agente o elige a alguien.",
-  "ed43484613789db4": "Tu agente",
-  "83b0bbe539bba2fc": "Alguien del equipo",
-  "ed4a845e55d4e5db": " y ",
-  "6b20cfdb535fa4dd": [["first"], " y ", ["count"], " más"],
-  "31b9b4c6d0386eda": "Esta tarea se descartó. Su chat sigue para leerlo.",
-  "3072a03c925c9612": "Aún no estás en este chat. Al abrirlo te unes.",
-  "eccb6997e7e4fa26": ["Hablarlo con ", ["others"]],
-  "d74f4ba44de83683": ["Hablarlo: ", ["count"], " nuevos. Abrir el chat"],
-  "7c095ef50bb5d6aa": "Hablarlo: abrir el chat",
-  "ec956ed6f460a33f": "Empieza un chat sobre esta tarea.",
-  "8d583203e2c252d6": ["Empieza un chat con ", ["others"], "."],
-  "283df0a47fa13e2b": "Aún no hay mensajes.",
-  "1c5f5f23470f2174": ["Tú, ", ["others"]],
-  "9ea716844b099f1a": [["count"], " nuevos en el chat sobre ", ["title"]],
-  "d8b90d8c0a89bd3f": [
+  "a272e78bfe34d287": ["Tú y ", ["first"]],
+  "509f8bc5c1e6f25b": ["Tú, ", ["first"], " y ", ["second"]],
+  "94fd7885fcea78b6": [
     [
-      "state",
-      "select",
+      "count",
+      "plural",
       {
-        "doing": "En curso",
-        "done": "Hecha",
-        "open": "Sin empezar",
-        "other": "Descartada",
-        "waiting": "En espera"
+        "one": ["Tú, ", ["first"], " y ", ["count"], " más"],
+        "other": ["Tú, ", ["first"], " y ", ["count"], " más"]
       }
     ]
   ],
-  "d2dd43187bcf0208": ["Atrasada, vencía ", ["day"]],
-  "2d5f4160b3fae609": ["Vence ", ["day"]],
-  "0c4f08fb95aaedb8": [["done"], " de ", ["total"], " pasos"],
-  "ff21dc1d868693ae": "La tarea de la que trata este chat",
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " y ", ["count"], " más"],
+        "other": [["first"], " y ", ["count"], " más"]
+      }
+    ]
+  ],
+  "c25b4efee973f968": "Iniciar un chat",
+  "5af7ede0e9fe1e05": ["Iniciar un chat con ", ["first"]],
+  "b5bb7c0d95b093b4": ["Iniciar un chat con ", ["first"], " y ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Iniciar un chat con ", ["first"], " y ", ["count"], " más"],
+        "other": ["Iniciar un chat con ", ["first"], " y ", ["count"], " más"]
+      }
+    ]
+  ],
+  "b0ca566b1855e33b": "El chat no se abrió.",
+  "8d7e2dd491423d66": "Elige a alguien del equipo para hablarlo.",
+  "84e42e176a756607": "Hablarlo",
+  "4cc5324cb7ba4466": [["count"], " nuevos"],
+  "d77dc946d3b31b93": "Solo tú estás en esta tarea. Elige con quién hablarla.",
+  "ed43484613789db4": "Tu agente",
+  "83b0bbe539bba2fc": "Alguien del equipo",
+  "fc859072a76ba3d6": "Buscar personas",
+  "3072a03c925c9612": "Aún no estás en este chat. Al abrirlo te unes.",
+  "d74f4ba44de83683": ["Hablarlo: ", ["count"], " nuevos. Abrir el chat"],
+  "7c095ef50bb5d6aa": "Hablarlo: abrir el chat",
+  "283df0a47fa13e2b": "Aún no hay mensajes.",
+  "9ea716844b099f1a": [["count"], " nuevos en el chat sobre ", ["title"]],
   "eb90df609a3e650c": "No se pudieron cargar los cambios anteriores.",
   "abc750cf24b670c2": "Checking where this question stands…",
   "c9e1130bdf7173dc": "You can't open this question here. It may be settled already, or not shared with you.",
@@ -9140,6 +9172,7 @@
   "8467ff4782eb3d00": "Panel lateral",
   "2843b5e02c1d158e": "Vista principal",
   "e91952ce5869d80c": "ahora",
+  "12a12c5448ea77c7": "Chat de tarea",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",
   "0540b002fd0849ad": "Deals",
@@ -12964,7 +12997,6 @@
   "d195950285932ca0": "Hay más etiquetas de las que se muestran aquí.",
   "7824baff79b90504": "Aplicada",
   "9018947918c188ee": "Cambiar asignados",
-  "fc859072a76ba3d6": "Buscar personas",
   "8dabcdb67e306bd5": "Aquí no se puede asignar a nadie.",
   "863056f6e3edfd60": "Nadie coincide con eso.",
   "07e4b3fa9dab4118": "No se pudieron leer las personas.",
