@@ -2766,6 +2766,21 @@ it.effect("does not post a provider diagnostic received without a failure item",
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("posts a real answer that begins with an API error explanation", () =>
+  Effect.gen(function* () {
+    const { fake, runId, complete, posted } = yield* setup({
+      ask: "Why did my dashboard reject its upload?",
+    });
+    const answer = [
+      "API Error: 401 means the dashboard rejected the upload because its session expired.",
+      "Sign in again in Settings and return to the draft. The draft remains saved on the device, so you can retry the upload without losing what you entered.",
+    ].join("\n\n");
+    fake.items = [text("answer", 1, answer, runId)];
+    yield* complete;
+    assert.strictEqual((yield* posted).map((row) => row.body).join("\n\n"), answer);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each([
   { code: "api_error_529", diagnostic: "API Error: 529 Overloaded" },
   { code: "api_error_503", diagnostic: "503 Service Unavailable: the provider is offline." },

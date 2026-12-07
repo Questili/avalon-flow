@@ -27,7 +27,9 @@ export function setupFailure(failure: OrchestrationV2ProviderFailure): SetupFail
 }
 /** A harness can write its HTTP diagnostic as assistant text without projecting a failure item. */
 const isProviderHttpDiagnostic = (text: string) =>
-  /^API Error:\s+[45]\d{2}\b/.test(text.trimStart());
+  text.length <= 600 &&
+  !/[\r\n\u2028\u2029]/u.test(text) &&
+  /^API Error:[ \t]+[45]\d{2}\b/u.test(text);
 
 /** Some harnesses also put their terminal diagnostic in the assistant transcript. */
 export function isProviderErrorText(text: string, failure: OrchestrationV2ProviderFailure) {
