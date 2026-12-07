@@ -84,6 +84,7 @@ import {
 } from "./approval.ts";
 import { answerFromWords, ownTypingSql } from "./answerFromWords.ts";
 import { capital, inDocs, tellMade, writeApproved } from "./sentUpDraft.ts";
+import { turnThreadSql } from "../lead/turnThread.ts";
 
 /** The fixed headings of the open-questions sections; Kin's evals check a case's against these. */
 export const OPEN_QUESTION_HEADINGS = {
@@ -1125,7 +1126,7 @@ const offerUndo = Effect.fn("KinQuestions.offerUndo")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [agent] = yield* sql<{ owner: string; threadId: string | null }>`SELECT
-      a.owner_person_id AS owner, l.thread_id AS "threadId"
+      a.owner_person_id AS owner, ${turnThreadSql(sql, "l", sql`${row.chatId}`)} AS "threadId"
     FROM kin_agents a JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
     WHERE a.org_id = ${orgId} AND a.agent_id = ${row.agentId} AND a.retired_at IS NULL`;
   if (agent === undefined || agent.threadId === null) return;
@@ -1679,7 +1680,7 @@ const postHeldCard = Effect.fn("KinQuestions.postHeldCard")(function* (
   if (pending === undefined) return;
   const card = Option.getOrUndefined(decodeHeldCard(stored));
   const [agent] = yield* sql<{ owner: string; threadId: string | null }>`SELECT
-      a.owner_person_id AS owner, l.thread_id AS "threadId"
+      a.owner_person_id AS owner, ${turnThreadSql(sql, "l", sql`${row.chatId}`)} AS "threadId"
     FROM kin_agents a JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
     WHERE a.org_id = ${orgId} AND a.agent_id = ${row.agentId} AND a.retired_at IS NULL`;
   if (card === undefined || agent === undefined || agent.threadId === null) return;
@@ -1888,7 +1889,8 @@ const raise = Effect.fn("KinQuestions.raise")(function* (
   const sql = yield* SqlClient.SqlClient;
   const { chat } = deps;
   const [agent] = yield* sql<{ owner: string; threadId: string | null; retiredAt: string | null }>`
-    SELECT a.owner_person_id AS owner, l.thread_id AS "threadId", a.retired_at AS "retiredAt"
+    SELECT a.owner_person_id AS owner, ${turnThreadSql(sql, "l", sql`${row.chatId}`)} AS "threadId",
+      a.retired_at AS "retiredAt"
     FROM kin_agents a LEFT JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
     WHERE a.org_id = ${orgId} AND a.agent_id = ${row.agentId}`;
   // Nobody would ever answer it: it closes as retiring does, so a restore reopens it.

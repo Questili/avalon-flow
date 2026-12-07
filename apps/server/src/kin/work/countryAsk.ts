@@ -36,6 +36,7 @@ import {
 import { COUNTRY_CURRENCIES, countryCurrency } from "./countryCurrency.ts";
 import { theOwner } from "./ownerWork.ts";
 import { iso, workFailure } from "./recordRows.ts";
+import { turnThreadFor, turnThreadSql } from "../lead/turnThread.ts";
 
 const notFound = new KinChatError({
   reason: "not_found",
@@ -176,7 +177,7 @@ export const postCountryAskIn = Effect.fn("KinCountryAsk.postIn")(function* (
         ownerPersonId: string;
         threadId: string;
       }>`SELECT p.person_id AS "personId", a.agent_id AS "agentId",
-        a.owner_person_id AS "ownerPersonId", l.thread_id AS "threadId"
+        a.owner_person_id AS "ownerPersonId", t.thread_id AS "threadId"
       FROM kin_chats c
       JOIN kin_chat_members p ON p.org_id = c.org_id AND p.chat_id = c.chat_id
         AND p.principal_kind = 'person' AND p.left_at IS NULL
@@ -184,7 +185,8 @@ export const postCountryAskIn = Effect.fn("KinCountryAsk.postIn")(function* (
         AND m.principal_kind = 'agent' AND m.left_at IS NULL
       JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = m.agent_id AND a.retired_at IS NULL
       JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
-      JOIN kin_agent_threads t ON t.org_id = l.org_id AND t.thread_id = l.thread_id
+      JOIN kin_agent_threads t ON t.org_id = l.org_id
+        AND t.thread_id = ${turnThreadSql(sql, "l", sql`c.chat_id`)}
         AND t.agent_id = a.agent_id AND t.ended_at IS NULL
       WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId} AND c.kind = 'direct'
         AND c.archived_at IS NULL AND c.direct_key = p.person_id || ':' || a.agent_id
@@ -254,8 +256,8 @@ export const postCountryAsk = Effect.fn("KinCountryAsk.post")(
           if ((yield* holdFor({ orgId, personId, chatId: undefined })) !== undefined) continue;
           const via = yield* Reach.carrierFor(orgId, personId, ctx.chief);
           if (via === null) continue;
-          const [lead] = yield* sql<{ threadId: string; ownerPersonId: string }>`SELECT
-            l.thread_id AS "threadId", a.owner_person_id AS "ownerPersonId"
+          const [lead] = yield* sql<{ ownerPersonId: string }>`SELECT
+            a.owner_person_id AS "ownerPersonId"
           FROM kin_leads l JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
             AND a.retired_at IS NULL
           JOIN kin_agent_threads t ON t.org_id = l.org_id AND t.thread_id = l.thread_id
@@ -279,13 +281,15 @@ export const postCountryAsk = Effect.fn("KinCountryAsk.post")(
                   { orgId, agentId: via },
                 )).chatId
               : KinChatId.make(open.chatId);
+          const thread = yield* turnThreadFor({ orgId, agentId: KinAgentId.make(via), chatId });
+          if (thread === undefined) continue;
           const posted = yield* postCard(
             chats.value,
             {
               _tag: "agent",
               orgId,
               agentId: KinAgentId.make(via),
-              threadId: ThreadId.make(lead.threadId),
+              threadId: ThreadId.make(thread),
               ownerPersonId: KinPersonId.make(lead.ownerPersonId),
             },
             chatId,
