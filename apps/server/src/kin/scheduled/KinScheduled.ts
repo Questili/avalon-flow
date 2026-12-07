@@ -35,7 +35,7 @@ import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { iso } from "../dayText.ts";
 import * as Native from "../triggers/kinSchedules.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
-import { onHostClock } from "../pulse/checkInSeeds.ts";
+import { inOwnerTime, onHostClock } from "../pulse/checkInSeeds.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
@@ -72,7 +72,8 @@ const asChatError = (error: unknown) =>
 type Viewer = { readonly personId: string; readonly access: KinPersonAccess };
 
 function permissions(viewer: Viewer, row: SourceRow, sealed: boolean) {
-  if (sealed) return { pause: false, resume: false, delete: false, runNow: false, edit: false };
+  if (sealed || row.checkIn === 1)
+    return { pause: false, resume: false, delete: false, runNow: false, edit: false };
   const own = viewer.personId === row.ownerId;
   const owner = kinOwnerLevel(viewer.access);
   const manager = own || owner;
@@ -97,9 +98,9 @@ function permissions(viewer: Viewer, row: SourceRow, sealed: boolean) {
       !row.ownerLeft,
   };
 }
-const ownTiming = (row: SourceRow, schedule: KinTriggerSchedule) => {
+const nativeTiming = (row: SourceRow, schedule: KinTriggerSchedule) => {
   if (row.kind !== "native" || schedule.type !== "fixed_time") return undefined;
-  const host = Native.everyOf(
+  return Native.everyOf(
     {
       scheduleType: schedule.type,
       timeOfDay: schedule.timeOfDay,
@@ -107,6 +108,9 @@ const ownTiming = (row: SourceRow, schedule: KinTriggerSchedule) => {
     },
     row.looseAt,
   );
+};
+const ownTiming = (row: SourceRow, schedule: KinTriggerSchedule) => {
+  const host = nativeTiming(row, schedule);
   const own = Option.getOrUndefined(Native.decodeOwnerTime(row.ownerTime));
   return host !== undefined &&
     own !== undefined &&
@@ -188,7 +192,7 @@ const make = Effect.gen(function* () {
       sql,
       input.orgId,
       kinOwnerLevel(viewer.access)
-        ? { id: input.id, reader: viewer.personId }
+        ? { id: input.id, reader: viewer.personId, includeCheckIns: true }
         : { id: input.id, owner: viewer.personId, reader: viewer.personId },
     );
     if (row === undefined) return yield* absent;
@@ -202,7 +206,11 @@ const make = Effect.gen(function* () {
     lastRun: KinScheduledRow["lastRun"],
   ): Effect.fn.Return<KinScheduledRow, Schema.SchemaError> {
     const schedule = yield* decodeSchedule(row.schedule);
-    const own = ownTiming(row, schedule);
+    const checkIn = row.checkIn === 1 ? nativeTiming(row, schedule) : undefined;
+    const own =
+      checkIn !== undefined && zone !== undefined
+        ? inOwnerTime(checkIn, row.ownerTime, zone, yield* Clock.currentTimeMillis, row.zone)
+        : ownTiming(row, schedule);
     const isPaused = paused(row);
     return {
       id: row.id,
@@ -278,8 +286,13 @@ const make = Effect.gen(function* () {
       sql,
       orgId,
       scope === "mine"
-        ? { owner: viewer.personId, finishedSince, reader: viewer.personId }
-        : { finishedSince, reader: viewer.personId },
+        ? {
+            owner: viewer.personId,
+            finishedSince,
+            reader: viewer.personId,
+            includeCheckIns: canListEveryone,
+          }
+        : { finishedSince, reader: viewer.personId, includeCheckIns: true },
     );
     const rows = [
       ...read.filter((row) => !row.completed),
@@ -289,7 +302,9 @@ const make = Effect.gen(function* () {
         .slice(0, FINISHED_SHOWN),
     ];
     const usage = yield* allowance(sql, orgId, viewer.personId, viewer, now);
-    const zone = rows.some((row) => row.ownerTime !== null) ? yield* clockZone(orgId) : undefined;
+    const zone = rows.some((row) => row.checkIn === 1 || row.ownerTime !== null)
+      ? yield* clockZone(orgId)
+      : undefined;
     const items = yield* Effect.forEach(rows, (row) =>
       readRuns(sql, orgId, row.id, 1).pipe(
         Effect.flatMap((runs) => present(zone, row, viewer, runs[0] ?? null)),
@@ -308,7 +323,8 @@ const make = Effect.gen(function* () {
   ) {
     const { row, viewer } = yield* lookup(actor, input);
     const runs = yield* readRuns(sql, input.orgId, row.id, 5);
-    const zone = row.ownerTime === null ? row.zone : yield* clockZone(input.orgId);
+    const zone =
+      row.ownerTime === null && row.checkIn === 0 ? row.zone : yield* clockZone(input.orgId);
     return { item: yield* present(zone, row, viewer, runs[0] ?? null), words: row.words, runs };
   }, Effect.catch(asChatError));
 

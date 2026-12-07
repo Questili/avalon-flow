@@ -128,6 +128,14 @@ const scheduledPage = (
 );
 
 describe("Scheduled, list", () => {
+  it("shows the company's active check-in in Scheduled", async () => {
+    const item = row("native:checkin-studio", { title: "Studio check-in", runState: "running" });
+    setup({ list: { items: [item], canListEveryone: true, allowance } });
+    await using _screen = await render(scheduledPage());
+    const checkIn = page.getByRole("button", { name: /Studio check-in/ });
+    await expect.element(checkIn.getByText("Working")).toBeVisible();
+  });
+
   it("shows a pause before the last run's failure, the allowance, and Everyone's for owners", async () => {
     setup({
       list: {

@@ -1,7 +1,7 @@
 import { unlessSealed } from "../replay/sealed.ts";
 import { nativeLane, LOST_SETUP } from "../scheduled/personal.ts";
 import { pausedCard, projectSchedulePause } from "../scheduled/cardState.ts";
-import { rememberSchedule } from "../scheduled/rows.ts";
+import { activeCheckIns, rememberSchedule } from "../scheduled/rows.ts";
 import { scheduledMoved } from "../scheduled/wait.ts";
 import {
   KinAgentId,
@@ -371,6 +371,10 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const lastCheckInActivity = new Map<
+    KinOrgId,
+    Effect.Success<ReturnType<typeof activeCheckIns>>
+  >();
   const reconcile = Effect.fn("KinScheduledTasks.drain")(
     function* (orgId: KinOrgId) {
       // A feed the owner confirmed on a numbers card gets its schedule here, once.
@@ -394,7 +398,18 @@ const make = Effect.gen(function* () {
         true,
       );
       yield* handler.drainNative(orgId);
-      if (pending.length > 0) yield* refresh.touch(orgId, "scheduled");
+      const activity = yield* activeCheckIns(sql, orgId);
+      const prior = lastCheckInActivity.get(orgId) ?? [];
+      if (
+        pending.length > 0 ||
+        activity.length !== prior.length ||
+        activity.some(
+          ({ itemId, runState }, index) =>
+            itemId !== prior[index]?.itemId || runState !== prior[index]?.runState,
+        )
+      )
+        yield* refresh.touch(orgId, "scheduled");
+      lastCheckInActivity.set(orgId, activity);
       yield* syncNative(orgId);
     },
     (effect, orgId) =>
