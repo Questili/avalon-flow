@@ -1,3 +1,4 @@
+import { backgroundLoopsEnabled } from "./backgroundLoops.ts";
 import * as ReplayHttp from "./replay/http.ts";
 import { isSealed } from "./replay/sealed.ts";
 import * as KinScheduled from "./scheduled/KinScheduled.ts";
@@ -11,7 +12,6 @@ import * as KinGitHubHookHttp from "./github/hookHttp.ts";
 import { mailRuleTap } from "./arrivals/mailRuleTap.ts";
 import { KinWidgetId } from "@t3tools/contracts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
-import { ServerActivation } from "../serverActivation.ts";
 import * as SealedScheduler from "./replay/sealedScheduler.ts";
 import * as MailRules from "./arrivals/KinMailRules.ts";
 import { TaskCardIndex } from "./widgets/taskCard.ts";
@@ -284,16 +284,13 @@ const enabled = Layer.effect(
   Layer.provide(
     Layer.unwrap(
       Effect.gen(function* () {
-        if ((yield* isSealed) || (yield* ServerActivation) !== undefined) {
+        if ((yield* isSealed) || (yield* backgroundLoopsEnabled)) {
           return SealedScheduler.layer;
         }
         const noopScheduler: typeof SealedScheduler.layer = Layer.succeed(Scheduler.Scheduler, {
-          register: Effect.fn("Kin.skipTestClockScheduler")(() => Effect.void),
+          register: Effect.fn("Kin.skipBackgroundScheduler")(() => Effect.void),
         });
-        return yield* Clock.clockWith((clock) =>
-          // Scheduler ticks every 5s; multi-day TestClock jumps would otherwise wake it 100k+ times.
-          Effect.succeed("adjust" in clock ? noopScheduler : SealedScheduler.layer),
-        );
+        return noopScheduler;
       }),
     ),
   ),

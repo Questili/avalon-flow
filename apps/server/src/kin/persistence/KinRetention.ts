@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
 import { WEEK_MS } from "../durations.ts";
 import { prunePushSent } from "../push/KinPushTopics.ts";
 import { pruneHeldAlerts } from "../work/statements/bankSenderRows.ts";
@@ -63,20 +64,13 @@ export const prune = Effect.fn("KinRetention.prune")(function* () {
 });
 
 /** Pruned at start and daily. */
-export const schedule = Clock.clockWith((clock) =>
-  Clock.currentTimeMillis.pipe(
-    Effect.flatMap((now) =>
-      // A TestClock at epoch 0 replays ~20,700 daily passes when a test jumps to a current date.
-      "adjust" in clock && now === 0
-        ? Effect.void
-        : prune().pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Kin retention prune failed", { cause }),
-            ),
-            Effect.repeat(Schedule.spaced(Duration.days(1))),
-            Effect.forkScoped,
-            Effect.asVoid,
-          ),
-    ),
-  ),
+export const schedule = Effect.flatMap(backgroundLoopsEnabled, (enabled) =>
+  enabled
+    ? prune().pipe(
+        Effect.catchCause((cause) => Effect.logWarning("Kin retention prune failed", { cause })),
+        Effect.repeat(Schedule.spaced(Duration.days(1))),
+        Effect.forkScoped,
+        Effect.asVoid,
+      )
+    : Effect.void,
 );

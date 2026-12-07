@@ -24,6 +24,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
+import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as ChatHub from "../chat/KinChatHub.ts";
 import * as ChatRepository from "../chat/KinChatRepository.ts";
@@ -127,6 +128,7 @@ const layer = Layer.mergeAll(
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-unconfirmed-" })),
   Layer.provideMerge(NodeServices.layer),
+  withFixtureClock(NOW),
 );
 
 /** Rhea owns the company, Meera is a member; one lead, its chat with Rhea, and a team room. */

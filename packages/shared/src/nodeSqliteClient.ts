@@ -826,7 +826,7 @@ const make = Effect.fn("makeWithDatabase")(function* (
           }),
       }).pipe(Effect.orDie),
     );
-    if (options.initialBytes !== undefined)
+    if (options.initialBytes !== undefined && options.filename === ":memory:")
       (db as unknown as { deserialize(b: Uint8Array): void }).deserialize(options.initialBytes);
     const statementReaderCache = new WeakMap<NodeSqlite.StatementSync, boolean>();
     const hasRows = (statement: NodeSqlite.StatementSync): boolean => {
