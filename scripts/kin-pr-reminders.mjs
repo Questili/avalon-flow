@@ -294,6 +294,29 @@ const lessonChecks = [
         (/\/(?:notifications|routes|keybindings|palette)\//.test(file) &&
           /\b(?:navigate|router\.push|deepLink|landing)\b/.test(code + before))),
   },
+  {
+    label: "identity-paths-unchecked",
+    evidence: "Identity paths",
+    why: "A changed card or notice key can leave recovery looking up the old key.",
+    fix: "Reuse one identity builder and exercise settle, dismiss, retry, clear and undo where they apply.",
+    matches: ({ file, before, after }) => {
+      if (nonProduct.test(file)) return false;
+      const keys = (source) =>
+        new Set(
+          source
+            .split("\n")
+            .map((line) => line.trim())
+            .filter((line) =>
+              /(?<=["'`])(?:kin-[\w-]*(?:retry|notice|card|refus)[\w-]*|(?:dismiss-all|screen):[\w:-]+)(?=["'`:$])|\b(?:systemNoticeId|clientActionId)\s*(?:\(|:)/.test(
+                line,
+              ),
+            ),
+        );
+      const old = keys(before);
+      const next = keys(after);
+      return old.size > 0 && (old.size !== next.size || [...old].some((key) => !next.has(key)));
+    },
+  },
 
 ];
 

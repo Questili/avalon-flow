@@ -680,6 +680,15 @@ it.each([
     "export const KinReadState = Schema.Struct({});",
     "web and phone callers",
   ],
+  [
+    "identity-paths-unchecked",
+    "Identity paths",
+    "apps/server/src/kin/settle.ts",
+    'const key = "kin-refusal-old";',
+    'const key = "kin-refusal-new";',
+    'const key = "kin-refusal-old";',
+    "settle, dismiss, retry, clear and undo",
+  ],
 ])(
   "requires evidence for %s without blocking unrelated changes",
   (label, evidence, file, before, after, safeAfter, message) => {
