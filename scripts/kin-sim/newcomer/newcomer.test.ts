@@ -14,7 +14,7 @@ import { editNotes } from "./notes.ts";
 import { interruptions } from "./interruption.ts";
 import { jobPolicy } from "./job-policy.ts";
 import { closerPicture, glancePicture } from "./pictures.ts";
-import { workerInput, words } from "./shell.ts";
+import { replyLines, workerInput, words } from "./shell.ts";
 import { resolveTemperament } from "./temperament.ts";
 import { boss } from "./boss.ts";
 import { writeSheet } from "./sheet.ts";
@@ -29,6 +29,8 @@ import {
 } from "./journal.ts";
 import { actions, validate, type Look } from "./protocol.ts";
 import { recorder } from "./record.ts";
+import { phoneTarget } from "./phone-geometry.ts";
+import android from "./fixtures/android-chats.json" with { type: "json" };
 import { signalRecordedProcess } from "./session.ts";
 import { crossingCost, summarize, taskRanges, type TaskEvent } from "./tasks.ts";
 
@@ -150,6 +152,43 @@ it("journals a click, with the same sequence and extra evidence only in truth", 
   expect(NodePath.dirname(paths.truth)).not.toBe(paths.dir);
 });
 
+it("keeps phone accessibility names, ids and state out of replies and the worker journal", async () => {
+  const paths = await fixture();
+  const view = { width: 411, height: 914 };
+  const png = PNG.sync.write(new PNG(view));
+  let now = 0;
+  const capture = recorder(
+    paths,
+    {
+      view,
+      unit: "dp",
+      sampleAfterDispatch: true,
+      look: async () => ({ png, address: "http://127.0.0.1:10600", title: "Avalon Flow Dev" }),
+      targetAt: async (point) => phoneTarget(android, "android", view, point),
+      act: async () => {},
+      diagnostics: async () => ({
+        consoleErrors: [],
+        failedRequests: [],
+        ruleHits: null,
+      }),
+    },
+    {
+      now: () => now,
+      pause: async (ms) => {
+        now += ms;
+      },
+    },
+  );
+  const { after } = await capture({ command: "tap", args: [40, 140], expect: "It opens" });
+  const worker = replyLines({ ok: true, ...(after ? { look: after } : {}) }).join("\n");
+  expect(worker).toContain('"unit":"dp"');
+  expect(worker).not.toContain("Android private AX label");
+  expect(await NodeFSP.readFile(paths.journal, "utf8")).not.toContain("Android private AX label");
+  const [truth] = await readLines<Truth>(paths.truth);
+  expect(truth?.target).toMatchObject({ name: "Android private AX label", enabled: false });
+  expect(truth?.sampleIntervalsMs).toEqual([100, 100, 100]);
+});
+
 const to = (address: string): Look => ({
   picture: "/shot.png",
   title: "",
@@ -200,6 +239,30 @@ it("counts an unchanged action once and deduplicates back and Escape address rev
     "changed",
     "not observed",
   ]);
+});
+
+it("counts phone back and home/reopen, but not the boss opening a notification", () => {
+  const report = summarize(
+    [
+      row(1, { command: "back" }),
+      row(2, { command: "home-and-return" }),
+      row(3, { command: "open-app" }),
+      row(4, {
+        command: "open-notification",
+        interruption: "Notification",
+        interruptionSource: "notification",
+      }),
+      row(5, { command: "resumed" }),
+    ],
+    { begin: task!.begin, hints: [] },
+    time(999),
+  );
+  expect(report).toMatchObject({
+    actions: 3,
+    reversals: 1,
+    restarts: 2,
+    interruptions: [{ source: "notification", actions: 0, resumedSeq: 5 }],
+  });
 });
 
 it("computes task arithmetic, hint counts and diagnostic boundaries", () => {

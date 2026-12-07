@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import sharp, { type OverlayOptions } from "sharp";
 import type { SessionPaths } from "./journal.ts";
+import { hostAudit } from "../capture/host-audit.ts";
 import { taskPictures, validId } from "./tasks.ts";
 
 const xml = (value: string) =>
@@ -46,6 +47,9 @@ export async function writeSheet(paths: SessionPaths, id: string) {
   if (!validId(id)) throw new Error("Invalid task ID");
   const attempts = await taskPictures(paths, id);
   const files: string[] = [];
+  const audit = attempts.some(({ entries }) => entries.some(({ after }) => after.unit))
+    ? await hostAudit()
+    : undefined;
   for (const { attempt, entries } of attempts) {
     let chunk: Entries = [];
     let height = 54;
@@ -54,14 +58,14 @@ export async function writeSheet(paths: SessionPaths, id: string) {
       const row = entries.slice(index, index + 2);
       const nextHeight = Math.max(...row.map(cellHeight)) + 20;
       if (height + nextHeight > 6000) {
-        files.push(await renderSheet(paths, id, attempt, part++, chunk));
+        files.push(await renderSheet(paths, id, attempt, part++, chunk, audit));
         chunk = [];
         height = 54;
       }
       chunk.push(...row);
       height += nextHeight;
     }
-    if (chunk.length) files.push(await renderSheet(paths, id, attempt, part, chunk));
+    if (chunk.length) files.push(await renderSheet(paths, id, attempt, part, chunk, audit));
   }
   if (!files.length) throw new Error(`Task ${id} has no after-pictures`);
   return files;
@@ -73,6 +77,7 @@ async function renderSheet(
   attempt: number,
   part: number,
   entries: Entries,
+  audit?: Awaited<ReturnType<typeof hostAudit>>,
 ) {
   const pad = 20;
   const columns = Math.min(entries.length, 2);
@@ -136,6 +141,7 @@ async function renderSheet(
     .composite([...composites, { input: Buffer.from(svg), left: 0, top: 0 }])
     .png()
     .toBuffer();
+  await audit?.(sheet);
   await NodeFSP.writeFile(file, sheet, { mode: 0o600 });
   return file;
 }

@@ -2,7 +2,20 @@ import type { Temperament } from "./temperament.ts";
 import type { Role } from "../types.ts";
 
 export const roles = ["owner", "co-owner", "lead", "teammate"] as const satisfies readonly Role[];
-export const pointerActions = ["click", "double-click", "right-click", "hover", "scroll"] as const;
+export const pointerActions = [
+  "click",
+  "double-click",
+  "right-click",
+  "hover",
+  "scroll",
+  "tap",
+  "long-press",
+  "swipe",
+] as const;
+export const surfaces = ["web", "phone"] as const;
+export type SurfaceName = (typeof surfaces)[number];
+export const coordinateCount = (command: string) =>
+  command === "swipe" ? 4 : command === "scroll" ? 3 : 2;
 export const actions = [
   ...pointerActions,
   "type",
@@ -11,6 +24,7 @@ export const actions = [
   "forward",
   "reload",
   "open-app",
+  "home-and-return",
   "wait",
   "look-closer",
 ] as const;
@@ -21,9 +35,8 @@ export type Command = Action | (typeof notes)[number] | "look" | "note" | "resum
 export type Args = readonly (string | number)[];
 export type Point = { readonly x: number; readonly y: number };
 
-export interface Start {
+interface StartCommon {
   readonly session: string;
-  readonly surface: "web";
   readonly temperament: Temperament;
   readonly hidePath: boolean;
   readonly instance: string;
@@ -32,6 +45,12 @@ export interface Start {
   readonly height: number;
   readonly theme: (typeof themes)[number];
 }
+
+export type Start = StartCommon &
+  (
+    | { readonly surface: "web" }
+    | { readonly surface: "phone"; readonly platform: "ios" | "android"; readonly device: string }
+  );
 
 export interface Input {
   readonly command: Command;
@@ -45,6 +64,7 @@ export interface Look {
   readonly height: number;
   readonly address: string;
   readonly title: string;
+  readonly unit?: "pt" | "dp";
   readonly imageWidth?: number;
   readonly imageHeight?: number;
   readonly origin?: Point;
@@ -75,13 +95,16 @@ export function validate(input: Input) {
   let ok: boolean;
   switch (command) {
     case "click":
+    case "tap":
+    case "long-press":
+    case "swipe":
     case "double-click":
     case "right-click":
     case "hover":
     case "scroll":
     case "look-closer":
       ok =
-        args.length === (command === "scroll" ? 3 : 2) &&
+        args.length === coordinateCount(command) &&
         args.every((value) => typeof value === "number" && Number.isFinite(value));
       break;
     case "wait":
@@ -124,6 +147,7 @@ export function validate(input: Input) {
     case "resumed":
     case "reload":
     case "open-app":
+    case "home-and-return":
     case "look":
     case "back":
     case "forward":
@@ -134,4 +158,18 @@ export function validate(input: Input) {
   }
   if (!ok) throw new Error(`Invalid arguments for ${command}`);
   return input;
+}
+
+const webOnly = new Set<Command>(["double-click", "right-click", "hover", "forward"]);
+const phoneOnly = new Set<Command>(["tap", "long-press", "swipe", "home-and-return"]);
+
+export function validateSurface(input: Input, surface: SurfaceName) {
+  if ((surface === "phone" ? webOnly : phoneOnly).has(input.command))
+    throw new Error(`${input.command} is not available on the ${surface} surface`);
+  if (
+    surface === "phone" &&
+    input.command === "key" &&
+    !/^(enter|return|delete|backspace)$/i.test(String(input.args[0]))
+  )
+    throw new Error("Phone keys: Enter, Return, Delete, Backspace");
 }

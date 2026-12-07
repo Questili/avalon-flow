@@ -98,10 +98,26 @@ The starter defaults to the web surface, 1440 × 900 in light mode, and a host-o
 
 App actions require `--expect "<what I think will happen>"` and return an automatic look. `look-closer` counts against the action budget without needing an expectation. Use straight quotes for text containing spaces. There is no selector, page inspection, arbitrary URL input, tab switching, or download command. `help` and `exit` are prompt controls, not worker actions.
 
+### Phone
+
+Use a dedicated simulator or emulator with **Avalon Flow Dev**, no real saved hosts, and managed branded Metro from the [iPhone](../../scripts/kin-sim/phone/ios.md) or [Android](../../scripts/kin-sim/phone/android.md) setup. Install Tesseract for the local host-name check. In the Device panel, open the authorized device. Set `KIN_SIM_AGENT_DEVICE` to a JSON array with the returned absolute launcher followed by the exact `targetArgs`; the starter checks the pinned device and runs the bound launcher without repeating its flags.
+
+```sh
+hands start --surface phone --device "<device name>" --platform ios \
+  --instance newcomer --as owner --session "$run" --temperament hurried --glance
+hands shell --session "$run"
+```
+
+On phone, `click` and `tap` are the same; use `long-press x y`, `swipe x1 y1 x2 y2`, and `scroll x y deltaY` for gestures. The returned `width` and `height` are **points** on iPhone and **dp** on Android, not hardware pixels. Web-only double-click, right-click, hover and forward are unavailable. `key Enter` (or `Return`) and `key Delete` work on the focused editor. The worker dismisses the keyboard using visible controls or gestures; the tool never dismisses it for them. `back` swipes from the left edge on iPhone (use the visible Close/Back control if that screen doesn't respond) and sends system Back on Android. `home-and-return` backgrounds and reopens the app; `open-app` and `reload` relaunch it. All three count as restarts.
+
+The phone reports its fixture address, not a route for every screen. Mark recovery with `resumed`. Only the boss can run `boss open-notification --session "$run" "<native deep link>"` to open a route under this fixture's `kin-dev://kin/<environment>/<org>/` and record the interruption. It does not deliver a system push or expose the link to the worker.
+
+A phone samples after the device command returns, then about 100 ms plus each capture round trip, with extra time when the recorder checks accessibility. The private journal records achieved `sampleIntervalsMs`; first-change time is an upper bound from host dispatch, not touch-to-pixel latency. Changes that finish before the first sample can be missed. The phone journal uses accessibility geometry (not a measured touch hit test) and flags a visible target below 44 logical units on either side. Accessibility output never goes to the worker. Phone pictures are checked for the Mac or Linux machine name before publication; browser-only console/HTTP diagnostics are unavailable on the phone.
+
 ### Temperament
 
 - **Calm** (default) leaves every constraint off.
-- **Hurried** announces an unchanged screen after 3 seconds. After “Nothing has changed for 3 seconds,” the worker can wait, repeat the same action, or do something else. The next accepted command records that choice.
+- **Hurried** announces an unchanged screen after 3 seconds on web and 8 seconds on phone. After that announcement, the worker can wait, repeat the same action, or do something else. The next accepted command records that choice.
 - **Distracted** uses reduced pictures and retains only the newest three worker pictures.
 - Override settings individually: `--glance` / `--no-glance`, `--announce-waits <ms>`, `--job-clock <seconds>`, `--job-actions <n>`, `--recent-screens <n>`. Zero turns a numeric constraint off. The limits start with each attempt. The prompt reports what remains and refuses all worker commands except `done` or `give-up` when either limit runs out. Explicit waits are not interrupted by the announcement timer.
 
@@ -118,7 +134,7 @@ Simulate an interruption separately on the isolated instance, then use `boss int
 
 Optionally run `boss audit-worker --transcript <file> --session "$run"` on the worker's actual tool transcript. It reads Claude Code JSONL assistant `message.content` blocks of type `tool_use`, or flat rows with `name` and `input`. It accepts a normalized `hands` tool with `input.line` from the restricted prompt, a standalone `Bash` command of the form `hands … --session <absolute session dir>` without shell operators or expansion, and `Read` / `ViewImage` with `input.file_path` naming a worker PNG directly inside the session. It flags other calls rather than assuming an unknown wrapper is safe. It cannot reconstruct unlogged actions or detect a transcript that omitted calls; compare the checked count with the source harness.
 
-After withdrawing worker access, stop the browser and generate the summaries and sheets. Summary files in the session contain boss-only diagnostics. Sheets go into `truth/`, one per attempt unless split into numbered parts to stay under 6,000 px. The summary counts impatient repeats when the same pointer action returns to the same coordinates within 10 seconds in the same attempt. It reports what changed, not whether the outcome satisfied the expectation.
+After withdrawing worker access, stop the session and generate the summaries and sheets. For phone, disconnect only the seeded host using the capture runbook **before** stopping hands so sign-out can see the active fixture connection. Summary files in the session contain boss-only diagnostics. Sheets go into `truth/`, one per attempt unless split into numbered parts to stay under 6,000 px. The summary counts impatient repeats when the same pointer action returns to the same coordinates within 10 seconds in the same attempt. It reports what changed, not whether the outcome satisfied the expectation.
 
 ```sh
 hands stop --session "$run"
@@ -126,6 +142,8 @@ boss summary --session "$run"
 boss sheet --session "$run" --task profile
 node scripts/kin-sim.ts down --instance newcomer
 ```
+
+Restore the phone's appearance and text size using the same bound launcher, then close your Device panel session. The app can stay installed.
 
 ## Other capture lanes
 

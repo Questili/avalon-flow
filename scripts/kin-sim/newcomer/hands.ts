@@ -7,7 +7,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag } from "effect/cli";
 import { sessionPaths } from "./journal.ts";
-import { notes, roles, themes, validate, type Args, type Input } from "./protocol.ts";
+import { notes, roles, surfaces, themes, validate, type Args, type Input } from "./protocol.ts";
 import { resolveTemperament, temperaments } from "./temperament.ts";
 import { workerShell } from "./shell.ts";
 import { ask, start, stop } from "./session.ts";
@@ -45,6 +45,7 @@ const encodeLook = Schema.encodeEffect(
       height: Schema.Number,
       address: Schema.String,
       title: Schema.String,
+      unit: Schema.optionalKey(Schema.Literals(["pt", "dp"])),
       imageWidth: Schema.optionalKey(Schema.Number),
       imageHeight: Schema.optionalKey(Schema.Number),
       origin: Schema.optionalKey(Schema.Struct({ x: Schema.Number, y: Schema.Number })),
@@ -88,7 +89,9 @@ const startCli = Command.make(
     instance: Flag.String("instance"),
     hidePath: Flag.Boolean("hide-path").pipe(Flag.withDefault(false)),
     showPath: Flag.Boolean("show-path").pipe(Flag.withDefault(false)),
-    surface: Flag.Literals("surface", ["web"]).pipe(Flag.withDefault("web" as const)),
+    surface: Flag.Literals("surface", surfaces).pipe(Flag.withDefault("web" as const)),
+    platform: Flag.Literals("platform", ["ios", "android"]).pipe(Flag.optional),
+    device: Flag.String("device").pipe(Flag.optional),
     as: Flag.Literals("as", roles),
     width: Flag.String("width").pipe(Flag.withSchema(dimension), Flag.withDefault(1440)),
     height: Flag.String("height").pipe(Flag.withSchema(dimension), Flag.withDefault(900)),
@@ -104,22 +107,39 @@ const startCli = Command.make(
     recentScreens,
     showPath,
     hidePath,
+    surface,
+    platform,
+    device,
     ...config
   }) =>
     attempt(() => {
       if (glance && noGlance) throw new Error("Choose either --glance or --no-glance");
       if (hidePath && showPath) throw new Error("Choose either --hide-path or --show-path");
+      const target =
+        surface === "phone"
+          ? (() => {
+              if (Option.isNone(device) || !device.value.trim() || Option.isNone(platform))
+                throw new Error("Phone requires --device <name> and --platform ios|android");
+              return { surface, platform: platform.value, device: device.value };
+            })()
+          : { surface };
+      if (surface === "web" && (Option.isSome(device) || Option.isSome(platform)))
+        throw new Error("--device and --platform are for the phone surface");
       return start({
+        ...target,
         ...config,
         hidePath: !showPath,
-        temperament: resolveTemperament({
-          temperament,
-          ...(glance || noGlance ? { glance } : {}),
-          ...(Option.isSome(announceWaits) ? { announceWaits: announceWaits.value } : {}),
-          ...(Option.isSome(jobClock) ? { jobClock: jobClock.value } : {}),
-          ...(Option.isSome(jobActions) ? { jobActions: jobActions.value } : {}),
-          ...(Option.isSome(recentScreens) ? { recentScreens: recentScreens.value } : {}),
-        }),
+        temperament: resolveTemperament(
+          {
+            temperament,
+            ...(glance || noGlance ? { glance } : {}),
+            ...(Option.isSome(announceWaits) ? { announceWaits: announceWaits.value } : {}),
+            ...(Option.isSome(jobClock) ? { jobClock: jobClock.value } : {}),
+            ...(Option.isSome(jobActions) ? { jobActions: jobActions.value } : {}),
+            ...(Option.isSome(recentScreens) ? { recentScreens: recentScreens.value } : {}),
+          },
+          surface,
+        ),
       });
     }),
 );
@@ -138,12 +158,27 @@ const resumed = Command.make("resumed", { session }, ({ session }) =>
   send(session, { command: "resumed", args: [] }),
 );
 
-const pointers = (["click", "double-click", "right-click", "hover"] as const).map((command) =>
+const pointers = (
+  ["click", "double-click", "right-click", "hover", "tap", "long-press"] as const
+).map((command) =>
   Command.make(
     command,
     { session, expect, x: coordinate("x"), y: coordinate("y") },
     ({ session, expect, x, y }) => send(session, { command, expect, args: [x, y] }),
   ),
+);
+const swipe = Command.make(
+  "swipe",
+  {
+    session,
+    expect,
+    x1: coordinate("x1"),
+    y1: coordinate("y1"),
+    x2: coordinate("x2"),
+    y2: coordinate("y2"),
+  },
+  ({ session, expect, x1, y1, x2, y2 }) =>
+    send(session, { command: "swipe", expect, args: [x1, y1, x2, y2] }),
 );
 const scroll = Command.make(
   "scroll",
@@ -171,10 +206,11 @@ const textAction = (["type", "key", "wait"] as const).map((command) =>
     },
   ),
 );
-const history = (["back", "forward", "reload", "open-app"] as const).map((command) =>
-  Command.make(command, { session, expect }, ({ session, expect }) =>
-    send(session, { command, expect, args: [] }),
-  ),
+const history = (["back", "forward", "reload", "open-app", "home-and-return"] as const).map(
+  (command) =>
+    Command.make(command, { session, expect }, ({ session, expect }) =>
+      send(session, { command, expect, args: [] }),
+    ),
 );
 const notebook = notes.map((command) =>
   Command.make(
@@ -203,7 +239,7 @@ const shell = Command.make("shell", { session }, ({ session }) =>
 
 export const hands = Command.make("hands").pipe(
   Command.withDescription(
-    "Use a picture, pointer and keyboard on one isolated Avalon Flow web session.",
+    "Use a picture, pointer and keyboard on one isolated Avalon Flow session.",
   ),
   Command.withSubcommands([
     startCli,
@@ -215,6 +251,7 @@ export const hands = Command.make("hands").pipe(
     resumed,
     ...pointers,
     scroll,
+    swipe,
     ...textAction,
     ...history,
     ...notebook,

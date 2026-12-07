@@ -75,6 +75,8 @@ export function replyLines(reply: Reply) {
 }
 
 export async function workerShell(paths: SessionPaths) {
+  const reply = await ask(paths, null);
+  const phone = reply.ok && reply.surface === "phone";
   const prompt = NodeReadlinePromises.createInterface({ input: process.stdin, terminal: false });
   const print = (line: string) => process.stdout.write(line + "\n");
   print("First-time worker. Type help for commands or exit to leave the prompt.");
@@ -86,7 +88,11 @@ export async function workerShell(paths: SessionPaths) {
       if (tokens.length === 1 && tokens[0] === "exit") break;
       if (tokens.length === 1 && tokens[0] === "help") {
         print(
-          'look; look-closer x y; resumed; click/double-click/right-click/hover x y; scroll x y deltaY; type text; key combo; back; forward; wait ms; reload; open-app; note add/drop/list; say; done; give-up. App actions need --expect "what will happen".',
+          "look; look-closer x y; resumed; " +
+            (phone
+              ? "click/tap/long-press x y; swipe x1 y1 x2 y2; scroll x y deltaY; key Enter/Return/Delete; back; home-and-return; "
+              : "click/double-click/right-click/hover x y; scroll x y deltaY; key combo; back; forward; reload; ") +
+            'type text; wait ms; open-app; note add/drop/list; say; done; give-up. App actions need --expect "what will happen".',
         );
       } else {
         for (const output of replyLines(await ask(paths, workerInput(tokens)))) print(output);

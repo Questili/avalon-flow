@@ -5,9 +5,10 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Command, Flag } from "effect/cli";
+import { Argument, Command, Flag } from "effect/cli";
 import { auditWorker } from "./audit.ts";
 import { sessionPaths } from "./journal.ts";
+import { notify } from "./session.ts";
 import { writeSheet } from "./sheet.ts";
 import { markStart, markTask, results, writeSummary, type Level } from "./tasks.ts";
 
@@ -113,6 +114,12 @@ const interrupt = Command.make(
     }),
 );
 
+const openNotification = Command.make(
+  "open-notification",
+  { session, link: Argument.String("deep-link") },
+  ({ session, link }) => attempt(async () => notify(await sessionPaths(session), link)),
+);
+
 const relevant = Command.make(
   "mark-start",
   { session, seq: Flag.String("seq").pipe(Flag.withSchema(positiveInt)) },
@@ -121,7 +128,18 @@ const relevant = Command.make(
 
 export const boss = Command.make("boss").pipe(
   Command.withDescription("Mark tasks and read private first-time worker evidence."),
-  Command.withSubcommands([begin, end, hint, premise, interrupt, audit, relevant, summary, sheet]),
+  Command.withSubcommands([
+    begin,
+    end,
+    hint,
+    premise,
+    interrupt,
+    openNotification,
+    audit,
+    relevant,
+    summary,
+    sheet,
+  ]),
 );
 
 if (import.meta.main)

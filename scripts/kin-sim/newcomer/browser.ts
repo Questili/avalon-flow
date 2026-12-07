@@ -9,31 +9,14 @@ import { webTimeout } from "../capture/web-actions.ts";
 import { sampleHitAreas } from "../kit/web/hit.ts";
 import type { SimState } from "../types.ts";
 import type { Rect, Target } from "./journal.ts";
-import type { SurfaceFactory } from "./surface.ts";
+import { isolatedOrigin, type SurfaceFactory } from "./surface.ts";
 import type { Input, Point, Start } from "./protocol.ts";
-
-function loopback(origin: string) {
-  const url = new URL(origin);
-  if (
-    url.protocol !== "http:" ||
-    !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
-    !url.port ||
-    url.port === "3773" ||
-    url.username ||
-    url.password ||
-    url.origin !== origin
-  )
-    throw new Error(
-      "First-time worker requires isolated simulator origins on explicit loopback ports",
-    );
-  return url.origin;
-}
 
 async function openBrowser(config: Start) {
   const endpoint = addresses(instanceOf(config.instance));
-  const web = loopback(endpoint.web);
-  const server = loopback(endpoint.server);
-  const control = loopback(endpoint.control);
+  const web = isolatedOrigin(endpoint.web);
+  const server = isolatedOrigin(endpoint.server);
+  const control = isolatedOrigin(endpoint.control);
   const host = await readHost(config.instance, process.env, true);
   const person = personFor(config.as);
   const signIn = await host.signIn(person);
