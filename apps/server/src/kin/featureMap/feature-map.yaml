@@ -1405,6 +1405,18 @@ features:
       - apps/server/src/kin/connections/MailEndToEnd.test.ts
       - apps/web/src/kin/settings/KinBillSendersSection.browser.test.tsx
 
+  - id: statement-passwords
+    name: Saved statement passwords, and forgetting one
+    tab: settings
+    web: [settings, section:Connections, button:Statement passwords]
+    roles: { owner: web, co_owner: web, lead: none, member: none }
+    note: >-
+      Lists each bank account whose statement password Avalon Flow keeps, with when it was saved and never
+      the password, each with Forget; the confirmation says the password is asked for again with the
+      next statement. Only the owner or a co-owner sees the row; the phone has no screen for it yet.
+    proof:
+      - apps/web/src/kin/settings/KinStatementPasswordsSection.browser.test.tsx
+
   - id: developer-panel
     name: Developer mode, what Avalon Flow's rules stopped and why a reply, notification or scheduled run didn't happen
     tab: settings
@@ -1530,8 +1542,8 @@ features:
   - id: briefs
     name: Your briefs, when the morning brief, afternoon check-in and evening summary come
     tab: settings
-    web: [settings, section:Briefs, dialog:Morning brief]
-    phone: [SettingsKin, section:Briefs, KinBriefForm]
+    web: [settings, section:Your check-ins, dialog:Morning check-in]
+    phone: [SettingsKin, section:Your check-ins, KinBriefForm]
     form: true
     roles: { owner: both, co_owner: none, lead: none, member: none }
     note: >-
@@ -2142,8 +2154,6 @@ unlisted:
   "rpc:kin.levels.lower": Served; no client changes levels yet.
   "rpc:kin.levels.raise": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
   "rpc:kin.docs.clearRecipeLabel": Served; no client clears a recipe's label yet.
-  "rpc:kin.work.statementPasswords": Served; no client manages statement passwords yet.
-  "rpc:kin.work.statementForgetAccount": Served; no client forgets a statement account yet.
   "rpc:kin.people.setOwnerName": Called by the kin-verify seed (scripts/kin-verify/seed.ts); no client calls it.
   "rpc:kin.refreshes.announce": The host CLI uses the owner's session; a co-owner client may announce too.
   "rpc:kin.open.read": Served; clients follow kin.open.subscribe instead, and an agent's list_waiting reads the same list on the host.

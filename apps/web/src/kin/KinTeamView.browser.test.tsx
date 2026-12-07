@@ -1,0 +1,198 @@
+import {
+  EnvironmentId,
+  KinOrgId,
+  type KinPeopleListInvitesResult,
+  type KinPeopleListResult,
+} from "@t3tools/contracts";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+import "~/index.css";
+
+import { render } from "../../test/render";
+import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { KinTeamView } from "./KinTeamView";
+
+type Read<T> = { readonly _tag: "loading" } | { readonly _tag: "failed" } | (T & { _tag?: never });
+
+const host = vi.hoisted(() => ({
+  people: null as unknown,
+  invites: null as unknown,
+  tasks: null as unknown,
+}));
+
+const environmentId = EnvironmentId.make("env-team");
+const orgId = KinOrgId.make("org-1");
+
+vi.mock("./useKinHost", () => ({
+  useKinGate: () => null,
+  useKinHostAt: () => ({
+    _tag: "host",
+    probe: {
+      _tag: "ready",
+      orgs: {
+        orgs: [{ orgId: "org-1", agents: [] }],
+        me: [{ orgId: "org-1", personId: "rhea", displayName: "Rhea Kapoor" }],
+      },
+    },
+  }),
+}));
+vi.mock("./kinPictures", async () => {
+  const { AsyncResult: R } = await import("effect/reactivity");
+  const { KinPersonId } = await import("@t3tools/contracts");
+  const profile = (personId: string, displayName: string, open: number) => ({
+    personId: KinPersonId.make(personId),
+    displayName,
+    handle: personId,
+    pictureId: null,
+    roleTags: [],
+    skills: "",
+    timeZone: null,
+    workHours: null,
+    canEdit: true,
+    load: { open, late: 0 },
+  });
+  return {
+    useKinProfiles: () =>
+      R.success({
+        profiles: [profile("rhea", "Rhea Kapoor", 0), profile("zoya", "Zoya Sheikh", 2)],
+        ownerPersonId: KinPersonId.make("rhea"),
+      }),
+  };
+});
+vi.mock("./useKinWork", () => ({
+  useKinOpenCounts: () => undefined,
+  useKinWorkDirectory: () => ({ names: new Map() }),
+}));
+vi.mock("./useKinShell", () => ({
+  useKinShell: () => null,
+  useKinSectionNamed: () => (text: string) => text,
+}));
+vi.mock("@t3tools/client-runtime/kin/kinAccess", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const owner = Atom.make("owner" as const);
+  return { kinAccessAtom: () => owner };
+});
+vi.mock("./KinAvatar", () => ({ KinAvatar: () => null, KinInitials: () => null }));
+vi.mock("./KinAway", () => ({
+  KinAwayRow: () => null,
+  KinHandOverButton: () => <button type="button">Give all open tasks to…</button>,
+}));
+vi.mock("./KinDevices", () => ({ KinMyDevices: () => null, KinTeammateDevices: () => null }));
+vi.mock("./KinProfileSheet", () => ({ openKinProfile: () => {} }));
+vi.mock("./KinGithubLogin", () => ({
+  KinGithubLoginRow: () => null,
+  KinTeammateStatus: () => null,
+}));
+vi.mock("./KinReach", () => ({ KinPersonReach: () => null, KinReachList: () => null }));
+vi.mock("./KinTeamAgent", () => ({ KinTalkToSection: () => null }));
+vi.mock("../state/use-atom-command", async () => {
+  const { AsyncResult } = await import("effect/reactivity");
+  return { useAtomCommand: () => async () => AsyncResult.success({}) };
+});
+vi.mock("./kinClient", async () => {
+  const { Atom, AsyncResult: R } = await import("effect/reactivity");
+  const Cause = await import("effect/Cause");
+  const { KinChatError } = await import("@t3tools/contracts");
+  const answer = (read: unknown) => {
+    const value = read as { readonly _tag?: string } | null;
+    if (value === null || value._tag === "loading") return R.initial(true);
+    if (value._tag === "failed")
+      return R.failure(Cause.fail(new KinChatError({ reason: "unavailable", message: "down" })));
+    return R.success(value);
+  };
+  const people = Atom.make(() => answer(host.people));
+  const invites = Atom.make(() => answer(host.invites));
+  const tasks = Atom.make(() => answer(host.tasks));
+  const projects = Atom.make(R.success({ theirs: [], open: [] }));
+  const reach = Atom.make(R.success({ limits: [] }));
+  const allowed = Atom.make(true);
+  const granted = Atom.make("granted" as const);
+  const cmd = (label: string) => ({
+    label,
+    permissionAtom: () => allowed,
+    permissionStateAtom: () => granted,
+  });
+  return {
+    kinClient: {
+      people: () => people,
+      invites: () => invites,
+      personTasks: () => tasks,
+      teammateProjects: () => projects,
+      reach: () => reach,
+      inviteCreate: cmd("kin:invite:create"),
+      inviteCancel: cmd("kin:invite:cancel"),
+      personRemoveAccess: cmd("kin:person:remove-access"),
+      personSetAccess: cmd("kin:person:set-access"),
+      workProjectPeople: cmd("kin:work:project-people"),
+      reachSet: cmd("kin:reach:set"),
+      personSetPlaces: cmd("kin:person:set-places"),
+    },
+  };
+});
+
+const person = (personId: string, displayName: string, access: "owner" | "member") => ({
+  personId,
+  orgId: "org-1",
+  handle: personId,
+  displayName,
+  githubLogin: null,
+  access,
+});
+
+function setup(input: {
+  readonly people: Read<KinPeopleListResult> | Record<string, unknown>;
+  readonly invites?: Read<KinPeopleListInvitesResult> | Record<string, unknown>;
+  readonly tasks?: unknown;
+}) {
+  host.people = input.people;
+  host.invites = input.invites ?? { invites: [] };
+  host.tasks = input.tasks ?? { _tag: "loading" };
+}
+
+const renderTeam = () =>
+  render(
+    <AppAtomRegistryProvider>
+      <KinTeamView environmentId={environmentId} orgId={orgId} />
+    </AppAtomRegistryProvider>,
+  );
+
+describe("Settings → Team says what it offers", () => {
+  it("a company of one is not told everyone can message everyone", async () => {
+    setup({ people: { people: [person("rhea", "Rhea Kapoor", "owner")], joined: ["rhea"] } });
+    await using _screen = await renderTeam();
+
+    await expect.element(page.getByText("Add the people you work with")).toBeVisible();
+    expect(page.getByText(/Everyone can message everyone/).query()).toBeNull();
+  });
+
+  it("offers Give all open tasks only once their task list has loaded", async () => {
+    setup({
+      people: {
+        people: [person("rhea", "Rhea Kapoor", "owner"), person("zoya", "Zoya Sheikh", "member")],
+        joined: ["rhea", "zoya"],
+      },
+      tasks: { _tag: "loading" },
+    });
+    await using _screen = await renderTeam();
+    await page.getByRole("button", { name: "Open Zoya Sheikh" }).click();
+
+    await expect.element(page.getByRole("heading", { name: "Tasks" })).toBeVisible();
+    expect(page.getByRole("button", { name: "Give all open tasks to…" }).query()).toBeNull();
+  });
+
+  it("offers Give all open tasks beside a loaded list", async () => {
+    setup({
+      people: {
+        people: [person("rhea", "Rhea Kapoor", "owner"), person("zoya", "Zoya Sheikh", "member")],
+        joined: ["rhea", "zoya"],
+      },
+      tasks: { records: [], total: 1, count: "1 open task" },
+    });
+    await using _screen = await renderTeam();
+    await page.getByRole("button", { name: "Open Zoya Sheikh" }).click();
+
+    await expect
+      .element(page.getByRole("button", { name: "Give all open tasks to…" }))
+      .toBeVisible();
+  });
+});

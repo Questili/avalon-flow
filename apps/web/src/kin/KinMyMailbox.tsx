@@ -184,7 +184,7 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
                   ) : null
                 }
                 control={
-                  <div className="flex gap-1">
+                  <div className="flex flex-wrap gap-1">
                     {lapsed && mailbox.preset !== null ? (
                       <Button
                         size="xs"
@@ -284,6 +284,7 @@ export function KinPeopleMailboxes(
       {teammates.map((mailbox) => (
         <KinSettingsRow
           key={mailbox.connectionId}
+          stack
           title={names.get(mailbox.personId) ?? mailbox.account ?? COPY.title}
           detail={mailbox.account ?? undefined}
           status={

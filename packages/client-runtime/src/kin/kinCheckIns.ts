@@ -25,7 +25,7 @@ export const KIN_CHECK_INS = {
   removeConfirm: "Remove this check-in? Its agent stops running it.",
   removeTitle: (title: string) => `Remove ${title}?`,
   removeDetail: "Its agent stops running it. You can add it again later.",
-  coveredToday: "Covered by today's brief",
+  coveredToday: "Covered by today's check-in",
   agentStays: "A check-in keeps its agent. To use another, add a new check-in.",
   whatHelp: "What the agent looks over and tells you about, in your own words.",
   off: "Off",
@@ -85,8 +85,8 @@ export const kinCheckInsNameAgents = (checkIns: ReadonlyArray<Pick<KinCheckIn, "
   new Set(checkIns.map((checkIn) => checkIn.agentId)).size > 1;
 
 const COVERED: Record<KinCoveringBrief, string> = {
-  weekly: "The weekly brief covers it today.",
-  morning: "The morning brief covers it today.",
+  weekly: "The weekly check-in covers it today.",
+  morning: "The morning check-in covers it today.",
 };
 /** Why a morning or weekly brief isn't sent today, the company's day; null when nothing stopped it. */
 export const kinCoveredLine = (row: { readonly coveredToday?: KinCoveringBrief | undefined }) =>
@@ -131,14 +131,14 @@ export function kinCheckInProblem(draft: KinCheckInDraft): string | null {
 
 /** A person's own briefs, under You in Settings: the seeded check-ins they receive. */
 export const KIN_BRIEFS = {
-  title: "Briefs",
-  detail: "When Avalon Flow sends you the day's briefs.",
+  title: "Your check-ins",
+  detail: "When Avalon Flow checks in with you.",
   /** A brief that can't be turned off, where the others have their switch. */
   alwaysOn: "Always on",
   titles: {
-    morning: "Morning brief",
+    morning: "Morning check-in",
     afternoon: "Afternoon check-in",
-    evening: "Evening summary",
+    evening: "Evening check-in",
     page: "Morning page",
   },
   edit: "Edit check-in",
