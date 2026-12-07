@@ -21,7 +21,7 @@ import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
+import { KinScrollView } from "../components/KinScrollView";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
@@ -129,7 +129,7 @@ function MyMailbox(props: { readonly target: KinConnectionsTarget }) {
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={COPY.title} onBack={() => navigation.goBack()} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
@@ -228,7 +228,7 @@ function MyMailbox(props: { readonly target: KinConnectionsTarget }) {
               </ListSection>
             </>
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

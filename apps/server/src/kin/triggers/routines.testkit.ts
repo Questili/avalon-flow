@@ -1,10 +1,12 @@
 import { KinOrgId, KinMemoryItemId, MemoryItemHead } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
@@ -13,6 +15,7 @@ import * as Chat from "../chat/KinChatService.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Persistence from "../persistence/KinPersistence.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as EventQueue from "../lead/KinEventQueue.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as TriggerStore from "./KinTriggerStore.ts";
@@ -55,7 +58,18 @@ export function fixture<E = never>(
     memory?: Layer.Layer<Memory.Memory, E, SqlClient.SqlClient | Repository.KinChatRepository>;
   } = {},
 ) {
-  const database = Persistence.layer.pipe(Layer.provideMerge(options.sqlite ?? Sqlite.layerMemory));
+  const rawDatabase = Persistence.layer.pipe(
+    Layer.provideMerge(options.sqlite ?? makeMigratedSqliteLayer()),
+  );
+  // Start at 2026-01-01 when the caller has not positioned TestClock yet so retention does not replay from 1970.
+  const database = Layer.unwrap(
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap((now) =>
+        now === 0 ? TestClock.setTime(Date.parse("2026-01-01T00:00:00.000Z")) : Effect.void,
+      ),
+      Effect.as(rawDatabase),
+    ),
+  );
   const repositories = Layer.mergeAll(
     Repository.layer,
     TriggerStore.layer,

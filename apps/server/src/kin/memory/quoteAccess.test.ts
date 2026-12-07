@@ -3,7 +3,7 @@ import { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Persistence from "../persistence/KinPersistence.ts";
 import { changedKeys, parseFrontMatter } from "./frontMatter.ts";
 import { deletedQuotes, readableFiles } from "./quoteAccess.ts";
@@ -49,7 +49,7 @@ const unquoted = item(
   "Invented body that says the word quote.\n",
 );
 
-const layer = Persistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+const layer = Persistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
 
 it.effect.each(quoted)("strips a quote written as $name, leaving every other field", ({ text }) =>
   Effect.gen(function* () {

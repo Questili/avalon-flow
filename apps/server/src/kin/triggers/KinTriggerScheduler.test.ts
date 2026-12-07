@@ -1,6 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
 import { KinOrgId, KinTrigger, KinTriggerSettings } from "@t3tools/contracts";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -12,13 +11,13 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
+import { withFixtureClock } from "../fixtureClock.testkit.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinTriggerInbox from "./KinTriggerInbox.ts";
 import * as KinTriggerScheduler from "./KinTriggerScheduler.ts";
 import * as KinTriggerStore from "./KinTriggerStore.ts";
 
-const database = KinPersistence.layer.pipe(
-  Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" })),
-);
+const database = KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
 const stores = Layer.merge(KinTriggerStore.layer, KinTriggerInbox.layer).pipe(
   Layer.provideMerge(database),
   Layer.provide(Layer.mock(ThreadManagementService.ThreadManagementService)({})),
@@ -26,6 +25,7 @@ const stores = Layer.merge(KinTriggerStore.layer, KinTriggerInbox.layer).pipe(
 const layer = KinTriggerScheduler.layer.pipe(
   Layer.provide(Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void })),
   Layer.provideMerge(stores),
+  withFixtureClock(Date.parse("2026-01-01T00:00:00.000Z")),
 );
 const orgA = Schema.decodeSync(KinOrgId)("org-a");
 const orgB = Schema.decodeSync(KinOrgId)("org-b");

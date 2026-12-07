@@ -45,7 +45,7 @@ import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
+import { KinScrollView } from "../components/KinScrollView";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { SettingsRow } from "../../settings/components/SettingsRow";
@@ -277,7 +277,7 @@ function AllRules(props: { readonly target: Target }) {
             })}
       />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           keyboardDismissMode="on-drag"
@@ -337,7 +337,7 @@ function AllRules(props: { readonly target: Target }) {
               </Text>
             </>
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );
@@ -437,13 +437,13 @@ function RulePage(props: {
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={COPY.pageTitle} onBack={() => navigation.goBack()} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
           {children}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

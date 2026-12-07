@@ -37,7 +37,7 @@ import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { Menu } from "../../components/ui/Menu";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
@@ -83,16 +83,25 @@ function KinAgentsFrame(props: {
         onBack={() => navigation.goBack()}
         {...(props.onAdd === undefined
           ? {}
-          : { actions: [{ accessibilityLabel: "New agent", icon: "plus", onPress: props.onAdd }] })}
+          : {
+              actions: [
+                {
+                  accessibilityLabel: "New agent",
+                  icon: "plus",
+                  primary: true,
+                  onPress: props.onAdd,
+                },
+              ],
+            })}
       />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
           {props.children}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

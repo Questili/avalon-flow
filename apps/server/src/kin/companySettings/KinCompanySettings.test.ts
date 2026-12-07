@@ -3,7 +3,7 @@ import { KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as CompanySettings from "./KinCompanySettings.ts";
@@ -20,7 +20,7 @@ const member = person("zoya");
 
 const layer = CompanySettings.layer.pipe(
   Layer.provideMerge(KinPersistence.layer),
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
 );
 
 const setup = Effect.gen(function* () {

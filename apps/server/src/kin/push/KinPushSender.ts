@@ -1,3 +1,4 @@
+import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
 import { isSealed, unlessSealed } from "../replay/sealed.ts";
 import type {
   EnvironmentId,
@@ -2280,6 +2281,7 @@ export const layer = Layer.effect(KinPushSender, make);
 export const recoverLayer = Layer.effectDiscard(
   Effect.gen(function* () {
     if (yield* isSealed) return;
+    if (!(yield* backgroundLoopsEnabled)) return;
     const sender = yield* KinPushSender;
     yield* sender.recover.pipe(
       Effect.repeat(Schedule.spaced(KIN_PUSH_RECOVER_EVERY)),

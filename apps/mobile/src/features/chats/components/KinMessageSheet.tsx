@@ -28,6 +28,7 @@ import {
   KIN_QUICK_REACTIONS,
 } from "@t3tools/client-runtime/kin/kinReactions";
 import { KinPlainSheet } from "./KinPlainSheet";
+import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 const PER_ROW = 6;
 // Android's plain sheet pads its content above this sheet's own top row (`pt-4` there).
@@ -88,6 +89,7 @@ export function KinMessageSheet(props: {
   readonly developer?: { readonly label: string; readonly onPress: () => void } | null;
   readonly onClose: () => void;
 }) {
+  const bottomInset = useUnadjustedBottomInset();
   const gt = useGT();
   const [selecting, setSelecting] = useState(false);
   const [allReactions, setAllReactions] = useState(false);
@@ -137,7 +139,8 @@ export function KinMessageSheet(props: {
         <ScrollView
           style={{ height: Math.min(actionsHeight, bodyHeight), flexGrow: 0 }}
           onContentSizeChange={(_, contentHeight) => setActionsHeight(Math.ceil(contentHeight))}
-          contentContainerClassName="gap-4 px-4 pt-3 pb-10"
+          contentContainerClassName="gap-4 px-4 pt-3"
+          contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
         >
           {onReact === null ? null : (
             <View className="gap-3" accessibilityRole="toolbar" accessibilityLabel={gt`Reactions`}>

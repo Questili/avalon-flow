@@ -20,8 +20,7 @@ import * as TriggerInbox from "../triggers/KinTriggerInbox.ts";
 import * as TriggerScheduler from "../triggers/KinTriggerScheduler.ts";
 import * as TriggerStore from "../triggers/KinTriggerStore.ts";
 
-import { runKinMigrations } from "../persistence/KinMigrations.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { seedMigratedSqliteFile } from "../persistence/migratedSqlite.testkit.ts";
 import {
   BASELINE,
   importSnapshot,
@@ -38,11 +37,7 @@ const original = Effect.fn("ReplayImport.fixture")(function* () {
     (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
   );
   const source = NodePath.join(dir, "snapshot.sqlite");
-  yield* Effect.gen(function* () {
-    yield* runKinMigrations();
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`VACUUM INTO ${source}`;
-  }).pipe(Effect.provide(Sqlite.layerMemory));
+  yield* seedMigratedSqliteFile(source);
   return { dir, source };
 });
 
