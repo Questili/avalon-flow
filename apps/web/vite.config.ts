@@ -288,6 +288,58 @@ function bootstrapTitlePlugin(): Plugin {
   };
 }
 
+// Names every file the app's main chunk and the Chats and Tasks routes need, so a teammate's first
+// screen (kin/boot) can fetch them into the cache while it shows and a tap skips the waterfall.
+function kinAppFilesPlugin(): Plugin {
+  return {
+    name: "kin:app-files",
+    apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler(html, context) {
+        const bundle = context.bundle;
+        if (bundle === undefined) return html;
+        const main = Object.values(bundle).find(
+          (output) =>
+            output.type === "chunk" && output.moduleIds.some((id) => id.endsWith("/src/main.tsx")),
+        );
+        if (main?.type !== "chunk") return html;
+        const files = new Set<string>();
+        const visit = (fileName: string) => {
+          if (files.has(fileName)) return;
+          files.add(fileName);
+          const chunk = bundle[fileName];
+          if (chunk?.type !== "chunk") return;
+          for (const css of chunk.viteMetadata?.importedCss ?? []) files.add(css);
+          for (const imported of chunk.imports) visit(imported);
+        };
+        const entry = context.chunk;
+        visit(main.fileName);
+        // The lazy route pieces a tap on a chat or a task opens.
+        const tapped =
+          /\/routes\/(?:_chat|_chat\.kin|_chat\.kin\.index|_chat\.kin\.\$environmentId\.\$orgId\.(?:\$chatId|_places|_places\.tasks))\.tsx/;
+        for (const output of Object.values(bundle))
+          if (output.type === "chunk" && output.moduleIds.some((id) => tapped.test(id)))
+            visit(output.fileName);
+        // What the page itself loads is in the cache already.
+        const loaded = new Set<string>();
+        const mark = (fileName: string) => {
+          if (loaded.has(fileName)) return;
+          loaded.add(fileName);
+          const chunk = bundle[fileName];
+          if (chunk?.type === "chunk") for (const imported of chunk.imports) mark(imported);
+        };
+        if (entry !== undefined) mark(entry.fileName);
+        const fetched = [...files].filter((file) => !loaded.has(file));
+        return html.replace(
+          "</head>",
+          `<meta name="kin-app-files" content="${fetched.join(" ")}"></head>`,
+        );
+      },
+    },
+  };
+}
+
 // Allow Tailnet hosts for sharing; Tailscale-controlled DNS prevents attacker rebinding.
 const configuredAllowedHosts = (process.env.T3CODE_DEV_ALLOWED_HOSTS ?? "")
   .split(",")
@@ -318,6 +370,7 @@ export default defineConfig(({ command, mode }) => {
       bootstrapTitlePlugin(),
       devCompressionPlugin(),
       chunkCycleGuardPlugin(),
+      kinAppFilesPlugin(),
       builtDev
         ? undefined
         : thirdPartyLicensesPlugin({

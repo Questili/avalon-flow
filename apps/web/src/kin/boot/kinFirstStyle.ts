@@ -4,8 +4,9 @@ export const KIN_FIRST_CSS = `
 .kf{--bg:#fafafa;--fg:#18181b;--mute:#71717a;--line:#e4e4e7;--press:#f4f4f5;--accent:#1d4ed8;--warn:#b45309;--warnbg:#fef3c7;--late:#b91c1c;height:100dvh;overflow-y:auto;background:var(--bg);color:var(--fg);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Inter Variable","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 html.dark .kf{--bg:#000;--fg:#f5f5f5;--mute:#a3a3a3;--line:rgba(255,255,255,.08);--press:#171717;--accent:#3b82f6;--warn:#fbbf24;--warnbg:rgba(245,158,11,.16);--late:#f87171}
 .kf *{box-sizing:border-box}
-.kf a{color:inherit;text-decoration:none}
-.kf button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.kf ul{list-style:none;margin:0;padding:0}
+.kf :where(a){color:inherit;text-decoration:none}
+.kf :where(button){font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 .kf-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;height:52px;padding:0 12px;background:var(--bg)}
 .kf-head h1{margin:0;font-size:15px;font-weight:500}
 .kf-grow{flex:1}
@@ -15,7 +16,6 @@ html.dark .kf{--bg:#000;--fg:#f5f5f5;--mute:#a3a3a3;--line:rgba(255,255,255,.08)
 .kf-row{display:flex;align-items:center;gap:10px;padding:8px;border-radius:6px}
 .kf-pressed,.kf-row:active{background:var(--press)}
 .kf-av{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;color:#fff;font-weight:600;font-size:13px;letter-spacing:-.01em}
-.kf-av.kf-agent{border-radius:40%}
 .kf-main{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
 .kf-line{display:flex;align-items:baseline;gap:8px;min-width:0}
 .kf-title{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:500}
@@ -34,17 +34,17 @@ html.dark .kf{--bg:#000;--fg:#f5f5f5;--mute:#a3a3a3;--line:rgba(255,255,255,.08)
 .kf-leaving .kf-head::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--accent);animation:kf-load 1.2s ease-in-out 2}
 @keyframes kf-load{from{transform:scaleX(0);transform-origin:left}to{transform:scaleX(1);transform-origin:left}}
 .kf-tabs{display:inline-flex;gap:2px;padding:3px;margin:4px 8px 8px;border-radius:8px;background:var(--press)}
-.kf-tab{padding:4px 12px;border-radius:6px;font-size:13px;color:var(--mute)}
+.kf-tab{padding:6px 12px;border-radius:6px;font-size:14px;color:var(--mute)}
 .kf-tab[aria-selected=true]{background:var(--bg);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.06)}
 .kf-tab b{font-weight:400;margin-left:6px;color:var(--mute)}
-.kf-search{display:block;margin:0 8px 8px;padding:7px 12px;border:1px solid var(--line);border-radius:8px;color:var(--mute);font-size:13px;width:calc(100% - 16px);text-align:start}
-.kf-filter{display:inline-flex;align-items:center;gap:6px;margin:0 8px 8px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px}
+.kf-search{display:block;margin:0 8px 8px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;color:var(--mute);font-size:16px;width:calc(100% - 16px);text-align:start}
+.kf-filter{display:inline-flex;align-items:center;gap:6px;margin:0 8px 8px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px}
 .kf-filter svg{width:14px;height:14px}
-.kf-new{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;border-radius:7px;background:var(--accent);color:#fff!important;font-size:13px;font-weight:500}
+.kf-new{display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 12px;border-radius:8px;background:var(--accent);color:#fff;font-size:14px;font-weight:500}
 .kf-new svg{width:14px;height:14px}
 .kf-group{display:flex;align-items:baseline;gap:8px;margin:12px 16px 4px;font-size:14px;font-weight:500}
 .kf-group b{font-weight:400;font-size:12px;color:var(--mute)}
-.kf-task{display:flex;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line)}
+.kf-task{display:flex;gap:12px;margin:0 -8px;padding:10px 24px;border-bottom:1px solid var(--line)}
 .kf-dot{flex:none;width:16px;height:16px;margin-top:2px;border:1.5px solid var(--mute);border-radius:50%}
 .kf-late{color:var(--late)}
 `;

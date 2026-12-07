@@ -70,15 +70,43 @@ function replayInApp(replay: Replay, root: HTMLElement, lite: HTMLElement) {
     }
     const target = Array.from(
       document.querySelectorAll<HTMLElement>("[aria-label], button, [role=tab]"),
-    ).find(
-      (element) =>
-        (element.getAttribute("aria-label") ?? element.textContent?.trim()) === replay.label &&
-        element.getBoundingClientRect().width > 0,
-    );
+    ).find((element) => {
+      const name = element.getAttribute("aria-label") ?? element.textContent?.trim() ?? "";
+      // A counted control is labelled "Team, 28".
+      const named = name === replay.label || name.startsWith(`${replay.label}, `);
+      return named && element.getBoundingClientRect().width > 0;
+    });
     if (target === undefined) return void setTimeout(attempt, 100);
     target.click();
   };
   attempt();
+}
+
+/**
+ * Once the list is drawn, fetches the app's files (named by vite.config's kin:app-files) into the
+ * cache at the lowest priority, without running them, so a tap starts the app from the cache.
+ * Skipped when the browser asks to save data; a tap then fetches them itself.
+ */
+function prefetchApp(body: HTMLElement) {
+  const files = document.querySelector<HTMLMetaElement>('meta[name="kin-app-files"]')?.content;
+  const saveData = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
+  if (files === undefined || files === "" || saveData === true) return;
+  const start = () => {
+    for (const file of files.split(" ")) {
+      const link = document.createElement("link");
+      link.rel = "prefetch";
+      link.href = `/${file}`;
+      if (file.endsWith(".css")) link.as = "style";
+      else link.as = "script";
+      document.head.append(link);
+    }
+  };
+  const watch = new MutationObserver(() => {
+    if (body.hasAttribute("aria-busy")) return;
+    watch.disconnect();
+    start();
+  });
+  watch.observe(body, { attributes: true, attributeFilter: ["aria-busy"] });
 }
 
 export interface KinFirstScreenData {
@@ -153,6 +181,7 @@ export function startKinFirstScreen(): Promise<void> | null {
     const body = lite.querySelector<HTMLElement>(".kf-body")!;
     const head = lite.querySelector<HTMLElement>(".kf-head")!;
     const fail = () => handOff();
+    prefetchApp(body);
     const environment = fetch("/.well-known/t3/environment", { credentials: "same-origin" })
       .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
       .then((descriptor: { environmentId: string }) => descriptor.environmentId);

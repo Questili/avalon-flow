@@ -60,6 +60,7 @@ import { makeKinShellHandlers } from "./shell/rpcHandlers.ts";
 import { makeKinWatchHandlers } from "./watches/rpcHandlers.ts";
 import { makeKinBlocksHandlers } from "./blocks/rpcHandlers.ts";
 import { makeKinWhyHandlers } from "./why/rpcHandlers.ts";
+import { kinFirstReads, makeKinFirstHandlers } from "./first/firstScreen.ts";
 import { countryFirstForPerson, isCountryFirst } from "./work/companyProfile.ts";
 import { REFUSAL_WORDS } from "./refusalWords.ts";
 
@@ -202,7 +203,7 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
   const kin = yield* Effect.serviceOption(KinServer);
   const bankReader = yield* Effect.serviceOption(BankAlertReader);
   const services = Option.flatMap(kin, (kin) => kin.services);
-  const handlers = group.of({
+  const base = {
     ...(yield* makeKinPeopleHandlers(session)),
     ...(yield* makeKinShellHandlers(session)),
     ...(yield* makeKinCompanySettingsHandlers(session)),
@@ -227,7 +228,8 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     ...(yield* makeKinBlocksHandlers(session)),
     ...(yield* makeKinWhyHandlers(session)),
     ...(yield* makeKinAppHandlers(app)),
-  });
+  };
+  const handlers = group.of({ ...base, ...makeKinFirstHandlers(kinFirstReads(base)) });
   // Read once per connection: a host restart, which reconnects every socket, applies a new minimum.
   const gated = gateFor(app) === "tooOld";
   const personSees = forPerson(session, services);

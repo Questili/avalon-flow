@@ -11,12 +11,19 @@ import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 
-import { chromium, type Browser, type BrowserContext, type CDPSession } from "playwright-core";
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type CDPSession,
+  type Page,
+} from "playwright-core";
 
 import { deviceInvite } from "../kin-verify/actors.ts";
 import {
   instanceOf,
   isAlive,
+  mintPairing,
   ORG,
   readSeed,
   readState,
@@ -64,6 +71,19 @@ const READY: Record<string, { path: string; texts: ReadonlyArray<string> }> = {
     texts: ["Waiting on you", "re:^[A-Z][a-z]+ the .+ \\(\\d+\\)$"],
   },
 };
+
+// With --tap: after the list settles, tap this row and wait until what it opens is drawn.
+const TAP: Record<string, { text: string; opened: string }> = {
+  chats: {
+    text: "Studio floor",
+    opened: `/\\/kin\\/[^/]+\\/[^/]+\\/[^/]+$/.test(location.pathname) && document.querySelector('textarea, [contenteditable="true"]') !== null`,
+  },
+  tasks: {
+    text: "Update the onboarding screens (181)",
+    opened: `location.search.includes("task=") && [...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent.includes("Update the onboarding screens (181)"))`,
+  },
+};
+const tap = flag("tap");
 
 const log = (line: string) => console.log(`[startup ${label}] ${line}`);
 
@@ -123,6 +143,8 @@ async function startServer(home: Instance): Promise<{ pid: number; origin: strin
   }
   throw new Error("server not ready in 180 s");
 }
+
+type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
 
 const PHONE = {
   viewport: { width: 390, height: 844 },
@@ -213,6 +235,9 @@ interface Sample {
   readonly wsPayloadToResponsiveB: number;
   readonly heapMB: number;
   readonly longTaskMs: number;
+  /** --tap: from the tap to the chat or task being drawn, and script bytes over the network meanwhile. */
+  readonly tapOpenMs?: number;
+  readonly tapScriptTransferB?: number;
 }
 
 async function measure(
@@ -377,9 +402,132 @@ async function measure(
     heapMB: heap.usedSize / 1024 / 1024,
     longTaskMs: resources.longTasks.reduce((total, [, duration]) => total + duration, 0),
   };
+  if (tap) {
+    const target = TAP[screen]!;
+    const tapAt = await page.evaluate(() => performance.now());
+    await page.getByText(target.text, { exact: true }).first().click({ timeout: 30_000 });
+    await page.waitForFunction(target.opened, undefined, { timeout: 300_000, polling: 100 });
+    const openAt = await page.evaluate(() => performance.now());
+    const after = (await page.evaluate(
+      (from) =>
+        (performance.getEntriesByType("resource") as Array<PerformanceResourceTiming>)
+          .filter((entry) => entry.responseEnd > from && /\.m?js(\?|$)/.test(entry.name))
+          .reduce((total, entry) => total + entry.transferSize, 0),
+      tapAt,
+    )) as number;
+    Object.assign(sample, { tapOpenMs: openAt - tapAt, tapScriptTransferB: after });
+    if (shot !== undefined) await page.screenshot({ path: shot.replace(/\.png$/, "-tapped.png") });
+  }
   await cdp.detach().catch(() => undefined);
   await page.close();
   return sample;
+}
+
+/**
+ * `--checks`: what must still work, unthrottled, each with a screenshot. Prints one line per check
+ * and fails the run when any fails.
+ */
+async function checks(
+  browser: Browser,
+  origin: string,
+  storage: StorageState,
+  environmentId: string,
+) {
+  const results: Array<{ check: string; ok: boolean; note: string }> = [];
+  const shotOf = (name: string) => NodePath.join(out, `check-${name}.png`);
+  const run = async (
+    check: string,
+    path: string,
+    body: (page: Page, context: BrowserContext) => Promise<string>,
+    signedIn: StorageState | undefined = storage,
+  ) => {
+    const context = await browser.newContext({ ...PHONE, storageState: signedIn });
+    const page = await context.newPage();
+    try {
+      await page.goto(`${origin}${path}`);
+      const note = await body(page, context);
+      results.push({ check, ok: true, note });
+    } catch (error) {
+      results.push({ check, ok: false, note: String(error).slice(0, 300) });
+    } finally {
+      await page.screenshot({ path: shotOf(check) }).catch(() => undefined);
+      await context.close();
+    }
+    log(`check ${check}: ${results.at(-1)!.ok ? "ok" : "FAILED"} ${results.at(-1)!.note}`);
+  };
+  const lite = (page: Page) => page.locator(".kf").count();
+  const tasksPath = `/kin/${environmentId}/${ORG}/tasks`;
+  await run("chats-open-chat", "/kin", async (page) => {
+    await page.getByText("Studio floor", { exact: true }).first().waitFor({ timeout: 60_000 });
+    const before = await lite(page);
+    await page.getByText("Studio floor", { exact: true }).first().click();
+    await page.waitForFunction(TAP.chats!.opened, undefined, { timeout: 120_000 });
+    return `first screen ${before === 1 ? "lite" : "app"}; chat opened at ${new URL(page.url()).pathname}`;
+  });
+  await run("tasks-open-task", tasksPath, async (page) => {
+    await page.getByText(TAP.tasks!.text, { exact: true }).first().waitFor({ timeout: 60_000 });
+    await page.getByText(TAP.tasks!.text, { exact: true }).first().click();
+    await page.waitForFunction(TAP.tasks!.opened, undefined, { timeout: 120_000 });
+    return `task sheet open at ${new URL(page.url()).search}`;
+  });
+  await run("chats-settings", "/kin", async (page) => {
+    await page.getByText("Studio floor", { exact: true }).first().waitFor({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Settings", exact: true }).first().click();
+    await page.getByText("Notifications", { exact: true }).first().waitFor({ timeout: 120_000 });
+    return "Settings open (Profile, Notifications)";
+  });
+  await run("tasks-team-tab", tasksPath, async (page) => {
+    await page.getByText(TAP.tasks!.text, { exact: true }).first().waitFor({ timeout: 60_000 });
+    await page.getByRole("tab", { name: /^Team/ }).first().click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".kf") === null &&
+        [...document.querySelectorAll("[aria-label^='Team, ']")].some(
+          (one) =>
+            one.getAttribute("aria-pressed") === "true" ||
+            one.getAttribute("data-pressed") !== null ||
+            one.getAttribute("aria-checked") === "true",
+        ),
+      undefined,
+      { timeout: 120_000 },
+    );
+    return "Team tab selected in the app";
+  });
+  await run("chunk-fails-once-reloads", "/kin", async (page, context) => {
+    await page.getByText("Studio floor", { exact: true }).first().waitFor({ timeout: 60_000 });
+    let failed = 0;
+    await context.route(/\/assets\/(?:main|app-shell)-[^/]+\.js$/, (route) =>
+      failed++ === 0 ? route.abort() : route.continue(),
+    );
+    await page.getByText("Studio floor", { exact: true }).first().click();
+    await page.waitForFunction(TAP.chats!.opened, undefined, { timeout: 120_000 });
+    return `main chunk failed ${failed > 0 ? "once" : "never (not requested)"}, then the chat opened`;
+  });
+  await run("offline-error-page", "/kin", async (page, context) => {
+    await page.getByText("Studio floor", { exact: true }).first().waitFor({ timeout: 60_000 });
+    await context.route(/\/assets\/(?:main|app-shell)-[^/]+\.js$/, (route) => route.abort());
+    await context.setOffline(true);
+    await page.getByText("Studio floor", { exact: true }).first().click();
+    await page.locator("#boot-error").waitFor({ state: "visible", timeout: 120_000 });
+    return `error page: ${(await page.locator("#boot-error").innerText()).split("\n").slice(0, 2).join(" / ")}`;
+  });
+  await run(
+    "owner-app",
+    `/pair#token=${mintPairing(instance, "startup bench owner").token}`,
+    async (page) => {
+      await page.waitForFunction(() => !location.pathname.startsWith("/pair"), undefined, {
+        timeout: 60_000,
+      });
+      await page.waitForTimeout(8000);
+      const lite = await page.locator(".kf").count();
+      const error = await page.locator("#boot-error").count();
+      if (lite !== 0 || error !== 0) throw new Error(`lite ${lite} error ${error}`);
+      return `owner app mounted at ${new URL(page.url()).pathname}`;
+    },
+    undefined,
+  );
+  NodeFS.writeFileSync(NodePath.join(out, "checks.json"), JSON.stringify(results, null, 1));
+  if (results.some((result) => !result.ok)) process.exitCode = 1;
 }
 
 const median = (values: ReadonlyArray<number>) => {
@@ -413,6 +561,10 @@ async function main() {
         1,
       ),
     );
+    if (flag("checks")) {
+      await checks(browser, server.origin, storage, seed.environmentId);
+      return;
+    }
     for (let run = 0; run < runs; run++) {
       for (const screen of screens) {
         const url = `${server.origin}${READY[screen]!.path.replace("{env}", seed.environmentId).replace("{org}", ORG)}`;
@@ -434,7 +586,7 @@ async function main() {
           );
           samples.push(cold, warm);
           log(
-            `run ${run + 1} ${screen}: cold visible ${cold.visibleMs.toFixed(0)} responsive ${cold.responsiveMs.toFixed(0)} script ${cold.scriptEncodedB} (${cold.scriptRequests}) ws ${cold.wsPayloadB} heap ${cold.heapMB.toFixed(1)}MB | warm visible ${warm.visibleMs.toFixed(0)} responsive ${warm.responsiveMs.toFixed(0)} transfer ${warm.scriptTransferB}`,
+            `run ${run + 1} ${screen}: cold visible ${cold.visibleMs.toFixed(0)} responsive ${cold.responsiveMs.toFixed(0)} script ${cold.scriptEncodedB} (${cold.scriptRequests}) ws ${cold.wsPayloadB} heap ${cold.heapMB.toFixed(1)}MB | warm visible ${warm.visibleMs.toFixed(0)} responsive ${warm.responsiveMs.toFixed(0)} transfer ${warm.scriptTransferB}${tap ? ` | tap cold ${cold.tapOpenMs?.toFixed(0)} warm ${warm.tapOpenMs?.toFixed(0)}` : ""}`,
           );
         } finally {
           await context.close();
@@ -462,6 +614,8 @@ async function main() {
     "wsPayloadToResponsiveB",
     "heapMB",
     "longTaskMs",
+    "tapOpenMs",
+    "tapScriptTransferB",
   ] as const;
   const summary: Record<string, Record<string, number>> = {};
   for (const screen of screens)
