@@ -38,8 +38,9 @@ function Screen(props: { readonly state?: KinReadState }) {
         state={shown}
         words={{ what: "Couldn't load your briefs.", loading: "Loading your briefs…" }}
         onRetry={() => appAtomRegistry.refresh(read)}
-      />
-      {shown._tag === "ready" && state._tag === "ready" ? <p>{state.value}</p> : null}
+      >
+        {state._tag === "ready" ? <p>{state.value}</p> : null}
+      </KinReadProblem>
     </>
   );
 }
@@ -68,12 +69,19 @@ describe("KinReadProblem", () => {
         ),
       )
       .toBeVisible();
+    // One live sentence; Try again isn't inside it, so it isn't announced twice.
+    const alerts = page.getByRole("alert").elements();
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.querySelector("button")).toBeNull();
     const reads = host.reads;
     host.answer = "rows";
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
     await expect.element(page.getByText("Orbit Dental care retainer")).toBeVisible();
     expect(host.reads).toBe(reads + 1);
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    // Focus stays on the frame that now holds what was read, not back at the page.
+    expect(document.activeElement?.textContent).toBe("Orbit Dental care retainer");
+    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
   });
 
   it("says a refusal plainly with who can change it, and nothing to press", async () => {
@@ -83,6 +91,16 @@ describe("KinReadProblem", () => {
     await expect
       .element(page.getByText("The owner or a co-owner can change what you see."))
       .toBeVisible();
+    await expect.element(page.getByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("says a device's sign-in can't see it, with no advice about a person's access", async () => {
+    setup("rows");
+    await using _screen = await render(screen({ _tag: "refused", device: true }));
+    await expect.element(page.getByText("This device isn't allowed to see this.")).toBeVisible();
+    await expect
+      .element(page.getByText("The owner or a co-owner can change what you see."))
+      .not.toBeInTheDocument();
     await expect.element(page.getByRole("button")).not.toBeInTheDocument();
   });
 

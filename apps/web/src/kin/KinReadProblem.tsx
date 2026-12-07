@@ -21,7 +21,8 @@ import { useKinHostAt } from "./useKinHost";
 /**
  * What a screen shows in place of a read it doesn't have (`kinReadView`): placeholders, then words
  * once it takes a moment, Try again once it is slow or failed, a refusal with who can change it,
- * or offline. Nothing once the read is in; the screen draws its rows then.
+ * or offline. Once the read is in it shows `children`, in the same frame, so focus that Try again
+ * left there stays on what replaced the failure.
  */
 export function KinReadProblem(props: {
   readonly environmentId: EnvironmentId;
@@ -32,6 +33,8 @@ export function KinReadProblem(props: {
   /** Shaped like what loads; task-like rows by default. */
   readonly placeholder?: React.ReactNode;
   readonly className?: string;
+  /** What the read shows once it is in. */
+  readonly children?: React.ReactNode;
 }) {
   const m = useMessages();
   const offline = kinHostLink(useKinHostAt(props.environmentId)) === "offline";
@@ -61,12 +64,13 @@ export function KinReadProblem(props: {
   }, [timing]);
   const frame = useRef<HTMLDivElement>(null);
   const view = kinReadView(props.state, { words: props.words, phase, offline }, m);
-  if (view === null) return null;
+  if (view === null && props.children === undefined) return null;
   const retry = () => {
     setAttempt(attempt + 1);
     setPhase("quiet");
     props.onRetry();
-    // Try again leaves with the failure it answered; focus stays on what replaces it.
+    // Try again leaves with the failure it answered; focus stays on the frame, which keeps it
+    // through loading and holds the rows once they come.
     frame.current?.focus();
   };
   const retryButton = (
@@ -80,42 +84,49 @@ export function KinReadProblem(props: {
       tabIndex={-1}
       className={cn("flex flex-col gap-2 outline-none", props.className)}
     >
-      {view.kind === "loading" && !view.slow ? (
-        <div aria-hidden aria-busy>
-          {props.placeholder ?? <KinWorkRowSkeletons />}
-        </div>
-      ) : null}
-      {view.kind === "failed" ? (
-        <Alert variant="error" size="compact">
-          <AlertDescription role="alert">{view.text}</AlertDescription>
-          <AlertAction>{retryButton}</AlertAction>
-        </Alert>
+      {view === null ? (
+        props.children
       ) : (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2">
-          <div
-            role="status"
-            className="flex min-w-0 flex-col gap-0.5 text-sm text-muted-foreground"
-          >
-            {view.kind === "loading" ? (
-              <span className={cn("text-xs", view.text === null && "sr-only")}>
-                {view.text ?? props.words.loading ?? m(KIN_READ_COPY.loading)}
-              </span>
-            ) : view.kind === "offline" ? (
-              <>
-                <span className="text-foreground">{view.title}</span>
-                <span className="text-xs">{view.text}</span>
-              </>
-            ) : (
-              <>
-                <span>{view.text}</span>
-                {view.kind === "refused" && view.help !== null ? (
-                  <span className="text-xs">{view.help}</span>
-                ) : null}
-              </>
-            )}
-          </div>
-          {view.retry ? retryButton : null}
-        </div>
+        <>
+          {view.kind === "loading" && !view.slow ? (
+            <div aria-hidden aria-busy>
+              {props.placeholder ?? <KinWorkRowSkeletons />}
+            </div>
+          ) : null}
+          {view.kind === "failed" ? (
+            // Only the sentence is live; Try again sits outside it so it isn't read out twice.
+            <Alert variant="error" size="compact" role="group">
+              <AlertDescription role="alert">{view.text}</AlertDescription>
+              <AlertAction>{retryButton}</AlertAction>
+            </Alert>
+          ) : (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2">
+              <div
+                role="status"
+                className="flex min-w-0 flex-col gap-0.5 text-sm text-muted-foreground"
+              >
+                {view.kind === "loading" ? (
+                  <span className={cn("text-xs", view.text === null && "sr-only")}>
+                    {view.text ?? props.words.loading ?? m(KIN_READ_COPY.loading)}
+                  </span>
+                ) : view.kind === "offline" ? (
+                  <>
+                    <span className="text-foreground">{view.title}</span>
+                    <span className="text-xs">{view.text}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>{view.text}</span>
+                    {view.kind === "refused" && view.help !== null ? (
+                      <span className="text-xs">{view.help}</span>
+                    ) : null}
+                  </>
+                )}
+              </div>
+              {view.retry ? retryButton : null}
+            </div>
+          )}
+        </>
       )}
     </div>
   );
