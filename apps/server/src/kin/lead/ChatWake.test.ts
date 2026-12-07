@@ -1353,7 +1353,12 @@ describe("ChatWake", () => {
         Effect.provide(
           Layer.merge(
             services,
-            ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 1 })),
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({
+                KIN_TEAMMATE_DAILY_TURNS: 1,
+                KIN_AGENT_WORK_LIMITS: true,
+              }),
+            ),
           ),
         ),
       ),
