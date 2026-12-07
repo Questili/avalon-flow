@@ -1246,10 +1246,21 @@ export const KinGroupSetCompanyInput = Schema.Struct({
 export type KinGroupSetCompanyInput = typeof KinGroupSetCompanyInput.Type;
 export const KinGroupSetCompanyResult = Schema.Struct({ chat: Schema.NullOr(KinChat) });
 export type KinGroupSetCompanyResult = typeof KinGroupSetCompanyResult.Type;
+/** Optional stream event kinds a subscriber opts into (for example `["reads", "typing"]`). */
+export const KinChatSubscribeEventTag = TrimmedNonEmptyString.check(Schema.isMaxLength(32));
+export type KinChatSubscribeEventTag = typeof KinChatSubscribeEventTag.Type;
+
 export const KinChatSubscribeInput = Schema.Struct({
   chatId: KinChatId,
   afterSeq: Schema.optional(NonNegativeInt),
   afterChangeSeq: Schema.optional(NonNegativeInt),
+  /**
+   * Opt-in stream event kinds the client knows how to decode. Omitted by default so older clients
+   * never receive newer event tags they cannot decode.
+   */
+  acceptEvents: Schema.optional(
+    Schema.Array(KinChatSubscribeEventTag).check(Schema.isMaxLength(16)),
+  ),
 });
 export type KinChatSubscribeInput = typeof KinChatSubscribeInput.Type;
 export const KinChatHistoryInput = Schema.Struct({

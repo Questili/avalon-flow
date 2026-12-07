@@ -3787,8 +3787,11 @@ const make = Effect.gen(function* () {
               includeAccessStamp: true,
             }),
           );
+          const accepted = new Set<string>(input.acceptEvents ?? []);
+          const acceptsReads = accepted.has("reads");
+          const acceptsTyping = accepted.has("typing");
           const initialReads: ReadonlyArray<KinChatReadMark> =
-            resumed.reset || identity._tag !== "person"
+            !acceptsReads || resumed.reset || identity._tag !== "person"
               ? []
               : yield* sql<{ memberId: KinMemberId; seq: number }>`
                   SELECT r.member_id AS "memberId", r.last_read_seq AS seq
@@ -3897,14 +3900,19 @@ const make = Effect.gen(function* () {
               )
             : live;
           const streamScope = yield* Effect.scope;
-          const readBatches = yield* Queue.unbounded<KinChatStreamEvent>();
-          yield* Effect.addFinalizer(() => Queue.shutdown(readBatches));
+          const readBatches = acceptsReads
+            ? yield* Queue.unbounded<KinChatStreamEvent>()
+            : undefined;
+          if (readBatches !== undefined) {
+            yield* Effect.addFinalizer(() => Queue.shutdown(readBatches));
+          }
           const pendingReads = new Map<KinMemberId, number>();
           let flushingReads = false;
           const queueOtherRead = Effect.fn("KinChatService.queueOtherRead")(function* (
             memberId: KinMemberId,
             seq: number,
           ) {
+            if (readBatches === undefined) return;
             const prev = pendingReads.get(memberId) ?? 0;
             if (seq > prev) pendingReads.set(memberId, seq);
             if (flushingReads) return;
@@ -3934,7 +3942,8 @@ const make = Effect.gen(function* () {
             Stream.mapEffect((event) =>
               event.type === "settings.clearUpdates" && event.value !== lastClearUpdates
                 ? clearUpdates.pipe(Effect.map((value) => ({ ...event, value })))
-                : event.type === "read.updated" &&
+                : acceptsReads &&
+                    event.type === "read.updated" &&
                     event.chatId === input.chatId &&
                     event.memberId !== member.memberId
                   ? queueOtherRead(event.memberId, event.seq).pipe(Effect.as(event))
@@ -4008,7 +4017,7 @@ const make = Effect.gen(function* () {
                       })
                     : Option.none();
                 case "typing.updated":
-                  return event.chatId === input.chatId
+                  return acceptsTyping && event.chatId === input.chatId
                     ? Option.some<KinChatStreamEvent>({
                         _tag: "typing",
                         memberId: event.memberId,
@@ -4081,7 +4090,11 @@ const make = Effect.gen(function* () {
           );
           return Stream.concat(
             Stream.succeed(backlog),
-            liveMapped.pipe(Stream.merge(Stream.fromQueue(readBatches), { haltStrategy: "left" })),
+            readBatches === undefined
+              ? liveMapped
+              : liveMapped.pipe(
+                  Stream.merge(Stream.fromQueue(readBatches), { haltStrategy: "left" }),
+                ),
           );
         }),
       ),

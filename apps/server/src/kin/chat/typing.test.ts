@@ -153,11 +153,11 @@ it.effect(
       const listEvents = yield* Queue.unbounded<unknown>();
       const hubAllEvents = yield* Queue.unbounded<Hub.KinChatHubEvent>();
 
-      yield* chats.subscribe([owner], { chatId }).pipe(
+      yield* chats.subscribe([owner], { chatId, acceptEvents: ["reads", "typing"] }).pipe(
         Stream.runForEach((e) => Queue.offer(ownerEvents, e)),
         Effect.forkScoped,
       );
-      yield* chats.subscribe([people[0]!], { chatId }).pipe(
+      yield* chats.subscribe([people[0]!], { chatId, acceptEvents: ["reads", "typing"] }).pipe(
         Stream.runForEach((e) => Queue.offer(p1Events, e)),
         Effect.forkScoped,
       );
@@ -214,9 +214,9 @@ it.effect(
       assert.lengthOf(batched, 1);
       assert.strictEqual(batched[0]!._tag === "reads" ? batched[0]!.marks.length : 0, 10);
 
-      // Opening a fresh stream includes all 10 people's read marks in the first backlog (people only).
+      // Opening a fresh stream with acceptEvents includes all 10 people's read marks (people only).
       const reopened = yield* chats
-        .subscribe([owner], { chatId })
+        .subscribe([owner], { chatId, acceptEvents: ["reads"] })
         .pipe(Stream.take(1), Stream.runCollect);
       const [secondBacklog] = reopened;
       assert.strictEqual(secondBacklog?._tag, "backlog");
@@ -224,5 +224,105 @@ it.effect(
         // Owner's own read mark (seq 1 from send) + 10 teammates = 11 people, 0 agents.
         assert.lengthOf(secondBacklog.reads ?? [], 11);
       }
+    }).pipe(Effect.provide(layer)),
+);
+
+const OLD_CLIENT_EVENT_TAGS = new Set([
+  "backlog",
+  "reset",
+  "message",
+  "widget",
+  "member",
+  "read",
+  "draft",
+  "presence",
+  "reaction",
+]);
+
+it.effect(
+  "old-shape subscriber without acceptEvents never receives reads or typing in a busy group and keeps its live stream",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const chats = yield* Service.KinChatService;
+      const groups = yield* Groups.KinGroups;
+      const identity = yield* Identity.KinIdentity;
+      const { owner } = identity;
+      const { orgId } = owner;
+
+      const priyaId = KinPersonId.make("priya");
+      const samId = KinPersonId.make("sam");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES (${priyaId}, ${orgId}, 'priya', 'Priya', ${at}),
+               (${samId}, ${orgId}, 'sam', 'Sam', ${at})`;
+      const priya: Identity.PersonIdentity = { _tag: "person", orgId, personId: priyaId };
+      const sam: Identity.PersonIdentity = { _tag: "person", orgId, personId: samId };
+
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Busy old-client group",
+        agentIds: [],
+        personIds: [priyaId, samId],
+      });
+
+      const first = yield* chats.send(owner, {
+        chatId,
+        body: "Opening message",
+        clientMessageId: "old-1",
+      });
+
+      // Old-shape subscriber omits acceptEvents; partial-future subscriber opts into reads + an unknown tag.
+      const oldEvents = yield* Queue.unbounded<KinChatStreamEvent>();
+      const partialEvents = yield* Queue.unbounded<KinChatStreamEvent>();
+      yield* chats.subscribe([priya], { chatId }).pipe(
+        Stream.runForEach((e) => Queue.offer(oldEvents, e)),
+        Effect.forkScoped,
+      );
+      yield* chats.subscribe([sam], { chatId, acceptEvents: ["reads", "future_event"] }).pipe(
+        Stream.runForEach((e) => Queue.offer(partialEvents, e)),
+        Effect.forkScoped,
+      );
+
+      const oldBacklog = yield* Queue.take(oldEvents);
+      assert.strictEqual(oldBacklog._tag, "backlog");
+      if (oldBacklog._tag === "backlog") {
+        assert.isUndefined(oldBacklog.reads);
+      }
+      const partialBacklog = yield* Queue.take(partialEvents);
+      assert.strictEqual(partialBacklog._tag, "backlog");
+      if (partialBacklog._tag === "backlog") {
+        assert.isAtLeast((partialBacklog.reads ?? []).length, 1);
+      }
+
+      // Busy group activity: others type, others mark read, 2 s batch window elapses,
+      // then a new message arrives and the old subscriber marks its own read.
+      yield* chats.typing([owner], { chatId, typing: true });
+      yield* chats.typing([sam], { chatId, typing: true });
+      yield* chats.markRead([sam], { chatId, seq: first.seq });
+      yield* TestClock.adjust(READS_BATCH_MS);
+      yield* Effect.yieldNow;
+      const second = yield* chats.send(owner, {
+        chatId,
+        body: "Still live after reads and typing",
+        clientMessageId: "old-2",
+      });
+      yield* chats.markRead([priya], { chatId, seq: second.seq });
+      yield* Effect.yieldNow;
+
+      const oldSeen = yield* Queue.clear(oldEvents);
+      for (const event of oldSeen) {
+        assert.isTrue(
+          OLD_CLIENT_EVENT_TAGS.has(event._tag),
+          `old client received unknown event tag: ${event._tag}`,
+        );
+      }
+      assert.isTrue(
+        oldSeen.some((e) => e._tag === "message" && e.message.messageId === second.messageId),
+      );
+      assert.isTrue(oldSeen.some((e) => e._tag === "read" && e.seq === second.seq));
+
+      const partialSeen = yield* Queue.clear(partialEvents);
+      assert.isFalse(partialSeen.some((e) => e._tag === "typing"));
+      assert.isTrue(partialSeen.some((e) => e._tag === "message"));
     }).pipe(Effect.provide(layer)),
 );

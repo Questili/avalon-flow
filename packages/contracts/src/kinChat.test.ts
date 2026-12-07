@@ -501,10 +501,12 @@ const samples = {
     { orgId: "org-1", leadAgentId: null },
   ],
   KinGroupSetCompanyResult: [{ chat: null }],
+  KinChatSubscribeEventTag: ["reads", "typing"],
   KinChatSubscribeInput: [
     { chatId: "chat-1" },
     { chatId: "chat-1", afterSeq: 0 },
     { chatId: "chat-1", afterSeq: 1, afterChangeSeq: 2 },
+    { chatId: "chat-1", acceptEvents: ["reads", "typing"] },
   ],
   KinChatPinId: [pinId],
   KinChatPin: [
@@ -823,6 +825,24 @@ describe("Kin chat contracts", () => {
       .toStrictEqual({ ...card, blocks, askId });
     expect.soft(decodeWaitingNew(waitingWithAsk)).toStrictEqual(waitingWithAsk);
     expect.soft(decodeMessage(lineWithRef)).toStrictEqual(lineWithRef);
+  });
+
+  it("accepts an older client's send payload with mentions and strips unknown fields", () => {
+    const decodeSend = Schema.decodeUnknownSync(Kin.KinMessagesSendInput);
+    expect(decodeSend({ ...send, mentions: ["member-2"] })).toStrictEqual(send);
+    const decodeSubscribeBefore = Schema.decodeUnknownSync(
+      Kin.KinChatSubscribeInput.mapFields(Struct.omit(["acceptEvents"])),
+    );
+    expect(
+      decodeSubscribeBefore({ chatId: "chat-1", acceptEvents: ["reads", "typing"] }),
+    ).toStrictEqual({ chatId: "chat-1" });
+    const decodeChatBefore = Schema.decodeUnknownSync(
+      Kin.KinChat.mapFields(Struct.omit(["defaultAnswerer"])),
+    );
+    expect(decodeChatBefore({ ...chat, leadAgentId: null, defaultAnswerer: false })).toStrictEqual({
+      ...chat,
+      leadAgentId: null,
+    });
   });
 
   it("assigns every chat RPC a scope and reserves person access for the private ask read", () => {
