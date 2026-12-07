@@ -27,6 +27,7 @@ import * as ChatWake from "../lead/ChatWake.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinLevels from "../lead/KinLevels.ts";
 import * as Reach from "../lead/Reach.ts";
+import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { sessionAudience } from "../lead/sessionAudience.ts";
 import { setInChat } from "../lead/tracked.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
@@ -43,7 +44,8 @@ import { deferralOrigin } from "../triggers/deferralOrigin.ts";
 import { deferralWidgetId, makeDeferralCards } from "../triggers/deferrals.ts";
 
 const at = "1970-01-01T00:00:00.000Z";
-const layer = Layer.mergeAll(Groups.layer, Service.layer, KinEventQueue.layer).pipe(
+const layer = Layer.mergeAll(Groups.layer, Service.layer).pipe(
+  Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(
     Identity.KinIdentity.layer.pipe(
       Layer.provide(
@@ -461,7 +463,7 @@ it.effect("one agent's reply cuts off the other agent's running answer", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a seventh named agent is queued but cannot post its answer", () =>
+it.effect("all seven named agents are queued and all seven can post their answers", () =>
   Effect.gen(function* () {
     const { groups, owner, orgId, tech, growth, lead, say, wake, events } = yield* seed;
     const others = yield* Effect.forEach([3, 4, 5, 6, 7], (n) =>
@@ -485,17 +487,14 @@ it.effect("a seventh named agent is queued but cannot post its answer", () =>
       (yield* events).map((event) => [event.messageId, event.agentId]),
       agentIds.map((agentId) => [asked.messageId, agentId]),
     );
-    for (const agentId of agentIds.slice(0, -1)) {
-      yield* say(yield* wake(agentId), chatId, "An answer from " + agentId);
+    for (const agentId of agentIds) {
+      const reply = yield* say(yield* wake(agentId), chatId, "An answer from " + agentId);
+      assert.strictEqual(reply.status, "posted");
     }
-    assert.strictEqual(
-      yield* reason(say(yield* wake(agentIds[6]!), chatId, "The seventh answer")),
-      "floor_closed",
-    );
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("an agent turn in a group is currently capped at 8 posts and 32,000 characters", () =>
+it.effect("an agent turn in a group has no per-turn post count or character cap", () =>
   Effect.gen(function* () {
     const { groups, queue, owner, orgId, tech, say, wake } = yield* seed;
     const { chatId } = yield* groups.create([owner], {
@@ -506,24 +505,123 @@ it.effect("an agent turn in a group is currently capped at 8 posts and 32,000 ch
     });
     yield* say(owner, chatId, "Give me a detailed answer");
     const turn = yield* wake(tech);
-    for (let i = 1; i <= 8; i++) {
-      yield* say(turn, chatId, "Part " + i);
+    for (let i = 1; i <= 10; i++) {
+      const posted = yield* say(turn, chatId, "Part " + i);
+      assert.strictEqual(posted.status, "posted");
     }
-    assert.strictEqual(yield* reason(say(turn, chatId, "Part 9")), "limit");
     yield* queue.finish({ orgId, wakeupId: turn.wakeupId, status: "completed" });
     const { chatId: charChatId } = yield* groups.create([owner], {
       orgId,
-      title: "Char cap group",
+      title: "No char cap group",
       agentIds: [tech],
       personIds: [],
     });
     yield* say(owner, charChatId, "Long answer please");
     const turn2 = yield* wake(tech);
-    for (let i = 1; i <= 3; i++) {
-      yield* say(turn2, charChatId, "x".repeat(10_000));
+    for (let i = 1; i <= 4; i++) {
+      const posted = yield* say(turn2, charChatId, "x".repeat(10_000));
+      assert.strictEqual(posted.status, "posted");
     }
-    assert.strictEqual(yield* reason(say(turn2, charChatId, "x".repeat(10_000))), "limit");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "queues named agents inside the send transaction even without the listener, deduplicates retries, and supports no-answerer groups",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const repo = yield* Repository.KinChatRepository;
+      const chats = yield* Service.KinChatService;
+      const groups = yield* Groups.KinGroups;
+      const identity = yield* Identity.KinIdentity;
+      const { owner } = identity;
+      const { orgId } = owner;
+      const addLead = (id: string, name: string) =>
+        Effect.gen(function* () {
+          const agentId = KinAgentId.make(id);
+          yield* repo.insertAgent({
+            orgId,
+            agentId,
+            ownerPersonId: owner.personId,
+            displayName: name,
+            role: "lead",
+            createdAt: at,
+          });
+          const direct = yield* chats.createDirect(owner, { orgId, agentId });
+          yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+          VALUES (${agentId}, ${orgId}, ${name}, 0, '{}', '[]', ${direct.chatId})`;
+          return agentId;
+        });
+      const tech = yield* addLead("tech", "Tech lead");
+      const growth = yield* addLead("growth", "Growth lead");
+      // ChatWake listener is NOT started here: queueing must commit with the message itself.
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Direct queue group",
+        agentIds: [tech, growth],
+        personIds: [],
+      });
+      // Set growth (joined second) as the group's answerer: unnamed message & liveLead both pick growth.
+      yield* groups.setLead([owner], { chatId, agentId: growth });
+      const picked = yield* liveLead(sql, orgId, { chatId, prefer: CHIEF_OF_STAFF_DOMAIN });
+      assert.strictEqual(picked?.agentId, growth);
+      const unnamed = yield* chats.send(owner, {
+        chatId,
+        body: "Plain message",
+        clientMessageId: "tx-unnamed",
+      });
+      // Exact retry with the same clientMessageId makes no second event.
+      yield* chats.send(owner, {
+        chatId,
+        body: "Plain message",
+        clientMessageId: "tx-unnamed",
+      });
+      const named = yield* chats.send(owner, {
+        chatId,
+        body: "@Tech lead @Growth lead Both check",
+        clientMessageId: "tx-named",
+      });
+      const queued = yield* sql<{ agentId: string; messageId: string }>`
+      SELECT agent_id AS "agentId", json_extract(json, '$.messageId') AS "messageId"
+      FROM kin_events WHERE org_id = ${orgId} ORDER BY queued_at, event_id`;
+      assert.sameDeepMembers(
+        [...queued],
+        [
+          { agentId: "growth", messageId: unnamed.messageId },
+          { agentId: "tech", messageId: named.messageId },
+          { agentId: "growth", messageId: named.messageId },
+        ],
+      );
+      // Group with defaultAnswerer off (e.g. a task Discuss group): unnamed wakes nobody, @name wakes only that agent.
+      const discuss = yield* groups.create([owner], {
+        orgId,
+        title: "Discuss task",
+        agentIds: [tech, growth],
+        personIds: [],
+        leadAgentId: null,
+      });
+      assert.strictEqual(discuss.leadAgentId, null);
+      assert.strictEqual(discuss.defaultAnswerer, false);
+      const silent = yield* chats.send(owner, {
+        chatId: discuss.chatId,
+        body: "Just people talking",
+        clientMessageId: "discuss-1",
+      });
+      const called = yield* chats.send(owner, {
+        chatId: discuss.chatId,
+        body: "@Growth lead weigh in",
+        clientMessageId: "discuss-2",
+      });
+      const discussEvents = yield* sql<{ agentId: string; messageId: string }>`
+      SELECT agent_id AS "agentId", json_extract(json, '$.messageId') AS "messageId"
+      FROM kin_events WHERE org_id = ${orgId} AND json_extract(json, '$.chatId') = ${discuss.chatId}`;
+      assert.deepStrictEqual(discussEvents, [{ agentId: "growth", messageId: called.messageId }]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${discuss.chatId} AND author_kind = 'system'`,
+        [],
+      );
+      assert.isDefined(silent.messageId);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(

@@ -167,6 +167,7 @@ import type { WriteAudience } from "./KinChatRepository.ts";
 import { KinAttachmentStore } from "./KinAttachmentStore.ts";
 import { KinIdentity, type AgentIdentity, type PersonIdentity } from "./KinIdentity.ts";
 import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
+import { queueForMessage, showQueuedLine } from "../lead/queueForMessage.ts";
 import { roomReadable } from "./memberAccess.ts";
 import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
@@ -799,11 +800,8 @@ const checkpointEvery = 100;
 const PREVIEW_LOOKBACK = 20;
 const BOOKKEEPING_TEXT = /^(?:(?:Remembered|Forgot|Updated|Replaced|Memory): |Deferred to )/;
 const deferralCardOption = Schema.decodeUnknownOption(KinDeferralCard);
-/** The wake-up's flood bound for tool posts in one chat. Finished replies bypass it. */
-const KIN_WAKEUP_MESSAGE_LIMIT = 8;
 /** Pictures one reply carries; a message's images are drawn as one gallery. */
 const KIN_REPLY_PICTURES_MAX = 4;
-const KIN_WAKEUP_CHAR_LIMIT = 32_000;
 /** A person's mute with no end: it lasts until they unmute. */
 const KIN_MUTED_FOREVER = "9999-12-31T23:59:59.999Z";
 /** Guests never write; a muted agent stays silent until its mute ends. */
@@ -932,6 +930,7 @@ const make = Effect.gen(function* () {
   const identities = yield* Effect.serviceOption(KinIdentity);
   // A deferral card's [Start now] hands its work to the lead's queue in the tap's transaction.
   const queue = yield* Effect.serviceOption(KinEventQueue);
+  const dailyTurns = yield* LeadAccess.dailyTurns;
   /** For a stream event; left out of a chat that was never cleared. */
   const clearedAt = (clearedSeq: number) => (clearedSeq > 0 ? { clearedSeq } : {});
   const sql = yield* SqlClient.SqlClient;
@@ -1604,8 +1603,39 @@ const make = Effect.gen(function* () {
       editedAt: null,
     });
     if (message.messageId !== messageId) return message;
+    let queuedInSend = false;
     if (message.author._tag === "human") {
-      yield* floor.open(message, yield* requireRecord(repo.getChat(member)));
+      const chat = yield* requireRecord(repo.getChat(member));
+      yield* floor.open(message, chat);
+      if (message.kind === "text" && message.origin === undefined && Option.isSome(queue)) {
+        const queuedAgents = yield* queueForMessage(message, {
+          dailyTurns,
+          catchingUp: false,
+        }).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(Repository.KinChatRepository, repo),
+          Effect.provideService(Hub.KinChatHub, hub),
+          Effect.provideService(KinEventQueue, queue.value),
+          Effect.mapError((error) =>
+            SqlError.isSqlError(error)
+              ? toPersistenceSqlError("KinChatService.queueForMessage")(error)
+              : error,
+          ),
+        );
+        queuedInSend = true;
+        if (queuedAgents.length > 0 && Option.isSome(presence)) {
+          yield* sql.afterCommit(
+            Effect.forEach(
+              queuedAgents,
+              (agentId) =>
+                showQueuedLine(presence, identity.orgId, message.chatId, agentId).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                ),
+              { discard: true },
+            ),
+          );
+        }
+      }
     }
     if (input.publish === false) return message;
     if (
@@ -1615,7 +1645,12 @@ const make = Effect.gen(function* () {
       relayWakeup(input.clientId.id) === identity.wakeupId
     )
       yield* resolveRelayedRequest(message, input.clientId.id);
-    yield* hub.publish({ type: "message.posted", orgId: identity.orgId, message });
+    yield* hub.publish({
+      type: "message.posted",
+      orgId: identity.orgId,
+      message,
+      ...(queuedInSend ? { queued: true as const } : {}),
+    });
     if (message.author._tag === "agent" && message.intent === "question") {
       const chat = yield* requireRecord(repo.getChat(member));
       const members = yield* repo.listMembers(member);
@@ -2952,22 +2987,6 @@ const make = Effect.gen(function* () {
       return yield* notFound;
     const groupKey = input.reply === true ? Repository.replyGroupKey(input.clientMessageId) : null;
     const continuation = groupKey !== null && groupKey !== input.clientMessageId;
-    if (identity._tag === "agent" && Option.isNone(existing) && input.reply !== true) {
-      const used = yield* repo.wakeupPosts({
-        orgId: identity.orgId,
-        chatId: request.chatId,
-        agentId: identity.agentId,
-        threadId: identity.threadId,
-      });
-      if (
-        used.messages >= KIN_WAKEUP_MESSAGE_LIMIT ||
-        used.chars + request.body.length > KIN_WAKEUP_CHAR_LIMIT
-      )
-        return yield* new KinChatError({
-          reason: "limit",
-          message: "This wake-up has posted all it may in this chat.",
-        });
-    }
     const toPerson = identity._tag === "agent" && input.forChat === true;
     if (toPerson && Option.isNone(existing)) yield* floor.admitToPerson(identity, chat.chatId);
     const authorization =
@@ -3057,17 +3076,6 @@ const make = Effect.gen(function* () {
       return widget.value;
     }
     const chat = yield* requireRecord(repo.getChat(member));
-    const used = yield* repo.wakeupPosts({
-      orgId: identity.orgId,
-      chatId: input.chatId,
-      agentId: identity.agentId,
-      threadId: identity.threadId,
-    });
-    if (input.askPersonId === undefined && used.messages >= KIN_WAKEUP_MESSAGE_LIMIT)
-      return yield* new KinChatError({
-        reason: "limit",
-        message: "This wake-up has posted all it may in this chat.",
-      });
     // Kin's own post is a notice the owner waits on: it never spends the running turn's grant.
     const authorization =
       identity.hostPosted === true
@@ -3282,17 +3290,6 @@ const make = Effect.gen(function* () {
     });
     if (Option.isSome(existing)) return existing.value.attachments?.[0]?.id ?? input.attachment.id;
     const chat = yield* requireRecord(repo.getChat(member));
-    const used = yield* repo.wakeupPosts({
-      orgId: identity.orgId,
-      chatId: input.chatId,
-      agentId: identity.agentId,
-      threadId: identity.threadId,
-    });
-    if (used.messages >= KIN_WAKEUP_MESSAGE_LIMIT)
-      return yield* new KinChatError({
-        reason: "limit",
-        message: "This wake-up has posted all it may in this chat.",
-      });
     const authorization =
       identity.hostPosted === true
         ? { runId: null, owed: true }
@@ -5320,29 +5317,7 @@ const make = Effect.gen(function* () {
           message: `This reply already holds ${KIN_REPLY_PICTURES_MAX} pictures, so nothing was made or counted. Make the next in your next reply.`,
         });
       }
-      const placedAlready = new Set<string>();
-      for (const id of input.clientMessageIds) {
-        const existing = yield* repo.findClientMessage({
-          orgId: identity.orgId,
-          chatId: input.chatId,
-          memberId: member.memberId,
-          kind: "send",
-          clientId: id,
-        });
-        if (Option.isSome(existing)) placedAlready.add(id);
-      }
-      const used = yield* repo.wakeupPosts({
-        orgId: identity.orgId,
-        chatId: input.chatId,
-        agentId: identity.agentId,
-        threadId: identity.threadId,
-      });
-      const fit = fitting(placedAlready, KIN_WAKEUP_MESSAGE_LIMIT - used.messages);
-      if (fit > 0 || input.clientMessageIds.length === 0) return fit;
-      return yield* new KinChatError({
-        reason: "limit",
-        message: "This wake-up has posted all it may in this chat, so nothing was made or counted.",
-      });
+      return input.clientMessageIds.length;
     }),
     replyCard: Effect.fn("KinChatService.replyCard")(function* (agent, chatId) {
       return agent.wakeupId === undefined

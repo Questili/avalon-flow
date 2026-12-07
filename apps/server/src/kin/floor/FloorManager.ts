@@ -1,6 +1,5 @@
 import type { KinAgentIntent } from "@t3tools/contracts";
 
-export const FLOOR_MAX_AGENT_TURNS = 6;
 export const FLOOR_GRANT_TTL_MS = 5 * 60_000;
 
 /** After the first reply, only an agent still owed its turn answers; the rest add or object. */

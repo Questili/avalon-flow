@@ -35,7 +35,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 type ChatEvent =
   | { readonly type: "chat.created"; readonly chat: KinChat }
-  | { readonly type: "message.posted"; readonly message: KinMessage }
+  | {
+      readonly type: "message.posted";
+      readonly message: KinMessage;
+      // Server only: true when the send transaction already queued agent wake-ups atomically.
+      readonly queued?: true;
+    }
   // A message already delivered reads differently now, such as its receipt after an Undo; nothing
   // new was said, so nothing rings or wakes on it.
   | { readonly type: "message.changed"; readonly message: KinMessage }

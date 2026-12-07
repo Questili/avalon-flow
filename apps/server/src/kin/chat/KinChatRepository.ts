@@ -214,8 +214,20 @@ const AgentActivityRow = Schema.Struct({
   pausedAt: Schema.NullOr(IsoDateTime),
 });
 const agentColumns = `agent_id AS "agentId", org_id AS "orgId", display_name AS "displayName", role AS "role", owner_person_id AS "ownerPersonId"`;
-const ChatRow = KinChat;
-const chatColumns = `org_id AS "orgId", chat_id AS "chatId", kind AS "kind", title AS "title", team_id AS "teamId", last_seq AS "lastSeq", last_message_at AS "lastMessageAt", created_at AS "createdAt", archived_at AS "archivedAt", lead_agent_id AS "leadAgentId"`;
+const ChatRow = Schema.Struct({
+  ...KinChat.fields,
+  defaultAnswerer: Schema.optionalKey(Schema.NullOr(Schema.Number)).pipe(
+    Schema.decodeTo(
+      Schema.optionalKey(Schema.Boolean),
+      SchemaTransformation.transformOptional<boolean, number | null>({
+        decode: (opt) =>
+          Option.flatMap(opt, (value) => (value === 0 ? Option.some(false) : Option.none())),
+        encode: (opt) => Option.map(opt, (value) => (value ? 1 : 0)),
+      }),
+    ),
+  ),
+});
+const chatColumns = `org_id AS "orgId", chat_id AS "chatId", kind AS "kind", title AS "title", team_id AS "teamId", last_seq AS "lastSeq", last_message_at AS "lastMessageAt", created_at AS "createdAt", archived_at AS "archivedAt", lead_agent_id AS "leadAgentId", CASE WHEN default_answerer = 0 THEN 0 ELSE NULL END AS "defaultAnswerer"`;
 const PreviewCandidate = Schema.Struct({
   chatId: KinChatId,
   messageId: KinMessageId,
@@ -813,6 +825,7 @@ export class KinChatRepository extends Context.Service<
       input: ChatScope & {
         readonly title?: KinChat["title"];
         readonly leadAgentId?: KinAgentId | null;
+        readonly defaultAnswerer?: boolean;
         readonly archivedAt?: IsoDateTime;
       },
     ) => Effect.Effect<KinChat, RepositoryError>;
@@ -2347,8 +2360,8 @@ const make = Effect.gen(function* () {
         return yield* sql.withTransaction(
           Effect.gen(function* () {
             yield* requireRecord(orgOne(input));
-            yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, direct_key, last_seq, last_message_at, created_at, archived_at, lead_agent_id)
- VALUES (${input.chatId}, ${input.orgId}, ${input.kind}, ${input.title}, ${input.teamId}, ${input.directKey}, 0, ${input.lastMessageAt}, ${input.createdAt}, ${input.archivedAt}, ${input.leadAgentId ?? null})
+            yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, direct_key, last_seq, last_message_at, created_at, archived_at, lead_agent_id, default_answerer)
+ VALUES (${input.chatId}, ${input.orgId}, ${input.kind}, ${input.title}, ${input.teamId}, ${input.directKey}, 0, ${input.lastMessageAt}, ${input.createdAt}, ${input.archivedAt}, ${input.leadAgentId ?? null}, ${input.defaultAnswerer === false ? 0 : 1})
  ON CONFLICT DO NOTHING`;
             return yield* requireRecord(
               SqlSchema.findOneOption({
@@ -2370,6 +2383,7 @@ const make = Effect.gen(function* () {
         yield* sql`UPDATE kin_chats SET
             title = ${input.title === undefined ? sql`title` : input.title},
             lead_agent_id = ${input.leadAgentId === undefined ? sql`lead_agent_id` : input.leadAgentId},
+            default_answerer = ${input.defaultAnswerer === undefined ? sql`default_answerer` : input.defaultAnswerer ? 1 : 0},
             archived_at = ${input.archivedAt === undefined ? sql`archived_at` : input.archivedAt}
           WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         return yield* requireRecord(chatOne(input));

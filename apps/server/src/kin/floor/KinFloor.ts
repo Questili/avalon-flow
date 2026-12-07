@@ -20,12 +20,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import * as SqlClient from "effect/sql/SqlClient";
 import { toPersistenceSqlError, type PersistenceSqlError } from "../../persistence/Errors.ts";
 import type { AgentIdentity } from "../chat/KinIdentity.ts";
-import {
-  FLOOR_GRANT_TTL_MS,
-  FLOOR_MAX_AGENT_TURNS,
-  noticeIntentAllowed,
-  replyIntentAllowed,
-} from "./FloorManager.ts";
+import { FLOOR_GRANT_TTL_MS, noticeIntentAllowed, replyIntentAllowed } from "./FloorManager.ts";
 
 const encodeAgents = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(KinAgentId)));
 const decodeMembers = Schema.decodeUnknownEffect(
@@ -217,9 +212,13 @@ const make = Effect.gen(function* () {
       const asked =
         lead === undefined
           ? []
-          : chat.kind === "direct" || mentions.length === 0
+          : chat.kind === "direct"
             ? [lead.agent_id]
-            : mentions;
+            : mentions.length > 0
+              ? mentions
+              : chat.defaultAnswerer === false
+                ? []
+                : [lead.agent_id];
       const speakers = [
         ...new Set([
           ...asked,
@@ -382,7 +381,7 @@ const make = Effect.gen(function* () {
       ORDER BY opened_at DESC, rowid DESC LIMIT 1`;
       const run = runs[0] === undefined ? undefined : yield* decodeRun(runs[0]);
       if (run === undefined) return yield* notGranted;
-      const closed = run.agent_turns === FLOOR_MAX_AGENT_TURNS || run.state === "closed";
+      const closed = run.state === "closed";
       if (closed && !continuation)
         return yield* new KinChatError({ reason: "floor_closed", message: "The floor is closed." });
       // A grant lasts the wake-up run: its later posts in this floor run are the same agent turn.
@@ -429,10 +428,9 @@ const make = Effect.gen(function* () {
         AND run_id = ${run.run_id} AND token = ${grant.token} AND consumed_at IS NULL AND expires_at > ${now}
       RETURNING token`;
       if (consumed.length !== 1) return yield* notGranted;
-      yield* sql`UPDATE kin_floor_runs SET agent_turns = agent_turns + 1, last_speaker = ${identity.agentId},
+      yield* sql`UPDATE kin_floor_runs SET agent_turns = MIN(agent_turns + 1, 6), last_speaker = ${identity.agentId},
       spoken = json_insert(spoken, '$[#]', ${identity.agentId}),
-      mention_queue = (SELECT COALESCE(json_group_array(value), '[]') FROM json_each(mention_queue) WHERE value != ${identity.agentId} ORDER BY key),
-      state = CASE WHEN agent_turns + 1 >= ${FLOOR_MAX_AGENT_TURNS} THEN 'closed' ELSE 'open' END
+      mention_queue = (SELECT COALESCE(json_group_array(value), '[]') FROM json_each(mention_queue) WHERE value != ${identity.agentId} ORDER BY key)
       WHERE org_id = ${identity.orgId} AND run_id = ${run.run_id}`;
       return { runId: run.run_id };
     },

@@ -170,6 +170,8 @@ export const KinChat = Schema.Struct({
   archivedAt: Schema.NullOr(IsoDateTime),
   // A group's lead, who answers a message that names nobody. Absent from servers without groups.
   leadAgentId: Schema.optional(Schema.NullOr(KinAgentId)),
+  // False when a group has no default answerer (only @-named agents reply). Omitted when true.
+  defaultAnswerer: Schema.optional(Schema.Boolean),
 });
 export type KinChat = typeof KinChat.Type;
 
@@ -1140,6 +1142,8 @@ export const KinChatsCreateGroupInput = Schema.Struct({
   title: KinGroupTitle,
   agentIds: Schema.Array(KinAgentId).check(Schema.isMaxLength(KIN_GROUP_MAX_MEMBERS)),
   personIds: Schema.Array(KinPersonId).check(Schema.isMaxLength(KIN_GROUP_MAX_MEMBERS)),
+  /** Optional default answerer; pass `null` for a group where no agent answers unless named. */
+  leadAgentId: Schema.optional(Schema.NullOr(KinAgentId)),
 });
 export type KinChatsCreateGroupInput = typeof KinChatsCreateGroupInput.Type;
 export const KinChatMembersInput = Schema.Struct({ chatId: KinChatId });
@@ -1178,7 +1182,10 @@ export const KinGroupRemoveMemberInput = Schema.Struct({
   memberId: KinMemberId,
 });
 export type KinGroupRemoveMemberInput = typeof KinGroupRemoveMemberInput.Type;
-export const KinGroupSetLeadInput = Schema.Struct({ chatId: KinChatId, agentId: KinAgentId });
+export const KinGroupSetLeadInput = Schema.Struct({
+  chatId: KinChatId,
+  agentId: Schema.NullOr(KinAgentId),
+});
 export type KinGroupSetLeadInput = typeof KinGroupSetLeadInput.Type;
 export const KinGroupRenameInput = Schema.Struct({ chatId: KinChatId, title: KinGroupTitle });
 export type KinGroupRenameInput = typeof KinGroupRenameInput.Type;

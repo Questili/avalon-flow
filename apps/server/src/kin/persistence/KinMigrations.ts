@@ -185,6 +185,7 @@ import PushOutcomes from "./migrations/K261_PushOutcomes.ts";
 import GateHitDetail from "./migrations/K262_GateHitDetail.ts";
 import HostStatus from "./migrations/K263_HostStatus.ts";
 import ReactionSource from "./migrations/K265_ReactionSource.ts";
+import GroupDefaultAnswerer from "./migrations/K266_GroupDefaultAnswerer.ts";
 import PersonalScheduleBackfill from "./migrations/K264_PersonalScheduleBackfill.ts";
 
 import * as Effect from "effect/Effect";
@@ -453,6 +454,7 @@ const migrations = {
   "263_HostStatus": HostStatus,
   "264_PersonalScheduleBackfill": PersonalScheduleBackfill,
   "265_ReactionSource": ReactionSource,
+  "266_GroupDefaultAnswerer": GroupDefaultAnswerer,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

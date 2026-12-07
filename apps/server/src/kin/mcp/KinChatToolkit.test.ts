@@ -1217,6 +1217,7 @@ it.effect(
         (yield* read(agent, { chatId: chat.chatId })).at(-1)?.floorRunId,
         grant.run_id,
       );
+      yield* sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${person.orgId} AND state = 'queued'`;
       yield* startAgentWakeup({ orgId: person.orgId, agentId, threadId });
       for (const invalid of [
         { intent: "answer" as const },
@@ -1269,6 +1270,7 @@ it.effect(
         yield* sql`SELECT agent_turns FROM kin_floor_runs WHERE org_id = ${person.orgId} AND run_id = ${runs[0]} ORDER BY run_id`,
         [{ agent_turns: 1 }],
       );
+      yield* sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${person.orgId} AND state = 'queued'`;
       yield* startAgentWakeup({ orgId: person.orgId, agentId, threadId });
       assert.include(failureOf(yield* sendFloor({ ...post, clientMessageId: "notice-answer" })), {
         reason: "invalid_state",
