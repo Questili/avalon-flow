@@ -4,7 +4,7 @@ import type { SimHandle, SimRule } from "../../types.ts";
 import { at, replace } from "./fixtures.ts";
 
 export const chatRoute = "chat:chief";
-export const phoneChatRoute = "kin/:environmentId/:orgId/chats/:chiefChatId";
+export const phoneChatRoute = "kin/{environmentId}/{orgId}/chats/{chiefChat}";
 const decodeOrgs = Schema.decodeUnknownSync(KinOrgsListResult);
 const decodeChat = Schema.decodeUnknownSync(KinChat);
 const decodeAccess = Schema.decodeUnknownSync(KinAccessMeResult);

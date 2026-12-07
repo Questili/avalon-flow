@@ -4,7 +4,7 @@ import { as, at, button, css, defect, hang, replace, scenario, tap } from "./fix
 const project = "P-1";
 const open = {
   web: `clients?project=${project}`,
-  phone: `kin/:environmentId/:orgId/projects/${project}`,
+  phone: `kin/{environmentId}/{orgId}/projects/${project}`,
 };
 const match = { scope: { project } };
 const consequence = "The paper swatch check is three days past its due date.";
