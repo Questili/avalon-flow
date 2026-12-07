@@ -2788,6 +2788,19 @@ it.effect("keeps one posted failure line when the same request exhausts retries"
         },
       ],
     );
+
+    const recovered = KinWakeupId.make("recovered");
+    yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids)
+      SELECT org_id, ${recovered}, agent_id, model, started_at + 2, 'completed', event_ids
+      FROM kin_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
+    yield* sql`UPDATE kin_events SET state = 'done', attempts = 4, wakeup_id = ${recovered}
+      WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
+    yield* bridge.end({ orgId, agentId, wakeupId: recovered });
+    assert.deepStrictEqual(
+      yield* sql`SELECT status FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${chatId}
+        AND message_id LIKE 'kin-failed:subject:%'`,
+      [{ status: "dismissed" }],
+    );
   }).pipe(Effect.provide(layer)),
 );
 

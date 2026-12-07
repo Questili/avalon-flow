@@ -227,6 +227,7 @@ const couldnt = (lead: string, cause: KinTroubleCause | undefined) =>
   cause === undefined
     ? `${lead} couldn't start`
     : `${lead} couldn't start: ${KIN_TROUBLE_WHY[cause]}`;
+const GAVE_UP = "It won't try again on its own.";
 const RETRY_SOON = "Trying again in a moment.";
 const RETRY_LATER = `Trying once more in about ${Math.round(LAST_RETRY_MS / 60_000)} minutes.`;
 // Plain words with the lead's name: the inbox shows this as the chat's latest line.
@@ -252,7 +253,7 @@ const failedNotices: Record<
   },
   gave_up: {
     prefix: "kin-failed",
-    body: (lead, cause) => `${couldnt(lead, cause)}. It won't try again on its own.`,
+    body: (lead, cause) => `${couldnt(lead, cause)}. ${GAVE_UP}`,
   },
   // A run that ignored Stop, ended for certain (`WakeupRunner`); clients offer Retry by this prefix.
   stopped: {
@@ -2711,7 +2712,10 @@ const make = Effect.gen(function* () {
       const keyed = events.flatMap(({ messageId, chatId }) =>
         chatId === null || messageId === null
           ? []
-          : [systemNoticeId(chatId, "kin-retrying", [agentId, messageId])],
+          : [
+              systemNoticeId(chatId, failedNotices.retrying.prefix, [agentId, messageId]),
+              systemNoticeId(chatId, failedNotices.gave_up.prefix, [agentId, messageId]),
+            ],
       );
       const legacyRows = yield* sql<{ messageId: KinMessageId; body: string }>`
       SELECT n.message_id AS "messageId", n.body FROM kin_wakeups ran
@@ -2745,6 +2749,17 @@ const make = Effect.gen(function* () {
       if (rows.length === 0) return;
       const at = iso(yield* Clock.currentTimeMillis);
       for (const { messageId, body } of rows) {
+        if (body.endsWith(GAVE_UP)) {
+          yield* chat.replaceSystemNotice({
+            orgId,
+            messageId,
+            before: body,
+            at,
+            body,
+            dismiss: true,
+          });
+          continue;
+        }
         const suffix = [RETRY_SOON, RETRY_LATER].find((text) => body.endsWith(text));
         if (suffix === undefined) continue;
         yield* chat.replaceSystemNotice({
