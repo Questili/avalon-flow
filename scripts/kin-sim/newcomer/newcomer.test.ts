@@ -218,8 +218,11 @@ it("scores a transient response that vanished before the final frame as responde
         role: "button",
         name: "Copy",
         testId: null,
-        state: null,
         box: { x: 0, y: 0, width: 40, height: 20 },
+        visibleSize: { width: 40, height: 20 },
+        hitArea: 800,
+        hitRect: { x: 0, y: 0, width: 40, height: 20 },
+        sampleStep: 1,
       }),
       act: async () => {},
       diagnostics: async () => ({

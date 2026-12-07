@@ -471,7 +471,6 @@ export function reviewScreen(input: ReviewInput) {
 
 export type ScreenReview = Omit<ReturnType<typeof reviewScreen>, "findings">;
 export type ReviewedKit = KitFile & {
-  readonly design?: import("./design.ts").DesignFrame;
   readonly review?: ScreenReview;
   readonly scorecard?: ReturnType<typeof scorecard>;
 };

@@ -364,7 +364,8 @@ export async function assertControlScreenReady(
   timeoutMs = 4_000,
 ) {
   const started = Date.now();
-  while (true) {
+  const maxAttempts = Math.max(1, Math.ceil(timeoutMs / 100) + 1);
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const status = await page.evaluate(() => {
       const visible = (el: Element) => {
         const style = getComputedStyle(el);
@@ -395,7 +396,8 @@ export async function assertControlScreenReady(
       }
       return;
     }
-    if (Date.now() - started >= timeoutMs) throw new Error("Control screen did not finish loading");
+    if (Date.now() - started >= timeoutMs || attempt + 1 === maxAttempts)
+      throw new Error("Control screen did not finish loading");
     await page.waitForTimeout(100);
   }
 }

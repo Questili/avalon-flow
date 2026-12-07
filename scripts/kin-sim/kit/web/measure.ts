@@ -226,7 +226,6 @@ export const webKitFile = (kit: WebKit, screen: Screen): ReviewedKit => {
     surface: "web",
     viewport: kit.viewport,
     details: kit,
-    design: kit.design,
     review: kit.review,
     scorecard: scorecard(findings),
     type: kit.typography.faces.flatMap(({ face }) => {

@@ -4,7 +4,6 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import type { DesignFrame } from "../web/design.ts";
 import { androidAxInPoints, requireAndroidForeground } from "../../phone/android-ax.ts";
 import type { AxSnapshot } from "../../phone/connection.ts";
 import { phonePlatform, type PhonePlatform } from "../../phone/platform.ts";
@@ -135,7 +134,7 @@ export function phoneReviewExpression(capabilities: ReturnType<typeof phoneSourc
 
 export function phoneReviewKit(
   report: PhoneMeasurement & {
-    readonly design?: DesignFrame;
+    readonly design?: unknown;
     readonly reviewInput?: Omit<ReviewInput, "unit" | "scale">;
   },
 ): ReviewedKit {
