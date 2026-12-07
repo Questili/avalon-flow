@@ -24,8 +24,8 @@ function selected(input: string | undefined): ReadonlyArray<Prompt> {
 
 const usage = `node scripts/kin-sim/agent-tapes/cli.ts …
   list
-  benchmark <out>
-  collect <out> [prompt-id,…]
+  benchmark --spend <out>
+  collect --spend <out> [prompt-id,…]
   spend <out>
   record <instance> <out> [prompt-id,…]
   web-batch <instance> <tape-dir> <art-dir> [prompt-id,…]
@@ -34,27 +34,39 @@ const usage = `node scripts/kin-sim/agent-tapes/cli.ts …
   offline-proof <new-instance> <scratch-dir> <art-dir> [prompt-id,…]`;
 
 export async function runAgentTapes(args: ReadonlyArray<string>) {
-  const [command, a, b, c, d] = args;
+  const spend = args.includes("--spend");
+  const positional = args.filter((arg) => arg !== "--spend");
+  const [command, a, b, c, d] = positional;
   if (command === "list") {
     for (const prompt of [...prompts, ...stressPrompts])
       console.log(`${prompt.id}\t${prompt.shape}\t${prompt.expect}`);
     return;
   }
   if ((command === "benchmark" || command === "collect") && a !== undefined) {
-    const out = NodePath.resolve(a);
-    await collect(out, command === "benchmark" ? benchmark : selected(b), (prompt, generation) => {
-      const { chunks, ...metrics } = generation;
-      console.log(
-        JSON.stringify({
-          id: prompt.id,
-          agent: prompt.agent,
-          expected: prompt.expect,
-          ...metrics,
-          textCharacters: chunks.reduce((sum, chunk) => sum + chunk.text.length, 0),
-          rejected: plan(generation).rejected,
-        }),
+    if (!spend) {
+      throw new Error(
+        `Paid model recording refused: pass --spend to authorize calls to ${hostedModel}.`,
       );
-    });
+    }
+    const out = NodePath.resolve(a);
+    await collect(
+      out,
+      command === "benchmark" ? benchmark : selected(b),
+      (prompt, generation) => {
+        const { chunks, ...metrics } = generation;
+        console.log(
+          JSON.stringify({
+            id: prompt.id,
+            agent: prompt.agent,
+            expected: prompt.expect,
+            ...metrics,
+            textCharacters: chunks.reduce((sum, chunk) => sum + chunk.text.length, 0),
+            rejected: plan(generation).rejected,
+          }),
+        );
+      },
+      { spend: true },
+    );
     console.log(JSON.stringify(spending(out)));
     return;
   }

@@ -1,11 +1,15 @@
 // @effect-diagnostics globalFetch:off nodeBuiltinImport:off - fixture responses; tests never use the network.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import { describe, expect, it } from "vite-plus/test";
+import { runAgentTapes } from "./cli.ts";
 import { offline } from "./fixture.ts";
 import { plan } from "./plan.ts";
 import { benchmark, prompts, stressPrompts } from "./prompts.ts";
 import { fixturePrompt, hostedModel, parseProposals } from "./provider.ts";
-import { budgetAvailable } from "./ledger.ts";
+import { budgetAvailable, collect } from "./ledger.ts";
 import { methods, playbackRules, readTape, selectedEntries } from "./record.ts";
 import { TapeIndex } from "../core/tape.ts";
 import type { TapeEntry } from "../types.ts";
@@ -22,6 +26,33 @@ describe("signed-in recording boundary", () => {
     ).toThrow(/budget/);
     expect(hostedModel).toBe("openrouter/particle-ai/particle-1");
     expect(fixturePrompt(benchmark[0])).toContain("To PROPOSE");
+  });
+
+  it("refuses benchmark and collect without --spend and enforces the daily budget across output folders", async () => {
+    const tmp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-tapes-budget-"));
+    try {
+      const outA = NodePath.join(tmp, "out-a");
+      const outB = NodePath.join(tmp, "out-b");
+      const dailyDir = NodePath.join(tmp, "daily");
+      await expect(runAgentTapes(["benchmark", outA])).rejects.toThrow(/--spend/);
+      await expect(runAgentTapes(["collect", outA, benchmark[0].id])).rejects.toThrow(/--spend/);
+      await expect(collect(outA, [benchmark[0]], () => undefined, { dailyDir })).rejects.toThrow(
+        /--spend/,
+      );
+
+      // Fill the daily budget in the shared daily ledger, then verify a brand-new output folder is blocked.
+      NodeFS.mkdirSync(dailyDir, { recursive: true });
+      const day = "2026-12-08";
+      const rows = Array.from({ length: 200 }, (_, i) =>
+        JSON.stringify({ event: "start", key: `prior-${i}` }),
+      ).join("\n");
+      NodeFS.writeFileSync(NodePath.join(dailyDir, `${day}.ndjson`), rows + "\n");
+      await expect(
+        collect(outB, [benchmark[0]], () => undefined, { spend: true, dailyDir, day }),
+      ).rejects.toThrow(/daily budget is exhausted/);
+    } finally {
+      NodeFS.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it("preserves fragmented prose and proposals while removing only the directive line", () => {
