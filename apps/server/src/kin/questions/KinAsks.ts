@@ -1280,12 +1280,12 @@ const make = Effect.gen(function* () {
       ...(input.attachmentId === undefined ? {} : { attachmentId: input.attachmentId }),
       ...(ran === undefined ? {} : { outcome: ran.text }),
     };
-    yield* finishEnding(row, "answered", now, ran ?? { title: "Answered", text: option.label }, {
-      ...(plan?.kind === "mail_send" &&
+    const awaitEditedSend =
+      plan?.kind === "mail_send" &&
       card.send?.edited !== undefined &&
-      (yield* editedMailOutcome(row.orgId, row.widgetId))?.state === "sending"
-        ? { awaitEditedSend: true as const }
-        : {}),
+      (yield* editedMailOutcome(row.orgId, row.widgetId))?.state === "sending";
+    yield* finishEnding(row, "answered", now, ran ?? { title: "Answered", text: option.label }, {
+      ...(awaitEditedSend ? { awaitEditedSend: true as const } : {}),
       answer: {
         saved,
         button: option.optionId,
