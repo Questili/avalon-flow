@@ -40,6 +40,7 @@ import {
   scheduleOf,
   scheduledTaskTriggerId,
 } from "../widgets/scheduledTaskCard.ts";
+import { ownerZone } from "../work/recordRows.ts";
 import { missedCheckIns } from "../pulse/checkInCatchUp.ts";
 import { followOwnerZone, seedCheckIns } from "../pulse/checkInSeeds.ts";
 import { askerOf, cardChatFor, sharedChatOf, wordsReadable } from "./deferralOrigin.ts";
@@ -448,6 +449,7 @@ const make = Effect.gen(function* () {
   yield* unlessSealed(KinSchedules.watchStrayTasks().pipe(Effect.forkScoped));
   const seeded = new Set<string>();
   const lastMinutely = new Map<string, number>();
+  const lastScheduleZone = new Map<string, string>();
   yield* ticks.register(
     "kin-scheduled-tasks",
     Effect.gen(function* () {
@@ -477,8 +479,14 @@ const make = Effect.gen(function* () {
               Effect.logWarning("Kin default check-ins not written", { orgId, cause }),
             ),
           );
-        else if (minutely)
-          yield* followOwnerZone(KinOrgId.make(orgId), schedules).pipe(
+        if (seeded.has(orgId))
+          yield* Effect.gen(function* () {
+            const id = KinOrgId.make(orgId);
+            const scheduleZone = yield* ownerZone(id);
+            if (!minutely && lastScheduleZone.get(orgId) === scheduleZone) return;
+            yield* followOwnerZone(id, schedules);
+            lastScheduleZone.set(orgId, scheduleZone);
+          }).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.catch((cause) =>
               Effect.logWarning("Kin default check-ins not moved to the owner's zone", {
