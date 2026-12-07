@@ -1,10 +1,11 @@
 import { expect, it } from "vite-plus/test";
+import { agentDevice } from "../capture/agent-device.ts";
 import { brandedIPhone, phoneBuild, requireBrandedIPhone } from "./build.ts";
 import { phoneSession } from "./connection.ts";
 import { assertPhoneResume } from "./platform.ts";
 import { useJavaScriptBundle } from "./metro-manifest.ts";
 import { planPhone, phoneRole } from "./plan.ts";
-import { requireRenderedWitness } from "./rendered-witness.ts";
+import { requireRenderedAction, requireRenderedWitness } from "./rendered-witness.ts";
 import { requireUnobscuredPhoneWitness, requireWitness } from "./witness.ts";
 import type { SimScenario } from "../types.ts";
 
@@ -218,6 +219,151 @@ it("refuses a clipped text sliver when a readable height is required", () => {
   );
   const readable = { ...clipped, rect: { ...clipped.rect, height: 24 } };
   expect(() => requireWitness({ nodes: [readable] }, { text, minimumHeight: 12 })).not.toThrow();
+});
+
+it("an omitted row needs a positive page witness and rejects a present row", () => {
+  const rect = { x: 0, y: 100, width: 200, height: 40 };
+  const more = { ref: "more", type: "StaticText", label: "More", rect };
+  const receipts = { ref: "fold", type: "Button", label: "Receipts. 1 receipt", rect };
+  const witness = { text: "More", withoutText: ["Receipts"] };
+  expect(() => requireWitness({ nodes: [more] }, witness)).not.toThrow();
+  expect(() => requireWitness({ nodes: [receipts] }, witness)).toThrow(
+    "No visible phone witness: More",
+  );
+  expect(() => requireWitness({ nodes: [more, receipts] }, witness)).toThrow(
+    "Unexpected phone witness: Receipts",
+  );
+});
+
+it("can require a readable rendered label hidden by accessibility grouping", () => {
+  const text = "For the intended reader";
+  const rect = { x: 20, y: 160, width: 250, height: 19 };
+  const area = { safeAreaFrame: { x: 0, y: 0, width: 402, height: 874 } };
+  const tree = { ...area, nodes: [{ host: "RCTText", text, rect }] };
+  expect(requireRenderedWitness(tree, { text, minimumHeight: 14 })).toEqual(rect);
+  expect(() => requireRenderedWitness(tree, { text, minimumHeight: 20 })).toThrow(
+    "No visible rendered phone witness",
+  );
+  expect(() => requireRenderedWitness(tree, { text: "For a different reader" })).toThrow(
+    "No visible rendered phone witness",
+  );
+});
+
+it("resolves a rendered action only when it is unique and readable", () => {
+  const label = "Copy text";
+  const rect = { x: 20, y: 160, width: 100, height: 24 };
+  const node = { host: "RCTView", action: true, label, rect };
+  const tree = {
+    measurable: 1,
+    safeAreaFrame: { x: 0, y: 0, width: 402, height: 874 },
+  };
+  expect(requireRenderedAction({ ...tree, nodes: [node] }, label)).toEqual(rect);
+  expect(() => requireRenderedAction({ ...tree, nodes: [node, node] }, label)).toThrow(
+    "Expected one enabled rendered phone action",
+  );
+  expect(() =>
+    requireRenderedAction({ ...tree, nodes: [{ ...node, disabled: true }] }, label),
+  ).toThrow("Expected one enabled rendered phone action");
+  expect(() =>
+    requireRenderedAction({ ...tree, nodes: [{ ...node, hidden: true }] }, label),
+  ).toThrow("No visible rendered phone witness");
+});
+
+it("scopes layered rendered witnesses to the visible surface that owns them", () => {
+  const rect = { x: 72, y: 62, width: 151, height: 44 };
+  const tree = {
+    safeAreaFrame: { x: 0, y: 0, width: 402, height: 874 },
+    nodes: [
+      { id: 0, parent: null, host: "RCTView", label: "Chief of staff.", rect },
+      { id: 1, parent: 0, host: "RNSVGSvgView", rect: { ...rect, y: 53 } },
+      { id: 2, parent: 0, host: "RCTView", rect },
+      { id: 3, parent: 2, host: "RNSVGSvgView", rect: { ...rect, y: 53 } },
+      { id: 4, parent: null, host: "RNSVGSvgView", rect },
+    ],
+  };
+  const witness = { label: "Chief of staff.", descendants: { host: "RNSVGSvgView", atLeast: 2 } };
+  expect(requireRenderedWitness(tree, witness)).toEqual(rect);
+  expect(() =>
+    requireRenderedWitness({ ...tree, nodes: tree.nodes.filter((n) => n.id !== 3) }, witness),
+  ).toThrow("No visible rendered phone witness");
+});
+
+it("selects the requested live confirmation rather than a same-labelled background button", async () => {
+  const dialog = {
+    type: "Group",
+    ref: "dialog",
+    label: "Undo payment?",
+    rect: { x: 41, y: 365, width: 320, height: 172 },
+  };
+  const back = {
+    type: "Button",
+    ref: "back",
+    label: "Undo",
+    rect: { x: 16, y: 590, width: 370, height: 49 },
+  };
+  const confirm = {
+    ...back,
+    ref: "confirm",
+    rect: { x: 205, y: 473, width: 140, height: 48 },
+  };
+  const cancel = { ...confirm, ref: "cancel", label: "Cancel", rect: { ...confirm.rect, x: 56 } };
+  const commands: ReadonlyArray<string>[] = [];
+  let nodes = [dialog, back, confirm, cancel];
+  const device = agentDevice(["bound"], "example.dev", async (_, args) => {
+    commands.push(args);
+    return args[0] === "snapshot" ? { nodes, refsGeneration: 8 } : undefined;
+  });
+  await device.tap("ax-dialog-button:Undo payment?|Undo");
+  expect(commands.at(-1)).toEqual(["press", "@confirm~s8", "--json"]);
+  nodes = [back, confirm, cancel];
+  await expect(device.tap("ax-dialog-button:Undo payment?|Undo")).rejects.toThrow(
+    "Expected one visible phone confirmation",
+  );
+  nodes = [dialog, back, confirm, { ...confirm, ref: "other" }, cancel];
+  await expect(device.tap("ax-dialog-button:Undo payment?|Undo")).rejects.toThrow(
+    "No unique phone confirmation button",
+  );
+});
+
+it("treats a coincident rendered menu and its child as one control, not coincident siblings", () => {
+  const rect = { x: 21, y: 355, width: 44, height: 44 };
+  const menu = { id: 20, host: "MenuView", action: true, label: "Add attachment", rect };
+  const child = { ...menu, id: 21, parent: 20, host: "RCTView" };
+  const frame = {
+    measurable: 2,
+    safeAreaFrame: { x: 0, y: 0, width: 402, height: 874 },
+    nodes: [menu, child],
+  };
+  expect(requireRenderedAction(frame, "Add attachment")).toEqual(rect);
+  expect(() =>
+    requireRenderedAction({ ...frame, nodes: [menu, { ...child, parent: 19 }] }, "Add attachment"),
+  ).toThrow("Expected one enabled rendered phone action");
+});
+
+it("uses a visible field label to disambiguate two same-labelled rendered Send actions", () => {
+  const field = {
+    host: "RCTTextView",
+    label: "What should the printer change?",
+    rect: { x: 40, y: 348, width: 322, height: 76 },
+  };
+  const send = {
+    host: "RCTView",
+    label: "Send",
+    action: true,
+    rect: { x: 278, y: 434, width: 72, height: 34 },
+  };
+  const composer = { ...send, rect: { ...send.rect, y: 580 } };
+  const frame = {
+    measurable: 3,
+    safeAreaFrame: { x: 0, y: 0, width: 402, height: 874 },
+    nodes: [field, send, composer],
+  };
+  expect(requireRenderedAction(frame, "Send", "label:What should the printer change?")).toEqual(
+    send.rect,
+  );
+  expect(() => requireRenderedAction(frame, "Send")).toThrow(
+    "Expected one enabled rendered phone action",
+  );
 });
 
 it("distinguishes a missing Undo button from help text that mentions Undo", () => {

@@ -10,6 +10,10 @@ export const finance = `${root}/chats/{financeChat}`;
 export const exact = (label: string) => `label=${JSON.stringify(label)}`;
 export const contains = (label: string) => `ax-contains:${label}`;
 export const tap = (label: string): PhoneStep => ({ do: "tap", target: exact(label) });
+export const confirm = (title: string, button: string): PhoneStep => ({
+  do: "tap",
+  target: `ax-dialog-button:${title}|${button}`,
+});
 export const hold = (label: string): PhoneStep => ({ do: "longpress", target: contains(label) });
 export const reveal = (label: string): readonly PhoneStep[] => [
   { do: "scroll", target: contains(label) },
@@ -27,7 +31,7 @@ export function recipe(
   route: string,
   witness: string | PhoneWitness,
   steps: readonly PhoneStep[] = [],
-): PhoneOverride {
+): Extract<PhoneOverride, { route: string }> {
   return {
     route,
     witness: { inViewport: true, ...(typeof witness === "string" ? { text: witness } : witness) },
@@ -60,7 +64,7 @@ export const moreMoney = [...moneyTab, ...reveal("Statements, bank alerts, rates
 export const moneyView = (steps: readonly PhoneStep[], witness?: string | PhoneWitness) =>
   view("kin", steps, witness);
 
-export function authoredRecipe(scenario: SimScenario, page: RecipeView): PhoneOverride | undefined {
+export function authoredRecipe(scenario: SimScenario, page: RecipeView) {
   const witness =
     page.witness ??
     (typeof scenario.settle === "object" && "text" in scenario.settle

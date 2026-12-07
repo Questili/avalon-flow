@@ -2,11 +2,14 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeTimersPromises from "node:timers/promises";
 import { type Host } from "../capture/host.ts";
 import { withCleanup } from "../capture/lifecycle.ts";
 import { writeJson } from "../capture/manifest.ts";
 import { runPhone, type CaptureDevice, type TextSize } from "../capture/phone.ts";
 import { applyScenario } from "../core/scenarios.ts";
+import { collectExpression } from "../kit/phone/collect.ts";
+import { inspect } from "../kit/phone/inspector.ts";
 import { device as measuringDevice } from "../kit/phone/device.ts";
 import { measurePhoneFrame } from "../kit/phone/measure.ts";
 import type { PhoneMeasurement } from "../kit/phone/wire.ts";
@@ -19,10 +22,17 @@ import {
   type PhoneSession,
 } from "./connection.ts";
 import { brandedIPhone, requireBrandedIPhone } from "./build.ts";
-import { requirePhoneAppearance, requireRenderedWitness } from "./rendered-witness.ts";
+import {
+  requirePhoneAppearance,
+  requireRenderedAction,
+  requireRenderedWitness,
+} from "./rendered-witness.ts";
 import { planPhone } from "./plan.ts";
 import { requireUnobscuredPhoneWitness, requireWitness, type PhoneWitness } from "./witness.ts";
 
+const swatchFinder = NodePath.resolve(import.meta.dirname, "../kit/phone/swatch.py");
+const swatchTap = /^picker-swatch:([0-9a-f]{6}),([0-9a-f]{6}),([0-9a-f]{6})@(\d{1,4}),(\d{1,4})$/i;
+const optionalButton = "ax-optional-button:";
 const analyzer = NodePath.resolve(import.meta.dirname, "../kit/phone/motion.py");
 
 export async function capturePhonePose(input: {
@@ -39,7 +49,91 @@ export async function capturePhonePose(input: {
   const plan = planPhone(input.scenario, phone.scheme, phone.platform);
   const { scenario, witness, link, startWithShelfClosed } = plan;
   const { captureDevice } = phone;
-  const device = captureDevice.device;
+  const native = captureDevice.device;
+  const renderedAction = "rendered-action:";
+  const device: CaptureDevice = {
+    ...native,
+    tap: async (selector) => {
+      if (selector.startsWith(optionalButton)) {
+        const label = selector.slice(optionalButton.length);
+        const screen = await phone.snapshot();
+        const matches = screen.nodes.filter(
+          (node) =>
+            node.label === label &&
+            node.type === "Button" &&
+            node.hittable !== false &&
+            node.enabled !== false &&
+            node.rect &&
+            node.rect.width > 0 &&
+            node.rect.height > 0,
+        );
+        if (matches.length > 1) throw new Error(`Ambiguous optional phone button: ${label}`);
+        const match = matches[0];
+        if (!match) return;
+        await native.tap(
+          `@${match.ref}${screen.refsGeneration === undefined ? "" : `~s${screen.refsGeneration}`}`,
+        );
+        return;
+      }
+      const swatch = swatchTap.exec(selector);
+      if (swatch) {
+        const shot = NodePath.join(staged.path, "temporary-picker.png");
+        const colors = swatch.slice(1, 4);
+        try {
+          let found: RegExpMatchArray | null = null;
+          for (const reveal of [false, true]) {
+            // iOS's photo privacy notice can push its whole grid below largest text.
+            if (reveal) await native.scroll(650);
+            const deadline = performance.now() + 6_000;
+            do {
+              await native.screenshot(shot);
+              const result = NodeChildProcess.spawnSync(
+                "python3",
+                ["-B", swatchFinder, shot, ...colors],
+                {
+                  encoding: "utf8",
+                  timeout: 4_000,
+                },
+              );
+              if (result.error) throw result.error;
+              if (result.status === 0) found = result.stdout.trim().match(/^(\d+) (\d+)$/);
+              if (found || performance.now() >= deadline) break;
+              await NodeTimersPromises.setTimeout(200);
+            } while (performance.now() < deadline);
+            if (found) break;
+          }
+          if (!found)
+            throw new Error("Could not identify exactly one invented swatch in the picker");
+          await phone.run("press", found[1]!, found[2]!);
+          await phone.run("press", swatch[4]!, swatch[5]!);
+        } finally {
+          await NodeFSP.rm(shot, { force: true });
+        }
+        return;
+      }
+      if (!selector.startsWith(renderedAction)) return native.tap(selector);
+      const [label, near] = selector.slice(renderedAction.length).split("|");
+      if (!label) throw new Error("Rendered phone action requires an exact label");
+      await native.settle("idle");
+      const screen = await phone.snapshot();
+      const keyboard = screen.nodes.find((node) => node.type === "Keyboard")?.rect;
+      const dock = screen.nodes.find((node) => node.type === "TabBar")?.rect;
+      const header = screen.nodes.find((node) => node.type === "NavigationBar")?.rect;
+      const frame = await inspect(phone.port, collectExpression, process.env.KIN_SIM_METRO_TARGET);
+      const rect = requireRenderedAction(frame, label, near);
+      if (
+        rect.y < (header ? header.y + header.height : 0) ||
+        rect.y + rect.height > Math.min(keyboard?.y ?? Infinity, dock?.y ?? Infinity)
+      ) {
+        throw new Error(`Rendered phone action is covered: ${label}`);
+      }
+      await phone.run(
+        "press",
+        String(Math.round(rect.x + rect.width / 2)),
+        String(Math.round(rect.y + rect.height / 2)),
+      );
+    },
+  };
   let evidence: Awaited<ReturnType<PhoneSession["snapshot"]>> | undefined;
   const parent = NodePath.dirname(dir);
   await NodeFSP.mkdir(parent, { recursive: true });

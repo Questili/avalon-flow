@@ -56,6 +56,42 @@ export function agentDevice(
       throw new Error(`agent-device produced no local artifact: ${path}`);
   };
   const labelPrefix = "ax-contains:";
+  const dialogPrefix = "ax-dialog-button:";
+  const dialogButton = async (selector: string) => {
+    const [title, label] = selector.slice(dialogPrefix.length).split("|");
+    const screen = (await result("snapshot")) as Awaited<ReturnType<PhoneSession["snapshot"]>>;
+    const dialogs = screen.nodes.filter(
+      (node) =>
+        node.label === title &&
+        (node.type === "Alert" || node.type === "Group") &&
+        node.hittable !== false &&
+        node.rect &&
+        node.rect.width > 0 &&
+        node.rect.height > 0,
+    );
+    const bounds = dialogs[0]?.rect;
+    if (!title || !label || dialogs.length !== 1 || !bounds)
+      throw new Error(`Expected one visible phone confirmation: ${title}`);
+    const inside = (node: (typeof screen.nodes)[number]) => {
+      const rect = node.rect;
+      return (
+        rect &&
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.x >= bounds.x &&
+        rect.y >= bounds.y &&
+        rect.x + rect.width <= bounds.x + bounds.width &&
+        rect.y + rect.height <= bounds.y + bounds.height
+      );
+    };
+    const buttons = screen.nodes.filter(
+      (node) => node.type === "Button" && node.hittable !== false && inside(node),
+    );
+    const matches = buttons.filter((node) => node.label === label && node.enabled !== false);
+    if (matches.length !== 1 || !buttons.some((node) => node.label === "Cancel"))
+      throw new Error(`No unique phone confirmation button: ${label} in ${title}`);
+    return `@${matches[0]!.ref}${screen.refsGeneration === undefined ? "" : `~s${screen.refsGeneration}`}`;
+  };
   const belowPrefix = "ax-below:";
   const withinPrefix = "ax-within:";
   const matchingRef = async (
@@ -135,6 +171,7 @@ export function agentDevice(
     return `@${node.ref}${screen.refsGeneration === undefined ? "" : `~s${screen.refsGeneration}`}`;
   };
   const resolveTarget = async (selector: string) => {
+    if (selector.startsWith(dialogPrefix)) return dialogButton(selector);
     const prefix = [labelPrefix, belowPrefix, withinPrefix].find((value) =>
       selector.startsWith(value),
     );

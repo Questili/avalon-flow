@@ -1,8 +1,9 @@
 import type { SimHandle, SimRule, SimScenario } from "../../types.ts";
 import type { PhoneOverride } from "./chat-shell.ts";
 import { moneyOverride } from "./messages-money/money.ts";
-import { chat } from "./messages-money/chat.ts";
+import { chat, swatchName } from "./messages-money/chat.ts";
 import { otherOverride } from "./messages-money/other.ts";
+import { nativeMailRevision } from "./messages-money/mail-revision.ts";
 import { fixtureChatLink } from "./messages-money/route.ts";
 import { freshChatSetup, resetChatBacklog } from "./messages-money/reset.ts";
 
@@ -13,10 +14,14 @@ const messagesMoneyOverrides: Readonly<Record<string, PhoneOverride>> = Object.f
 const emptyComposer = new Set([
   "chat-messages.phone-empty-composer",
   "chat-messages.phone-long-composer",
+  "chat-messages.phone-delete-outbox",
   "chat-messages.send-pending",
   "chat-messages.send-refused",
   "chat-messages.send-offline",
   "chat-messages.send-stuck",
+  "chat-messages.send-pending-file",
+  "chat-messages.upload-pending",
+  "chat-messages.upload-refused",
 ]);
 const composerBacklog: SimRule = resetChatBacklog({
   id: "native-composer-fresh-window",
@@ -32,13 +37,20 @@ export function messagesMoneyOverride(scenario: SimScenario): PhoneOverride | un
     messagesMoneyOverrides[scenario.id] ?? moneyOverride(scenario) ?? otherOverride(scenario);
   if (!recipe || "unavailable" in recipe) return recipe;
   if (emptyComposer.has(scenario.id)) {
+    const rules = (scenario.rules ?? []).map((rule) =>
+      rule.id === "refuse-attachment-upload"
+        ? { ...rule, match: { ...rule.match, payloadContains: { name: swatchName } } }
+        : rule,
+    );
     return {
       ...recipe,
-      rules: [composerBacklog, ...(scenario.rules ?? [])],
-      ruleHits: [composerBacklog.id, ...(scenario.rules?.map(({ id }) => id) ?? [])],
+      rules: [composerBacklog, ...rules],
+      ruleHits: [composerBacklog.id, ...rules.map(({ id }) => id)],
     };
   }
-  const setup = freshChatSetup(scenario);
+  if (scenario.id.startsWith("chat-messages.mail-editor-") && scenario.setup)
+    return { ...recipe, ...nativeMailRevision(scenario.setup) };
+  const setup = recipe.setup ?? freshChatSetup(scenario);
   return {
     ...recipe,
     ...(setup === undefined ? {} : { setup }),

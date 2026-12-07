@@ -272,8 +272,17 @@ it("requires the simulated read failure alongside Android's rendered copy", () =
     expect(ios.witness).toMatchObject({ text: iosText });
     expect(ios.ruleHits).toBeUndefined();
   }
-  expect(planPhone(agentPageGone, "kin-dev", "android").witness.scroll).toBe("down");
-  expect(planPhone(agentPageGone, "kin-dev", "ios").witness.scroll).toBeUndefined();
+  expect(planPhone(agentPageGone, "kin-dev", "android").witness).toEqual({
+    text: "That isn't there any more.",
+    inViewport: true,
+    scroll: "down",
+  });
+  expect(planPhone(agentPageGone, "kin-dev", "ios").witness).toMatchObject({
+    text: "That isn't there any more.",
+    inViewport: true,
+    scroll: "down",
+    alongside: [{ text: "Couldn't load this agent", exact: true, inViewport: true }],
+  });
 });
 
 it("sends encoded attention fixtures through the simulator rule validator", () => {

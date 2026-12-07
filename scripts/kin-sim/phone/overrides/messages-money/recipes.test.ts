@@ -3,6 +3,7 @@ import { listScenarios } from "../../../core/scenarios.ts";
 import type { SimRule } from "../../../types.ts";
 import { planPhone } from "../../plan.ts";
 import { messagesMoneyOverride } from "../messages-money.ts";
+import { mailTimeline } from "./mail-revision.ts";
 import { fixtureChatLink } from "./route.ts";
 import { resetChatBacklog } from "./reset.ts";
 
@@ -30,6 +31,55 @@ describe("native chat and money recipes", () => {
         expect(plan.link).not.toContain("→");
       }
     }
+  });
+
+  it("proves an offline attachment without relying on an unrelated connection banner", async () => {
+    const scenarios = await listScenarios("scripts/kin-sim/scenarios/chat-messages");
+    const row = scenarios.find(
+      ({ scenario }) => scenario.id === "chat-messages.phone-attachments-offline",
+    );
+    const plan = planPhone(row!.scenario, "t3code-dev");
+    expect(plan.steps.at(-1)).toEqual({ do: "offline", ms: 60_000 });
+    expect(plan.witness).toMatchObject({
+      text: "Attachments send once the server is connected.",
+      enabled: false,
+      inViewport: true,
+      alongside: [{ text: "Remove Ambermill-cover-swatch.png", type: "Button", inViewport: true }],
+      rendered: { text: "Attachments send once the server is connected." },
+    });
+  });
+
+  it("binds the no-spinner quote pending controls to the held action, not a disabled sibling", async () => {
+    const scenarios = await listScenarios("scripts/kin-sim/scenarios/money");
+    for (const [id, text, rule] of [
+      ["money.quote.accept-pending", "Mark accepted", "hold.kin.work.update"],
+      ["money.quote.decline-pending", "Mark declined", "hold.kin.work.void"],
+    ]) {
+      const row = scenarios.find(({ scenario }) => scenario.id === id);
+      const plan = planPhone(row!.scenario, "t3code-dev");
+      expect(plan.witness).toMatchObject({ text, enabled: false, inViewport: true });
+      expect(plan.ruleHits).toEqual([rule]);
+    }
+  });
+
+  it("encodes decoded timestamps in the authored attention stream before sending Rules", async () => {
+    const scenarios = await listScenarios("scripts/kin-sim/scenarios/other");
+    const row = scenarios.find(({ scenario }) => scenario.id === "other.attention.one");
+    const plan = planPhone(row!.scenario, "t3code-dev");
+    expect(plan.scenario.rules).toContainEqual(
+      expect.objectContaining({
+        match: { method: "kin.pulse.subscribe", payloadContains: { scope: { family: "money" } } },
+        action: {
+          kind: "replace",
+          value: expect.objectContaining({
+            read: expect.objectContaining({
+              asOf: "2026-12-06T09:00:00.000Z",
+              facts: [expect.objectContaining({ since: "2026-12-06T09:00:00.000Z" })],
+            }),
+          }),
+        },
+      }),
+    );
   });
 
   it("clears the cached chat before a synthetic backlog, preserving author-supplied streams", () => {
@@ -69,4 +119,46 @@ it("resolves a phone chat only from one authored subscription matcher", () => {
       { ...rule, match: { ...rule.match, payloadContains: { chatId: "ambiguous" } } },
     ]),
   ).toThrow("one exact chat");
+});
+
+it("binds the authored mail revision to the same card as the reset baseline", () => {
+  const widget = {
+    orgId: "fixture-org",
+    chatId: "fixture-chat",
+    widgetId: "fixture-mail",
+    messageId: "fixture-message",
+    widgetClass: "generated",
+    type: "choice",
+    revision: 1,
+    state: {},
+    source: null,
+    feed: null,
+    awaiting: [],
+    pinnedAt: null,
+    closedAt: null,
+    updatedAt: "2026-12-01T12:00:00.000Z",
+  };
+  const baseline = { _tag: "backlog", messages: [], widgets: [widget], lastSeq: 1 };
+  const revision = { _tag: "widget", widget: { ...widget, revision: 2 } };
+  const request = {
+    t: 0,
+    conn: "mail-editor",
+    id: "subscribe",
+    kind: "request",
+    method: "kin.chat.subscribe",
+    payload: { chatId: widget.chatId },
+  };
+  const initial = { ...request, kind: "item", payload: baseline };
+  const update = { ...request, t: 1, kind: "item", payload: revision };
+  const makeTape = (next: unknown) =>
+    [{ tape: 1 }, request, initial, next].map((line) => JSON.stringify(line)).join("\n");
+  expect(mailTimeline(makeTape(update))).toEqual({ chatId: widget.chatId, baseline, revision });
+  expect(() =>
+    mailTimeline(
+      makeTape({
+        ...update,
+        payload: { ...revision, widget: { ...revision.widget, chatId: "wrong-chat" } },
+      }),
+    ),
+  ).toThrow("Mail revision does not match the staged card");
 });

@@ -22,6 +22,7 @@ export type PhoneWitness = (
   readonly value?: string;
   readonly valueIncludes?: string;
   readonly minimumHeight?: number;
+  readonly withoutText?: ReadonlyArray<string>;
   readonly alongside?: ReadonlyArray<PhoneWitness>;
   readonly absentLabels?: ReadonlyArray<string>;
   readonly absentText?: string | ReadonlyArray<string>;
@@ -119,6 +120,20 @@ export function requireWitness(
           : true),
   );
   if (!match) throw new Error(`No visible phone witness: ${target}`);
+  for (const forbidden of witness.withoutText ?? []) {
+    if (
+      snapshot.nodes.some(
+        (node) =>
+          node.type !== "Application" &&
+          node.rect !== undefined &&
+          node.rect.width > 0 &&
+          node.rect.height > 0 &&
+          node.label?.toLowerCase().includes(forbidden.toLowerCase()),
+      )
+    ) {
+      throw new Error(`Unexpected phone witness: ${forbidden}`);
+    }
+  }
   for (const other of witness.alongside ?? []) requireWitness(snapshot, other, insets);
   const absent =
     typeof witness.absentText === "string" ? [witness.absentText] : (witness.absentText ?? []);
