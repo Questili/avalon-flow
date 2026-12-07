@@ -157,7 +157,13 @@ const threadBusy = (sql: SqlClient.SqlClient) => {
       AND f.state = 'queued' AND json_extract(f.json, '$.threadId') = ${thread})`;
 };
 
-export const MAX_ACTIVE_WAKEUPS_PER_AGENT = 1;
+/**
+ * How many of one agent's turns may run at once. Above 1, a turn joins running ones only as
+ * `overlapBlocker` allows; 1 keeps every agent serial, and is how the overlap is turned off.
+ */
+export const KinTurnOverlap = Context.Reference<number>("kin/lead/KinTurnOverlap", {
+  defaultValue: () => 1,
+});
 const OWNER_BURST_MS = 300;
 const CONVERSATION_QUIET_MS = 10 * MINUTE_MS;
 const OWNER_WINDOW_MS = 2_000;
@@ -251,6 +257,11 @@ export class KinEventQueue extends Context.Service<
       orgId: KinOrgId,
       agentId: KinAgentId,
     ) => Effect.Effect<string | undefined, PersistenceSqlError>;
+    /** Whose limit pays for the next turn when it would run beside another; else undefined. */
+    readonly overlapAsker: (
+      orgId: KinOrgId,
+      agentId: KinAgentId,
+    ) => Effect.Effect<"owner" | "teammate" | undefined, PersistenceSqlError>;
     readonly expireAgent: (
       orgId: KinOrgId,
       agentId: KinAgentId,
@@ -483,6 +494,7 @@ export const tellStaleRoutes = Effect.fn("KinEventQueue.tellStaleRoutes")(functi
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const maxActive = yield* KinTurnOverlap;
   const repo = yield* Effect.serviceOption(KinChatRepository);
   const hub = yield* Effect.serviceOption(KinChatHub);
   // A mail rule's run starting or ending shows in Settings; a caller's context has only the no-op.
@@ -548,7 +560,7 @@ const make = Effect.gen(function* () {
     const key = `${orgId}\u0000${agentId}`;
     const existing = gates.get(key);
     if (existing !== undefined) return existing;
-    const gate = Semaphore.makeUnsafe(MAX_ACTIVE_WAKEUPS_PER_AGENT);
+    const gate = Semaphore.makeUnsafe(maxActive);
     gates.set(key, gate);
     return gate;
   };
@@ -914,9 +926,59 @@ const make = Effect.gen(function* () {
     WHERE l.org_id = ${input.orgId} AND l.agent_id = ${input.agentId}
   `;
 
+  const reader = (input: Pick<ClaimInput, "orgId">, alias: string, chat: Statement.Fragment) =>
+    sql`${sql.literal(alias)}.org_id = ${input.orgId} AND ${sql.literal(alias)}.chat_id = ${chat}
+      AND ${sql.literal(alias)}.principal_kind = 'person' AND ${sql.literal(alias)}.left_at IS NULL`;
+  /** Only teammates read the chat, so its turn is shared: no files, no writes past team memory. */
+  const teammateChat = (input: Pick<ClaimInput, "orgId" | "agentId">, chat: Statement.Fragment) =>
+    sql`(EXISTS (SELECT 1 FROM kin_chat_members m WHERE ${reader(input, "m", chat)})
+      AND NOT EXISTS (SELECT 1 FROM kin_chat_members m WHERE ${reader(input, "m", chat)}
+        AND (m.person_id = (SELECT a.owner_person_id FROM kin_agents a
+            WHERE a.org_id = ${input.orgId} AND a.agent_id = ${input.agentId})
+          OR ${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))})))`;
+  /**
+   * A running turn of the agent the next turn can't run beside. Two turns overlap only when they
+   * answer different direct chats, no person reads both, and at most one is the owner's. The next
+   * turn is always the oldest waiting work's, so work that must run alone is never overtaken.
+   */
+  const overlapBlocker = (input: Pick<ClaimInput, "orgId" | "agentId">, now: number) => {
+    const next = sql`c.chat_id`;
+    const running = sql`w.reply_chat_id`;
+    const direct = (chat: Statement.Fragment) => sql`EXISTS (SELECT 1 FROM kin_chats k
+      WHERE k.org_id = ${input.orgId} AND k.chat_id = ${chat} AND k.kind = 'direct')`;
+    return sql<{ blocker: string }>`
+      WITH c AS (SELECT (${replyChat(input, now)}) AS chat_id)
+      SELECT COALESCE(w.thread_id, w.wakeup_id) AS blocker FROM kin_wakeups w, c
+      WHERE w.org_id = ${input.orgId} AND w.agent_id = ${input.agentId} AND w.status = 'running'
+        AND NOT (${next} IS NOT NULL AND ${running} IS NOT NULL AND ${running} <> ${next}
+          AND ${direct(next)} AND ${direct(running)}
+          AND NOT EXISTS (SELECT 1 FROM kin_chat_members a JOIN kin_chat_members b
+            ON b.person_id = a.person_id WHERE ${reader(input, "a", next)} AND ${reader(input, "b", running)})
+          AND (${teammateChat(input, next)} OR ${teammateChat(input, running)}))
+      ORDER BY w.started_at, w.wakeup_id LIMIT 1`;
+  };
+  /** Who the next turn would answer, when it would run beside another of the agent's turns. */
+  const overlapAsker = Effect.fn("KinEventQueue.overlapAsker")(
+    function* (orgId: KinOrgId, agentId: KinAgentId) {
+      if (maxActive <= 1) return undefined;
+      const now = yield* Clock.currentTimeMillis;
+      const [sibling] = yield* sql`SELECT 1 FROM kin_wakeups WHERE org_id = ${orgId}
+        AND agent_id = ${agentId} AND status = 'running' LIMIT 1`;
+      if (sibling === undefined) return undefined;
+      const [next] = yield* sql<{ teammate: number }>`
+        SELECT ${teammateChat({ orgId, agentId }, sql`(${replyChat({ orgId, agentId }, now)})`)} AS teammate`;
+      return next?.teammate === 1 ? ("teammate" as const) : ("owner" as const);
+    },
+    Effect.mapError(toPersistenceSqlError("KinEventQueue.overlapAsker")),
+  );
+
   const busyThread = Effect.fn("KinEventQueue.busyThread")(
     function* (orgId: KinOrgId, agentId: KinAgentId) {
       const now = yield* Clock.currentTimeMillis;
+      if (maxActive > 1) {
+        const [blocked] = yield* overlapBlocker({ orgId, agentId }, now);
+        if (blocked !== undefined) return blocked.blocker;
+      }
       const [busy] = yield* sql<{ threadId: string }>`
       WITH candidate AS (
         SELECT c.chat_id FROM kin_chats c WHERE c.org_id = ${orgId} AND c.kind = 'direct'
@@ -995,7 +1057,11 @@ const make = Effect.gen(function* () {
                           SELECT COUNT(*) FROM kin_wakeups w WHERE w.org_id = ${input.orgId}
                             AND w.agent_id = ${input.agentId} AND w.status = 'running'
                         ) AS active`;
-                      if (scope === undefined || scope.active >= MAX_ACTIVE_WAKEUPS_PER_AGENT)
+                      if (
+                        scope === undefined ||
+                        scope.active >= maxActive ||
+                        (scope.active > 0 && (yield* overlapBlocker(input, now)).length > 0)
+                      )
                         return yield* new KinEventQueueBusy({
                           orgId: input.orgId,
                           agentId: input.agentId,
@@ -1540,6 +1606,7 @@ const make = Effect.gen(function* () {
     expireAgent,
     readyLeads,
     busyThread,
+    overlapAsker,
   });
 });
 

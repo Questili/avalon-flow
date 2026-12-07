@@ -262,7 +262,7 @@ type HarnessOptions = {
   readonly entered?: Deferred.Deferred<void>;
   readonly failed?: boolean;
   readonly beforeTurn?: ProviderAdapter.ProviderAdapterV2SessionRuntime["startTurn"];
-  readonly replyText?: string | ((runOrdinal: number) => string | undefined);
+  readonly replyText?: string | ((runOrdinal: number, threadId: ThreadId) => string | undefined);
   readonly toolOutputs?:
     | ReadonlyArray<{ readonly tool: string; readonly output: string }>
     | ((threadId: ThreadId) => ReadonlyArray<{ readonly tool: string; readonly output: string }>);
@@ -302,7 +302,7 @@ type HarnessOptions = {
   /** Each turn reports itself running, then completes only once this does. */
   readonly holdRunning?:
     | Deferred.Deferred<void>
-    | ((runOrdinal: number) => Deferred.Deferred<void> | undefined);
+    | ((runOrdinal: number, threadId: ThreadId) => Deferred.Deferred<void> | undefined);
   /** Each item is one tool call a running turn makes (`holdRunning`, `untilInterrupted`). */
   readonly work?: Queue.Queue<void>;
   /** Messages the provider received as steers into a running turn. */
@@ -606,7 +606,7 @@ function parts(options: HarnessOptions, database: Database) {
               }
               const replyText =
                 typeof options.replyText === "function"
-                  ? options.replyText(input.runOrdinal)
+                  ? options.replyText(input.runOrdinal, input.threadId)
                   : options.replyText;
               if (replyText !== undefined)
                 yield* Queue.offer(events, {
@@ -695,7 +695,7 @@ function parts(options: HarnessOptions, database: Database) {
             });
             const holdRunning =
               typeof options.holdRunning === "function"
-                ? options.holdRunning(input.runOrdinal)
+                ? options.holdRunning(input.runOrdinal, input.threadId)
                 : options.holdRunning;
             if (holdRunning !== undefined)
               return yield* Deferred.await(holdRunning).pipe(

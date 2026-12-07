@@ -2197,3 +2197,105 @@ it.effect(
       assert.isEmpty(second.entries);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect.each([
+  ["a teammate's direct chat runs beside the owner's", "owner-dm", "mate-dm", "", true],
+  ["two teammates' direct chats run together", "mate-dm", "mate2-dm", "", true],
+  ["a co-owner's direct chat waits for the owner's", "owner-dm", "co-dm", "", false],
+  ["a group waits for the owner's direct chat", "owner-dm", "chat-lead-a", "", false],
+  ["two direct chats one teammate reads wait in turn", "mate-dm", "mate2-dm", "reads-both", false],
+  ["a teammate behind an older group message waits", "owner-dm", "mate-dm", "older-group", false],
+] as const)("with two turns allowed, %s", ([, running, next, twist, overlaps]) =>
+  Effect.gen(function* () {
+    yield* seed();
+    const queue = yield* KinEventQueue.KinEventQueue;
+    const sql = yield* SqlClient.SqlClient;
+    // The later release drops the old one-turn-per-agent index (K034).
+    yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member'),
+          ('mate2', 'a', 'mate2', 'Mate Two', '2026-11-07T00:00:00.000Z', 'member'),
+          ('co', 'a', 'co', 'Co', '2026-11-07T00:00:00.000Z', 'co_owner')`;
+    const author: Record<string, string> = {
+      "owner-dm": "person-lead-a",
+      "mate-dm": "mate",
+      "mate2-dm": "mate2",
+      "co-dm": "co",
+      "chat-lead-a": "mate",
+    };
+    for (const chat of ["owner-dm", "mate-dm", "mate2-dm", "co-dm"])
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES (${chat}, 'a', 'direct', ${`${author[chat]}:lead-a`}, 0, '2026-11-07T00:00:00.000Z')`;
+    if (twist === "reads-both") yield* stored("mate-in-mate2-dm", "mate2-dm", "mate");
+    const message = (id: string, chatId: string) =>
+      Effect.gen(function* () {
+        const personId = author[chatId]!;
+        yield* stored(id, chatId, personId);
+        const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+            FROM kin_chat_members WHERE chat_id = ${chatId} AND person_id = ${personId}`;
+        return {
+          ...(yield* event(id, "chat.message")),
+          chatId: KinChatId.make(chatId),
+          provenance: {
+            _tag: "human" as const,
+            personId: KinPersonId.make(personId),
+            memberId: KinMemberId.make(member!.memberId),
+          },
+        };
+      });
+    yield* queue.enqueue(yield* message("first", running));
+    yield* TestClock.adjust("20 seconds");
+    yield* Effect.scoped(queue.claim(input("running")));
+    if (twist === "older-group") yield* queue.enqueue(yield* message("group", "chat-lead-a"));
+    yield* TestClock.adjust("1 second");
+    yield* queue.enqueue(yield* message("next", next));
+    yield* TestClock.adjust("20 seconds");
+    const agentId = KinAgentId.make("lead-a");
+    assert.strictEqual(
+      (yield* queue.busyThread(KinOrgId.make("a"), agentId)) === undefined,
+      overlaps,
+    );
+    const second = yield* Effect.exit(Effect.scoped(queue.claim(input("second"))));
+    assert.strictEqual(Exit.isSuccess(second), overlaps);
+    assert.strictEqual(
+      (yield* sql`SELECT 1 FROM kin_wakeups WHERE status = 'running'`).length,
+      overlaps ? 2 : 1,
+    );
+  }).pipe(Effect.provide(layer), Effect.provideService(KinEventQueue.KinTurnOverlap, 2)),
+);
+
+it.effect("keeps one turn per agent while overlap is off", () =>
+  Effect.gen(function* () {
+    yield* seed();
+    const queue = yield* KinEventQueue.KinEventQueue;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member')`;
+    for (const [chat, person] of [
+      ["owner-dm", "person-lead-a"],
+      ["mate-dm", "mate"],
+    ] as const) {
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES (${chat}, 'a', 'direct', ${`${person}:lead-a`}, 0, '2026-11-07T00:00:00.000Z')`;
+      yield* stored(`${chat}-ask`, chat, person);
+      const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+        FROM kin_chat_members WHERE chat_id = ${chat} AND person_id = ${person}`;
+      const ask = {
+        ...(yield* event(`${chat}-ask`, "chat.message")),
+        chatId: KinChatId.make(chat),
+        provenance: {
+          _tag: "human" as const,
+          personId: KinPersonId.make(person),
+          memberId: KinMemberId.make(member!.memberId),
+        },
+      };
+      yield* queue.enqueue(ask);
+      yield* TestClock.adjust("20 seconds");
+    }
+    yield* Effect.scoped(queue.claim(input("running")));
+    assert.isUndefined(yield* queue.overlapAsker(KinOrgId.make("a"), KinAgentId.make("lead-a")));
+    const second = yield* Effect.exit(Effect.scoped(queue.claim(input("second"))));
+    assert.isTrue(Exit.isFailure(second));
+  }).pipe(Effect.provide(layer)),
+);

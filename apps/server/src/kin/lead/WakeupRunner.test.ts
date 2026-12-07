@@ -9281,6 +9281,163 @@ describe("WakeupRunner", () => {
       }).pipe(provideDeterministicTestRuntime),
   );
 
+  it.effect("answers two people in their own direct chats with one agent at the same time", () =>
+    Effect.gen(function* () {
+      const holdOwner = yield* Deferred.make<void>();
+      const ownerRunning = yield* Deferred.make<void>();
+      const prompts: KinLeadPromptInput[] = [];
+      const chatOf = new Map<ThreadId, string>();
+      const answer = (chat: string | undefined) =>
+        chat === "teammate-direct"
+          ? "Invented answer for the teammate."
+          : "Invented answer for the owner.";
+      yield* Effect.gen(function* () {
+        yield* privateRequest("owner-ask");
+        const sql = yield* SqlClient.SqlClient;
+        const queue = yield* KinEventQueue.KinEventQueue;
+        // The later release drops the old one-turn-per-agent index (K034).
+        yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+        const at = "2026-11-08T00:00:00.000Z";
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('teammate', ${orgId}, 'teammate', 'Teammate', ${at}, 'member')`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('teammate-direct', ${orgId}, 'direct', 'teammate:lead', 1, ${at})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+          VALUES ('teammate-in-direct', ${orgId}, 'teammate-direct', 'person', 'teammate', NULL, 'member', ${at}),
+            ('agent-in-teammate-direct', ${orgId}, 'teammate-direct', 'agent', NULL, ${agentId}, 'member', ${at})`;
+        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+            author_member_id, author_role, kind, body, mentions_json, status, created_at)
+          VALUES ('teammate-ask', ${orgId}, 'teammate-direct', 1, 'human', 'teammate', 'teammate-in-direct',
+            'member', 'text', 'Invented teammate question', '[]', 'posted', ${at})`;
+        yield* (yield* WakeupRunner.WakeupRunner).start;
+        yield* TestClock.adjust("20 seconds");
+        yield* Deferred.await(ownerRunning);
+        // The teammate writes while the owner's turn runs.
+        const repo = yield* KinChatRepository.KinChatRepository;
+        yield* (yield* Floor.KinFloor).open(
+          Option.getOrThrow(
+            yield* repo.getMessage({ orgId, messageId: KinMessageId.make("teammate-ask") }),
+          ),
+          Option.getOrThrow(
+            yield* repo.getChat({ orgId, chatId: KinChatId.make("teammate-direct") }),
+          ),
+        );
+        yield* queue.enqueue({
+          ...laneMessage("teammate-ask", "teammate-direct", "teammate", "teammate-in-direct"),
+          receivedAt: yield* DateTime.now,
+        });
+        yield* TestClock.adjust("3 seconds");
+        const wakeups = () =>
+          sql<{
+            eventId: string;
+            status: string;
+            threadId: string;
+            chatId: string;
+            audience: string;
+          }>`
+            SELECT e.event_id AS "eventId", w.status, w.thread_id AS "threadId",
+              w.reply_chat_id AS "chatId", w.audience
+            FROM kin_wakeups w JOIN kin_events e ON e.why_wakeup_id = w.wakeup_id
+            ORDER BY e.event_id`;
+        // Within three seconds the teammate's turn runs beside the owner's, on its own thread,
+        // read only by the teammate (a shared turn has no file tools).
+        const both = yield* wakeups();
+        assert.deepStrictEqual(
+          both.map(({ eventId, status, chatId, audience }) => ({
+            eventId,
+            status,
+            chatId,
+            audience,
+          })),
+          [
+            { eventId: "owner-ask", status: "running", chatId: "direct", audience: "owner_only" },
+            {
+              eventId: "teammate-ask",
+              status: "running",
+              chatId: "teammate-direct",
+              audience: "shared",
+            },
+          ],
+        );
+        assert.notStrictEqual(both[0]!.threadId, both[1]!.threadId);
+        // The fixture's provider start takes longer than three seconds for any turn, through
+        // timers that each start after the work before them.
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const pass = (seconds: number) =>
+          Effect.forEach(Array.from({ length: seconds }), () =>
+            TestClock.adjust("1 second").pipe(Effect.andThen(worker.drain())),
+          );
+        yield* pass(30);
+        assert.deepStrictEqual(
+          (yield* wakeups()).map(({ status }) => status),
+          ["running", "completed"],
+        );
+        const replies = () =>
+          sql<{ chatId: string; body: string }>`SELECT chat_id AS "chatId", body FROM kin_messages
+            WHERE org_id = ${orgId} AND author_kind = 'agent' AND status = 'posted' ORDER BY seq, chat_id`;
+        assert.deepStrictEqual(yield* replies(), [
+          { chatId: "teammate-direct", body: answer("teammate-direct") },
+        ]);
+        yield* Deferred.succeed(holdOwner, undefined);
+        yield* pass(30);
+        assert.deepStrictEqual(
+          (yield* wakeups()).map(({ status }) => status),
+          ["completed", "completed"],
+        );
+        assert.sameDeepMembers(
+          [...(yield* replies())],
+          [
+            { chatId: "teammate-direct", body: answer("teammate-direct") },
+            { chatId: "direct", body: answer("direct") },
+          ],
+        );
+        // Each turn was built from its own person's message only.
+        assert.sameDeepMembers(
+          prompts.map((prompt) => prompt.events.map((event) => event.eventId)),
+          [["owner-ask"], ["teammate-ask"]],
+        );
+        const chat = yield* ChatService.KinChatService;
+        const teammate = { _tag: "person" as const, orgId, personId: KinPersonId.make("teammate") };
+        const peek = yield* Effect.result(
+          chat.history(teammate, { chatId: KinChatId.make("direct"), beforeSeq: 10, limit: 10 }),
+        );
+        assert.isTrue(Result.isFailure(peek));
+        const own = yield* chat.history(teammate, {
+          chatId: KinChatId.make("teammate-direct"),
+          beforeSeq: 10,
+          limit: 10,
+        });
+        assert.notInclude(JSON.stringify(own), "Invented question");
+        assert.notInclude(JSON.stringify(own), answer("direct"));
+      }).pipe(
+        Effect.provide(
+          harnessWith(
+            {
+              prompts,
+              // A teammate's turn is shared and runs on a shared thread; the owner's does not.
+              beforeTurn: (input) =>
+                Effect.sync(() => {
+                  chatOf.set(
+                    input.threadId,
+                    input.threadId.startsWith(SHARED_THREAD_PREFIX) ? "teammate-direct" : "direct",
+                  );
+                }),
+              holdRunning: (_ordinal, threadId) =>
+                chatOf.get(threadId) === "direct" ? holdOwner : undefined,
+              onTurn: ({ threadId }) =>
+                chatOf.get(threadId) === "direct"
+                  ? Deferred.succeed(ownerRunning, undefined).pipe(Effect.asVoid)
+                  : Effect.void,
+              replyText: (_ordinal, threadId) => answer(chatOf.get(threadId)),
+            },
+            ReplyBridge.layer.pipe(Layer.provideMerge(chatLayers)),
+          ),
+        ),
+        Effect.provideService(KinEventQueue.KinTurnOverlap, 2),
+      );
+    }).pipe(provideDeterministicTestRuntime),
+  );
+
   it.effect.each(["fails", "never returns"] as const)(
     "returns an undelivered steer to the queue when its send %s",
     (sendOutcome) =>

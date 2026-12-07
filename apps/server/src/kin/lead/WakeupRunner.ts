@@ -157,6 +157,7 @@ import { KinReplyBridge } from "../reply/KinReplyBridge.ts";
 import { isPersonTag, PERSON_TAGS } from "../reply/turnVoice.ts";
 import { setupFailureIn, type SetupFailure } from "../reply/classify.ts";
 import { HOLD_MS, KinHostCare } from "../host/KinHostCare.ts";
+import { readUsage } from "../host/runningSpend.ts";
 import {
   HELD_CAUSES,
   providerFailureIn,
@@ -214,17 +215,17 @@ const isSteerRun = (wakeupId: KinWakeupId, run: { readonly userMessageId: string
   KinIdentity.isSteerMessage(wakeupId, run.userMessageId);
 type ActiveWakeups = Map<KinWakeupId, KinAgentId>;
 
-const belowWakeupLimit = (active: ActiveWakeups, agentId: KinAgentId) =>
-  [...active.values()].filter((agent) => agent === agentId).length <
-  KinEventQueue.MAX_ACTIVE_WAKEUPS_PER_AGENT;
+const belowWakeupLimit = (active: ActiveWakeups, agentId: KinAgentId, maxActive: number) =>
+  [...active.values()].filter((agent) => agent === agentId).length < maxActive;
 
 /** A busy lead never shortens the org loop's wait; a wake-up finish wakes the loop instead. */
 const orgLoopWaitMs = (
   ready: ReadonlyArray<{ readonly agentId: KinAgentId; readonly readyAt: number }>,
   active: ActiveWakeups,
   now: number,
+  maxActive: number,
 ) => {
-  const next = ready.find((candidate) => belowWakeupLimit(active, candidate.agentId));
+  const next = ready.find((candidate) => belowWakeupLimit(active, candidate.agentId, maxActive));
   return next === undefined ? 60_000 : Math.min(60_000, Math.max(1, next.readyAt - now));
 };
 
@@ -286,6 +287,7 @@ const decodeTaskIds = Schema.decodeUnknownOption(
 );
 
 const make = Effect.gen(function* () {
+  const maxActive = yield* KinEventQueue.KinTurnOverlap;
   const boot = yield* Effect.serviceOption(KinBoot);
   const bootId = Option.isSome(boot) ? boot.value : yield* ulid;
   const sessionContext = Option.getOrUndefined(yield* Effect.serviceOption(KinSessionContext));
@@ -2170,6 +2172,23 @@ const make = Effect.gen(function* () {
         );
         return;
       }
+      const asker = yield* queue.overlapAsker(orgId, agentId);
+      // Beside another turn, only with headroom left after what running turns have spent.
+      const overlap =
+        asker === undefined
+          ? undefined
+          : budget.allowOverlap({ orgId, asker, route: record.model, usage: readUsage(threads) });
+      if (
+        overlap !== undefined &&
+        !(yield* Option.isSome(providerRegistry)
+          ? overlap.pipe(Effect.provideService(ProviderRegistry, providerRegistry.value))
+          : overlap)
+      ) {
+        yield* (yield* queue.changes(orgId)).pipe(
+          Effect.timeoutOrElse({ duration: 60_000, orElse: () => Effect.void }),
+        );
+        return;
+      }
       const startedAt = yield* Clock.currentTimeMillis;
       yield* warnIfLowOnSpace(orgId);
       let row: typeof RunningRow.Type = {
@@ -3730,7 +3749,8 @@ const make = Effect.gen(function* () {
           const ready = (yield* paused(orgId)) ? [] : yield* queue.readyLeads(orgId);
           const now = yield* Clock.currentTimeMillis;
           for (const candidate of ready) {
-            if (candidate.readyAt > now || !belowWakeupLimit(active, candidate.agentId)) continue;
+            if (candidate.readyAt > now || !belowWakeupLimit(active, candidate.agentId, maxActive))
+              continue;
             const wakeupId = KinWakeupId.make(yield* ulid);
             active.set(wakeupId, candidate.agentId);
             yield* runWakeup(orgId, candidate.agentId, wakeupId).pipe(
@@ -3755,7 +3775,7 @@ const make = Effect.gen(function* () {
             stir.pipe(Effect.as("activity" as const)),
           ]).pipe(
             Effect.timeoutOrElse({
-              duration: orgLoopWaitMs(ready, active, now),
+              duration: orgLoopWaitMs(ready, active, now, maxActive),
               orElse: () => Effect.succeed("timer" as const),
             }),
           );
