@@ -4257,7 +4257,7 @@ describe("WakeupRunner", () => {
         }),
       });
       if (scenario === "owner group digest changed") {
-        // Adding an agent changes the digest without widening the human audience or ending the thread.
+        // Adding an agent leaves the people who read the chat as they were, so upkeep goes on.
         yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
           VALUES ('room-lead', ${orgId}, 'room', 'agent', ${agentId}, 'member', '2026-11-26')`;
       }
@@ -4265,12 +4265,7 @@ describe("WakeupRunner", () => {
       yield* runCompaction;
       const ledger = yield* sql`SELECT kind, thread_id, run_id, event_ids FROM kin_wakeups
         WHERE json_extract(carry_json, '$.action') = 'compaction'`;
-      if (
-        scenario !== "worked" &&
-        scenario !== "other chat" &&
-        scenario !== "failed" &&
-        scenario !== "owner group"
-      ) {
+      if (scenario !== "worked" && scenario !== "other chat" && scenario !== "failed" && !group) {
         assert.strictEqual(requests, 0);
         assert.deepStrictEqual(ledger, []);
         return;
