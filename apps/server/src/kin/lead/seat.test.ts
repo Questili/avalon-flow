@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { fixtureItem } from "../memory/__fixtures__/items.ts";
 import { parseFrontMatter } from "../memory/frontMatter.ts";
 import * as Persistence from "../persistence/KinPersistence.ts";
@@ -58,7 +58,7 @@ describe("buildSeat", () => {
         seat.filter((line) => line.startsWith("- Standing permissions from the owner:")),
         ['- Standing permissions from the owner: "Send the Friday dispatch summary".'],
       );
-    }).pipe(Effect.provide(Persistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+    }).pipe(Effect.provide(Persistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
   );
 
   it.effect("says how many people the People list leaves out, and where to read them", () =>
@@ -82,7 +82,7 @@ describe("buildSeat", () => {
       yield* sql`UPDATE kin_people SET removed_at = '2026-11-16T00:00:00.000Z'
         WHERE person_id IN ('person-25', 'person-26')`;
       assert.notInclude((yield* seat(true)).team.join("\n"), "more: people_read");
-    }).pipe(Effect.provide(Persistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+    }).pipe(Effect.provide(Persistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
   );
   it.effect("keeps live work and status out of the standing key and lists them now", () =>
     Effect.gen(function* () {
@@ -135,6 +135,6 @@ describe("buildSeat", () => {
       expect(later.now).toContain(
         '- "Arjun Rao": leads Tidewater Freight port sync; off now; 2 open, 1 late; on "Audit the Tidewater Freight port manifest"',
       );
-    }).pipe(Effect.provide(Persistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+    }).pipe(Effect.provide(Persistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
   );
 });

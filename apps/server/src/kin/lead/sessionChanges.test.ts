@@ -3,7 +3,7 @@ import { KinAgentId, KinChatId, KinOrgId, KinWakeupId } from "@t3tools/contracts
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KinConnectionsToolkit } from "../connections/mcp.ts";
 import { KinDocumentToolkit } from "../gendocs/mcp.ts";
 import { KinChatToolkit } from "../mcp/KinChatToolkit.ts";
@@ -30,7 +30,7 @@ const chatId = KinChatId.make("owner-chat");
 const wakeupId = KinWakeupId.make("owner-turn");
 const now = Date.UTC(2026, 10, 26, 14, 5);
 const layer = KinPersistence.layer.pipe(
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
   withFixtureClock(now),
 );
 const from = {

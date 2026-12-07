@@ -189,7 +189,6 @@ import {
   kinApplyMention,
   kinMemberNames,
   kinMentionQuery,
-  kinMentionsIn,
   type KinMentionCandidate,
 } from "@t3tools/client-runtime/kin/kinGroups";
 import { deliverKinOutbox, kinLocalPreviews, kinOutbox, startKinOutbox } from "./kinOutbox";
@@ -1114,7 +1113,6 @@ function KinChatFeed(props: {
       chatId: props.chatId,
       body,
       ...(attachments.length > 0 ? { attachments } : {}),
-      mentions: kinMentionsIn(body, props.mentionable),
       ...(refs.length > 0 ? { refs } : {}),
     });
     if (queued._tag !== "queued") return queued._tag;

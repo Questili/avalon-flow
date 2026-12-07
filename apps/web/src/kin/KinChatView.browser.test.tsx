@@ -427,7 +427,7 @@ describe("sending from a chat", () => {
     await userEvent.click(page.getByRole("button", { name: "Submit message" }));
     await expect.element(box).toHaveValue("");
     await expect.element(box).toHaveFocus();
-    expect(host.sends).toHaveLength(1);
+    await expect.poll(() => host.sends).toHaveLength(1);
   });
 
   it("shows the host's refusal on the message, and Edit puts its words back in the box", async () => {

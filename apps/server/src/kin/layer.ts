@@ -1,3 +1,4 @@
+import { backgroundLoopsEnabled } from "./backgroundLoops.ts";
 import * as ReplayHttp from "./replay/http.ts";
 import { isSealed } from "./replay/sealed.ts";
 import * as KinScheduled from "./scheduled/KinScheduled.ts";
@@ -282,7 +283,19 @@ const enabled = Layer.effect(
       (core) => KinWhy.layer.pipe(Layer.provideMerge(core)),
     ),
   ),
-  Layer.provide(SealedScheduler.layer),
+  Layer.provide(
+    Layer.unwrap(
+      Effect.gen(function* () {
+        if ((yield* isSealed) || (yield* backgroundLoopsEnabled)) {
+          return SealedScheduler.layer;
+        }
+        const noopScheduler: typeof SealedScheduler.layer = Layer.succeed(Scheduler.Scheduler, {
+          register: Effect.fn("Kin.skipBackgroundScheduler")(() => Effect.void),
+        });
+        return noopScheduler;
+      }),
+    ),
+  ),
   // Everything Kin builds above reads the time from here: a play-test's moved clock in dev.
   Layer.provide(DevClock.layer),
   // The server's own instance: layers are shared by reference.

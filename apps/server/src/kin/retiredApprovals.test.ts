@@ -18,7 +18,7 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Sqlite from "../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "./persistence/migratedSqlite.testkit.ts";
 import { KinIdentity } from "./chat/KinIdentity.ts";
 import * as KinPersistence from "./persistence/KinPersistence.ts";
 import { makeKinRetiredApprovalHandlers } from "./retiredApprovals.ts";
@@ -126,6 +126,6 @@ it.effect(
       });
     }).pipe(
       Effect.scoped,
-      Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+      Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()))),
     ),
 );

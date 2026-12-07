@@ -5,7 +5,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Chat from "../chat/layer.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import * as KinPulse from "./KinPulse.ts";
@@ -27,7 +27,7 @@ const DAY = 24 * HOUR;
 const MONDAY = B + DAY + 8 * HOUR;
 const stamp = "2026-10-01T00:00:00.000Z";
 
-const chatLayer = Chat.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+const chatLayer = Chat.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
 const shellLayer = KinShell.layer.pipe(Layer.provideMerge(chatLayer));
 
 interface Entry {

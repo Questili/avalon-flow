@@ -43,6 +43,7 @@ import { KinRefreshHub } from "../chat/KinRefreshHub.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer } from "../chat/WakeupAuthority.testkit.ts";
+import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import * as Kin from "../layer.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import * as Retirement from "../lead/Retirement.ts";
@@ -190,6 +191,7 @@ const run = <A, E>(test: (ctx: Ctx) => Effect.Effect<A, E, SqlClient.SqlClient |
         Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
         Layer.provideMerge(environment),
         Layer.provideMerge(authorityLayer),
+        Layer.provide(withoutBackgroundLoops),
       ),
     ),
   );

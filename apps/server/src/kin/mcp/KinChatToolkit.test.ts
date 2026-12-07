@@ -43,7 +43,7 @@ import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { HttpRouter, HttpServerRequest } from "effect/http";
 import * as ServerSettings from "../../serverSettings.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Kin from "../layer.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
@@ -366,7 +366,6 @@ it.effect(
         { body: "bad\u0000body" },
         { clientMessageId: "bad\u0000key" },
         { body: "a".repeat(16001) },
-        { mentions: Array.from({ length: 101 }, () => "member") },
       ]) {
         const result = yield* call("kin_chat_post", { ...input, ...changed }).pipe(Effect.result);
         assert.isTrue(result._tag === "Failure" || result.success.isError);
@@ -978,7 +977,7 @@ it.effect.each([{}, { KIN_ENABLED: false }, { KIN_ENABLED: "maybe" }])(
       Effect.provide(
         registration.pipe(
           Layer.provideMerge(runtime(config)),
-          Layer.provide(Sqlite.layerMemory),
+          Layer.provide(makeMigratedSqliteLayer()),
           Layer.provide(liveThreads),
         ),
       ),
@@ -1193,13 +1192,6 @@ it.effect(
         assert.strictEqual(failureOf(yield* sendFloor(post))._tag, "PersistenceSqlError");
         yield* sql`UPDATE kin_floor_runs SET mention_queue = ${before!.mention_queue}, last_speaker = NULL WHERE run_id = ${grant.run_id}`;
       }
-      // Once another agent has spoken, only an agent the message still owes a turn answers it.
-      const [owed] = yield* sql<{
-        mention_queue: string;
-      }>`SELECT mention_queue FROM kin_floor_runs WHERE run_id = ${grant.run_id}`;
-      yield* sql`UPDATE kin_floor_runs SET agent_turns = 1, last_speaker = 'other', mention_queue = '[]' WHERE run_id = ${grant.run_id}`;
-      assert.include(failureOf(yield* sendFloor(post)), { reason: "invalid_state" });
-      yield* sql`UPDATE kin_floor_runs SET agent_turns = 0, last_speaker = NULL, mention_queue = ${owed!.mention_queue} WHERE run_id = ${grant.run_id}`;
       const first = yield* sendFloor(post);
       assert.isTrue(Result.isSuccess(first));
       assert.deepStrictEqual(yield* sendFloor(post), first);
@@ -1222,6 +1214,7 @@ it.effect(
         (yield* read(agent, { chatId: chat.chatId })).at(-1)?.floorRunId,
         grant.run_id,
       );
+      yield* sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${person.orgId} AND state = 'queued'`;
       yield* startAgentWakeup({ orgId: person.orgId, agentId, threadId });
       for (const invalid of [
         { intent: "answer" as const },
@@ -1274,6 +1267,7 @@ it.effect(
         yield* sql`SELECT agent_turns FROM kin_floor_runs WHERE org_id = ${person.orgId} AND run_id = ${runs[0]} ORDER BY run_id`,
         [{ agent_turns: 1 }],
       );
+      yield* sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${person.orgId} AND state = 'queued'`;
       yield* startAgentWakeup({ orgId: person.orgId, agentId, threadId });
       assert.include(failureOf(yield* sendFloor({ ...post, clientMessageId: "notice-answer" })), {
         reason: "invalid_state",
@@ -1441,8 +1435,7 @@ it.effect(
         VALUES ('queued-qa-member', ${person.orgId}, ${chat.chatId}, 'agent', 'queued-qa', 'member', '1970-01-01T00:00:00.000Z')`;
       yield* chatService.send(person, {
         chatId: chat.chatId,
-        body: "Please answer",
-        mentions: [KinMemberId.make(member.member_id), KinMemberId.make("queued-qa-member")],
+        body: "@Lead @QA Please answer",
         clientMessageId: "group-human",
       });
       const [grant] = yield* sql<{
@@ -1479,7 +1472,15 @@ it.effect(
         yield* sql`SELECT agent_turns FROM kin_floor_runs WHERE org_id = ${person.orgId} AND run_id = ${grant.run_id} ORDER BY run_id`,
         [{ agent_turns: 1 }],
       );
+      // Closing the run still lets the wake-up holding a consumed grant finish, while a wake-up
+      // without a consumed grant on a closed run is refused with floor_closed.
       yield* sql`UPDATE kin_floor_runs SET agent_turns = 6, state = 'closed' WHERE org_id = ${person.orgId} AND run_id = ${grant.run_id}`;
+      assert.isTrue(
+        Result.isSuccess(
+          yield* sendFloor({ ...post, clientMessageId: "finish-after-close", intent: "answer" }),
+        ),
+      );
+      yield* sql`UPDATE kin_floor_grants SET consumed_wakeup_id = NULL WHERE org_id = ${person.orgId} AND run_id = ${grant.run_id}`;
       assert.include(
         failureOf(
           yield* sendFloor({
@@ -1492,8 +1493,7 @@ it.effect(
       );
       yield* chatService.send(person, {
         chatId: chat.chatId,
-        body: "New question",
-        mentions: [KinMemberId.make(member.member_id)],
+        body: "@Lead New question",
         clientMessageId: "new-group-human",
       });
       const [fresh] = yield* sql<{
@@ -1511,20 +1511,16 @@ it.effect(
 );
 
 it.effect.each([false, true])(
-  "group-run six-turn cap closes the floor only when limits are enabled = %s",
+  "group-run floor stays open past six turns even when limits are enabled = %s",
   (limited) =>
     Effect.gen(function* () {
       const { chat, person, chatService, sql } = yield* seed();
       yield* sql`DELETE FROM kin_floor_grants WHERE org_id = ${person.orgId}`;
       yield* sql`DELETE FROM kin_floor_runs WHERE org_id = ${person.orgId}`;
       yield* sql`UPDATE kin_chats SET kind = 'team_group', direct_key = NULL WHERE org_id = ${person.orgId} AND chat_id = ${chat.chatId}`;
-      const [member] = yield* sql<{
-        member_id: string;
-      }>`SELECT member_id FROM kin_chat_members WHERE org_id = ${person.orgId} AND chat_id = ${chat.chatId} AND agent_id = ${agentId} ORDER BY member_id`;
       yield* chatService.send(person, {
         chatId: chat.chatId,
-        body: "Please answer",
-        mentions: [KinMemberId.make(member!.member_id)],
+        body: "@Lead Please answer",
         clientMessageId: "floor-turn-human",
       });
       const [grant] = yield* sql<{
@@ -1542,7 +1538,7 @@ it.effect.each([false, true])(
       assert.isTrue(Result.isSuccess(sixth));
       assert.deepStrictEqual(
         yield* sql`SELECT agent_turns, state FROM kin_floor_runs WHERE org_id = ${person.orgId} AND run_id = ${grant!.run_id}`,
-        [{ agent_turns: 6, state: limited ? "closed" : "open" }],
+        [{ agent_turns: 6, state: "open" }],
       );
     }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
 );

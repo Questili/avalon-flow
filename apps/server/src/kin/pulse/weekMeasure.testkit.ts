@@ -4,10 +4,12 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 
-export const measureLayer = KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+export const measureLayer = KinPersistence.layer.pipe(
+  Layer.provideMerge(makeMigratedSqliteLayer()),
+);
 export const orgId = KinOrgId.make("ambermill");
 export const ownerChat = KinChatId.make("owner-chat");
 export const coOwnerChat = KinChatId.make("co-owner-chat");

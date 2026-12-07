@@ -11,7 +11,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 import { buildSchema, parse, validate } from "graphql";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { ghApiOutput, ghApiStderr } from "../github/fakeGitHub.ts";
 import { type ApiRequest, KinGitHubApi, parseGhApi } from "../github/GitHubWatch.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
@@ -118,7 +118,7 @@ const graphql = (request: ApiRequest): FakeAnswer => {
 };
 
 const database = KinPersistence.layer.pipe(
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
 );
 

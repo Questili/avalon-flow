@@ -42,6 +42,7 @@ import { KinGroups } from "../chat/KinGroups.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer, startAgentWakeup } from "../chat/WakeupAuthority.testkit.ts";
+import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import * as Kin from "../layer.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import { KinApnsTransport, type KinApnsPush } from "../push/Apns.ts";
@@ -172,6 +173,7 @@ const makeLayer = (journal: string[] = []) =>
     ),
     Layer.provideMerge(authorityLayer),
     Layer.provideMerge(kinSecretsTest),
+    Layer.provide(withoutBackgroundLoops),
   );
 
 const layer = makeLayer();

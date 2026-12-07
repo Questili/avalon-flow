@@ -173,7 +173,7 @@ export const SHARED_TOOLS = {
   people_update: "allowed",
   // Only the speaker's own date, in their own direct chat with this agent (`setAway`).
   away_set: "allowed",
-  // Only to an agent in the group asked in (`KinHandoff.passInRoom`).
+  // Only a teammate's own direct-chat message (`KinHandoff.passOn`); group turns are refused.
   kin_hand_off: "allowed",
   // Posts only the person's own stored words in their own direct chat; nothing of this turn.
   kin_take_private: "allowed",

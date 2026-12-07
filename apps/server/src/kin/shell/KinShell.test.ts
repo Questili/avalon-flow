@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as RefreshHub from "../chat/KinRefreshHub.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { KIN_OWNER_LEVEL, type KinViewer, viewerOfPeople } from "../work/teamView.ts";
@@ -17,7 +17,7 @@ import { shellFor } from "./listSections.ts";
 const layer = KinShell.layer.pipe(
   Layer.provideMerge(RefreshHub.layer),
   Layer.provideMerge(KinPersistence.layer),
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
 );
 const orgId = KinOrgId.make("ambermill");
 const decodeSet = Schema.decodeEffect(KinShellRpcs[0].payloadSchema);
