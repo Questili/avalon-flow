@@ -335,8 +335,11 @@ const views: Readonly<Record<string, RecipeView>> = {
     text: "Your profile",
     alongside: [{ text: "Working hours", inViewport: true }],
   }),
-  "promises.no-source": inView(client, [seek("Send the next print proof")], {
+  "promises.no-source": inView(client, [], {
     text: "Send the next print proof",
+    scroll: "down",
+    unobscured: true,
+    rendered: { text: "Send the next print proof", minimumHeight: 14 },
     withoutText: ["Promised at the winter print fair", "Open the conversation"],
   }),
   "promises.note-source": inView(client, [seek("Promised at the winter print fair")], {
