@@ -3,8 +3,10 @@ import { KIN_CARD_REREAD_COPY } from "@t3tools/client-runtime/kin/kinChoicePrese
 import { makeKinFixtureMessages } from "@t3tools/client-runtime/kin/kinChatFixtures";
 import {
   EnvironmentId,
+  KinMemberId,
   KinMessageId,
   KinPersonId,
+  ThreadId,
   type KinMessage,
   type KinWidget,
   type KinWidgetsActInput,
@@ -16,7 +18,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
-import { KinMessageRow } from "./KinMessageRows";
+import { KinMessageRow, KinReplyFooter } from "./KinMessageRows";
 
 const state = vi.hoisted(() => ({
   /** What `kin.asks.get` gives this reader, by ask id; any other id is a line. */
@@ -151,6 +153,42 @@ describe("Kin's morning page in a chat", () => {
     expect(text).not.toContain("##");
     expect(text).not.toContain("- Corran");
     expect(text).not.toContain("Clients:");
+  });
+});
+
+// Ambermill, invented: the lead's page names a client only in its bold title.
+describe("an agent's page that names a client only in a title", () => {
+  it("keeps a reachable Open link under it, since a title draws as a fold button, not a link", async () => {
+    const reply: KinMessage = {
+      ...makeKinFixtureMessages(1)[0]!,
+      messageId: KinMessageId.make("kin-lead-harbourline-1"),
+      author: {
+        _tag: "agent",
+        agentId: "lead",
+        memberId: KinMemberId.make("member-lead"),
+        ownerPersonId: zoya,
+        threadId: ThreadId.make("thread-lead"),
+      },
+      kind: "text",
+      status: "posted",
+      form: null,
+      body: "**Harbourline**\n\nThe launch moved to Friday.",
+      links: [
+        { text: "Harbourline", to: { _tag: "record", key: "C-2", kind: "client" }, note: null },
+      ],
+    } as KinMessage;
+    await using _screen = await render(
+      <KinReplyFooter
+        message={reply}
+        environmentId={EnvironmentId.make("env-1")}
+        orgId="ambermill"
+        connected
+      />,
+    );
+    const open = page.getByRole("link", { name: "Open Harbourline" });
+    await expect.element(open).toBeVisible();
+    await userEvent.tab();
+    await expect.element(open).toHaveFocus();
   });
 });
 

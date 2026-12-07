@@ -147,6 +147,28 @@ describe("kinReplyFooterButtons", () => {
     ).toEqual(["Open Harbourline", "Open W-3", "Open Meera"]);
   });
 
+  it("keeps a button for a name a page draws only as a bold or # section title", () => {
+    expect(
+      footer(
+        said("**Harbourline**\n\nThe launch moved to Friday.\n\n## Logo files\n\nSent today.", [
+          client("Harbourline", "C-2"),
+          task("Logo files", "W-3"),
+        ]),
+      ),
+    ).toEqual(["Open Harbourline", "Open Logo files"]);
+  });
+
+  it("counts a name a page writes in a section's words as linked, under any title", () => {
+    expect(
+      footer(
+        said(
+          "**Harbourline**\n\nHarbourline moved the launch.\n\n**Today**\n\nThe logo files are sent.",
+          [client("Harbourline", "C-2"), task("logo files", "W-3")],
+        ),
+      ),
+    ).toEqual([]);
+  });
+
   it("counts a target linked in any bubble of the reply as linked", () => {
     const first = said("W-3 is done.", [task("W-3")]);
     const last = said("The logo files went to the client.", [task("Logo files", "W-3")]);

@@ -80,7 +80,7 @@ export function kinReplyButtons(
     .map(({ rank: _rank, ...button }) => button);
 }
 
-type Reply = Parameters<typeof kinReplyButtons>[0] & Pick<KinMessage, "body">;
+type Reply = Parameters<typeof kinReplyButtons>[0] & Parameters<typeof kinUnplacedLinks>[0];
 
 /**
  * The buttons a reply still needs under it on the web, where its words are links: only for what no
@@ -88,12 +88,12 @@ type Reply = Parameters<typeof kinReplyButtons>[0] & Pick<KinMessage, "body">;
  */
 export function kinReplyFooterButtons(
   message: Reply,
-  words: ReadonlyArray<Pick<KinMessage, "body" | "links">> = [message],
+  words: ReadonlyArray<Parameters<typeof kinUnplacedLinks>[0]> = [message],
 ): ReadonlyArray<KinReplyButton> {
   const inline = new Set<string>();
   const rest: Array<KinMessageLink> = [];
   for (const one of words) {
-    const unplaced = new Set(kinUnplacedLinks(one.body, one.links));
+    const unplaced = new Set(kinUnplacedLinks(one));
     for (const link of one.links ?? [])
       if (unplaced.has(link)) rest.push(link);
       else inline.add(idOf(link.to));

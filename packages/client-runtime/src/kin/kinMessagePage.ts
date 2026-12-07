@@ -133,29 +133,39 @@ export function kinLinkedMarkdown(
   return out + body.slice(from);
 }
 
-const HEADING = /^[ \t]{0,3}#{1,6}\s[^\n]*$/gm;
+/**
+ * The stretches of words a message draws, each linked on its own: a bubble's body, or a page's
+ * lead and sections without their headings and figures, as `KinMessagePage` cuts them.
+ */
+function kinDrawnWords(message: Shaped & Pick<KinMessage, "progress">): ReadonlyArray<string> {
+  if (message.progress === true || kinMessageLayout(message) === "bubble") return [message.body];
+  const view = kinPageView(message.body, kinIsBrief(message.body, message.form));
+  return [view.lead, ...view.sections.map((section) => section.markdown)].flatMap((text) =>
+    text === null
+      ? []
+      : kinDocParts(text).flatMap((part) => (part.type === "text" ? [part.text] : [])),
+  );
+}
 
 /**
- * The links `kinLinkedMarkdown` cannot place in the body's words, so nothing in the text opens
- * them. A heading counts as no place: a page draws its headings as plain titles.
+ * The links nothing in a message's drawn words opens: `kinLinkedMarkdown` finds no free place for
+ * them in any stretch `kinDrawnWords` gives, so a name only in a page's heading counts as unplaced.
  */
 export function kinUnplacedLinks(
-  body: string,
-  links: ReadonlyArray<KinMessageLink> | undefined,
+  message: Shaped & Pick<KinMessage, "progress" | "links">,
 ): ReadonlyArray<KinMessageLink> {
+  const links = message.links;
   if (links === undefined || links.length === 0) return [];
-  const placed = new Set(placeLinks(body, links, [HEADING]).map((one) => one.index));
+  const placed = new Set(
+    kinDrawnWords(message).flatMap((words) => placeLinks(words, links).map((one) => one.index)),
+  );
   return links.filter((_, index) => !placed.has(index));
 }
 
-/** Where each link goes: the first place its text is written outside code, links and `skip`. */
-function placeLinks(
-  body: string,
-  links: ReadonlyArray<KinMessageLink>,
-  skip: ReadonlyArray<RegExp> = [],
-) {
+/** Where each link goes: the first place its text is written outside code and links. */
+function placeLinks(body: string, links: ReadonlyArray<KinMessageLink>) {
   const taken: Array<{ at: number; end: number; index: number }> = [];
-  for (const pattern of [FENCED, INLINE_CODE, MARKDOWN_LINK, BARE_URL, ...skip])
+  for (const pattern of [FENCED, INLINE_CODE, MARKDOWN_LINK, BARE_URL])
     for (const match of body.matchAll(pattern))
       taken.push({ at: match.index, end: match.index + match[0].length, index: -1 });
   const free = (at: number, end: number) => taken.every((one) => end <= one.at || at >= one.end);
