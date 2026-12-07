@@ -231,11 +231,12 @@ const tool = (
   ordinal: number,
   name: string,
   runId: RunId,
+  input: unknown = {},
 ): OrchestrationV2TurnItem => ({
   ...base(id, ordinal, runId),
   type: "dynamic_tool",
   toolName: name,
-  input: {},
+  input,
 });
 const failure = (
   id: string,
@@ -710,22 +711,25 @@ it.effect(
       });
       const answer = "The inventory is ready. We can ship the first batch today.";
       const last = "Pick one below.";
-      const proxiedDoc: OrchestrationV2TurnItem = {
-        ...tool("doc", 1, "mcp__t3-code__tool_call", runId),
-        input: { name: "doc_create", arguments: { title: "Batch plan" } },
-      };
-      const proxiedMail: OrchestrationV2TurnItem = {
-        ...tool("mail", 2, "mcp__t3-code__tool_call", runId),
-        input: {
-          name: "kin_connection_call",
-          arguments: { connection: "google", tool: "mail_send" },
-        },
-      };
-      const proxiedAsk: OrchestrationV2TurnItem = {
-        ...tool("ask", 4, "mcp__t3-code__tool_call", runId),
-        input: { name: "kin_ask", arguments: { question: "Which route should we choose?" } },
-      };
-      fake.items = [proxiedDoc, proxiedMail, text("a", 3, answer, runId), proxiedAsk, text("b", 5, last, runId)];
+      const proxiedDoc = tool("doc", 1, "mcp__t3-code__tool_call", runId, {
+        name: "doc_create",
+        arguments: { title: "Batch plan" },
+      });
+      const proxiedMail = tool("mail", 2, "mcp__t3-code__tool_call", runId, {
+        name: "kin_connection_call",
+        arguments: { connection: "google", tool: "mail_send" },
+      });
+      const proxiedAsk = tool("ask", 4, "mcp__t3-code__tool_call", runId, {
+        name: "kin_ask",
+        arguments: { question: "Which route should we choose?" },
+      });
+      fake.items = [
+        proxiedDoc,
+        proxiedMail,
+        text("a", 3, answer, runId),
+        proxiedAsk,
+        text("b", 5, last, runId),
+      ];
       const all = yield* Context.get(services, KinChatHub).subscribeAll;
       const waitLabel = (expected: string) =>
         all.pipe(
@@ -755,10 +759,10 @@ it.effect(
       yield* Queue.offer(fake.live, itemEvent({ ...proxiedAsk, status: "running" }));
       yield* Fiber.join(askLine);
       yield* complete;
-      assert.deepStrictEqual(
-        (yield* posted).map((row) => row.body).filter(Boolean),
-        [answer, last],
-      );
+      assert.deepStrictEqual((yield* posted).map((row) => row.body).filter(Boolean), [
+        answer,
+        last,
+      ]);
     }).pipe(Effect.provide(layer)),
 );
 

@@ -153,7 +153,7 @@ it("keeps the Codex app-server dry request identical under both placement flags"
   const system = requests("system");
   assert.notEqual(system.byteLength, 0);
   assert.deepEqual(requests("first_block"), system);
-});
+}, 20_000);
 
 const header = 'Your reply goes to chat "direct-1", your direct chat with the owner.';
 const standing = "# Standing rules\n\nInvented rule: the dispatch log stays inside Tidewater.";

@@ -491,14 +491,16 @@ it("gives a Kin lead Claude Code's tools and T3's lead tools only in a turn with
     [...base(kinSession).nativeTools, ...base(kinSession).deferred].map((tool) => tool.name);
   const [before, after] = [names(false), names(true)];
   assert.notInclude(before, "mcp__t3-code__delegate_task");
-  // Only Kin's core loads up front; T3's tools wait to be searched for.
+  // Only Kin's core loads up front; other tools wait to be searched for.
   const upFront = base(true).nativeTools.map((tool) => tool.name);
-  assert.notInclude(upFront, "mcp__t3-code__records_query");
-  assert.notInclude(upFront, "mcp__t3-code__record_create");
+  assert.include(upFront, "mcp__t3-code__records_query");
+  assert.include(upFront, "mcp__t3-code__record_create");
+  assert.include(upFront, "mcp__t3-code__kin_ask");
   assert.include(upFront, "mcp__t3-code__tool_search");
   assert.include(upFront, "mcp__t3-code__tool_call");
   assert.include(upFront, "mcp__t3-code__kin_skip");
   assert.include(upFront, "mcp__t3-code__kin_send");
+  assert.notInclude(upFront, "mcp__t3-code__doc_create");
   assert.notInclude(upFront, "mcp__t3-code__delegate_task");
   assert.isFalse(before.some((name) => name.endsWith("Bash")));
   for (const name of ["mcp__t3-code__delegate_task", "mcp__t3-code__task_status"])

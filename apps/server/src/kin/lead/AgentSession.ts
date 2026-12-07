@@ -43,7 +43,8 @@ import { BILLS_REFUSAL, BILLS_THREAD_PREFIX, BILLS_TOOLS } from "./billsOnly.ts"
 import { TRIAGE_REFUSAL, TRIAGE_THREAD_PREFIX, TRIAGE_TOOLS } from "./outsideTriage.ts";
 import { REVIEW_SEARCH_REFUSAL, REVIEW_THREAD_PREFIX, REVIEW_TOOLS } from "./outsideReview.ts";
 import { CODING_T3_TOOLS, isEngineeringDomain, LEAD_T3_TOOLS } from "./t3Tools.ts";
-import { isDiscoveryTool, leadToolNames, leadToolSummaries } from "./toolCatalog.ts";
+import { isDiscoveryTool } from "./toolCatalog.ts";
+import { leadToolNames, leadToolSummaries } from "./leadToolIndex.ts";
 import { KinFiles } from "../files/KinFiles.ts";
 import { wakeupOfRuns } from "../chat/wakeupRuns.ts";
 import { isSocialTool } from "../social/mcp.ts";

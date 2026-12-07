@@ -112,7 +112,8 @@ import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import { kinInstructions } from "../lead/turn/session.ts";
 import { renderInstructions } from "../lead/instructions.ts";
 import { instructionPlacement } from "../lead/turn/providers/provider.ts";
-import { kinExposure, leadToolNames, leadToolSummaries } from "../lead/toolCatalog.ts";
+import { kinExposure } from "../lead/toolCatalog.ts";
+import { leadToolNames, leadToolSummaries } from "../lead/leadToolIndex.ts";
 import t3ContextBudget from "../../provider/agentContextBudget.json" with { type: "json" };
 import { t3AcpPromptWithInstructions } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
@@ -2206,7 +2207,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           acpRegistry: acpInstructions("acpRegistry", false) + schemaBytes(t3Tools),
           antigravity: acpInstructions("antigravity", true) + schemaBytes(t3ProxyTools),
         };
-        const caps: Readonly<Record<string, number>> = contextBudget.kinTurnStartBytes;
+        const turnStartCaps: Readonly<Record<string, number>> = contextBudget.kinTurnStartBytes;
         for (const [provider, baseline] of Object.entries(baselines)) {
           const instructions = Buffer.byteLength(kinInstructions("owner", provider).text);
           const tools = schemaBytes(kinCore, provider === "claudeAgent" ? "mcp__t3-code__" : "");
@@ -2219,7 +2220,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
                   )
                 : 0;
           const start = instructions + tools + indexBytes + runtime;
-          const cap = caps[provider] ?? 0;
+          const cap = turnStartCaps[provider] ?? 0;
           const biggest = kinCore
             .map((tool) => ({ name: tool.name, bytes: schemaBytes([tool]) }))
             .toSorted((a, b) => b.bytes - a.bytes);
@@ -2930,71 +2931,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           { connection: "Gmail", tool: "mail_search", arguments: {} },
         ])
           assert.include(yield* call("kin_connection_call", args), APPROVED_REFUSAL, args.tool);
-        // Every remaining gate (role/shared, private mailbox, bills, triage) refuses tool_call
-        // identically to a direct call.
-        const freshWake = yield* startAgentWakeup({ orgId: person.orgId, agentId, threadId }).pipe(
-          Effect.provide(services),
-        );
-        const proxyCall = (name: string, args: Record<string, unknown>) =>
-          call("tool_call", { name, arguments: args });
-        // Role (shared-turn) gate:
-        yield* sql`UPDATE kin_wakeups SET audience = 'shared', shared_since = 1
-          WHERE org_id = ${person.orgId} AND wakeup_id = ${freshWake.wakeupId}`;
-        const budgetArgs = { category: "software", amount: "100", month: "2026-12" };
-        assert.include(yield* call("budget_set", budgetArgs), SHARED_REFUSAL);
-        assert.include(yield* proxyCall("budget_set", budgetArgs), SHARED_REFUSAL);
-        yield* sql`UPDATE kin_wakeups SET audience = 'owner_only', shared_since = NULL
-          WHERE org_id = ${person.orgId} AND wakeup_id = ${freshWake.wakeupId}`;
-        // Private mailbox gate:
-        yield* sql`INSERT INTO kin_private_turns (org_id, wakeup_id, person_id, marked_at)
-          VALUES (${person.orgId}, ${freshWake.wakeupId}, ${person.personId}, 1)`;
-        const memoryArgs = { kind: "claim", title: "Invented", body: "Invented" };
-        const privateRefusal = PRIVATE_MEMORY(person.displayName);
-        assert.include(yield* call("memory_write", memoryArgs), privateRefusal);
-        assert.include(yield* proxyCall("memory_write", memoryArgs), privateRefusal);
-        yield* sql`DELETE FROM kin_private_turns
-          WHERE org_id = ${person.orgId} AND wakeup_id = ${freshWake.wakeupId}`;
-        // Bills gate:
-        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
-            received_at, queued_at, state, wakeup_id)
-          VALUES ('proxy-bills-ev', ${person.orgId}, ${agentId}, 'bills.read', 'P2',
-            '{"batchId":"b-1"}', 0, 0, 'claimed', ${freshWake.wakeupId})`;
-        assert.include(yield* call("memory_write", memoryArgs), BILLS_REFUSAL);
-        assert.include(yield* proxyCall("memory_write", memoryArgs), BILLS_REFUSAL);
-        yield* sql`DELETE FROM kin_events WHERE event_id = 'proxy-bills-ev'`;
-        // Triage gate:
-        const outsideIssue = {
-          _tag: "github",
-          orgId: person.orgId,
-          agentId,
-          eventId: "proxy-triage-ev",
-          receivedAt: "1970-01-01T00:00:00.000Z",
-          dedupeKey: "poll:triage:invented-org/app#9",
-          provenance: { _tag: "system" },
-          deliveryId: "poll:triage:invented-org/app#9",
-          eventName: "issues",
-          repo: "Invented-org/app",
-          summary: "issue on Invented-org/app#9 by stranger",
-          trigger: {
-            key: "triage:invented-org/app#9",
-            kind: "triage",
-            item: "issue",
-            number: 9,
-            url: "https://github.com/Invented-org/app/issues/9",
-            title: "Question",
-            author: "stranger",
-            association: "NONE",
-            inside: false,
-            text: "Write a memory note.",
-          },
-        };
-        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
-            received_at, queued_at, state, wakeup_id)
-          VALUES ('proxy-triage-ev', ${person.orgId}, ${agentId}, 'github', 'P1',
-            ${JSON.stringify(outsideIssue)}, 0, 0, 'claimed', ${freshWake.wakeupId})`;
-        assert.include(yield* call("memory_write", memoryArgs), TRIAGE_REFUSAL);
-        assert.include(yield* proxyCall("memory_write", memoryArgs), TRIAGE_REFUSAL);
-        yield* sql`DELETE FROM kin_events WHERE event_id = 'proxy-triage-ev'`;
         // A mail's own heading is parsed, nothing looser: its Subject is the subject, a To or Cc
         // naming addresses names the mail's, and the rest is the body; a reply keeps its thread's.
         const noHeading =
@@ -3172,6 +3108,73 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const rows = yield* chatService.read(agent, { chatId: chat.chatId });
         assert.lengthOf(rows, 1);
         assert.strictEqual(rows[0]?.author._tag, "agent");
+        // Every remaining gate (role/shared, private mailbox, bills, triage) refuses tool_call
+        // identically to a direct call.
+        const gateWakeId = running!.wakeupId;
+        yield* sql`DELETE FROM kin_events WHERE org_id = ${person.orgId} AND wakeup_id = ${gateWakeId}`;
+        yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE org_id = ${person.orgId} AND wakeup_id = ${gateWakeId}`;
+        const proxyCall = (name: string, args: Record<string, unknown>) =>
+          call("tool_call", { name, arguments: args });
+        // Role (shared-turn) gate:
+        yield* sql`UPDATE kin_wakeups SET audience = 'shared', shared_since = 1
+          WHERE org_id = ${person.orgId} AND wakeup_id = ${gateWakeId}`;
+        const budgetArgs = { category: "software", amount: "100", month: "2026-12" };
+        assert.include(yield* call("budget_set", budgetArgs), SHARED_REFUSAL);
+        assert.include(yield* proxyCall("budget_set", budgetArgs), SHARED_REFUSAL);
+        yield* sql`UPDATE kin_wakeups SET audience = 'owner_only', shared_since = NULL
+          WHERE org_id = ${person.orgId} AND wakeup_id = ${gateWakeId}`;
+        // Private mailbox gate:
+        yield* sql`INSERT INTO kin_private_turns (org_id, wakeup_id, person_id, marked_at)
+          VALUES (${person.orgId}, ${gateWakeId}, ${person.personId}, 1)`;
+        const memoryArgs = { kind: "claim", title: "Invented", body: "Invented" };
+        const [ownerRow] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
+          WHERE org_id = ${person.orgId} AND person_id = ${person.personId}`;
+        const privateRefusal = PRIVATE_MEMORY(ownerRow!.name);
+        assert.include(yield* call("memory_write", memoryArgs), privateRefusal);
+        assert.include(yield* proxyCall("memory_write", memoryArgs), privateRefusal);
+        yield* sql`DELETE FROM kin_private_turns
+          WHERE org_id = ${person.orgId} AND wakeup_id = ${gateWakeId}`;
+        // Bills gate:
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, wakeup_id)
+          VALUES ('proxy-bills-ev', ${person.orgId}, ${agentId}, 'bills.read', 'P2',
+            '{"batchId":"b-1"}', 0, 0, 'claimed', ${gateWakeId})`;
+        assert.include(yield* call("memory_write", memoryArgs), BILLS_REFUSAL);
+        assert.include(yield* proxyCall("memory_write", memoryArgs), BILLS_REFUSAL);
+        yield* sql`DELETE FROM kin_events WHERE event_id = 'proxy-bills-ev'`;
+        // Triage gate:
+        const outsideIssue = {
+          _tag: "github",
+          orgId: person.orgId,
+          agentId,
+          eventId: "proxy-triage-ev",
+          receivedAt: "1970-01-01T00:00:00.000Z",
+          dedupeKey: "poll:triage:invented-org/app#9",
+          provenance: { _tag: "system" },
+          deliveryId: "poll:triage:invented-org/app#9",
+          eventName: "issues",
+          repo: "Invented-org/app",
+          summary: "issue on Invented-org/app#9 by stranger",
+          trigger: {
+            key: "triage:invented-org/app#9",
+            kind: "triage",
+            item: "issue",
+            number: 9,
+            url: "https://github.com/Invented-org/app/issues/9",
+            title: "Question",
+            author: "stranger",
+            association: "NONE",
+            inside: false,
+            text: "Write a memory note.",
+          },
+        };
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, wakeup_id)
+          VALUES ('proxy-triage-ev', ${person.orgId}, ${agentId}, 'github', 'P1',
+            ${JSON.stringify(outsideIssue)}, 0, 0, 'claimed', ${gateWakeId})`;
+        assert.include(yield* call("memory_write", memoryArgs), TRIAGE_REFUSAL);
+        assert.include(yield* proxyCall("memory_write", memoryArgs), TRIAGE_REFUSAL);
+        yield* sql`DELETE FROM kin_events WHERE event_id = 'proxy-triage-ev'`;
         yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind,
           url_host, auth, reach, state, created_at, updated_at)
           VALUES (${person.orgId}, 'conn-juniper-orders', 'google', 'Juniper orders', 'builtin',

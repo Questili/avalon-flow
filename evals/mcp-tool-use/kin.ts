@@ -14,12 +14,8 @@ import {
   isProviderNativeImageAttachment,
   providerMessageTextWithAttachmentPaths,
 } from "@t3tools/provider-core/server/attachmentPrompt";
-import {
-  isCore,
-  kinExposure,
-  leadToolSummaries,
-  withCatalog,
-} from "../../apps/server/src/kin/lead/toolCatalog.ts";
+import { isCore, kinExposure, withCatalog } from "../../apps/server/src/kin/lead/toolCatalog.ts";
+import { leadToolSummaries } from "../../apps/server/src/kin/lead/leadToolIndex.ts";
 import {
   make as toolExposure,
   TOOL_CALL,
