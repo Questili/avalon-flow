@@ -1,0 +1,107 @@
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+import { describe, expect, it } from "vite-plus/test";
+
+// Guards for what a first-time phone user got stuck on: a hidden add button, Settings on one
+// tab only, rows under Android's gesture bar, and tap targets under 44.
+const root = NodeURL.fileURLToPath(new URL(".", import.meta.url));
+const sources = (function walk(dir: string): string[] {
+  return NodeFS.readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? walk(NodePath.join(dir, entry.name))
+      : /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)
+        ? [NodePath.join(dir, entry.name)]
+        : [],
+  );
+})(root).map((path) => ({
+  name: NodePath.relative(root, path),
+  text: NodeFS.readFileSync(path, "utf8"),
+}));
+
+/** The object literal around `index`: from its unmatched `{` to the matching `}`. */
+function enclosingObject(text: string, index: number) {
+  let depth = 0;
+  let start = index;
+  for (; start > 0; start--) {
+    if (text[start] === "}") depth++;
+    if (text[start] === "{" && depth-- === 0) break;
+  }
+  depth = 0;
+  let end = index;
+  for (; end < text.length; end++) {
+    if (text[end] === "{") depth++;
+    if (text[end] === "}" && depth-- === 0) break;
+  }
+  return text.slice(start, end + 1);
+}
+
+describe("Kin phone chrome", () => {
+  it("keeps every list's add button out of Android's overflow menu", () => {
+    const folded = sources.flatMap(({ name, text }) =>
+      [...text.matchAll(/icon: "plus"/g)]
+        .map((match) => enclosingObject(text, match.index))
+        .filter(
+          (object) => object.includes("accessibilityLabel") && !object.includes("primary: true"),
+        )
+        .map((object) => `${name}: ${object.replace(/\s+/g, " ").slice(0, 80)}`),
+    );
+    expect(folded).toEqual([]);
+  });
+
+  it("puts Settings on every tab's bar", () => {
+    // Settings itself, and Chats, which Home hands Settings directly.
+    const exempt = new Set(["KinSettings.tsx", "KinChatsScreen.tsx"]);
+    const missing = sources
+      .filter(({ text }) => text.includes("useKinTab()") && text.includes("<AppBar"))
+      .filter(({ name, text }) => !exempt.has(name) && !text.includes("kinTabActions("))
+      .map(({ name }) => name);
+    expect(missing).toEqual([]);
+    const home = sources.find(({ name }) => name === "KinHomeScreen.tsx")?.text ?? "";
+    expect(home).toContain("{ bottomClearance, settings }");
+    expect(home).toContain("actions={[settings]}");
+  });
+
+  it("clears Android's gesture bar under every page's last row", () => {
+    // A chat clears it with its composer; these sheets pad their own foot.
+    const own = new Set([
+      "components/KinScrollView.tsx",
+      "KinChatScreen.tsx",
+      "components/KinAskSheet.tsx",
+      "components/KinAway.tsx",
+    ]);
+    const bare = sources
+      .filter(
+        ({ name, text }) =>
+          !own.has(name) && /import \{[^}]*\bScreenScrollView\b[^}]*\} from/.test(text),
+      )
+      .filter(({ text }) => !/import type \{ ScreenScrollView \}/.test(text))
+      .map(({ name }) => name);
+    expect(bare).toEqual([]);
+    const lists = sources
+      .filter(
+        ({ name, text }) =>
+          !own.has(name) && text.includes("<LegendList") && /paddingBottom: /.test(text),
+      )
+      .filter(({ text }) => !text.includes("useKinBottomInset()"))
+      .map(({ name }) => name);
+    expect(lists).toEqual([]);
+  });
+
+  it("gives a task's tick a touch area at least 44 by 48", () => {
+    const pieces = sources.find(({ name }) => name === "components/KinWorkPieces.tsx")?.text ?? "";
+    const ticks = [
+      ...pieces.matchAll(/onPress=\{\(\) => kinTick\(onAct, tick\)\}\s+className="([^"]+)"/g),
+    ];
+    expect(ticks.length).toBeGreaterThan(0);
+    for (const [, className] of ticks) {
+      expect(className).toMatch(/\b(h-12|min-h-11)\b/);
+      expect(className).toMatch(/\bw-12\b/);
+    }
+  });
+
+  it("offers the phone's language in the company's Settings", () => {
+    const settings = sources.find(({ name }) => name === "KinSettings.tsx")?.text ?? "";
+    expect(settings).toContain("<KinLanguageRow />");
+  });
+});

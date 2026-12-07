@@ -51,7 +51,7 @@ import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { Menu } from "../../components/ui/Menu";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
@@ -98,7 +98,7 @@ export function KinGroupScreen({ route }: StaticScreenProps<KinGroupParams>) {
       <View collapsable={false} className="flex-1 bg-screen">
         <AppBar title="Group details" onClose={() => navigation.goBack()} />
         <ScreenContent surface="screen">
-          <ScreenScrollView
+          <KinScrollView
             className="flex-1"
             contentInsetAdjustmentBehavior="automatic"
             contentContainerStyle={{ padding: 16 }}
@@ -108,7 +108,7 @@ export function KinGroupScreen({ route }: StaticScreenProps<KinGroupParams>) {
               title="This link doesn't name a group"
               detail="Open a group from your chats."
             />
-          </ScreenScrollView>
+          </KinScrollView>
         </ScreenContent>
       </View>
     );
@@ -136,7 +136,7 @@ function KinGroupBody(props: {
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title="Group details" onClose={() => navigation.goBack()} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
@@ -166,7 +166,7 @@ function KinGroupBody(props: {
               }
             />
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

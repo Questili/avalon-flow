@@ -28,7 +28,7 @@ import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { KinInviteLink } from "./components/KinInviteLink";
 import { useKinTeam, type KinTeamTarget } from "./state/useKinTeam";
 import { useKinSectionNamed } from "./state/useKinShell";
@@ -55,7 +55,7 @@ export function KinInviteScreen({ route }: StaticScreenProps<KinInviteParams>) {
       <View collapsable={false} className="flex-1 bg-screen">
         <AppBar title={KIN_TEAM_ADD_COPY.title} onClose={() => navigation.goBack()} />
         <ScreenContent surface="screen">
-          <ScreenScrollView
+          <KinScrollView
             className="flex-1"
             contentInsetAdjustmentBehavior="automatic"
             contentContainerStyle={{ padding: 16 }}
@@ -65,7 +65,7 @@ export function KinInviteScreen({ route }: StaticScreenProps<KinInviteParams>) {
               title="This link doesn't open anything"
               detail="Add a teammate from Team in your Avalon Flow chats."
             />
-          </ScreenScrollView>
+          </KinScrollView>
         </ScreenContent>
       </View>
     );
@@ -135,7 +135,7 @@ function KinInviteForm(target: KinTeamTarget) {
         }
       />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
@@ -212,7 +212,7 @@ function KinInviteForm(target: KinTeamTarget) {
               </KinFoldSection>
             </>
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

@@ -345,7 +345,14 @@ function KinProjectBody(
         : []),
       ...(addTask === null
         ? []
-        : [{ accessibilityLabel: KIN_PROJECTS.addATask, icon: "plus" as const, onPress: addTask }]),
+        : [
+            {
+              accessibilityLabel: KIN_PROJECTS.addATask,
+              icon: "plus" as const,
+              primary: true,
+              onPress: addTask,
+            },
+          ]),
     ],
     menus: [
       ...asker.menus,

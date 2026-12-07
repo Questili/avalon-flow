@@ -35,7 +35,7 @@ import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { environmentCatalog } from "../../connection/catalog";
 import { KIN_ONLY } from "../../lib/kinOnly";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
@@ -63,7 +63,7 @@ const noSessionAtom = Atom.make(null);
 
 /**
  * Kin as the whole app: Chats, then each place of Work as a tab of the dock the coding workspace
- * uses, with Settings a button on Chats. A teammate, who can't read Work, gets Chats alone.
+ * uses, with a Settings button on each tab's bar. A teammate, who can't read Work, gets Chats alone.
  */
 export function KinHomeScreen(props: {
   /** The host predates the phone app requirement: one line says so, and nothing is held. */
@@ -195,6 +195,7 @@ function KinHomeTabs(props: {
   const settings: AppBarAction = {
     accessibilityLabel: "Settings",
     icon: "gearshape",
+    primary: true,
     onPress: () => navigation.navigate("SettingsKin"),
   };
   const renderTab = (id: KinDockTab) => {
@@ -242,7 +243,7 @@ function KinHomeTabs(props: {
           unstable_headerToolbarItems: undefined,
         }}
       />
-      <KinTabContext value={docked ? { bottomClearance } : null}>
+      <KinTabContext value={docked ? { bottomClearance, settings } : null}>
         {nextMounted.map((id) => (
           <Activity key={id} mode={id === tab ? "visible" : "hidden"}>
             <View className="flex-1">{renderTab(id)}</View>
@@ -325,7 +326,7 @@ function KinHomeMessage(props: {
     <>
       <AppBar title={props.title} actions={props.actions} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{
@@ -335,7 +336,7 @@ function KinHomeMessage(props: {
           }}
         >
           {props.children}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </>
   );
@@ -349,7 +350,7 @@ function KinWelcome() {
       <NativeStackScreenOptions options={{ headerTitle: undefined }} />
       <AppBar title="Avalon Flow" />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 16 }}
@@ -373,7 +374,7 @@ function KinWelcome() {
               </View>
             }
           />
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

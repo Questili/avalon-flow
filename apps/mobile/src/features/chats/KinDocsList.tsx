@@ -80,7 +80,8 @@ import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { kinTabBar, useKinTab, kinTabFoot } from "./components/KinTab";
+import { kinTabActions, kinTabBar, useKinTab, kinTabFoot } from "./components/KinTab";
+import { useKinBottomInset } from "./components/KinScrollView";
 import {
   KinFoldSection,
   KinWorkLoading,
@@ -531,6 +532,7 @@ export function KinDocsList(
 ) {
   const navigation = useNavigation();
   const tab = useKinTab();
+  const bottomInset = useKinBottomInset();
   const agent = useKinAskAgent(props, "docs");
   const { environmentId, orgId } = props;
   const { names } = props.directory;
@@ -690,7 +692,8 @@ export function KinDocsList(
       <AppBar
         title={KIN_WORK_HOME.places.docs}
         refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
-        actions={
+        actions={kinTabActions(
+          tab,
           agent === null
             ? []
             : [
@@ -702,10 +705,11 @@ export function KinDocsList(
                 {
                   accessibilityLabel: KIN_LISTS.ask,
                   icon: "plus" as const,
+                  primary: true,
                   onPress: () => agent.ask(KIN_LISTS.askMessage),
                 },
-              ]
-        }
+              ],
+        )}
         {...(refused
           ? {}
           : {
@@ -793,7 +797,7 @@ export function KinDocsList(
           keyboardShouldPersistTaps="handled"
           // The search field, or the dock, floats over the foot of the list.
           contentContainerStyle={{
-            paddingBottom: tab === null ? 96 : kinTabFoot(tab.bottomClearance),
+            paddingBottom: tab === null ? 96 + bottomInset : kinTabFoot(tab.bottomClearance),
           }}
           data={items}
           keyExtractor={(item) => item.id}

@@ -1,0 +1,27 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it, vi } from "vite-plus/test";
+
+const rows: Array<{ readonly label: string; readonly value?: string; readonly target?: string }> =
+  [];
+
+vi.mock("../../settings/components/SettingsRow", () => ({
+  SettingsRow: (props: {
+    readonly label: string;
+    readonly value?: string;
+    readonly target?: string;
+  }) => {
+    rows.push(props);
+    return null;
+  },
+}));
+vi.mock("../../../i18n/I18nProvider", () => ({ useLanguagePreference: () => "de" }));
+vi.mock("../../../i18n/locales", () => ({ SUPPORTED_LOCALES: ["en", "de"] }));
+
+import { KinLanguageRow } from "./KinLanguageRow";
+
+it("opens the phone's language picker from the company's Settings", () => {
+  renderToStaticMarkup(<KinLanguageRow />);
+  expect(rows).toEqual([
+    expect.objectContaining({ label: "Language", value: "Deutsch", target: "SettingsLanguage" }),
+  ]);
+});

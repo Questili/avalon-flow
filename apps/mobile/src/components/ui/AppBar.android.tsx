@@ -16,6 +16,7 @@ import { ScreenHeaderButton } from "./ScreenHeaderButton.android";
 import { Button } from "./Button";
 import { SearchField } from "./SearchField";
 import { findAppBarMenuItem, menuActionsFromAppBarItems } from "./menuActionItems";
+import { foldOverflowIntoMoreMenu } from "./headerMenu.android";
 import type { AppBarMenuItem, AppBarProps, AppBarSearch } from "./AppBar.types";
 import { useHasWorkspaceAppBar, WorkspaceAppBar } from "./WorkspaceAppBar.android";
 
@@ -89,12 +90,15 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
   const inBottomSheet = use(BottomSheetContext);
   const inline = search?.mode === "inline";
   const searching = searchState?.searching === true;
-  const actions = props.refresh
-    ? [
-        ...(props.actions ?? []),
-        { ...props.refresh, icon: "arrow.clockwise" as const, overflowOnly: !inBottomSheet },
-      ]
-    : props.actions;
+  const { actions, menus } = foldOverflowIntoMoreMenu(
+    props.refresh
+      ? [
+          ...(props.actions ?? []),
+          { ...props.refresh, icon: "arrow.clockwise" as const, overflowOnly: !inBottomSheet },
+        ]
+      : props.actions,
+    props.menus,
+  );
   const openSearch = () => searchState?.open();
   const closeSearch = () => searchState?.close();
 
@@ -148,7 +152,7 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
     );
   }
 
-  const menuView = props.menus?.map((menu) => (
+  const menuView = menus?.map((menu) => (
     <AndroidAnchoredMenu
       key={menu.title}
       actions={menuActionsFromAppBarItems(menu.items)}
