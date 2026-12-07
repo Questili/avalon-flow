@@ -3,6 +3,7 @@ import { KIN_CARD_REREAD_COPY } from "@t3tools/client-runtime/kin/kinChoicePrese
 import { makeKinFixtureMessages } from "@t3tools/client-runtime/kin/kinChatFixtures";
 import {
   EnvironmentId,
+  KinAgentId,
   KinMemberId,
   KinMessageId,
   KinPersonId,
@@ -164,19 +165,18 @@ describe("an agent's page that names a client only in a title", () => {
       messageId: KinMessageId.make("kin-lead-harbourline-1"),
       author: {
         _tag: "agent",
-        agentId: "lead",
+        agentId: KinAgentId.make("lead"),
         memberId: KinMemberId.make("member-lead"),
         ownerPersonId: zoya,
         threadId: ThreadId.make("thread-lead"),
       },
       kind: "text",
       status: "posted",
-      form: null,
       body: "**Harbourline**\n\nThe launch moved to Friday.",
       links: [
         { text: "Harbourline", to: { _tag: "record", key: "C-2", kind: "client" }, note: null },
       ],
-    } as KinMessage;
+    };
     await using _screen = await render(
       <KinReplyFooter
         message={reply}
