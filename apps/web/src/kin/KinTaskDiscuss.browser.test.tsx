@@ -58,7 +58,8 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinChatWithPanel } from "./KinSidePanel";
-import { KinChatTaskPin, KinTaskDiscussCard, KinTaskRowChat } from "./KinTaskDiscuss";
+import { KinChatTaskPin } from "./KinChatTaskPin";
+import { KinTaskDiscussCard, KinTaskRowChat } from "./KinTaskDiscuss";
 
 // Northwind Bakery, invented: Rhea reads, Priya and Daniel are on the task.
 const env = EnvironmentId.make("env-1");

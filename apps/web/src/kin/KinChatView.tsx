@@ -173,7 +173,7 @@ import type { KinFace } from "./KinAgentFace";
 import { KinAvatar } from "./KinAvatar";
 import { useKinChatRail } from "./KinChatRail";
 import { KinChatPinsStrip } from "./KinChatPins";
-import { KinChatTaskPin } from "./KinTaskDiscuss";
+import { KinChatTaskPin } from "./KinChatTaskPin";
 import { useKinPinZones } from "./useKinPins";
 import { kinTaskChatReadOnly } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import { KinWorkingTimer } from "./KinPresenceControls";
