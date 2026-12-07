@@ -12,6 +12,7 @@ export type Point = { readonly x: number; readonly y: number };
 
 export interface Start {
   readonly session: string;
+  readonly surface: "web";
   readonly instance: string;
   readonly as: Role;
   readonly width: number;

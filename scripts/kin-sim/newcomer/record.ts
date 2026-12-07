@@ -3,14 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
 import sharp from "sharp";
-import {
-  blankTruth,
-  record,
-  type Entry,
-  type SessionPaths,
-  type Target,
-  type Truth,
-} from "./journal.ts";
+import { blankTruth, record, type Entry, type SessionPaths, type Truth } from "./journal.ts";
 import {
   commandPoint,
   isAction,
@@ -20,20 +13,12 @@ import {
   type Point,
 } from "./protocol.ts";
 
-type Photo = { readonly png: Buffer; readonly address: string; readonly title: string };
-type Diagnostics = Pick<Truth, "consoleErrors" | "failedRequests" | "ruleHits">;
+import type { Frame, Surface } from "./surface.ts";
+
 type Observation = Pick<
   Truth,
   "changed" | "pixelChangeShare" | "firstChangeMs" | "settledMs" | "screenWaitMs" | "settleCapped"
 >;
-
-export interface Driver {
-  readonly sample: (timeout: number) => Promise<Photo>;
-  readonly act: (input: Input, point: Point | null) => Promise<void>;
-  readonly targetAt: (point: Point) => Promise<Target | null>;
-  readonly diagnostics: () => Promise<Diagnostics>;
-  readonly view: { readonly width: number; readonly height: number };
-}
 
 async function changedShare(a: Buffer, b: Buffer) {
   if (a.equals(b)) return 0;
@@ -53,8 +38,8 @@ const realClock = {
 };
 
 async function observe(
-  driver: Driver,
-  before: Photo,
+  driver: Surface,
+  before: Frame,
   dispatch: () => Promise<void>,
   deliberateWait: boolean,
   clock: typeof realClock,
@@ -77,7 +62,7 @@ async function observe(
   let observed = false;
   while (clock.now() < until) {
     const timeout = Math.max(1, Math.ceil(until - clock.now()));
-    const next = await driver.sample(timeout).catch(() => null);
+    const next = await driver.look(timeout).catch(() => null);
     if (next) {
       observed = true;
       const now = clock.now();
@@ -95,7 +80,7 @@ async function observe(
   await action;
   // A deliberate wait can outlast the settling window; always show the actual post-wait screen.
   if (deliberateWait || settledMs === null) {
-    const final = await driver.sample(1_000).catch(() => null);
+    const final = await driver.look(1_000).catch(() => null);
     if (final) {
       observed = true;
       frame = final;
@@ -117,11 +102,11 @@ async function observe(
   };
 }
 
-export function recorder(paths: SessionPaths, driver: Driver, clock = realClock) {
+export function recorder(paths: SessionPaths, driver: Surface, clock = realClock) {
   let seq = 0;
-  let previous: { photo: Photo; look: Look } | undefined;
+  let previous: { photo: Frame; look: Look } | undefined;
   let pointer: Point | null = null;
-  const photo = async (name: string, shot: Photo): Promise<Look> => {
+  const photo = async (name: string, shot: Frame): Promise<Look> => {
     if (
       previous?.photo.png.equals(shot.png) &&
       previous.look.address === shot.address &&
@@ -142,14 +127,14 @@ export function recorder(paths: SessionPaths, driver: Driver, clock = realClock)
     const point = commandPoint(input);
     if (point) pointer = point;
     const acting = isAction(input.command);
-    const baseline = acting ? await driver.sample(3_000).catch(() => undefined) : undefined;
+    const baseline = acting ? await driver.look(3_000).catch(() => undefined) : undefined;
     const before = baseline ? await photo("before", baseline) : (previous?.look ?? null);
     const at = pointer;
     const target =
       at && input.command !== "stop" ? await driver.targetAt(at).catch(() => null) : null;
     let actionError: string | null = null;
     let observation: Observation = blankTruth;
-    let afterPhoto: Photo | undefined;
+    let afterPhoto: Frame | undefined;
     const action = input.command;
     if (isAction(action)) {
       if (baseline) {
@@ -165,7 +150,7 @@ export function recorder(paths: SessionPaths, driver: Driver, clock = realClock)
         actionError = "Screen unavailable before action; no input dispatched";
       }
     } else if (input.command !== "stop") {
-      afterPhoto = await driver.sample(3_000).catch(() => undefined);
+      afterPhoto = await driver.look(3_000).catch(() => undefined);
       if (!afterPhoto) actionError = "Screen unavailable";
     }
     const after = afterPhoto ? await photo("after", afterPhoto) : (previous?.look ?? null);

@@ -69,7 +69,7 @@ it("journals a click, with the same sequence and extra evidence only in truth", 
   const capture = recorder(
     paths,
     {
-      sample: async () => screen,
+      look: async () => screen,
       targetAt: async () => target,
       act,
       diagnostics: async () => ({

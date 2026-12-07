@@ -9,6 +9,7 @@ import { webTimeout } from "../capture/web-actions.ts";
 import { sampleHitAreas } from "../kit/web/hit.ts";
 import type { SimState } from "../types.ts";
 import type { Rect, Target } from "./journal.ts";
+import type { SurfaceFactory } from "./surface.ts";
 import type { Input, Point, Start } from "./protocol.ts";
 
 function loopback(origin: string) {
@@ -28,7 +29,7 @@ function loopback(origin: string) {
   return url.origin;
 }
 
-export async function openBrowser(config: Start) {
+async function openBrowser(config: Start) {
   const endpoint = addresses(instanceOf(config.instance));
   const web = loopback(endpoint.web);
   const server = loopback(endpoint.server);
@@ -125,9 +126,9 @@ export async function openBrowser(config: Start) {
   }
 }
 
-export type OpenBrowser = Awaited<ReturnType<typeof openBrowser>>;
+type OpenBrowser = Awaited<ReturnType<typeof openBrowser>>;
 
-export async function act(page: Page, input: Input, point: Point | null) {
+async function act(page: Page, input: Input, point: Point | null) {
   const { command, args } = input;
   if (point) {
     const { x, y } = point;
@@ -220,7 +221,7 @@ async function geometry(this: Element): Promise<Geometry> {
   };
 }
 
-export async function targetAt({ page, cdp }: OpenBrowser, point: Point): Promise<Target | null> {
+async function targetAt({ page, cdp }: OpenBrowser, point: Point): Promise<Target | null> {
   const evaluated = await cdp.send("Runtime.evaluate", {
     expression: `(${pointerElement.toString()})(${JSON.stringify(point)},${JSON.stringify(actionable)})`,
   });
@@ -255,3 +256,22 @@ export async function targetAt({ page, cdp }: OpenBrowser, point: Point): Promis
     await cdp.send("Runtime.releaseObject", { objectId }).catch(() => undefined);
   }
 }
+
+export const webSurface: SurfaceFactory = {
+  open: async (config) => {
+    const connection = await openBrowser(config);
+    const { page, browser } = connection;
+    return {
+      look: async (timeout) => ({
+        png: await page.screenshot({ scale: "css", caret: "hide", timeout }),
+        address: page.url(),
+        title: await page.title(),
+      }),
+      act: (input, point) => act(page, input, point),
+      targetAt: (point) => targetAt(connection, point),
+      diagnostics: connection.diagnostics,
+      view: { width: config.width, height: config.height },
+      close: () => browser.close(),
+    };
+  },
+};

@@ -60,6 +60,7 @@ const startCli = Command.make(
   {
     session,
     instance: Flag.String("instance"),
+    surface: Flag.Literals("surface", ["web"]).pipe(Flag.withDefault("web" as const)),
     as: Flag.Literals("as", roles),
     width: Flag.String("width").pipe(Flag.withSchema(dimension), Flag.withDefault(1440)),
     height: Flag.String("height").pipe(Flag.withSchema(dimension), Flag.withDefault(900)),

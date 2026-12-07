@@ -3,7 +3,7 @@ import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
-import { act, openBrowser, targetAt } from "./browser.ts";
+import { webSurface } from "./browser.ts";
 import type { SessionPaths } from "./journal.ts";
 import { isAction, validate, type Input, type Start } from "./protocol.ts";
 import { recorder } from "./record.ts";
@@ -16,19 +16,8 @@ export interface BootRequest {
 }
 
 async function serve({ config, paths, socket }: BootRequest) {
-  const connection = await openBrowser(config);
-  const { page, browser } = connection;
-  const capture = recorder(paths, {
-    sample: async (timeout) => ({
-      png: await page.screenshot({ scale: "css", caret: "hide", timeout }),
-      address: page.url(),
-      title: await page.title(),
-    }),
-    act: (input, point) => act(page, input, point),
-    targetAt: (point) => targetAt(connection, point),
-    diagnostics: connection.diagnostics,
-    view: { width: config.width, height: config.height },
-  });
+  const surface = await { web: webSurface }[config.surface].open(config);
+  const capture = recorder(paths, surface);
   let tail: Promise<unknown> = Promise.resolve();
   let stopping = false;
   const server = NodeHttp.createServer(async (req, res) => {
@@ -71,7 +60,7 @@ async function serve({ config, paths, socket }: BootRequest) {
       await tail;
       await capture({ command: "stop", args: [] });
     } finally {
-      await browser.close();
+      await surface.close();
       await NodeFSP.rm(paths.socket, { force: true });
       await NodeFSP.rmdir(NodePath.dirname(socket));
       await NodeFSP.rm(paths.pid, { force: true });
@@ -86,6 +75,8 @@ async function serve({ config, paths, socket }: BootRequest) {
     const opened = await capture({
       command: "start",
       args: [
+        "--surface",
+        config.surface,
         "--instance",
         config.instance,
         "--as",
@@ -105,7 +96,7 @@ async function serve({ config, paths, socket }: BootRequest) {
     process.send?.({ ok: true } satisfies Reply);
   } catch (error) {
     server.close();
-    await browser.close();
+    await surface.close();
     throw error;
   }
 }
