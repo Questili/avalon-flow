@@ -45,6 +45,17 @@ const KinOutboxRecord = Schema.Struct({
   error: Schema.NullOr(Schema.String),
   /** A send was tried; the host may hold it even if no reply came, so it can't be taken back. */
   attempted: Schema.optional(Schema.Boolean),
+  /**
+   * Each page that handed it to the host (every tab of this browser shares the file), and where
+   * its tries stand: `out` (no answer yet), `lost` (cut off, may have posted) or `answered` (none of
+   * them can post: refused, or the host couldn't take it). Edit
+   * and Delete wait until every page's tries are answered.
+   */
+  tries: Schema.optional(
+    Schema.Record(Schema.String, Schema.Literals(["out", "lost", "answered"])),
+  ),
+  /** When the last try was handed over, by any page; the stream is read against it. */
+  lastTryAt: Schema.optional(Schema.String),
 });
 export type KinOutboxRecord = typeof KinOutboxRecord.Type;
 
@@ -54,9 +65,18 @@ const encodeRecord = Schema.encodeSync(recordCodec);
 // Entries decode one by one, so one corrupt record never costs the rest.
 const decodeFile = Schema.decodeUnknownOption(
   Schema.fromJsonString(
-    Schema.Struct({ version: Schema.Literal(1), entries: Schema.Array(Schema.Unknown) }),
+    Schema.Struct({
+      version: Schema.Literal(1),
+      entries: Schema.Array(Schema.Unknown),
+      /** Messages a page sent or deleted, so another page holding them lets them go. */
+      gone: Schema.optional(Schema.Array(Schema.String)),
+    }),
   ),
 );
+/** Ids remembered as sent or deleted; older ones have long left every page. */
+const KIN_OUTBOX_GONE_KEPT = 500;
+/** Tries the outbox makes on its own before it stops and waits for Try again. */
+const KIN_OUTBOX_AUTO_TRIES = 3;
 
 export type KinOutboxEntry = KinOutboxRecord & {
   readonly state: "waiting" | "sending" | "failed" | "sent";
@@ -69,6 +89,8 @@ export type KinOutboxEntry = KinOutboxRecord & {
    * with Copy and Try again, never Edit or Delete. Memory only; a restart reads it as unanswered.
    */
   readonly refusal?: string;
+  /** Tried `KIN_OUTBOX_AUTO_TRIES` times on its own with no answer: it waits for Try again. */
+  readonly stopped?: boolean;
 };
 
 export type KinSendOutcome =
@@ -84,6 +106,13 @@ export type KinSendOutcome =
 export interface KinOutboxStorage {
   readonly load: () => Promise<string | null>;
   readonly save: (payload: string) => Promise<void>;
+  /**
+   * Other pages read and write the same file (a browser's tabs). Then `exclusive` must hold a lock
+   * all of them share while a read and its write run; without one this page can't know what
+   * another tried, so a refused message is never offered Edit or Delete.
+   */
+  readonly shared?: boolean;
+  readonly exclusive?: <A>(run: () => Promise<A>) => Promise<A>;
 }
 
 export interface KinOutboxOptions {
@@ -96,6 +125,8 @@ export interface KinOutboxOptions {
    */
   readonly identity: (environmentId: EnvironmentId) => string | null | undefined;
   readonly makeId: () => string;
+  /** This page among those sharing `storage`; a fresh one each time by default. */
+  readonly pageId?: string;
   readonly now?: () => Date;
   readonly sendTimeoutMs?: number;
   readonly maxEntries?: number;
@@ -109,12 +140,19 @@ const chatKey = (environmentId: EnvironmentId, chatId: KinChatId) =>
 const isChatError = Schema.is(KinChatError);
 const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
 
-const refusalReasons: Partial<Record<KinChatError["reason"], string>> = {
-  not_found: "this chat is gone",
-  not_allowed: "you can't post here",
-  disabled: "Avalon Flow is turned off on this server",
-  invalid_state: "the chat can't take it",
-  limit: "over the limit",
+/** Why the host refused a send, by the code the outbox keeps; any other text is the host's own. */
+const KIN_OUTBOX_REASONS: Readonly<Record<string, string>> = {
+  not_found: msg("this chat is gone"),
+  not_allowed: msg("you can't post here"),
+  disabled: msg("Avalon Flow is turned off on this server"),
+  invalid_state: msg("the chat can't take it"),
+  limit: msg("over the limit"),
+  device: msg("this device isn't allowed to post here"),
+  attachment: msg("an attachment is no longer available"),
+};
+const reasonText = (reason: string, resolve: M) => {
+  const known = KIN_OUTBOX_REASONS[reason];
+  return known === undefined ? reason : resolve(known);
 };
 
 /**
@@ -122,13 +160,16 @@ const refusalReasons: Partial<Record<KinChatError["reason"], string>> = {
  * connection, a lost or undecodable reply all wait and resend under the same id.
  */
 export function classifyKinSendFailure(error: unknown): KinSendOutcome {
-  if (isAuthorizationError(error)) return { _tag: "rejected", message: "not allowed here" };
+  if (isAuthorizationError(error)) return { _tag: "rejected", message: "device" };
   if (!isChatError(error)) return { _tag: "offline", reached: true };
   if (error.reason === "unavailable") return { _tag: "offline" };
   // The host says which file and why; an upload it no longer holds can't be sent again.
   if (error.reason === "invalid_state" && error.message.startsWith("Attachment"))
-    return { _tag: "rejected", message: "an attachment is no longer available" };
-  return { _tag: "rejected", message: refusalReasons[error.reason] ?? error.message };
+    return { _tag: "rejected", message: "attachment" };
+  return {
+    _tag: "rejected",
+    message: error.reason in KIN_OUTBOX_REASONS ? error.reason : error.message,
+  };
 }
 
 const TIMED_OUT: KinSendOutcome = { _tag: "offline" };
@@ -151,6 +192,8 @@ export const KIN_OUTBOX_STATUS = {
   copied: msg("Copied"),
   /** The host refused it for good; `reason` is the outbox's own words for why. */
   refused: (reason: string) => msg`Not sent: ${{ reason }}`,
+  /** It tried on its own as often as it does; only Try again sends it now. */
+  stopped: (count: number) => msg`Not sent after ${{ count }} tries`,
 };
 
 export type KinPendingStatus =
@@ -171,14 +214,19 @@ export function kinPendingStatus(
   if (entry.state === "failed")
     return {
       kind: "failed",
-      text: resolve(KIN_OUTBOX_STATUS.refused(entry.error ?? "refused")),
+      text: resolve(KIN_OUTBOX_STATUS.refused(reasonText(entry.error ?? "refused", resolve))),
     };
   const sending = resolve(KIN_OUTBOX_STATUS.sending);
   const stuck = resolve(KIN_OUTBOX_STATUS.stuck);
   if (entry.state === "sending") return { kind: "sending", text: sending };
   // Nothing is in flight after a try that failed, so it doesn't say "Sending…" until the next.
   if (entry.refusal !== undefined)
-    return { kind: "stuck", text: resolve(KIN_OUTBOX_STATUS.refused(entry.refusal)) };
+    return {
+      kind: "stuck",
+      text: resolve(KIN_OUTBOX_STATUS.refused(reasonText(entry.refusal, resolve))),
+    };
+  if (entry.stopped === true)
+    return { kind: "stuck", text: resolve(KIN_OUTBOX_STATUS.stopped(KIN_OUTBOX_AUTO_TRIES)) };
   if (connected && entry.unanswered === true) return { kind: "stuck", text: stuck };
   const written = Date.parse(entry.createdAt);
   const stuckInMs = Number.isNaN(written) ? 0 : written + KIN_OUTBOX_STUCK_MS - now;
@@ -187,6 +235,8 @@ export function kinPendingStatus(
     ? { kind: "sending", text: sending, stuckInMs }
     : { kind: "waiting", text: resolve(KIN_OUTBOX_STATUS.waiting), stuckInMs };
 }
+
+let pagesMade = 0;
 
 export function createKinOutbox(options: KinOutboxOptions) {
   const now = options.now ?? (() => new Date());
@@ -215,10 +265,21 @@ export function createKinOutbox(options: KinOutboxOptions) {
     EnvironmentId,
     { readonly at: number; readonly keeps: string | null | undefined }
   >();
+  // Sent or deleted here: the file says so, and every page holding them lets them go.
+  const gone = new Set<string>();
   const delivering = new Set<EnvironmentId>();
   const deliverAgain = new Set<EnvironmentId>();
+  // A Try again pressed while a pass ran: the next pass goes by hand.
+  const handAgain = new Set<EnvironmentId>();
+  // Asked again mid-pass by a new session or the app's return: worth a try even after a stop.
+  const wakeAgain = new Set<EnvironmentId>();
   let loaded: Promise<void> | null = null;
-  let writes: Promise<void> = Promise.resolve();
+  let writes: Promise<unknown> = Promise.resolve();
+  const { storage } = options;
+  // This page, among the pages that share the file or ran before a restart; only told apart, never sent.
+  const page = options.pageId ?? `page-${now().getTime().toString(36)}-${++pagesMade}`;
+  // A file other pages share, with no lock: what they tried can't be known here.
+  const blind = storage.shared === true && storage.exclusive === undefined;
 
   const unsentIn = (environmentId: EnvironmentId) => {
     let unsent = 0;
@@ -257,81 +318,13 @@ export function createKinOutbox(options: KinOutboxOptions) {
     publish(entry.environmentId, entry.chatId);
   };
 
-  const othersIn = async (): Promise<ReadonlyArray<unknown>> => {
-    const payload = await options.storage.load().catch(() => null);
-    if (payload === null) return [];
-    const file = decodeFile(payload);
-    if (file._tag === "None") return [];
-    return file.value.entries.filter((raw) => {
-      const record = decodeRecord(raw);
-      if (record._tag === "None" || held.has(record.value.clientMessageId)) return false;
-      const drop = dropped.get(record.value.environmentId);
-      return (
-        drop === undefined ||
-        Date.parse(record.value.createdAt) > drop.at ||
-        (drop.keeps !== undefined && record.value.author === drop.keeps)
-      );
-    });
-  };
-
-  // Acked entries stay in memory only: the host holds them, so a restart must not resend them.
-  const persist = (): Promise<boolean> => {
-    const save = async () => {
-      const others = await othersIn();
-      const records = [...entries.values()]
-        .filter((entry) => entry.state !== "sent")
-        .map(
-          ({ state: _state, sent: _sent, unanswered: _unanswered, refusal: _refusal, ...record }) =>
-            encodeRecord(record),
-        );
-      await options.storage.save(JSON.stringify({ version: 1, entries: [...others, ...records] }));
-    };
-    writes = writes.then(save, save);
-    return writes.then(
-      () => true,
-      (error) => {
-        warn("[kin-outbox] save failed", error);
-        return false;
-      },
-    );
-  };
-
-  const load = (): Promise<void> =>
-    (loaded ??= options.storage
-      .load()
-      .then((payload) => {
-        if (payload === null) return;
-        const file = decodeFile(payload);
-        if (file._tag === "None") {
-          warn("[kin-outbox] unreadable outbox file, starting empty", payload.length);
-          return;
-        }
-        let corrupt = 0;
-        for (const raw of file.value.entries) {
-          const record = decodeRecord(raw);
-          if (record._tag === "None") {
-            corrupt++;
-            continue;
-          }
-          if (entries.has(record.value.clientMessageId)) continue;
-          // A send cut off by the restart goes out again under the same id.
-          const state = record.value.error === null ? "waiting" : "failed";
-          // Older builds never wrote `attempted`, even mid-send: take it as tried, so posted stays.
-          const attempted = record.value.attempted ?? true;
-          // A tried send has no answer on record, so it isn't on its way until the next try.
-          set({ ...record.value, attempted, state, sent: null, unanswered: attempted });
-          // A try from before the restart can't answer now: it may have posted.
-          if (attempted && state === "waiting") lost.add(record.value.clientMessageId);
-        }
-        if (corrupt > 0) warn("[kin-outbox] skipped corrupt entries", corrupt);
-      })
-      .catch((error) => warn("[kin-outbox] load failed", error)));
-
   // Tries per message on this page, numbered, and those still out: handed over, no answer yet.
   const tries = new Map<string, number>();
   const out = new Map<string, Set<number>>();
   // Messages with a try whose answer can't come: cut off mid-line, or from before a restart.
   const lost = new Set<string>();
+  // Tries made on the outbox's own since the last Try again; it stops at KIN_OUTBOX_AUTO_TRIES.
+  const autoTried = new Map<string, number>();
   const handedOver = (clientMessageId: string, attempt: number) => {
     const open = out.get(clientMessageId) ?? new Set<number>();
     open.add(attempt);
@@ -342,24 +335,204 @@ export function createKinOutbox(options: KinOutboxOptions) {
     out.get(clientMessageId)?.delete(attempt);
     if (outcome._tag === "offline" && outcome.reached === true) lost.add(clientMessageId);
   };
-  // Whether some try may still post: Edit and Delete wait until every try is known to have failed.
+  // Whether some try on this page may still post.
   const unsure = (clientMessageId: string) =>
     lost.has(clientMessageId) || (out.get(clientMessageId)?.size ?? 0) > 0;
   const forget = (clientMessageId: string) => {
     tries.delete(clientMessageId);
     out.delete(clientMessageId);
     lost.delete(clientMessageId);
+    autoTried.delete(clientMessageId);
+  };
+  // Where this page's tries of a message stand, for the file.
+  const mine = (clientMessageId: string): KinOutboxRecord["tries"] =>
+    !tries.has(clientMessageId)
+      ? {}
+      : {
+          [page]:
+            (out.get(clientMessageId)?.size ?? 0) > 0
+              ? "out"
+              : lost.has(clientMessageId)
+                ? "lost"
+                : "answered",
+        };
+  // No try on any page can post it: only then is it the author's to edit or delete.
+  const certainlyUnposted = (entry: KinOutboxEntry) =>
+    !unsure(entry.clientMessageId) &&
+    !(blind && entry.attempted === true) &&
+    Object.entries(entry.tries ?? {}).every(([at, mark]) => at === page || mark === "answered");
+
+  type StoredFile = {
+    readonly entries: ReadonlyArray<unknown>;
+    readonly gone: ReadonlyArray<string>;
+  };
+  const readFile = async (): Promise<StoredFile> => {
+    const payload = await storage.load().catch(() => null);
+    const file = payload === null ? null : decodeFile(payload);
+    return file === null || file._tag === "None"
+      ? { entries: [], gone: [] }
+      : { entries: file.value.entries, gone: file.value.gone ?? [] };
+  };
+  const recordsOf = (file: StoredFile) => {
+    const records = new Map<string, KinOutboxRecord>();
+    for (const raw of file.entries) {
+      const record = decodeRecord(raw);
+      if (record._tag === "Some") records.set(record.value.clientMessageId, record.value);
+    }
+    return records;
   };
 
-  // The host refused a try. It fails for good only once no other try may still post; until
-  // then it says why, with Copy and Try again, and stays the author's to send again.
-  const refused = (current: KinOutboxEntry, reason: string) => {
-    if (unsure(current.clientMessageId))
-      set({ ...current, state: "waiting", unanswered: true, refusal: reason });
-    else {
-      const { refusal: _refusal, ...rest } = current;
-      set({ ...rest, state: "failed", error: reason, unanswered: false });
+  // What other pages wrote since: what they sent or deleted leaves, their tries are counted, and a
+  // message another page found refused on every try is refused here too.
+  const adopt = (file: StoredFile) => {
+    const fileGone = new Set(file.gone);
+    const stored = recordsOf(file);
+    for (const entry of entries.values()) {
+      const id = entry.clientMessageId;
+      if (entry.state === "sent") continue;
+      if (fileGone.has(id) && !unsure(id)) {
+        remove(entry);
+        continue;
+      }
+      const theirs = stored.get(id);
+      if (theirs === undefined) continue;
+      const next: KinOutboxEntry = {
+        ...entry,
+        attempted: entry.attempted === true || theirs.attempted === true,
+        tries: { ...theirs.tries, ...entry.tries, ...mine(id) },
+        ...(theirs.lastTryAt === undefined ||
+        (entry.lastTryAt !== undefined && entry.lastTryAt >= theirs.lastTryAt)
+          ? {}
+          : { lastTryAt: theirs.lastTryAt }),
+      };
+      for (const [at, mark] of Object.entries(theirs.tries ?? {}))
+        if (at !== page) (next.tries as Record<string, string>)[at] = mark;
+      if (theirs.error !== null && entry.state === "waiting" && !unsure(id)) {
+        const { refusal: _refusal, ...rest } = next;
+        set({ ...rest, state: "failed", error: theirs.error, unanswered: false });
+      } else entries.set(id, next);
     }
+  };
+
+  // Acked entries stay in memory only: the host holds them, so a restart must not resend them.
+  const writeFile = async (file: StoredFile) => {
+    const fileGone = new Set([...file.gone, ...gone]);
+    const others = file.entries.filter((raw) => {
+      const record = decodeRecord(raw);
+      if (record._tag === "None") return false;
+      const id = record.value.clientMessageId;
+      if (held.has(id) || fileGone.has(id)) return false;
+      const drop = dropped.get(record.value.environmentId);
+      return (
+        drop === undefined ||
+        Date.parse(record.value.createdAt) > drop.at ||
+        (drop.keeps !== undefined && record.value.author === drop.keeps)
+      );
+    });
+    const records = [...entries.values()]
+      .filter((entry) => entry.state !== "sent")
+      .map(
+        ({
+          state: _state,
+          sent: _sent,
+          unanswered: _unanswered,
+          refusal: _refusal,
+          stopped: _stopped,
+          ...record
+        }) =>
+          encodeRecord({ ...record, tries: { ...record.tries, ...mine(record.clientMessageId) } }),
+      );
+    const goneList = [...fileGone].slice(-KIN_OUTBOX_GONE_KEPT);
+    await storage.save(
+      JSON.stringify({
+        version: 1,
+        entries: [...others, ...records],
+        ...(goneList.length === 0 ? {} : { gone: goneList }),
+      }),
+    );
+  };
+
+  // One read of the file, `run`, and its write, with no other page's (or this page's) between.
+  let alone: Promise<unknown> = Promise.resolve();
+  const exclusive = <A>(run: () => Promise<A>): Promise<A> => {
+    if (storage.exclusive !== undefined) return storage.exclusive(run);
+    const next = alone.then(run, run);
+    alone = next.catch(() => undefined);
+    return next;
+  };
+  const locked = <A>(run: () => A): Promise<A> => {
+    const step = () =>
+      exclusive(async () => {
+        const file = await readFile();
+        adopt(file);
+        const result = run();
+        await writeFile(file);
+        return result;
+      });
+    const next = writes.then(step, step);
+    writes = next.catch(() => undefined);
+    return next;
+  };
+
+  const persist = (): Promise<boolean> =>
+    locked(() => undefined).then(
+      () => true,
+      (error) => {
+        warn("[kin-outbox] save failed", error);
+        return false;
+      },
+    );
+
+  const load = (): Promise<void> =>
+    (loaded ??= storage
+      .load()
+      .then((payload) => {
+        if (payload === null) return;
+        const file = decodeFile(payload);
+        if (file._tag === "None") {
+          warn("[kin-outbox] unreadable outbox file, starting empty", payload.length);
+          return;
+        }
+        const fileGone = new Set(file.value.gone ?? []);
+        let corrupt = 0;
+        for (const raw of file.value.entries) {
+          const record = decodeRecord(raw);
+          if (record._tag === "None") {
+            corrupt++;
+            continue;
+          }
+          const id = record.value.clientMessageId;
+          if (entries.has(id) || fileGone.has(id)) continue;
+          // A send cut off by the restart goes out again under the same id.
+          const state = record.value.error === null ? "waiting" : "failed";
+          // Older builds never wrote `attempted`, even mid-send: take it as tried, so posted stays.
+          const attempted = record.value.attempted ?? true;
+          // A tried send has no answer on record, so it isn't on its way until the next try.
+          set({ ...record.value, attempted, state, sent: null, unanswered: attempted });
+          // A try from before the restart, with no page's marks to say where it stands, may have posted.
+          if (attempted && state === "waiting" && record.value.tries === undefined) lost.add(id);
+        }
+        if (corrupt > 0) warn("[kin-outbox] skipped corrupt entries", corrupt);
+      })
+      .catch((error) => warn("[kin-outbox] load failed", error)));
+
+  // The host refused a try. It fails for good only once no try on any page may still post; until
+  // then it says why, with Copy and Try again, and stays the author's to send again.
+  const refused = (clientMessageId: string, reason: string): Promise<void> =>
+    locked(() => {
+      const current = entries.get(clientMessageId);
+      if (current === undefined || current.state === "sent" || current.state === "failed") return;
+      if (certainlyUnposted(current)) {
+        const { refusal: _refusal, ...rest } = current;
+        set({ ...rest, state: "failed", error: reason, unanswered: false });
+      } else set({ ...current, state: "waiting", unanswered: true, refusal: reason });
+    }).catch((error) => warn("[kin-outbox] save failed", error));
+
+  const posted = (current: KinOutboxEntry, message: KinMessage) => {
+    const { refusal: _refusal, stopped: _stopped, ...rest } = current;
+    gone.add(current.clientMessageId);
+    autoTried.delete(current.clientMessageId);
+    set({ ...rest, state: "sent", error: null, sent: message, unanswered: false });
   };
 
   // A reply that comes after the page stopped waiting. An ack posts the message whichever try it
@@ -369,14 +542,16 @@ export function createKinOutbox(options: KinOutboxOptions) {
     const current = entries.get(clientMessageId);
     if (current === undefined || current.state === "sent") return;
     if (outcome._tag === "sent") {
-      const { refusal: _refusal, ...rest } = current;
-      set({ ...rest, state: "sent", error: null, sent: outcome.message, unanswered: false });
-    } else if (current.state !== "waiting") return;
+      posted(current, outcome.message);
+      void persist();
+      return;
+    }
+    if (current.state !== "waiting") return;
     // An earlier refusal that was waiting on this try may now be the last word.
-    else if (outcome._tag === "rejected") refused(current, current.refusal ?? outcome.message);
-    else if (current.refusal !== undefined) refused(current, current.refusal);
-    else return;
-    void persist();
+    if (outcome._tag === "rejected")
+      void refused(clientMessageId, current.refusal ?? outcome.message);
+    else if (current.refusal !== undefined) void refused(clientMessageId, current.refusal);
+    else void persist();
   };
 
   const sendWithTimeout = (entry: KinOutboxEntry, attempt: number): Promise<KinSendOutcome> => {
@@ -399,68 +574,130 @@ export function createKinOutbox(options: KinOutboxOptions) {
     return Promise.race([sent, timeout]);
   };
 
-  const sendable = (entry: KinOutboxEntry) =>
+  const authored = (entry: KinOutboxEntry) =>
     entry.state === "waiting" &&
     entry.author !== undefined &&
     entry.author === options.identity(entry.environmentId);
+  // What goes out on its own: not a refused one, nor one that has stopped; those wait for Try again.
+  const sendable = (entry: KinOutboxEntry) =>
+    authored(entry) && entry.refusal === undefined && entry.stopped !== true;
 
-  const deliverOne = async (entry: KinOutboxEntry): Promise<"next" | "stop"> => {
-    const attempt = (tries.get(entry.clientMessageId) ?? 0) + 1;
-    tries.set(entry.clientMessageId, attempt);
-    handedOver(entry.clientMessageId, attempt);
-    const { refusal: _refusal, ...fresh } = entry;
-    set({ ...fresh, state: "sending", attempted: true, unanswered: false });
-    // On disk before the host can see it, so a restart never offers to delete a posted message.
-    if (entry.attempted !== true) await persist();
+  const deliverOne = async (entry: KinOutboxEntry, byHand: boolean): Promise<"next" | "stop"> => {
+    const id = entry.clientMessageId;
+    const attempt = (tries.get(id) ?? 0) + 1;
+    // Claimed in the shared file before the host can see it, so another page's refusal or Delete
+    // knows it may post, and a page that saw it settled elsewhere doesn't send it.
+    const claim = () => {
+      const current = entries.get(id);
+      if (current === undefined || current.state !== "waiting") return false;
+      tries.set(id, attempt);
+      handedOver(id, attempt);
+      const { stopped: _stopped, ...fresh } = current;
+      set({
+        ...fresh,
+        state: "sending",
+        attempted: true,
+        unanswered: false,
+        tries: { ...current.tries, [page]: "out" },
+        lastTryAt: now().toISOString(),
+      });
+      return true;
+    };
+    const go = await locked(claim).catch((error) => {
+      warn("[kin-outbox] save failed", error);
+      // Not on disk, so only this page knows it was tried: it still goes.
+      return entries.get(id)?.state === "sending";
+    });
+    if (!go) return "next";
     // Its own answer is counted on arrival (`sendWithTimeout`), so only other tries leave it unsure.
     const outcome = await sendWithTimeout(entry, attempt);
-    const current = entries.get(entry.clientMessageId);
+    const current = entries.get(id);
     // Discarded while in flight, or a duplicate ack for an entry that already settled.
     if (current === undefined || current.state === "sent") return "next";
     switch (outcome._tag) {
       case "sent":
-        set({ ...current, state: "sent", error: null, sent: outcome.message });
+        posted(current, outcome.message);
         await persist();
         return "next";
-      case "offline":
-        set({ ...current, state: "waiting", unanswered: true });
-        return "stop";
-      case "rejected":
-        refused(current, outcome.message);
+      case "offline": {
+        const count = byHand ? 0 : (autoTried.get(id) ?? 0) + 1;
+        autoTried.set(id, count);
+        set({
+          ...current,
+          state: "waiting",
+          unanswered: true,
+          ...(count >= KIN_OUTBOX_AUTO_TRIES ? { stopped: true } : {}),
+        });
         await persist();
+        return "stop";
+      }
+      case "rejected":
+        await refused(id, outcome.message);
         return "next";
     }
   };
 
   /** Sends everything waiting for one environment, oldest first, one at a time. */
-  const deliver = async (environmentId: EnvironmentId): Promise<void> => {
+  const deliverIn = async (
+    environmentId: EnvironmentId,
+    byHand: boolean,
+    fresh = false,
+  ): Promise<void> => {
     await load();
+    if (byHand)
+      for (const entry of entries.values()) {
+        if (entry.environmentId !== environmentId || entry.state !== "waiting") continue;
+        autoTried.delete(entry.clientMessageId);
+        if (entry.stopped === true) {
+          const { stopped: _stopped, ...rest } = entry;
+          set(rest);
+        }
+      }
     if (delivering.has(environmentId)) {
       deliverAgain.add(environmentId);
+      if (byHand) handAgain.add(environmentId);
+      if (fresh) wakeAgain.add(environmentId);
       return;
     }
     delivering.add(environmentId);
     try {
-      do {
+      let hand = byHand;
+      let again = true;
+      while (again) {
         deliverAgain.delete(environmentId);
+        wakeAgain.delete(environmentId);
+        hand = handAgain.delete(environmentId) || hand;
         // Once per pass: a refusal that may yet be overtaken waits again, and isn't resent here.
         const tried = new Set<string>();
+        let answering = true;
         for (;;) {
           const next = [...entries.values()].find(
             (entry) =>
               entry.environmentId === environmentId &&
-              sendable(entry) &&
+              (hand ? authored(entry) : sendable(entry)) &&
               !tried.has(entry.clientMessageId),
           );
           if (next === undefined) break;
           tried.add(next.clientMessageId);
-          if ((await deliverOne(next)) === "stop") break;
+          if ((await deliverOne(next, hand)) === "stop") {
+            answering = false;
+            break;
+          }
         }
-      } while (deliverAgain.has(environmentId));
+        hand = false;
+        // A host that didn't answer waits for the scheduler, unless asked again by hand or a new session.
+        again =
+          handAgain.has(environmentId) ||
+          wakeAgain.has(environmentId) ||
+          (answering && deliverAgain.has(environmentId));
+      }
     } finally {
       delivering.delete(environmentId);
     }
   };
+
+  /** Try again, by hand: every unsent message here goes once more, refused or stopped ones too. */
+  const deliver = (environmentId: EnvironmentId): Promise<void> => deliverIn(environmentId, true);
 
   const enqueue = async (input: {
     readonly environmentId: EnvironmentId;
@@ -504,13 +741,27 @@ export function createKinOutbox(options: KinOutboxOptions) {
     return { _tag: "queued", entry, saved: await persist() };
   };
 
-  /** Drops an unsent message for good; the same id is never sent again. Returns its body. */
+  /**
+   * Drops an unsent message for good; the same id is never sent again. Returns its body, or null
+   * when it can't be taken back: checked against the file, since another page may have sent it.
+   */
   const discard = async (clientMessageId: string): Promise<string | null> => {
-    const entry = entries.get(clientMessageId);
-    if (entry === undefined || !kinOutboxRetractable(entry)) return null;
-    remove(entry);
-    await persist();
-    return entry.body;
+    await load();
+    let body: string | null = null;
+    await locked(() => {
+      const entry = entries.get(clientMessageId);
+      if (entry === undefined || !kinOutboxRetractable(entry)) return;
+      if (entry.state === "failed" && !certainlyUnposted(entry)) {
+        // Another page tried it since this one called it refused: it may post after all.
+        const { error, ...rest } = entry;
+        set({ ...rest, error: null, state: "waiting", unanswered: true, refusal: error ?? "" });
+        return;
+      }
+      body = entry.body;
+      gone.add(clientMessageId);
+      remove(entry);
+    }).catch((error) => warn("[kin-outbox] save failed", error));
+    return body;
   };
 
   /** Forgets entries the chat's stream carries, acked or not, by `clientMessageId`. */
@@ -519,6 +770,7 @@ export function createKinOutbox(options: KinOutboxOptions) {
     for (const entry of entries.values()) {
       if (!clientMessageIds.has(entry.clientMessageId)) continue;
       unsent ||= entry.state !== "sent";
+      gone.add(entry.clientMessageId);
       remove(entry);
     }
     if (unsent) void persist();
@@ -563,18 +815,65 @@ export function createKinOutbox(options: KinOutboxOptions) {
   /** Delivers what waits for each connected environment; true while one still has sends left. */
   const deliverConnected = async (
     connected: () => ReadonlySet<EnvironmentId>,
+    /** A new session or the app's return: sends that stopped trying on their own start over. */
+    fresh = false,
   ): Promise<boolean> => {
     await load();
     const before = connected();
-    await Promise.all([...waitingEnvironments()].filter((id) => before.has(id)).map(deliver));
+    if (fresh)
+      for (const entry of entries.values()) {
+        if (!before.has(entry.environmentId) || entry.state !== "waiting") continue;
+        autoTried.delete(entry.clientMessageId);
+        if (entry.stopped === true) {
+          const { stopped: _stopped, ...rest } = entry;
+          set(rest);
+        }
+      }
+    await Promise.all(
+      [...waitingEnvironments()]
+        .filter((id) => before.has(id))
+        .map((id) => deliverIn(id, false, fresh)),
+    );
     const after = connected();
     return [...waitingEnvironments()].some((id) => after.has(id));
   };
+
+  /**
+   * The chat's own stream, read at `readAt`, doesn't carry these messages. One the host refused,
+   * whose every try on every page was handed over a send's wait or more before that read, didn't
+   * post: it becomes the author's to edit or delete. Chat views call it with what they hold.
+   */
+  const settleUnseen = (
+    environmentId: EnvironmentId,
+    chatId: KinChatId,
+    streamed: ReadonlySet<string>,
+    readAt: Date,
+  ): Promise<void> =>
+    locked(() => {
+      for (const entry of entries.values()) {
+        const id = entry.clientMessageId;
+        if (
+          entry.environmentId !== environmentId ||
+          entry.chatId !== chatId ||
+          entry.state !== "waiting" ||
+          entry.refusal === undefined ||
+          streamed.has(id) ||
+          (out.get(id)?.size ?? 0) > 0
+        )
+          continue;
+        const last = Date.parse(entry.lastTryAt ?? "");
+        if (Number.isNaN(last) || readAt.getTime() < last + sendTimeoutMs) continue;
+        lost.delete(id);
+        const { refusal, ...rest } = entry;
+        set({ ...rest, state: "failed", error: refusal, unanswered: false, tries: {} });
+      }
+    }).catch((error) => warn("[kin-outbox] save failed", error));
 
   return {
     load,
     enqueue,
     deliver,
+    settleUnseen,
     deliverConnected,
     discard,
     forgetEchoed,

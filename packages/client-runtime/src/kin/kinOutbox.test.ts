@@ -46,9 +46,13 @@ function makeHost() {
   let online = false;
   let dropReplies = false;
   let refuse: string | null = null;
+  // Answers a test scripts by hand, before the host's own; undefined falls through.
+  let scripted: () => KinSendOutcome | undefined = () => undefined;
   const calls: string[] = [];
   const send = async (record: KinOutboxRecord): Promise<KinSendOutcome> => {
     calls.push(record.clientMessageId);
+    const answer = scripted();
+    if (answer !== undefined) return answer;
     if (!online) return { _tag: "offline" };
     if (refuse !== null) return { _tag: "rejected", message: refuse };
     let row = rows.get(record.clientMessageId);
@@ -72,6 +76,7 @@ function makeHost() {
     setOnline: (value: boolean) => void (online = value),
     setDropReplies: (value: boolean) => void (dropReplies = value),
     setRefuse: (value: string | null) => void (refuse = value),
+    answerWith: (next: () => KinSendOutcome | undefined) => void (scripted = next),
   };
 }
 
@@ -155,8 +160,8 @@ describe("kinOutbox", () => {
     });
     await first.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Before restart" });
     void first.outbox.deliver(ENV);
-    await Promise.resolve();
-    expect(first.chat()[0]?.state).toBe("sending");
+    // Claimed on disk before the host sees it.
+    await vi.waitFor(() => expect(first.chat()[0]?.state).toBe("sending"));
     expect(disk.saved()).toHaveLength(1);
 
     const second = setup(host, disk);
@@ -485,7 +490,7 @@ describe("kinOutbox", () => {
     try {
       const { host, outbox } = setup();
       const retry = createKinOutboxRetry({
-        deliver: () => outbox.deliverConnected(() => new Set([ENV])),
+        deliver: (fresh) => outbox.deliverConnected(() => new Set([ENV]), fresh),
         isForeground: () => true,
       });
       const connect = (session: number) => retry.sessionsChanged(new Set([`${ENV}:${session}`]));
@@ -743,6 +748,11 @@ function setupDelivery() {
             const gate = replyGate;
             if (gate !== undefined) yield* Effect.promise(() => gate);
             if (outcome._tag === "sent") return outcome.message;
+            if (outcome._tag === "rejected" && outcome.message === "not_allowed")
+              return yield* new KinChatError({ reason: "not_allowed", message: "Not allowed" });
+            // The request reached the host, but what came back couldn't be read.
+            if (outcome._tag === "offline" && outcome.reached === true)
+              return yield* Effect.die(new Error("Unreadable reply"));
             return yield* new KinChatError({ reason: "unavailable", message: "No reply" });
           }),
       },
@@ -777,6 +787,7 @@ function setupDelivery() {
     },
     pairAs,
     retry: delivery.retry,
+    outbox: delivery.kinOutbox,
     reconnect: () => registry.update(generation, (current) => current + 1),
     followSessions: () => {
       unsubscribe = delivery.followSessions();
@@ -817,20 +828,45 @@ describe("createKinOutboxDelivery", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(t.host.calls).toEqual(["client-1"]);
-    for (const ms of [5_000, 10_000, 20_000, 40_000, 60_000, 60_000]) await t.expectNextAfter(ms);
-    expect(t.chat()).toMatchObject([{ state: "waiting", clientMessageId: "client-1" }]);
+    for (const ms of [5_000, 10_000]) await t.expectNextAfter(ms);
+    // Three tries on its own, then it stops and says so; only Try again sends it now.
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(t.host.calls).toHaveLength(3);
+    expect(t.chat()).toMatchObject([
+      { state: "waiting", stopped: true, clientMessageId: "client-1" },
+    ]);
+    expect(kinPendingStatus(t.chat()[0]!, true, Date.parse("2026-11-08T09:01:00.000Z")).text).toBe(
+      "Not sent after 3 tries",
+    );
     expect(t.disk.saved()).toMatchObject([
       { body: "Send the invoice", clientMessageId: "client-1" },
     ]);
 
     t.host.setDropReplies(false);
-    await t.expectNextAfter(60_000);
-    expect(t.host.calls).toEqual(Array.from({ length: 8 }, () => "client-1"));
+    await t.outbox.deliver(ENV);
+    expect(t.host.calls).toEqual(Array.from({ length: 4 }, () => "client-1"));
     expect([...t.host.rows.values()]).toMatchObject([{ body: "Send the invoice" }]);
     expect(t.chat()).toMatchObject([{ state: "sent", clientMessageId: "client-1" }]);
     expect(t.disk.saved()).toEqual([]);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(t.host.calls).toHaveLength(8);
+  });
+
+  it("never resends a refusal that may yet be overtaken on its own, only by Try again", async () => {
+    using t = setupDelivery();
+    await t.followSessions();
+    const replies: Array<() => KinSendOutcome> = [
+      () => ({ _tag: "offline", reached: true }),
+      () => ({ _tag: "rejected", message: "not_allowed" }),
+    ];
+    t.host.answerWith(() => replies.shift()?.());
+    await t.enqueue("Send the invoice");
+    await t.retry.run();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(t.host.calls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(0);
+    await t.outbox.flushWrites();
+    expect(t.chat()[0]?.refusal).toBe("not_allowed");
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(t.host.calls).toHaveLength(2);
   });
 
   it("wakes immediately for a new generation and on resume, each resetting the wait", async () => {
@@ -932,13 +968,11 @@ describe("classifyKinSendFailure", () => {
   it("fails only a typed refusal; a Kin outage or any other error waits to resend", () => {
     const refused = (reason: KinChatError["reason"]) =>
       classifyKinSendFailure(new KinChatError({ reason, message: "Cannot do that" }));
-    expect(refused("limit")).toEqual({ _tag: "rejected", message: "over the limit" });
+    // The outbox keeps the reason's code; the row says it in the reader's language.
+    expect(refused("limit")).toEqual({ _tag: "rejected", message: "limit" });
     expect(refused("invalid_state")._tag).toBe("rejected");
     expect(refused("not_allowed")._tag).toBe("rejected");
-    expect(refused("disabled")).toEqual({
-      _tag: "rejected",
-      message: "Avalon Flow is turned off on this server",
-    });
+    expect(refused("disabled")).toEqual({ _tag: "rejected", message: "disabled" });
     expect(
       classifyKinSendFailure(
         new EnvironmentAuthorizationError({
@@ -1079,6 +1113,158 @@ describe("kinOutbox: a refusal while another try may still post", () => {
     await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
     await outbox.deliver(ENV);
     await outbox.deliver(ENV);
+    expect(chat()[0]?.state).toBe("failed");
+    expect(kinOutboxRetractable(chat()[0]!)).toBe(true);
+  });
+});
+
+describe("kinOutbox: tabs that share the file, and tries it makes on its own", () => {
+  const refusal: KinSendOutcome = { _tag: "rejected", message: "not_allowed" };
+  const now = Date.parse("2026-11-08T09:01:00.000Z");
+
+  /** One browser's file and the lock its tabs share. */
+  function sharedDisk() {
+    const disk = makeStorage();
+    let chain: Promise<unknown> = Promise.resolve();
+    const exclusive = <A>(run: () => Promise<A>): Promise<A> => {
+      const next = chain.then(run, run);
+      chain = next.catch(() => undefined);
+      return next;
+    };
+    return { ...disk, storage: { ...disk.storage, shared: true, exclusive } };
+  }
+  /** A tab: its own outbox on the shared file, sending through `send`. */
+  function tab(
+    disk: ReturnType<typeof sharedDisk>,
+    name: string,
+    send: (record: KinOutboxRecord) => Promise<KinSendOutcome>,
+  ) {
+    let id = 0;
+    const registry = AtomRegistry.make();
+    const outbox = createKinOutbox({
+      registry,
+      storage: disk.storage,
+      send,
+      identity: () => "person-meera",
+      makeId: () => `${name}-${++id}`,
+      pageId: name,
+      now: () => new Date("2026-11-08T09:00:00.000Z"),
+    });
+    return { outbox, chat: () => registry.get(outbox.chatAtom(ENV, CHAT)) };
+  }
+
+  it("a second tab's refusal can't make a message another tab may have posted retractable", async () => {
+    const host = makeHost();
+    host.setOnline(true);
+    const disk = sharedDisk();
+    // Tab A's try posts, but its reply is lost on the way back.
+    const a = tab(disk, "a", async (record) => {
+      await host.send(record);
+      return { _tag: "offline", reached: true };
+    });
+    const b = tab(disk, "b", async () => refusal);
+    await a.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+    // Tab B read it before A tried it.
+    await b.outbox.load();
+    expect(kinOutboxRetractable(b.chat()[0]!)).toBe(true);
+    await a.outbox.deliver(ENV);
+    expect(host.rows.size).toBe(1);
+    // B tries it after its person lost write access: refused, but A's try may have posted.
+    await b.outbox.deliver(ENV);
+    expect(b.chat()[0]?.state).toBe("waiting");
+    expect(kinOutboxRetractable(b.chat()[0]!)).toBe(false);
+    expect(kinPendingStatus(b.chat()[0]!, true, now)).toEqual({
+      kind: "stuck",
+      text: "Not sent: you can't post here",
+    });
+    expect(await b.outbox.discard(b.chat()[0]!.clientMessageId)).toBeNull();
+  });
+
+  it("a tab that deleted a message first stops another tab from sending it", async () => {
+    const host = makeHost();
+    host.setOnline(true);
+    const disk = sharedDisk();
+    const a = tab(disk, "a", host.send);
+    const b = tab(disk, "b", host.send);
+    await a.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+    await b.outbox.load();
+    expect(await b.outbox.discard(b.chat()[0]!.clientMessageId)).toBe("Invented note");
+    await a.outbox.deliver(ENV);
+    expect(host.calls).toEqual([]);
+    expect(a.chat()).toEqual([]);
+  });
+
+  it("two tabs whose tries were both refused: the message is the author's to edit or delete", async () => {
+    const disk = sharedDisk();
+    const answers: Array<(outcome: KinSendOutcome) => void> = [];
+    const hold = () => new Promise<KinSendOutcome>((resolve) => void answers.push(resolve));
+    const a = tab(disk, "a", hold);
+    const b = tab(disk, "b", hold);
+    await a.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+    await b.outbox.load();
+    const fromA = a.outbox.deliver(ENV);
+    const fromB = b.outbox.deliver(ENV);
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[0]!(refusal);
+    await fromA;
+    // B's try is still out: A can't call it refused for good.
+    expect(kinOutboxRetractable(a.chat()[0]!)).toBe(false);
+    answers[1]!(refusal);
+    await fromB;
+    expect(b.chat()[0]?.state).toBe("failed");
+    expect(kinOutboxRetractable(b.chat()[0]!)).toBe(true);
+  });
+
+  it("without a lock the tabs share, a tried message that was refused is never retractable", async () => {
+    const disk = makeStorage();
+    const host = makeHost();
+    host.setOnline(true);
+    const { outbox, chat } = setup(
+      host,
+      { ...disk, storage: { ...disk.storage, shared: true } },
+      async () => refusal,
+    );
+    await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+    await outbox.deliver(ENV);
+    expect(chat()[0]?.state).toBe("waiting");
+    expect(kinOutboxRetractable(chat()[0]!)).toBe(false);
+    expect(kinPendingStatus(chat()[0]!, true, now).text).toBe("Not sent: you can't post here");
+  });
+
+  it("a refusal stays through a Try again the host was too busy for", async () => {
+    const host = makeHost();
+    host.setOnline(true);
+    const replies: Array<() => Promise<KinSendOutcome>> = [
+      () => Promise.reject(new Error("socket closed")),
+      () => Promise.resolve(refusal),
+      () => Promise.resolve({ _tag: "offline" }),
+    ];
+    const { outbox, chat } = setup(host, makeStorage(), () => replies.shift()!());
+    await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+    await outbox.deliver(ENV);
+    await outbox.deliver(ENV);
+    expect(chat()[0]?.refusal).toBe("not_allowed");
+    await outbox.deliver(ENV);
+    expect(chat()[0]?.refusal).toBe("not_allowed");
+    expect(kinPendingStatus(chat()[0]!, true, now).text).toBe("Not sent: you can't post here");
+  });
+
+  it("the chat's stream not carrying a refused message, read well after its last try, settles it", async () => {
+    const host = makeHost();
+    host.setOnline(true);
+    const replies: Array<() => Promise<KinSendOutcome>> = [
+      () => Promise.reject(new Error("socket closed")),
+      () => Promise.resolve(refusal),
+    ];
+    const { outbox, chat } = setup(host, makeStorage(), () => replies.shift()!());
+    await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+    await outbox.deliver(ENV);
+    await outbox.deliver(ENV);
+    expect(kinOutboxRetractable(chat()[0]!)).toBe(false);
+    // Read too soon after the last try: a try may still land.
+    await outbox.settleUnseen(ENV, CHAT, new Set(), new Date("2026-11-08T09:00:10.000Z"));
+    expect(kinOutboxRetractable(chat()[0]!)).toBe(false);
+    await outbox.settleUnseen(ENV, CHAT, new Set(), new Date("2026-11-08T09:01:00.000Z"));
     expect(chat()[0]?.state).toBe("failed");
     expect(kinOutboxRetractable(chat()[0]!)).toBe(true);
   });
