@@ -61,6 +61,14 @@ export const OPERATION_REGISTRY = {
     mark: "read",
     transactional: false,
   },
+  "connections.setToolModes": {
+    name: "connections.setToolModes",
+    rpcTag: "kin.connections.setToolModes",
+    holdsRpcDoor: false,
+    access: accessFromRpc("kin.connections.setToolModes"),
+    mark: "changesAccess",
+    transactional: true,
+  },
   "schedule.fire": {
     name: "schedule.fire",
     rpcTag: undefined,

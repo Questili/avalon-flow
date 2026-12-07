@@ -7,7 +7,9 @@ import {
   classifyConnectionTools,
   encodeOwnerMarks,
   encodeStoredMarks,
+  mergeChangedMarks,
   operationMarkFromTool,
+  strictestMode,
   suggestedModeFromMarks,
 } from "./marking.ts";
 import { McpSchema } from "effect/ai";
@@ -1782,18 +1784,24 @@ const make = Effect.gen(function* () {
                 ${marks === undefined ? null : encodeStoredMarks(marks)})
               ON CONFLICT (org_id, connection_id, tool_name) DO NOTHING`;
           } else if (change._tag === "changed") {
-            const marks = marksByName.get(tool.name);
+            const prev = stored.find((candidate) => candidate.name === tool.name);
+            const rawMarks = marksByName.get(tool.name);
+            const marks =
+              rawMarks === undefined
+                ? undefined
+                : mergeChangedMarks(prev?.marksJson ?? null, rawMarks);
             const suggested =
               marks === undefined
                 ? alwaysAsk(row, tool.name)
                   ? "ask"
                   : "read"
                 : suggestedModeFromMarks(marks, alwaysAsk(row, tool.name));
+            const nextMode = prev === undefined ? suggested : strictestMode(prev.mode, suggested);
             yield* sql`UPDATE kin_connection_tools SET definition_json = ${json},
                 pin_digest = ${digest},
                 marks_json = ${marks === undefined ? sql`marks_json` : encodeStoredMarks(marks)},
                 suggested_mode = ${suggested},
-                mode = CASE WHEN owner_marks_json IS NOT NULL THEN mode ELSE ${suggested} END,
+                mode = CASE WHEN owner_marks_json IS NOT NULL THEN mode ELSE ${nextMode} END,
                 open_world = ${open}, removed_at = NULL, changed_at = ${now},
                 accepted_digest = ${digest}, accepted_json = ${json}, accepted_at = ${now}
               WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
@@ -1924,33 +1932,37 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  const setToolModes = ownerOp("setToolModes", (input: KinConnectionSetToolModesInput) =>
-    Effect.gen(function* () {
-      const refused = yield* sql.withTransaction(
-        Effect.gen(function* () {
-          const row = yield* live(input.orgId, input.connectionId);
-          if (input.modes.some((entry) => entry.mode === "read" && alwaysAsk(row, entry.tool)))
-            return yield* fail("invalid_state", ALWAYS_ASK);
-          const tools = new Map(
-            (yield* toolsOf(input.orgId, input.connectionId).pipe(provideSql)).map((tool) => [
-              tool.name,
-              tool,
-            ]),
-          );
-          for (const entry of input.modes) {
-            const tool = tools.get(entry.tool);
-            if (tool === undefined || tool.removedAt !== null)
-              return yield* fail("not_found", `This connection has no tool named ${entry.tool}.`);
-          }
-          // A mark that lets agents call a tool is the owner's look at it: it names the digest of
-          // the definition shown, or nothing changes and the screen shows the current one.
-          const unseen = input.modes
-            .filter(
-              (entry) => entry.mode !== "off" && entry.digest !== tools.get(entry.tool)!.pinDigest,
-            )
-            .map((entry) => entry.tool);
-          if (unseen.length > 0) return unseen;
-          const now = yield* Clock.currentTimeMillis;
+  const setToolModes: Owner<KinConnectionSetToolModesInput, KinConnectionDetail> = Effect.fn(
+    "KinConnections.setToolModes",
+  )(function* (people: People, input: KinConnectionSetToolModesInput) {
+    yield* owner(people, input.orgId);
+    const callerPerson = people.find((person) => person.orgId === identity.owner.orgId)!;
+    const refused = yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const row = yield* live(input.orgId, input.connectionId);
+        if (input.modes.some((entry) => entry.mode === "read" && alwaysAsk(row, entry.tool)))
+          return yield* fail("invalid_state", ALWAYS_ASK);
+        const tools = new Map(
+          (yield* toolsOf(input.orgId, input.connectionId).pipe(provideSql)).map((tool) => [
+            tool.name,
+            tool,
+          ]),
+        );
+        for (const entry of input.modes) {
+          const tool = tools.get(entry.tool);
+          if (tool === undefined || tool.removedAt !== null)
+            return yield* fail("not_found", `This connection has no tool named ${entry.tool}.`);
+        }
+        // A mark that lets agents call a tool is the owner's look at it: it names the digest of
+        // the definition shown, or nothing changes and the screen shows the current one.
+        const unseen = input.modes
+          .filter(
+            (entry) => entry.mode !== "off" && entry.digest !== tools.get(entry.tool)!.pinDigest,
+          )
+          .map((entry) => entry.tool);
+        if (unseen.length > 0) return unseen;
+        const now = yield* Clock.currentTimeMillis;
+        const applyModes = Effect.gen(function* () {
           for (const entry of input.modes)
             yield* sql`UPDATE kin_connection_tools SET mode = ${entry.mode},
                 owner_marks_json = ${encodeOwnerMarks({ mode: entry.mode, setAt: now })},
@@ -1964,13 +1976,43 @@ const make = Effect.gen(function* () {
                 AND tool_name = ${entry.tool}`;
           yield* restate(input.orgId, input.connectionId, now);
           yield* touched(input.orgId);
-          return [];
-        }),
-      );
-      const shown = yield* detail(input.orgId, input.connectionId);
-      return refused.length === 0 ? shown : { ...shown, refused };
-    }),
-  );
+        });
+        if (input.modes.length > 0) {
+          yield* ops
+            .run(
+              "connections.setToolModes",
+              {
+                orgId: input.orgId,
+                actor: { kind: "person", personId: callerPerson.personId },
+                via: "rpc",
+                rpcTag: "kin.connections.setToolModes",
+              },
+              {
+                target: input.connectionId,
+                args: {
+                  modes: input.modes.map((entry) => ({
+                    tool: entry.tool,
+                    from: tools.get(entry.tool)?.mode ?? null,
+                    to: entry.mode,
+                  })),
+                },
+                execute: () => applyModes,
+              },
+            )
+            .pipe(
+              Effect.mapError((error) =>
+                isChatError(error) ? error : fail("not_allowed", error.message),
+              ),
+            );
+        } else {
+          yield* applyModes;
+        }
+        return [];
+      }),
+    );
+    const shown = yield* detail(input.orgId, input.connectionId);
+    return refused.length === 0 ? shown : { ...shown, refused };
+  }, settle);
 
   const acceptToolChanges = ownerOp("acceptToolChanges", (input: KinConnectionAcceptInput) =>
     Effect.gen(function* () {
