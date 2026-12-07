@@ -4,29 +4,11 @@ import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 
+import { ownership } from "./kin-footprint-ownership.ts";
+
 const configPath = "scripts/kin-t3-footprint.json";
 const skipped = /(?:^\.repos\/|(?:^|\/)(?:routeTree\.gen\.ts|pnpm-lock\.yaml)$)/;
 const showPath = (file) => (/[\x00-\x1f\x7f]/.test(file) ? JSON.stringify(file) : file);
-const globPattern = (glob) =>
-  new RegExp(
-    `^${glob
-      .split(/(\*\*\/|\*\*|\*)/)
-      .map((part) =>
-        part === "**/"
-          ? "(?:.*/)?"
-          : part === "**"
-            ? ".*"
-            : part === "*"
-              ? "[^/]*"
-              : part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"),
-      )
-      .join("")}$`,
-    "s",
-  );
-const ownership = (patterns) => {
-  const globs = patterns.map(globPattern);
-  return (file) => globs.some((pattern) => pattern.test(file));
-};
 
 export function upstreamBaseProblem(upstreamBase, isAncestorOfHead) {
   if (upstreamBase === undefined) return `${configPath}: upstreamBase is missing.`;
@@ -323,9 +305,9 @@ export function remindersFor({
         const previous = before.get(file) ?? 0;
         const current = after.get(file) ?? 0;
         const delta = current - previous;
-        if (!known.has(file) && (status === "D" || (previous === 0 && current > 0))) {
+        if (!known.has(file) && (status === "D" || current > 0 || previous === 0)) {
           newTerritory.push(
-            `${path} (${status === "D" ? "T3 file removed" : "first fork edit to a T3 file"})`,
+            `${path} (${status === "D" ? "T3 file removed" : "fork edit to an unregistered T3 file"})`,
           );
         }
         if (knownAtBase.has(file) && delta > T3_GROWTH_LIMIT) {
@@ -361,8 +343,9 @@ export function remindersFor({
     {
       label: "t3-file-new",
       files: newTerritory,
-      bypassed: acknowledged,
-      why: "New edits to untouched T3 files and new paths outside our ownership rules make upstream syncs harder.",
+      hard: true,
+      bypassed: false,
+      why: "These edits are outside the registered fork footprint and will be missed during upstream syncs.",
       fix: "Move the code into a file of ours and leave a hook (for a test: <name>.kin.test.ts beside the file).",
       bypass:
         "List the T3 file in knownT3Files or claim the new path or pattern in kinOwned in this pull request.",
@@ -448,13 +431,13 @@ export function remindersFor({
       `This branch changes model-facing text: add Eval comparison: <result or why not needed> to the pull request.\n${modelText.map((file) => `  ${file}`).join("\n")}`,
     );
   }
-  const blocks = reminders.map(({ label, files, bypassed, why, fix, bypass }) =>
+  const blocks = reminders.map(({ label, files, bypassed, why, fix, bypass, hard }) =>
     [
       `${bypassed ? "acknowledged: " : ""}${label}`,
       ...files.map((file) => `  ${file}`),
       why,
       `Fix: ${fix}`,
-      `Bypass: ${bypass} Or add the reminders-acknowledged label.`,
+      hard ? bypass : `Bypass: ${bypass} Or add the reminders-acknowledged label.`,
     ].join("\n"),
   );
   return {
