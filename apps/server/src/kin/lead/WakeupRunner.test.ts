@@ -1886,6 +1886,45 @@ describe("WakeupRunner", () => {
       provideDeterministicTestRuntime,
     );
   });
+  it.effect("tells the turn's chat once which memory note was dropped", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* seedDirectChats;
+      const sql = yield* SqlClient.SqlClient;
+      const queue = yield* KinEventQueue.KinEventQueue;
+      yield* queue.enqueue(yield* ownerSays("save-note", "direct"));
+      yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE org_id = ${orgId} AND chat_id = 'direct'`;
+      yield* Fiber.join(yield* run());
+      assert.deepStrictEqual(
+        yield* sql`SELECT status, memory_commit FROM kin_wakeups WHERE org_id = ${orgId}`,
+        [{ status: "completed", memory_commit: "saved" }],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT chat_id, body FROM kin_messages WHERE message_id LIKE 'kin-memory-conflict:%'`,
+        [
+          {
+            chat_id: "direct",
+            body: "Avalon Flow couldn’t save “Delivery window” because memory changed while this turn was running.",
+          },
+        ],
+      );
+    }).pipe(
+      Effect.provide(
+        harnessWith(
+          {
+            writer: Layer.mock(Writer.MemoryWriter)({
+              commitWakeup: () =>
+                Effect.succeed({ commit: "saved", conflicts: ["Delivery window"] }),
+              discard: () => Effect.void,
+            }),
+          },
+          chatLayers,
+        ),
+      ),
+      provideDeterministicTestRuntime,
+    ),
+  );
+
   it.effect("discards a failed commit session so the next wake-up can stage", () =>
     Effect.gen(function* () {
       let owner: string | undefined;

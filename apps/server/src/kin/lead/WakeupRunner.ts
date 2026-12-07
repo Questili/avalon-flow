@@ -93,6 +93,7 @@ import {
   audienceChanged,
   effectiveAudience,
   recordedAudience,
+  destination,
   turnAudience,
   turnChat,
 } from "./Audience.ts";
@@ -872,6 +873,39 @@ const make = Effect.gen(function* () {
   const paused = (orgId: KinOrgId) =>
     isOrgPaused(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   const provideSql = Effect.provideService(SqlClient.SqlClient, sql);
+  const postMemoryNotice = Effect.fn("WakeupRunner.postMemoryNotice")(
+    function* (row: typeof RunningRow.Type, key: string, body: string) {
+      if (Option.isNone(chat)) return;
+      const service = chat.value;
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const reply = yield* turnChat(row);
+          if (reply === undefined || (yield* destination(row, reply.chatId)) !== "allowed") return;
+          yield* service.notice({
+            orgId: row.orgId,
+            chatId: KinChatId.make(reply.chatId),
+            messageId: KinMessageId.make(`kin-memory-${key}:${row.wakeupId}`),
+            body,
+            audience: "chat",
+          });
+        }).pipe(provideSql),
+      );
+    },
+    Effect.catchCause((cause) => Effect.logWarning("Kin memory outcome notice failed", { cause })),
+  );
+  const recordMemory = Effect.fn("WakeupRunner.recordMemory")(function* (
+    row: typeof RunningRow.Type,
+    { commit, conflicts }: { commit: string; conflicts?: ReadonlyArray<string> },
+  ) {
+    yield* sql`UPDATE kin_wakeups SET memory_commit = ${commit}
+      WHERE org_id = ${row.orgId} AND wakeup_id = ${row.wakeupId}`;
+    if (conflicts !== undefined && conflicts.length > 0)
+      yield* postMemoryNotice(
+        row,
+        "conflict",
+        `Avalon Flow couldn’t save ${conflicts.map((title) => `“${title.replace(/\s+/g, " ").trim()}”`).join(", ")} because memory changed while this turn was running.`,
+      );
+  });
   const wasStopped = (row: typeof RunningRow.Type) =>
     KinEventQueue.wasPersonStopped(row).pipe(provideSql);
   const sharedTurn = (row: typeof RunningRow.Type) =>
@@ -1803,12 +1837,12 @@ const make = Effect.gen(function* () {
         if (Option.isSome(writer) && (abandoned || (shared && !keeps)))
           yield* writer.value.discard(row.orgId, row.wakeupId);
         else if (Option.isSome(writer)) {
-          const { commit } = yield* writer.value.commitWakeup(
+          const saved = yield* writer.value.commitWakeup(
             row.orgId,
             row.wakeupId,
             status === "completed" ? "completed" : "failed",
           );
-          yield* sql`UPDATE kin_wakeups SET memory_commit = ${commit} WHERE org_id = ${row.orgId} AND wakeup_id = ${row.wakeupId}`;
+          yield* recordMemory(row, saved);
         }
         yield* capture(row, status === "completed" && !abandoned, snapshot).pipe(
           Effect.ensuring(endDisposable(row)),
