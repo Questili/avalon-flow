@@ -14,6 +14,7 @@ import { sessionPaths } from "./journal.ts";
 import {
   buildLinuxSandboxCommand,
   buildMacOsSandboxProfile,
+  findLinuxBwrapPath,
   runInWorkerBox,
   runSandboxedHandsShell,
 } from "./sandbox.ts";
@@ -25,7 +26,10 @@ afterEach(async () => {
   );
 });
 
-it("builds a least-privilege Linux bwrap namespace command without repo, truth, or DB binds", () => {
+it("builds a least-privilege Linux bwrap command by absolute path and refuses without bwrap", () => {
+  expect(findLinuxBwrapPath((p) => p === "/usr/bin/bwrap")).toBe("/usr/bin/bwrap");
+  expect(() => findLinuxBwrapPath(() => false)).toThrow(/refusing to start without filesystem/);
+
   const spec = buildLinuxSandboxCommand(
     {
       sessionDir: "/tmp/run-1/worker",
@@ -33,9 +37,9 @@ it("builds a least-privilege Linux bwrap namespace command without repo, truth, 
     },
     "/usr/bin/node",
     ["/opt/hands/sandbox-entry.ts", "/tmp/run-1/worker"],
-    true,
+    "/usr/bin/bwrap",
   );
-  expect(spec.command).toBe("bwrap");
+  expect(spec.command).toBe("/usr/bin/bwrap");
   expect(spec.args).toContain("--unshare-user");
   expect(spec.args).toContain("--unshare-pid");
   expect(spec.args).toContain("--unshare-net");
@@ -46,15 +50,64 @@ it("builds a least-privilege Linux bwrap namespace command without repo, truth, 
   expect(spec.args.join(" ")).not.toContain("truth");
   expect(spec.args.join(" ")).not.toContain("statev2.sqlite");
 
-  const fallback = buildLinuxSandboxCommand(
-    { sessionDir: "/tmp/run-1/worker", socketPath: "/tmp/bh-1/hands" },
-    "/usr/bin/node",
-    ["-v"],
-    false,
-  );
-  expect(fallback.command).toBe("unshare");
-  expect(fallback.args).toContain("--net");
+  expect(() =>
+    buildLinuxSandboxCommand(
+      { sessionDir: "/tmp/run-1/worker", socketPath: "/tmp/bh-1/hands" },
+      "/usr/bin/node",
+      ["-v"],
+    ),
+  ).toThrow(/refusing to fall back/);
 });
+
+// Runs on Linux hosts with bwrap; skipped on macOS (macOS uses sandbox-exec tests below).
+it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+  "blocks repo, truth, and write breakouts inside Linux bwrap while allowing session reads",
+  async () => {
+    const parent = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "newcomer-linux-box-"));
+    cleanupDirs.push(parent);
+    const paths = await sessionPaths(NodePath.join(parent, "worker"));
+    await NodeFSP.mkdir(paths.dir, { mode: 0o700 });
+    await NodeFSP.mkdir(paths.truthDir, { mode: 0o700 });
+    const sessionFile = NodePath.join(paths.dir, "00001-after.png");
+    await NodeFSP.writeFile(sessionFile, "worker-visible-png", { mode: 0o600 });
+    const truthFile = NodePath.join(paths.truthDir, "worker.jsonl");
+    await NodeFSP.writeFile(truthFile, '{"secret":"boss-only"}\n', { mode: 0o600 });
+    const socketDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "bh-linux-"));
+    cleanupDirs.push(socketDir);
+    const socketPath = NodePath.join(socketDir, "hands");
+    await NodeFSP.writeFile(socketPath, "", { mode: 0o600 });
+    const repoFile = NodePath.resolve(
+      NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
+      "../../../package.json",
+    );
+    const probe = `
+      const fs = require("node:fs");
+      const tryRead = (p) => { try { return { ok: true, n: fs.readFileSync(p).length }; } catch (e) { return { ok: false, code: e.code }; } };
+      const tryWrite = (p) => { try { fs.writeFileSync(p, "x"); return { ok: true }; } catch (e) { return { ok: false, code: e.code }; } };
+      process.stdout.write(JSON.stringify({
+        sessionRead: tryRead(${JSON.stringify(await NodeFSP.realpath(sessionFile))}),
+        repoRead: tryRead(${JSON.stringify(repoFile)}),
+        truthRead: tryRead(${JSON.stringify(await NodeFSP.realpath(truthFile))}),
+        writeSession: tryWrite(${JSON.stringify(NodePath.join(await NodeFSP.realpath(paths.dir), "x"))}),
+      }));
+    `;
+    const result = await runInWorkerBox(
+      {
+        sessionDir: await NodeFSP.realpath(paths.dir),
+        socketPath: await NodeFSP.realpath(socketPath),
+      },
+      NodeFS.realpathSync(process.execPath),
+      ["-e", probe],
+      { timeoutMs: 10_000 },
+    );
+    expect(result.code).toBe(0);
+    const parsed = JSON.parse(result.stdout) as Record<string, { ok: boolean }>;
+    expect(parsed.sessionRead?.ok).toBe(true);
+    expect(parsed.repoRead?.ok).toBe(false);
+    expect(parsed.truthRead?.ok).toBe(false);
+    expect(parsed.writeSession?.ok).toBe(false);
+  },
+);
 
 it("rejects port 3773 and unsafe paths in sandbox profiles", () => {
   expect(() =>

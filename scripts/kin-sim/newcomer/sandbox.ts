@@ -77,87 +77,90 @@ export function buildMacOsSandboxProfile(config: WorkerBoxConfig): string {
   return lines.join("\n") + "\n";
 }
 
+const LINUX_BWRAP_PATHS = ["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap"] as const;
+
+export function findLinuxBwrapPath(
+  exists: (candidate: string) => boolean = (candidate) => NodeFS.existsSync(candidate),
+): string {
+  const found = LINUX_BWRAP_PATHS.find(exists);
+  if (found === undefined) {
+    throw new Error(
+      `Linux worker sandbox requires bubblewrap (bwrap) at ${LINUX_BWRAP_PATHS.join(" or ")}; refusing to start without filesystem isolation.`,
+    );
+  }
+  return found;
+}
+
 export function buildLinuxSandboxCommand(
   config: WorkerBoxConfig,
   command: string,
   args: readonly string[],
-  hasBwrap = true,
+  bwrapPath?: string,
 ): SandboxSpec {
+  if (!bwrapPath) {
+    throw new Error(
+      "Linux worker sandbox requires bubblewrap (bwrap) by absolute path; refusing to fall back to unisolated unshare.",
+    );
+  }
+  const resolvedBwrap = assertSafePath("bwrap", bwrapPath);
   const sessionDir = assertSafePath("sessionDir", config.sessionDir);
   const socketPath = assertSafePath("socketPath", config.socketPath);
   const execPath = assertSafePath("command", command);
   const execDir = NodePath.dirname(execPath);
 
-  if (hasBwrap) {
-    const bwrapArgs: string[] = [
-      "--unshare-user",
-      "--unshare-pid",
-      "--unshare-ipc",
-      "--unshare-uts",
-      "--unshare-cgroup",
-      ...(config.allowedAppPort === undefined ? ["--unshare-net"] : []),
-      "--die-with-parent",
-      "--new-session",
-      "--clearenv",
-      "--setenv",
-      "HOME",
-      sessionDir,
-      "--setenv",
-      "TMPDIR",
-      sessionDir,
-      "--setenv",
-      "NEWCOMER_BOX",
-      "1",
-      "--ro-bind",
-      "/usr",
-      "/usr",
-      "--ro-bind",
-      "/lib",
-      "/lib",
-      "--ro-bind-try",
-      "/lib64",
-      "/lib64",
-      "--ro-bind-try",
-      "/etc/ld.so.cache",
-      "/etc/ld.so.cache",
-      "--ro-bind",
-      execDir,
-      execDir,
-      "--dev",
-      "/dev",
-      "--proc",
-      "/proc",
-      "--tmpfs",
-      "/tmp",
-      "--ro-bind",
-      sessionDir,
-      sessionDir,
-      "--bind",
-      socketPath,
-      socketPath,
-    ];
-    for (const extra of config.extraReadPaths ?? []) {
-      const safe = assertSafePath("extraReadPath", extra);
-      bwrapArgs.push("--ro-bind", safe, safe);
-    }
-    bwrapArgs.push("--chdir", sessionDir, "--", execPath, ...args);
-    return { platform: "linux", command: "bwrap", args: bwrapArgs };
+  const bwrapArgs: string[] = [
+    "--unshare-user",
+    "--unshare-pid",
+    "--unshare-ipc",
+    "--unshare-uts",
+    "--unshare-cgroup",
+    ...(config.allowedAppPort === undefined ? ["--unshare-net"] : []),
+    "--die-with-parent",
+    "--new-session",
+    "--clearenv",
+    "--setenv",
+    "HOME",
+    sessionDir,
+    "--setenv",
+    "TMPDIR",
+    sessionDir,
+    "--setenv",
+    "NEWCOMER_BOX",
+    "1",
+    "--ro-bind",
+    "/usr",
+    "/usr",
+    "--ro-bind",
+    "/lib",
+    "/lib",
+    "--ro-bind-try",
+    "/lib64",
+    "/lib64",
+    "--ro-bind-try",
+    "/etc/ld.so.cache",
+    "/etc/ld.so.cache",
+    "--ro-bind",
+    execDir,
+    execDir,
+    "--dev",
+    "/dev",
+    "--proc",
+    "/proc",
+    "--tmpfs",
+    "/tmp",
+    "--ro-bind",
+    sessionDir,
+    sessionDir,
+    "--bind",
+    socketPath,
+    socketPath,
+  ];
+  for (const extra of config.extraReadPaths ?? []) {
+    const safe = assertSafePath("extraReadPath", extra);
+    bwrapArgs.push("--ro-bind", safe, safe);
   }
-
-  return {
-    platform: "linux",
-    command: "unshare",
-    args: [
-      "--user",
-      "--map-root-user",
-      ...(config.allowedAppPort === undefined ? ["--net"] : []),
-      "--pid",
-      "--fork",
-      "--",
-      execPath,
-      ...args,
-    ],
-  };
+  bwrapArgs.push("--chdir", sessionDir, "--", execPath, ...args);
+  return { platform: "linux", command: resolvedBwrap, args: bwrapArgs };
 }
 
 export function buildSandboxCommand(
@@ -179,8 +182,7 @@ export function buildSandboxCommand(
     };
   }
   if (platform === "linux") {
-    const hasBwrap = NodeFS.existsSync("/usr/bin/bwrap") || NodeFS.existsSync("/bin/bwrap");
-    return buildLinuxSandboxCommand(config, command, args, hasBwrap);
+    return buildLinuxSandboxCommand(config, command, args, findLinuxBwrapPath());
   }
   throw new Error(`No OS sandbox available on platform ${platform}`);
 }
