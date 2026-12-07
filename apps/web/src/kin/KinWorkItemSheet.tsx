@@ -261,6 +261,8 @@ export function KinWorkItemSheet(
   props: KinWorkTarget & {
     readonly itemKey: KinRecordKey;
     readonly frame: "sheet" | "pane" | "page";
+    /** A list entry stays in the pane too, as beside a chat, rather than opening over the place. */
+    readonly entryInPane?: boolean;
     readonly directory: KinWorkDirectory;
     readonly changes: KinWorkChangesHandle;
     /** The clients and projects it can go under; null on a host without them. */
@@ -313,7 +315,7 @@ export function KinWorkItemSheet(
   const goneCopy = kinSectionNamedWords(shell, kinWorkGone(itemKey));
   const failedCopy = kinSectionNamedWords(shell, kinWorkItemFailed(itemKey));
   const entry = state._tag === "ready" && state.item.list !== undefined;
-  const sheet = props.frame === "sheet" || entry;
+  const sheet = props.frame === "sheet" || (entry && props.entryInPane !== true);
   const Frame = sheet ? SHEET_FRAME : PAGE_FRAME;
   // An entry of a section that is off, opened by its link, says so, as its page on the phone does.
   // The entry it shows reads the same lists (`KinListEntry`).
