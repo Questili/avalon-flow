@@ -48,6 +48,7 @@ import {
   RunId,
   ThreadId,
   ORCHESTRATION_V2_PROVIDER_PROCESS_START_FAILURE_CODE,
+  OrchestrationV2ProviderTurnTokenUsage,
 } from "@t3tools/contracts";
 import { mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
 import { assert, describe, it } from "@effect/vitest";
@@ -103,18 +104,15 @@ import { resolveProviderCatalog } from "../../provider/ModelManifest.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import {
-  makeProviderFailure,
-  PROVIDER_RETRY_BUDGET_MS,
-} from "@t3tools/provider-core/server/failure";
+import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { makeFakeClaudeCli } from "./ClaudeAdapterV2.testkit.ts";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
-import { ClaudeOrchestratorReplayHarness } from "./ClaudeAdapterV2.testkit.ts";
 import { isClaudeThinkingItem } from "../../kin/reply/claudeThinkingItem.ts";
-import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 import { withInlineContext } from "../ContextHandoffDelivery.ts";
+
+const decodeProviderTurnTokenUsage = Schema.decodeSync(OrchestrationV2ProviderTurnTokenUsage);
 
 vi.mock("@anthropic-ai/claude-agent-sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof ClaudeSdk>()),

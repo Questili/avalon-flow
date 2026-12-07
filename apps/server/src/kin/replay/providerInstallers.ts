@@ -59,12 +59,31 @@ const sealedInstallers = Layer.mergeAll(
     start: noAntigravity,
     cancel: Effect.fn("AntigravityInstallation.cancel")(() => noAntigravity),
     remove: Effect.fn("AntigravityInstallation.remove")(() => noAntigravity),
+    supported: true,
+    resolveCompatiblePath: Effect.fn("AntigravityInstallation.resolveCompatiblePath")(() =>
+      Effect.succeed(null),
+    ),
+    latestVersion: Effect.succeed(null),
+    latestVersionChanges: Stream.make(null),
+    fetchChannelVersion: Effect.succeed(null),
     invalidateUpdateCheck: Effect.void,
   }),
   Layer.succeed(VendorCliInstallation, {
-    start: () => Effect.fail(new VendorCliInstallationError({ detail: message })),
-    cancel: () => Effect.fail(new VendorCliInstallationError({ detail: message })),
-    state: (driver) => idle(ProviderDriverKind.make(driver)).state,
+    start: Effect.fn("VendorCliInstallation.start")((input) =>
+      Effect.fail(
+        new VendorCliInstallationError({
+          driver: input.driver,
+          operation: "sealed",
+          detail: message,
+        }),
+      ),
+    ),
+    cancel: Effect.fn("VendorCliInstallation.cancel")((driver) =>
+      Effect.fail(new VendorCliInstallationError({ driver, operation: "sealed", detail: message })),
+    ),
+    state: Effect.fn("VendorCliInstallation.state")(
+      (driver) => idle(ProviderDriverKind.make(driver)).state,
+    ),
     changes: (driver) => idle(ProviderDriverKind.make(driver)).changes,
   }),
 );

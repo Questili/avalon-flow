@@ -133,7 +133,7 @@ describe("Kin chat file URLs", () => {
         Layer.mock(NativeAppIconResolver.NativeAppIconResolver)({}),
         Layer.mock(ProjectFaviconResolver.ProjectFaviconResolver)({}),
         Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
-        Layer.succeed(SourceControlDrivers)([]),
+        Layer.mock(SourceControlDrivers)({ kinds: [], loaded: () => [] }),
       );
       const services = yield* Layer.build(
         HttpRouter.serve(ServerHttp.layerAssetRoute, {

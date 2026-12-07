@@ -37,7 +37,6 @@ import {
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as KinEnabled from "../kin/KinEnabled.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as AgentAwarenessRelay from "./AgentAwarenessRelay.ts";
@@ -338,6 +337,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
       listPage: unused,
       getShell: unused,
       listShells: unused,
+      topologyRevision: Effect.succeed(0),
       getById: (id) =>
         Effect.succeed(Option.fromUndefinedOr(allProjects.find((project) => project.id === id))),
     }),

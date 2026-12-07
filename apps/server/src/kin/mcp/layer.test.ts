@@ -1,4 +1,6 @@
 import { PERSONAL_RUN_TOOLS } from "../scheduled/personalTools.ts";
+import { McpSignIn } from "../../mcpApps/McpSignIn.ts";
+import { WorkspaceFolders } from "../../workspace/WorkspaceFolders.ts";
 import * as ScheduledTasks from "../triggers/scheduledTasks.ts";
 import * as DeferralFlow from "../triggers/deferralFlow.ts";
 import * as KinTriggerInbox from "../triggers/KinTriggerInbox.ts";
@@ -417,6 +419,8 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ThreadSearch)({}),
   Layer.mock(VcsStatusBroadcaster)({}),
   Layer.mock(HostResources)({}),
+  Layer.mock(McpSignIn)({}),
+  Layer.mock(WorkspaceFolders)({}),
   ThreadViewers.layer,
   Layer.mock(ThreadImportService)({}),
   // Upstream's MCP server reads a thread's shell on every request; this test has none.
