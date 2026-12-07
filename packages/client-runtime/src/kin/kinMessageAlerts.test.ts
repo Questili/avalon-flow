@@ -34,6 +34,20 @@ describe("kinNewArrivals", () => {
   });
 });
 
+it("an unnamed group message can alert a browser on any unread rise", () => {
+  const group = (unread: number) => {
+    const base = row("group", unread);
+    return { ...base, chat: { ...base.chat, kind: "team_group" as const } };
+  };
+  const arrivals = kinNewArrivals(kinUnreadSeen([group(0)]), [group(1)]);
+  expect(kinArrivalNotices(arrivals, { looking: false, onScreenChatId: null }).system).toEqual([
+    group(1),
+  ]);
+  expect(kinArrivalNotices(arrivals, { looking: true, onScreenChatId: null }).inApp).toEqual([
+    group(1),
+  ]);
+});
+
 describe("kinArrivalNotices", () => {
   it("tells the system in another window, else the app, never for the chat on screen", () => {
     const arrivals = [row("a", 1), row("b", 2)];
