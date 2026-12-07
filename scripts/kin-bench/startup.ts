@@ -19,7 +19,7 @@ import {
   type Page,
 } from "playwright-core";
 
-import { deviceInvite } from "../kin-verify/actors.ts";
+import { deviceInvite, personIdOf, rpcAs } from "../kin-verify/actors.ts";
 import {
   instanceOf,
   isAlive,
@@ -159,6 +159,23 @@ const PHONE = {
 async function signIn(browser: Browser, origin: string) {
   const context = await browser.newContext(PHONE);
   const page = await context.newPage();
+  // A person may hold 10 devices; each run signs in a new one, so earlier runs' go first.
+  const owner = await rpcAs(instance, "owner");
+  try {
+    const personId = personIdOf(instance, person);
+    const { devices } = (await owner.call("kin.people.listDevices", { orgId: ORG, personId })) as {
+      devices: Array<{ sessionId: string; label: string | null; revokedAt: string | null }>;
+    };
+    for (const device of devices)
+      if (device.revokedAt === null && !device.label?.startsWith("kin-verify"))
+        await owner.call("kin.people.revokeDevice", {
+          orgId: ORG,
+          personId,
+          sessionId: device.sessionId,
+        });
+  } finally {
+    owner.close();
+  }
   const secret = await deviceInvite(instance, person);
   await page.goto(`${origin}/kin/invite#${secret}`);
   await page
@@ -171,6 +188,17 @@ async function signIn(browser: Browser, origin: string) {
   }
   await page.waitForTimeout(3000);
   const state = await context.storageState();
+  if (state.cookies.length === 0) {
+    await page.screenshot({ path: NodePath.join(out, "sign-in-failed.png") });
+    const text = (
+      await page
+        .locator("body")
+        .innerText()
+        .catch(() => "")
+    ).slice(0, 300);
+    await context.close();
+    throw new Error(`sign-in left no session cookie at ${page.url()}: ${text}`);
+  }
   await context.close();
   // Cold keeps only what signing in leaves: the session cookie and storage, no HTTP cache.
   return state;
