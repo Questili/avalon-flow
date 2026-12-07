@@ -8295,11 +8295,12 @@ describe("WakeupRunner", () => {
       );
       yield* queue.enqueue(event("waiting"));
       const fiber = yield* run();
-      yield* queue.finish({ orgId, wakeupId: KinWakeupId.make("blocker"), status: "completed" });
-      yield* TestClock.adjust("4 seconds");
+      // The claim waits for the other turn, looking again every few seconds, never spinning.
+      yield* TestClock.adjust("12 seconds");
       assert.isUndefined(fiber.pollUnsafe());
       assert.strictEqual((yield* sql`SELECT * FROM kin_wakeups`).length, 1);
-      yield* TestClock.adjust("1 second");
+      yield* queue.finish({ orgId, wakeupId: KinWakeupId.make("blocker"), status: "completed" });
+      yield* TestClock.adjust("5 seconds");
       yield* Fiber.join(fiber);
       assert.deepStrictEqual(yield* sql`SELECT state FROM kin_events ORDER BY event_id`, [
         { state: "done" },

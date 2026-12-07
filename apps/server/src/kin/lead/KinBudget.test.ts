@@ -942,7 +942,9 @@ it.effect("leaves concurrent headroom for measured usage without double-counting
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("holds only overlapping admission at the provider's plan warning", () =>
+// The plan warning only warns. With limits on, a used-up plan holds a second turn back; with
+// limits off nothing about money keeps two turns apart.
+it.effect.each([true, false])("lets turns overlap past the plan warning (limits %s)", (limited) =>
   Effect.gen(function* () {
     const { registry, set } = yield* planSetup;
     const sql = yield* SqlClient.SqlClient;
@@ -960,9 +962,22 @@ it.effect("holds only overlapping admission at the provider's plan warning", () 
         .pipe(Effect.provide(registry));
     assert.isTrue(yield* allowed());
     yield* set({ ...planSnapshot, usageLimits: planReading });
-    assert.isFalse(yield* allowed());
-    assert.isTrue((yield* budget.admit(orgId, "P2", "teammate")).allowed);
-  }).pipe(Effect.provide(planLayer)),
+    assert.isTrue(yield* allowed());
+    yield* set({
+      ...planSnapshot,
+      usageLimits: { ...planReading, windows: [{ ...planReading.windows[0]!, usedPercent: 100 }] },
+    });
+    assert.strictEqual(yield* allowed(), !limited);
+    // A daily limit left over from before limits were off does not hold it either.
+    yield* set(planSnapshot);
+    yield* budget.set(owner, { orgId, limits: { leadUnits: 100, workerUnits: null } });
+    yield* sql`UPDATE kin_budget SET lead_units = 100 WHERE org_id = ${orgId}`;
+    assert.strictEqual(yield* allowed(), !limited);
+  }).pipe(
+    Effect.provide(
+      budgetLayer.pipe(Layer.provideMerge(workLimitsForTest(limited)), withFixtureClock(planNow)),
+    ),
+  ),
 );
 
 describe("KinBudget provider plan notices", () => {

@@ -2164,29 +2164,25 @@ const make = Effect.gen(function* () {
       const record = yield* lead(orgId, agentId);
       if (record.retiredAt !== null) return yield* retire(record);
       if (yield* paused(orgId)) return;
-      if ((yield* queue.busyThread(orgId, agentId)) !== undefined) {
-        yield* Effect.raceFirst(yield* queue.changes(orgId), threadActivity(orgId)).pipe(
-          Effect.timeoutOrElse({ duration: 60_000, orElse: () => Effect.void }),
-        );
-        return;
-      }
-      const asker = yield* queue.overlapAsker(orgId, agentId);
       // Beside another turn, only with headroom left after what running turns have spent.
-      const overlap =
-        asker === undefined
-          ? undefined
-          : budget.allowOverlap({ orgId, asker, route: record.model, usage: readUsage(threads) });
-      if (
-        overlap !== undefined &&
-        !(yield* Option.isSome(providerRegistry)
-          ? overlap.pipe(Effect.provideService(ProviderRegistry, providerRegistry.value))
-          : overlap)
-      ) {
-        yield* (yield* queue.changes(orgId)).pipe(
-          Effect.timeoutOrElse({ duration: 60_000, orElse: () => Effect.void }),
+      const beside = (asker: "owner" | "teammate") => {
+        const overlap = budget.allowOverlap({
+          orgId,
+          asker,
+          route: record.model,
+          usage: readUsage(threads),
+        });
+        return (
+          Option.isSome(providerRegistry)
+            ? overlap.pipe(Effect.provideService(ProviderRegistry, providerRegistry.value))
+            : overlap
+        ).pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning("Kin overlap budget unreadable", { orgId, errorTag: error._tag }),
+          ),
+          Effect.orElseSucceed(() => false),
         );
-        return;
-      }
+      };
       const startedAt = yield* Clock.currentTimeMillis;
       yield* warnIfLowOnSpace(orgId);
       let row: typeof RunningRow.Type = {
@@ -2201,7 +2197,7 @@ const make = Effect.gen(function* () {
       yield* Effect.scoped(
         Effect.gen(function* () {
           let events = yield* Effect.acquireRelease(
-            queue.claim({ orgId, agentId, wakeupId, model: record.model.model }).pipe(
+            queue.claim({ orgId, agentId, wakeupId, model: record.model.model }, beside).pipe(
               // Storage full before a turn could start: nothing was claimed; clean, once.
               Effect.tapCause((cause) =>
                 Option.isSome(care) && troubleCause(cause) === "space"
@@ -3480,9 +3476,14 @@ const make = Effect.gen(function* () {
           );
         }),
       ).pipe(
-        Effect.retry({
-          while: (error) => error._tag === "KinEventQueueBusy",
-          schedule: Schedule.spaced("5 seconds"),
+        // The claim found the agent busy: wait for its queue or threads to move, then the loop asks again.
+        Effect.catchTags({
+          KinEventQueueBusy: () =>
+            queue.changes(orgId).pipe(
+              Effect.flatMap((changed) => Effect.raceFirst(changed, threadActivity(orgId))),
+              Effect.timeoutOrElse({ duration: 60_000, orElse: () => Effect.void }),
+              Effect.asVoid,
+            ),
         }),
         Effect.ensuring(logLatency(orgId, wakeupId)),
       );

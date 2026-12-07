@@ -48,7 +48,7 @@ import {
   stampReads,
 } from "./OutsideContent.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
-import { authorityLayer, startWakeupRun } from "../chat/WakeupAuthority.testkit.ts";
+import { authorityLayer, startWakeupRun, stopEndedRuns } from "../chat/WakeupAuthority.testkit.ts";
 import * as Kin from "../layer.ts";
 import { deferralOrigin } from "../triggers/deferralOrigin.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
@@ -2462,6 +2462,7 @@ const techStarts = Effect.fn("HandoffTest.techStarts")(function* (
     clientMessageId: `owner-${n}`,
   });
   yield* queue.enqueue(wakeEvent(sent, tech, undefined));
+  yield* stopEndedRuns(ctx.orgId);
   const claimed = yield* Effect.scoped(
     queue.claim({
       orgId: ctx.orgId,

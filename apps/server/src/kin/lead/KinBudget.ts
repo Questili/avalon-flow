@@ -800,6 +800,7 @@ const make = Effect.gen(function* () {
       );
     }, Effect.mapError(mapError)),
     allowOverlap: Effect.fn("KinBudget.allowOverlap")(function* ({ orgId, asker, route, usage }) {
+      if (!(yield* agentWorkLimits)) return true;
       const { day, now } = yield* period(orgId);
       const registry = yield* Effect.serviceOption(ProviderRegistry);
       if (Option.isSome(registry)) {
@@ -810,15 +811,8 @@ const make = Effect.gen(function* () {
           route.model,
           now,
         );
-        const { planWarnAtPercent } = yield* warningSettings(orgId);
-        if (
-          plan?.windows.some(
-            ({ usedPercent }) =>
-              usedPercent >= 100 ||
-              (planWarnAtPercent !== "off" && usedPercent >= planWarnAtPercent),
-          )
-        )
-          return false;
+        // The plan warning only warns; a used-up plan is what holds a second turn back.
+        if (plan?.windows.some(({ usedPercent }) => usedPercent >= 100)) return false;
       }
 
       return yield* sql.withTransaction(

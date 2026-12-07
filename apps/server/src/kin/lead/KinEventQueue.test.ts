@@ -1901,11 +1901,11 @@ describe("KinEventQueue", () => {
         yield* TestClock.adjust("20 seconds");
         const recovered = yield* Effect.gen(function* () {
           const restarted = yield* KinEventQueue.KinEventQueue;
-          const overlapping = yield* Effect.scoped(restarted.claim(input("overlapping"))).pipe(
-            Effect.exit,
-          );
-          assert.isTrue(Exit.isFailure(overlapping));
-          assert.include(String(overlapping), "KinEventQueueBusy");
+          // Another process's turn holds this one back: the claim looks again, claiming nothing.
+          const overlapping = yield* restarted.claim(input("overlapping")).pipe(Effect.forkChild);
+          yield* TestClock.adjust("6 seconds");
+          assert.isUndefined(overlapping.pollUnsafe());
+          yield* Fiber.interrupt(overlapping);
           assert.deepStrictEqual(
             yield* sql`SELECT state, attempts FROM kin_events WHERE event_id = 'waiting'`,
             [{ state: "queued", attempts: 0 }],
@@ -2366,12 +2366,15 @@ it.effect.each([
       (yield* queue.busyThread(KinOrgId.make("a"), agentId)) === undefined,
       overlaps,
     );
-    const second = yield* Effect.exit(Effect.scoped(queue.claim(input("second"))));
-    assert.strictEqual(Exit.isSuccess(second), overlaps);
+    // A turn that can't run beside the other waits for it.
+    const second = yield* queue.claim(input("second")).pipe(Effect.forkChild);
+    yield* TestClock.adjust("1 second");
+    assert.strictEqual(second.pollUnsafe() !== undefined, overlaps);
     assert.strictEqual(
       (yield* sql`SELECT 1 FROM kin_wakeups WHERE status = 'running'`).length,
       overlaps ? 2 : 1,
     );
+    yield* Fiber.interrupt(second);
   }).pipe(Effect.provide(layer), Effect.provideService(KinEventQueue.KinTurnOverlap, 2)),
 );
 
@@ -2405,10 +2408,65 @@ it.effect("keeps one turn per agent while overlap is off", () =>
       yield* TestClock.adjust("20 seconds");
     }
     yield* Effect.scoped(queue.claim(input("running")));
-    assert.isUndefined(yield* queue.overlapAsker(KinOrgId.make("a"), KinAgentId.make("lead-a")));
-    const second = yield* Effect.exit(Effect.scoped(queue.claim(input("second"))));
-    assert.isTrue(Exit.isFailure(second));
+    const asked: string[] = [];
+    const second = yield* queue
+      .claim(input("second"), (asker) => Effect.sync(() => asked.push(asker)).pipe(Effect.as(true)))
+      .pipe(Effect.forkChild);
+    yield* TestClock.adjust("6 seconds");
+    assert.isUndefined(second.pollUnsafe());
+    assert.deepStrictEqual(asked, []);
+    // When the running turn finishes, the waiting one starts.
+    yield* finish("running");
+    assert.deepStrictEqual(
+      (yield* Fiber.join(second)).map(({ eventId }) => eventId),
+      ["mate-dm-ask"],
+    );
   }).pipe(Effect.provide(layer)),
+);
+
+// The claim alone decides; the budget is asked only beside another turn, with whose limit pays.
+it.effect.each([true, false])(
+  "beside a running turn, the claim starts it when the budget says %s",
+  (allowed) =>
+    Effect.gen(function* () {
+      yield* seed();
+      const queue = yield* KinEventQueue.KinEventQueue;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member')`;
+      for (const [chat, person] of [
+        ["owner-dm", "person-lead-a"],
+        ["mate-dm", "mate"],
+      ] as const) {
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES (${chat}, 'a', 'direct', ${`${person}:lead-a`}, 0, '2026-11-07T00:00:00.000Z')`;
+        yield* stored(`${chat}-ask`, chat, person);
+        const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+        FROM kin_chat_members WHERE chat_id = ${chat} AND person_id = ${person}`;
+        const ask = {
+          ...(yield* event(`${chat}-ask`, "chat.message")),
+          chatId: KinChatId.make(chat),
+          provenance: {
+            _tag: "human" as const,
+            personId: KinPersonId.make(person),
+            memberId: KinMemberId.make(member!.memberId),
+          },
+        };
+        yield* queue.enqueue(ask);
+        yield* TestClock.adjust("20 seconds");
+      }
+      const asked: string[] = [];
+      const budget = (asker: "owner" | "teammate") =>
+        Effect.sync(() => asked.push(asker)).pipe(Effect.as(allowed));
+      yield* queue.claim(input("running"), budget);
+      assert.deepStrictEqual(asked, []);
+      const second = yield* queue.claim(input("second"), budget).pipe(Effect.forkChild);
+      yield* TestClock.adjust("1 second");
+      assert.strictEqual(second.pollUnsafe() !== undefined, allowed);
+      assert.deepStrictEqual(asked, ["teammate"]);
+      yield* Fiber.interrupt(second);
+    }).pipe(Effect.provide(layer), Effect.provideService(KinEventQueue.KinTurnOverlap, 2)),
 );
 
 // Main's one-turn rule, copied from `leadThreadBusy` before overlap existed: the agent waits while
