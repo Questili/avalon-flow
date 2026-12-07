@@ -945,7 +945,7 @@ it.live(
         );
         expect(notices).toEqual([]);
         expect(yield* pending()).toEqual([]);
-      }),
+      }).pipe(withWorkLimitsForTest(true)),
     ),
 );
 

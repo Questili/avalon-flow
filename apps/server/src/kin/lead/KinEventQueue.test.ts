@@ -1710,6 +1710,40 @@ describe("KinEventQueue", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect.each([false, true])("transient read retry cap enabled = %s", (limited) =>
+    Effect.gen(function* () {
+      yield* seed();
+      const queue = yield* KinEventQueue.KinEventQueue;
+      const sql = yield* SqlClient.SqlClient;
+      yield* queue.enqueue(yield* event("transient-read"));
+      yield* TestClock.adjust("20 seconds");
+      for (const attempt of [1, 2]) {
+        const receipt = input(`read-${attempt}`);
+        assert.lengthOf(yield* Effect.scoped(queue.claim(receipt)), 1);
+        const result = yield* queue.release({
+          ...receipt,
+          attemptLimit: "read",
+          countAttempt: true,
+        });
+        assert.deepStrictEqual(
+          result.failedEventIds,
+          limited && attempt === 2 ? [KinEventId.make("transient-read")] : [],
+        );
+        assert.deepStrictEqual(
+          yield* sql`SELECT json_extract(json, '$._readRetried') AS marker
+            FROM kin_events WHERE event_id = 'transient-read'`,
+          [{ marker: limited ? 1 : null }],
+        );
+        yield* TestClock.adjust("5 minutes");
+      }
+      if (!limited) {
+        const receipt = input("read-after-cap");
+        assert.lengthOf(yield* Effect.scoped(queue.claim(receipt)), 1);
+        yield* queue.finish({ ...receipt, status: "completed" });
+      }
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
+  );
+
   it.effect.each([true, false])("retry caps enabled = %s", (limited) =>
     Effect.gen(function* () {
       yield* seed();

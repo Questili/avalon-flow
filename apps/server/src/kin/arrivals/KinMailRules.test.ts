@@ -32,6 +32,8 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as EventQueue from "../lead/KinEventQueue.ts";
+import { mailLine } from "../pulse/outside.ts";
+import { wakePlaybookMail } from "./rulePlaybook.ts";
 import { turnAudience, turnChat } from "../lead/Audience.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import { DAY_MS, MINUTE_MS } from "../durations.ts";
@@ -157,6 +159,41 @@ const seed = Effect.fn("KinMailRulesTest.seed")(function* () {
       ('org', 'own', 'google', 'Own', 'builtin', 'gmail.googleapis.com', 'oauth', 'closed', 'active', 1, 1, 'meera')`;
   return sql;
 });
+
+it.effect.each([false, true])("per-poll playbook mail limits enabled = %s", (limited) =>
+  Effect.gen(function* () {
+    yield* seed();
+    const at = 1_000;
+    const matches = ["unknown_person", "automated_notice"].flatMap((mailClass) =>
+      Array.from({ length: 4 }, (_, index) => {
+        const threadId = `${mailClass}-${index}`;
+        return {
+          mailClass,
+          arrivalId: threadId,
+          domain: "finance" as const,
+          line: {
+            ...mailLine("Mail", null, {
+              receivedBy: null,
+              threadId,
+              date: iso(at),
+              from: `sender-${index}@mail.example`,
+              subject: "A fixture update",
+            }),
+            matched: "fixture",
+          },
+        };
+      }),
+    );
+    const woke = yield* wakePlaybookMail(orgId, at, matches);
+    const expected = limited ? 3 : 4;
+    for (const mailClass of ["unknown_person", "automated_notice"])
+      assert.lengthOf(
+        woke.filter((entry) => entry.lineId.startsWith(mailClass)),
+        expected,
+      );
+    assert.deepStrictEqual(yield* wakePlaybookMail(orgId, at, matches), []);
+  }).pipe(withWorkLimitsForTest(limited), Effect.provide(fixture)),
+);
 
 it.effect(
   "checks owner level inside every call and refuses to act on changed words or filters",

@@ -1225,6 +1225,36 @@ describe("KinPulse", () => {
       WHERE person_id LIKE 'draft:%' ORDER BY told_at, fact_key`;
   });
 
+  it.effect.each([false, true])("daily follow-up draft limit enabled = %s", (limited) =>
+    Effect.gen(function* () {
+      yield* salesDay;
+      yield* TestClock.setTime(NOON_LA);
+      const sql = yield* SqlClient.SqlClient;
+      const fill = () => sql`WITH RECURSIVE count(i) AS (
+        SELECT 1 UNION ALL SELECT i + 1 FROM count WHERE i < 20
+      ) INSERT OR IGNORE INTO kin_pulse_told (org_id, person_id, fact_key, event_id, sig, told_at)
+        SELECT ${orgId}, ${`draft:${mate}`}, 'task:past-' || i, 'past-' || i, '2026-11-04', ${NOON_LA}
+        FROM count`;
+      yield* fill();
+      const capped = yield* KinPulse.tick(orgId, NOON_LA);
+      assert.lengthOf(capped.drafted, limited ? 0 : 1);
+      if (limited) {
+        yield* sql`DELETE FROM kin_pulse_told WHERE person_id = ${`draft:${mate}`}`;
+        assert.lengthOf((yield* KinPulse.tick(orgId, NOON_LA)).drafted, 1);
+        yield* fill();
+      }
+      const [draft] = yield* draftEvents;
+      const prepared = yield* draftWakeText(orgId, draft!);
+      assert.strictEqual(prepared !== undefined, !limited);
+      if (!limited) {
+        assert.lengthOf(yield* slots, 21);
+        assert.isUndefined(
+          yield* draftWakeText(orgId, { ...draft!, eventId: KinEventId.make("second-draft") }),
+        );
+      }
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(chatLayer)),
+  );
+
   it.effect(
     "a teammate's follow-up wakes the sales agent in her chat, once per task and day in her zone",
     () =>

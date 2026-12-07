@@ -391,33 +391,46 @@ it.effect("settles a permanent task failure once and posts the existing notice",
   }).pipe(Effect.provide(dependencies)),
 );
 
-it.effect("an unrecoverable Run now tap clears at the give-up window and posts once", () =>
-  Effect.gen(function* () {
-    yield* setup();
-    yield* stageTap();
-    yield* failDelivery();
-    yield* drain;
-    yield* TestClock.setTime(start + DAY_MS);
-    yield* drain;
-    assert.deepStrictEqual(yield* settled, [
-      { attempts: 2, retryAt: start + DAY_MS + 1, outcome: null },
-    ]);
-    yield* TestClock.adjust("1 millis");
-    yield* drain;
-    yield* drain;
-    assert.lengthOf(yield* queued, 0);
-    assert.deepStrictEqual(yield* tapMarker, [{ run_now_at: null }]);
-    assert.deepStrictEqual(yield* settled, [
-      {
-        attempts: 3,
-        retryAt: null,
-        outcome: '{"outcome":"failed","reason":"time passed"}',
-      },
-    ]);
-    assert.deepStrictEqual(yield* noticeLines, [
-      { body: 'Skipped "Open PRs digest": it was due too long ago to run now.' },
-    ]);
-  }).pipe(Effect.provide(dependencies)),
+it.effect.each([false, true])(
+  "Run now tap after the retry deadline with limits enabled = %s",
+  (limited) =>
+    Effect.gen(function* () {
+      yield* setup();
+      yield* stageTap();
+      yield* failDelivery();
+      yield* drain;
+      yield* TestClock.setTime(start + DAY_MS);
+      yield* drain;
+      const due = start + DAY_MS + (limited ? 1 : 2 * MINUTE_MS);
+      assert.deepStrictEqual(yield* settled, [{ attempts: 2, retryAt: due, outcome: null }]);
+      if (!limited) {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`DROP TRIGGER fail_task`;
+        yield* TestClock.setTime(due);
+        yield* drain;
+        assert.lengthOf(yield* queued, 1);
+        assert.deepStrictEqual(yield* settled, [
+          { attempts: 2, retryAt: null, outcome: '{"outcome":"queued"}' },
+        ]);
+        assert.deepStrictEqual(yield* noticeLines, []);
+        return;
+      }
+      yield* TestClock.setTime(due);
+      yield* drain;
+      yield* drain;
+      assert.lengthOf(yield* queued, 0);
+      assert.deepStrictEqual(yield* tapMarker, [{ run_now_at: null }]);
+      assert.deepStrictEqual(yield* settled, [
+        {
+          attempts: 3,
+          retryAt: null,
+          outcome: '{"outcome":"failed","reason":"time passed"}',
+        },
+      ]);
+      assert.deepStrictEqual(yield* noticeLines, [
+        { body: 'Skipped "Open PRs digest": it was due too long ago to run now.' },
+      ]);
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(dependencies)),
 );
 
 it.effect("a failed outcome write does not stall the next fire in the same tick", () =>

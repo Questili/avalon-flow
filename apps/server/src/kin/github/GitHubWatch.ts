@@ -682,16 +682,20 @@ const readConversation = Effect.fn("KinGitHubWatch.conversation")(function* (
 const triageHistory = Effect.fn("KinGitHubWatch.triageHistory")(function* (
   orgId: KinOrgId,
   ref: string,
+  limited: boolean,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const prefix = `triage_reply:${ref}:`;
   const [row] = yield* sql<{ kinSaid: number | null; replies: number }>`
     SELECT MAX(CASE WHEN outcome = 'posted' THEN at END) AS "kinSaid",
-           COUNT(CASE WHEN outcome = 'woke' THEN 1 END) AS replies
+           ${limited ? sql`COUNT(CASE WHEN outcome = 'woke' THEN 1 END)` : sql`0`} AS replies
     FROM kin_github_handled WHERE org_id = ${orgId} AND
       (trigger_key = ${`triaged:${ref}`} OR
         (trigger_key >= ${prefix} AND trigger_key < ${`triage_reply:${ref};`}))`;
-  return { kinSaid: row?.kinSaid ?? undefined, repliesLeft: TRIAGE_REPLIES - (row?.replies ?? 0) };
+  return {
+    kinSaid: row?.kinSaid ?? undefined,
+    repliesLeft: limited ? TRIAGE_REPLIES - (row?.replies ?? 0) : Infinity,
+  };
 });
 
 /**
@@ -906,7 +910,11 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
       if (limited && !stale && !(yield* hasAutomaticAllowance(orgId, repo, trigger, now, outside)))
         return "later" as const;
       if (!stale && trigger.kind === "triage_reply") {
-        const { kinSaid, repliesLeft } = yield* triageHistory(orgId, `${repo}#${thread.number}`);
+        const { kinSaid, repliesLeft } = yield* triageHistory(
+          orgId,
+          `${repo}#${thread.number}`,
+          limited,
+        );
         if (kinSaid === undefined || kinSaid >= input.happenedAt || (limited && repliesLeft <= 0))
           return "seen" as const;
       }
@@ -1515,7 +1523,8 @@ export const make = Effect.gen(function* () {
     const triage = context.triage.get(repo);
     const triageFrom =
       current.item === "issue" && current.open && triage?.outcome === "on" ? triage.at : undefined;
-    const history = triageFrom === undefined ? undefined : yield* triageHistory(orgId, at);
+    const limited = yield* agentWorkLimits;
+    const history = triageFrom === undefined ? undefined : yield* triageHistory(orgId, at, limited);
     const kinCommented =
       triageFrom !== undefined &&
       current.comments.some((comment) => isAgentsOwn(comment.body, comment.author, bot, posts));
@@ -1598,7 +1607,6 @@ export const make = Effect.gen(function* () {
       return kind === "review" || kind === "triage" ? current.createdAt : now;
     };
     const triggers = decideTriggers(current, decide);
-    const limited = yield* agentWorkLimits;
     if (base.appOn === undefined)
       for (const trigger of decideTriggers(current, { ...decide, appOn: true })) {
         if (!isTriage(trigger.kind) || trigger.inside || handled.has(trigger.key)) continue;

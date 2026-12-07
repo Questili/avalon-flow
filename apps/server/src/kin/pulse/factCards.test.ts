@@ -1056,9 +1056,9 @@ it.effect("a waited-on card closes once its task waits on someone else", () =>
   ),
 );
 
-it.effect(
-  "milestone cards keep the limits: a teammate's is their nudge of the day, and anyone gets at most three a pass",
-  () =>
+it.effect.each([false, true])(
+  "milestone pass limit enabled = %s, while the teammate nudge rule stays",
+  (limited) =>
     run((ctx) =>
       Effect.gen(function* () {
         yield* TestClock.setTime(NOW);
@@ -1073,12 +1073,15 @@ it.effect(
         yield* tickAt(ctx, NOW);
         const first = yield* cards(ctx);
         assert.strictEqual(first.filter((card) => card.who === zoyaId).length, 1);
-        assert.strictEqual(first.filter((card) => card.who === ctx.owner.personId).length, 3);
+        assert.strictEqual(
+          first.filter((card) => card.who === ctx.owner.personId).length,
+          limited ? 3 : 4,
+        );
         yield* tickAt(ctx, NOW + HOUR);
         const second = yield* cards(ctx);
         assert.strictEqual(second.filter((card) => card.who === zoyaId).length, 1);
         assert.strictEqual(second.filter((card) => card.who === ctx.owner.personId).length, 4);
-      }).pipe(withWorkLimitsForTest(true)),
+      }).pipe(withWorkLimitsForTest(limited)),
     ),
 );
 

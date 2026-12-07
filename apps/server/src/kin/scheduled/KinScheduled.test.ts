@@ -781,7 +781,7 @@ const standingCard = Effect.fn("test.scheduled.standingCard")(function* (itemId:
   return { widget, card };
 });
 
-it.effect("the existing chat card shows an automatic pause and can resume it", () =>
+it.effect.each([false, true])("automatic pause and resume with limits enabled = %s", (limited) =>
   Effect.gen(function* () {
     const service = yield* setup();
     const sql = yield* SqlClient.SqlClient;
@@ -801,6 +801,11 @@ it.effect("the existing chat card shows an automatic pause and can resume it", (
       );
     yield* (yield* TriggerService.KinTriggerService).syncOrg(orgId, [reminder, repeat]);
     const { widget, card } = yield* standingCard(repeat.id);
+    if (!limited) {
+      assert.strictEqual(card.status, "active");
+      assert.isNull((yield* service.get(owner, key(repeatId))).item.pause);
+      return;
+    }
     assert.deepInclude(card, { status: "paused", pauseNote: failurePause, nextRunAt: null });
     const tap = yield* describeScheduledTaskTap(widget, "resume", card.itemId);
     const refused = yield* sql
@@ -828,7 +833,7 @@ it.effect("the existing chat card shows an automatic pause and can resume it", (
       ),
     );
     assert.isNull((yield* service.get(owner, key(repeatId))).item.pause);
-  }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
+  }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
 );
 
 it.effect("a blocked memory Run now clears its own tap so a later Run now wakes the agent", () =>
@@ -1002,9 +1007,12 @@ it.effect.each([
   "skips when the company is paused and notices only the setter",
   "settles without a notice when the chat is no longer private",
   "replaces a reminder at the item cap",
+  "admits a reminder beyond the old item cap",
 ] as const)(
   "creates a teammate’s recurring run and fixed reminder from their own chat and %s",
   (scenario) => {
+    const limited = scenario !== "admits a reminder beyond the old item cap";
+    const atCap = scenario === "replaces a reminder at the item cap" || !limited;
     const items = [...seedItems];
     const agentId = KinAgentId.make("lead-a");
     const threadId = ThreadId.make("member-schedules-thread");
@@ -1095,7 +1103,7 @@ it.effect.each([
         what: "File the brief",
       });
       const fixedId = scheduledId("once", fixed.itemId);
-      if (scenario === "replaces a reminder at the item cap")
+      if (atCap)
         yield* (yield* TriggerService.KinTriggerService).syncItem({
           ...decision,
           on_due: "remind",
@@ -1107,7 +1115,7 @@ it.effect.each([
       items.push(committed);
       yield* (yield* TriggerService.KinTriggerService).syncItem(committed);
 
-      if (scenario === "replaces a reminder at the item cap") {
+      if (atCap) {
         const request = {
           chatId: office,
           sourceEventId: source,
@@ -1124,6 +1132,11 @@ it.effect.each([
             AND call_key LIKE 'personal-deferral:%' AND wakeup_id = ${wakeup}
           ORDER BY call_key`;
         assert.lengthOf(yield* reserved(), 19);
+        if (!limited) {
+          yield* lead.defer(invocation, { ...request, what: "Beyond the old cap" });
+          assert.lengthOf(yield* reserved(), 20);
+          return;
+        }
         const refused = yield* Effect.flip(
           lead.defer(invocation, { ...request, what: "Over the cap" }),
         );
@@ -1471,7 +1484,7 @@ it.effect.each([
         (yield* Effect.flip(service.get(owner, key(scheduleId)))).reason,
         "not_found",
       );
-    }).pipe(withWorkLimitsForTest(true), Effect.provide(leadLayer));
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(leadLayer));
   },
 );
 

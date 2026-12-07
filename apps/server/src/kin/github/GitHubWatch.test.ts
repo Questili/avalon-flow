@@ -1906,8 +1906,8 @@ describe("automatic issue triage", () => {
     },
   );
 
-  it.effect("answers Zoya after Kin posts and stops after three triage replies", () => {
-    const { github, layer } = setup({ app: true, repo });
+  it.effect.each([false, true])("triage reply limit enabled = %s", (limited) => {
+    const { github, layer } = setup({ app: true, repo, limited });
     return Effect.gen(function* () {
       yield* start(github);
       const number = addIssue(github);
@@ -1932,8 +1932,8 @@ describe("automatic issue triage", () => {
         });
         yield* look(github);
         const replies = (yield* events).filter(({ kind }) => kind === "triage_reply");
-        assert.lengthOf(replies, Math.min(round, 3));
-        if (round <= 3) {
+        assert.lengthOf(replies, limited ? Math.min(round, 3) : round);
+        if (!limited || round <= 3) {
           const reply = replies.find(({ key }) => key.endsWith(`:c${comment}`));
           assert.isDefined(reply);
           assert.isTrue(reply!.inside);
@@ -1949,7 +1949,7 @@ describe("automatic issue triage", () => {
           yield* post(github, number, T0 + (2 * round + 1) * MINUTE);
         }
       }
-      assert.lengthOf(github.world.reactions, 4);
+      assert.lengthOf(github.world.reactions, limited ? 4 : 5);
     }).pipe(Effect.provide(layer));
   });
 
@@ -2053,8 +2053,8 @@ describe("automatic issue triage", () => {
       }),
   );
 
-  it.effect("limits a flood of teammate issues per repo across single looks and the poll", () => {
-    const { github, layer } = setup({ repo });
+  it.effect.each([false, true])("hourly teammate issue limit enabled = %s", (limited) => {
+    const { github, layer } = setup({ repo, limited });
     return Effect.gen(function* () {
       const other = "tidewater/intake";
       github.addRepo({ full_name: other });
@@ -2072,10 +2072,11 @@ describe("automatic issue triage", () => {
       for (const number of numbers) yield* watch.look(orgId, repo, number);
       yield* look(github);
       const firstHour = yield* events;
-      assert.lengthOf(firstHour, ceiling);
+      const admitted = limited ? ceiling : numbers.length;
+      assert.lengthOf(firstHour, admitted);
       assert.lengthOf(
         github.world.calls.filter((call) => call === `GET repos/${repo}/issues`),
-        ceiling,
+        admitted,
       );
       assert.isTrue(firstHour.every(({ inside, kind }) => inside && kind === "triage"));
       const separate = github.openItem({
@@ -2086,7 +2087,7 @@ describe("automatic issue triage", () => {
         title: "Intake delay",
       });
       yield* watch.look(orgId, other, separate);
-      assert.lengthOf(yield* events, ceiling + 1);
+      assert.lengthOf(yield* events, admitted + 1);
       yield* look(github, 60);
       assert.lengthOf(yield* events, numbers.length + 1);
     }).pipe(Effect.provide(layer));
@@ -2100,60 +2101,120 @@ describe("one look at one thread", () => {
       FROM kin_github_watch WHERE org_id = ${orgId}`;
   });
 
-  it.effect(
-    "outsiders' wakes share one hour across looks and the poll; a teammate's are their own",
-    () => {
-      const { github, layer } = setup({ app: true });
-      return Effect.gen(function* () {
-        const watch = yield* GitHubWatch.KinGitHubWatch;
-        yield* start(github);
-        const extra = 2;
-        const strangers = Array.from({ length: GitHubWatch.AUTO_WAKES_PER_HOUR + extra }, (_, n) =>
-          github.openItem({
-            repo: REPO,
-            pull: n === 0,
-            author: "stranger-one",
-            association: "NONE",
-            title: `Typo ${n}`,
-          }),
-        );
-        github.tick(MINUTE);
-        yield* TestClock.adjust(MINUTE);
-        for (const number of strangers) yield* watch.look(orgId, REPO, number);
-        const mate = github.openItem({
+  it.effect.each([false, true])("old repository trigger cutoff enabled = %s", (limited) => {
+    const { github, layer } = setup({ limited });
+    return Effect.gen(function* () {
+      yield* start(github, { triage: false });
+      const number = github.openItem({
+        repo: REPO,
+        pull: false,
+        author: "teammate-a",
+        association: "MEMBER",
+        title: "A delayed dispatch",
+      });
+      github.tick(MINUTE);
+      const comment = github.comment({
+        repo: REPO,
+        number,
+        author: "teammate-a",
+        association: "MEMBER",
+        body: "/kin read the old dispatch",
+      });
+      github.tick(25 * HOUR);
+      yield* TestClock.adjust(25 * HOUR + MINUTE);
+      yield* (yield* GitHubWatch.KinGitHubWatch).look(orgId, REPO, number);
+      const sql = yield* SqlClient.SqlClient;
+      const key = `call:${REPO}#${number}:c${comment}`;
+      assert.deepStrictEqual(
+        yield* sql`SELECT outcome FROM kin_github_handled WHERE trigger_key = ${key}`,
+        [{ outcome: limited ? "stale" : "woke" }],
+      );
+      assert.lengthOf(yield* events, limited ? 0 : 1);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect.each([false, true])("per-look repository wake limit enabled = %s", (limited) => {
+    const { github, layer } = setup({ limited });
+    return Effect.gen(function* () {
+      yield* start(github, { triage: false });
+      github.tick(MINUTE);
+      for (let issue = 0; issue < 3; issue++) {
+        const number = github.openItem({
           repo: REPO,
-          pull: true,
+          pull: false,
           author: "teammate-a",
           association: "MEMBER",
-          title: "A teammate's change",
+          title: `Delayed dispatch ${issue}`,
         });
-        yield* watch.look(orgId, REPO, mate);
-        const woke = (number: number, inside: boolean) => `${number}:${inside}`;
-        const kinds = () =>
-          events.pipe(
-            Effect.map((all) =>
-              all
-                .toSorted((a, b) => a.number - b.number)
-                .map((trigger) => woke(trigger.number, trigger.inside)),
-            ),
-          );
-        assert.deepStrictEqual(yield* kinds(), [
-          ...strangers.slice(0, GitHubWatch.AUTO_WAKES_PER_HOUR).map((n) => woke(n, false)),
-          woke(mate, true),
-        ]);
-        // The poll in that hour wakes none of the rest, and posts nothing about it.
-        yield* look(github);
-        assert.lengthOf(yield* events, GitHubWatch.AUTO_WAKES_PER_HOUR + 1);
-        assert.isFalse(github.world.comments.some((comment) => isAgentText(comment.body)));
-        // An hour on, the poll takes them.
-        yield* look(github, 60);
-        assert.deepStrictEqual(yield* kinds(), [
-          ...strangers.map((n) => woke(n, false)),
-          woke(mate, true),
-        ]);
-      }).pipe(Effect.provide(layer));
-    },
-  );
+        for (let comment = 0; comment < 4; comment++) {
+          github.comment({
+            repo: REPO,
+            number,
+            author: "teammate-a",
+            association: "MEMBER",
+            body: `/kin check dispatch ${issue} line ${comment}`,
+          });
+        }
+      }
+      yield* look(github);
+      assert.lengthOf(yield* events, limited ? GitHubWatch.WAKES_PER_LOOK : 12);
+      yield* look(github);
+      assert.lengthOf(yield* events, 12);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect.each([false, true])("hourly outside wake limit enabled = %s", (limited) => {
+    const { github, layer } = setup({ app: true, limited });
+    return Effect.gen(function* () {
+      const watch = yield* GitHubWatch.KinGitHubWatch;
+      yield* start(github);
+      const extra = 2;
+      const strangers = Array.from({ length: GitHubWatch.AUTO_WAKES_PER_HOUR + extra }, (_, n) =>
+        github.openItem({
+          repo: REPO,
+          pull: n === 0,
+          author: "stranger-one",
+          association: "NONE",
+          title: `Typo ${n}`,
+        }),
+      );
+      github.tick(MINUTE);
+      yield* TestClock.adjust(MINUTE);
+      for (const number of strangers) yield* watch.look(orgId, REPO, number);
+      const mate = github.openItem({
+        repo: REPO,
+        pull: true,
+        author: "teammate-a",
+        association: "MEMBER",
+        title: "A teammate's change",
+      });
+      yield* watch.look(orgId, REPO, mate);
+      const woke = (number: number, inside: boolean) => `${number}:${inside}`;
+      const kinds = () =>
+        events.pipe(
+          Effect.map((all) =>
+            all
+              .toSorted((a, b) => a.number - b.number)
+              .map((trigger) => woke(trigger.number, trigger.inside)),
+          ),
+        );
+      const admitted = limited ? GitHubWatch.AUTO_WAKES_PER_HOUR : strangers.length;
+      assert.deepStrictEqual(yield* kinds(), [
+        ...strangers.slice(0, admitted).map((n) => woke(n, false)),
+        woke(mate, true),
+      ]);
+      // The poll in that hour wakes none of the rest, and posts nothing about it.
+      yield* look(github);
+      assert.lengthOf(yield* events, admitted + 1);
+      assert.isFalse(github.world.comments.some((comment) => isAgentText(comment.body)));
+      // An hour on, the poll takes them.
+      yield* look(github, 60);
+      assert.deepStrictEqual(yield* kinds(), [
+        ...strangers.map((n) => woke(n, false)),
+        woke(mate, true),
+      ]);
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect(
     "claims the key the poll would, moves no cursor, and the poll after adds nothing",
