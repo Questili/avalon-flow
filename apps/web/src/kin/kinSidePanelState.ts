@@ -32,7 +32,8 @@ export const KIN_SIDE_EMPTY: KinSideState = { scope: null, items: [], active: nu
 export const kinSideScope = (environmentId: EnvironmentId | string, orgId: string) =>
   JSON.stringify([environmentId, orgId]);
 
-const idOf = (item: KinSideItem) => `${item.kind}:${item.key}`;
+export const kinSideItemId = (item: KinSideItem) => `${item.kind}:${item.key}`;
+const idOf = kinSideItemId;
 
 /** The tabs this host and company show: none from anywhere else. */
 export const kinSideShown = (state: KinSideState, scope: string) =>

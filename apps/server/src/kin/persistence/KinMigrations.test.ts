@@ -3495,6 +3495,21 @@ describe("Kin migrations", () => {
     }).pipe(Effect.provide(Sqlite.layerMemory)),
   );
 
+  it.effect("K266 adds where a person's chat opens things, once, as the fresh schema has it", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* migrateThrough(265);
+      const columns = sql<{ name: string }>`PRAGMA table_info(kin_people)`;
+      assert.isFalse((yield* columns).some(({ name }) => name === "chat_opens_in"));
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(266));
+      const schema = yield* kinSchema;
+      assert.isTrue((yield* columns).some(({ name }) => name === "chat_opens_in"));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 266`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(266));
+      assert.deepStrictEqual(yield* kinSchema, schema);
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+  );
+
   it.effect("K262 upgrades the existing block ledger and preserves details on replay", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

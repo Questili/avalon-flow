@@ -22438,5 +22438,11 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "a51910a198939c9e": "Open from a chat in",
+  "59e07f30e19227d2": "Where a record or file you open from a chat shows. Follows you on every device.",
+  "e91808ffe30aa3d4": "Couldn't save where things open.",
+  "e57c6bcaf24ddcb8": "How Avalon Flow looks, and where what you open from a chat shows.",
+  "ca0ca8ef76cb6e40": "On this browser only. Your other devices keep their own.",
+  "fab5426401966a29": "Back to the chat"
 }
