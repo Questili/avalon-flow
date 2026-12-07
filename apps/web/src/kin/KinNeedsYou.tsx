@@ -21,7 +21,7 @@ import type { KinAskId, KinRecord, KinRecordKey } from "@t3tools/contracts";
 import type { KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import { useNavigate } from "@tanstack/react-router";
 import { BanknoteIcon, CircleAlertIcon, CircleCheckIcon, type LucideIcon } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
@@ -31,7 +31,7 @@ import {
   kinAttentionNames,
   KinAttentionNotListed,
 } from "./KinAttention";
-import { KinAskDialog } from "./KinWaitingAsk";
+import { KinPageLine } from "./KinPageLine";
 import { KinWaitsForFolds } from "./KinWaitsFor";
 import { KinWorkSection } from "./KinWorkParts";
 import {
@@ -45,6 +45,10 @@ import { useNowMinuteMs } from "./useKinClock";
 import { useKinInbox } from "./useKinHost";
 import { kinListsOf, useKinLists, useKinMoneySummary } from "./useKinMoney";
 import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
+
+const KinAskDialog = lazy(() =>
+  import("./KinWaitingAsk").then((module) => ({ default: module.KinAskDialog })),
+);
 
 const ICON: Record<KinNeedsYouRow["kind"], LucideIcon> = {
   task: CircleCheckIcon,
@@ -296,19 +300,21 @@ function KinNeedsBlock(
         directory={props.inboxDirectory}
       />
       {ask === null ? null : (
-        <KinAskDialog
-          askId={ask}
-          environmentId={environmentId}
-          orgId={orgId}
-          viewerPersonId={props.viewerPersonId}
-          label={
-            rows.find((row) => row.open.type === "ask" && row.open.askId === ask)?.detail ?? ""
-          }
-          open
-          onOpenChange={(open) => {
-            if (!open) setAsk(null);
-          }}
-        />
+        <Suspense fallback={<KinPageLine>Loading…</KinPageLine>}>
+          <KinAskDialog
+            askId={ask}
+            environmentId={environmentId}
+            orgId={orgId}
+            viewerPersonId={props.viewerPersonId}
+            label={
+              rows.find((row) => row.open.type === "ask" && row.open.askId === ask)?.detail ?? ""
+            }
+            open
+            onOpenChange={(open) => {
+              if (!open) setAsk(null);
+            }}
+          />
+        </Suspense>
       )}
       <KinAttentionHandled rows={props.handled} asides={props.asides} handler={handler} />
       {handler.problem === null ? null : (
