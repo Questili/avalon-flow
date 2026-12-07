@@ -46,6 +46,7 @@ import {
   KinSettingsEnd,
   KinSettingsFacts,
   KinSettingsFold,
+  KinSettingsLines,
   KinSettingsLoadFailed,
   KinSettingsLoading,
   KinSettingsPage,
@@ -54,6 +55,7 @@ import {
   KinSettingsShowAll,
   KinSettingsStatus,
 } from "./KinSettingsLayout";
+import { useKinLimitsOffLines } from "./useKinLimitsOffLines";
 
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId };
 
@@ -161,22 +163,6 @@ function statusOf(tone: "ok" | "quiet" | "attention" | "error", label: string) {
   return tone === "ok" ? null : <KinSettingsStatus tone={tone}>{label}</KinSettingsStatus>;
 }
 
-function Lines(props: { readonly lines: ReadonlyArray<string | null> }) {
-  return (
-    <>
-      {props.lines.flatMap((line) =>
-        line === null
-          ? []
-          : [
-              <span key={line} className="block">
-                {line}
-              </span>,
-            ],
-      )}
-    </>
-  );
-}
-
 /**
  * Settings → Connections → Rules: one line per rule, with Pause, Resume and Remove, for the owner
  * level only. With a mailbox, its rules on its page; without, every company mailbox's rules as
@@ -220,10 +206,11 @@ export function KinMailRulesBlock(
   const block = kinMailRulesRead(list, result);
   if (block._tag === "absent") return null;
   const mailboxName = props.mailboxName ?? (() => "");
+  const limitsOn = block._tag !== "ready" || block.limitsOn;
 
   const ruleRow = (rule: KinMailRule) => {
-    const row = kinMailRuleRowView(rule, { leads, now });
-    const actions = kinMailRuleActions(rule, can);
+    const row = kinMailRuleRowView(rule, { leads, now, limitsOn });
+    const actions = kinMailRuleActions(rule, can, limitsOn);
     const busy = controls.busy !== null;
     return (
       <KinSettingsRow
@@ -232,7 +219,7 @@ export function KinMailRulesBlock(
         stack
         title={<Breakable text={row.title} />}
         detail={
-          <Lines
+          <KinSettingsLines
             lines={[
               all ? mailboxName(rule.connectionId) : null,
               row.does,
@@ -417,7 +404,7 @@ function RemovedRules(props: {
               wrap
               stack
               title={<Breakable text={row.title} />}
-              detail={<Lines lines={[row.does, row.counts]} />}
+              detail={<KinSettingsLines lines={[row.does, row.counts]} />}
               openLabel={`${COPY.open}: ${row.title}`}
               onOpen={() => props.onOpen(rule.ruleId, rule.connectionId)}
             />
@@ -486,7 +473,8 @@ export function KinMailRulePage(
         ? saved
         : listed
       : listed;
-  const actions = rule === null ? null : kinMailRuleActions(rule, can);
+  const limitsOn = block._tag !== "ready" || block.limitsOn;
+  const actions = rule === null ? null : kinMailRuleActions(rule, can, limitsOn);
   const historyAtom = kinClient.mailRuleHistory({ environmentId, input: { orgId, ruleId } });
   const history = useAtomValue(
     actions?.history === true ? historyAtom : KIN_MAIL_RULE_HISTORY_IDLE,
@@ -505,6 +493,7 @@ export function KinMailRulePage(
   );
   const [limitProblem, setLimitProblem] = useState<string | null>(null);
   const limitFieldId = useId();
+  const offLines = useKinLimitsOffLines(environmentId);
   const refocusChange = useRef(false);
   const online = () => kinHostConnected(environmentId);
 
@@ -542,7 +531,12 @@ export function KinMailRulePage(
       </KinSettingsPage>
     );
 
-  const view = kinMailRulePageView(rule, { leads, mailbox: props.mailbox, now });
+  const view = kinMailRulePageView(rule, {
+    leads,
+    mailbox: props.mailbox,
+    now,
+    limitsOff: limitsOn ? undefined : offLines,
+  });
   const closeLimit = () => {
     refocusChange.current = true;
     setLimit(null);

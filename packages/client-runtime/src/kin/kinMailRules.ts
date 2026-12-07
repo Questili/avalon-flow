@@ -17,6 +17,7 @@ import {
   type KinMailRuleRef,
   type KinMailRuleRunNow,
   type KinMailRuleSetLimitInput,
+  type KinMailRulesList,
   type KinMailRulesListInput,
   type KinPersonId,
   type KinWidget,
@@ -36,6 +37,7 @@ import type { AtomCommandResult } from "../state/runtime.ts";
 import type { kinGuardedRead } from "./kinClient.ts";
 import { createKinCardActions, type KinCardStatus } from "./kinDeferralPresentation.ts";
 import { kinHostLacksCall } from "./kinHost.ts";
+import { kinLimitsOn } from "./kinLimitsOff.ts";
 import { createKinRefreshTriggers } from "./kinRefresh.ts";
 import { kinSentences } from "./kinScreenState.ts";
 
@@ -126,6 +128,7 @@ export const KIN_MAIL_RULES = {
     cap === 1 ? "Runs at most once a month" : `Runs at most ${cap} times a month`,
   limitLine: (cap: number, fired: number) => `${KIN_MAIL_RULES.capLine(cap)} · ${fired} this month`,
   counts: (fired: number, cap: number) => `${fired} of ${cap} this month`,
+  firedThisMonth: (fired: number) => `${fired} this month`,
   lastRan: (when: string) => `last ran ${when}`,
   neverRan: "hasn't run yet",
   states: {
@@ -362,6 +365,8 @@ export function kinMailRuleRowView(
     readonly leads: ReadonlyArray<KinMailRuleLead>;
     readonly now: number;
     readonly words?: KinMailRuleWords | undefined;
+    /** False while the host switches limits off: the count stands alone. */
+    readonly limitsOn?: boolean | undefined;
   },
 ): KinMailRuleRowView {
   const words = options.words ?? {};
@@ -376,7 +381,7 @@ export function kinMailRuleRowView(
     does: `${leadName(options.leads, rule.agentId)}: ${kinMailRuleWhatShort(rule.what)}`,
     counts: removed
       ? copy.removedOn(day(rule.updatedAt, options.now, words))
-      : `${copy.counts(rule.fired, rule.monthlyCap)} · ${
+      : `${options.limitsOn === false ? copy.firedThisMonth(rule.fired) : copy.counts(rule.fired, rule.monthlyCap)} · ${
           ranAt === null ? copy.neverRan : copy.lastRan(when(ranAt, words))
         }`,
     // Under the Removed group the date says it; a second "Removed" beside it says nothing.
@@ -456,6 +461,11 @@ export function kinMailRulePageView(
     readonly mailbox: string;
     readonly now: number;
     readonly words?: KinMailRuleWords | undefined;
+    /**
+     * Given while the host switches limits off: this month's count, then these lines
+     * (from `kinLimitsOffLines`) in place of the limit.
+     */
+    readonly limitsOff?: ReadonlyArray<string> | undefined;
   },
 ): KinMailRulePageView {
   const copy = KIN_MAIL_RULES;
@@ -496,7 +506,13 @@ export function kinMailRulePageView(
     },
     { label: copy.facts.setBy, value: rule.setterName.trim() || copy.goneSetter },
     { label: copy.facts.created, value: day(rule.createdAt, options.now, words) },
-    { label: copy.facts.limit, value: copy.limitLine(rule.monthlyCap, rule.fired) },
+    {
+      label: copy.facts.limit,
+      value:
+        options.limitsOff === undefined
+          ? copy.limitLine(rule.monthlyCap, rule.fired)
+          : [copy.firedThisMonth(rule.fired), ...options.limitsOff].join("\n"),
+    },
   ];
   return {
     title: kinMailRuleMatchLine(match),
@@ -567,6 +583,8 @@ export interface KinMailRuleActions {
 export function kinMailRuleActions(
   rule: KinMailRule,
   can: KinMailRulePermissions,
+  /** False while the host switches limits off: a limit would hold nothing, so none is offered. */
+  limitsOn = true,
 ): KinMailRuleActions {
   const sound = !rule.wordingChanged && rule.match !== null;
   const runnable = (rule.state === "on" && rule.setterDemoted !== true) || rule.state === "paused";
@@ -579,7 +597,7 @@ export function kinMailRuleActions(
     runNow: can.runNow && sound && runnable,
     preview: can.preview && sound && !removed,
     history: can.history && sound,
-    setLimit: can.setLimit && sound && (rule.state === "on" || rule.state === "paused"),
+    setLimit: limitsOn && can.setLimit && sound && (rule.state === "on" || rule.state === "paused"),
   };
 }
 
@@ -589,7 +607,12 @@ export type KinMailRulesBlock =
   | { readonly _tag: "loading" }
   | { readonly _tag: "failed"; readonly text: string }
   | { readonly _tag: "empty" }
-  | { readonly _tag: "ready"; readonly rules: ReadonlyArray<KinMailRule> };
+  | {
+      readonly _tag: "ready";
+      readonly rules: ReadonlyArray<KinMailRule>;
+      /** False while the host switches limits off. */
+      readonly limitsOn: boolean;
+    };
 
 const isChatError = Schema.is(KinChatError);
 const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
@@ -597,7 +620,7 @@ const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
 /** The Rules block from its permission and its list read. */
 export function kinMailRulesRead(
   permission: KinPermission,
-  result: AsyncResult.AsyncResult<{ readonly rules: ReadonlyArray<KinMailRule> }, unknown>,
+  result: AsyncResult.AsyncResult<KinMailRulesList, unknown>,
 ): KinMailRulesBlock {
   if (permission === "refused") return { _tag: "absent" };
   if (permission === "failed")
@@ -606,7 +629,7 @@ export function kinMailRulesRead(
   if (result._tag === "Success")
     return result.value.rules.length === 0
       ? { _tag: "empty" }
-      : { _tag: "ready", rules: result.value.rules };
+      : { _tag: "ready", rules: result.value.rules, limitsOn: kinLimitsOn(result.value) };
   if (kinHostLacksCall(result.cause)) return { _tag: "absent" };
   const error = Cause.squash(result.cause);
   if (isAuthorizationError(error) || (isChatError(error) && error.reason === "not_allowed"))

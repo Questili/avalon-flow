@@ -88,6 +88,7 @@ describe("KinBudget", () => {
         leadUnits: 55.5,
         workerUnits: 55.5,
         inputTokens: 20,
+        limitsOn: limited,
       });
       yield* budget.notifyOwner(orgId, "org");
       const [row] = yield* sql<{ notified: number | null }>`SELECT exhausted_notified_at AS notified

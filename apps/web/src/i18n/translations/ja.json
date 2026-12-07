@@ -2786,6 +2786,8 @@
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "68e6cd40ceef9501": "このリンクは http:// で始まるため、安全にサインインできません。送信者に https:// で始まるリンクを送ってもらってください。",
   "3ba70ed9c790993c": "このリンクは途中で切れているか、変更されています。チームから届いたリンクを最後まで開くか、新しいリンクを依頼してください。",
+  "7b7b7987fa461b91": "Avalon Flow のコンピューターで上限はオフになっています。",
+  "71ee2239a2ea8eb0": "そのコンピューターの設定ファイルでオンにできます。",
   "917c9742b58bda49": "this chat is gone",
   "fcaab5de6b0bc079": "you can't post here",
   "11f6c37d3983d033": "Avalon Flow is turned off on this server",

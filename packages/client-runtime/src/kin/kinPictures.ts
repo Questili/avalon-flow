@@ -14,6 +14,7 @@ import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runti
 import { kinFailureText } from "./kinAnswers.ts";
 import { KIN_DAILY_LIMIT } from "./kinBudget.ts";
 import { KIN_KEY_KEPT } from "./kinConnections.ts";
+import { kinLimitsOn } from "./kinLimitsOff.ts";
 
 /** Settings → Connections → Pictures: the picture service's key, the monthly limit, the count. */
 /** Pictures the service may have made but never sent back: counted, since they may cost. */
@@ -46,6 +47,7 @@ export const KIN_PICTURES_COPY = {
     `${used} of ${limit} this month${unclearPart(unclear)}, resets on ${resetsOn}`,
   usedNoLimit: (used: number, unclear = 0) =>
     `${used} this month${unclearPart(unclear)} · No limit`,
+  usedLimitsOff: (used: number, unclear = 0) => `${used} this month${unclearPart(unclear)}`,
   noLimitTitle: "Set no monthly limit?",
   noLimitDetail:
     "With no limit, Avalon Flow never stops pictures for cost. You can see this month's count here and set a limit again any time.",
@@ -75,8 +77,10 @@ export interface KinPicturesRows {
   readonly keyUrl: string;
   /** "Key saved 20 Nov"; null with no key. */
   readonly keyLine: string | null;
-  /** "12 of 50 this month, resets on 1 Dec", or "12 this month · No limit". */
+  /** "12 of 50 this month, resets on 1 Dec", or "12 this month · No limit"; "12 this month" while limits are off. */
   readonly usage: string;
+  /** False while the host switches limits off: no limit is offered, since none would hold. */
+  readonly limitsOn: boolean;
   readonly limit: number | null;
   readonly limitLabel: string;
   readonly choices: ReadonlyArray<KinPicturesLimitChoice>;
@@ -106,6 +110,7 @@ export function kinPicturesRows(
   options: { readonly locale?: string; readonly zone?: string } = {},
 ): KinPicturesRows {
   const resetsOn = formatKinPicturesDay(view.resetsOn, options.locale);
+  const limitsOn = kinLimitsOn(view);
   return {
     connected: view.connected,
     service: view.vendor.label,
@@ -119,8 +124,9 @@ export function kinPicturesRows(
               locale: options.locale,
             }),
           ),
-    usage:
-      view.monthlyLimit === null
+    usage: !limitsOn
+      ? KIN_PICTURES_COPY.usedLimitsOff(view.usedThisMonth, view.unclearThisMonth)
+      : view.monthlyLimit === null
         ? KIN_PICTURES_COPY.usedNoLimit(view.usedThisMonth, view.unclearThisMonth)
         : KIN_PICTURES_COPY.used(
             view.usedThisMonth,
@@ -128,6 +134,7 @@ export function kinPicturesRows(
             resetsOn,
             view.unclearThisMonth,
           ),
+    limitsOn,
     limit: view.monthlyLimit,
     limitLabel: limitLabel(view.monthlyLimit),
     choices: kinPicturesChoices(view.monthlyLimit),

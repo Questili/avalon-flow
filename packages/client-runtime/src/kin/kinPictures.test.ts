@@ -22,6 +22,15 @@ const view = (overrides: Partial<KinPicturesView> = {}): KinPicturesView => ({
 const options = { locale: "en-GB", zone: "Asia/Kolkata" };
 
 describe("kinPicturesRows", () => {
+  it("while the host switches limits off, offers no limit and counts without one", () => {
+    const off = kinPicturesRows(view({ limitsOn: false, unclearThisMonth: 2 }), options);
+    expect([off.limitsOn, off.usage]).toEqual([false, "12 this month, 2 of them never came back"]);
+    const on = kinPicturesRows(view({ limitsOn: true }), options);
+    expect([on.limitsOn, on.usage]).toEqual([true, "12 of 50 this month, resets on 1 Dec"]);
+    // An older host that doesn't say still applies its limit.
+    expect(kinPicturesRows(view(), options).limitsOn).toBe(true);
+  });
+
   it("says the key's day where the reader is and the count against the limit", () => {
     const rows = kinPicturesRows(view(), options);
     expect([rows.keyLine, rows.usage, rows.limitLabel]).toEqual([

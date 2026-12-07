@@ -24,6 +24,7 @@ import { SecretTextInput } from "../../../components/ui/SecretTextInput";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
 import type { KinConnectionsTarget } from "./kinConnectionTarget";
+import { useKinLimitsOffLines } from "./useKinLimitsOffLines";
 
 /** Pictures on Settings → Connections; only owners and co-owners reach that screen. */
 export function KinPicturesSection(props: { readonly target: KinConnectionsTarget }) {
@@ -42,6 +43,7 @@ export function KinPicturesSection(props: { readonly target: KinConnectionsTarge
   const [pick, setPick] = useState<{ readonly limit: number | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const offLines = useKinLimitsOffLines(environmentId);
   if (view === null)
     return AsyncResult.isFailure(result) ? (
       <Notice
@@ -132,20 +134,30 @@ export function KinPicturesSection(props: { readonly target: KinConnectionsTarge
           </View>
         </ListSection>
       )}
-      <ListSection title={COPY.limitLabel}>
-        {kinPicturesChoices(selected).map((choice, index) => (
-          <ListChoiceRow
-            key={choice.value ?? "none"}
-            label={choice.label}
-            selected={choice.selected}
-            separated={index > 0}
-            disabled={busy}
-            onPress={() => {
-              if (!choice.selected) choose(choice.value);
-            }}
+      {rows.limitsOn ? null : (
+        <ListSection title={COPY.limitLabel}>
+          <ListRowLayout
+            label={offLines[0] ?? ""}
+            {...(offLines[1] === undefined ? {} : { description: offLines[1] })}
           />
-        ))}
-      </ListSection>
+        </ListSection>
+      )}
+      {!rows.limitsOn ? null : (
+        <ListSection title={COPY.limitLabel}>
+          {kinPicturesChoices(selected).map((choice, index) => (
+            <ListChoiceRow
+              key={choice.value ?? "none"}
+              label={choice.label}
+              selected={choice.selected}
+              separated={index > 0}
+              disabled={busy}
+              onPress={() => {
+                if (!choice.selected) choose(choice.value);
+              }}
+            />
+          ))}
+        </ListSection>
+      )}
     </View>
   );
 }

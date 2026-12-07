@@ -342,6 +342,7 @@ const make = Effect.fn("KinPictures.make")(function* (vendor: KinImageVendor) {
       usedThisMonth: yield* used(orgId, month),
       unclearThisMonth: yield* unclear(orgId, month),
       resetsOn,
+      limitsOn: yield* agentWorkLimits,
     } satisfies KinPicturesView;
   });
 

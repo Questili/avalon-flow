@@ -22,11 +22,13 @@ import {
   KinSettingsFormDialog,
 } from "./settings/KinSettingsControls";
 import {
+  KinSettingsLines,
   KinSettingsLoadFailed,
   KinSettingsLoading,
   KinSettingsRow,
   KinSettingsSection,
 } from "./settings/KinSettingsLayout";
+import { useKinLimitsOffLines } from "./settings/useKinLimitsOffLines";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 
 const NONE = "none";
@@ -99,6 +101,7 @@ function PicturesSection(props: {
   const [disconnecting, setDisconnecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const offLines = useKinLimitsOffLines(environmentId);
   const rows = view === null ? null : kinPicturesRows(view);
 
   const run = async (sent: Promise<KinPicturesOutcome>) => {
@@ -134,17 +137,25 @@ function PicturesSection(props: {
                 setOpen("key");
               }}
             />
-            <KinSettingsRow
-              title={COPY.limitLabel}
-              detail={rows.usage}
-              control={
-                <LimitChoice
-                  value={rows.limit}
-                  disabled={busy}
-                  onChange={(limit) => void run(actions.setLimit(limit))}
-                />
-              }
-            />
+            {rows.limitsOn ? (
+              <KinSettingsRow
+                title={COPY.limitLabel}
+                detail={rows.usage}
+                control={
+                  <LimitChoice
+                    value={rows.limit}
+                    disabled={busy}
+                    onChange={(limit) => void run(actions.setLimit(limit))}
+                  />
+                }
+              />
+            ) : (
+              <KinSettingsRow
+                title={COPY.limitLabel}
+                wrap
+                detail={<KinSettingsLines lines={[...offLines, rows.usage]} />}
+              />
+            )}
           </>
         ) : (
           <KinSettingsRow
@@ -272,7 +283,7 @@ function KeyDialog(props: {
           />
         )}
       </KinSettingsField>
-      {props.replacing ? null : (
+      {props.replacing || !rows.limitsOn ? null : (
         <KinSettingsField label={COPY.limitLabel}>
           {() => <LimitChoice value={limit} disabled={props.busy} onChange={setLimit} />}
         </KinSettingsField>

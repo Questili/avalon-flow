@@ -268,6 +268,23 @@ export function KinSettingsFacts(props: {
   );
 }
 
+/** Lines stacked in a row's detail, each on its own line; a null line is left out. */
+export function KinSettingsLines(props: { readonly lines: ReadonlyArray<string | null> }) {
+  return (
+    <>
+      {props.lines.flatMap((line) =>
+        line === null
+          ? []
+          : [
+              <span key={line} className="block">
+                {line}
+              </span>,
+            ],
+      )}
+    </>
+  );
+}
+
 /** A change that didn't go through, in one line under where it was made. */
 function KinSettingsProblem(props: { readonly children: ReactNode }) {
   return (

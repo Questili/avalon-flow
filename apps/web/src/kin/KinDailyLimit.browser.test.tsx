@@ -9,9 +9,17 @@ import { KinDailyLimitSetting } from "./KinDailyLimit";
 
 const host = vi.hoisted(() => ({
   limits: { leadUnits: 5_000_000, workerUnits: 6_000_000 } as KinBudgetLimits,
+  limitsOn: undefined as boolean | undefined,
+  viewer: "owner" as "owner" | "co_owner",
   calls: [] as KinBudgetLimits[],
   show: () => {},
 }));
+
+// Only who is looking is set here; the lines are the shared ones.
+vi.mock("./settings/useKinLimitsOffLines", async () => {
+  const { kinLimitsOffLines } = await import("@t3tools/client-runtime/kin/kinLimitsOff");
+  return { useKinLimitsOffLines: () => kinLimitsOffLines(host.viewer) };
+});
 
 vi.mock(import("./KinNewLeadButton"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -31,6 +39,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     workerUnits: 40_000,
     limits: host.limits,
     usual: { leadUnits: 5_000_000, workerUnits: 6_000_000 },
+    ...(host.limitsOn === undefined ? {} : { limitsOn: host.limitsOn }),
   });
   const read = A.make(() => R.success(budget())).pipe(A.keepAlive);
   const allowed = A.make(true);
@@ -66,11 +75,16 @@ vi.mock("../state/use-atom-command", async () => {
   };
 });
 
-function setup() {
+function setup(limitsOn?: boolean, viewer: "owner" | "co_owner" = "owner") {
   host.limits = { leadUnits: 5_000_000, workerUnits: 6_000_000 };
+  host.limitsOn = limitsOn;
+  host.viewer = viewer;
   host.calls.length = 0;
   host.show();
 }
+
+const OFF = "Limits are switched off on Avalon Flow's computer.";
+const WHERE = "Turn them on in that computer's settings file.";
 
 const setting = () => (
   <AppAtomRegistryProvider>
@@ -84,6 +98,35 @@ const pick = async (label: string) => {
 };
 
 describe("Settings → Daily limit", () => {
+  it("while the host switches limits off, says so where the choice was and keeps today's use", async () => {
+    setup(false);
+    await using _screen = await render(setting());
+    await expect.element(page.getByText(OFF)).toBeVisible();
+    await expect.element(page.getByText(WHERE)).toBeVisible();
+    await expect
+      .element(page.getByText("Used today: agents 2.5M units, tasks they started 40k units"))
+      .toBeVisible();
+    expect(page.getByRole("combobox", { name: "Daily limit" }).elements()).toHaveLength(0);
+  });
+
+  it("tells only the owner where limits are switched on", async () => {
+    setup(false, "co_owner");
+    await using _screen = await render(setting());
+    await expect.element(page.getByText(OFF)).toBeVisible();
+    expect(page.getByText(WHERE).elements()).toHaveLength(0);
+  });
+
+  it("with limits on, offers the choice and saves it, and says nothing of them being off", async () => {
+    setup(true);
+    await using _screen = await render(setting());
+    await pick("Twice the usual (10M units a day)");
+    await expect
+      .element(page.getByRole("combobox", { name: "Daily limit" }))
+      .toHaveTextContent("Twice the usual (10M units a day)");
+    expect(host.calls).toEqual([{ leadUnits: 10_000_000, workerUnits: 12_000_000 }]);
+    expect(page.getByText(OFF).elements()).toHaveLength(0);
+  });
+
   it("asks once before No limit, keeps today's use in view, and sets a limit again at once", async () => {
     setup();
     await using _screen = await render(setting());

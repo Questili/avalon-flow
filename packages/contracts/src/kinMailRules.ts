@@ -326,6 +326,13 @@ export const KinMailRuleRunNow = Schema.Union([
 ]);
 export type KinMailRuleRunNow = typeof KinMailRuleRunNow.Type;
 
+export const KinMailRulesList = Schema.Struct({
+  rules: Schema.Array(KinMailRule),
+  /** False when the host switches limits off: no rule is held at its monthly limit. Absent from an older host. */
+  limitsOn: Schema.optional(Schema.Boolean),
+});
+export type KinMailRulesList = typeof KinMailRulesList.Type;
+
 export const KinMailRuleRpcs = [
   Rpc.make("kin.mailRules.create", {
     payload: KinMailRuleCreateInput,
@@ -346,7 +353,7 @@ export const KinMailRuleRpcs = [
   Rpc.make("kin.mailRules.remove", { payload: KinMailRuleRef, success: KinMailRule, error }),
   Rpc.make("kin.mailRules.list", {
     payload: KinMailRulesListInput,
-    success: Schema.Struct({ rules: Schema.Array(KinMailRule) }),
+    success: KinMailRulesList,
     error,
   }),
   Rpc.make("kin.mailRules.history", {

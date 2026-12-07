@@ -393,6 +393,7 @@ const make = Effect.gen(function* () {
             cachedInputTokens: input?.cachedInputTokens ?? 0,
             teammateUnits: teammates,
             usual: USUAL_LIMITS,
+            limitsOn: yield* agentWorkLimits,
             waiting: yield* waiting(orgId),
           }
         : {}),
