@@ -15,7 +15,7 @@ class SmallModelUnparsable extends Schema.TaggedError<SmallModelUnparsable>()(
   {},
 ) {}
 
-export const smallModelPrompt = (instruction: string, label: string, json: string) =>
+const smallModelPrompt = (instruction: string, label: string, json: string) =>
   `${instruction}\n\n${label} (JSON data):\n${json}`;
 
 export const makeSmallModel = Effect.gen(function* () {

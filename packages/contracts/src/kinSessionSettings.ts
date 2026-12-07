@@ -28,14 +28,6 @@ const on = Schema.Boolean.pipe(withDefault(Effect.succeed(true)));
 const off = Schema.Boolean.pipe(withDefault(Effect.succeed(false)));
 const togglePatch = Schema.optionalKey(Schema.Boolean);
 const Placement = Schema.Literals(["first_block", "system"]);
-/**
- * @deprecated Read by nothing since Kin lost its code mode: a session with Kin always opens to Kin.
- * Kept so saved settings and older builds decode; it goes once no supported build predates that.
- */
-export const KinStartList = Schema.Literals(["lastUsed", "threads", "kin"]);
-export type KinStartList = typeof KinStartList.Type;
-export const startList = KinStartList.pipe(withDefault(Effect.succeed("lastUsed" as const)));
-export const startListPatch = Schema.optionalKey(KinStartList);
 // Absent uses the built-in selection; null uses each agent’s own model.
 export const backgroundModel = Schema.optionalKey(Schema.NullOr(ModelSelection));
 export const backgroundModelPatch = Schema.optionalKey(
@@ -61,10 +53,6 @@ export const kinServerSettingsFields = {
   // Host-local: only the host's own settings file sets these; no client patch carries them.
   // On: live captures showed every copy reading its parent's whole cached prefix.
   kinSessionFork: on,
-  kinFirstReader: off,
-  kinFirstReaderInstructsAt: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })).pipe(
-    withDefault(Effect.succeed(0.3)),
-  ),
   kinForkShortCache: off,
   kinSessionUpkeep: on,
   kinSessionCompactAtTokens: KinSessionCompactAtTokens.pipe(withDefault(Effect.succeed(500_000))),
@@ -76,7 +64,5 @@ export const kinServerSettingsPatchFields = {
   kinClearUpdatesAfterReply: togglePatch,
   kinInstructionPlacement: Schema.optionalKey(Placement),
   kinSessionCarry: togglePatch,
-  // Accepted for older clients; ignored when applying a patch.
-  kinSessionUpkeep: togglePatch,
   kinSessionCompactAtTokens: Schema.optionalKey(KinSessionCompactAtTokens),
 };
