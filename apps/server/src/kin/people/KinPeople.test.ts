@@ -2037,21 +2037,14 @@ it.effect(
         }),
         [],
       );
-      // Leaving lowers the group's floor only to what Tomas, still there, could always read; each
-      // join said once that it left a question unanswered.
-      const unanswered = "What was sent just before someone joined went unanswered. Send it again.";
+      // Leaving lowers the group's floor only to what Tomas, still there, could always read; join
+      // unanswered lines went to each author's private chat rather than the group.
       const turn = yield* wake();
       assert.deepStrictEqual(
         (yield* chats.read(turn, { chatId: group.chatId, afterSeq: 0, limit: 100 })).map(
           (message) => message.body,
         ),
-        [
-          unanswered,
-          "Invented-tomas-early",
-          unanswered,
-          "Invented-mira-in-group",
-          "Invented-tomas-in-group",
-        ],
+        ["Invented-tomas-early", "Invented-mira-in-group", "Invented-tomas-in-group"],
       );
       yield* queue.finish({ orgId, wakeupId: turn.wakeupId, status: "completed" });
 

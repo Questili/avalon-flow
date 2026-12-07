@@ -37,6 +37,7 @@ import { unlessSealed } from "../replay/sealed.ts";
 import { KinPresence, queueLabel } from "../reply/KinPresence.ts";
 import { KinTeam } from "../team/KinTeam.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
+import { ensurePrivateNoticeChat, noticeExcerpt } from "./privateNoticeChat.ts";
 import { RETIRED_NOTICE_PREFIX, retiredAgentNotice, retiredNoticeId } from "./Retirement.ts";
 import { teammatesLimited } from "./KinBudget.ts";
 import * as LeadAccess from "./LeadAccess.ts";
@@ -87,29 +88,122 @@ const noLastAlive = Effect.succeed<ReadonlyMap<KinOrgId, number>>(new Map());
 /** Kin's line once a teammate's day of turns is used up, and how often it is said again. */
 const LIMIT_ID = "kin-dm-limit-";
 
+type UnansweredReason =
+  | { readonly kind: "recovery" | "limit" | "no_memory" }
+  | { readonly kind: "restricted" | "retired"; readonly agentName: string };
+
+const LIMIT_NOTICE =
+  "Your message wasn't answered because you've reached your daily limit for agent turns.";
+
+const unansweredBody = (
+  reason: UnansweredReason,
+  source: {
+    readonly kind: string;
+    readonly title: string | null;
+    readonly body: string;
+    readonly messageKind: string;
+  },
+) => {
+  const direct = source.kind === "direct";
+  const explanation = (() => {
+    switch (reason.kind) {
+      case "retired":
+        return direct
+          ? retiredAgentNotice(reason.agentName)
+          : "The group's agents have been retired.";
+      case "restricted":
+        return direct
+          ? "Your message wasn't answered because this agent can no longer receive messages from you."
+          : `${noticeExcerpt(reason.agentName)} can no longer receive messages from you in that group.`;
+      case "recovery":
+        return direct
+          ? "Your message wasn't answered because Kin couldn't recover it after restarting."
+          : "Avalon Flow couldn't recover it after restarting.";
+      case "limit":
+        return direct ? LIMIT_NOTICE : "You've reached today's limit for agent replies.";
+      case "no_memory":
+        return direct
+          ? "Your message wasn't answered because this server has no memory repository set up for its agents."
+          : "This server has no memory repository set up for its agents.";
+    }
+  })();
+  if (direct) return explanation;
+  const group = noticeExcerpt(source.title ?? "") || "your group chat";
+  const excerpt = source.messageKind === "text" ? noticeExcerpt(source.body) : "";
+  const message =
+    excerpt !== ""
+      ? `Your message “${excerpt}”`
+      : source.messageKind === "widget_action"
+        ? "Your tap"
+        : "Your message";
+  return `${message} in ${group} went unanswered. ${explanation}`;
+};
+
 const unansweredNotice = Effect.fn("KinChatWake.unansweredNotice")(function* (
-  message: Pick<KinMessage, "orgId" | "chatId">,
-  messageId: KinMessageId,
-  body: string,
-  replyTo: KinMessageId | null = null,
+  message: Pick<KinMessage, "orgId" | "chatId" | "messageId"> & {
+    readonly personId: KinPersonId;
+    readonly body?: string;
+    readonly kind?: string;
+  },
+  noticeId: KinMessageId,
+  reason: UnansweredReason,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
   yield* sql.withTransaction(
     Effect.gen(function* () {
-      if (Option.isSome(yield* repo.getMessage({ orgId: message.orgId, messageId }))) return;
+      const { orgId, personId } = message;
+      if (Option.isSome(yield* repo.getMessage({ orgId, messageId: noticeId }))) return;
+      const [source] = yield* sql<{
+        kind: string;
+        title: string | null;
+        body: string | null;
+        messageKind: string | null;
+      }>`
+        SELECT c.kind, c.title, substr(m.body, 1, 240) AS body, m.kind AS "messageKind"
+        FROM kin_chats c
+        LEFT JOIN kin_messages m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+          AND m.message_id = ${message.messageId} AND m.author_kind = 'human'
+          AND m.author_person_id = ${personId} AND m.status = 'posted'
+        WHERE c.org_id = ${orgId} AND c.chat_id = ${message.chatId} AND c.archived_at IS NULL`;
+      if (source === undefined) return;
+      const targetChatId =
+        source.kind === "direct"
+          ? message.chatId
+          : yield* ensurePrivateNoticeChat({
+              orgId,
+              sourceChatId: message.chatId,
+              personId,
+            });
+      if (targetChatId === undefined) {
+        yield* KinBlocks.record({
+          orgId,
+          personId,
+          chatId: message.chatId,
+          attempted: "notice",
+          place: "teammate",
+          rule: "wake.reach",
+        });
+        return;
+      }
       const notice = yield* repo.insertMessage({
-        orgId: message.orgId,
-        chatId: message.chatId,
+        orgId,
+        chatId: targetChatId,
         audience: "chat",
-        messageId,
+        messageId: noticeId,
         author: { _tag: "system" },
         kind: "system",
-        body,
+        body: unansweredBody(reason, {
+          kind: source.kind,
+          title: source.title,
+          body: source.body ?? message.body ?? "",
+          messageKind: source.messageKind ?? message.kind ?? "text",
+        }),
         intent: null,
         mentions: [],
-        replyTo,
+        replyTo:
+          targetChatId === message.chatId && reason.kind !== "retired" ? message.messageId : null,
         widgetId: null,
         floorRunId: null,
         status: "posted",
@@ -118,9 +212,7 @@ const unansweredNotice = Effect.fn("KinChatWake.unansweredNotice")(function* (
         createdAt: DateTime.formatIso(yield* DateTime.now),
         editedAt: null,
       });
-      yield* sql.afterCommit(
-        hub.publish({ type: "message.posted", orgId: message.orgId, message: notice }),
-      );
+      yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId, message: notice }));
     }),
   );
 });
@@ -141,7 +233,7 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
         ? null
         : DateTime.formatIso(DateTime.makeUnsafe(lastAlive - MINUTE_MS));
     // Human posts have neither an agent nor a thread, making their date range seekable.
-    const rows = yield* sql<{ messageId: KinMessageId; chatId: KinChatId }>`
+    const rows = yield* sql<{ messageId: KinMessageId; chatId: KinChatId; personId: KinPersonId }>`
     WITH candidates(message_id) AS MATERIALIZED (
       SELECT message_id FROM kin_messages INDEXED BY idx_kin_messages_agent_thread
       WHERE org_id = ${orgId} AND author_agent_id IS NULL AND author_thread_id IS NULL
@@ -149,7 +241,8 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
       UNION
       SELECT ref FROM kin_offline_skips WHERE org_id = ${orgId} AND kind = 'message'
     )
-    SELECT DISTINCT m.message_id AS "messageId", m.chat_id AS "chatId", m.created_at, m.seq
+    SELECT DISTINCT m.message_id AS "messageId", m.chat_id AS "chatId",
+      m.author_person_id AS "personId", m.created_at, m.seq
     FROM candidates
     CROSS JOIN kin_messages m ON m.message_id = candidates.message_id AND m.org_id = ${orgId}
     JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id AND c.archived_at IS NULL
@@ -157,7 +250,8 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
       AND am.principal_kind = 'agent' AND am.left_at IS NULL
     JOIN kin_leads l ON l.org_id = am.org_id AND l.agent_id = am.agent_id
     JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
-    WHERE m.author_kind = 'human' AND m.status = 'posted' AND m.kind IN ('text', 'widget_action')
+    WHERE m.author_kind = 'human' AND m.author_person_id IS NOT NULL
+      AND m.status = 'posted' AND m.kind IN ('text', 'widget_action')
       AND m.origin_json IS NULL AND (NOT ${unconfigured} OR m.kind = 'text')
       -- In a group, only what this lead would answer: it is named, or nobody is and it leads.
       AND (a.retired_at IS NULL OR c.kind = 'direct' OR NOT EXISTS (
@@ -202,7 +296,7 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
     ORDER BY m.created_at, m.seq, m.message_id`.pipe(
       Effect.mapError(toPersistenceSqlError("KinChatWake.catchUpOrg")),
     );
-    for (const { messageId, chatId } of rows) {
+    for (const { messageId, chatId, personId } of rows) {
       yield* Effect.gen(function* () {
         const message = yield* repo.getMessage({ orgId, messageId });
         if (Option.isSome(message)) yield* visit(message.value);
@@ -217,10 +311,9 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
                 cause,
               });
               yield* unansweredNotice(
-                { orgId, chatId },
+                { orgId, chatId, personId, messageId },
                 KinMessageId.make(UNANSWERED_NOTICE_PREFIX + messageId),
-                "Your message wasn't answered because Kin couldn't recover it after restarting.",
-                messageId,
+                { kind: "recovery" },
               ).pipe(
                 Effect.catchCause((noticeCause) =>
                   Effect.logWarning("Kin could not post an unanswered-message notice", {
@@ -317,12 +410,11 @@ const make = Effect.gen(function* () {
     Effect.catchCause((cause) => Effect.logWarning("Kin queue line failed", { cause })),
   );
 
-  const catchUpRefusal = (message: KinMessage, body: string) =>
+  const catchUpRefusal = (message: KinMessage, personId: KinPersonId, reason: UnansweredReason) =>
     unansweredNotice(
-      message,
+      { ...message, personId },
       KinMessageId.make(UNANSWERED_NOTICE_PREFIX + message.messageId),
-      body,
-      message.messageId,
+      reason,
     ).pipe(noticeServices);
 
   /**
@@ -365,10 +457,7 @@ const make = Effect.gen(function* () {
       yield* rememberNoTurn(message, "reach_restricted").pipe(access);
       yield* blocked("wake.reach");
       if (catchingUp)
-        yield* catchUpRefusal(
-          message,
-          "Your message wasn't answered because this agent can no longer receive messages from you.",
-        );
+        yield* catchUpRefusal(message, personId, { kind: "restricted", agentName: target.name });
       return "not_allowed";
     }
     const used = yield* LeadAccess.recentTurns({
@@ -383,25 +472,34 @@ const make = Effect.gen(function* () {
       return "limit";
     }
     if (catchingUp) {
-      const body =
-        "Your message wasn't answered because you've reached your daily limit for agent turns.";
-      yield* catchUpRefusal(message, body);
+      yield* catchUpRefusal(message, personId, { kind: "limit" });
       yield* blocked("cap.teammate_turns", target.direct ? "notice_direct" : "notice_group");
+      return LIMIT_NOTICE;
+    }
+    // Never post unanswered lines into a group: send them to the author's private chat.
+    const targetChatId = target.direct
+      ? message.chatId
+      : yield* ensurePrivateNoticeChat({
+          orgId: message.orgId,
+          sourceChatId: message.chatId,
+          personId,
+        }).pipe(noticeServices);
+    const [chatRow] = target.direct
+      ? []
+      : yield* sql<{ title: string | null }>`SELECT title FROM kin_chats
+          WHERE org_id = ${message.orgId} AND chat_id = ${message.chatId}`;
+    const group = noticeExcerpt(chatRow?.title ?? "") || "your group chat";
+    const body = target.direct
+      ? `${target.name} has answered as much as it can for you today and didn't see your last message. Send it again later.`
+      : `Your message in ${group} went unanswered: you've reached today's limit for agent replies.`;
+    if (targetChatId === undefined) {
+      yield* blocked("cap.teammate_turns", "silent");
       return body;
     }
-    // Everyone in a group reads the line, so there it names who it is about.
-    const [person] = target.direct
-      ? []
-      : yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
-          WHERE org_id = ${message.orgId} AND person_id = ${personId}`;
-    const body =
-      person === undefined
-        ? `${target.name} has answered as much as it can for you today and didn't see your last message. Send it again later.`
-        : `${target.name} has answered as much as it can for ${person.name} today and didn't see their last message. ${person.name} can send it again later.`;
     // Said again at most once an hour while the day's turns stay used up: never silence.
     const now = yield* Clock.currentTimeMillis;
     const [said] = yield* sql<{ at: string }>`SELECT created_at AS at FROM kin_messages
-      WHERE org_id = ${message.orgId} AND chat_id = ${message.chatId} AND author_kind = 'system'
+      WHERE org_id = ${message.orgId} AND chat_id = ${targetChatId} AND author_kind = 'system'
         AND substr(message_id, 1, ${LIMIT_ID.length}) = ${LIMIT_ID} AND body = ${body}
       ORDER BY seq DESC LIMIT 1`;
     if (said !== undefined && now - Date.parse(said.at) < HOUR_MS) {
@@ -417,8 +515,8 @@ const make = Effect.gen(function* () {
     }
     const notice = yield* repo.insertMessage({
       orgId: message.orgId,
-      chatId: message.chatId,
-      // Fixed words, about the asker, said where they asked.
+      chatId: targetChatId,
+      // Fixed words, about the asker, in their direct chat.
       audience: "chat",
       messageId,
       author: { _tag: "system" },
@@ -435,7 +533,7 @@ const make = Effect.gen(function* () {
       createdAt: DateTime.formatIso(yield* DateTime.now),
       editedAt: null,
     });
-    yield* blocked("cap.teammate_turns", person === undefined ? "notice_direct" : "notice_group");
+    yield* blocked("cap.teammate_turns", target.direct ? "notice_direct" : "notice_group");
     yield* sql.afterCommit(
       hub.publish({ type: "message.posted", orgId: message.orgId, message: notice }),
     );
@@ -446,7 +544,8 @@ const make = Effect.gen(function* () {
     message: KinMessage,
     catchingUp: boolean,
   ) {
-    const [agent] = yield* sql<{ name: string; kind: string }>`SELECT a.display_name AS name, c.kind
+    if (message.author._tag !== "human") return;
+    const [agent] = yield* sql<{ name: string }>`SELECT a.display_name AS name
       FROM kin_chats c
       JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
         AND m.principal_kind = 'agent' AND m.left_at IS NULL
@@ -462,11 +561,10 @@ const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
     );
     const messageId = retiredNoticeId(message.messageId);
-    const body =
-      agent.kind === "direct"
-        ? retiredAgentNotice(agent.name)
-        : "Your message wasn't answered because this chat's agents have been retired.";
-    yield* unansweredNotice(message, messageId, body).pipe(noticeServices);
+    yield* unansweredNotice({ ...message, personId: message.author.personId }, messageId, {
+      kind: "retired",
+      agentName: agent.name,
+    }).pipe(noticeServices);
   });
 
   const enqueue = (event: KinEvent) =>
@@ -749,10 +847,9 @@ export const unconfiguredLayer = Layer.effectDiscard(
         const pendingNoticeId = KinMessageId.make(UNANSWERED_NOTICE_PREFIX + message.messageId);
         if (catchingUp)
           return yield* unansweredNotice(
-            message,
+            { ...message, personId: message.author.personId },
             pendingNoticeId,
-            "Your message wasn't answered because this server has no memory repository set up for its agents.",
-            message.messageId,
+            { kind: "no_memory" },
           ).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.provideService(KinChatRepository, repo),
@@ -764,17 +861,37 @@ export const unconfiguredLayer = Layer.effectDiscard(
           )
         )
           return;
-        const messageId = KinMessageId.make(`kin-no-memory-${shortHash(message.chatId, 32)}`);
+        const [source] = yield* sql<{ kind: string; title: string | null }>`
+          SELECT kind, title FROM kin_chats
+          WHERE org_id = ${message.orgId} AND chat_id = ${message.chatId} AND archived_at IS NULL`;
+        const isGroup = source !== undefined && source.kind !== "direct";
+        const targetChatId = isGroup
+          ? yield* ensurePrivateNoticeChat({
+              orgId: message.orgId,
+              sourceChatId: message.chatId,
+              personId: message.author.personId,
+            }).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.provideService(KinChatRepository, repo),
+              Effect.provideService(KinChatHub, hub),
+            )
+          : message.chatId;
+        if (targetChatId === undefined) return;
+        const messageId = KinMessageId.make(
+          `kin-no-memory-${shortHash(`${targetChatId}:${message.chatId}`, 32)}`,
+        );
         if (Option.isSome(yield* repo.getMessage({ orgId: message.orgId, messageId }))) return;
         const notice = yield* repo.insertMessage({
           orgId: message.orgId,
-          chatId: message.chatId,
-          // Fixed words about this server, said where someone asked.
+          chatId: targetChatId,
+          // Fixed words about this server, said privately for groups.
           audience: "chat",
           messageId,
           author: { _tag: "system" },
           kind: "system",
-          body: noMemoryNotice(lead.name),
+          body: isGroup
+            ? `Your message in ${noticeExcerpt(source.title ?? "") || "your group chat"} went unanswered: ${noMemoryNotice(lead.name)}`
+            : noMemoryNotice(lead.name),
           intent: null,
           mentions: [],
           replyTo: null,

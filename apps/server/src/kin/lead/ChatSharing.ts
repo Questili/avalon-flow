@@ -4,6 +4,7 @@ import {
   KinCardAsker,
   KinChatId,
   KinMessageId,
+  KinPersonId,
   KinWakeupId,
   KinWidgetId,
   ThreadId,
@@ -16,7 +17,10 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlError from "effect/sql/SqlError";
 import type * as Statement from "effect/sql/Statement";
+
+import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 
 import type { KinIdentity } from "../chat/KinIdentity.ts";
 import type { KinStop } from "./KinStop.ts";
@@ -28,7 +32,9 @@ import { standingReminderBody } from "../triggers/standingReminder.ts";
 import { abortChatTurns } from "./Audience.ts";
 import { didVisibleWork } from "./KinEventQueue.ts";
 import { cardAudience } from "./LeadDelivery.ts";
+import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "./orgLeads.ts";
+import { ensurePrivateNoticeChat, noticeExcerpt } from "./privateNoticeChat.ts";
 
 /** Chat events that answer a person's message, tap or reaction in its chat. */
 const CHAT_EVENT_TAGS = ["chat.message", "widget.action", "chat.reaction"] as const;
@@ -37,13 +43,20 @@ const CHAT_EVENT_TAGS = ["chat.message", "widget.action", "chat.reaction"] as co
 const PERSON_ASK_TAGS = ["chat.message", "widget.action"] as const;
 
 /**
- * The line a chat hears when a join stopped an agent before it answered a person, on every path
+ * The line a person hears when a join stopped an agent before it answered them, on every path
  * that stops it (`onPersonJoined`, `KinReplyBridge`). `partway`: the turn did something visible.
+ * When `groupTitle` is provided, the line goes to the author's private chat and names the group.
  */
-export const stoppedByJoinNotice = (partway: boolean) =>
-  partway
-    ? "A reply was interrupted when someone joined. Work already done stays. Send it again for an answer."
-    : "What was sent just before someone joined went unanswered. Send it again.";
+export const stoppedByJoinNotice = (partway: boolean, groupTitle?: string | null) => {
+  if (groupTitle === undefined)
+    return partway
+      ? "A reply was interrupted when someone joined. Work already done stays. Send it again for an answer."
+      : "What was sent just before someone joined went unanswered. Send it again.";
+  const group = noticeExcerpt(groupTitle ?? "") || "your group chat";
+  return partway
+    ? `A reply in ${group} was interrupted when someone joined. Work already done stays. Send it again for an answer.`
+    : `Your message in ${group} went unanswered because someone joined. Send it again.`;
+};
 
 /** The fixed line a delegated task's card in a shared chat shows instead of its own. */
 const movedCardTitle = (lead: string) => `Moved to your private chat with ${lead}`;
@@ -151,76 +164,131 @@ export const finishPersonJoin = Effect.fn("KinChatSharing.finishPersonJoin")(fun
   );
 });
 
-/** One line for the join, without revealing how many unanswered human messages expired. */
+/** One private line per affected author whose unanswered message expired on the join. */
 const stoppedLines = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
   orgId: KinOrgId,
   expired: ReadonlyArray<{ readonly eventId: string }>,
 ) {
   if (expired.length === 0) return [];
-  const asked = yield* sql<{ messageId: string; wakeupId: string | null }>`
-    SELECT DISTINCT m.message_id AS "messageId", e.wakeup_id AS "wakeupId"
+  const asked = yield* sql<{
+    personId: string;
+    messageId: string;
+    wakeupId: string | null;
+  }>`
+    SELECT DISTINCT m.author_person_id AS "personId", m.message_id AS "messageId",
+      e.wakeup_id AS "wakeupId"
     FROM kin_events e JOIN kin_messages m ON m.org_id = e.org_id
       AND m.message_id = json_extract(e.json, '$.messageId')
     WHERE e.org_id = ${orgId} AND e.event_id IN ${sql.in(expired.map((row) => row.eventId))}
       AND e.tag IN ${sql.in(PERSON_ASK_TAGS)} AND m.author_kind = 'human'
+      AND m.author_person_id IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM kin_events answered
         WHERE answered.org_id = m.org_id AND answered.replied_at IS NOT NULL
           AND answered.tag IN ${sql.in(PERSON_ASK_TAGS)}
           AND json_extract(answered.json, '$.messageId') = m.message_id)
-    ORDER BY m.seq, m.message_id, e.wakeup_id`;
+    ORDER BY m.author_person_id, m.seq, m.message_id, e.wakeup_id`;
   if (asked.length === 0) return [];
-  const messageIds = [...new Set(asked.map(({ messageId }) => messageId))].sort();
-  let partway = false;
-  for (const wakeupId of new Set(asked.map((row) => row.wakeupId))) {
-    if (wakeupId === null) continue;
-    if (yield* didVisibleWork({ orgId, wakeupId: KinWakeupId.make(wakeupId) })) {
-      partway = true;
-      break;
-    }
+  const byPerson = new Map<string, Array<{ messageId: string; wakeupId: string | null }>>();
+  for (const row of asked) {
+    const list = byPerson.get(row.personId) ?? [];
+    list.push({ messageId: row.messageId, wakeupId: row.wakeupId });
+    byPerson.set(row.personId, list);
   }
-  const hash = sha256Hex(messageIds.join("\n"));
-  return [
-    {
+  const lines: Array<{
+    readonly personId: KinPersonId;
+    readonly messageId: KinMessageId;
+    readonly partway: boolean;
+  }> = [];
+  for (const [personId, rows] of [...byPerson.entries()].toSorted(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
+    const messageIds = [...new Set(rows.map(({ messageId }) => messageId))].sort();
+    let partway = false;
+    for (const wakeupId of new Set(rows.map((row) => row.wakeupId))) {
+      if (wakeupId === null) continue;
+      if (yield* didVisibleWork({ orgId, wakeupId: KinWakeupId.make(wakeupId) })) {
+        partway = true;
+        break;
+      }
+    }
+    const hash = sha256Hex(`${personId}\n${messageIds.join("\n")}`);
+    lines.push({
+      personId: KinPersonId.make(personId),
       messageId: KinMessageId.make(`kin-join-stopped:${hash}`),
-      body: stoppedByJoinNotice(partway),
-    },
-  ];
+      partway,
+    });
+  }
+  return lines;
 });
 
-const tellStopped = Effect.fn("KinChatSharing.tellStopped")(function* (input: {
-  readonly orgId: KinOrgId;
-  readonly chatId: string;
-  readonly lines: ReadonlyArray<{ readonly messageId: KinMessageId; readonly body: string }>;
-}) {
-  const sql = yield* SqlClient.SqlClient;
-  const repo = yield* KinChatRepository;
-  const hub = yield* KinChatHub;
-  for (const line of input.lines) {
-    if (Option.isSome(yield* repo.getMessage({ orgId: input.orgId, messageId: line.messageId })))
-      continue;
-    const message = yield* repo.insertMessage({
-      orgId: input.orgId,
-      chatId: KinChatId.make(input.chatId),
-      audience: "chat",
-      messageId: line.messageId,
-      author: { _tag: "system" },
-      kind: "system",
-      body: line.body,
-      intent: null,
-      mentions: [],
-      replyTo: null,
-      widgetId: null,
-      floorRunId: null,
-      status: "posted",
-      sentBy: null,
-      clientMessageId: null,
-      createdAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
-      editedAt: null,
-    });
-    yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId: input.orgId, message }));
-  }
-});
+const tellStopped = Effect.fn("KinChatSharing.tellStopped")(
+  function* (input: {
+    readonly orgId: KinOrgId;
+    readonly chatId: string;
+    readonly lines: ReadonlyArray<{
+      readonly personId: KinPersonId;
+      readonly messageId: KinMessageId;
+      readonly partway: boolean;
+    }>;
+  }) {
+    const sql = yield* SqlClient.SqlClient;
+    const repo = yield* KinChatRepository;
+    const hub = yield* KinChatHub;
+    const sourceChatId = KinChatId.make(input.chatId);
+    const [source] = yield* sql<{ kind: string; title: string | null }>`
+      SELECT kind, title FROM kin_chats
+      WHERE org_id = ${input.orgId} AND chat_id = ${sourceChatId}`;
+    const isGroup = source !== undefined && source.kind !== "direct";
+    for (const line of input.lines) {
+      if (Option.isSome(yield* repo.getMessage({ orgId: input.orgId, messageId: line.messageId })))
+        continue;
+      const targetChatId = isGroup
+        ? yield* ensurePrivateNoticeChat({
+            orgId: input.orgId,
+            sourceChatId,
+            personId: line.personId,
+          })
+        : sourceChatId;
+      if (targetChatId === undefined) {
+        yield* KinBlocks.record({
+          orgId: input.orgId,
+          personId: line.personId,
+          chatId: sourceChatId,
+          attempted: "notice",
+          place: "teammate",
+          rule: "wake.reach",
+        });
+        continue;
+      }
+      const message = yield* repo.insertMessage({
+        orgId: input.orgId,
+        chatId: targetChatId,
+        audience: "chat",
+        messageId: line.messageId,
+        author: { _tag: "system" },
+        kind: "system",
+        body: isGroup
+          ? stoppedByJoinNotice(line.partway, source.title)
+          : stoppedByJoinNotice(line.partway),
+        intent: null,
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        clientMessageId: null,
+        createdAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
+        editedAt: null,
+      });
+      yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId: input.orgId, message }));
+    }
+  },
+  Effect.mapError((error) =>
+    SqlError.isSqlError(error) ? toPersistenceSqlError("KinChatSharing.tellStopped")(error) : error,
+  ),
+);
 
 /**
  * In the org removal transaction: aborts turns holding events for the removed person and ends
