@@ -9005,8 +9005,28 @@
   "fa966f3aa19e55e6": "Uppgift",
   "b3b87fb870e58948": "Lossa",
   "107ff5d9c23c6c12": "Fäst",
-  "12f79b9e893d99e5": "Den här uppgiften lades ner. Dess chatt finns kvar här att läsa.",
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "Pågår",
+        "done": "Klar",
+        "open": "Inte påbörjad",
+        "other": "Nedlagd",
+        "waiting": "Väntar"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Försenad, förfaller ", ["day"]],
+  "2d5f4160b3fae609": ["Förfaller ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " av ", ["total"], " steg"],
+  "ff21dc1d868693ae": "Uppgiften som chatten handlar om",
+  "66572d546ffcd6f8": "Den här uppgiften släpptes, så dess chatt går bara att läsa.",
   "3467c1409ffeabf9": "Tillbaka till chattar",
+  "dc01acfd9ea3f2b4": "Det du inte hade skickat än:",
+  "f8d2551d7d28bf3a": "Kopiera",
+  "25981ae47a5c0a6d": "Släng",
   "98445e1881643eb7": "Läs in tidigare aktivitet",
   "4eb6c25012d3cca4": "Turn it on to run it now",
   "6830e0c8c5f82bd5": "Statement passwords",
@@ -9046,42 +9066,54 @@
   ],
   "fab5426401966a29": "Tillbaka till chatten",
   "d04daddd8fa18b9a": "Chatt",
-  "a586878768b18110": "Det gick inte att öppna chatten.",
-  "8d7e2dd491423d66": "Välj någon i teamet att prata med om det.",
-  "45d7bdfd6ff6a8f5": "Diskutera",
-  "4cc5324cb7ba4466": [["count"], " nya"],
-  "5cbad4e79158c3c4": "Ingen i teamet är med på uppgiften än. Prata om den med din agent eller välj någon.",
-  "ed43484613789db4": "Din agent",
-  "83b0bbe539bba2fc": "Någon i teamet",
-  "ed4a845e55d4e5db": " och ",
-  "6b20cfdb535fa4dd": [["first"], " och ", ["count"], " till"],
-  "31b9b4c6d0386eda": "Den här uppgiften lades ner. Dess chatt finns kvar att läsa.",
-  "3072a03c925c9612": "Du är inte med i chatten än. När du öppnar den läggs du till.",
-  "eccb6997e7e4fa26": ["Diskutera med ", ["others"]],
-  "d74f4ba44de83683": ["Diskutera: ", ["count"], " nya. Öppna chatten"],
-  "7c095ef50bb5d6aa": "Diskutera: öppna chatten",
-  "ec956ed6f460a33f": "Starta en chatt om den här uppgiften.",
-  "8d583203e2c252d6": ["Starta en chatt med ", ["others"], "."],
-  "283df0a47fa13e2b": "Inga meddelanden än.",
-  "1c5f5f23470f2174": ["Du, ", ["others"]],
-  "9ea716844b099f1a": [["count"], " nya i chatten om ", ["title"]],
-  "d8b90d8c0a89bd3f": [
+  "a272e78bfe34d287": ["Du och ", ["first"]],
+  "509f8bc5c1e6f25b": ["Du, ", ["first"], " och ", ["second"]],
+  "94fd7885fcea78b6": [
     [
-      "state",
-      "select",
+      "count",
+      "plural",
       {
-        "doing": "Pågår",
-        "done": "Klar",
-        "open": "Inte påbörjad",
-        "other": "Nedlagd",
-        "waiting": "Väntar"
+        "one": ["Du, ", ["first"], " och ", ["count"], " till"],
+        "other": ["Du, ", ["first"], " och ", ["count"], " till"]
       }
     ]
   ],
-  "d2dd43187bcf0208": ["Försenad, förfaller ", ["day"]],
-  "2d5f4160b3fae609": ["Förfaller ", ["day"]],
-  "0c4f08fb95aaedb8": [["done"], " av ", ["total"], " steg"],
-  "ff21dc1d868693ae": "Uppgiften som chatten handlar om",
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " och ", ["count"], " till"],
+        "other": [["first"], " och ", ["count"], " till"]
+      }
+    ]
+  ],
+  "c25b4efee973f968": "Starta en chatt",
+  "5af7ede0e9fe1e05": ["Starta en chatt med ", ["first"]],
+  "b5bb7c0d95b093b4": ["Starta en chatt med ", ["first"], " och ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Starta en chatt med ", ["first"], " och ", ["count"], " till"],
+        "other": ["Starta en chatt med ", ["first"], " och ", ["count"], " till"]
+      }
+    ]
+  ],
+  "b0ca566b1855e33b": "Chatten öppnades inte.",
+  "8d7e2dd491423d66": "Välj någon i teamet att prata med om det.",
+  "84e42e176a756607": "Prata om den",
+  "4cc5324cb7ba4466": [["count"], " nya"],
+  "d77dc946d3b31b93": "Bara du är på den här uppgiften. Välj vem du vill prata om den med.",
+  "ed43484613789db4": "Din agent",
+  "83b0bbe539bba2fc": "Någon i teamet",
+  "fc859072a76ba3d6": "Sök personer",
+  "3072a03c925c9612": "Du är inte med i chatten än. När du öppnar den läggs du till.",
+  "d74f4ba44de83683": ["Diskutera: ", ["count"], " nya. Öppna chatten"],
+  "7c095ef50bb5d6aa": "Diskutera: öppna chatten",
+  "283df0a47fa13e2b": "Inga meddelanden än.",
+  "9ea716844b099f1a": [["count"], " nya i chatten om ", ["title"]],
   "eb90df609a3e650c": "Det gick inte att läsa in tidigare ändringar.",
   "abc750cf24b670c2": "Checking where this question stands…",
   "c9e1130bdf7173dc": "You can't open this question here. It may be settled already, or not shared with you.",
@@ -9093,6 +9125,7 @@
   "8467ff4782eb3d00": "Sidopanel",
   "2843b5e02c1d158e": "Huvudvy",
   "e91952ce5869d80c": "nu",
+  "12a12c5448ea77c7": "Uppgiftschatt",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",
   "0540b002fd0849ad": "Deals",
@@ -12918,7 +12951,6 @@
   "d195950285932ca0": "Det finns fler etiketter än som listas här.",
   "7824baff79b90504": "Tillämpad",
   "9018947918c188ee": "Ändra tilldelade",
-  "fc859072a76ba3d6": "Sök personer",
   "8dabcdb67e306bd5": "Ingen kan tilldelas här.",
   "863056f6e3edfd60": "Ingen matchar det.",
   "07e4b3fa9dab4118": "Personerna kunde inte läsas.",
