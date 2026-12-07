@@ -26,6 +26,7 @@ import { isInvoiceDraft, listDef, stateLabel } from "../work/registers.ts";
 import { admitted, askedBy, type Lead, leadTool, sourceOf, writerFor } from "../work/leadWork.ts";
 import { issueEntry } from "./amounts.ts";
 import { entryInputs } from "./entryInputs.ts";
+import { showNumberedDocuments } from "./invoiceCards.ts";
 import { givenForKey, makeDocument, remakeForEntry, type Requester } from "./make.ts";
 import * as Numbers from "./numbering.ts";
 import { invoiceFromQuote } from "./quotes.ts";
@@ -300,7 +301,8 @@ export const make = leadTool("KinDocuments.make", (lead, input: DocumentInput) =
       jobKey: `agent:${lead.wakeupId}:${input.sourceEventId}:${input.recipe}:${entry ?? ""}:${input.title}:${stableStringify(givenForKey(given, input.doc))}${input.doc === undefined ? "" : `:${input.doc}`}`,
       admit: stillAdmitted(lead, "kin_document", input),
     });
-    for (const written of made.written) yield* shown(lead, written, true);
+    const row = entry === undefined ? undefined : yield* (yield* KinRecords).get(lead.orgId, entry);
+    yield* showNumberedDocuments(lead, row, made.number, made.written);
     const record = yield* onRecord(lead.orgId, entry);
     return {
       recipe: made.recipe,
@@ -432,7 +434,8 @@ export const issue = leadTool("KinDocuments.issue", (lead, input: typeof IssueIn
             admit: stillAdmitted(lead, "kin_issue", input),
           })
         : { documents: [], written: [], problems: [] };
-    for (const written of remade.written) yield* shown(lead, written, true);
+    const row = yield* (yield* KinRecords).get(lead.orgId, result.key);
+    yield* showNumberedDocuments(lead, row, result.number, remade.written);
     const record = yield* onRecord(lead.orgId, result.key);
     return {
       entry: result.key,
