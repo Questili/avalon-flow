@@ -2804,14 +2804,17 @@ it.effect("keeps one posted failure line when the same request exhausts retries"
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("does not post a provider diagnostic received without a failure item", () =>
+it.effect.each([
+  'API Error: 502 {"error":"fixture_gateway_unavailable"}',
+  "API Error: 502 Bad Gateway",
+  "API Error: 529 Overloaded",
+  "API Error: 503",
+])("does not post a provider diagnostic received without a failure item: %s", (diagnostic) =>
   Effect.gen(function* () {
     const { fake, runId, complete, posted } = yield* setup({
       ask: "Can you check the loading slot?",
     });
-    fake.items = [
-      text("diagnostic", 1, 'API Error: 502 {"error":"fixture_gateway_unavailable"}', runId),
-    ];
+    fake.items = [text("diagnostic", 1, diagnostic, runId)];
     yield* complete;
     assert.deepStrictEqual(
       (yield* posted).map((row) => row.body),
@@ -2820,19 +2823,30 @@ it.effect("does not post a provider diagnostic received without a failure item",
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("posts a real answer that begins with an API error explanation", () =>
-  Effect.gen(function* () {
-    const { fake, runId, complete, posted } = yield* setup({
-      ask: "Why did my dashboard reject its upload?",
-    });
-    const answer = [
-      "API Error: 401 means the dashboard rejected the upload because its session expired.",
+const errorExplanation =
+  "API Error: 401 means the dashboard rejected the upload because its session expired.";
+
+it.effect.each([
+  ["one line", errorExplanation],
+  ["after a status phrase", "API Error: 401 Unauthorized means your session expired."],
+  [
+    "multiple lines",
+    [
+      errorExplanation,
       "Sign in again in Settings and return to the draft. The draft remains saved on the device, so you can retry the upload without losing what you entered.",
-    ].join("\n\n");
-    fake.items = [text("answer", 1, answer, runId)];
-    yield* complete;
-    assert.strictEqual((yield* posted).map((row) => row.body).join("\n\n"), answer);
-  }).pipe(Effect.provide(layer)),
+    ].join("\n\n"),
+  ],
+] as const)(
+  "posts a real answer that begins with an API error explanation (%s)",
+  ([_kind, answer]) =>
+    Effect.gen(function* () {
+      const { fake, runId, complete, posted } = yield* setup({
+        ask: "Why did my dashboard reject its upload?",
+      });
+      fake.items = [text("answer", 1, answer, runId)];
+      yield* complete;
+      assert.strictEqual((yield* posted).map((row) => row.body).join("\n\n"), answer);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each([
