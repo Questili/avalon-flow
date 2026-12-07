@@ -40,6 +40,7 @@ import { KinChatService } from "../chat/KinChatService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer, startAgentWakeup } from "../chat/WakeupAuthority.testkit.ts";
+import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import * as Kin from "../layer.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
@@ -140,6 +141,7 @@ const layer = Layer.mergeAll(
   ),
   Layer.provideMerge(authorityLayer),
   Layer.provideMerge(kinSecretsTest),
+  Layer.provide(withoutBackgroundLoops),
 );
 
 const toolRefusal = Schema.decodeUnknownOption(

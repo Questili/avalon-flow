@@ -1,4 +1,4 @@
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { assert, it } from "@effect/vitest";
 import { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -107,7 +107,7 @@ const event = Effect.fn("CacheDailyTest.event")(function* (
 });
 
 const services = CacheDaily.layer.pipe(
-  Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" })),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provide(
     Layer.mock(UsageService.UsageService)({
       priceAggregatedUsage: (rows) =>

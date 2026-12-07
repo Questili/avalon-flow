@@ -54,12 +54,14 @@ const task = item("sch-prs", {
   chat: KinChatId.make("chat-a"),
 });
 
-const dependenciesOn = (sqlite = Sqlite.layerMemory) =>
+const dependenciesOn = (sqlite?: NonNullable<Parameters<typeof fixture>[1]>["sqlite"]) =>
   TriggerService.layer.pipe(
     Layer.provideMerge(DeferralFlow.layer),
     Layer.provideMerge(LeadDelivery.layer),
     Layer.provideMerge(Budget.layer.pipe(Layer.provide(MemoryCache.layer))),
-    Layer.provideMerge(fixture([reminder, selfFollowUp, task], { sqlite })),
+    Layer.provideMerge(
+      fixture([reminder, selfFollowUp, task], sqlite === undefined ? {} : { sqlite }),
+    ),
     Layer.provideMerge(workLimitsForTest(true)),
   );
 

@@ -9,7 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../config.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as Chat from "../chat/KinChatService.ts";
@@ -27,7 +27,7 @@ const servicesWith = (limitsOn: boolean) =>
     Layer.provideMerge(Repository.layer),
     Layer.provideMerge(
       KinPersistence.layer.pipe(
-        Layer.provideMerge(Sqlite.layerMemory),
+        Layer.provideMerge(makeMigratedSqliteLayer()),
         Layer.provideMerge(
           ConfigProvider.layer(
             ConfigProvider.fromUnknown({ KIN_ENABLED: true, KIN_AGENT_WORK_LIMITS: limitsOn }),

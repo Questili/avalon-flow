@@ -38,6 +38,7 @@ import { KinGroups } from "../chat/KinGroups.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer, startAgentWakeup } from "../chat/WakeupAuthority.testkit.ts";
+import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import * as Kin from "../layer.ts";
 import { agentServices } from "../mcp/KinChatToolkit.ts";
 import * as KinToolGate from "../mcp/KinToolGate.ts";
@@ -124,6 +125,7 @@ const layer = Layer.mergeAll(
   ),
   Layer.provideMerge(authorityLayer),
   Layer.provideMerge(kinSecretsTest),
+  Layer.provide(withoutBackgroundLoops),
 );
 
 /** A tool call exactly as an agent's provider sends it: its JSON answer, or its refusal. */

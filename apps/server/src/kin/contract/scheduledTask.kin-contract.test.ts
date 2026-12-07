@@ -6,7 +6,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { nextScheduledRunAt } from "../../scheduledTasks/Schedule.ts";
 import { webhookInput, withScheduledTasks } from "./fixtures.ts";
 
@@ -59,7 +59,7 @@ it.effect("preserves the upstream database columns Kin reads", () =>
         "last_run_status",
       ],
     );
-  }).pipe(Effect.provide(Sqlite.layerMemory)),
+  }).pipe(Effect.provide(makeMigratedSqliteLayer())),
 );
 
 it.effect("passes scheduledTaskId to sendToThread for bound tasks", () =>
@@ -79,7 +79,7 @@ it.effect("passes scheduledTaskId to sendToThread for bound tasks", () =>
       assert.equal(sent.threadId, "thread-contract");
       assert.equal(yield* Queue.size(launches), 0);
     }),
-  ).pipe(Effect.provide(Sqlite.layerMemory)),
+  ).pipe(Effect.provide(makeMigratedSqliteLayer())),
 );
 
 it.effect("names a Kin schedule's task and its time runs from Kin's command id", () =>
@@ -104,5 +104,5 @@ it.effect("names a Kin schedule's task and its time runs from Kin's command id",
         WHERE task_id = ${task.id}`;
       assert.equal(row?.prompt, "Check the invented report");
     }),
-  ).pipe(Effect.provide(Sqlite.layerMemory)),
+  ).pipe(Effect.provide(makeMigratedSqliteLayer())),
 );
