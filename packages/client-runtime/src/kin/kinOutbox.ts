@@ -13,6 +13,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { Atom, type AtomRegistry } from "effect/reactivity";
+import { mFallback, msg, type M } from "gt-i18n";
 
 /** `KinMessagesSendInput.body`'s max length; longer bodies would be refused for good. */
 export const KIN_MESSAGE_MAX_LENGTH = KIN_MESSAGE_BODY_MAX_LENGTH;
@@ -134,12 +135,14 @@ export const kinOutboxRetractable = (entry: KinOutboxEntry): boolean =>
 export const KIN_OUTBOX_STUCK_MS = 3 * 60_000;
 
 export const KIN_OUTBOX_STATUS = {
-  sending: "Sending…",
-  waiting: "Waiting for connection",
-  stuck: "Not sent yet",
-  copy: "Copy",
-  copied: "Copied",
-} as const;
+  sending: msg("Sending…"),
+  waiting: msg("Waiting for connection"),
+  stuck: msg("Not sent yet"),
+  copy: msg("Copy"),
+  copied: msg("Copied"),
+  /** The host refused it for good; `reason` is the outbox's own words for why. */
+  refused: (reason: string) => msg`Not sent: ${{ reason }}`,
+};
 
 export type KinPendingStatus =
   | { readonly kind: "failed"; readonly text: string }
@@ -154,19 +157,24 @@ export function kinPendingStatus(
   entry: KinOutboxEntry,
   connected: boolean,
   now: number,
+  resolve: M = mFallback,
 ): KinPendingStatus {
   if (entry.state === "failed")
-    return { kind: "failed", text: `Not sent: ${entry.error ?? "refused"}` };
-  if (entry.state === "sending") return { kind: "sending", text: KIN_OUTBOX_STATUS.sending };
+    return {
+      kind: "failed",
+      text: resolve(KIN_OUTBOX_STATUS.refused(entry.error ?? "refused")),
+    };
+  const sending = resolve(KIN_OUTBOX_STATUS.sending);
+  const stuck = resolve(KIN_OUTBOX_STATUS.stuck);
+  if (entry.state === "sending") return { kind: "sending", text: sending };
   // Nothing is in flight after a try that failed, so it doesn't say "Sending…" until the next.
-  if (connected && entry.unanswered === true)
-    return { kind: "stuck", text: KIN_OUTBOX_STATUS.stuck };
+  if (connected && entry.unanswered === true) return { kind: "stuck", text: stuck };
   const written = Date.parse(entry.createdAt);
   const stuckInMs = Number.isNaN(written) ? 0 : written + KIN_OUTBOX_STUCK_MS - now;
-  if (stuckInMs <= 0) return { kind: "stuck", text: KIN_OUTBOX_STATUS.stuck };
+  if (stuckInMs <= 0) return { kind: "stuck", text: stuck };
   return connected
-    ? { kind: "sending", text: KIN_OUTBOX_STATUS.sending, stuckInMs }
-    : { kind: "waiting", text: KIN_OUTBOX_STATUS.waiting, stuckInMs };
+    ? { kind: "sending", text: sending, stuckInMs }
+    : { kind: "waiting", text: resolve(KIN_OUTBOX_STATUS.waiting), stuckInMs };
 }
 
 export function createKinOutbox(options: KinOutboxOptions) {
@@ -297,25 +305,30 @@ export function createKinOutbox(options: KinOutboxOptions) {
           const state = record.value.error === null ? "waiting" : "failed";
           // Older builds never wrote `attempted`, even mid-send: take it as tried, so posted stays.
           const attempted = record.value.attempted ?? true;
-          set({ ...record.value, attempted, state, sent: null });
+          // A tried send has no answer on record, so it isn't on its way until the next try.
+          set({ ...record.value, attempted, state, sent: null, unanswered: attempted });
         }
         if (corrupt > 0) warn("[kin-outbox] skipped corrupt entries", corrupt);
       })
       .catch((error) => warn("[kin-outbox] load failed", error)));
 
-  // A reply that comes after the page stopped waiting still settles the entry: an ack posts it, a
-  // refusal fails it for good. A retry under the same id may be in flight; the host dedupes it.
-  const settleLate = (clientMessageId: string, outcome: KinSendOutcome) => {
+  // Tries per message on this page, so a late answer knows whether a newer try has started.
+  const tries = new Map<string, number>();
+
+  // A reply that comes after the page stopped waiting: an ack posts the message whichever try it
+  // answers. A refusal fails it only if no newer try started, since that one may still post.
+  const settleLate = (clientMessageId: string, attempt: number, outcome: KinSendOutcome) => {
     const current = entries.get(clientMessageId);
     if (current === undefined || current.state === "sent" || outcome._tag === "offline") return;
     if (outcome._tag === "sent")
       set({ ...current, state: "sent", error: null, sent: outcome.message, unanswered: false });
-    else if (current.state !== "failed")
+    else if (tries.get(clientMessageId) === attempt && current.state === "waiting")
       set({ ...current, state: "failed", error: outcome.message, unanswered: false });
+    else return;
     void persist();
   };
 
-  const sendWithTimeout = (entry: KinOutboxEntry): Promise<KinSendOutcome> => {
+  const sendWithTimeout = (entry: KinOutboxEntry, attempt: number): Promise<KinSendOutcome> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let timedOut = false;
     const timeout = new Promise<KinSendOutcome>((resolve) => {
@@ -329,7 +342,7 @@ export function createKinOutbox(options: KinOutboxOptions) {
       .catch(classifyKinSendFailure)
       .finally(() => clearTimeout(timer));
     void sent.then((outcome) => {
-      if (timedOut) settleLate(entry.clientMessageId, outcome);
+      if (timedOut) settleLate(entry.clientMessageId, attempt, outcome);
     });
     return Promise.race([sent, timeout]);
   };
@@ -340,15 +353,15 @@ export function createKinOutbox(options: KinOutboxOptions) {
     entry.author === options.identity(entry.environmentId);
 
   const deliverOne = async (entry: KinOutboxEntry): Promise<"next" | "stop"> => {
+    const attempt = (tries.get(entry.clientMessageId) ?? 0) + 1;
+    tries.set(entry.clientMessageId, attempt);
     set({ ...entry, state: "sending", attempted: true, unanswered: false });
     // On disk before the host can see it, so a restart never offers to delete a posted message.
     if (entry.attempted !== true) await persist();
-    const outcome = await sendWithTimeout(entry);
+    const outcome = await sendWithTimeout(entry, attempt);
     const current = entries.get(entry.clientMessageId);
     // Discarded while in flight, or a duplicate ack for an entry that already settled.
     if (current === undefined || current.state === "sent") return "next";
-    // An earlier try's late refusal already failed it; no answer now doesn't undo that.
-    if (current.state === "failed" && outcome._tag === "offline") return "next";
     switch (outcome._tag) {
       case "sent":
         set({ ...current, state: "sent", error: null, sent: outcome.message });

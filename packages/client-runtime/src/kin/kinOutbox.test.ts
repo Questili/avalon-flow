@@ -351,6 +351,85 @@ describe("kinOutbox", () => {
     }
   });
 
+  it("keeps a newer try's message when an older try's refusal comes late, and its ack posts it", async () => {
+    vi.useFakeTimers();
+    try {
+      const host = makeHost();
+      host.setOnline(true);
+      // Try 1 hangs past the timeout; try 2 is still in flight when try 1's refusal arrives.
+      const answers: Array<(outcome: KinSendOutcome) => void> = [];
+      const { outbox, chat } = setup(
+        host,
+        makeStorage(),
+        () => new Promise((resolve) => void answers.push(resolve)),
+      );
+      await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+      const first = outbox.deliver(ENV);
+      await vi.advanceTimersByTimeAsync(30_000);
+      await first;
+      const second = outbox.deliver(ENV);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(chat()[0]?.state).toBe("sending");
+
+      answers[0]!({ _tag: "rejected", message: "you can't post here" });
+      await vi.advanceTimersByTimeAsync(0);
+      // Try 2 may still post: no Edit or Delete, still on its way.
+      expect(chat()[0]?.state).toBe("sending");
+      expect(kinOutboxRetractable(chat()[0]!)).toBe(false);
+
+      answers[1]!(await host.send(chat()[0]!));
+      await second;
+      expect(chat()[0]?.state).toBe("sent");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("posts a message when an older try's ack comes late while a newer try is out", async () => {
+    vi.useFakeTimers();
+    try {
+      const host = makeHost();
+      host.setOnline(true);
+      const answers: Array<(outcome: KinSendOutcome) => void> = [];
+      const { outbox, chat } = setup(
+        host,
+        makeStorage(),
+        () => new Promise((resolve) => void answers.push(resolve)),
+      );
+      await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+      const first = outbox.deliver(ENV);
+      await vi.advanceTimersByTimeAsync(30_000);
+      await first;
+      void outbox.deliver(ENV);
+      await vi.advanceTimersByTimeAsync(0);
+      answers[0]!(await host.send(chat()[0]!));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(chat()[0]?.state).toBe("sent");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says not sent yet, not Sending…, for a tried send read back after a restart", async () => {
+    const host = makeHost();
+    const disk = makeStorage();
+    // The send is handed over only once the tried mark is on disk.
+    let handed: () => void = () => {};
+    const handedOver = new Promise<void>((resolve) => (handed = resolve));
+    const first = setup(host, disk, () => {
+      handed();
+      return new Promise(() => {});
+    });
+    await first.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+    void first.outbox.deliver(ENV);
+    await handedOver;
+    await first.outbox.flushWrites();
+    const second = setup(host, disk);
+    await second.outbox.load();
+    const now = Date.parse("2026-11-08T09:00:40.000Z");
+    expect(kinPendingStatus(second.chat()[0]!, true, now).kind).toBe("stuck");
+  });
+
   it("says not sent, not Sending…, after a send the host couldn't take, until it tries again", async () => {
     const host = makeHost();
     host.setOnline(true);
