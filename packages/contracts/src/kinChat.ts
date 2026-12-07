@@ -254,6 +254,10 @@ export const KinAttachment = Schema.Union([
 ]);
 export type KinAttachment = typeof KinAttachment.Type;
 
+/** The signed attachment URL can ask for a small image without changing what it authorizes. */
+export const KIN_ATTACHMENT_TILE_QUERY = "kinTile";
+export const KIN_ATTACHMENT_TILE_EDGE = 256;
+
 export const KinAgentIntent = Schema.Literals([
   "answer",
   "evidence",
@@ -943,12 +947,19 @@ export const KinChatPreview = Schema.Struct({
   brief: Schema.Boolean,
 });
 export type KinChatPreview = typeof KinChatPreview.Type;
+const KinInboxLine = Schema.Struct({
+  text: KinText,
+  personId: KinPersonId,
+});
+
 export const KinChatSummary = Schema.Struct({
   ...KinChat.fields,
   // A direct chat's two members. A group's row carries only the viewer's own, with `leftAt` set
   // once they are no longer in it; `kin.chat.members` lists the rest.
   members: Schema.Array(KinChatMember),
   lastMessage: Schema.NullOr(KinMessage),
+  /** A lightweight inbox row carries the rendered line in place of a history message. */
+  lastLine: Schema.optional(KinInboxLine),
   /**
    * With `acceptPreview`, when `lastMessage` is a page: its line, and that message then comes with
    * the gist (or a short prefix) as its body, without embeds or turn changes. Absent otherwise.
@@ -966,13 +977,53 @@ export const KinChatSummary = Schema.Struct({
 });
 export type KinChatSummary = typeof KinChatSummary.Type;
 
+const KinInboxCursor = Schema.String.check(Schema.isMaxLength(64));
+
+// General groups with a plain member message share these fields across the first inbox response.
+export const KinInboxGroup = Schema.Struct({
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  role: KinRole,
+  kind: Schema.Literals(["team_group", "project_group"]),
+  since: Schema.Int,
+  rows: Schema.Array(
+    Schema.Tuple([
+      KinChatId,
+      KinMemberId,
+      KinTrimmedText,
+      Schema.Int, // creation time, relative to since (also when this member joined)
+      Schema.Int, // last message time, relative to since
+      NonNegativeInt, // last seq
+      NonNegativeInt, // unread
+      KinText, // the line shown in the list
+      Schema.optionalKey(Schema.Tuple([KinPersonId, Schema.NullOr(KinTrimmedText)])), // another author
+    ]),
+  ),
+});
+export type KinInboxGroup = typeof KinInboxGroup.Type;
+
 export const KinChatListEvent = Schema.Union([
   Schema.TaggedStruct("snapshot", {
     chats: Schema.Array(KinChatSummary),
     waiting: Schema.Array(KinWaitingItem),
+    groups: Schema.optional(Schema.Array(KinInboxGroup)),
+    cursor: Schema.NullOr(KinInboxCursor),
   }),
-  Schema.TaggedStruct("chat", { chat: KinChatSummary }),
-  Schema.TaggedStruct("waiting", { item: KinWaitingItem }),
+  Schema.TaggedStruct("resumed", {
+    chats: Schema.Array(KinChatSummary),
+    waiting: Schema.Array(KinWaitingItem),
+    removedWaiting: Schema.Array(KinWaitingId),
+    groups: Schema.optional(Schema.Array(KinInboxGroup)),
+    cursor: KinInboxCursor,
+  }),
+  Schema.TaggedStruct("chat", {
+    chat: KinChatSummary,
+    cursor: Schema.NullOr(KinInboxCursor),
+  }),
+  Schema.TaggedStruct("waiting", {
+    item: KinWaitingItem,
+    cursor: Schema.NullOr(KinInboxCursor),
+  }),
 ]);
 export type KinChatListEvent = typeof KinChatListEvent.Type;
 
@@ -1071,6 +1122,8 @@ export const KinChatsSubscribeInput = Schema.Struct({
   acceptPreview: Schema.optional(Schema.Boolean),
   /** The client shows `waitsFor` rows read-only; others get none of them. */
   acceptWaitsFor: Schema.optional(Schema.Boolean),
+  /** Null asks for a checkpoint. Only send a cursor from the inbox this stream still holds. */
+  resumeFrom: Schema.NullOr(KinInboxCursor),
 });
 export type KinChatsSubscribeInput = typeof KinChatsSubscribeInput.Type;
 export const KinChatsCreateDirectInput = Schema.Struct({ orgId: KinOrgId, agentId: KinAgentId });

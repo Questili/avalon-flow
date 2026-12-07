@@ -1,7 +1,9 @@
-import { kinLocalImageUrls } from "@t3tools/client-runtime/kin/kinAttachments";
+import {
+  kinAttachmentDisplayUrl,
+  kinLocalImageUrls,
+} from "@t3tools/client-runtime/kin/kinAttachments";
 import type { EnvironmentId, KinAttachment } from "@t3tools/contracts";
-import { useAtomValue } from "@effect/atom-react";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { useAssetUrls } from "../assets/assetUrls";
 import { openExpandedImagePreview } from "../components/chat/ExpandedImageDialog";
@@ -9,7 +11,6 @@ import { GuestMessageAttachments } from "../components/chat/GuestMessageAttachme
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { cn } from "../lib/utils";
 import type { ChatFileAttachment } from "../types";
-import { loadedHandoffMessageIdsAtom } from "../components/chat/optimisticUserMessages";
 import { openKinFilePreview } from "./KinFilePreview";
 import { kinLocalPreviews } from "./kinOutbox";
 
@@ -52,18 +53,67 @@ export function KinMessageAttachments(props: {
       ? []
       : attachments.map((attachment, index) => [attachment.id, urls[index] ?? undefined]),
   );
-  const handoff = [...local.keys()].map((id) => hostUrlById.get(id));
-  const ready =
-    props.unposted !== true && handoff.length > 0 && handoff.every((src) => src !== undefined);
-  // No blob URLs go in: `kinLocalPreviews` owns this tab's copies and frees them on `forget`.
-  const preloaded =
-    useAtomValue(
-      loadedHandoffMessageIdsAtom(JSON.stringify(ready ? [[clientMessageId, handoff, []]] : [])),
-    ).length > 0;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- frees this tab's copies in the outbox's store once the host's images have loaded
+  const [failedTiles, setFailedTiles] = useState<ReadonlyMap<string, string>>(new Map());
+  const hostImage = (attachment: Pick<KinAttachment, "id" | "mimeType">) => {
+    const original = hostUrlById.get(attachment.id);
+    return original === undefined
+      ? undefined
+      : kinAttachmentDisplayUrl(
+          original,
+          attachment.mimeType,
+          "tile",
+          failedTiles.get(attachment.id),
+        );
+  };
+  const handoff = attachments.flatMap((attachment) => {
+    if (!local.has(attachment.id)) return [];
+    return [
+      { id: attachment.id, original: hostUrlById.get(attachment.id), tile: hostImage(attachment) },
+    ];
+  });
+  const preloadKey =
+    handoff.length > 0 && handoff.every(({ original }) => original !== undefined)
+      ? JSON.stringify(handoff)
+      : undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- preloads the host's copies before releasing the outbox's local URLs
   useEffect(() => {
-    if (preloaded && clientMessageId !== undefined) kinLocalPreviews.forget(clientMessageId);
-  }, [preloaded, clientMessageId]);
+    if (preloadKey === undefined || clientMessageId === undefined) return;
+    const rows = JSON.parse(preloadKey) as Array<{ id: string; tile: string; original: string }>;
+    let active = true;
+    const loaders = new Set<HTMLImageElement>();
+    const decode = (src: string) => {
+      const image = new Image();
+      loaders.add(image);
+      image.src = src;
+      return image.decode();
+    };
+    void Promise.all(
+      rows.map(async ({ id, tile, original }) => {
+        try {
+          await decode(tile);
+          return null;
+        } catch (error) {
+          if (!active || tile === original) throw error;
+          await decode(original);
+          return [id, original] as const;
+        }
+      }),
+    ).then(
+      (fallbacks) => {
+        if (!active) return;
+        const failed = fallbacks.filter((entry) => entry !== null);
+        if (failed.length > 0) setFailedTiles((held) => new Map([...held, ...failed]));
+        kinLocalPreviews.forget(clientMessageId);
+      },
+      () => {
+        // Keep the local copy when the host's original could not load either.
+      },
+    );
+    return () => {
+      active = false;
+      for (const image of loaders) image.removeAttribute("src");
+    };
+  }, [preloadKey, clientMessageId]);
   const url = (id: string) => local.get(id) ?? hostUrlById.get(id);
   const openImage = (id: string) => {
     const images = attachments.flatMap((attachment) => {
@@ -86,7 +136,7 @@ export function KinMessageAttachments(props: {
   const draw = (shown: ReadonlyArray<KinAttachment>) => (
     <GuestMessageAttachments
       attachments={shown}
-      imageUrl={(attachment) => url(attachment.id)}
+      imageUrl={(attachment) => local.get(attachment.id) ?? hostImage(attachment)}
       onOpenImage={(attachment) => openImage(attachment.id)}
       {...(props.unposted === true
         ? {}
@@ -107,7 +157,20 @@ export function KinMessageAttachments(props: {
   // per file lets everyone else's rows share the left edge, and a long name truncate in the column
   // with the whole name in a tooltip.
   return (
-    <div className={cn("flex flex-col gap-2", props.own === true ? "items-end" : "items-start")}>
+    <div
+      className={cn("flex flex-col gap-2", props.own === true ? "items-end" : "items-start")}
+      onErrorCapture={(event) => {
+        if (!(event.target instanceof HTMLImageElement)) return;
+        const { src } = event.target;
+        for (const attachment of attachments) {
+          if (local.has(attachment.id) || hostImage(attachment) !== src) continue;
+          const original = hostUrlById.get(attachment.id);
+          if (original !== undefined && original !== src)
+            setFailedTiles((held) => new Map(held).set(attachment.id, original));
+          return;
+        }
+      }}
+    >
       {images.length > 0 ? draw(images) : null}
       {attachments.map((file) =>
         file.type !== "file" ? null : (
