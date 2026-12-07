@@ -53,6 +53,8 @@ const fixture = vi.hoisted(() => {
       },
     ],
     askReads: [] as Array<string>,
+    /** How the next reads of an ask's card answer, in turn; then the line a hidden ask reads as. */
+    askAnswers: [] as Array<"socket" | "device">,
     dismissCalls: [] as Array<unknown>,
     /** How the host answers Dismiss all: its counts, a failure, or held until released. */
     dismissAnswer: "ok" as "ok" | "socket" | "device" | "hold",
@@ -125,6 +127,9 @@ vi.mock(import("./useKinWork"), async (importOriginal) => {
 vi.mock(import("./kinClient"), async (importOriginal) => {
   const actual = await importOriginal();
   const { Atom, AsyncResult } = await import("effect/reactivity");
+  const { fail } = await import("effect/Cause");
+  const { EnvironmentAuthorizationError } = await import("@t3tools/contracts");
+  const askCards = new Map<string, import("effect/reactivity").Atom.Atom<unknown>>();
   const no = Atom.make(false);
   const dismissPermission = Atom.make(true).pipe(Atom.keepAlive);
   fixture.permission = dismissPermission;
@@ -141,11 +146,29 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
         stub: "dismissAll",
         permissionAtom: () => (fixture.dismissAllowed ? dismissPermission : no),
       },
+      // One atom per ask, as the real family keeps, so a refresh reads the same one again.
       askCard: (target: { readonly input: { readonly askId: string } }) =>
-        Atom.make(() => {
-          fixture.askReads.push(target.input.askId);
-          return AsyncResult.success({ kind: "line" });
-        }),
+        askCards.get(target.input.askId) ??
+        askCards
+          .set(
+            target.input.askId,
+            Atom.make(() => {
+              fixture.askReads.push(target.input.askId);
+              const answer = fixture.askAnswers.shift();
+              if (answer === "socket") return AsyncResult.failure(fail(new Error("socket closed")));
+              if (answer === "device")
+                return AsyncResult.failure(
+                  fail(
+                    new EnvironmentAuthorizationError({
+                      message: "no scope",
+                      requiredScope: "kin:chat",
+                    }),
+                  ),
+                );
+              return AsyncResult.success({ kind: "line" });
+            }),
+          )
+          .get(target.input.askId)!,
     },
   } as never;
 });
@@ -332,6 +355,58 @@ describe("Needs you on the web", () => {
         "/kin/env-ambermill/org-ambermill/chat-chief?message=msg-post",
       ),
     );
+  });
+
+  it("an ask that didn't load says so in the dialog, and Try again reads it again", async () => {
+    fixture.askReads.length = 0;
+    fixture.askAnswers = ["socket"];
+    // The dialog's Try again refreshes the app's registry, so the screen reads from it too.
+    await using _screen = await render(
+      <AppAtomRegistryProvider>{needsYou()}</AppAtomRegistryProvider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: /Record the Nimbus Hosting bill\?/ }));
+    const alert = page.getByRole("dialog").getByRole("alert");
+    await expect.element(alert).toBeVisible();
+    expect(alert.element().textContent).toBe(
+      "Couldn't load this question. Check your connection to the server and try again.",
+    );
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    const line = page.getByText(/^You can't open this question here\./);
+    await expect.element(line).toBeVisible();
+    // Focus stays on the frame that now holds the answer, inside the dialog.
+    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement?.textContent).toBe(line.element().textContent);
+    expect(fixture.askReads.filter((id) => id === "ask-bill")).toHaveLength(2);
+  });
+
+  it("an ask the host won't give this person doesn't claim it is settled", async () => {
+    fixture.askAnswers = [];
+    await using _screen = await render(
+      <AppAtomRegistryProvider>{needsYou()}</AppAtomRegistryProvider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: /Record the Nimbus Hosting bill\?/ }));
+    const dialog = page.getByRole("dialog");
+    await expect
+      .element(
+        dialog.getByText(
+          "You can't open this question here. It may be settled already, or not shared with you.",
+        ),
+      )
+      .toBeVisible();
+    await expect
+      .element(dialog.getByText("This question is already settled."))
+      .not.toBeInTheDocument();
+  });
+
+  it("an ask this device's sign-in can't read says so, with nothing to retry", async () => {
+    fixture.askAnswers = ["device"];
+    await using _screen = await render(
+      <AppAtomRegistryProvider>{needsYou()}</AppAtomRegistryProvider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: /Record the Nimbus Hosting bill\?/ }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("This device isn't allowed to see this.")).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
   it("asks first, says the count is only what is open now, then the host's own counts", async () => {
