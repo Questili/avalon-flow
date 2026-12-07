@@ -35,7 +35,9 @@ export function phoneGeometry(platform: PhonePlatform, tree: AxSnapshot, screen:
     const bounds =
       platform === "android" &&
       snapshot &&
-      androidViewport(snapshot, { top: 24, left: 24, right: 24, bottom: 24 });
+      // The bottom inset keeps a long scroll out of the gesture bar's home swipe,
+      // which edge-to-edge apps do not report as a navigation node.
+      androidViewport(snapshot, { top: 24, left: 24, right: 24, bottom: 48 });
     return bounds
       ? {
           top: Math.ceil(bounds.top / density),
