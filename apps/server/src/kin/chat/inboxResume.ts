@@ -1,6 +1,7 @@
 import type {
   KinChatListEvent,
   KinChatSummary,
+  KinInboxGroup,
   KinWaitingId,
   KinWaitingItem,
 } from "@t3tools/contracts";
@@ -15,7 +16,28 @@ const MAX_CHECKPOINTS = 256;
 const MAX_ROWS = 2048;
 const MAX_CHANGES = 64;
 
-const chatKey = ({ orgId, chatId }: KinChatSummary) => `${orgId}:${chatId}`;
+const chatKey = ({ orgId, chatId }: Pick<KinChatSummary, "orgId" | "chatId">) =>
+  `${orgId}:${chatId}`;
+const groupDigest = (
+  { orgId, personId, role, kind, since }: KinInboxGroup,
+  [chatId, memberId, title, created, activity, ...rest]: KinInboxGroup["rows"][number],
+) =>
+  // The wire's timestamp origin is shared; changing that origin doesn't change the row.
+  shortHash(
+    JSON.stringify([
+      orgId,
+      personId,
+      role,
+      kind,
+      chatId,
+      memberId,
+      title,
+      since + created,
+      since + activity,
+      ...rest,
+    ]),
+    32,
+  );
 const digest = (row: KinChatSummary | KinWaitingItem) => shortHash(JSON.stringify(row), 32);
 const chatGrant = ({ archivedAt, members }: KinChatSummary) =>
   shortHash(
@@ -54,21 +76,38 @@ export function makeInboxResume() {
     revisions: ReadonlyMap<string, number>,
     previews: boolean,
     others: boolean,
+    groupRows: boolean,
     full: Snapshot,
+    sent: Snapshot,
   ) => {
     const scope = JSON.stringify([
       previews,
       others,
+      groupRows,
       grants.map((grant) => JSON.stringify(grant)).sort(),
       [...revisions].sort(),
     ]);
     const old = resumeFrom === null ? undefined : recent.get(resumeFrom);
     if (full.chats.length + full.waiting.length > MAX_ROWS)
-      return { initial: { ...full, cursor: null }, live: (event: Live) => event };
+      return { initial: { ...sent, cursor: null }, live: (event: Live) => event };
+    const compact = new Map(
+      (sent.groups ?? []).flatMap((group) =>
+        group.rows.map(
+          (row) =>
+            [chatKey({ orgId: group.orgId, chatId: row[0] }), groupDigest(group, row)] as const,
+        ),
+      ),
+    );
     let state: Checkpoint = {
       scope,
       chats: HashMap.fromIterable(
-        full.chats.map((chat) => [chatKey(chat), chatVersion(chat)] as const),
+        full.chats.map((chat) => {
+          const key = chatKey(chat);
+          return [
+            key,
+            { digest: compact.get(key) ?? digest(chat), grant: chatGrant(chat) },
+          ] as const;
+        }),
       ),
       waiting: HashMap.fromIterable(
         full.waiting.map((item) => [item.waitingId, digest(item)] as const),
@@ -76,18 +115,23 @@ export function makeInboxResume() {
     };
     const cursor = remember(state);
     const initial = (): KinChatListEvent => {
-      if (cursor === null || old === undefined || old.scope !== scope) return { ...full, cursor };
+      if (cursor === null || old === undefined || old.scope !== scope) return { ...sent, cursor };
       for (const [key, row] of old.chats) {
         const now = HashMap.get(state.chats, key);
-        if (Option.isNone(now) || now.value.grant !== row.grant) return { ...full, cursor };
+        if (Option.isNone(now) || now.value.grant !== row.grant) return { ...sent, cursor };
       }
-      const chats = full.chats.filter((chat) => {
-        const key = chatKey(chat);
-        return (
-          HashMap.getUnsafe(state.chats, key).digest !==
-          Option.getOrUndefined(HashMap.get(old.chats, key))?.digest
+      const changed = (key: string) =>
+        HashMap.getUnsafe(state.chats, key).digest !==
+        Option.getOrUndefined(HashMap.get(old.chats, key))?.digest;
+      const chats = sent.chats.filter((chat) => changed(chatKey(chat)));
+      const groups = (sent.groups ?? []).flatMap((group) => {
+        const rows = group.rows.filter(([chatId]) =>
+          changed(chatKey({ orgId: group.orgId, chatId })),
         );
+        return rows.length > 0 ? [{ ...group, rows }] : [];
       });
+      const changedRows =
+        chats.length + groups.reduce((count, group) => count + group.rows.length, 0);
       const waiting = full.waiting.filter(
         (item) =>
           HashMap.getUnsafe(state.waiting, item.waitingId) !==
@@ -96,9 +140,16 @@ export function makeInboxResume() {
       const removedWaiting = [...HashMap.keys(old.waiting)].filter(
         (id) => !HashMap.has(state.waiting, id),
       );
-      return chats.length + waiting.length + removedWaiting.length > MAX_CHANGES
-        ? { ...full, cursor }
-        : { _tag: "resumed", chats, waiting, removedWaiting, cursor };
+      return changedRows + waiting.length + removedWaiting.length > MAX_CHANGES
+        ? { ...sent, cursor }
+        : {
+            _tag: "resumed",
+            chats,
+            ...(groups.length > 0 ? { groups } : {}),
+            waiting,
+            removedWaiting,
+            cursor,
+          };
     };
     return {
       initial: initial(),

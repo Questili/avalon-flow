@@ -145,6 +145,7 @@ import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshH
 import { replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
 import { previewRow } from "./chatRowPreview.ts";
+import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { filesSwitch } from "../files/switch.ts";
 import { chips as fileChips } from "../files/visibility.ts";
 import { linkAccessStamp, withLinks } from "./messageLinks.ts";
@@ -4097,6 +4098,15 @@ const make = Effect.gen(function* () {
           );
           const first = { ...initial, chats: initial.chats.map(rowFor) };
           const summaries = new Map(first.chats.map((chat) => [keyOf(chat), JSON.stringify(chat)]));
+          const sent =
+            input.acceptGroupRows === true
+              ? compactInboxSnapshot(first, (chat, messageId) => {
+                  // Waiting on a message the compact list omitted must send its full row.
+                  const key = keyOf(chat);
+                  short.set(key, messageId);
+                  summaries.delete(key);
+                })
+              : first;
           const resumed = resumable
             ? resumeInbox(
                 input.resumeFrom ?? null,
@@ -4104,7 +4114,9 @@ const make = Effect.gen(function* () {
                 revisions,
                 input.acceptPreview === true,
                 others,
+                input.acceptGroupRows === true,
                 first,
+                sent,
               )
             : undefined;
           const live = Stream.mergeAll(streams, { concurrency: "unbounded" }).pipe(
@@ -4170,7 +4182,7 @@ const make = Effect.gen(function* () {
             return [{ _tag: "chat", chat: row }];
           };
           return Stream.concat(
-            Stream.succeed(resumed?.initial ?? first),
+            Stream.succeed(resumed?.initial ?? sent),
             Stream.merge(live, othersLive).pipe(
               Stream.mapEffect(
                 // Once per list event: a span each would outnumber the reads they wrap.

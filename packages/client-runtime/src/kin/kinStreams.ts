@@ -356,6 +356,7 @@ export function kinInboxStream(input: KinChatsSubscribeInput) {
                   ...input,
                   acceptPreview: true,
                   acceptWaitsFor: true,
+                  acceptGroupRows: true,
                   resumeFrom: cursor,
                 };
                 leftDuringOpen = new Set();

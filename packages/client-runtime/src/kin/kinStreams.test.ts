@@ -19,7 +19,7 @@ import {
   KinWidgetId,
   ThreadId,
   type KinChatHistoryInput,
-  type KinChatId,
+  KinChatId,
   type KinChatListEvent,
   type KinChatStreamEvent,
   type KinChatSubscribeInput,
@@ -491,7 +491,28 @@ describe("Kin streams", () => {
                 Stream.concat(
                   Stream.succeed<KinChatListEvent>({
                     _tag: "resumed",
-                    chats: [summary("new-socket")],
+                    chats: [],
+                    groups: [
+                      {
+                        orgId: summary("held").orgId,
+                        personId: KinPersonId.make("reader"),
+                        role: "member",
+                        kind: "team_group",
+                        since: 0,
+                        rows: [
+                          [
+                            KinChatId.make("new-socket"),
+                            KinMemberId.make("reader"),
+                            "An updated group",
+                            0,
+                            1,
+                            2,
+                            1,
+                            "The rendered preview",
+                          ],
+                        ],
+                      },
+                    ],
                     waiting: [],
                     removedWaiting: [],
                     cursor: "fresh",
@@ -502,12 +523,14 @@ describe("Kin streams", () => {
           }),
         ),
       );
-      expect((yield* Deferred.await(subscribed)).resumeFrom).toBe("held");
+      expect(yield* Deferred.await(subscribed)).toMatchObject({
+        resumeFrom: "held",
+        acceptGroupRows: true,
+      });
       yield* Deferred.succeed(release, undefined);
-      expect((yield* Queue.take(output)).value.chats.map((chat) => chat.chatId)).toEqual([
-        "held",
-        "new-socket",
-      ]);
+      const chats = (yield* Queue.take(output)).value.chats;
+      expect(chats.map((chat) => chat.chatId)).toEqual(["held", "new-socket"]);
+      expect(chats[1]?.lastLine?.text).toBe("The rendered preview");
       yield* Fiber.interrupt(fiber);
     }),
   );
