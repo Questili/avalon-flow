@@ -296,8 +296,7 @@ const make = Effect.gen(function* () {
         const attempts = attempt + 1;
         const dueAt = Math.max(Date.parse(fire.dueAt), gate.row?.waitingUntil ?? 0);
         const permanent = isPermanent(acted.failure);
-        const limited = yield* agentWorkLimits;
-        const terminal = permanent || (limited && now - dueAt > GIVE_UP_MS);
+        const terminal = permanent || now - dueAt > GIVE_UP_MS;
         if (terminal && kind.giveUp !== undefined)
           yield* kind.giveUp(
             fire,
@@ -324,9 +323,7 @@ const make = Effect.gen(function* () {
           failures: attempts,
           disposition: terminal ? "consumed" : "retry",
         });
-        const deadline = limited
-          ? Math.min(dueAt + GIVE_UP_MS + 1, kind.checkAgainAt?.(fire) ?? Infinity)
-          : Infinity;
+        const deadline = Math.min(dueAt + GIVE_UP_MS + 1, kind.checkAgainAt?.(fire) ?? Infinity);
         const retryAt = Math.min(
           now + triggerBackoffMs(attempts),
           deadline > now ? deadline : Infinity,

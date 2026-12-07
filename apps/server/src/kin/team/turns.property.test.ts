@@ -245,3 +245,38 @@ it("the decider brings a disagreement to the owner; a stored chair turn still ru
   assert.strictEqual(after.turn?.agentId, "finance");
   assert.notStrictEqual(after.turn?.kind, "chair");
 });
+
+it("team-room caps apply when limited = true and lift when limited = false", () => {
+  const overInput = {
+    byOwner: false,
+    agentStartedToday: Turns.TEAM_AGENT_STARTED_PER_DAY,
+    openNow: Turns.TEAM_OPEN_AT_ONCE,
+    overShare: true,
+  };
+  assert.isNotNull(Turns.openRefusal(overInput, true));
+  assert.isNull(Turns.openRefusal(overInput, false));
+
+  const atCap: Turns.Discussion = {
+    ...Turns.opened({ openedBy: "social", decider: "finance", chair: "chief" }),
+    messages: Turns.TEAM_MAX_MESSAGES - 1,
+  };
+  const said: Turns.Said = {
+    agentId: "social",
+    intent: "answer",
+    to: ["finance", "ops", "legal"],
+    widen: false,
+    end: null,
+    stakes: [],
+  };
+  const capped = Turns.afterSay(atCap, said, true);
+  assert.strictEqual(capped.state, "closing");
+  const uncapped = Turns.afterSay(atCap, said, false);
+  assert.strictEqual(uncapped.state, "open");
+  assert.strictEqual(uncapped.pending.length, 2);
+
+  const unitCapped = Turns.afterUnits(atCap, Turns.TEAM_UNITS_CAP, true);
+  assert.strictEqual(unitCapped.state, "closing");
+  const unitUncapped = Turns.afterUnits(atCap, Turns.TEAM_UNITS_CAP, false);
+  assert.strictEqual(unitUncapped.state, "open");
+  assert.strictEqual(unitUncapped.units, Turns.TEAM_UNITS_CAP);
+});

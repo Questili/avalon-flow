@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { cutText } from "../text.ts";
 import { namedAgents } from "./teamRoom.ts";
 import { TEAM_MAX_MESSAGES, TEAM_MAX_NAMED, type TurnKind } from "./turns.ts";
@@ -70,7 +71,8 @@ export const teamTurnFacts = Effect.fn("KinTeam.turnFacts")(function* (
     LEFT JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.author_person_id
     WHERE m.org_id = ${orgId} AND m.discussion_id = ${discussionId} AND m.author_kind = 'human'
     ORDER BY m.seq LIMIT 1`;
-  const asked =
+  const limited = yield* agentWorkLimits;
+  const allAsked =
     ask === undefined || row.widened === 1
       ? []
       : namedAgents(
@@ -83,7 +85,8 @@ export const teamTurnFacts = Effect.fn("KinTeam.turnFacts")(function* (
               AND a.retired_at IS NULL
             WHERE m.org_id = ${orgId} AND m.chat_id = ${ask.chatId}
               AND m.principal_kind = 'agent' AND m.left_at IS NULL ORDER BY l.agent_id`,
-        ).slice(0, TEAM_MAX_NAMED + 1);
+        );
+  const asked = limited ? allAsked.slice(0, TEAM_MAX_NAMED + 1) : allAsked;
   const whom = [
     ...asked.filter((agent) => agent.agentId === agentId).map(() => "you"),
     ...asked.filter((agent) => agent.agentId !== agentId).map((agent) => agent.name),
@@ -103,7 +106,7 @@ export const teamTurnFacts = Effect.fn("KinTeam.turnFacts")(function* (
       row.final === 1 || mine === undefined
         ? "This turn has passed. End without team_say."
         : ASKED[mine.kind],
-    messagesLeft: Math.max(0, TEAM_MAX_MESSAGES - row.messages),
+    ...(limited ? { messagesLeft: Math.max(0, TEAM_MAX_MESSAGES - row.messages) } : {}),
     so_far: said.map(
       (message) =>
         `${message.name ?? "An agent"}${message.intent === null ? "" : ` (${message.intent})`}: ${cutText(

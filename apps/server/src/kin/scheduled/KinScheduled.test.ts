@@ -813,11 +813,6 @@ it.effect.each([false, true])("automatic pause and resume with limits enabled = 
       );
     yield* (yield* TriggerService.KinTriggerService).syncOrg(orgId, [reminder, repeat]);
     const { widget, card } = yield* standingCard(repeat.id);
-    if (!limited) {
-      assert.strictEqual(card.status, "active");
-      assert.isNull((yield* service.get(owner, key(repeatId))).item.pause);
-      return;
-    }
     assert.deepInclude(card, { status: "paused", pauseNote: failurePause, nextRunAt: null });
     const tap = yield* describeScheduledTaskTap(widget, "resume", card.itemId);
     const refused = yield* sql

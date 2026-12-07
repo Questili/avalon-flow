@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { readableBy } from "./sharing.ts";
 import { iso } from "../dayText.ts";
@@ -129,6 +130,7 @@ export const recentlyWoke = Effect.fn("KinReactions.recentlyWoke")(
     readonly chatId: KinChatId;
     readonly now: number;
   }) {
+    if (!(yield* agentWorkLimits)) return false;
     const sql = yield* SqlClient.SqlClient;
     const rows = yield* sql`SELECT 1 FROM kin_reaction_wakes
       WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}

@@ -223,14 +223,7 @@ export const recordRun = Effect.fn("KinScheduled.recordRun")(function* (
   yield* sql`DELETE FROM kin_scheduled_results WHERE org_id = ${orgId} AND id = ${id}
     AND fire_id IN (SELECT fire_id FROM kin_scheduled_results WHERE org_id = ${orgId} AND id = ${id}
       ORDER BY at DESC, fire_id DESC LIMIT -1 OFFSET 5)`;
-  if (
-    !row.repeats ||
-    !countsAsFailure ||
-    row.pausedAt !== null ||
-    !row.on ||
-    !(yield* agentWorkLimits)
-  )
-    return;
+  if (!row.repeats || !countsAsFailure || row.pausedAt !== null || !row.on) return;
   const last = yield* sql<{ failure: number }>`SELECT counts_as_failure AS failure
     FROM kin_scheduled_results WHERE org_id = ${orgId} AND id = ${id}
     AND reason IS NOT ${OVERLAPPING_RUN}

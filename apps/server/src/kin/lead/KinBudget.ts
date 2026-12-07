@@ -281,7 +281,6 @@ const validZone = (zone: string | null) => {
 };
 
 const make = Effect.gen(function* () {
-  const limited = yield* agentWorkLimits;
   const sql = yield* SqlClient.SqlClient;
   const cache = yield* MemoryCache.MemoryCache;
   const queue = yield* Queue.KinEventQueue;
@@ -488,7 +487,7 @@ const make = Effect.gen(function* () {
     orgId: KinOrgId,
     notice: HeldBy | number,
   ) {
-    if (!limited) return;
+    if (!(yield* agentWorkLimits)) return;
     const { day, nextReset, now } = yield* period(orgId);
     yield* ensure(orgId, day);
     const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
@@ -747,7 +746,8 @@ const make = Effect.gen(function* () {
     }, Effect.mapError(mapError)),
     admit: Effect.fn("KinBudget.admit")(function* (orgId, priority, asker = "owner") {
       const { day, nextReset } = yield* period(orgId);
-      if (!limited) return { allowed: true, atLimit: false, nextReset, remaining: 1, heldBy: null };
+      if (!(yield* agentWorkLimits))
+        return { allowed: true, atLimit: false, nextReset, remaining: 1, heldBy: null };
       return yield* sql.withTransaction(
         Effect.gen(function* () {
           yield* ensure(orgId, day);
@@ -887,12 +887,12 @@ const make = Effect.gen(function* () {
       (effect) => sql.withTransaction(effect).pipe(Effect.mapError(mapError)),
     ),
     admitTask: Effect.fn("KinBudget.admitTask")(function* (orgId) {
-      if (!limited) return true;
+      if (!(yield* agentWorkLimits)) return true;
       const budget = yield* read(orgId, false);
       return budget.limits.workerUnits === null || budget.workerUnits < budget.limits.workerUnits;
     }),
     promptContext: Effect.fn("KinBudget.promptContext")(function* (orgId) {
-      if (!limited) return "no daily limit";
+      if (!(yield* agentWorkLimits)) return "no daily limit";
       const budget = yield* read(orgId, false);
       return budget.limits.leadUnits === null
         ? "no daily limit"
@@ -927,7 +927,8 @@ const make = Effect.gen(function* () {
           yield* sql`UPDATE kin_budget SET lead_units = lead_units + ${delta} WHERE org_id = ${input.orgId} AND day = ${day}`;
           const limit = before.limits.leadUnits;
           const ownerSpent = ownerUnits(before) + delta * (1 - teammate);
-          if (teammate === 0 && limited) yield* dailyWarning(input.orgId, ownerSpent, limit);
+          if (teammate === 0 && (yield* agentWorkLimits))
+            yield* dailyWarning(input.orgId, ownerSpent, limit);
           // Upkeep keeps its raw SDK price sample; this charge owns the accounting ledger.
           yield* sql`UPDATE kin_wakeups SET tokens_json = ${tokensJson} WHERE org_id = ${input.orgId}
             AND wakeup_id = ${input.wakeupId} AND kind = 'turn'`;
@@ -969,7 +970,7 @@ const make = Effect.gen(function* () {
           yield* sql`UPDATE kin_budget SET lead_units = lead_units + ${delta} WHERE org_id = ${input.orgId} AND day = ${charged}`;
           const limit = before.limits.leadUnits;
           const ownerSpent = ownerUnits(before) + delta;
-          if (limited) yield* dailyWarning(input.orgId, ownerSpent, limit);
+          if (yield* agentWorkLimits) yield* dailyWarning(input.orgId, ownerSpent, limit);
           return { day: charged, units };
         }),
       );

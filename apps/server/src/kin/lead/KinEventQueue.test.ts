@@ -1727,19 +1727,14 @@ describe("KinEventQueue", () => {
         });
         assert.deepStrictEqual(
           result.failedEventIds,
-          limited && attempt === 2 ? [KinEventId.make("transient-read")] : [],
+          attempt === 2 ? [KinEventId.make("transient-read")] : [],
         );
         assert.deepStrictEqual(
           yield* sql`SELECT json_extract(json, '$._readRetried') AS marker
             FROM kin_events WHERE event_id = 'transient-read'`,
-          [{ marker: limited ? 1 : null }],
+          [{ marker: 1 }],
         );
         yield* TestClock.adjust("5 minutes");
-      }
-      if (!limited) {
-        const receipt = input("read-after-cap");
-        assert.lengthOf(yield* Effect.scoped(queue.claim(receipt)), 1);
-        yield* queue.finish({ ...receipt, status: "completed" });
       }
     }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
   );
@@ -1755,7 +1750,7 @@ describe("KinEventQueue", () => {
         yield* TestClock.adjust("20 seconds");
         // A counted release still fails its third; a failed or timed-out run its fourth.
         const last = mode === "release" ? 3 : 4;
-        const capped = (attempt: number) => limited && attempt === last;
+        const capped = (attempt: number) => attempt === last;
         for (let attempt = 1; attempt <= last; attempt++) {
           const claimInput = input(`${id}-${attempt}`);
           yield* Effect.scoped(queue.claim(claimInput));
@@ -1804,15 +1799,6 @@ describe("KinEventQueue", () => {
             yield* Fiber.interrupt(retry);
             yield* TestClock.adjust("1 second");
           }
-        }
-        if (!limited) {
-          const next = input(`${id}-after-old-cap`);
-          const claimed = yield* Effect.scoped(queue.claim(next));
-          assert.deepStrictEqual(
-            claimed.map(({ eventId }) => eventId),
-            [KinEventId.make(id)],
-          );
-          yield* queue.finish({ ...next, status: "completed" });
         }
       }
       // A new message from the person waiting brings their failed start forward to join it.

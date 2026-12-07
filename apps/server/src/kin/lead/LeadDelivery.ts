@@ -1,4 +1,3 @@
-import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { readSchedule } from "../triggers/kinSchedules.ts";
 import { nativeLane, LOST_SETUP } from "../scheduled/personal.ts";
 import { scheduledTaskIdOf } from "../scheduled/wait.ts";
@@ -637,7 +636,6 @@ const make = Effect.gen(function* () {
         if (event.state === "claimed") return;
         if (event.state === "queued") {
           // Out of budget, or waiting past the deadline: Kin says it now, and the lead won't later.
-          if (row.kind !== "card_tap" && !(yield* agentWorkLimits)) return;
           if (event.budgetDeferred !== 1 && now < row.deadlineAt) return;
           const expired = yield* sql`UPDATE kin_events SET state = 'expired'
             WHERE org_id = ${orgId} AND event_id = ${row.eventId} AND state = 'queued'

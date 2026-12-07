@@ -401,20 +401,8 @@ it.effect.each([false, true])(
       yield* drain;
       yield* TestClock.setTime(start + DAY_MS);
       yield* drain;
-      const due = start + DAY_MS + (limited ? 1 : 2 * MINUTE_MS);
+      const due = start + DAY_MS + 1;
       assert.deepStrictEqual(yield* settled, [{ attempts: 2, retryAt: due, outcome: null }]);
-      if (!limited) {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`DROP TRIGGER fail_task`;
-        yield* TestClock.setTime(due);
-        yield* drain;
-        assert.lengthOf(yield* queued, 1);
-        assert.deepStrictEqual(yield* settled, [
-          { attempts: 2, retryAt: null, outcome: '{"outcome":"queued"}' },
-        ]);
-        assert.deepStrictEqual(yield* noticeLines, []);
-        return;
-      }
       yield* TestClock.setTime(due);
       yield* drain;
       yield* drain;

@@ -1,3 +1,4 @@
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { legacyAskCall } from "./legacyAsk.testkit.ts";
 import { ServerActivation } from "../../serverActivation.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
@@ -2041,8 +2042,31 @@ it.effect("who may be asked for someone else, and what refuses it", () =>
         );
       assert.strictEqual(yield* cards(yield* chiefChat("arjun")), arjunCards);
       assert.lengthOf(yield* sql`SELECT 1 FROM kin_questions WHERE intent = 'vendor account'`, 0);
-    }).pipe(Effect.provide(layer)),
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
   ),
+);
+
+it.effect.each([false, true])(
+  "questions asked for others per person cap enabled = %s",
+  (limited) =>
+    Effect.andThen(
+      TestClock.setTime(IST_MON_1130),
+      Effect.gen(function* () {
+        const { chatOf, askFor, wakeOn } = yield* askingTeam;
+        const wake = yield* wakeOn("chief", "rhea", chatOf("chief"), "Ask Dev four things.");
+        for (const intent of ["shoot", "lights", "van"])
+          assert.strictEqual((yield* askFor("chief", wake, { to: "Dev", intent })).state, "posted");
+        const fourth = yield* Effect.result(askFor("chief", wake, { to: "Dev", intent: "lunch" }));
+        if (limited) {
+          assert.strictEqual(fourth._tag, "Failure");
+          if (fourth._tag === "Failure")
+            assert.match(fourth.failure.message, /3 questions asked for others already wait/);
+        } else {
+          assert.strictEqual(fourth._tag, "Success");
+          if (fourth._tag === "Success") assert.strictEqual(fourth.success.state, "posted");
+        }
+      }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
+    ),
 );
 
 // A card holds 2,000 characters with who asks, what was read and who a draft is for: an ask

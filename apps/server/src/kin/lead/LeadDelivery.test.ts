@@ -102,7 +102,11 @@ it.effect.each(deliveryCases)(
         yield* delivery.settle(orgId).pipe(withWorkLimitsForTest(limited));
         assert.deepStrictEqual(
           yield* sql`SELECT state FROM kin_events WHERE event_id = ${eventId}`,
-          [{ state: limited ? "expired" : "queued" }],
+          [{ state: "expired" }],
+        );
+        assert.deepStrictEqual(
+          yield* sql`SELECT body FROM kin_messages WHERE chat_id = ${chatId} AND widget_id = ${widgetId}`,
+          [{ body: "The report is due." }],
         );
         return;
       }
