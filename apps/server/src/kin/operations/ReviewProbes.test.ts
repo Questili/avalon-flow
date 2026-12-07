@@ -862,4 +862,65 @@ describe("Review probes: spaces backbone step 1", () => {
         }).pipe(Effect.provide(makeLayer(fakeMcp.fetch)));
       }).pipe(Effect.scoped),
   );
+
+  it.effect(
+    "P5: kin_operations is pruned at 90 days, indexed for markPrivate and target lookups, and omits task/mail bodies",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp([]);
+        yield* Effect.gen(function* () {
+          const { orgId, ownerId, agentId } = yield* seedOrgAndLead();
+          const sql = yield* SqlClient.SqlClient;
+
+          // 1. Index usage for markPrivate (org_id, via) and connection-scoped log (org_id, target, at).
+          const viaPlan = yield* sql<{ detail: string }>`EXPLAIN QUERY PLAN
+            UPDATE kin_operations SET private_to = ${ownerId}
+            WHERE org_id = ${orgId} AND via = 'turn:wake-1'`;
+          assert.isTrue(
+            viaPlan.some((row) => row.detail.includes("idx_kin_operations_org_via")),
+            `Expected idx_kin_operations_org_via, got: ${JSON.stringify(viaPlan)}`,
+          );
+          const targetPlan = yield* sql<{ detail: string }>`EXPLAIN QUERY PLAN
+            SELECT op_id FROM kin_operations
+            WHERE org_id = ${orgId} AND target = 'conn-1' ORDER BY at DESC LIMIT 20`;
+          assert.isTrue(
+            targetPlan.some((row) => row.detail.includes("idx_kin_operations_org_target_at")),
+            `Expected idx_kin_operations_org_target_at, got: ${JSON.stringify(targetPlan)}`,
+          );
+
+          // 2. 90-day pruning removes stale rows and keeps recent ones.
+          const now = 100 * 86_400_000;
+          const cutoff = now - 90 * 86_400_000;
+          yield* sql`INSERT INTO kin_operations (org_id, op_id, at, operation, mark, actor_kind,
+              actor_id, via, target, status)
+            VALUES
+              (${orgId}, 'op_old', ${cutoff - 1}, 'work.update', 'change', 'person', ${ownerId}, 'rpc', 'W-1', 'ok'),
+              (${orgId}, 'op_recent', ${cutoff + 1}, 'work.update', 'change', 'agent', ${agentId}, 'turn:wake-1', 'W-2', 'ok')`;
+          const deleted = yield* Operations.pruneOldOperations(sql, cutoff);
+          assert.strictEqual(deleted, 1);
+          const remaining = yield* sql<{ opId: string }>`SELECT op_id AS "opId"
+            FROM kin_operations WHERE org_id = ${orgId} ORDER BY op_id`;
+          assert.deepStrictEqual(
+            remaining.map((r) => r.opId),
+            ["op_recent"],
+          );
+
+          // 3. Slim task update args omit descriptions/notes/bodies.
+          const summary = Operations.summarizeWorkUpdateArgs("W-9", {
+            orgId,
+            key: "W-9",
+            rev: 2,
+            state: "done",
+            title: "Secret title text",
+            note: "Private note body that must not enter kin_operations",
+          });
+          assert.deepStrictEqual(summary, {
+            key: "W-9",
+            fields: ["note", "state", "title"],
+            state: "done",
+          });
+          assert.notInclude(JSON.stringify(summary), "Private note body");
+        }).pipe(Effect.provide(makeLayer(fakeMcp.fetch)));
+      }).pipe(Effect.scoped),
+  );
 });

@@ -196,7 +196,7 @@ export const setStateMine = Effect.fn("KinTasksKey.setState")(function* (
         },
         {
           target: input.key,
-          args: input,
+          args: Operations.summarizeWorkUpdateArgs(input.key, input),
           execute: () =>
             update(
               people,
@@ -473,7 +473,7 @@ export const updateTask = Effect.fn("KinTasksKey.updateTask")(function* (
               },
               {
                 target: input.key,
-                args: input,
+                args: Operations.summarizeWorkUpdateArgs(input.key, input),
                 execute: () =>
                   updateAndGive(
                     people,

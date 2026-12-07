@@ -1155,6 +1155,19 @@ type PendingSignIn = {
     | { readonly _tag: "again"; readonly connectionId: KinConnectionId };
 };
 
+/**
+ * Strips mail bodies/subjects/html from `kin_operations.args_json`: keeps recipients and pointers
+ * (full mail content already lives on `kin_connection_asks.payload_json` under `op_id = ask_id`).
+ */
+const mailCallArgsSummary = (args: Readonly<Record<string, unknown>>) => ({
+  ...(args.to !== undefined ? { to: args.to } : {}),
+  ...(args.cc !== undefined ? { cc: args.cc } : {}),
+  ...(typeof args.threadId === "string" ? { threadId: args.threadId } : {}),
+  ...(Array.isArray(args.attachments) && args.attachments.length > 0
+    ? { attachmentCount: args.attachments.length }
+    : {}),
+});
+
 /** Kin's own mail tools that send are never marked Read. */
 const alwaysAsk = (row: Pick<ConnectionRow, "kind">, tool: string) =>
   row.kind === "builtin" && MAIL_SEND_TOOL_NAMES.has(tool);
@@ -3924,13 +3937,14 @@ const make = Effect.gen(function* () {
       wakeupId: turn.wakeupId,
       privateTo,
     };
+    const loggedArgs = isBuiltinMailSend ? mailCallArgsSummary(args) : args;
     if (mustHold) {
       const outcome = yield* ops
         .run(opName, caller, {
           operation,
           mark,
           target: row.connectionId,
-          args,
+          args: loggedArgs,
           allowPersonalMailbox: row.personId != null,
           forceHold: true,
           onHold: () =>
@@ -3962,7 +3976,7 @@ const make = Effect.gen(function* () {
         operation,
         mark,
         target: row.connectionId,
-        args,
+        args: loggedArgs,
         allowPersonalMailbox: row.personId != null,
         execute: () =>
           (provider === undefined
@@ -6557,10 +6571,11 @@ const make = Effect.gen(function* () {
   if (!sealed)
     yield* Effect.forkScoped(sweepKeys.pipe(Effect.repeat(Schedule.spaced(Duration.days(1)))));
 
-  // Turn spend is kept 90 days: pruned at start and daily.
+  // Operations log and turn spend are kept 90 days: pruned at start and daily in bounded batches.
   const prune = Effect.gen(function* () {
     const before =
       (yield* Clock.currentTimeMillis) - Duration.toMillis(CONNECTION_LIMITS.keepCalls);
+    yield* Operations.pruneOldOperations(sql, before);
     yield* sql`DELETE FROM kin_connection_turn_spend WHERE updated_at < ${before}`;
   }).pipe(
     Effect.catchCause((cause) =>

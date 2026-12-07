@@ -183,7 +183,7 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
               },
               {
                 target: input.key,
-                args: input,
+                args: Operations.summarizeWorkUpdateArgs(input.key, input),
                 execute: () => Work.update(people, input),
               },
             );

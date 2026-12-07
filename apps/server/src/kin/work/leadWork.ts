@@ -4477,7 +4477,7 @@ const updateCore = Effect.fnUntraced(function* (lead: Lead, key: string, asked: 
           },
           {
             target: before.key,
-            args: { key: before.key, ...asked },
+            args: Operations.summarizeWorkUpdateArgs(before.key, asked),
             execute: applyUpdate,
           },
         )).value

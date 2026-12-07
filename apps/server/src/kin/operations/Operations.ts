@@ -645,6 +645,47 @@ export const copyAskOperation = Effect.fnUntraced(function* (
 });
 
 /**
+ * Keeps only what says which record changed and which fields moved — never full note/body text,
+ * which already lives on `kin_records`.
+ */
+export const summarizeWorkUpdateArgs = (
+  key: string,
+  patch: Readonly<Record<string, unknown>>,
+): {
+  readonly key: string;
+  readonly fields: ReadonlyArray<string>;
+  readonly state?: string;
+} => {
+  const fields = Object.entries(patch)
+    .filter(([k, v]) => v !== undefined && k !== "orgId" && k !== "key" && k !== "rev")
+    .map(([k]) => k)
+    .toSorted();
+  return {
+    key,
+    fields,
+    ...(typeof patch.state === "string" ? { state: patch.state } : {}),
+  };
+};
+
+/** Deletes `kin_operations` rows older than `before` in bounded batches (90-day retention). */
+export const pruneOldOperations = Effect.fn("Operations.pruneOldOperations")(function* (
+  sql: SqlClient.SqlClient,
+  before: number,
+) {
+  let total = 0;
+  for (let i = 0; i < CONNECTION_LIMITS.pruneBatches; i++) {
+    const deleted = yield* sql<{ opId: string }>`DELETE FROM kin_operations
+      WHERE rowid IN (
+        SELECT rowid FROM kin_operations WHERE at < ${before} LIMIT ${CONNECTION_LIMITS.pruneBatch}
+      )
+      RETURNING op_id AS "opId"`;
+    total += deleted.length;
+    if (deleted.length < CONNECTION_LIMITS.pruneBatch) break;
+  }
+  return total;
+});
+
+/**
  * Atomically settles an ask's `kin_operations` row when sending finishes; inserts the settled row
  * from `kin_connection_asks` if the ask predated K270 so no send ever completes unrecorded.
  */

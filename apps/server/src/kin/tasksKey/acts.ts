@@ -938,7 +938,7 @@ export const updateEntry = Effect.fn("KinTasksKeyActs.updateEntry")(function* (
       },
       {
         target: key,
-        args: input,
+        args: Operations.summarizeWorkUpdateArgs(key, patch),
         execute: () => Work.update(people, { orgId: holder.orgId, key, ...patch }, connection),
       },
     );

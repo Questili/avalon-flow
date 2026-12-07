@@ -39,6 +39,12 @@ export default Effect.gen(function* () {
   )`;
   yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_operations_org_at
     ON kin_operations (org_id, at)`;
+  yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_operations_org_via
+    ON kin_operations (org_id, via)`;
+  yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_operations_org_target_at
+    ON kin_operations (org_id, target, at)`;
+  yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_operations_at
+    ON kin_operations (at)`;
   yield* addColumn("kin_connection_tools", "marks_json", "TEXT");
   yield* addColumn("kin_connection_tools", "owner_marks_json", "TEXT");
   // Carry pre-K270 owner off/ask choices into owner_marks_json so vendor edits never loosen them.
