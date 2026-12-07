@@ -15,7 +15,7 @@ CONSTANTS Broken, Msgs, PerChat,
 VARIABLES
   ev,        \* kin_events.state per message: none, queued, claimed, done, failed, expired
   tries,     \* kin_events.attempts
-  wake,      \* "idle" or "running": one running wake-up per lead (K034_PerLeadWakeups)
+  wake,      \* "idle" or "running": one running wake-up per lead (the claim's bound, 1)
   covered,   \* this wake-up's reply already covers the message (the bridge's slot)
   replies,   \* answers over all wake-ups: a group of bubbles or a reaction counts once
   answered,  \* kin_events.replied_at: set the moment a reply for the message posts
