@@ -88,6 +88,8 @@ const landingRecord = {
   commentIds: Schema.optional(Schema.Array(KinRecordComment.fields.commentId)),
 };
 
+const noticeAnchor = { chatId: KinChatId, messageId: KinMessageId };
+
 /** The destination a tap opens. If it is absent, clients use the existing
  * subject and deep link behavior.
  */
@@ -96,7 +98,11 @@ export const KinPushLanding = Schema.Union([
     chatId: KinChatId,
     messageId: Schema.optional(KinMessageId),
   }),
-  Schema.TaggedStruct("record", landingRecord),
+  Schema.TaggedStruct("record", {
+    ...landingRecord,
+    // The source a client can open if the record or comment is no longer readable.
+    fallback: Schema.optional(Schema.Struct(noticeAnchor)),
+  }),
   Schema.TaggedStruct("set", {
     records: Schema.Array(Schema.Struct(landingRecord)).check(
       Schema.isMinLength(1),
@@ -105,7 +111,7 @@ export const KinPushLanding = Schema.Union([
     title: KinTrimmedText,
   }),
   Schema.TaggedStruct("device", { personId: KinPersonId, deviceId: AuthSessionId }),
-  Schema.TaggedStruct("notice", { chatId: KinChatId, messageId: KinMessageId }),
+  Schema.TaggedStruct("notice", noticeAnchor),
 ]);
 export type KinPushLanding = typeof KinPushLanding.Type;
 

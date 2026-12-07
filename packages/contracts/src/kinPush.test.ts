@@ -75,7 +75,13 @@ describe("notification landings", () => {
 
   it.each([
     { _tag: "chat", chatId: "chat_dm", messageId: "m_1" },
-    { _tag: "record", recordKind: "task", key: "W-1", commentIds: ["comment-1"] },
+    {
+      _tag: "record",
+      recordKind: "task",
+      key: "W-1",
+      commentIds: ["comment-1"],
+      fallback: { chatId: "chat_dm", messageId: "m_1" },
+    },
     { _tag: "record", recordKind: "deal", key: "D-1" },
     {
       _tag: "set",

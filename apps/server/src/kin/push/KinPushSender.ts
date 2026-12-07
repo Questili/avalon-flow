@@ -61,8 +61,9 @@ import { isHolderNotice } from "../pulse/holderNotice.ts";
 import { DM_NEWS, HELD_ID } from "../triggers/heldDelivery.ts";
 import { answerRings, personHoldNow, personQuietUntil } from "../triggers/quietHold.ts";
 import { canHearRecord } from "../work/recordComments.ts";
+import { byId } from "../work/recordRows.ts";
 import { aboutOf } from "./pushAbout.ts";
-import { taskMoveNews, taskNewsBanner } from "../work/assignNotices.ts";
+import { standingNewsComments, taskMoveNews, taskNewsBanner } from "../work/assignNotices.ts";
 import { KinApnsTransport } from "./Apns.ts";
 import { KinFcmTransport } from "./Fcm.ts";
 import { KinPushDevices, kinPushDeviceId, type KinPushDevice } from "./KinPushDevices.ts";
@@ -171,6 +172,7 @@ type Push = {
   /** What a bundle is about (`task:<record key>`): it stands while any of them does. */
   readonly about?: ReadonlyArray<string>;
   readonly data: KinPushData;
+  readonly setOverflowNotice?: Extract<KinPushLanding, { _tag: "notice" }>;
   readonly recipients: ReadonlyArray<Recipient>;
   /** A device the push is about, which needs no word of itself. */
   readonly exceptSession?: string;
@@ -610,18 +612,21 @@ const make = Effect.gen(function* () {
       const message = yield* chats.getMessage({ orgId, messageId });
       if (Option.isNone(message)) return undefined;
       const reader = { _tag: "person", personId } as const;
+      const fallback = { chatId: message.value.chatId, messageId };
+      const notice = { _tag: "notice", ...fallback } as const;
+      const moves =
+        message.value.author._tag === "system"
+          ? yield* taskMoveNews(orgId, personId, messageId).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            )
+          : [];
+      const [move] = moves;
       if (message.value.author._tag === "system") {
         const deviceId = kinDeviceNoticeSession(messageId, message.value.chatId);
         if (deviceId !== undefined && (yield* linkedDevicePerson(orgId, deviceId)) === personId)
           return { subject: undefined, landing: { _tag: "device", personId, deviceId } as const };
-        const moves = yield* taskMoveNews(orgId, personId, messageId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        );
-        if (moves.length === 1 && moves[0]?.kind === "taken")
-          return {
-            subject: undefined,
-            landing: { _tag: "notice", chatId: message.value.chatId, messageId } as const,
-          };
+        if (moves.length === 1 && move?.kind === "taken")
+          return { subject: undefined, landing: notice };
       }
       // Kin's notice of someone's late or due work names only their tasks: it opens them.
       if (
@@ -650,7 +655,48 @@ const make = Effect.gen(function* () {
         Effect.provideService(SqlClient.SqlClient, sql),
       );
       const subject = linked === undefined ? undefined : (kinMessageSubject(linked) ?? undefined);
-      return { subject, landing: undefined };
+      if (moves.length === 1 && move?.kind === "commented" && move.commentId !== undefined) {
+        const record = yield* byId(orgId, move.recordId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        const standing = yield* standingNewsComments(orgId, [move.commentId]).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        if (
+          record === undefined ||
+          record.state === "dropped" ||
+          standing.get(move.commentId) !== move.recordId ||
+          !(yield* canHearRecord(orgId, personId, move.recordId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ))
+        )
+          return { subject: undefined, landing: notice };
+        return {
+          subject,
+          landing: {
+            _tag: "record",
+            recordKind: "task",
+            key: record.key,
+            commentIds: [move.commentId],
+            fallback,
+          } as const,
+        };
+      }
+      if (subject?._tag !== "record") return { subject, landing: undefined };
+      const deals =
+        subject.kind === "entry"
+          ? yield* sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId}
+              AND key = ${subject.key} AND register_id = 'deals' LIMIT 1`
+          : [];
+      return {
+        subject,
+        landing: {
+          _tag: "record",
+          recordKind: deals.length > 0 ? "deal" : subject.kind,
+          key: subject.key,
+          fallback,
+        } as const,
+      };
     },
     Effect.catch((error) =>
       Effect.logWarning("Kin push couldn't read its subject.", { error: error._tag }).pipe(
@@ -1295,6 +1341,13 @@ const make = Effect.gen(function* () {
       ...(topical ? { topic: push.topic } : {}),
       ...(version === undefined ? {} : { version }),
     };
+    const overflowNotice =
+      landing?._tag === "set"
+        ? push.setOverflowNotice
+        : landing?._tag === "record" && landing.fallback !== undefined
+          ? { _tag: "notice" as const, ...landing.fallback }
+          : undefined;
+    const overflowData = overflowNotice === undefined ? data : { ...data, landing: overflowNotice };
     const collapseId = topical
       ? kinTopicCollapseId(environmentId, orgId, push.topic)
       : push.collapseId;
@@ -1325,7 +1378,7 @@ const make = Effect.gen(function* () {
         ...(collapseId === undefined ? {} : { tag: collapseId }),
       });
       if (landing !== undefined && dataBytes(message("")) > KIN_FCM_DATA_MAX - PUSH_ELLIPSIS_BYTES)
-        encoded = yield* encodeJson(data);
+        encoded = yield* encodeJson(overflowData);
       const result = yield* fcm.send({
         token: device.token,
         priority: "HIGH",
@@ -1356,7 +1409,7 @@ const make = Effect.gen(function* () {
       landing !== undefined &&
       jsonBytes(payload("")) > KIN_APNS_PAYLOAD_MAX - PUSH_ELLIPSIS_BYTES
     )
-      apnsData = data;
+      apnsData = overflowData;
     const result = yield* apns.send({
       token: device.token,
       environment: device.apsEnvironment,
@@ -1882,15 +1935,18 @@ const make = Effect.gen(function* () {
         ? { _tag: "tasks" }
         : { _tag: "record", key: news.opens.key, kind: news.opens.project ? "project" : "task" };
     const base = `/kin/${host}/${segment(orgId)}`;
-    const set =
-      news.records.length === news.count ? setLanding(news.records, news.body) : undefined;
-    const landing: KinPushLanding | undefined =
-      set ??
-      ((news.taken || news.count > 1) &&
+    const fallback =
       news.notice !== undefined &&
       (yield* stillReads(orgId, news.personId, news.notice.chatId, news.notice.messageId))
-        ? { _tag: "notice", ...news.notice }
-        : undefined);
+        ? news.notice
+        : undefined;
+    const only =
+      news.count === 1 && !news.taken && !news.missingComment ? news.records[0] : undefined;
+    const landing: KinPushLanding | undefined =
+      only !== undefined
+        ? { _tag: "record", ...only, ...(fallback === undefined ? {} : { fallback }) }
+        : ((news.records.length === news.count ? setLanding(news.records, news.body) : undefined) ??
+          (fallback === undefined ? undefined : { _tag: "notice", ...fallback }));
     return {
       category: "kin.message",
       channel: "kin.messages",
@@ -1901,6 +1957,9 @@ const make = Effect.gen(function* () {
       // Several tasks: tracked by which, so it goes once the last no longer stands for them.
       topic: news.opens === undefined ? bundleTopic(holdIds) : taskTopic(news.opens.key),
       ...(news.opens === undefined ? { about: news.tasks.map((key) => `task:${key}`) } : {}),
+      ...(landing?._tag === "set" && fallback !== undefined
+        ? { setOverflowNotice: { _tag: "notice", ...fallback } }
+        : {}),
       data: {
         kin: 1,
         orgId,

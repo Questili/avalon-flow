@@ -839,6 +839,31 @@ withLayer(Layer.merge(layer, connections))("Kin wire budget", (it) => {
           },
         }),
       );
+      measured["notification.comment.bytes"] = wireBytes(
+        KinDesktopNotice,
+        KinDesktopNotice.make({
+          title: "Tasks",
+          body: "A teammate commented on W-1 Sample task",
+          ring: true,
+          data: {
+            kin: 1,
+            orgId,
+            subject: { _tag: "record", kind: "task", key: "W-1" },
+            deepLink: `/kin/env_example/${orgId}/work/W-1`,
+            landing: {
+              _tag: "record",
+              recordKind: "task",
+              key: "W-1",
+              commentIds: [`comment-${"0".repeat(36)}`],
+              fallback: {
+                chatId,
+                messageId: KinMessageId.make(`kin-task-move-${"0".repeat(32)}`),
+              },
+            },
+          },
+        }),
+      );
+
       measured["notification.device.bytes"] = wireBytes(
         KinDesktopNotice,
         KinDesktopNotice.make({

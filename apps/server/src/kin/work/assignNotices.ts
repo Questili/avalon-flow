@@ -991,6 +991,18 @@ const stillNews = (news: TaskNews, row: RecordRow | undefined, person: KinPerson
   return news.kind !== "nudged" || !isClosed(row.state);
 };
 
+export const standingNewsComments = Effect.fn("KinAssignNotices.standingNewsComments")(function* (
+  orgId: KinOrgId,
+  commentIds: ReadonlyArray<string>,
+) {
+  if (commentIds.length === 0) return new Map<string, string>();
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ commentId: string; recordId: string }>`SELECT
+    comment_id AS "commentId", record_id AS "recordId" FROM kin_record_comments
+    WHERE org_id = ${orgId} AND comment_id IN ${sql.in(commentIds)} AND removed_at IS NULL`;
+  return new Map(rows.map(({ commentId, recordId }) => [commentId, recordId]));
+});
+
 /**
  * The one banner for held news `holdIds` (one person's, from one mover), including the
  * records that the reader can open and the chat whose mute keeps it silent.
@@ -1045,7 +1057,7 @@ export const taskNewsBanner = Effect.fn("KinAssignNotices.taskNewsBanner")(funct
       if (notice === undefined && news.noticeId !== undefined && row.chatId !== "")
         notice = { chatId: KinChatId.make(row.chatId), messageId: news.noticeId };
     }
-    if (canOpen) {
+    if (canOpen && record.state !== "dropped") {
       const target = records.get(news.recordId) ?? {
         key: record.key,
         recordKind:
@@ -1069,12 +1081,26 @@ export const taskNewsBanner = Effect.fn("KinAssignNotices.taskNewsBanner")(funct
   const [only, ...more] = opened.values();
   const chatId = rows.find((row) => row.chatId !== "")?.chatId;
   const count = new Set(told.map((news) => news.recordId)).size;
+  const liveComments = yield* standingNewsComments(
+    orgId,
+    [...records.values()].flatMap((record) => record.commentIds ?? []),
+  );
+  const targets = [...records].map(([id, { commentIds, ...record }]) => {
+    const standing = commentIds?.filter((commentId) => liveComments.get(commentId) === id);
+    return standing === undefined || standing.length === 0
+      ? record
+      : { ...record, commentIds: standing };
+  });
   return {
     personId: person,
     count,
     taken: count === 1 && told.some((news) => news.kind === "taken"),
+    missingComment:
+      count === 1 &&
+      [...records.values()].some((record) => record.commentIds !== undefined) &&
+      targets.every((target) => !("commentIds" in target)),
     notice,
-    records: [...records.values()],
+    records: targets,
     body: [
       told.filter((one) => one.codingAgent !== true),
       told.filter((one) => one.codingAgent === true),
