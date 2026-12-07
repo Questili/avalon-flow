@@ -22558,5 +22558,8 @@
   "824e89445defc8f5": "Failing",
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
-  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]]
+  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
+  "2d01cb662c30d02e": "Abriendo el archivo…",
+  "b3572bd3de8b70e4": "No se pudo abrir el archivo",
+  "ad83b97b10a0e223": "Abrir PDF"
 }

@@ -22,6 +22,7 @@ import {
   kinCreditNoteView,
   kinInvoiceActions,
   kinInvoiceOffersMake,
+  kinInvoicePdf,
   kinInvoiceDraftNote,
   kinInvoiceDue,
   kinInvoiceHead,
@@ -799,19 +800,72 @@ describe("an invoice's own page", () => {
   });
 });
 
-describe("kinInvoiceOffersMake", () => {
-  const made = { documents: [{ key: KinRecordKey.make("D-12"), title: "Invoice PDF" }] };
-  const none = { documents: [] };
-  const pdf = { attachmentId: "invented-pdf" };
+describe("kinInvoicePdf", () => {
+  const D = (n: number) => KinRecordKey.make(`D-${n}`);
+  const made = (name: string, at: string) => ({
+    version: {
+      at,
+      file: {
+        attachmentId: `invented-${name}`,
+        name,
+        mimeType: "application/pdf",
+        bytes: 1,
+        sha256: "x",
+        pages: 1,
+        recipe: { name: "invoice", commit: "c" },
+        inputsHash: "h",
+        workerId: "job" as never,
+        number: "INV/26-27/004",
+        draft: false,
+      },
+    },
+  });
+  const words = (at: string) => ({ version: { at } });
 
-  it("offers Make its PDF only while the invoice has no made file", () => {
-    expect(kinInvoiceOffersMake(true, none, undefined)).toBe(true);
-    // Its PDF exists: it opens and downloads; nothing asks to build its lines again.
-    expect(kinInvoiceOffersMake(true, made, pdf)).toBe(false);
-    // Not known yet: nothing offered until the read says.
-    expect(kinInvoiceOffersMake(true, made, undefined)).toBe(false);
-    // Its newest document is words, not a file: there is still no PDF to open.
-    expect(kinInvoiceOffersMake(true, made, null)).toBe(true);
-    expect(kinInvoiceOffersMake(false, none, undefined)).toBe(false);
+  it("finds the made PDF under a newer linked doc of words, as the mailer attaches it", () => {
+    // Links come newest first: a notes doc linked after the PDF was made.
+    const pdf = kinInvoicePdf([
+      { key: D(14), doc: words("2026-11-20T10:00:00.000Z") },
+      { key: D(12), doc: made("invoice.pdf", "2026-11-18T10:00:00.000Z") },
+    ]);
+    expect(pdf).toMatchObject({ _tag: "file", key: "D-12", file: { name: "invoice.pdf" } });
+    expect(kinInvoiceOffersMake(true, pdf)).toBe(false);
+  });
+
+  it("picks the newest made file, and never one saved from mail", () => {
+    const mailed = made("their-copy.pdf", "2026-11-25T10:00:00.000Z");
+    const fromMail = {
+      version: {
+        ...mailed.version,
+        file: {
+          ...mailed.version.file,
+          source: { kind: "mail", from: null, date: null, untrusted: true },
+        },
+      },
+    } as const;
+    expect(
+      kinInvoicePdf([
+        { key: D(15), doc: fromMail },
+        { key: D(12), doc: made("invoice.pdf", "2026-11-18T10:00:00.000Z") },
+        { key: D(13), doc: made("invoice-v2.pdf", "2026-11-19T10:00:00.000Z") },
+      ]),
+    ).toMatchObject({ _tag: "file", key: "D-13" });
+  });
+
+  it("offers Make its PDF only when every linked doc was read and none is a made file", () => {
+    expect(kinInvoiceOffersMake(true, kinInvoicePdf([]))).toBe(true);
+    expect(
+      kinInvoiceOffersMake(true, kinInvoicePdf([{ key: D(14), doc: words("2026-11-20") }])),
+    ).toBe(true);
+    expect(kinInvoiceOffersMake(false, kinInvoicePdf([]))).toBe(false);
+    // A slow or refused read is not "no PDF".
+    for (const doc of ["reading", "failed"] as const) {
+      const pdf = kinInvoicePdf([
+        { key: D(12), doc },
+        { key: D(14), doc: words("2026-11-20") },
+      ]);
+      expect(pdf).toEqual({ _tag: "unknown" });
+      expect(kinInvoiceOffersMake(true, pdf)).toBe(false);
+    }
   });
 });
