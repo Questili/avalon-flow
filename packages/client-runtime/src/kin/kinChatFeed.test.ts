@@ -1149,8 +1149,10 @@ describe("streaming replies", () => {
         type: "footer",
         key: `footer:${third.messageId}`,
         message: third,
-        // Bubble 2 links the clinic in its words; only W-2, never written out, keeps a button.
-        buttons: [{ id: "record:W-2", label: "Open Patient onboarding copy and walkthrough" }],
+        buttons: [
+          { id: "record:W-2", label: "Open Patient onboarding copy and walkthrough" },
+          { id: "record:C-1", label: "Open Lumen Grove Clinics" },
+        ],
       };
       const group = [first, second, third].map((message) => ({
         type: "message",
@@ -1194,11 +1196,37 @@ describe("streaming replies", () => {
         type: "footer",
         key: `footer:${b2.messageId}`,
         message: b2,
-        buttons: [{ id: "record:C-1", label: "Open Lumen Grove Clinics" }],
+        buttons: [
+          { id: "record:C-1", label: "Open Lumen Grove Clinics" },
+          { id: "record:INV-4", label: "Open INV/26-27/004" },
+        ],
       },
     ]);
-    // A reply whose every name is a link in its words needs nothing under it.
-    expect(draw([b2]).map((row) => row.type)).toEqual(["message"]);
+    // With the screen's word of what it draws as links, a target linked in any bubble drops out;
+    // without it, every button stays.
+    const drawsInvoice = (message: Pick<KinMessage, "links">) =>
+      new Set((message.links ?? []).filter((link) => link === inv));
+    const footerOf = (rows: ReadonlyArray<KinFeedRow>) => rows.find((row) => row.type === "footer");
+    expect(
+      footerOf(
+        messageRows(
+          [docCard, b1, b2],
+          viewer,
+          new Set(),
+          undefined,
+          [],
+          false,
+          false,
+          false,
+          drawsInvoice,
+        ),
+      ),
+    ).toMatchObject({ buttons: [{ id: "record:C-1", label: "Open Lumen Grove Clinics" }] });
+    expect(
+      messageRows([b2], viewer, new Set(), undefined, [], false, false, false, drawsInvoice).map(
+        (row) => row.type,
+      ),
+    ).toEqual(["message"]);
   });
 
   it("keeps a draft's key and author line when its message lands, so the bubble stays put", () => {

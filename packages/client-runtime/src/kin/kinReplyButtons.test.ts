@@ -120,59 +120,31 @@ describe("kinReplyFooterButtons", () => {
     body,
     links,
   });
+  // Stands in for the screen's renderer: the links it draws, named by their text.
+  const draws =
+    (...texts: ReadonlyArray<string>) =>
+    (message: Pick<KinMessage, "links">) =>
+      new Set((message.links ?? []).filter((link) => texts.includes(link.text)));
   const footer = (...args: Parameters<typeof kinReplyFooterButtons>) =>
     kinReplyFooterButtons(...args).map((button) => button.label);
+  const words = said("Harbourline asked for the logo files. Meera has the brief.", [
+    client("Harbourline", "C-2"),
+    task("Logo files", "W-3"),
+    person("Meera"),
+  ]);
 
-  it("leaves out what the words already link, and keeps what they could not place", () => {
-    expect(
-      footer(
-        said("Harbourline asked for the logo files. Meera has the brief.", [
-          client("Harbourline", "C-2"),
-          task("Logo files", "W-3"),
-          person("Meera"),
-        ]),
-      ),
-    ).toEqual(["Open Logo files"]);
+  it("leaves out only what the screen draws as a link", () => {
+    expect(footer(words, [words], draws("Harbourline", "Meera"))).toEqual(["Open Logo files"]);
   });
 
-  it("keeps a button for a name written only in code, a heading or an existing link", () => {
-    expect(
-      footer(
-        said("## Harbourline\n\nSee `W-3` and [Meera](https://example.invalid/meera).", [
-          client("Harbourline", "C-2"),
-          task("W-3"),
-          person("Meera"),
-        ]),
-      ),
-    ).toEqual(["Open Harbourline", "Open W-3", "Open Meera"]);
+  it("keeps every button when no screen says what it draws", () => {
+    expect(footer(words)).toEqual(["Open Harbourline", "Open Logo files", "Open Meera"]);
   });
 
-  it("keeps a button for a name a page draws only as a bold or # section title", () => {
-    expect(
-      footer(
-        said("**Harbourline**\n\nThe launch moved to Friday.\n\n## Logo files\n\nSent today.", [
-          client("Harbourline", "C-2"),
-          task("Logo files", "W-3"),
-        ]),
-      ),
-    ).toEqual(["Open Harbourline", "Open Logo files"]);
-  });
-
-  it("counts a name a page writes in a section's words as linked, under any title", () => {
-    expect(
-      footer(
-        said(
-          "**Harbourline**\n\nHarbourline moved the launch.\n\n**Today**\n\nThe logo files are sent.",
-          [client("Harbourline", "C-2"), task("logo files", "W-3")],
-        ),
-      ),
-    ).toEqual([]);
-  });
-
-  it("counts a target linked in any bubble of the reply as linked", () => {
+  it("counts a target drawn as a link in any bubble of the reply as linked", () => {
     const first = said("W-3 is done.", [task("W-3")]);
     const last = said("The logo files went to the client.", [task("Logo files", "W-3")]);
-    expect(footer(last, [first, last])).toEqual([]);
-    expect(footer(last)).toEqual(["Open Logo files"]);
+    expect(footer(last, [first, last], draws("W-3"))).toEqual([]);
+    expect(footer(last, [last], draws())).toEqual(["Open Logo files"]);
   });
 });

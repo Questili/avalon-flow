@@ -37,7 +37,11 @@ import {
 } from "./kinInboxModel.ts";
 import { kinLinkLabel, kinSafeWebUrl } from "./kinLinks.ts";
 import { kinAskTurnKey, kinPostedReplyWakeup, kinReplyKey, type KinHeldDraft } from "./kinLive.ts";
-import { kinReplyFooterButtons, type KinReplyButton } from "./kinReplyButtons.ts";
+import {
+  kinReplyFooterButtons,
+  type KinLinkedInWords,
+  type KinReplyButton,
+} from "./kinReplyButtons.ts";
 import { kinPlainTables, kinSentences } from "./kinScreenState.ts";
 import type { KinSynced } from "./kinStreams.ts";
 
@@ -757,9 +761,13 @@ function cardFooterAnchors(rows: ReadonlyArray<KinFeedRow>) {
 }
 
 // Do this after folding: neither a collapsed discussion nor an intervening row lends out footers.
-function placeReplyFooters(rows: ReadonlyArray<KinFeedRow>, buttonsInMenu: boolean) {
+function placeReplyFooters(
+  rows: ReadonlyArray<KinFeedRow>,
+  buttonsInMenu: boolean,
+  linkedInWords: KinLinkedInWords | undefined,
+) {
   const replyButtons = (message: KinMessage, words?: ReadonlyArray<KinMessage>) =>
-    buttonsInMenu ? [] : kinReplyFooterButtons(message, words);
+    buttonsInMenu ? [] : kinReplyFooterButtons(message, words, linkedInWords);
   const anchors = cardFooterAnchors(rows);
   const footers = new Map<number, ReplyFooterRow[]>();
   const out: KinFeedRow[] = [];
@@ -840,6 +848,8 @@ export function buildKinFeedRows(
   clearUpdates = false,
   /** A reply's buttons live in its message menu, so a footer row holds only its receipt. */
   buttonsInMenu = false,
+  /** What a reply's words link as drawn; a target linked there needs no button. */
+  linkedInWords?: KinLinkedInWords,
 ): ReadonlyArray<KinFeedRow> {
   const replied = clearUpdates ? repliedTurns(messages) : null;
   const visible = messages
@@ -1076,6 +1086,7 @@ export function buildKinFeedRows(
   return placeReplyFooters(
     superseded.size === 0 ? rows : rows.filter((_, index) => !superseded.has(index)),
     buttonsInMenu,
+    linkedInWords,
   );
 }
 

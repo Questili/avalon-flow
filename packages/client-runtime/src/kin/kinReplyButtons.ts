@@ -1,7 +1,5 @@
 import type { KinMessage, KinMessageLink, KinMessageLinkTarget } from "@t3tools/contracts";
 
-import { kinUnplacedLinks } from "./kinMessagePage.ts";
-
 const KIN_REPLY_BUTTONS_MAX = 3;
 
 export const KIN_REPLY_BUTTONS = {
@@ -80,23 +78,31 @@ export function kinReplyButtons(
     .map(({ rank: _rank, ...button }) => button);
 }
 
-type Reply = Parameters<typeof kinReplyButtons>[0] & Parameters<typeof kinUnplacedLinks>[0];
+/**
+ * The links a message's words open as the reader's screen draws them. Only a client that renders
+ * the words can say; without one, nothing counts as linked.
+ */
+export type KinLinkedInWords = (
+  message: Pick<
+    KinMessage,
+    "author" | "body" | "form" | "status" | "embeds" | "progress" | "links"
+  >,
+) => ReadonlySet<KinMessageLink>;
+
+type Reply = Parameters<typeof kinReplyButtons>[0] & Parameters<KinLinkedInWords>[0];
 
 /**
- * The buttons a reply still needs under it on the web, where its words are links: only for what no
- * bubble of the reply links in place. `words` is the reply's bubbles, by default just this one.
+ * The buttons under a reply, for the links of all its bubbles (`words`, by default just this one):
+ * a target loses its button only when a bubble draws a link to it. When in doubt, it stays.
  */
 export function kinReplyFooterButtons(
   message: Reply,
-  words: ReadonlyArray<Parameters<typeof kinUnplacedLinks>[0]> = [message],
+  words: ReadonlyArray<Parameters<KinLinkedInWords>[0]> = [message],
+  linkedInWords?: KinLinkedInWords,
 ): ReadonlyArray<KinReplyButton> {
+  const links = words.flatMap((one) => one.links ?? []);
   const inline = new Set<string>();
-  const rest: Array<KinMessageLink> = [];
-  for (const one of words) {
-    const unplaced = new Set(kinUnplacedLinks(one));
-    for (const link of one.links ?? [])
-      if (unplaced.has(link)) rest.push(link);
-      else inline.add(idOf(link.to));
-  }
-  return kinReplyButtons({ ...message, links: rest.filter((link) => !inline.has(idOf(link.to))) });
+  if (linkedInWords !== undefined)
+    for (const one of words) for (const link of linkedInWords(one)) inline.add(idOf(link.to));
+  return kinReplyButtons({ ...message, links: links.filter((link) => !inline.has(idOf(link.to))) });
 }

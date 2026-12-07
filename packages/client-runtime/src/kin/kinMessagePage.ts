@@ -137,7 +137,9 @@ export function kinLinkedMarkdown(
  * The stretches of words a message draws, each linked on its own: a bubble's body, or a page's
  * lead and sections without their headings and figures, as `KinMessagePage` cuts them.
  */
-function kinDrawnWords(message: Shaped & Pick<KinMessage, "progress">): ReadonlyArray<string> {
+export function kinDrawnWords(
+  message: Shaped & Pick<KinMessage, "progress">,
+): ReadonlyArray<string> {
   if (message.progress === true || kinMessageLayout(message) === "bubble") return [message.body];
   const view = kinPageView(message.body, kinIsBrief(message.body, message.form));
   return [view.lead, ...view.sections.map((section) => section.markdown)].flatMap((text) =>
@@ -145,21 +147,6 @@ function kinDrawnWords(message: Shaped & Pick<KinMessage, "progress">): Readonly
       ? []
       : kinDocParts(text).flatMap((part) => (part.type === "text" ? [part.text] : [])),
   );
-}
-
-/**
- * The links nothing in a message's drawn words opens: `kinLinkedMarkdown` finds no free place for
- * them in any stretch `kinDrawnWords` gives, so a name only in a page's heading counts as unplaced.
- */
-export function kinUnplacedLinks(
-  message: Shaped & Pick<KinMessage, "progress" | "links">,
-): ReadonlyArray<KinMessageLink> {
-  const links = message.links;
-  if (links === undefined || links.length === 0) return [];
-  const placed = new Set(
-    kinDrawnWords(message).flatMap((words) => placeLinks(words, links).map((one) => one.index)),
-  );
-  return links.filter((_, index) => !placed.has(index));
 }
 
 /** Where each link goes: the first place its text is written outside code and links. */
