@@ -30,6 +30,8 @@ it.each([
   ["apps/mobile/src/features/chats/widgets/KinVisual.tsx", ["phone", "coverage"]],
   ["packages/client-runtime/src/mcpApps/host.ts", ["phone"]],
   ["apps/server/src/kin/people/leaver.test.ts", ["wire"]],
+  ["apps/server/src/kin/lead/instructions.ts", ["budgets", "wire", "instructions"]],
+  ["apps/server/src/kin/agentWorkLimits.ts", ["budgets", "wire", "limits"]],
 ] as const)("runs cross-file checks for %s", (file, checks) => {
   const tests = {
     coverage: [
@@ -53,6 +55,18 @@ it.each([
     budgets: [
       "apps/server/src/kin/lead/deferredTools.test.ts",
       "apps/server/src/kin/mcp/layer.test.ts",
+    ],
+    instructions: [
+      "apps/server/src/kin/lead/LeadPrompt.test.ts",
+      "apps/server/src/kin/lead/LeadPrompt.budget.test.ts",
+    ],
+    limits: [
+      "apps/server/src/kin/triggers/scheduledTasks.test.ts",
+      "apps/server/src/kin/work/KinRecords.test.ts",
+      "apps/server/src/kin/connections/MailEndToEnd.test.ts",
+      "apps/server/src/kin/host/sessionUpkeep.test.ts",
+      "apps/server/src/kin/reply/KinReplyBridge.test.ts",
+      "apps/server/src/kin/tasksKey/mcp.test.ts",
     ],
   };
   if (checks.some((check) => check === "phone"))

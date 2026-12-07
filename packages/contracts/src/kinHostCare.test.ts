@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { KinCacheDailyResult, kinTroubleWords } from "./kinHostCare.ts";
+import { KinCacheDailyResult, kinBytesText, kinTroubleWords } from "./kinHostCare.ts";
 
 const at = (iso: string) => iso.slice(11, 16);
 const since = "2026-11-30T10:00:00.000Z";
@@ -95,4 +95,16 @@ it("an old client decodes the new server's result with the old shape", () => {
   const wire = encode({ ...oldResult, ...breakdown });
   expect(wire).toMatchObject(breakdown);
   expect(decodeOld(wire)).toStrictEqual(oldResult);
+});
+
+describe("kinBytesText", () => {
+  it.each([
+    [14_000_000_000, "14 GB"],
+    [1_200_000_000, "1.2 GB"],
+    [340_000_000, "340 MB"],
+    [999_000_000, "999 MB"],
+    [1_000_000_000, "1.0 GB"],
+  ])("%d bytes read as %s, as the computer's own storage screen counts", (bytes, text) => {
+    expect(kinBytesText(bytes)).toBe(text);
+  });
 });

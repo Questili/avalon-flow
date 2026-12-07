@@ -158,6 +158,10 @@ export function KinSettingsMoved(props: {
   return props.fallback === undefined ? <KinSettingsHostUnavailable host={host} /> : props.fallback;
 }
 
+// A segmented control's unpicked options are muted text on its grey track, 4.1:1 on light; 4.5:1 here.
+const KIN_SEGMENTED_CONTRAST =
+  "[&_[data-slot=toggle-group][data-variant=segmented]]:[--contrast-muted-foreground:color-mix(in_oklab,var(--contrast-foreground)_70%,var(--muted))]";
+
 // A still ring, not the focus outline, so a click marks the row as Enter does; no motion.
 const KIN_FOUND_MARK =
   "[&_[data-kin-setting-found]]:rounded-xl [&_[data-kin-setting-found]]:outline-none [&_[data-kin-setting-found]]:ring-2 [&_[data-kin-setting-found]]:ring-primary/60 [&_[data-kin-setting-found]]:ring-offset-4 [&_[data-kin-setting-found]]:ring-offset-background";
@@ -278,6 +282,7 @@ function KinSettingsModal(props: { readonly target: KinSettingsTarget; readonly 
             // A stable gutter, so a page tall enough to scroll keeps its column where the rest have it.
             "flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]",
             KIN_FOUND_MARK,
+            KIN_SEGMENTED_CONTRAST,
           )}
         >
           <KinSettingsTrail value={{ back: backSlot, trail: trailSlot, scroller }}>
@@ -297,7 +302,8 @@ function KinSettingsMenu(props: {
 }) {
   const [computerOpen, setComputerOpen] = useState(false);
   return (
-    <div className="flex flex-col gap-4">
+    // The sidebar's muted text at 80% reads 3.2:1 on light; Settings' labels need 4.5:1.
+    <div className="flex flex-col gap-4 [--contrast-sidebar-muted-foreground:color-mix(in_oklab,var(--contrast-sidebar-foreground)_75%,var(--sidebar))]">
       {props.groups.map((group) =>
         group.id === "computer" ? (
           <section key={group.id} aria-label={group.title} className="flex flex-col gap-1">
@@ -366,7 +372,7 @@ function KinSettingsPageBody(props: {
     case "notifications":
       return <KinSettingsNotifications {...target} />;
     case "appearance":
-      return <KinAppearancePage />;
+      return <KinAppearancePage {...target} />;
     case "team":
       return <KinTeamView key={target.orgId} {...target} />;
     case "agents":

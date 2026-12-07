@@ -63,6 +63,20 @@ export const kinTests = (files: ReadonlyArray<string>, code: RegExp, test: RegEx
   // It checks REVIEWED_RUNNER against the runner's files, so any of them moves it.
   if (files.some((file) => /^evals\/mcp-tool-use\/[^/]+\.(ts|txt)$/.test(file) && !test.test(file)))
     tests.push("evals/mcp-tool-use/changed/surface.test.ts");
+  if (files.includes("apps/server/src/kin/lead/instructions.ts"))
+    tests.push(
+      "apps/server/src/kin/lead/LeadPrompt.test.ts",
+      "apps/server/src/kin/lead/LeadPrompt.budget.test.ts",
+    );
+  if (files.includes("apps/server/src/kin/agentWorkLimits.ts"))
+    tests.push(
+      "apps/server/src/kin/triggers/scheduledTasks.test.ts",
+      "apps/server/src/kin/work/KinRecords.test.ts",
+      "apps/server/src/kin/connections/MailEndToEnd.test.ts",
+      "apps/server/src/kin/host/sessionUpkeep.test.ts",
+      "apps/server/src/kin/reply/KinReplyBridge.test.ts",
+      "apps/server/src/kin/tasksKey/mcp.test.ts",
+    );
   if (files.includes("scripts/kin-model.ts")) tests.push("scripts/check-changed.kin.test.ts");
   if (
     files.some(
