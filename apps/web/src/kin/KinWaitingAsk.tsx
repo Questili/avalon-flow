@@ -191,6 +191,7 @@ export function KinAskDialog(props: {
   const result = useAtomValue(read);
   const card = Option.getOrNull(AsyncResult.value(result));
   const gt = useGT();
+  const unavailable = gt`You can't open this question here. It may be settled already, or not shared with you.`;
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogPopup aria-label={props.label}>
@@ -200,8 +201,8 @@ export function KinAskDialog(props: {
             state={card === null ? kinWorkReadState(result) : { _tag: "ready" }}
             words={{
               what: gt`Couldn't load this question.`,
-              loading: KIN_CARD_REREAD_COPY.checking,
-              gone: KIN_CARD_REREAD_COPY.settled,
+              loading: gt`Loading this question…`,
+              gone: unavailable,
             }}
             onRetry={() => appAtomRegistry.refresh(read)}
           >
@@ -215,7 +216,8 @@ export function KinAskDialog(props: {
                 onTapped={() => appAtomRegistry.refresh(read)}
               />
             ) : card?.kind === "line" ? (
-              <p className="text-sm text-muted-foreground">{KIN_CARD_REREAD_COPY.settled}</p>
+              // Missing and hidden read the same, on purpose: the host doesn't say which.
+              <p className="text-sm text-muted-foreground">{unavailable}</p>
             ) : null}
           </KinReadProblem>
         </DialogPanel>

@@ -393,7 +393,9 @@ describe("Needs you on the web", () => {
         ),
       )
       .toBeVisible();
-    await expect.element(dialog.getByText("This question is already settled.")).not.toBeInTheDocument();
+    await expect
+      .element(dialog.getByText("This question is already settled."))
+      .not.toBeInTheDocument();
   });
 
   it("an ask this device's sign-in can't read says so, with nothing to retry", async () => {

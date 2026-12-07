@@ -54,8 +54,12 @@ export function KinBriefsSetting(props: {
   const gt = useGT();
   const value = Option.getOrNull(AsyncResult.value(result));
   const read = kinWorkReadState(result);
-  // Who receives none has no section; a read that failed or was refused says so.
-  if (read._tag === "gone" || value?.briefs.length === 0) return null;
+  // Try again was pressed here: the section stays, so focus it left has somewhere to be.
+  const [retried, setRetried] = useState(false);
+  const empty = value?.briefs.length === 0;
+  // Who receives none has no section, unless Try again just found none; a refusal says so even
+  // over briefs read before it.
+  if (read._tag === "gone" || (empty && !retried && read._tag !== "refused")) return null;
 
   const change = async (opened: KinBrief, next: KinBrief) => {
     const ok = await saving.run(next.kind, KIN_BRIEFS.failed, () =>
@@ -78,17 +82,23 @@ export function KinBriefsSetting(props: {
       {/* One frame from failure to rows, so focus Try again leaves there lands on the rows. */}
       <KinReadProblem
         environmentId={props.environmentId}
-        state={value === null ? read : { _tag: "ready" }}
+        state={value === null || read._tag === "refused" ? read : { _tag: "ready" }}
         words={{
           what: gt`Couldn't load your briefs.`,
           loading: gt`Loading your briefs…`,
           refused: gt`You can't see your briefs here.`,
           help: null,
         }}
-        onRetry={() => refreshKinBriefs(props.environmentId, props.orgId)}
+        onRetry={() => {
+          setRetried(true);
+          refreshKinBriefs(props.environmentId, props.orgId);
+        }}
         placeholder={<KinSettingsLoading rows={2} />}
         className="gap-0"
       >
+        {empty ? (
+          <p className="px-2 py-1.5 text-sm text-muted-foreground">{gt`You don't get any briefs.`}</p>
+        ) : null}
         {value?.briefs.map((brief) => (
           <KinSettingsRow
             key={brief.kind}
