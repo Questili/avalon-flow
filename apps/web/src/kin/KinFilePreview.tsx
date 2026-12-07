@@ -1,4 +1,4 @@
-import { KIN_RETRY, kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
+import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import type { EnvironmentId, KinDocFile, KinOrgId, KinRecordKey } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -203,7 +203,8 @@ export function KinFilePreviewHost() {
               {gt`Close`}
             </Button>
             {now._tag === "failed" && now.retry !== null ? (
-              <Button onClick={now.retry}>{KIN_RETRY}</Button>
+              // oxlint-disable-next-line t3code/kin-failure-words -- KIN_RETRY translated; shown only when kinFailure says retry
+              <Button onClick={now.retry}>{gt`Try again`}</Button>
             ) : null}
           </DialogFooter>
         </DialogPopup>
