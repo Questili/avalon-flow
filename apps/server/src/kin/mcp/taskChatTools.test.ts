@@ -28,6 +28,7 @@ import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer, startAgentWakeup } from "../chat/WakeupAuthority.testkit.ts";
 import * as Kin from "../layer.ts";
+import type { Services } from "../KinServer.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
 import * as OwnerWork from "../work/ownerWork.ts";
 import { discuss } from "../work/taskDiscuss.ts";
@@ -65,7 +66,7 @@ const client = McpSchema.McpServerClient.of({
 const fakeRegistry = Layer.sync(McpSessions.McpSessionRegistry, () =>
   McpSessions.McpSessionRegistry.of({
     issue: () => Effect.die("unused"),
-    resolve: () => Effect.succeed(undefined),
+    resolve: () => Effect.undefined,
     touch: () => Effect.void,
     revokeProviderSession: () => Effect.void,
     revokeThread: () => Effect.void,
@@ -136,8 +137,8 @@ const seed = Effect.gen(function* () {
     VALUES (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${ISO}, 'member', 1),
            (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${ISO}, 'member', 1)`;
   const zoya: PersonIdentity = { _tag: "person", orgId, personId: zoyaId };
-  const work = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(Effect.provideContext(services)) as Effect.Effect<A, E>;
+  const work = <A, E, R extends Services>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(Effect.provideContext(services));
   const task = (
     title: string,
     holder: KinPersonId,

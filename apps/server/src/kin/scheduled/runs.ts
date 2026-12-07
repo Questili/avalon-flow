@@ -3,6 +3,7 @@ import { nativeLane } from "./personal.ts";
 import { readSchedule } from "../triggers/kinSchedules.ts";
 import {
   KinAgentId,
+  KinChatId,
   KinPersonId,
   kinOwnerLevel,
   type KinPersonAccess,
@@ -14,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Repository from "../chat/KinChatRepository.ts";
+import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { iso } from "../dayText.ts";
 import * as Reach from "../lead/Reach.ts";
@@ -114,7 +116,11 @@ const destinationAllowed = Effect.fn("KinScheduled.destinationAllowed")(function
       AND m.principal_kind = 'person' AND m.person_id = ${row.ownerId} AND m.left_at IS NULL
     WHERE c.org_id = ${orgId} AND c.chat_id = ${row.chatId} AND c.archived_at IS NULL
     ORDER BY c.chat_id LIMIT 1`;
-  return chat !== undefined;
+  if (chat === undefined) return false;
+  return yield* actorCanSeeChat(
+    { _tag: "person", orgId, personId: KinPersonId.make(row.ownerId) },
+    { chatId: KinChatId.make(row.chatId), teamId: null },
+  ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 });
 
 export const scheduledGate = Effect.fn("KinScheduled.gate")(function* (

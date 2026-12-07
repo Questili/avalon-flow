@@ -100,16 +100,6 @@ export const actorCanSeeChat = Effect.fn("KinChatMembers.actorCanSeeChat")(funct
   return true;
 });
 
-/** Person-typed alias over `actorCanSeeChat`. */
-export const roomReadable = (
-  identity: PersonIdentity,
-  chat: {
-    readonly chatId?: KinChatId;
-    readonly teamId: string | null;
-    readonly taskRecordId?: string | null;
-  },
-) => actorCanSeeChat(identity, chat);
-
 /** Batched task-record visibility for one person: returns the subset of `recordIds` they see. */
 export const personVisibleTaskRecords = Effect.fn("KinChatMembers.personVisibleTaskRecords")(
   function* (orgId: KinOrgId, personId: KinPersonId, recordIds: ReadonlyArray<string>) {

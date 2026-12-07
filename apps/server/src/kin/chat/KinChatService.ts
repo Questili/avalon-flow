@@ -173,7 +173,7 @@ import { KinAttachmentStore } from "./KinAttachmentStore.ts";
 import { KinIdentity, type AgentIdentity, type PersonIdentity } from "./KinIdentity.ts";
 import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
 import { queueForMessage, showQueuedLine } from "../lead/queueForMessage.ts";
-import { actorCanSeeChat, roomReadable, visibleTaskChatsForPerson } from "./memberAccess.ts";
+import { actorCanSeeChat, visibleTaskChatsForPerson } from "./memberAccess.ts";
 import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
@@ -2930,7 +2930,7 @@ const make = Effect.gen(function* () {
         const room = found.find((chat) => chat.teamId === KIN_TEAM_ROOM_TEAM_ID);
         const readsRoom =
           room === undefined ||
-          (yield* roomReadable(identity, room).pipe(
+          (yield* actorCanSeeChat(identity, room).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           ));
         const taskChatIds = found.flatMap((chat) => (chat.task === undefined ? [] : [chat.chatId]));
