@@ -655,32 +655,45 @@ describe("rows", () => {
     );
   });
 
-  it("offers to resend the owner's last message on a no-reply notice until the owner writes again", () => {
-    const asked = { ...ownMessage(5), body: "Is the deploy green?" };
+  it("offers retry only for the identified failed request, never for neighboring words", () => {
+    const asked = { ...ownMessage(5), body: "Check the report" };
     const notice = (seq: number, messageId: string) =>
       agentMessage(seq, {
         messageId: messageId as KinMessage["messageId"],
         kind: "system",
         author: { _tag: "system" },
-        body: "Tech lead didn't reply. Send your message again to ask again.",
+        body: "The reply didn't arrive. It won't try again on its own.",
       });
     const systemRows = (messages: ReadonlyArray<KinMessage>) =>
       messageRows(messages, viewer, new Set()).filter((row) => row.type === "system");
 
+    const failure = {
+      ...notice(6, "kin-failed:subject:original"),
+      sourceWakeupId: KinWakeupId.make("failed-wakeup"),
+    };
+    const retry = {
+      chatId: failure.chatId,
+      noticeId: failure.messageId,
+      wakeupId: failure.sourceWakeupId,
+    };
+    expect(systemRows([failure])).toMatchObject([{ retry }]);
     expect(
-      systemRows([asked, notice(6, "kin-no-reply:w1"), notice(7, "kin-level-lowered:e1")]),
-    ).toMatchObject([
-      { text: "Tech lead didn't reply.", retry: "Is the deploy green?" },
-      { text: "Tech lead didn't reply. Send your message again to ask again.", retry: null },
-    ]);
+      systemRows([
+        { ...asked, body: "" },
+        failure,
+        { ...ownMessage(7), body: "A different question" },
+        agentMessage(8),
+      ]),
+    ).toMatchObject([{ retry }]);
+    expect(systemRows([{ ...failure, status: "dismissed" }])).toEqual([]);
     expect(
       systemRows([
         asked,
-        notice(6, "kin-partway:w1"),
-        { ...asked, messageId: "again" as KinMessage["messageId"], seq: 8 },
+        notice(6, "kin-no-reply:w1"),
+        notice(7, "kin-partway:w2"),
+        notice(8, "kin-failed:w3"),
       ]),
-    ).toMatchObject([{ text: "Tech lead didn't reply.", retry: null }]);
-    expect(systemRows([notice(6, "kin-no-reply:w1")])).toMatchObject([{ retry: null, open: null }]);
+    ).toMatchObject([{ retry: null }, { retry: null }, { retry: null }]);
     // A hand-off notice opens the one task or project it names; a list of several opens none.
     const handed = (seq: number, body: string) => ({
       ...notice(seq, `kin-assign-${seq}`),
@@ -688,22 +701,14 @@ describe("rows", () => {
     });
     expect(
       systemRows([
-        handed(9, "Rhea Kapoor added you to P-2 Invented Orbit retainer."),
-        handed(10, "Rhea Kapoor gave you W-7 Invented logo files, due Fri 20 Nov."),
-        handed(11, "Rhea Kapoor gave you 2 tasks:\n• W-8 Invented a\n• W-9 Invented b"),
+        handed(9, "A teammate added you to P-2 Sample retainer."),
+        handed(10, "A teammate gave you W-7 Sample logo files, due Fri 20 Nov."),
+        handed(11, "A teammate gave you 2 tasks:\n• W-8 Sample a\n• W-9 Sample b"),
       ]).map((row) => (row.type === "system" ? row.open : undefined)),
     ).toEqual([
       { key: "P-2", kind: "project", label: "Open project" },
       { key: "W-7", kind: "task", label: "Open task" },
       null,
-    ]);
-    // A picture with no words can't be resent by its words.
-    expect(systemRows([{ ...asked, body: "" }, notice(6, "kin-failed:w1")])).toMatchObject([
-      { retry: null },
-    ]);
-    // The host's own retry answering ends "trying again".
-    expect(systemRows([asked, notice(6, "kin-retrying:w1"), agentMessage(7)])).toMatchObject([
-      { key: "kin-retrying:w1", retry: null },
     ]);
     // The no-agent notice leads with its heading and offers the way to Agents.
     const noAgent = {
@@ -723,13 +728,12 @@ describe("rows", () => {
         { ...notice(6, "kin-level-lowered:e1"), body: "Posted the review\n\nTwo comments." },
       ]),
     ).toMatchObject([{ title: null, text: "Posted the review\n\nTwo comments." }]);
-    // An unexpected withheld reply reads as one short line beside Retry.
     const withheld = {
       ...notice(6, "kin-no-reply:w1"),
-      body: "Tech lead's reply couldn't be posted: Avalon Flow couldn't post it for a reason it didn't expect, and logged why. Ask again, and if this line comes back, tell whoever looks after Avalon Flow.",
+      body: "The lead's reply couldn't be posted: Avalon Flow couldn't post it for a reason it didn't expect, and logged why.",
     };
     expect(systemRows([asked, withheld])).toMatchObject([
-      { text: "Tech lead's reply didn't arrive.", retry: "Is the deploy green?" },
+      { text: "The lead's reply didn't arrive.", retry: null },
     ]);
     // Once the host settles it as having worked, the line goes.
     const healed = {
@@ -737,64 +741,9 @@ describe("rows", () => {
       body: "Tech lead couldn't start: something went wrong. Tried again and it worked.",
     };
     expect(systemRows([asked, healed, agentMessage(7)])).toEqual([]);
-    // Giving up replaces the "trying again" lines before it and is the one that offers Retry.
     expect(
-      systemRows([
-        asked,
-        notice(6, "kin-retrying:w1"),
-        notice(7, "kin-retrying:w2"),
-        notice(8, "kin-failed:w3"),
-        agentMessage(9),
-      ]),
-    ).toMatchObject([{ key: "kin-failed:w3", retry: "Is the deploy green?" }]);
-    expect(
-      systemRows([asked, notice(6, "kin-no-reply:w1"), notice(7, "kin-no-reply:w2")]),
-    ).toMatchObject([{ retry: null }, { retry: "Is the deploy green?" }]);
-    // A failed tap's retry is the card's own tap, so no typed message is offered again.
-    const tap = (seq: number, body: object) =>
-      ({
-        ...asked,
-        messageId: `tap-${seq}`,
-        seq,
-        kind: "widget_action",
-        body: JSON.stringify(body),
-      }) as KinMessage;
-    expect(
-      systemRows([
-        asked,
-        tap(6, { text: 'Tapped "Done" on the reminder "Send the Tidewater Freight quote"' }),
-        notice(7, "kin-retrying:w1"),
-      ]),
-    ).toMatchObject([{ retry: null }]);
-    expect(
-      systemRows([
-        asked,
-        tap(6, { actionId: "choose", text: 'Chose "Yes" on "Ship?"' }),
-        notice(7, "kin-failed:w1"),
-      ]),
-    ).toMatchObject([{ retry: null }]);
-    // A typed message after the tap is the one the failed turn was about.
-    expect(
-      systemRows([
-        tap(4, { text: 'Tapped "Done" on the reminder "Send the quote"' }),
-        asked,
-        notice(7, "kin-failed:w1"),
-      ]),
-    ).toMatchObject([{ retry: "Is the deploy green?" }]);
-    // The host's retry that only updates a card ("Done.") ends "trying again" too.
-    const card = (changeSeq: number) =>
-      agentMessage(3, { body: "", widgetId: KinWidgetId.make("deferral:d1"), changeSeq });
-    const trying = { ...notice(6, "kin-retrying:w1"), changeSeq: 10 };
-    expect(systemRows([card(20), asked, trying])).toMatchObject([{ retry: null }]);
-    expect(systemRows([card(4), asked, trying])).toMatchObject([{ retry: "Is the deploy green?" }]);
-    // A typed message with files is still resent; the host brings its files back.
-    const withFiles = {
-      ...asked,
-      attachments: [{ id: "a1", name: "quote.pdf", mimeType: "application/pdf", sizeBytes: 10 }],
-    } as unknown as KinMessage;
-    expect(systemRows([withFiles, notice(6, "kin-failed:w1")])).toMatchObject([
-      { retry: "Is the deploy green?" },
-    ]);
+      systemRows([asked, notice(5, "kin-retrying:w1"), failure, agentMessage(9)]),
+    ).toMatchObject([{ key: failure.messageId, retry }]);
   });
 
   it("finds the web addresses in one of Kin's own notes, to open as links", () => {

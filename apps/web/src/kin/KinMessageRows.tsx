@@ -666,8 +666,8 @@ export function KinSystemRow(props: {
   readonly body: string;
   /** Opens Settings on Agents, for the notice that no agent is running; null offers nothing. */
   readonly onOpenAgents?: (() => void) | null;
-  /** Sends the owner's unanswered message again; null shows the line alone. */
   readonly onRetry: (() => void) | null;
+  readonly retryDisabled: boolean;
   /** The task or project the notice names, opened in Tasks; null for none. */
   readonly open?: {
     readonly target: KinNoticeOpen;
@@ -754,7 +754,7 @@ export function KinSystemRow(props: {
         </Button>
       )}
       {props.onRetry === null ? null : (
-        <Button size="sm" variant="outline" onClick={props.onRetry}>
+        <Button size="sm" variant="outline" disabled={props.retryDisabled} onClick={props.onRetry}>
           Retry
         </Button>
       )}

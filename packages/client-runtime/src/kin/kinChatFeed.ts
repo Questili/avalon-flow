@@ -4,6 +4,8 @@ import { kinMessageText } from "./kinMessagePage.ts";
 import {
   EnvironmentAuthorizationError,
   KIN_TEXT_LOCALE,
+  KIN_REPLY_FAILURE_PREFIX,
+  type KinMessagesRetryInput,
   KinTaskCardState,
   type EnvironmentId,
   type KinChatHistoryInput,
@@ -263,7 +265,7 @@ export type KinFeedRow =
       /** The notice that no agent is running offers the way to Agents. */
       readonly openAgents: boolean;
       /** The viewer's message to send again when the lead didn't answer it; null offers nothing. */
-      readonly retry: string | null;
+      readonly retry: KinMessagesRetryInput | null;
       /** The task or project a hand-off notice is about, to open from the line; null for none. */
       readonly open: KinNoticeOpen | null;
       /** The Team-room discussion the line names, to open from it; null for none. */
@@ -376,8 +378,6 @@ const kinRelayAfterReading = (relay: NonNullable<KinMessage["relay"]>) =>
 const isSystem = (message: KinMessage) =>
   message.kind === "system" || message.author._tag === "system";
 
-type SystemRow = Extract<KinFeedRow, { readonly type: "system" }>;
-
 /** What a notice opens: a task ("W-7", "M-2") or a project ("P-2"). */
 export type KinNoticeOpen = {
   readonly key: KinRecordKey;
@@ -428,25 +428,10 @@ const retryNotice = (message: KinMessage) =>
 /** The host's notice for a turn that ended without its reply; "trying again" is not one. */
 export const kinFailedTurnNotice = (message: Pick<KinMessage, "messageId">) =>
   FAILED_NOTICES.some((prefix) => message.messageId.startsWith(prefix));
-/**
- * What each retry notice could send again: the viewer's words when the last thing they sent before
- * it was typed. The notice names only its wake-up, so this is the feed's best reading; after a tap
- * it offers nothing, since the host gives a tap back to its card to be tapped again.
- */
-function retryInputs(messages: ReadonlyArray<KinMessage>, personId: KinPersonId | null) {
-  const inputs = new Map<string, string | null>();
-  let last: string | null = null;
-  for (const message of messages) {
-    const own = message.author._tag === "human" && message.author.personId === personId;
-    // Retry resends words, and the host brings back their files; a picture alone has none.
-    if (own && message.kind === "text" && message.status === "posted")
-      last = message.body.trim() === "" ? null : message.body;
-    else if (own && message.kind === "widget_action") last = null;
-    else if (retryNotice(message)) inputs.set(message.messageId, last);
-  }
-  return inputs;
-}
-// "Trying again" stops offering Retry once the agent speaks: the host's own retry worked.
+const retryInput = (message: KinMessage): KinMessagesRetryInput | null =>
+  message.messageId.startsWith(KIN_REPLY_FAILURE_PREFIX) && message.sourceWakeupId !== undefined
+    ? { chatId: message.chatId, noticeId: message.messageId, wakeupId: message.sourceWakeupId }
+    : null;
 const hostRetrying = (message: KinMessage) => message.messageId.startsWith("kin-retrying:");
 // The host rewrites a "trying again" line this way once its retry worked; a healed failure says nothing.
 const healedRetry = (message: KinMessage) =>
@@ -879,27 +864,6 @@ export function buildKinFeedRows(
     rows.push(dayRow(message, key, now));
   };
 
-  const retries = retryInputs(messages, viewer.personId);
-  // A card keeps its place when it changes, so a host retry that only updated one ("Done.") shows
-  // as that card's change coming after the notice.
-  const lastCardChange = visible.reduce(
-    (latest, message) =>
-      message.widgetId === null ? latest : Math.max(latest, message.changeSeq ?? -1),
-    -1,
-  );
-  const cardChangedSince = (notice: KinMessage) =>
-    notice.changeSeq !== undefined && lastCardChange > notice.changeSeq;
-  const openRetries: number[] = [];
-  const closeRetries = (which: (row: SystemRow) => boolean) => {
-    for (let at = openRetries.length - 1; at >= 0; at--) {
-      const index = openRetries[at]!;
-      const row = rows[index] as SystemRow;
-      if (!which(row)) continue;
-      rows[index] = { ...row, retry: null };
-      openRetries.splice(at, 1);
-    }
-  };
-
   // "Trying again" lines since anyone last spoke. The next notice is the latest word on the same
   // unanswered message, so it replaces them and is the only one that offers Retry.
   let retryingRows: number[] = [];
@@ -948,27 +912,20 @@ export function buildKinFeedRows(
       !kinIsBrief(message.body, message.form)
     ) {
       const notice = retryNotice(message);
-      const retry =
-        notice && !(hostRetrying(message) && cardChangedSince(message))
-          ? (retries.get(message.messageId) ?? null)
-          : null;
       if (notice) {
         for (const index of retryingRows) superseded.add(index);
         retryingRows = hostRetrying(message) ? [rows.length] : [];
-        closeRetries(() => true);
       }
-      if (retry !== null) openRetries.push(rows.length);
       const noAgent = message.messageId.startsWith(NO_AGENT_NOTICE);
       rows.push({
         type: "system",
         key: message.messageId,
         message,
-        // The client offers Retry, so the host's "send it again" ask is dropped.
         ...(noAgent
           ? noticeHeading(message.body)
           : { title: null, text: notice ? noticeText(message.body) : message.body }),
         openAgents: noAgent,
-        retry,
+        retry: retryInput(message),
         open: kinNoticeOpen(message),
         discussionId: message.discussionId ?? null,
       });
@@ -977,9 +934,6 @@ export function buildKinFeedRows(
     }
     retryingRows = [];
     const own = message.author._tag === "human" && message.author.personId === viewer.personId;
-    // Writing again answers the notice, so it stops offering to resend.
-    if (own && message.kind === "text" && message.status === "posted") closeRetries(() => true);
-    if (message.author._tag === "agent") closeRetries((row) => hostRetrying(row.message));
     const author = authorKey(message);
     rows.push(
       messageRow(message, {

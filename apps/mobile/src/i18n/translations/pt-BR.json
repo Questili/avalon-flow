@@ -13079,5 +13079,7 @@
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
   "2c6975d322e1d722": ["Checked ", ["time"]],
-  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]]
+  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
+  "e658f8feac9fd34f": "Não é mais possível tentar obter esta resposta novamente.",
+  "735999638a486732": "Não foi possível confirmar a nova tentativa."
 }

@@ -11991,5 +11991,7 @@
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
   "2c6975d322e1d722": ["Checked ", ["time"]],
-  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]]
+  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
+  "e658f8feac9fd34f": "此回复已无法重试。",
+  "735999638a486732": "未能确认重试。"
 }

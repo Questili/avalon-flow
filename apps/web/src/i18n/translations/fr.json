@@ -22673,5 +22673,7 @@
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
   "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
-  "3467c1409ffeabf9": "Retour aux chats"
+  "3467c1409ffeabf9": "Retour aux chats",
+  "e658f8feac9fd34f": "Il n’est plus possible de relancer cette réponse.",
+  "735999638a486732": "Impossible de confirmer la relance."
 }
