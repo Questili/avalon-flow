@@ -29,6 +29,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
+import { msg } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { formatKinTime } from "./kinScreenState.ts";
@@ -115,6 +116,7 @@ export const KIN_CONNECTIONS_COPY = {
   modeRead: "Read",
   modeAsk: "Ask me",
   alwaysAsk: "Sends from your account: always asks you",
+  notJudgedYet: msg("Not judged yet: each call waits for your tap"),
   sendSignInLabel: "Sign in to send",
   sendSignInDetail: "Sign in again to allow sending. Reading keeps working.",
   noTools: "This service lists no tools.",

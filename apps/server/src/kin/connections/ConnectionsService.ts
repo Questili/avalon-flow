@@ -9,6 +9,7 @@ import {
   encodeStoredMarks,
   isUnjudgedTool,
   mergeChangedMarks,
+  needsModelJudgment,
   operationMarkFromTool,
   strictestMode,
   suggestedModeFromMarks,
@@ -1771,7 +1772,7 @@ const make = Effect.gen(function* () {
         const prev = prevByName.get(change.tool.name);
         if (
           prev !== undefined &&
-          isUnjudgedTool(prev.marksJson, prev.ownerMarksJson, alwaysAsk(row, prev.name))
+          needsModelJudgment(prev.marksJson, prev.ownerMarksJson, alwaysAsk(row, prev.name))
         ) {
           return [{ tool: change.tool, digest: pinDigest(change.tool.definition) }];
         }

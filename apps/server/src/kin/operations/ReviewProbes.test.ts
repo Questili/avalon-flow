@@ -817,14 +817,16 @@ describe("Review probes: spaces backbone step 1", () => {
               act: (_person, act) =>
                 Effect.gen(function* () {
                   tappedWidgetId = act.widgetId;
-                  yield* connections.answerAsk({
-                    orgId,
-                    widgetId: act.widgetId,
-                    personId: ownerId,
-                    confirmed: true,
-                    via: "tap",
-                    now: 50,
-                  });
+                  yield* connections
+                    .answerAsk({
+                      orgId,
+                      widgetId: act.widgetId,
+                      personId: ownerId,
+                      confirmed: true,
+                      via: "tap",
+                      now: 50,
+                    })
+                    .pipe(Effect.provideService(SqlClient.SqlClient, sql));
                 }),
               rewrite: () => Effect.die("unused"),
             },

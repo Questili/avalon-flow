@@ -9007,7 +9007,6 @@
   "3467c1409ffeabf9": "Tillbaka till chattar",
   "98445e1881643eb7": "Läs in tidigare aktivitet",
   "4eb6c25012d3cca4": "Turn it on to run it now",
-  "983cd9f2795af201": "Inte bedömt ännu: varje anrop väntar på ditt tryck",
   "6830e0c8c5f82bd5": "Statement passwords",
   "d1781cf975ee2cf7": "Saved for locked bank statements",
   "5ec6e85f61aa9e4d": "To remove one, use Sharing & access in Settings on a device that can manage access.",
@@ -9043,17 +9042,11 @@
       "v": "v"
     }
   ],
-  "fab5426401966a29": "Tillbaka till chatten",
   "d04daddd8fa18b9a": "Chatt",
   "abc750cf24b670c2": "Checking where this question stands…",
   "c9e1130bdf7173dc": "You can't open this question here. It may be settled already, or not shared with you.",
   "437d935b2b76f284": "Couldn't load this question.",
   "be773595ce6b17fd": "Loading this question…",
-  "a51910a198939c9e": "Öppna från en chatt i",
-  "59e07f30e19227d2": "Var en post eller fil som du öppnar från en chatt visas. Gäller på alla dina enheter.",
-  "e91808ffe30aa3d4": "Det gick inte att spara var saker öppnas.",
-  "8467ff4782eb3d00": "Sidopanel",
-  "2843b5e02c1d158e": "Huvudvy",
   "e91952ce5869d80c": "nu",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",
@@ -19084,6 +19077,8 @@
     "-klick eller mittenklick öppnar den i sidopanelen i stället."
   ],
   "18b71ad624469523": "Återställ var subagenter och sidochattar öppnas till standard",
+  "8467ff4782eb3d00": "Sidopanel",
+  "2843b5e02c1d158e": "Huvudvy",
   "67ade6d93560c517": "Skärmläsare",
   "f81a46ae2bdf1781": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
   "d9507e2ba61f5d8a": "Återställ verktygsanrop i chatten till standard",
@@ -22435,8 +22430,6 @@
   "eeb1387135b7fac1": "Tidsgränsen överskreds i väntan på en autentiserad session efter uppstart.",
   "aee0d3fc14ca731a": "Ange en parkopplingstoken för att fortsätta.",
   "819c3ca502415a0b": "Den lokala miljön är inaktiverad.",
-  "e57c6bcaf24ddcb8": "Hur Avalon Flow ser ut och var det du öppnar från en chatt visas.",
-  "ca0ca8ef76cb6e40": "Bara i den här webbläsaren. Dina andra enheter behåller sin egen.",
   "32a8a6575fc8bb32": "Only this machine can connect right now, so this link works only in a browser or app on this machine. To pair a phone or another computer, allow network access first.",
   "3e5e45243ecb88be": "Couldn't load saved passwords.",
   "cf6efdba6cbdf5d6": "Passwords for locked bank statements that Avalon Flow keeps so it can read the next one. The password itself is never shown.",
@@ -22601,5 +22594,12 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "a51910a198939c9e": "Öppna från en chatt i",
+  "59e07f30e19227d2": "Var en post eller fil som du öppnar från en chatt visas. Gäller på alla dina enheter.",
+  "e91808ffe30aa3d4": "Det gick inte att spara var saker öppnas.",
+  "e57c6bcaf24ddcb8": "Hur Avalon Flow ser ut och var det du öppnar från en chatt visas.",
+  "ca0ca8ef76cb6e40": "Bara i den här webbläsaren. Dina andra enheter behåller sin egen.",
+  "fab5426401966a29": "Tillbaka till chatten",
+  "983cd9f2795af201": "Inte bedömt ännu: varje anrop väntar på ditt tryck"
 }

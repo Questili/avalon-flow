@@ -29,7 +29,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { useGT } from "gt-react-native";
+import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -77,8 +77,8 @@ function ConnectionRecord(props: {
   readonly connectionId: KinConnectionId;
 }) {
   const navigation = useNavigation();
-  const gt = useGT();
-  const notJudgedYet = gt`Not judged yet: each call waits for your tap`;
+  const m = useMessages();
+  const notJudgedYet = m(COPY.notJudgedYet);
   const { environmentId, orgId } = props.target;
   const ref = { orgId, connectionId: props.connectionId };
   const detailAtom = kinClient.connection({ environmentId, input: ref });

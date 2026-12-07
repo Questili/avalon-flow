@@ -273,6 +273,22 @@ export const isUnjudgedTool = (
   return parsed.value.sendsMoney === "unsure" || parsed.value.sendsMail === "unsure";
 };
 
+/**
+ * True when an unchanged tool has never reached the decision model yet (no marks or fallback due
+ * to model outage) and should be asked once the model is available.
+ */
+export const needsModelJudgment = (
+  marksJson: string | null,
+  ownerMarksJson: string | null,
+  alwaysAsk: boolean,
+): boolean => {
+  if (alwaysAsk) return false;
+  if (ownerMarksJson !== null && Option.isSome(decodeOwnerMarks(ownerMarksJson))) return false;
+  if (marksJson === null) return true;
+  const parsed = decodeStoredMarks(marksJson);
+  return Option.isNone(parsed) || parsed.value.source === "fallback";
+};
+
 export const operationMarkFromTool = (
   marksJson: string | null,
   ownerMarksJson: string | null,

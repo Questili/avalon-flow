@@ -612,37 +612,37 @@ export const copyAskOperation = Effect.fnUntraced(function* (
   },
 ) {
   const [inserted] = yield* sql<{ opId: string }>`INSERT INTO kin_operations (org_id, op_id, at,
-      operation, mark, actor_kind, actor_id, via, target, status, tapped_by, private_to, args_json)
-    SELECT org_id, ${toAskId}, ${overrides.at}, operation, mark,
-      COALESCE(${overrides.actorKind ?? null}, actor_kind),
-      COALESCE(${overrides.actorId ?? null}, actor_id),
-      COALESCE(${overrides.via ?? null}, via),
-      target, 'held',
-      ${overrides.tappedBy ?? null},
-      private_to, args_json
-    FROM kin_operations
-    WHERE org_id = ${orgId} AND op_id = ${fromAskId}
-    ON CONFLICT (org_id, op_id) DO NOTHING
-    RETURNING op_id AS "opId"`.pipe(Effect.orDie);
+        operation, mark, actor_kind, actor_id, via, target, status, tapped_by, private_to, args_json)
+      SELECT org_id, ${toAskId}, ${overrides.at}, operation, mark,
+        COALESCE(${overrides.actorKind ?? null}, actor_kind),
+        COALESCE(${overrides.actorId ?? null}, actor_id),
+        COALESCE(${overrides.via ?? null}, via),
+        target, 'held',
+        ${overrides.tappedBy ?? null},
+        private_to, args_json
+      FROM kin_operations
+      WHERE org_id = ${orgId} AND op_id = ${fromAskId}
+      ON CONFLICT (org_id, op_id) DO NOTHING
+      RETURNING op_id AS "opId"`;
   if (inserted !== undefined) return;
   yield* sql`INSERT INTO kin_operations (org_id, op_id, at, operation, mark, actor_kind, actor_id,
-      via, target, status, tapped_by, private_to, args_json)
-    SELECT k.org_id, ${toAskId}, ${overrides.at},
-      CASE WHEN c.kind = 'builtin' AND k.tool_name IN ('mail_send', 'mail_reply', 'mail_forward')
-        THEN 'mail.send' ELSE 'mcp:' || k.connection_id || '/' || k.tool_name END,
-      CASE WHEN c.kind = 'builtin' AND k.tool_name IN ('mail_send', 'mail_reply', 'mail_forward')
-        THEN 'sendsMail' ELSE 'sendsMoney' END,
-      COALESCE(${overrides.actorKind ?? null}, 'agent'),
-      COALESCE(${overrides.actorId ?? null}, k.agent_id),
-      COALESCE(${overrides.via ?? null}, 'turn:' || k.wakeup_id),
-      k.connection_id, 'held',
-      ${overrides.tappedBy ?? null},
-      c.person_id, NULL
-    FROM kin_connection_asks k
-    LEFT JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
-    WHERE k.org_id = ${orgId} AND k.ask_id = ${toAskId}
-    ON CONFLICT (org_id, op_id) DO NOTHING`.pipe(Effect.orDie);
-});
+        via, target, status, tapped_by, private_to, args_json)
+      SELECT k.org_id, ${toAskId}, ${overrides.at},
+        CASE WHEN c.kind = 'builtin' AND k.tool_name IN ('mail_send', 'mail_reply', 'mail_forward')
+          THEN 'mail.send' ELSE 'mcp:' || k.connection_id || '/' || k.tool_name END,
+        CASE WHEN c.kind = 'builtin' AND k.tool_name IN ('mail_send', 'mail_reply', 'mail_forward')
+          THEN 'sendsMail' ELSE 'sendsMoney' END,
+        COALESCE(${overrides.actorKind ?? null}, 'agent'),
+        COALESCE(${overrides.actorId ?? null}, k.agent_id),
+        COALESCE(${overrides.via ?? null}, 'turn:' || k.wakeup_id),
+        k.connection_id, 'held',
+        ${overrides.tappedBy ?? null},
+        c.person_id, NULL
+      FROM kin_connection_asks k
+      LEFT JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
+      WHERE k.org_id = ${orgId} AND k.ask_id = ${toAskId}
+      ON CONFLICT (org_id, op_id) DO NOTHING`;
+}, Effect.orDie);
 
 /**
  * Keeps only what says which record changed and which fields moved — never full note/body text,
@@ -701,21 +701,21 @@ export const settleOrInsertAskOperation = Effect.fnUntraced(function* (
   },
 ) {
   const updated = yield* sql<{ opId: string }>`UPDATE kin_operations
-    SET status = ${input.status}, at = ${input.at}, ms = ${input.ms}, error = ${input.error}
-    WHERE org_id = ${input.orgId} AND op_id = ${input.askId}
-    RETURNING op_id AS "opId"`.pipe(Effect.orDie);
+      SET status = ${input.status}, at = ${input.at}, ms = ${input.ms}, error = ${input.error}
+      WHERE org_id = ${input.orgId} AND op_id = ${input.askId}
+      RETURNING op_id AS "opId"`;
   if (updated.length > 0) return;
   yield* sql`INSERT INTO kin_operations (org_id, op_id, at, operation, mark, actor_kind, actor_id,
-      via, target, status, tapped_by, private_to, args_json, ms, error)
-    SELECT k.org_id, k.ask_id, ${input.at},
-      CASE WHEN c.kind = 'builtin' AND k.tool_name IN ('mail_send', 'mail_reply', 'mail_forward')
-        THEN 'mail.send' ELSE 'mcp:' || k.connection_id || '/' || k.tool_name END,
-      CASE WHEN c.kind = 'builtin' AND k.tool_name IN ('mail_send', 'mail_reply', 'mail_forward')
-        THEN 'sendsMail' ELSE 'sendsMoney' END,
-      'agent', k.agent_id, 'turn:' || k.wakeup_id, k.connection_id, ${input.status},
-      k.decided_by, c.person_id, NULL, ${input.ms}, ${input.error}
-    FROM kin_connection_asks k
-    LEFT JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
-    WHERE k.org_id = ${input.orgId} AND k.ask_id = ${input.askId}
-    ON CONFLICT (org_id, op_id) DO NOTHING`.pipe(Effect.orDie);
-});
+        via, target, status, tapped_by, private_to, args_json, ms, error)
+      SELECT k.org_id, k.ask_id, ${input.at},
+        CASE WHEN c.kind = 'builtin' AND k.tool_name IN ('mail_send', 'mail_reply', 'mail_forward')
+          THEN 'mail.send' ELSE 'mcp:' || k.connection_id || '/' || k.tool_name END,
+        CASE WHEN c.kind = 'builtin' AND k.tool_name IN ('mail_send', 'mail_reply', 'mail_forward')
+          THEN 'sendsMail' ELSE 'sendsMoney' END,
+        'agent', k.agent_id, 'turn:' || k.wakeup_id, k.connection_id, ${input.status},
+        k.decided_by, c.person_id, NULL, ${input.ms}, ${input.error}
+      FROM kin_connection_asks k
+      LEFT JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
+      WHERE k.org_id = ${input.orgId} AND k.ask_id = ${input.askId}
+      ON CONFLICT (org_id, op_id) DO NOTHING`;
+}, Effect.orDie);
