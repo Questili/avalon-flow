@@ -86,7 +86,7 @@ export async function workerShell(paths: SessionPaths) {
       if (tokens.length === 1 && tokens[0] === "exit") break;
       if (tokens.length === 1 && tokens[0] === "help") {
         print(
-          'look; click/double-click/right-click/hover x y; scroll x y deltaY; type text; key combo; back; forward; wait ms; reload; open-app; note add/drop/list; say; done; give-up. Actions need --expect "what will happen".',
+          'look; look-closer x y; resumed; click/double-click/right-click/hover x y; scroll x y deltaY; type text; key combo; back; forward; wait ms; reload; open-app; note add/drop/list; say; done; give-up. App actions need --expect "what will happen".',
         );
       } else {
         for (const output of replyLines(await ask(paths, workerInput(tokens)))) print(output);

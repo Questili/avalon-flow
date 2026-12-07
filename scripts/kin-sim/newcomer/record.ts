@@ -36,6 +36,8 @@ type Observation = Pick<
   | "settleCapped"
 >;
 
+const pixels = (frame: Frame) => frame.comparisonPng ?? frame.png;
+
 const realClock = {
   now: () => performance.now(),
   pause: (ms: number) => NodeTimersPromises.setTimeout(ms),
@@ -73,18 +75,22 @@ async function observe(
   async function hasChanged(next: Frame) {
     if (before.address !== next.address) return true;
     if (clicking && target && point && isControl(target)) {
-      if ((await frameChange(before.png, next.png, point)).outside > 0.005) return true;
+      if ((await frameChange(pixels(before), pixels(next), point)).outside > 0.005) return true;
       const afterTarget = await driver.targetAt(point).catch(() => undefined);
       return afterTarget !== undefined && !sameControlState(target, afterTarget);
     }
     if (point && (command === "hover" || clicking))
-      return (await frameChange(before.png, next.png, point)).outside > 0.005;
-    return !before.png.equals(next.png);
+      return (await frameChange(pixels(before), pixels(next), point)).outside > 0.005;
+    return !pixels(before).equals(pixels(next));
   }
   let observed = false;
   while (clock.now() < until) {
     const deadline =
       announceWaits && firstChangeMs === null && !actionError ? Math.min(until, announceAt) : until;
+    if (announceWaits && firstChangeMs === null && !actionError && clock.now() >= announceAt) {
+      waitAnnouncementMs = announceWaits;
+      break;
+    }
     const timeout = Math.max(1, Math.ceil(deadline - clock.now()));
     const next = await driver.look(timeout).catch(() => null);
     if (next) {
@@ -92,7 +98,7 @@ async function observe(
       const now = clock.now();
       if (firstChangeMs === null && (await hasChanged(next)))
         firstChangeMs = Math.round(now - started);
-      if (equalSince === null || !frame.png.equals(next.png)) equalSince = now;
+      if (equalSince === null || !pixels(frame).equals(pixels(next))) equalSince = now;
       frame = next;
       if (
         (doneAt !== null || deliberateWait) &&
@@ -128,7 +134,7 @@ async function observe(
       frame = final;
     }
   }
-  const change = observed ? await frameChange(before.png, frame.png, point) : null;
+  const change = observed ? await frameChange(pixels(before), pixels(frame), point) : null;
   const afterTarget =
     observed && clicking && target && point
       ? await driver.targetAt(point).catch(() => undefined)

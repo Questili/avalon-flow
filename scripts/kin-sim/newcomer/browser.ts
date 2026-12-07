@@ -248,6 +248,12 @@ async function geometry(this: Element): Promise<Geometry> {
           ? this.value
           : undefined,
       checked: this instanceof HTMLInputElement ? this.checked : undefined,
+      editingFocus:
+        document.activeElement === this &&
+        (this instanceof HTMLTextAreaElement ||
+          (this instanceof HTMLElement && this.isContentEditable) ||
+          (this instanceof HTMLInputElement &&
+            /^(text|search|email|tel|url|password|number)$/.test(this.type))),
     }),
   };
 }
@@ -309,11 +315,31 @@ export function pageSurface(
   const view = page.viewportSize();
   if (!view) throw new Error("A fixed viewport is required");
   return {
-    look: async (timeout: number) => ({
-      png: await page.screenshot({ scale: "css", caret: "hide", timeout, style: focusStyle }),
-      address: page.url(),
-      title: await page.title(),
-    }),
+    look: async (timeout: number) => {
+      const started = performance.now();
+      const address = page.url();
+      const [title, focused] = await Promise.all([
+        page.title(),
+        page.evaluate(() => {
+          const element = document.activeElement;
+          if (!element || element === document.body || element === document.documentElement)
+            return false;
+          const style = getComputedStyle(element);
+          return style.outlineStyle !== "none" || style.boxShadow !== "none";
+        }),
+      ]);
+      const remaining = () => Math.max(1, Math.ceil(timeout - (performance.now() - started)));
+      const png = await page.screenshot({ scale: "css", caret: "hide", timeout: remaining() });
+      const comparisonPng = focused
+        ? await page.screenshot({
+            scale: "css",
+            caret: "hide",
+            timeout: remaining(),
+            style: focusStyle,
+          })
+        : undefined;
+      return { png, address, title, ...(comparisonPng ? { comparisonPng } : {}) };
+    },
     act: (input: Input, point: Point | null, timeout: number) =>
       act(page, firstAddress, input, point, timeout),
     targetAt: (point: Point) => targetAt({ page, cdp }, point),

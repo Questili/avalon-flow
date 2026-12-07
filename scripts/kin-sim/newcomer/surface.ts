@@ -1,7 +1,12 @@
 import type { Target, Truth } from "./journal.ts";
 import type { Input, Point, Start } from "./protocol.ts";
 
-export type Frame = { readonly png: Buffer; readonly address: string; readonly title: string };
+export type Frame = {
+  readonly png: Buffer;
+  readonly comparisonPng?: Buffer;
+  readonly address: string;
+  readonly title: string;
+};
 
 export interface Surface {
   readonly look: (timeout: number) => Promise<Frame>;

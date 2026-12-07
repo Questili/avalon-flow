@@ -69,46 +69,63 @@ The gallery's picture browser and historical counts are separate from proof. Rol
 
 ## First-time worker
 
-Use the web pilot to watch a first-time visitor try a task on the real app. The boss gives the worker only the task in plain language. The worker gets only its session folder and the worker commands below. Do not give it the checkout, a shell, a browser debugging port, the simulator controls, or the sibling `truth/` folder. First-time worker is a tool boundary, not a sandbox: the worker harness must enforce that access.
+Use the real app and an invented, isolated seed. The boss checks that each job's starting condition is true, then gives the worker the goal in plain language. Give the worker **only** the restricted `hands shell` prompt and a read-only picture viewer scoped to the PNGs it returns. Do not give it terminal tools, the checkout, session-file access, the simulator controls, or the sibling `truth/` directory. The prompt never executes a line as shell code, but it is not an OS sandbox: the worker harness must enforce its own tool and file access.
 
-From the repository root, the boss starts a named simulator and a fresh session folder outside the checkout. Use invented data and an existing, disposable parent directory. The browser is always headless.
+From the repository root, the boss starts a named simulator and a new session under an existing disposable directory. The browser is always headless.
 
 ```sh
 hands() { node scripts/kin-sim/newcomer/hands.ts "$@"; }
 boss() { node scripts/kin-sim/newcomer/boss.ts "$@"; }
 run=/absolute/disposable/new-session
 node scripts/kin-sim.ts up --instance newcomer
-hands start --instance newcomer --as owner --session "$run" --width 1440 --height 900 --theme light
-boss task-begin --session "$run" --id example --goal "Find where you can change your profile." --best 2
+hands start --instance newcomer --as owner --session "$run" --surface web --temperament hurried --glance
+boss premise --session "$run" --id profile --check "The seeded owner is signed in and can open Settings." --ok
+boss task-begin --session "$run" --id profile --attempt 1 --goal "Find where you can change your profile." --best 2
+hands shell --session "$run"
 ```
 
-Roles are `owner`, `co-owner`, `lead`, and `teammate`. The default is 1440 × 900 in light mode. Pass `--session "$run"` on every command.
+The starter defaults to the web surface, 1440 × 900 in light mode, and a host-only address (`--hide-path`). A boss can opt out with `--show-path`; leave it off for a first-time worker. The seeded roles are `owner`, `co-owner`, `lead` and `teammate`. Stop a session before upgrading the script.
 
-| Worker command                                                                  | What it does                                                       |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `look`                                                                          | Prints only the screenshot path, size, address, and tab title.     |
-| `click <x> <y>`, `double-click <x> <y>`, `right-click <x> <y>`, `hover <x> <y>` | Acts at the screenshot's CSS-pixel coordinates.                    |
-| `type "<text>"`, `key "<combo>"`                                                | Sends text or a key to whatever has focus.                         |
-| `scroll <x> <y> <deltaY>`, `back`, `forward`, `wait <ms>`                       | Scrolls, moves through browser history, or waits up to 15 seconds. |
-| `say "<text>"`, `give-up "<why>"`, `done "<why>"`                               | Records a note or the worker's own verdict without acting.         |
+| Inside the restricted prompt                                                    | What it does                                                                                           |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `look`, `look-closer <x> <y>`                                                   | Returns a picture, or a counted full-resolution crop up to 480 × 320.                                  |
+| `click <x> <y>`, `double-click <x> <y>`, `right-click <x> <y>`, `hover <x> <y>` | Uses viewport coordinates.                                                                             |
+| `type "<text>"`, `key "<combo>"`                                                | Sends text or a key to the focused control.                                                            |
+| `scroll <x> <y> <deltaY>`, `back`, `forward`, `wait <ms>`                       | Scrolls, moves through history, or deliberately waits up to 15 seconds.                                |
+| `reload`, `open-app`                                                            | Reloads this address or returns to the first signed-in app address. Both count as restarts.            |
+| `note add "<line>"`, `note drop <n>`, `note list`                               | Keeps up to 15 notes of up to 160 characters in `notes.md`. Pick a note to drop before adding another. |
+| `say "<text>"`, `done "<why>"`, `give-up "<why>"`, `resumed`                    | Records a remark, a verdict, or that you have returned to your job after an interruption.              |
 
-Every action requires `--expect "<what I think will happen>"` and automatically takes a look. There is no selector, page inspection, or direct navigation command. The pilot follows one tab; new tabs, downloads, and external sites are out of scope.
+App actions require `--expect "<what I think will happen>"` and return an automatic look. `look-closer` counts against the action budget without needing an expectation. Use straight quotes for text containing spaces. There is no selector, page inspection, arbitrary URL input, tab switching, or download command. `help` and `exit` are prompt controls, not worker actions.
 
-The boss can record a hint with `hint --level 1|2|3 --text "..."` (screen, area, control), and finishes the active task with `task-end --id example --result done|gave-up|wrong`. Use `wrong` if the worker says it is done but the task isn't. Run these commands between worker actions.
+### Temperament
 
-- The session's `journal.jsonl` is worker-safe. It records the input and expectation, pictures and addresses before and after, sequence, and wall time.
-- The sibling `truth/<session-name>.jsonl` is boss-only. It joins by sequence and adds pointer target and sampled hit area, the before/after pixel-change share, sampled first-change and settling times, browser errors, failed requests, and simulator rule counters when available. A screen is sampled until it is unchanged for 300 ms, for at most 10 seconds. A deliberate `wait` can run longer and still delivers an after-picture. Short flashes between samples can be missed; pixel changes can also be unrelated to the action.
+- **Calm** (default) leaves every constraint off.
+- **Hurried** announces an unchanged screen after 3 seconds. After “Nothing has changed for 3 seconds,” the worker can wait, repeat the same action, or do something else. The next accepted command records that choice.
+- **Distracted** uses reduced pictures and retains only the newest three worker pictures.
+- Override settings individually: `--glance` / `--no-glance`, `--announce-waits <ms>`, `--job-clock <seconds>`, `--job-actions <n>`, `--recent-screens <n>`. Zero turns a numeric constraint off. The limits start with each attempt. The prompt reports what remains and refuses all worker commands except `done` or `give-up` when either limit runs out. Explicit waits are not interrupted by the announcement timer.
 
-After withdrawing worker access, stop the browser, write the summaries and sheets, then stop the simulator. The summary goes inside the session directory and **contains boss-only diagnostics**. The contact sheet goes into the sibling `truth/` directory.
+A glance downsamples and softens the whole image to about one third of the viewport dimensions. `width` and `height` in the output are the input coordinate space; use their ratio to the reported `imageWidth` and `imageHeight` to map a point in a glance. A closer picture reports its `origin`; add it to the crop's pixel coordinates. Pruning never deletes the boss's pictures.
+
+### Boss evidence
+
+Pass `--session "$run"` to each command. Use `premise --id <id> --check "<text>" --ok|--bad` after checking the seed. Missing premises produce a warning at `task-begin`. Record hints with `hint --level 1|2|3 --text "<text>"` (screen, area, control). Close each attempt with `task-end --id <id> --result done|gave-up|wrong`; retry that ID with a new `--attempt` number. `mark-start --seq <n>` marks the first relevant counted action in an attempt, including after it ends. The job's cost of crossing counts actions after the previous job ended and strictly before that action; a missing mark is not a zero.
+
+Simulate an interruption separately on the isolated instance, then use `boss interrupt --text "<what arrived>"`. The next worker command prints the interruption before its normal output. The boss command itself does not change the app. The summary measures from delivery until the worker returns to the address it left or says `resumed`.
+
+- Worker-side `journal.jsonl` records settings on the first row, commands, expectations, picture paths, visible addresses, sequence, and wall time.
+- Boss-only `truth/<session-name>.jsonl` joins by sequence and adds full addresses and pictures, pointer target and hit area, pixel differences, first-change and settling times, console/request errors, and simulator rule hits. A swallowed click landed on a control but did not change the address, control state, or more than 0.5% of pixels outside a 40 px pointer radius. The timing and change comparison omit the pointer marker and suppress outline and Tailwind focus rings; original pictures retain the focus decoration. Short flashes between samples can be missed, and background changes can count. Back after a level-2 or level-3 hint in the same attempt is a hinted back, not a reversal.
+
+Optionally run `boss audit-worker --transcript <file> --session "$run"` on the worker's actual tool transcript. It reads Claude Code JSONL assistant `message.content` blocks of type `tool_use`, or flat rows with `name` and `input`. It accepts a normalized `hands` tool with `input.line` from the restricted prompt, a standalone `Bash` command of the form `hands … --session <absolute session dir>` without shell operators or expansion, and `Read` / `ViewImage` with `input.file_path` naming a worker PNG directly inside the session. It flags other calls rather than assuming an unknown wrapper is safe. It cannot reconstruct unlogged actions or detect a transcript that omitted calls; compare the checked count with the source harness.
+
+After withdrawing worker access, stop the browser and generate the summaries and sheets. Summary files in the session contain boss-only diagnostics. Sheets go into `truth/`, one per attempt unless split into numbered parts to stay under 6,000 px. The summary counts impatient repeats when the same pointer action returns to the same coordinates within 10 seconds in the same attempt. It reports what changed, not whether the outcome satisfied the expectation.
 
 ```sh
 hands stop --session "$run"
 boss summary --session "$run"
-boss sheet --session "$run" --task example
+boss sheet --session "$run" --task profile
 node scripts/kin-sim.ts down --instance newcomer
 ```
-
-The summaries list each action's expectation and observed change, not a judgment of whether it met the expectation. Look at the screenshots and make that judgment yourself.
 
 ## Other capture lanes
 

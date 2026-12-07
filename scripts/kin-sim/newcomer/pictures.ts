@@ -7,8 +7,8 @@ import type { Point } from "./protocol.ts";
 type Size = { readonly width: number; readonly height: number };
 
 export async function glancePicture(png: Buffer, view: Size) {
-  const width = Math.round(view.width / 3);
-  const height = Math.round(view.height / 3);
+  const width = Math.max(1, Math.round(view.width / 3));
+  const height = Math.max(1, Math.round(view.height / 3));
   return {
     png: await sharp(png)
       .resize(width, height, { fit: "fill", kernel: "mks2013" })
@@ -44,7 +44,8 @@ export function workerPictures(dir: string, limit: number) {
     },
     async keep(current: string | undefined) {
       if (current && visible.delete(current)) visible.add(current);
-      while (limit && visible.size > limit) {
+      if (!limit) return;
+      while (visible.size > limit) {
         const oldest = visible.values().next().value!;
         if (NodePath.dirname(oldest) !== dir)
           throw new Error("Refusing to prune any non-worker picture");
