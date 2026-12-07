@@ -11,6 +11,7 @@ import {
   type KinSeenByMember,
 } from "@t3tools/client-runtime/kin/kinSeenBy";
 import type { EnvironmentId, KinChatId } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import type { Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import { useEffect, useState } from "react";
@@ -43,8 +44,9 @@ export function KinTypingLine(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a mark lapses with no event from the host; one timer per lapse, never a repeating clock
   useEffect(() => {
     if (lapse === null) return;
-    const timer = setTimeout(() => setClock({ typing, now: kinNowMs() }), lapse + 1);
-    return () => clearTimeout(timer);
+    return scheduleKinBounded({ delayMs: lapse + 1, maxRuns: 1 }, () =>
+      setClock({ typing, now: kinNowMs() }),
+    );
   }, [lapse, typing]);
   const text = kinTypingText(
     kinTypingView({

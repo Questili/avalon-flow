@@ -28,7 +28,7 @@ describe("kinChatQuiet", () => {
 
     // A busy minute: typing every second and a read batch every two, from three people.
     for (let second = 0; second < 60; second++) {
-      const at = new Date(Date.UTC(2026, 11, 8, 10, 0, second)).toISOString();
+      const at = `2026-12-08T10:00:${String(second).padStart(2, "0")}.000Z`;
       apply({ _tag: "typing", memberId: `m${second % 3}` as never, typing: true }, at);
       if (second % 2 === 0)
         apply(
