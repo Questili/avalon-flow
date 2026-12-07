@@ -126,18 +126,22 @@ export function KinMyDevices(props: KinDevicesTarget & { readonly owner?: boolea
             description: gt`To remove one, use Sharing & access in Settings on a device that can manage access.`,
           }
         : {})}
-      action={
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={busy}
-          aria-busy={busy}
-          onClick={() => void makeLink()}
-        >
-          <PlusIcon />
-          {KIN_DEVICES_COPY.link}
-        </Button>
-      }
+      {...(props.owner === true
+        ? {}
+        : {
+            action: (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={busy}
+                aria-busy={busy}
+                onClick={() => void makeLink()}
+              >
+                <PlusIcon />
+                {KIN_DEVICES_COPY.link}
+              </Button>
+            ),
+          })}
       problem={(made === null ? problem : null) ?? removal.problem}
     >
       <KinDeviceRows
@@ -258,7 +262,7 @@ function useDeviceRemoval(target: KinDevicesTarget, mine: boolean, owner: boolea
     if (!AsyncResult.isSuccess(result))
       setProblem(
         owner
-          ? kinFailureText(squashAtomCommandFailure(result), "Couldn't remove that device.", {
+          ? kinFailureText(squashAtomCommandFailure(result), gt`Couldn't remove that device.`, {
               refused: gt`This device isn't allowed to remove your devices. Use one that can manage access.`,
             })
           : kinRemoveDeviceProblem(squashAtomCommandFailure(result)),

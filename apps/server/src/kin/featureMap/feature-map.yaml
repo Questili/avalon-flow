@@ -1407,11 +1407,11 @@ features:
     name: Saved statement passwords, and forgetting one
     tab: settings
     web: [settings, section:Connections, button:Statement passwords]
-    roles: { owner: web, co_owner: none, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
       Lists each bank account whose statement password Avalon Flow keeps, with when it was saved and never
       the password, each with Forget; the confirmation says the password is asked for again with the
-      next statement. Only the owner sees the row; the phone has no screen for it yet.
+      next statement. Only the owner or a co-owner sees the row; the phone has no screen for it yet.
     proof:
       - apps/web/src/kin/settings/KinStatementPasswordsSection.browser.test.tsx
 
@@ -1540,8 +1540,8 @@ features:
   - id: briefs
     name: Your briefs, when the morning brief, afternoon check-in and evening summary come
     tab: settings
-    web: [settings, section:Briefs, dialog:Morning brief]
-    phone: [SettingsKin, section:Briefs, KinBriefForm]
+    web: [settings, section:Your check-ins, dialog:Morning check-in]
+    phone: [SettingsKin, section:Your check-ins, KinBriefForm]
     form: true
     roles: { owner: both, co_owner: none, lead: none, member: none }
     note: >-

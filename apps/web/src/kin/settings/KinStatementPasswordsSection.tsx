@@ -5,7 +5,7 @@ import {
   kinFailureText,
 } from "@t3tools/client-runtime/kin/kinAnswers";
 import { formatKinTime } from "@t3tools/client-runtime/kin/kinScreenState";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { KinStatementPasswordsResult } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import * as Option from "effect/Option";
@@ -13,6 +13,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinConfirm } from "../KinConfirm";
 import { kinClient } from "../kinClient";
@@ -39,6 +40,7 @@ const IDLE = Atom.make(
 
 /** The owner's saved statement passwords as Connections lists them; null when not theirs to see. */
 export function useKinStatementPasswords(target: KinWorkTarget) {
+  const gt = useGT();
   const { environmentId, orgId } = target;
   const permission = useAtomValue(
     kinClient.statementPasswordsList.permissionStateAtom(environmentId),
@@ -52,7 +54,7 @@ export function useKinStatementPasswords(target: KinWorkTarget) {
   const result = useAtomValue(atom);
   const refresh = useAtomRefresh(atom);
   const failure = AsyncResult.isFailure(result)
-    ? kinFailure(squashAtomCommandFailure(result), "Couldn't load saved passwords.")
+    ? kinFailure(squashAtomCommandFailure(result), gt`Couldn't load saved passwords.`)
     : null;
   return {
     hidden: permission === "refused" || failure?.kind === "refused",
@@ -87,11 +89,15 @@ export function KinStatementPasswordsSection(props: KinWorkTarget) {
     if (!AsyncResult.isSuccess(answer)) {
       setProblem(
         kinFailureText(squashAtomCommandFailure(answer), gt`Couldn't forget that password.`, {
-          refused: gt`Only the owner can forget a saved statement password.`,
+          refused: gt`Only the owner or a co-owner can forget a saved statement password.`,
         }),
       );
     }
-    read.refresh();
+    await executeAtomQuery(
+      appAtomRegistry,
+      kinClient.statementPasswords({ environmentId, input: { orgId } }),
+      { refresh: true, reportFailure: false },
+    );
     setForgetting((held) => {
       const next = new Set(held);
       next.delete(account.account);
@@ -121,12 +127,12 @@ export function KinStatementPasswordsSection(props: KinWorkTarget) {
           <KinSettingsRow
             key={account.account}
             title={account.label}
-            detail={gt`Saved ${formatKinTime(new Date(account.rememberedAt), now)}`}
+            detail={gt`Saved ${{ when: formatKinTime(new Date(account.rememberedAt), now) }}`}
             control={
               <Button
                 size="xs"
                 variant="ghost"
-                aria-label={gt`Forget the password for ${account.label}`}
+                aria-label={gt`Forget the password for ${{ account: account.label }}`}
                 onClick={() => setAsked(account)}
               >
                 {gt`Forget`}
@@ -144,7 +150,7 @@ export function KinStatementPasswordsSection(props: KinWorkTarget) {
           asked === null
             ? null
             : {
-                title: gt`Forget the password for ${asked.label}?`,
+                title: gt`Forget the password for ${{ account: asked.label }}?`,
                 detail: gt`You'll be asked for the password the next time a statement from this account arrives.`,
                 action: gt`Forget`,
                 destructive: true,

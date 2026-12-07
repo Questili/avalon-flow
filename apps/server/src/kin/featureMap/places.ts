@@ -2017,6 +2017,24 @@ export const KIN_PLACES = [
     "form": true
   },
   {
+    "id": "statement-passwords",
+    "name": "Saved statement passwords, and forgetting one",
+    "web": [
+      "settings",
+      "section:Connections",
+      "button:Statement passwords"
+    ],
+    "phone": [],
+    "roles": {
+      "owner": "web",
+      "co_owner": "web",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Lists each bank account whose statement password Avalon Flow keeps, with when it was saved and never the password, each with Forget; the confirmation says the password is asked for again with the next statement. Only the owner or a co-owner sees the row; the phone has no screen for it yet.",
+    "form": false
+  },
+  {
     "id": "developer-panel",
     "name": "Developer mode, what Avalon Flow's rules stopped and why a reply, notification or scheduled run didn't happen",
     "web": [
@@ -2162,12 +2180,12 @@ export const KIN_PLACES = [
     "name": "Your briefs, when the morning brief, afternoon check-in and evening summary come",
     "web": [
       "settings",
-      "section:Briefs",
-      "dialog:Morning brief"
+      "section:Your check-ins",
+      "dialog:Morning check-in"
     ],
     "phone": [
       "SettingsKin",
-      "section:Briefs",
+      "section:Your check-ins",
       "KinBriefForm"
     ],
     "roles": {

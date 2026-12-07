@@ -106,6 +106,9 @@ describe("the owner's own devices", () => {
     await using _screen = await render(screen());
     await expect.element(page.getByText(/^This browser · /)).toBeVisible();
     await expect
+      .element(page.getByRole("button", { name: "Link a device" }))
+      .not.toBeInTheDocument();
+    await expect
       .element(page.getByRole("button", { name: "Remove Studio laptop" }))
       .not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Remove Rhea's invented phone" }));
