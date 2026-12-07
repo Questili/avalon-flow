@@ -88,7 +88,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinWorkList";
 import { Link, useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -237,18 +237,6 @@ const PAGE_FRAME = {
   ),
 };
 type KinItemFrame = typeof SHEET_FRAME | typeof PAGE_FRAME;
-
-const NO_ITEM: ReturnType<typeof kinClient.workItem> = Atom.make(AsyncResult.initial());
-
-/** Whether the record open by key is a task or a list entry, once its read has answered. */
-export function useKinOpenedKind(target: KinWorkTarget, key: KinRecordKey | null) {
-  const { environmentId, orgId } = target;
-  const result = useAtomValue(
-    key === null ? NO_ITEM : kinClient.workItem({ environmentId, input: { orgId, key } }),
-  );
-  const item = Option.getOrNull(AsyncResult.value(result));
-  return item === null ? "unknown" : item.list === undefined ? "task" : "entry";
-}
 
 const focusOnMount = (node: HTMLElement | null) => node?.focus({ preventScroll: true });
 

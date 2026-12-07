@@ -55,7 +55,7 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 import { ArrowLeftIcon, PlusIcon, SearchIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 
 import {
   WorkspaceBreadcrumb,
@@ -71,14 +71,6 @@ import { useMediaQuery } from "../hooks/useMediaQuery";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { toastManager } from "../components/ui/toast";
 import { useKinExportList } from "./KinMarketing";
-import { KinDocPage } from "./KinDocPage";
-import { KinDocsList } from "./KinDocsList";
-import { KinSubscriptionsPage } from "./KinSubscriptions";
-import { KinBillsPage } from "./KinBills";
-import { KinSearchDialog } from "./KinSearchDialog";
-import { KinWorkClientPage, KinWorkClientsList, KinWorkProjectsTab } from "./KinWorkClients";
-import { KinDealNewDialog, KinDealsTab } from "./KinDeals";
-import { KinDealPage } from "./KinDealPage";
 import { useKinSectionOn, useKinShell } from "./useKinShell";
 import {
   kinSectionNamed,
@@ -89,24 +81,15 @@ import {
   kinSectionOffNotice,
   type KinSectionId,
 } from "@t3tools/client-runtime/kin/kinShell";
-import { KinImportView } from "./KinImport";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
 import { KIN_DEALS, kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import type { KinWorkRef } from "@t3tools/client-runtime/kin/kinWork";
-import { KinWorkDates } from "./KinWorkDates";
 import {
   KIN_WORK_FORM_COPY,
   type KinClientDraftKind,
 } from "@t3tools/client-runtime/kin/kinWorkForms";
-import { KinClientDialog, KinProjectDialog } from "./KinWorkForms";
 import { useKinOwnerLevel, useKinSeesClients } from "./useKinOwnerLevel";
-import { KinWorkItemSheet, useKinOpenedKind } from "./KinWorkItemSheet";
-import { KinWorkListPage } from "./KinWorkLists";
-import { KinMoneyPage, KinSendStatementButton, useKinMoneyPageTitle } from "./KinMoneyPages";
-import { KinMoneyActions, KinWorkMoney } from "./KinWorkMoney";
-import { KinWorkNewDialog } from "./KinWorkNewDialog";
 import { KinWorkNotice, KinWorkRowSkeletons, KinLoadFailed } from "./KinWorkParts";
-import { KinWorkProjectPage } from "./KinWorkProjects";
 import { KinWorkTaskList } from "./KinWorkTasks";
 import { kinClient, retryKinAccess } from "./kinClient";
 import { openKinDoc } from "./KinFilePreview";
@@ -124,8 +107,36 @@ import {
 import { openKinMemoryInstead } from "./kinSettingsAddress";
 import { kinListsOf, useKinAskAgent, useKinLists } from "./useKinMoney";
 import { useKinDestinations } from "./useKinPlaces";
+import { useKinMoneyPageTitle } from "./useKinMoneyPageTitle";
+import { KinLoadingLine } from "./KinPageLine";
+import {
+  KinDocPage,
+  KinDocsList,
+  KinSubscriptionsPage,
+  KinBillsPage,
+  KinSearchDialog,
+  KinWorkClientPage,
+  KinWorkClientsList,
+  KinWorkProjectsTab,
+  KinDealNewDialog,
+  KinDealsTab,
+  KinDealPage,
+  KinImportView,
+  KinWorkDates,
+  KinClientDialog,
+  KinProjectDialog,
+  KinWorkItemSheet,
+  KinWorkListPage,
+  KinMoneyPage,
+  KinSendStatementButton,
+  KinMoneyActions,
+  KinWorkMoney,
+  KinWorkNewDialog,
+  KinWorkProjectPage,
+} from "./kinPlacePanels";
 import {
   kinWorkLiveAtom,
+  useKinOpenedKind,
   useKinWork,
   useKinWorkChanges,
   useKinWorkChoices,
@@ -673,15 +684,19 @@ export function KinPlaceView({
             <SearchIcon />
           </Button>
           {place === "money" && !opening && state._tag === "ready" ? (
-            <KinMoneyActions
-              {...props}
-              live={state.live}
-              stale={state.stale}
-              lists={moneyLists}
-              onOpenKey={setOpenKey}
-            />
+            <Suspense fallback={null}>
+              <KinMoneyActions
+                {...props}
+                live={state.live}
+                stale={state.stale}
+                lists={moneyLists}
+                onOpenKey={setOpenKey}
+              />
+            </Suspense>
           ) : moneyWhere?.money === "bank" ? (
-            <KinSendStatementButton {...props} />
+            <Suspense fallback={null}>
+              <KinSendStatementButton {...props} />
+            </Suspense>
           ) : place === "tasks" && addTask !== null ? (
             // Nothing can be saved without the host, so it waits greyed.
             <Button size="sm" disabled={!hostLinked} onClick={() => addTask(KIN_WORK_NO_DRAFT)}>
@@ -1093,11 +1108,13 @@ export function KinPlaceView({
           <KinWorkRowSkeletons />
         </div>
       ) : importing ? (
-        <KinImportView
-          {...props}
-          directory={directory.names}
-          onOpenDeals={seesDeals ? () => onTab("deals") : null}
-        />
+        <Suspense fallback={<KinWorkRowSkeletons />}>
+          <KinImportView
+            {...props}
+            directory={directory.names}
+            onOpenDeals={seesDeals ? () => onTab("deals") : null}
+          />
+        </Suspense>
       ) : (
         <div className="flex min-h-0 flex-1">
           {/* A record under a place taken away says for itself that it isn't theirs; no list beside it. */}
@@ -1109,7 +1126,7 @@ export function KinPlaceView({
                   : "flex min-h-0 w-96 shrink-0 flex-col border-e border-border"
               }
             >
-              {placeList()}
+              <Suspense fallback={<KinWorkRowSkeletons />}>{placeList()}</Suspense>
             </div>
           )}
           {!opening ? null : (
@@ -1125,7 +1142,7 @@ export function KinPlaceView({
               {record === null ? null : (
                 <div className={taskPage ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col"}>
                   <KinSectionOffNote line={offLine(recordSection(record))} />
-                  {recordView(record)}
+                  <Suspense fallback={<KinWorkRowSkeletons />}>{recordView(record)}</Suspense>
                 </div>
               )}
               {taskPage && openKey !== null ? (
@@ -1134,98 +1151,107 @@ export function KinPlaceView({
                   {kinIsDealKey(openKey) ? null : (
                     <KinSectionOffNote line={offLine(kinSectionOf({ key: openKey }))} />
                   )}
-                  {task(openKey, wide ? "pane" : "page", fromRecord, () => setOpenKey(null))}
+                  <Suspense fallback={<KinWorkRowSkeletons />}>
+                    {task(openKey, wide ? "pane" : "page", fromRecord, () => setOpenKey(null))}
+                  </Suspense>
                 </>
               ) : null}
             </section>
           )}
         </div>
       )}
-      {!searching ? null : (
-        <KinSearchDialog
-          {...props}
-          onClose={() => onDialog(null)}
-          // Whatever a hit opens takes the dialog's place in the address.
-          onOpen={(hit) => {
-            const away = kinSearchDialogPlace({ place, tab }, hit);
-            if (away !== null) onLeave(away);
-            else if (hit.kind === "docs") openDoc(hit.key, hit.section?.id);
-            else if (hit.kind === "clients") openClient(hit.key);
-            else if (hit.kind === "projects") openProject(hit.key);
-            else if (hit.kind === "memory") openKinMemoryInstead(router.history, hit.title, "open");
-            // A contact has no page of its own: its client's opens.
-            else if (hit.clientKey !== null) openClient(hit.clientKey);
-            // A money entry opens on its sheet.
-            else setOpenKey(hit.key);
-          }}
-        />
-      )}
-      {openKey === null || !ready || taskPage
-        ? null
-        : task(openKey, "sheet", fromList, () => setOpenKey(null))}
-      {adding?.type === "task" && dialog === "new" ? (
-        <KinWorkNewDialog
-          {...props}
-          directory={directory}
-          choices={pickers ? taskChoices : null}
-          start={adding.draft}
-          onAdded={(key) => {
-            const fromDeal = adding.draft.deal != null;
-            setAdding(null);
-            // Added from a client, project or deal, it shows up there: the record stays put.
-            if (record === null && !fromDeal) setOpenKey(key);
-            else onDialog(null);
-          }}
-          onClose={() => {
-            setAdding(null);
-            onDialog(null);
-          }}
-        />
-      ) : adding?.type === "client" ? (
-        <KinClientDialog
-          {...props}
-          editing={null}
-          start={adding.start}
-          onSaved={(key) => {
-            setAdding(null);
-            openClient(key);
-          }}
-          onOpenExisting={(key) => {
-            setAdding(null);
-            openClient(key);
-          }}
-          onClose={() => setAdding(null)}
-        />
-      ) : adding?.type === "deal" ? (
-        <KinDealNewDialog
-          {...props}
-          party={adding.party}
-          choices={choices}
-          directory={directory}
-          onAdded={(key) => {
-            setAdding(null);
-            setOpenKey(key);
-          }}
-          onClose={() => setAdding(null)}
-        />
-      ) : adding?.type === "project" ? (
-        <KinProjectDialog
-          {...props}
-          editing={null}
-          party={adding.party ?? null}
-          choices={choices}
-          directory={directory}
-          onSaved={(key) => {
-            setAdding(null);
-            openProject(key);
-          }}
-          onOpenExisting={(key) => {
-            setAdding(null);
-            openProject(key);
-          }}
-          onClose={() => setAdding(null)}
-        />
-      ) : null}
+      <Suspense fallback={<KinLoadingLine />}>
+        {!searching ? null : (
+          <KinSearchDialog
+            {...props}
+            onClose={() => onDialog(null)}
+            // Whatever a hit opens takes the dialog's place in the address.
+            onOpen={(hit) => {
+              const away = kinSearchDialogPlace({ place, tab }, hit);
+              if (away !== null) onLeave(away);
+              else if (hit.kind === "docs") openDoc(hit.key, hit.section?.id);
+              else if (hit.kind === "clients") openClient(hit.key);
+              else if (hit.kind === "projects") openProject(hit.key);
+              else if (hit.kind === "memory")
+                openKinMemoryInstead(router.history, hit.title, "open");
+              // A contact has no page of its own: its client's opens.
+              else if (hit.clientKey !== null) openClient(hit.clientKey);
+              // A money entry opens on its sheet.
+              else setOpenKey(hit.key);
+            }}
+          />
+        )}
+      </Suspense>
+      <Suspense fallback={<KinLoadingLine />}>
+        {openKey === null || !ready || taskPage
+          ? null
+          : task(openKey, "sheet", fromList, () => setOpenKey(null))}
+      </Suspense>
+      <Suspense fallback={<KinLoadingLine />}>
+        {adding?.type === "task" && dialog === "new" ? (
+          <KinWorkNewDialog
+            {...props}
+            directory={directory}
+            choices={pickers ? taskChoices : null}
+            start={adding.draft}
+            onAdded={(key) => {
+              const fromDeal = adding.draft.deal != null;
+              setAdding(null);
+              // Added from a client, project or deal, it shows up there: the record stays put.
+              if (record === null && !fromDeal) setOpenKey(key);
+              else onDialog(null);
+            }}
+            onClose={() => {
+              setAdding(null);
+              onDialog(null);
+            }}
+          />
+        ) : adding?.type === "client" ? (
+          <KinClientDialog
+            {...props}
+            editing={null}
+            start={adding.start}
+            onSaved={(key) => {
+              setAdding(null);
+              openClient(key);
+            }}
+            onOpenExisting={(key) => {
+              setAdding(null);
+              openClient(key);
+            }}
+            onClose={() => setAdding(null)}
+          />
+        ) : adding?.type === "deal" ? (
+          <KinDealNewDialog
+            {...props}
+            party={adding.party}
+            choices={choices}
+            directory={directory}
+            onAdded={(key) => {
+              setAdding(null);
+              setOpenKey(key);
+            }}
+            onClose={() => setAdding(null)}
+          />
+        ) : adding?.type === "project" ? (
+          <KinProjectDialog
+            {...props}
+            editing={null}
+            party={adding.party ?? null}
+            choices={choices}
+            directory={directory}
+            onSaved={(key) => {
+              setAdding(null);
+              openProject(key);
+            }}
+            onOpenExisting={(key) => {
+              setAdding(null);
+              openProject(key);
+            }}
+            onClose={() => setAdding(null)}
+          />
+        ) : null}
+      </Suspense>
     </>
   );
 }
