@@ -61,6 +61,8 @@ export type KinOutboxEntry = KinOutboxRecord & {
   readonly state: "waiting" | "sending" | "failed" | "sent";
   /** The host's message once acked; shown until the stream carries its own copy. */
   readonly sent: KinMessage | null;
+  /** The last try got no answer in time, or the host couldn't take it: it isn't on its way now. */
+  readonly unanswered?: boolean;
 };
 
 export type KinSendOutcome =
@@ -156,6 +158,9 @@ export function kinPendingStatus(
   if (entry.state === "failed")
     return { kind: "failed", text: `Not sent: ${entry.error ?? "refused"}` };
   if (entry.state === "sending") return { kind: "sending", text: KIN_OUTBOX_STATUS.sending };
+  // Nothing is in flight after a try that failed, so it doesn't say "Sending…" until the next.
+  if (connected && entry.unanswered === true)
+    return { kind: "stuck", text: KIN_OUTBOX_STATUS.stuck };
   const written = Date.parse(entry.createdAt);
   const stuckInMs = Number.isNaN(written) ? 0 : written + KIN_OUTBOX_STUCK_MS - now;
   if (stuckInMs <= 0) return { kind: "stuck", text: KIN_OUTBOX_STATUS.stuck };
@@ -255,7 +260,9 @@ export function createKinOutbox(options: KinOutboxOptions) {
       const others = await othersIn();
       const records = [...entries.values()]
         .filter((entry) => entry.state !== "sent")
-        .map(({ state: _state, sent: _sent, ...record }) => encodeRecord(record));
+        .map(({ state: _state, sent: _sent, unanswered: _unanswered, ...record }) =>
+          encodeRecord(record),
+        );
       await options.storage.save(JSON.stringify({ version: 1, entries: [...others, ...records] }));
     };
     writes = writes.then(save, save);
@@ -296,15 +303,34 @@ export function createKinOutbox(options: KinOutboxOptions) {
       })
       .catch((error) => warn("[kin-outbox] load failed", error)));
 
+  // A reply that comes after the page stopped waiting still settles the entry: an ack posts it, a
+  // refusal fails it for good. A retry under the same id may be in flight; the host dedupes it.
+  const settleLate = (clientMessageId: string, outcome: KinSendOutcome) => {
+    const current = entries.get(clientMessageId);
+    if (current === undefined || current.state === "sent" || outcome._tag === "offline") return;
+    if (outcome._tag === "sent")
+      set({ ...current, state: "sent", error: null, sent: outcome.message, unanswered: false });
+    else if (current.state !== "failed")
+      set({ ...current, state: "failed", error: outcome.message, unanswered: false });
+    void persist();
+  };
+
   const sendWithTimeout = (entry: KinOutboxEntry): Promise<KinSendOutcome> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let timedOut = false;
     const timeout = new Promise<KinSendOutcome>((resolve) => {
-      timer = setTimeout(() => resolve(TIMED_OUT), sendTimeoutMs);
+      timer = setTimeout(() => {
+        timedOut = true;
+        resolve(TIMED_OUT);
+      }, sendTimeoutMs);
     });
     const sent = options
       .send(entry)
       .catch(classifyKinSendFailure)
       .finally(() => clearTimeout(timer));
+    void sent.then((outcome) => {
+      if (timedOut) settleLate(entry.clientMessageId, outcome);
+    });
     return Promise.race([sent, timeout]);
   };
 
@@ -314,20 +340,22 @@ export function createKinOutbox(options: KinOutboxOptions) {
     entry.author === options.identity(entry.environmentId);
 
   const deliverOne = async (entry: KinOutboxEntry): Promise<"next" | "stop"> => {
-    set({ ...entry, state: "sending", attempted: true });
+    set({ ...entry, state: "sending", attempted: true, unanswered: false });
     // On disk before the host can see it, so a restart never offers to delete a posted message.
     if (entry.attempted !== true) await persist();
     const outcome = await sendWithTimeout(entry);
     const current = entries.get(entry.clientMessageId);
     // Discarded while in flight, or a duplicate ack for an entry that already settled.
     if (current === undefined || current.state === "sent") return "next";
+    // An earlier try's late refusal already failed it; no answer now doesn't undo that.
+    if (current.state === "failed" && outcome._tag === "offline") return "next";
     switch (outcome._tag) {
       case "sent":
         set({ ...current, state: "sent", error: null, sent: outcome.message });
         await persist();
         return "next";
       case "offline":
-        set({ ...current, state: "waiting" });
+        set({ ...current, state: "waiting", unanswered: true });
         return "stop";
       case "rejected":
         set({ ...current, state: "failed", error: outcome.message });

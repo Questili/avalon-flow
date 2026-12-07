@@ -319,6 +319,56 @@ describe("kinOutbox", () => {
     }
   });
 
+  it("stops saying Sending… once a send times out, and fails it when the refusal comes late", async () => {
+    vi.useFakeTimers();
+    try {
+      const host = makeHost();
+      host.setOnline(true);
+      // The host answers only after the page gave up waiting, and it refuses.
+      let answer: (outcome: KinSendOutcome) => void = () => {};
+      const { outbox, chat } = setup(
+        host,
+        makeStorage(),
+        () => new Promise((resolve) => (answer = resolve)),
+      );
+      await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+      const delivery = outbox.deliver(ENV);
+      await vi.advanceTimersByTimeAsync(30_000);
+      await delivery;
+      const now = Date.parse("2026-11-08T09:00:31.000Z");
+      // Connected, nothing in flight: the row says it wasn't sent and offers Try again.
+      expect(kinPendingStatus(chat()[0]!, true, now)).toEqual({
+        kind: "stuck",
+        text: "Not sent yet",
+      });
+
+      answer({ _tag: "rejected", message: "you can't post here" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(chat()[0]?.state).toBe("failed");
+      expect(kinPendingStatus(chat()[0]!, true, now).text).toBe("Not sent: you can't post here");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says not sent, not Sending…, after a send the host couldn't take, until it tries again", async () => {
+    const host = makeHost();
+    host.setOnline(true);
+    let busy = true;
+    const { outbox, chat } = setup(host, makeStorage(), (record) =>
+      busy ? Promise.resolve({ _tag: "offline" }) : host.send(record),
+    );
+    await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+    await outbox.deliver(ENV);
+    const now = Date.parse("2026-11-08T09:00:05.000Z");
+    expect(kinPendingStatus(chat()[0]!, true, now).kind).toBe("stuck");
+    // Offline, it waits for the connection as before.
+    expect(kinPendingStatus(chat()[0]!, false, now).kind).toBe("waiting");
+    busy = false;
+    await outbox.deliver(ENV);
+    expect(chat()[0]?.state).toBe("sent");
+  });
+
   it("can't take back a send that timed out, even after a restart: the host may hold it", async () => {
     vi.useFakeTimers();
     try {
