@@ -407,7 +407,7 @@ export function createKinOutbox(options: KinOutboxOptions) {
       };
       for (const [at, mark] of Object.entries(theirs.tries ?? {}))
         if (at !== page) (next.tries as Record<string, string>)[at] = mark;
-      if (theirs.error !== null && entry.state === "waiting" && !unsure(id)) {
+      if (theirs.error !== null && entry.state === "waiting" && certainlyUnposted(next)) {
         const { refusal: _refusal, ...rest } = next;
         set({ ...rest, state: "failed", error: theirs.error, unanswered: false });
       } else entries.set(id, next);
@@ -848,8 +848,19 @@ export function createKinOutbox(options: KinOutboxOptions) {
     chatId: KinChatId,
     streamed: ReadonlySet<string>,
     readAt: Date,
-  ): Promise<void> =>
-    locked(() => {
+  ): Promise<void> => {
+    // `refusal` is memory-only, so skip the cross-tab lock and file write when nothing can settle.
+    const candidate = [...entries.values()].some(
+      (entry) =>
+        entry.environmentId === environmentId &&
+        entry.chatId === chatId &&
+        entry.state === "waiting" &&
+        entry.refusal !== undefined &&
+        !streamed.has(entry.clientMessageId) &&
+        (out.get(entry.clientMessageId)?.size ?? 0) === 0,
+    );
+    if (!candidate) return Promise.resolve();
+    return locked(() => {
       for (const entry of entries.values()) {
         const id = entry.clientMessageId;
         if (
@@ -868,6 +879,7 @@ export function createKinOutbox(options: KinOutboxOptions) {
         set({ ...rest, state: "failed", error: refusal, unanswered: false, tries: {} });
       }
     }).catch((error) => warn("[kin-outbox] save failed", error));
+  };
 
   return {
     load,

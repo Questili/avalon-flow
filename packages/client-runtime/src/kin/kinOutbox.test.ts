@@ -1268,4 +1268,23 @@ describe("kinOutbox: tabs that share the file, and tries it makes on its own", (
     expect(chat()[0]?.state).toBe("failed");
     expect(kinOutboxRetractable(chat()[0]!)).toBe(true);
   });
+
+  it("settleUnseen skips the cross-tab lock and file write when no refusal waits in this chat", async () => {
+    const host = makeHost();
+    let locked = 0;
+    const disk = makeStorage();
+    const { outbox } = setup(host, {
+      ...disk,
+      storage: {
+        ...disk.storage,
+        shared: true,
+        exclusive: async (run) => {
+          locked += 1;
+          return run();
+        },
+      },
+    });
+    await outbox.settleUnseen(ENV, CHAT, new Set(), new Date("2026-11-08T09:01:00.000Z"));
+    expect(locked).toBe(0);
+  });
 });

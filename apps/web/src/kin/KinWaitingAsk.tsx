@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  KIN_CARD_REREAD_COPY,
   KIN_CHOICE_DISMISS_COPY,
   kinChoiceFailureNotice,
 } from "@t3tools/client-runtime/kin/kinChoicePresentation";
@@ -77,6 +76,7 @@ function KinWaitingAskFacts(props: { readonly ask: KinWaitingAskView }) {
  */
 function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId }) {
   const { environmentId, item } = props;
+  const gt = useGT();
   const read = kinClient.askCard({ environmentId, input: { askId: props.askId } });
   const result = useAtomValue(read);
   const card = Option.getOrNull(AsyncResult.value(result));
@@ -125,7 +125,7 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
       <KinWaitingAskFacts ask={props.ask} />
       {rereading ? (
         <p role="alert" className="text-xs font-medium text-warning-foreground">
-          {KIN_CARD_REREAD_COPY.checking}
+          {gt`Checking where this question stands…`}
         </p>
       ) : widget === null ? null : (
         <div className="flex flex-col gap-1.5">
@@ -234,6 +234,7 @@ export function KinAskDialog(props: {
  */
 function KinWaitingQuestion(props: KinWaitingAskProps) {
   const { ask, environmentId } = props;
+  const gt = useGT();
   const canAct = useAtomValue(kinClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(kinClient.widgetAction, { reportFailure: false });
   const actions = useRef<ReturnType<
@@ -276,7 +277,7 @@ function KinWaitingQuestion(props: KinWaitingAskProps) {
       <KinWaitingAskFacts ask={ask} />
       {rereading ? (
         <p role="alert" className="text-xs font-medium text-warning-foreground">
-          {KIN_CARD_REREAD_COPY.checking}
+          {gt`Checking where this question stands…`}
         </p>
       ) : canAct ? (
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Answer">
