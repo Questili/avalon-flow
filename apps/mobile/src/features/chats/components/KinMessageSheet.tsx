@@ -1,5 +1,6 @@
 import type { KinReplyButton } from "@t3tools/client-runtime/kin/kinReplyButtons";
 import type { KinMessageLinkTarget, KinReactionEmoji } from "@t3tools/contracts";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, Text as SystemText, useWindowDimensions, View } from "react-native";
 
@@ -47,6 +48,7 @@ export function KinMessageSheet(props: {
   readonly developer?: { readonly label: string; readonly onPress: () => void } | null;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
   const [selecting, setSelecting] = useState(false);
   const [allReactions, setAllReactions] = useState(false);
   const rows = allReactions ? ALL_ROWS : [KIN_QUICK_REACTIONS];
@@ -55,27 +57,34 @@ export function KinMessageSheet(props: {
   const { height } = useWindowDimensions();
   const { onReact, onClose } = props;
   const hasBody = props.body.trim().length > 0;
-  // The list scrolls under its own top row, so at the largest sizes the chat still shows above.
+  // The list scrolls under its own top row, so at the largest sizes the chat still shows above:
+  // the whole sheet, top row included, stays within this share of the screen.
   const [actionsHeight, setActionsHeight] = useState(0);
+  const [topHeight, setTopHeight] = useState(0);
+  const bodyHeight = Math.max(0, height * 0.7 - topHeight);
+  const excerpt = kinMessageExcerpt(props.body);
   return (
-    <KinPlainSheet title="Message actions" onClose={onClose}>
-      <View className="flex-row items-center gap-2 pt-4 pr-2 pl-5">
+    <KinPlainSheet title={gt`Message actions`} onClose={onClose}>
+      <View
+        className="flex-row items-center gap-2 pt-4 pr-2 pl-5"
+        onLayout={(event) => setTopHeight(Math.ceil(event.nativeEvent.layout.height))}
+      >
         <Text
           textRole="footnote"
           numberOfLines={2}
           className="min-w-0 flex-1 text-foreground-muted"
-          accessibilityLabel={hasBody ? `Message: ${kinMessageExcerpt(props.body)}` : undefined}
+          accessibilityLabel={hasBody ? gt`Message: ${{ excerpt }}` : undefined}
         >
-          {hasBody ? kinMessageExcerpt(props.body) : ""}
+          {hasBody ? excerpt : ""}
         </Text>
-        <IconButton icon="xmark" accessibilityLabel="Close" onPress={onClose} />
+        <IconButton icon="xmark" accessibilityLabel={gt`Close`} onPress={onClose} />
       </View>
       {selecting ? (
         <ScrollView
-          style={{ height: Math.min(textHeight, height * 0.7), flexGrow: 0 }}
+          style={{ height: Math.min(textHeight, bodyHeight), flexGrow: 0 }}
           onContentSizeChange={(_, contentHeight) => setTextHeight(Math.ceil(contentHeight))}
           contentContainerClassName="px-5 pt-3 pb-10"
-          accessibilityLabel="Message text"
+          accessibilityLabel={gt`Message text`}
         >
           <SelectableMarkdownText
             markdown={kinBodyMarkdown(props.body)}
@@ -86,12 +95,12 @@ export function KinMessageSheet(props: {
         </ScrollView>
       ) : (
         <ScrollView
-          style={{ height: Math.min(actionsHeight, height * 0.7), flexGrow: 0 }}
+          style={{ height: Math.min(actionsHeight, bodyHeight), flexGrow: 0 }}
           onContentSizeChange={(_, contentHeight) => setActionsHeight(Math.ceil(contentHeight))}
           contentContainerClassName="gap-4 px-4 pt-3 pb-10"
         >
           {onReact === null ? null : (
-            <View className="gap-3" accessibilityRole="toolbar" accessibilityLabel="Reactions">
+            <View className="gap-3" accessibilityRole="toolbar" accessibilityLabel={gt`Reactions`}>
               {rows.map((row) => (
                 <View key={row[0]} className="flex-row justify-between">
                   {Array.from({ length: PER_ROW }, (_, column) => {
@@ -101,7 +110,7 @@ export function KinMessageSheet(props: {
                         <Pressable
                           key="more"
                           accessibilityRole="button"
-                          accessibilityLabel="More reactions"
+                          accessibilityLabel={gt`More reactions`}
                           onPress={() => setAllReactions(true)}
                           className="size-13 items-center justify-center rounded-full bg-subtle-strong active:opacity-70"
                         >
