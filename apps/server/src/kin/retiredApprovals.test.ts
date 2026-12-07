@@ -116,6 +116,14 @@ it.effect(
         _tag: "KinApprovalError",
         reason: "not_owner",
       });
+      assert.include(yield* ownerClient["kin.audit.list"]({ orgId, limit: 1 }).pipe(Effect.flip), {
+        _tag: "KinApprovalError",
+        reason: "unavailable",
+      });
+      assert.include(yield* ownerClient["kin.audit.verify"]({ orgId }).pipe(Effect.flip), {
+        _tag: "KinApprovalError",
+        reason: "unavailable",
+      });
     }).pipe(
       Effect.scoped,
       Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),

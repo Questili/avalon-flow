@@ -13,7 +13,6 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
-import * as Audit from "./audit/Audit.ts";
 import { KinIdentity, type PersonIdentity } from "./chat/KinIdentity.ts";
 import { KinServer } from "./KinServer.ts";
 import { KinLevelControl } from "./levels/LevelControl.ts";
@@ -40,15 +39,11 @@ const levelDefect = (cause: unknown) =>
     ),
   );
 
-const failed = () =>
-  new KinApprovalError({ reason: "unavailable", message: "Avalon Flow audit is unavailable." });
-
 export const makeKinRetiredApprovalHandlers = Effect.fn("makeKinRetiredApprovalHandlers")(
   function* (
     session: AuthenticatedSession,
     kin: Option.Option<Context.Context<KinIdentity | SqlClient.SqlClient>>,
   ) {
-    const audit = yield* Audit.make;
     const server = yield* Effect.serviceOption(KinServer);
     const call = Effect.fn("KinLevels.rpc")(function* <A>(
       method: (
@@ -76,7 +71,6 @@ export const makeKinRetiredApprovalHandlers = Effect.fn("makeKinRetiredApprovalH
       if (identity.owner.orgId !== orgId || !level) {
         return yield* new KinApprovalError({ reason: "not_owner", message: "Owner only." });
       }
-      return audit;
     });
     return group.of({
       "kin.approvals.list": () => Stream.fromEffect(unavailable),
@@ -91,14 +85,8 @@ export const makeKinRetiredApprovalHandlers = Effect.fn("makeKinRetiredApprovalH
       "kin.levels.get": (input) => call((control, people) => control.view(people, input)),
       "kin.levels.lower": (input) => call((control, people) => control.lower(people, input)),
       "kin.levels.raise": () => levelUnavailable,
-      "kin.audit.list": (input) =>
-        asOwner(input.orgId).pipe(
-          Effect.flatMap((owner) => owner.list(input).pipe(Effect.mapError(failed))),
-        ),
-      "kin.audit.verify": (input) =>
-        asOwner(input.orgId).pipe(
-          Effect.flatMap((owner) => owner.verify(input).pipe(Effect.mapError(failed))),
-        ),
+      "kin.audit.list": (input) => asOwner(input.orgId).pipe(Effect.andThen(unavailable)),
+      "kin.audit.verify": (input) => asOwner(input.orgId).pipe(Effect.andThen(unavailable)),
     });
   },
 );
