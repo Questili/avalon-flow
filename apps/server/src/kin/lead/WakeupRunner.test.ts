@@ -9428,17 +9428,22 @@ describe("WakeupRunner", () => {
         );
         assert.notStrictEqual(both[0]!.threadId, both[1]!.threadId);
         // The fixture's provider start takes longer than three seconds for any turn, through
-        // timers that each start after the work before them.
+        // timers that each start after real work before them, so the clock moves until it lands.
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        const pass = (seconds: number) =>
-          Effect.forEach(Array.from({ length: seconds }), () =>
-            TestClock.adjust("1 second").pipe(Effect.andThen(worker.drain())),
-          );
-        yield* pass(30);
-        assert.deepStrictEqual(
-          (yield* wakeups()).map(({ status }) => status),
-          ["running", "completed"],
-        );
+        const passUntil = (statuses: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            for (let second = 0; second < 120; second++) {
+              const now = (yield* wakeups()).map(({ status }) => status);
+              if (now.join() === statuses.join()) break;
+              yield* TestClock.adjust("1 second");
+              yield* worker.drain();
+            }
+            assert.deepStrictEqual(
+              (yield* wakeups()).map(({ status }) => status),
+              statuses,
+            );
+          });
+        yield* passUntil(["running", "completed"]);
         const replies = () =>
           sql<{ chatId: string; body: string }>`SELECT chat_id AS "chatId", body FROM kin_messages
             WHERE org_id = ${orgId} AND author_kind = 'agent' AND status = 'posted' ORDER BY seq, chat_id`;
@@ -9446,11 +9451,7 @@ describe("WakeupRunner", () => {
           { chatId: "teammate-direct", body: answer("teammate-direct") },
         ]);
         yield* Deferred.succeed(holdOwner, undefined);
-        yield* pass(30);
-        assert.deepStrictEqual(
-          (yield* wakeups()).map(({ status }) => status),
-          ["completed", "completed"],
-        );
+        yield* passUntil(["completed", "completed"]);
         assert.sameDeepMembers(
           [...(yield* replies())],
           [
