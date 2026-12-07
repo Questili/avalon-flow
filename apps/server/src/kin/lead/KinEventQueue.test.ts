@@ -2290,6 +2290,13 @@ it.effect.each([
   ["two direct chats one teammate reads wait in turn", "mate-dm", "mate2-dm", "reads-both", false],
   ["a teammate behind an older group message waits", "owner-dm", "mate-dm", "older-group", false],
   [
+    "a teammate ahead of an older group message not yet due runs",
+    "owner-dm",
+    "mate-dm",
+    "deferred-group",
+    true,
+  ],
+  [
     "a scheduled run in the owner's chat runs alone",
     "owner-dm",
     "mate-dm",
@@ -2351,7 +2358,11 @@ it.effect.each([
     );
     yield* TestClock.adjust("20 seconds");
     yield* Effect.scoped(queue.claim(input("running")));
-    if (twist === "older-group") yield* queue.enqueue(yield* message("group", "chat-lead-a"));
+    if (twist === "older-group" || twist === "deferred-group")
+      yield* queue.enqueue(
+        yield* message("group", "chat-lead-a"),
+        twist === "deferred-group" ? { notBefore: (yield* Clock.currentTimeMillis) + 60_000 } : {},
+      );
     yield* TestClock.adjust("1 second");
     const asked = yield* message("next", next);
     const passedOn = {
@@ -2391,6 +2402,47 @@ it.effect.each([
       overlaps ? 2 : 1,
     );
     yield* Fiber.interrupt(second);
+  }).pipe(Effect.provide(layer), Effect.provideService(KinEventQueue.KinTurnOverlap, 2)),
+);
+
+it.effect("with two turns allowed, a teammate's message not yet due is looked at when due", () =>
+  Effect.gen(function* () {
+    yield* seed();
+    const queue = yield* KinEventQueue.KinEventQueue;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member')`;
+    const author = { "owner-dm": "person-lead-a", "mate-dm": "mate" } as const;
+    for (const [chat, person] of Object.entries(author))
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES (${chat}, 'a', 'direct', ${`${person}:lead-a`}, 0, '2026-11-07T00:00:00.000Z')`;
+    yield* sql`UPDATE kin_leads SET owner_chat_id = 'owner-dm' WHERE agent_id = 'lead-a'`;
+    const message = (id: string, chatId: keyof typeof author) =>
+      Effect.gen(function* () {
+        const personId = author[chatId];
+        yield* stored(id, chatId, personId);
+        const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+          FROM kin_chat_members WHERE chat_id = ${chatId} AND person_id = ${personId}`;
+        return {
+          ...(yield* event(id, "chat.message")),
+          chatId: KinChatId.make(chatId),
+          provenance: {
+            _tag: "human" as const,
+            personId: KinPersonId.make(personId),
+            memberId: KinMemberId.make(member!.memberId),
+          },
+        };
+      });
+    yield* queue.enqueue(yield* message("first", "owner-dm"));
+    yield* TestClock.adjust("20 seconds");
+    yield* Effect.scoped(queue.claim(input("running")));
+    const dueAt = (yield* Clock.currentTimeMillis) + 5_000;
+    yield* queue.enqueue(yield* message("later", "mate-dm"), { notBefore: dueAt });
+    const ready = (yield* queue.readyLeads(KinOrgId.make("a"))).find(
+      ({ agentId }) => agentId === "lead-a",
+    );
+    assert.strictEqual(ready?.readyAt, dueAt);
   }).pipe(Effect.provide(layer), Effect.provideService(KinEventQueue.KinTurnOverlap, 2)),
 );
 
