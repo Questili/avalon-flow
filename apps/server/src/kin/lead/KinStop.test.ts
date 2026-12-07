@@ -736,6 +736,11 @@ describe("KinStop", () => {
         touch: (org, topic) => Effect.sync(() => void touched.push(`${org}:${topic}`)),
       });
       const paused = yield* stop.pause(owner, { orgId }).pipe(told);
+      const stopLine = yield* sql<{ id: string; body: string }>`
+        SELECT message_id AS id, body FROM kin_messages WHERE org_id = ${orgId}
+          AND author_kind = 'system' ORDER BY seq`;
+      assert.lengthOf(stopLine, 1);
+      assert.strictEqual(stopLine[0]!.body, KinStop.PAUSED_NOTICE);
       yield* stop.pause(owner, { orgId }).pipe(told);
       assert.deepStrictEqual(touched, [`${orgId}:stop`]);
       assert.isTrue(yield* stop.isPaused(orgId));
@@ -791,18 +796,9 @@ describe("KinStop", () => {
       assert.deepStrictEqual(touched, [`${orgId}:stop`, `${orgId}:stop`]);
       assert.isFalse(yield* stop.isPaused(orgId));
       assert.deepStrictEqual(
-        yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId} AND author_kind = 'system' ORDER BY seq`,
-        [
-          { body: KinStop.PAUSED_NOTICE },
-          {
-            body: [
-              "Avalon Flow resumed. 11 queued events expired.",
-              "Renewals (from Meera)",
-              ...Array.from({ length: 9 }, () => "Chief of staff (from Avalon Flow)"),
-              "and 1 more",
-            ].join("\n"),
-          },
-        ],
+        yield* sql`SELECT message_id AS id, body FROM kin_messages
+          WHERE org_id = ${orgId} AND author_kind = 'system' ORDER BY seq`,
+        [{ id: stopLine[0]!.id, body: "Avalon Flow resumed. 11 queued events expired." }],
       );
       assert.deepStrictEqual(
         yield* sql`SELECT event_id FROM kin_events WHERE org_id = ${orgId} AND state = 'queued'

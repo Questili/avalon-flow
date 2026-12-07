@@ -41,7 +41,6 @@ import * as Hub from "../chat/KinChatHub.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { isAdoptedRunMessage, wakeupMessageId, type PersonIdentity } from "../chat/KinIdentity.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
-import { chatShared } from "../chat/sharing.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import type * as Routines from "../triggers/routines.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
@@ -62,8 +61,6 @@ const resumedNotice = (expired: number) =>
     ? "Avalon Flow resumed."
     : `Avalon Flow resumed. ${expired} queued ${expired === 1 ? "event" : "events"} expired.`;
 const EXPIRED_LISTED = 50;
-const EXPIRED_IN_NOTICE = 10;
-const noticeName = (value: string) => value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
 
 export class KinStopFanOutError extends Schema.TaggedError<KinStopFanOutError>()(
   "KinStopFanOutError",
@@ -224,13 +221,7 @@ const make = Effect.gen(function* () {
     if (!allowed) return yield* notAllowed;
     return person;
   });
-  const notice = Effect.fn("KinStop.notice")(function* (
-    orgId: KinOrgId,
-    now: number,
-    kind: "pause" | "resume",
-    body: string,
-    privateBody = body,
-  ) {
+  const notice = Effect.fn("KinStop.notice")(function* (orgId: KinOrgId, now: number) {
     const chats = yield* sql<{
       chatId: string;
     }>`SELECT DISTINCT l.owner_chat_id AS "chatId" FROM kin_leads l
@@ -239,15 +230,14 @@ const make = Effect.gen(function* () {
     return yield* Effect.forEach(chats, (row) =>
       Effect.gen(function* () {
         const chatId = KinChatId.make(row.chatId);
-        const showNames = body !== privateBody && !(yield* chatShared(sql, { orgId, chatId }));
         return yield* chat.insertMessage({
           orgId,
           chatId,
-          audience: showNames ? "owner" : "chat",
-          messageId: KinMessageId.make(`kin-${kind}:${now}:${row.chatId}`),
+          audience: "chat",
+          messageId: KinMessageId.make(`kin-pause:${now}:${row.chatId}`),
           author: { _tag: "system" },
-          kind: "text",
-          body: showNames ? privateBody : body,
+          kind: "system",
+          body: PAUSED_NOTICE,
           intent: null,
           mentions: [],
           replyTo: null,
@@ -263,31 +253,6 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const expiredNames = Effect.fn("KinStop.expiredNames")(function* (
-    orgId: KinOrgId,
-    ids: ReadonlyArray<string>,
-  ) {
-    if (ids.length === 0) return [];
-    const names = yield* sql<{ chat: string; from: string }>`SELECT
-        COALESCE(c.title, CASE c.kind WHEN 'direct' THEN l.name ELSE 'Group' END, 'Avalon Flow') AS chat,
-        COALESCE(p.display_name, a.display_name, 'Avalon Flow') AS "from"
-      FROM kin_events e
-      LEFT JOIN kin_leads l ON l.org_id = e.org_id AND l.agent_id = e.agent_id
-      LEFT JOIN kin_chats c ON c.org_id = e.org_id AND c.chat_id = COALESCE(
-        json_extract(e.json, '$.origin.chatId'), json_extract(e.json, '$.chatId'), l.owner_chat_id)
-      LEFT JOIN kin_messages m ON m.org_id = e.org_id AND m.chat_id = c.chat_id
-        AND m.message_id = json_extract(e.json, '$.messageId')
-      LEFT JOIN kin_people p ON p.org_id = e.org_id AND p.person_id = COALESCE(
-        m.author_person_id, json_extract(e.json, '$.origin.personId'),
-        json_extract(e.json, '$.provenance.personId'), json_extract(e.json, '$.askedBy'))
-      LEFT JOIN kin_agents a ON a.org_id = e.org_id AND a.agent_id = COALESCE(
-        m.author_agent_id, json_extract(e.json, '$.provenance.agentId'))
-      WHERE e.org_id = ${orgId} AND e.event_id IN ${sql.in(ids)}
-      ORDER BY e.received_at, e.event_id`;
-    return names.map((row) => `${noticeName(row.chat)} (from ${noticeName(row.from)})`);
-  });
-
-  /** A turn a trouble holds has no running wake-up: its line goes where its first message asked. */
   const heldLane = Effect.fn("KinStop.heldLane")(function* (
     orgId: KinOrgId,
     wakeupId: KinWakeupId,
@@ -433,7 +398,7 @@ const make = Effect.gen(function* () {
           yield* (yield* KinRefreshObserver).touch(input.orgId, "stop");
         }
         const messages: ReadonlyArray<KinMessage> =
-          changed.length === 0 ? [] : yield* notice(input.orgId, now, "pause", PAUSED_NOTICE);
+          changed.length === 0 ? [] : yield* notice(input.orgId, now);
         return { state: yield* state(input.orgId), messages };
       }),
     );
@@ -525,18 +490,27 @@ const make = Effect.gen(function* () {
             }),
           );
         }
-        const body = resumedNotice(expired.length);
-        const names = yield* expiredNames(
-          input.orgId,
-          expired.slice(0, EXPIRED_IN_NOTICE).map((row) => row.eventId),
-        );
-        const more = expired.length - names.length;
-        if (more > 0) names.push(`and ${more} more`);
-        return yield* notice(input.orgId, now, "resume", body, [body, ...names].join("\n"));
+        const changed = yield* sql<{ messageId: KinMessageId }>`UPDATE kin_messages
+          SET body = ${resumedNotice(expired.length)}, edited_at = ${iso(now)}
+          WHERE org_id = ${input.orgId} AND author_kind = 'system' AND status = 'posted'
+            AND message_id = ${`kin-pause:${cleared.pausedAt}:`} || chat_id
+            AND body = ${PAUSED_NOTICE}
+          RETURNING message_id AS "messageId"`;
+        for (const { messageId } of changed) {
+          const message = yield* chat.getMessage({ orgId: input.orgId, messageId });
+          if (Option.isSome(message))
+            yield* sql.afterCommit(
+              hub.publish({
+                type: "message.changed",
+                orgId: input.orgId,
+                message: message.value,
+              }),
+            );
+        }
+        return true;
       }),
     );
-    if (resumed !== undefined) {
-      yield* publish(input.orgId, resumed);
+    if (resumed === true) {
       // Messages the pause expired no longer wait, so their working line goes too.
       if (Option.isSome(presence))
         for (const lead of yield* sql<{ agentId: string }>`SELECT agent_id AS "agentId"
