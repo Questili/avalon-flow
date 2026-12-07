@@ -22669,6 +22669,6 @@
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
   "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
   "2d01cb662c30d02e": "Ouverture du fichier…",
-  "b3572bd3de8b70e4": "Impossible d'ouvrir le fichier",
+  "c9c57ada4f259aae": "Le fichier ne s'est pas ouvert",
   "ad83b97b10a0e223": "Ouvrir le PDF"
 }

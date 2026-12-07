@@ -20,15 +20,16 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
         const known = atoms.get(input.key);
         if (known !== undefined) return known;
         const atom = Atom.make(
-          Effect.tryPromise(
-            () =>
+          Effect.tryPromise({
+            try: () =>
               new Promise((resolve, reject) =>
                 host.answers.set(input.key, {
                   answer: resolve,
                   fail: () => reject(new Error("offline")),
                 }),
               ),
-          ),
+            catch: (cause) => cause,
+          }),
         );
         atoms.set(input.key, atom);
         return atom;
@@ -118,9 +119,7 @@ describe("opening a doc in place", () => {
     void openKinDoc(target, KinRecordKey.make("D-5"), vi.fn());
     await asked("D-5");
     answer("D-5").fail();
-    await expect
-      .element(page.getByRole("dialog", { name: "Couldn't open the file" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("dialog", { name: "The file didn't open" })).toBeVisible();
     host.answers.delete("D-5");
     await page.getByRole("button", { name: "Try again" }).click();
     await asked("D-5");

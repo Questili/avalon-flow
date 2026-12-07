@@ -102,8 +102,9 @@ async function readKinDoc(
     return exit.value.version.file === undefined
       ? { _tag: "words" }
       : { _tag: "file", file: exit.value.version.file };
-  const failure = kinFailure(exit.cause, "Couldn't open the file.");
-  return { _tag: "failed", text: failure.text, retry: failure.retry };
+  // The dialog's title says what didn't happen; this says why.
+  const failure = kinFailure(exit.cause, "");
+  return { _tag: "failed", text: failure.text.trim(), retry: failure.retry };
 }
 
 // A quick read opens straight away; a slow one says it is opening.
@@ -177,7 +178,7 @@ export function KinFilePreviewHost() {
         <DialogPopup className="max-w-sm" showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>
-              {now._tag === "opening" ? gt`Opening the file…` : gt`Couldn't open the file`}
+              {now._tag === "opening" ? gt`Opening the file…` : gt`The file didn't open`}
             </DialogTitle>
             <DialogDescription role="status">
               {now._tag === "opening" ? <Spinner className="size-4" /> : now.text}
