@@ -140,6 +140,14 @@ export const KinMessageLink = Schema.Struct({
   name: Schema.optional(KinTrimmedText),
 });
 export type KinMessageLink = typeof KinMessageLink.Type;
+/** An inline link to a live Files item, resolved for the current reader by the host. */
+const KinMessageFileLink = Schema.Struct({
+  text: KinFileId,
+  to: Schema.TaggedStruct("file", { fileId: KinFileId }),
+  name: KinTrimmedText,
+  note: Schema.Null,
+});
+export type KinMessageFileLink = typeof KinMessageFileLink.Type;
 export const KIN_MESSAGE_LINKS_CAP = 24;
 
 export const KinChatKind = Schema.Literals(["direct", "team_group", "project_group", "router"]);
@@ -391,6 +399,10 @@ export const KinMessage = Schema.Struct({
   refs: Schema.optional(Schema.Array(KinMessageRef)),
   // What this reader may open from the text; absent when it names nothing they can.
   links: Schema.optional(Schema.Array(KinMessageLink)),
+  // Separate from links so clients with the older link-target schema can still read the message.
+  fileLinks: Schema.optional(
+    Schema.Array(KinMessageFileLink).check(Schema.isMaxLength(KIN_MESSAGE_LINKS_CAP)),
+  ),
   // Files the sender mentioned, by id only; absent on a message that mentions none.
   fileRefs: Schema.optional(Schema.Array(KinMessageFileRef)),
   // Each of `fileRefs` as this reader may see it, worked out by the host; absent with none.

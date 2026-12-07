@@ -10,6 +10,7 @@ import * as ServerConfig from "../../config.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { build, diskSettled, type FilesRoots } from "./core.ts";
 import { KinDocMirror } from "./docMirror.ts";
+import { linkMentions } from "./mentions.ts";
 import { filesSwitch } from "./switch.ts";
 import { withUpkeep } from "./upkeep.ts";
 
@@ -20,10 +21,9 @@ export type { FilesActor } from "./visibility.ts";
  * Lists, opens and changes the company's files, deciding every item from stored rows. `on` is
  * the host's switch: off, nothing reaches the rest.
  */
-export class KinFiles extends Context.Service<
-  KinFiles,
-  ReturnType<typeof withUpkeep> & { readonly on: boolean }
->()("t3/kin/files/KinFiles") {}
+export class KinFiles extends Context.Service<KinFiles, Effect.Success<ReturnType<typeof make>>>()(
+  "t3/kin/files/KinFiles",
+) {}
 
 export const make = Effect.fn("KinFiles.make")(function* (roots: FilesRoots, on = true) {
   const sql = yield* SqlClient.SqlClient;
@@ -32,7 +32,14 @@ export const make = Effect.fn("KinFiles.make")(function* (roots: FilesRoots, on 
   const started = on
     ? { wall: yield* Clock.currentTimeMillis, monotonic: yield* Clock.monotonicTimeNanos }
     : undefined;
-  return { ...withUpkeep(build(roots, sql, store, lock, started)), on };
+  return {
+    ...withUpkeep(build(roots, sql, store, lock, started)),
+    on,
+    linkMentions: (...[orgId, reader, messages]: Parameters<typeof linkMentions>) =>
+      linkMentions(orgId, reader, on ? messages : []).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ),
+  };
 });
 
 /** The service, and the Docs mirror it gives every doc write on this host. */
