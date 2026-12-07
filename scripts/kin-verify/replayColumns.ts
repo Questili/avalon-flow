@@ -229,7 +229,7 @@ export const replayColumns = new Map([
   ],
   [
     "kin_people",
-    "access answers_ring avatar_attachment_id away_until chats_settle_after_hours created_at display_name github_login github_login_pending handle hold_outside_hours morning_json org_id person_id profile_updated_at quiet_hours_json removed_access_json removed_at role_tags_json sees_clients sees_docs sees_money skills talk_style time_zone work_hours_json",
+    "access answers_ring avatar_attachment_id away_until chat_opens_in chats_settle_after_hours created_at display_name github_login github_login_pending handle hold_outside_hours morning_json org_id person_id profile_updated_at quiet_hours_json removed_access_json removed_at role_tags_json sees_clients sees_docs sees_money skills talk_style time_zone work_hours_json",
   ],
   ["kin_picture_counts", "agent_id at count count_id made_json month org_id person_id state"],
   ["kin_picture_images", "attachment_id org_id page prompt record_id version"],
