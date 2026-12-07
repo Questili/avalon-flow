@@ -953,3 +953,133 @@ describe("classifyKinSendFailure", () => {
     expect(classifyKinSendFailure(new Error("Expected KinMessage"))._tag).toBe("offline");
   });
 });
+
+// Edit and Delete only once every try for a message is known to have failed.
+describe("kinOutbox: a refusal while another try may still post", () => {
+  const refusal: KinSendOutcome = { _tag: "rejected", message: "you can't post here" };
+  const now = Date.parse("2026-11-08T09:01:00.000Z");
+
+  /** Try 1 hangs past the timeout, then try 2 starts; each answer is released by hand. */
+  async function twoTries() {
+    const host = makeHost();
+    host.setOnline(true);
+    const answers: Array<(outcome: KinSendOutcome) => void> = [];
+    const ready = setup(
+      host,
+      makeStorage(),
+      () => new Promise((resolve) => void answers.push(resolve)),
+    );
+    await ready.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+    const first = ready.outbox.deliver(ENV);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await first;
+    const second = ready.outbox.deliver(ENV);
+    await vi.advanceTimersByTimeAsync(0);
+    return { ...ready, host, answers, second };
+  }
+
+  it("newer refused, then the older try's ack: never Edit or Delete, then posted", async () => {
+    vi.useFakeTimers();
+    try {
+      const { chat, answers, second, host } = await twoTries();
+      answers[1]!(refusal);
+      await second;
+      // Try 1 may still post: it says why, offers Try again, and can't be taken back.
+      expect(chat()[0]?.state).toBe("waiting");
+      expect(kinOutboxRetractable(chat()[0]!)).toBe(false);
+      expect(kinPendingStatus(chat()[0]!, true, now)).toEqual({
+        kind: "stuck",
+        text: "Not sent: you can't post here",
+      });
+      answers[0]!(await host.send(chat()[0]!));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(chat()[0]?.state).toBe("sent");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("newer refused, then the older try refused too: now Edit and Delete", async () => {
+    vi.useFakeTimers();
+    try {
+      const { chat, answers, second } = await twoTries();
+      answers[1]!(refusal);
+      await second;
+      expect(kinOutboxRetractable(chat()[0]!)).toBe(false);
+      answers[0]!({ _tag: "rejected", message: "this chat is closed" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(chat()[0]?.state).toBe("failed");
+      expect(kinOutboxRetractable(chat()[0]!)).toBe(true);
+      // The newer try's reason is the one it was showing.
+      expect(kinPendingStatus(chat()[0]!, true, now).text).toBe("Not sent: you can't post here");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("older try's ack first, then the newer refusal: it stays posted", async () => {
+    vi.useFakeTimers();
+    try {
+      const { chat, answers, second, host } = await twoTries();
+      answers[0]!(await host.send(chat()[0]!));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(chat()[0]?.state).toBe("sent");
+      answers[1]!(refusal);
+      await second;
+      expect(chat()[0]?.state).toBe("sent");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a try cut off mid-line may have posted: a later refusal can't be taken back", async () => {
+    const host = makeHost();
+    host.setOnline(true);
+    const replies: Array<() => Promise<KinSendOutcome>> = [
+      () => Promise.reject(new Error("socket closed")),
+      () => Promise.resolve(refusal),
+    ];
+    const { outbox, chat } = setup(host, makeStorage(), () => replies.shift()!());
+    await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+    await outbox.deliver(ENV);
+    await outbox.deliver(ENV);
+    expect(chat()[0]?.state).toBe("waiting");
+    expect(kinOutboxRetractable(chat()[0]!)).toBe(false);
+    expect(kinPendingStatus(chat()[0]!, true, now).text).toBe("Not sent: you can't post here");
+    // The stream carrying it is the host's word that try 1 posted.
+    outbox.forgetEchoed(new Set([chat()[0]!.clientMessageId]));
+    expect(chat()).toEqual([]);
+  });
+
+  it("a try from before a restart may have posted: a refusal after it can't be taken back", async () => {
+    const host = makeHost();
+    const disk = makeStorage();
+    let handed: () => void = () => {};
+    const handedOver = new Promise<void>((resolve) => (handed = resolve));
+    const first = setup(host, disk, () => {
+      handed();
+      return new Promise(() => {});
+    });
+    await first.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+    void first.outbox.deliver(ENV);
+    await handedOver;
+    await first.outbox.flushWrites();
+    host.setOnline(true);
+    const second = setup(host, disk, () => Promise.resolve(refusal));
+    await second.outbox.deliver(ENV);
+    expect(second.chat()[0]?.state).toBe("waiting");
+    expect(kinOutboxRetractable(second.chat()[0]!)).toBe(false);
+  });
+
+  it("a host that said it couldn't take it posted nothing: its refusal later is final", async () => {
+    const host = makeHost();
+    host.setOnline(true);
+    const replies: Array<KinSendOutcome> = [{ _tag: "offline" }, refusal];
+    const { outbox, chat } = setup(host, makeStorage(), async () => replies.shift()!);
+    await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+    await outbox.deliver(ENV);
+    await outbox.deliver(ENV);
+    expect(chat()[0]?.state).toBe("failed");
+    expect(kinOutboxRetractable(chat()[0]!)).toBe(true);
+  });
+});
