@@ -659,6 +659,9 @@ export const isKinChatError = Schema.is(KinChatError);
 const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
 
 /** The host said this viewer may not read Work. */
+/** A refusal of this device's sign-in (its scopes), not of the person. */
+export const isKinAuthorizationError = isAuthorizationError;
+
 export const kinWorkRefused = (error: unknown): boolean =>
   isAuthorizationError(error) || (isKinChatError(error) && error.reason === "not_allowed");
 

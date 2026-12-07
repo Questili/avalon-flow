@@ -144,6 +144,8 @@ export const KIN_READ_COPY = {
   again: (what: string) => msg`${{ what }} Try again.`,
   refused: msg("You don't have access to this."),
   refusedHelp: msg("The owner or a co-owner can change what you see."),
+  /** This device's sign-in may not read it, whoever uses it; the person's access isn't the reason. */
+  device: msg("This device isn't allowed to see this."),
   gone: msg("This isn't here any more."),
   offlineTitle: msg("You're offline"),
   offlineDetail: msg("This comes back when the connection does."),
@@ -153,7 +155,8 @@ export const KIN_READ_COPY = {
 export type KinReadState =
   | { readonly _tag: "loading" }
   | { readonly _tag: "ready" }
-  | { readonly _tag: "refused" }
+  /** `device`: the sign-in on this device may not, not the person (`EnvironmentAuthorizationError`). */
+  | { readonly _tag: "refused"; readonly device?: true }
   | { readonly _tag: "gone" }
   | { readonly _tag: "offline" }
   | { readonly _tag: "failed"; readonly cause?: unknown };
@@ -234,11 +237,17 @@ export function kinReadView(
     text: resolve(KIN_READ_COPY.offlineDetail),
     retry: false,
   };
+  const device: KinReadView = {
+    kind: "refused",
+    text: resolve(KIN_READ_COPY.device),
+    help: null,
+    retry: false,
+  };
   switch (state._tag) {
     case "ready":
       return null;
     case "refused":
-      return refused(null);
+      return state.device ? device : refused(null);
     case "gone":
       return { kind: "gone", text: words.gone ?? resolve(KIN_READ_COPY.gone), retry: false };
     case "offline":
@@ -257,6 +266,7 @@ export function kinReadView(
         : { kind: "loading", text: resolve(KIN_READ_COPY.slow), slow: true, retry: true };
     case "failed": {
       if (input.offline) return offline;
+      if (isAuthorizationError(errorOf(state.cause ?? null))) return device;
       const failure = kinFailure(state.cause ?? null, words.what);
       if (failure.kind === "refused")
         return refused(failure.text === KIN_REFUSED_PLAIN ? null : failure.text);

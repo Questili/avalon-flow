@@ -1,5 +1,6 @@
 import { EnvironmentAuthorizationError, KinChatError } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -9,6 +10,7 @@ import {
   type KinReadPhase,
   type KinReadState,
 } from "./kinAnswers.ts";
+import { kinWorkReadState } from "./kinWorkForms.ts";
 
 const refusal = (reason: KinChatError["reason"], message: string) =>
   new KinChatError({ reason, message });
@@ -88,6 +90,20 @@ describe("kinReadView", () => {
   const view = (state: KinReadState, phase: KinReadPhase = "words", offline = false) =>
     kinReadView(state, { words, phase, offline });
   const failed = (error: unknown) => view({ _tag: "failed", cause: Cause.fail(error) });
+
+  it("says a device's sign-in can't see it, without advice about a person's access", () => {
+    const denied = new EnvironmentAuthorizationError({
+      message: "no scope",
+      requiredScope: "orchestration:read",
+    });
+    const device = { kind: "refused", text: "This device isn't allowed to see this.", help: null };
+    expect(failed(denied)).toMatchObject(device);
+    expect(view(kinWorkReadState(AsyncResult.failure(Cause.fail(denied))))).toMatchObject(device);
+    expect(view({ _tag: "refused" })).toMatchObject({
+      text: "You don't have access to this.",
+      help: "The owner or a co-owner can change what you see.",
+    });
+  });
 
   it("never answers a read with the sentence a write conflict gets", () => {
     const changed = failed(refusal("conflict", "Changed since you read it."));
