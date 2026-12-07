@@ -86,6 +86,10 @@ const PLAIN_LINK = /^kin-link:(\d{1,3})$/;
 export type KinLinkHref = "context" | "plain";
 const FENCED = /^\s{0,3}(```|~~~)[^\n]*\n[\s\S]*?(?:^\s{0,3}\1[^\n]*$|(?![\s\S]))/gm;
 const INLINE_CODE = /`[^`\n]*`/g;
+// A block indented four spaces after a blank line, a heading or a rule is drawn as code, where a
+// link shows as raw text. The heading or rule above it is not part of it.
+const INDENTED_CODE =
+  /(?:^|\n[ \t]*\n|(?<=(?:^|\n) {0,3}(?:#{1,6}(?:[ \t][^\n]*)?|(?:[-*_][ \t]*){3,}))\n)(?: {4}|\t)[^\n]*(?:\n(?:(?: {4}|\t)[^\n]*|[ \t]*(?=\n(?: {4}|\t))))*/g;
 const MARKDOWN_LINK = /!?\[[^\]\n]*\]\([^)\n]*\)/g;
 const BARE_URL = /<?https?:\/\/[^\s<>()]+>?/g;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -133,26 +137,10 @@ export function kinLinkedMarkdown(
   return out + body.slice(from);
 }
 
-/**
- * The stretches of words a message draws, each linked on its own: a bubble's body, or a page's
- * lead and sections without their headings and figures, as `KinMessagePage` cuts them.
- */
-export function kinDrawnWords(
-  message: Shaped & Pick<KinMessage, "progress">,
-): ReadonlyArray<string> {
-  if (message.progress === true || kinMessageLayout(message) === "bubble") return [message.body];
-  const view = kinPageView(message.body, kinIsBrief(message.body, message.form));
-  return [view.lead, ...view.sections.map((section) => section.markdown)].flatMap((text) =>
-    text === null
-      ? []
-      : kinDocParts(text).flatMap((part) => (part.type === "text" ? [part.text] : [])),
-  );
-}
-
 /** Where each link goes: the first place its text is written outside code and links. */
 function placeLinks(body: string, links: ReadonlyArray<KinMessageLink>) {
   const taken: Array<{ at: number; end: number; index: number }> = [];
-  for (const pattern of [FENCED, INLINE_CODE, MARKDOWN_LINK, BARE_URL])
+  for (const pattern of [FENCED, INDENTED_CODE, INLINE_CODE, MARKDOWN_LINK, BARE_URL])
     for (const match of body.matchAll(pattern))
       taken.push({ at: match.index, end: match.index + match[0].length, index: -1 });
   const free = (at: number, end: number) => taken.every((one) => end <= one.at || at >= one.end);

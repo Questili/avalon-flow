@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { KIN_PROMISES } from "@t3tools/client-runtime/kin/kinPromises";
 import { KIN_WORK_COPY } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import {
@@ -788,11 +789,14 @@ export function KinContactDialog(
   props: KinWorkTarget & {
     readonly party: KinWorkRef;
     readonly editing: KinContact | null;
+    /** Who gets the invoices is the owner level's to choose. */
+    readonly owner: boolean;
     readonly onSaved: () => void;
     readonly onClose: () => void;
   },
 ) {
   const { environmentId, orgId, editing, party } = props;
+  const m = useMessages();
   const create = useAtomCommand(kinClient.workContactCreate, { reportFailure: false });
   const update = useAtomCommand(kinClient.workContactUpdate, { reportFailure: false });
   const [requestId] = useState(randomUUID);
@@ -926,6 +930,15 @@ export function KinContactDialog(
         />
       </div>
       <p className="text-xs text-muted-foreground">{COPY.contact.detailsHint}</p>
+      {props.owner ? (
+        <PrivateSwitch
+          label={m(COPY.contact.billing)}
+          note={m(COPY.contact.billingNote)}
+          checked={draft.billing === true}
+          disabled={state.saving || (editing !== null && !editing.active)}
+          onChange={(billing) => form.edit({ billing })}
+        />
+      ) : null}
       <Field
         id={ids.tags}
         label={KIN_MARKETING.tags}

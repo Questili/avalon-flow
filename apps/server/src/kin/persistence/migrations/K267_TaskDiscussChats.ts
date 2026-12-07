@@ -57,7 +57,7 @@ const parseAttachments = (filesJson: string): ReadonlyArray<StoredAttachment> =>
   }
 };
 
-export const migrateTaskCommentsToChats = Effect.fn("K266_TaskDiscussChats.migrate")(function* () {
+export const migrateTaskCommentsToChats = Effect.fn("K267_TaskDiscussChats.migrate")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const chatColumns = yield* sql<{ name: string }>`PRAGMA table_info(kin_chats)`;
   if (!chatColumns.some(({ name }) => name === "task_record_id"))

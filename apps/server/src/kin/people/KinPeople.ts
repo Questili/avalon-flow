@@ -44,6 +44,7 @@ import {
   type KinAccessMeResult,
   type KinPeopleUpdateProfileInput,
   KinChatsSettleAfterHours,
+  KinChatOpensIn,
   KinPersonProfile,
   KinPersonQuietHours,
   type KinPeopleSetOwnerNameInput,
@@ -147,6 +148,7 @@ const decodePersonRow = Schema.decodeUnknownSync(KinPerson);
 const decodePerson = (row: Record<string, unknown>) => decodePersonRow(row);
 const decodeProfileRow = Schema.decodeUnknownSync(KinPersonProfile);
 const decodeSettleAfter = Schema.decodeUnknownSync(KinChatsSettleAfterHours);
+const decodeOpensIn = Schema.decodeUnknownSync(KinChatOpensIn);
 const decodeQuiet = Schema.decodeUnknownOption(Schema.fromJsonString(KinPersonQuietHours));
 const decodeProfile = (
   row: {
@@ -1820,10 +1822,11 @@ export const make = Effect.gen(function* () {
       pending: string | null;
       ring: number | null;
       settleAfter: number | null;
+      opensIn: string | null;
     }>`
       SELECT person_id AS "personId", github_login AS login, github_login_pending AS pending,
         answers_ring AS ring,
-        chats_settle_after_hours AS "settleAfter" FROM kin_people
+        chats_settle_after_hours AS "settleAfter", chat_opens_in AS "opensIn" FROM kin_people
       WHERE org_id = ${orgId} ORDER BY person_id`.pipe(
       Effect.mapError(toPersistenceSqlError("KinPeople.githubLogins")),
     );
@@ -1845,6 +1848,7 @@ export const make = Effect.gen(function* () {
         ...(isReader && own?.settleAfter != null
           ? { chatsSettleAfterHours: decodeSettleAfter(own.settleAfter) }
           : {}),
+        ...(isReader && own?.opensIn != null ? { chatOpensIn: decodeOpensIn(own.opensIn) } : {}),
       };
     };
     if (!ownerLevelReader)
@@ -1911,6 +1915,11 @@ export const make = Effect.gen(function* () {
         reason: "not_allowed",
         message: "Only they can choose when their read chats settle.",
       });
+    if (caller.personId !== input.personId && input.chatOpensIn !== undefined)
+      return yield* new KinChatError({
+        reason: "not_allowed",
+        message: "Only they can choose where what they open from a chat shows.",
+      });
     const picture = input.picture;
     if (picture != null && picture.type !== "image")
       return yield* new KinChatError({
@@ -1963,7 +1972,9 @@ export const make = Effect.gen(function* () {
               ? yield* sql<{
                   ring: number | null;
                   settleAfter: number | null;
-                }>`SELECT answers_ring AS ring, chats_settle_after_hours AS "settleAfter"
+                  opensIn: string | null;
+                }>`SELECT answers_ring AS ring, chats_settle_after_hours AS "settleAfter",
+                    chat_opens_in AS "opensIn"
                   FROM kin_people
                   WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
                   Effect.mapError(toPersistenceSqlError("KinPeople.updateProfile")),
@@ -1975,6 +1986,7 @@ export const make = Effect.gen(function* () {
             ...(own?.settleAfter == null
               ? {}
               : { chatsSettleAfterHours: decodeSettleAfter(own.settleAfter) }),
+            ...(own?.opensIn == null ? {} : { chatOpensIn: decodeOpensIn(own.opensIn) }),
           };
           return { profile, replaced: pictureId === undefined ? null : before.pictureId };
         }),

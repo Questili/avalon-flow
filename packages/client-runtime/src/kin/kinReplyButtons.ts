@@ -1,11 +1,8 @@
-import type { KinMessage, KinMessageLink, KinMessageLinkTarget } from "@t3tools/contracts";
+import type { KinMessage, KinMessageLinkTarget } from "@t3tools/contracts";
 
 const KIN_REPLY_BUTTONS_MAX = 3;
 
-export const KIN_REPLY_BUTTONS = {
-  label: "Open what this reply names",
-  open: (text: string) => `Open ${text}`,
-} as const;
+const openLabel = (text: string) => `Open ${text}`;
 
 export interface KinReplyButton {
   /** Stable per target, for React keys. */
@@ -66,7 +63,7 @@ export function kinReplyButtons(
     seen.add(id);
     buttons.push({
       id,
-      label: KIN_REPLY_BUTTONS.open(link.text),
+      label: openLabel(link.text),
       note: link.note,
       to: link.to,
       rank,
@@ -76,33 +73,4 @@ export function kinReplyButtons(
     .sort((a, b) => a.rank - b.rank)
     .slice(0, KIN_REPLY_BUTTONS_MAX)
     .map(({ rank: _rank, ...button }) => button);
-}
-
-/**
- * The links a message's words open as the reader's screen draws them. Only a client that renders
- * the words can say; without one, nothing counts as linked.
- */
-export type KinLinkedInWords = (
-  message: Pick<
-    KinMessage,
-    "author" | "body" | "form" | "status" | "embeds" | "progress" | "links"
-  >,
-) => ReadonlySet<KinMessageLink>;
-
-type Reply = Parameters<typeof kinReplyButtons>[0] & Parameters<KinLinkedInWords>[0];
-
-/**
- * The buttons under a reply, for the links of all its bubbles (`words`, by default just this one):
- * a target loses its button only when a bubble draws a link to it. When in doubt, it stays.
- */
-export function kinReplyFooterButtons(
-  message: Reply,
-  words: ReadonlyArray<Parameters<KinLinkedInWords>[0]> = [message],
-  linkedInWords?: KinLinkedInWords,
-): ReadonlyArray<KinReplyButton> {
-  const links = words.flatMap((one) => one.links ?? []);
-  const inline = new Set<string>();
-  if (linkedInWords !== undefined)
-    for (const one of words) for (const link of linkedInWords(one)) inline.add(idOf(link.to));
-  return kinReplyButtons({ ...message, links: links.filter((link) => !inline.has(idOf(link.to))) });
 }
