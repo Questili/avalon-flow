@@ -36,6 +36,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { ServerConfig } from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import * as Vcs from "../../vcs/VcsProcess.ts";
+import * as ChatRepository from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
 import { chatShared } from "../chat/sharing.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
@@ -136,6 +137,8 @@ const chat = Layer.unwrap(
 );
 // Doc cards the agent's call showed in the chat, by the key of the doc each shows.
 const shownCards: Array<string> = [];
+const shownCardTitles = new Map<string, unknown>();
+
 // Kin's card for the owner, stored as the chat service stores a lead's question; no level gate here.
 const gate = Layer.unwrap(
   Effect.map(SqlClient.SqlClient, (sql) =>
@@ -145,6 +148,7 @@ const gate = Layer.unwrap(
       showCard: (_agent, input) =>
         Effect.sync(() => {
           shownCards.push(String(Reflect.get(input.state as object, "key")));
+          shownCardTitles.set(input.clientMessageId, Reflect.get(input.state as object, "title"));
         }).pipe(Effect.as({} as never)),
       ask: (agent, input, bind) =>
         Effect.gen(function* () {
@@ -184,6 +188,7 @@ const gate = Layer.unwrap(
 const sqlite = makeMigratedSqliteLayer();
 const base = Layer.mergeAll(KinRecords.layer, identity, gate).pipe(
   Layer.provideMerge(KinEventQueue.layer),
+  Layer.provideMerge(ChatRepository.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(sqlite),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
@@ -331,6 +336,7 @@ const company = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   rendered.length = 0;
   shownCards.length = 0;
+  shownCardTitles.clear();
   notices.length = 0;
   failing.reason = undefined;
   failing.toolchainMissing = false;
@@ -1171,6 +1177,19 @@ describe("recipe documents", () => {
         ["81 Invented Lane", "000111222333", "Thank you for working with us."],
       );
       assert.lengthOf((yield* LeadDocuments.make(scope, next)).documents, 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("three invoice edits show one card named for the invoice", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      for (const title of ["Invoice sample", "Invoice sample page 1", "Changed Invoice sample"])
+        yield* LeadDocuments.make(
+          scope,
+          invoice({ title, inputs: { billTo: "42 Invented Road" } }),
+        );
+      const row = yield* (yield* KinRecords.KinRecords).get(orgId, "INV-1");
+      assert.deepStrictEqual([...shownCardTitles.values()], [`${row!.title} · INV-1`]);
     }).pipe(Effect.provide(layer)),
   );
 
