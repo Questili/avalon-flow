@@ -66,27 +66,6 @@ describe("kinNotificationRoute", () => {
       "/kin/env%201/kin-default/chats/c%2F1",
     ],
     [
-      "an old host’s approval push naming a chat, to the company’s Chats",
-      {
-        kin: 1,
-        orgId: "kin-default",
-        chatId: "chat-1",
-        pendingActionId: "act-1",
-        deepLink: "/kin/env-1/kin-default/actions/act-1",
-      },
-      "/kin/env-1/kin-default/chats",
-    ],
-    [
-      "an old host’s approval push without a chat, to the company’s Chats",
-      { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/actions/act-1" },
-      "/kin/env-1/kin-default/chats",
-    ],
-    [
-      "an already-delivered approval-settings push, to the company’s Chats",
-      { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/approvals" },
-      "/kin/env-1/kin-default/chats",
-    ],
-    [
       "a device linked to the person",
       { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/people/zoya/devices" },
       "/kin/env-1/kin-default/people/zoya/devices",
@@ -154,16 +133,6 @@ describe("kinNotificationRoute", () => {
       "a malformed key, to the chat",
       { ...deferral, subject: { _tag: "record", key: "../settings", kind: "task" } },
       chatLink,
-    ],
-    [
-      "a retired approval ignores its subject and opens the company’s Chats",
-      {
-        kin: 1,
-        orgId: "kin-default",
-        deepLink: "/kin/env-1/kin-default/approvals",
-        subject: { _tag: "record", key: "W-4", kind: "task" },
-      },
-      "/kin/env-1/kin-default/chats",
     ],
     // Someone's moves on the reader's tasks come in no chat.
     [

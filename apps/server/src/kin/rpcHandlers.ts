@@ -53,7 +53,6 @@ import { makeKinHostHandlers } from "./host/rpcHandlers.ts";
 import { makeKinWorkHandlers } from "./work/rpcHandlers.ts";
 import { makeKinFilesHandlers } from "./files/rpcHandlers.ts";
 import { makeKinTasksKeyHandlers } from "./tasksKey/rpcHandlers.ts";
-import { makeKinNumbersHandlers } from "./numbers/rpcHandlers.ts";
 import { makeKinCompanySettingsHandlers } from "./companySettings/rpcHandlers.ts";
 import { makeKinShellHandlers } from "./shell/rpcHandlers.ts";
 import { makeKinWatchHandlers } from "./watches/rpcHandlers.ts";
@@ -205,7 +204,6 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     ...(yield* makeKinPeopleHandlers(session)),
     ...(yield* makeKinShellHandlers(session)),
     ...(yield* makeKinCompanySettingsHandlers(session)),
-    ...(yield* makeKinNumbersHandlers(session)),
     ...(yield* makeKinTasksKeyHandlers(session)),
     ...(yield* makeKinChatHandlers(session)),
     ...(yield* makeKinMemoryHandlers(session)),

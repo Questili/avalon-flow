@@ -77,7 +77,6 @@ const MEMBER = [
   "kin.access.me",
   // Whether this phone app is new enough: never refused, or an old phone couldn't learn it must update.
   "kin.app.requirement",
-  "kin.asks.dismissAll",
   "kin.asks.get",
   // Their own briefs; the service shows and changes only the ones they receive.
   "kin.briefs.list",
@@ -142,10 +141,6 @@ const MEMBER = [
   "kin.messages.markRead",
   "kin.messages.react",
   "kin.messages.send",
-  "kin.numbers.list",
-  "kin.numbers.record",
-  "kin.numbers.values",
-  "kin.open.read",
   "kin.open.subscribe",
   "kin.org.get",
   "kin.orgs.list",
@@ -387,7 +382,6 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           assert.strictEqual(Reflect.get(CLIENT_GUARDED_RPC_SCOPES, method), AuthKinChatScope);
         }
         for (const method of [
-          "kin.mailRules.create",
           "kin.mailRules.pause",
           "kin.mailRules.setLimit",
           "kin.mailRules.resume",

@@ -161,7 +161,6 @@ export function kinOpenApply(
 
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 export const KinOpenRpcs = [
-  Rpc.make("kin.open.read", { payload: KinOpenReadInput, success: KinOpenRead, error }),
   Rpc.make("kin.open.subscribe", {
     payload: KinOpenSubscribeInput,
     success: KinOpenEvent,
@@ -170,6 +169,5 @@ export const KinOpenRpcs = [
   }),
 ] as const;
 export const KIN_OPEN_RPC_SCOPES = {
-  "kin.open.read": AuthKinChatScope,
   "kin.open.subscribe": AuthKinChatScope,
 } as const;

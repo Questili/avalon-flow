@@ -131,9 +131,3 @@ export function decodeKinAskBlocks(input: unknown): KinAskBlocks | null {
     return null;
   }
 }
-
-export const KinAsksDismissAllRpc = Rpc.make("kin.asks.dismissAll", {
-  payload: Schema.Struct({ orgId: KinOrgId }),
-  success: Schema.Struct({ dismissed: NonNegativeInt, skipped: NonNegativeInt }),
-  error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
-});

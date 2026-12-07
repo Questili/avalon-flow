@@ -505,7 +505,6 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.messages.send": ["ask_agent", "send_message"],
   "kin.messages.markRead": "not a person action (screens only: read receipts)",
   "kin.asks.get": ["read_chat", "list_needs_you"],
-  "kin.asks.dismissAll": "stays in the app: 1 (tapping a card)",
   "kin.widgets.act": "stays in the app: 1 (tapping a card)",
   "kin.messages.react":
     "stays in the app: 1 (tapping a card) (a reaction is an answer to an agent's ask)",
@@ -621,7 +620,6 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.docs.undoRecipe": "not reached yet: undoing a recipe change; not exposed",
   "kin.docs.label": "stays in the app: 3 (access to documents)",
   "kin.docs.file": "not a person action (screens only: a doc's file download)",
-  "kin.docs.clearRecipeLabel": "stays in the app: 3 (access to documents)",
   "kin.docs.labelRecipe": "stays in the app: 3 (access to documents)",
   "kin.docs.setDefaultRecipe": "stays in the app: 5 (host, company sections and settings)",
   "kin.docs.startWhatWeSell": "stays in the app: 5 (host, company sections and settings)",
@@ -713,8 +711,6 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.work.statementReread": "not reached yet: rereading a statement; not exposed",
   "kin.work.statementSelect": "not a person action (screens only: statement row selection)",
   "kin.work.statementRows": "not a person action (screens only: statement rows view)",
-  "kin.work.statementPasswords": "stays in the app: 4 (connections, sign-ins, keys)",
-  "kin.work.statementForgetAccount": "stays in the app: 6 (deleting or archiving)",
   "kin.bills.add": "stays in the app: 2 (money)",
   "kin.bills.list": "not a person action (screens only: Money bills list)",
   "kin.bills.keepRead": "stays in the app: 2 (money)",
@@ -746,7 +742,6 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.pulse.subscribe": "not a person action (screens only: live Pulse stream)",
   "kin.pulse.handle": "stays in the app: 1 (tapping a card) (marking a Pulse item handled)",
   "kin.pulse.aside": "stays in the app: 1 (tapping a card) (setting a Pulse item aside)",
-  "kin.open.read": ["list_waiting", "list_needs_you"],
   "kin.open.subscribe": "not a person action (screens only: live Needs you stream)",
   "kin.bankSenders.list": "not a person action (screens only: Settings → Bank alert addresses)",
   "kin.bankSenders.add": "stays in the app: 5 (host, company sections and settings)",
@@ -783,12 +778,6 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.watches.again": ["restart_watch"],
   "kin.goals.list": "not a person action (screens only: goals screen)",
   "kin.goals.save": ["save_goal"],
-  "kin.numbers.list": ["read_numbers"],
-  "kin.numbers.values": ["read_numbers"],
-  "kin.numbers.record": ["record_number"],
-  "kin.numbers.definitions": "not a person action (screens only: number setup form)",
-  "kin.numbers.save":
-    "stays in the app: 5 (host, company sections and settings) (a watched number's definition)",
   "kin.checkIns.list": "not a person action (screens only: Settings → Check-ins)",
   "kin.checkIns.save": "stays in the app: 5 (host, company sections and settings)",
   "kin.checkIns.act": "stays in the app: 1 (tapping a card)",
@@ -810,7 +799,6 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.connections.update": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.connections.setReach": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.connections.remove": "stays in the app: 4 (connections, sign-ins, keys) / 6",
-  "kin.mailRules.create": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.mailRules.pause": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.mailRules.setLimit": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.mailRules.resume": "stays in the app: 4 (connections, sign-ins, keys)",
@@ -867,5 +855,6 @@ it("the reach table covers every Kin RPC and names exactly the coding agent tool
     KinRpcs.map((rpc) => rpc._tag),
   );
   const tools = Object.values(reach).flatMap((entry) => (typeof entry === "string" ? [] : entry));
-  assert.sameMembers([...new Set(tools)], TASKS_KEY_TOOLS);
+  // Numbers has no screen and no RPC: only agents and coding agents read and record them.
+  assert.sameMembers([...new Set([...tools, "read_numbers", "record_number"])], TASKS_KEY_TOOLS);
 });

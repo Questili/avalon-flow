@@ -327,11 +327,6 @@ export const KinMailRuleRunNow = Schema.Union([
 export type KinMailRuleRunNow = typeof KinMailRuleRunNow.Type;
 
 export const KinMailRuleRpcs = [
-  Rpc.make("kin.mailRules.create", {
-    payload: KinMailRuleCreateInput,
-    success: KinMailRule,
-    error,
-  }),
   Rpc.make("kin.mailRules.pause", { payload: KinMailRuleRef, success: KinMailRule, error }),
   Rpc.make("kin.mailRules.setLimit", {
     payload: KinMailRuleSetLimitInput,
@@ -363,7 +358,6 @@ export const KinMailRuleRpcs = [
 ] as const;
 
 export const KIN_MAIL_RULE_RPC_SCOPES = {
-  "kin.mailRules.create": AuthKinChatScope,
   "kin.mailRules.pause": AuthKinChatScope,
   "kin.mailRules.setLimit": AuthKinChatScope,
   "kin.mailRules.resume": AuthKinChatScope,

@@ -250,8 +250,6 @@ const KIN_STATEMENT_WS_METHODS = {
   reread: "kin.work.statementReread",
   select: "kin.work.statementSelect",
   rows: "kin.work.statementRows",
-  passwords: "kin.work.statementPasswords",
-  forgetAccount: "kin.work.statementForgetAccount",
 } as const;
 
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
@@ -292,16 +290,6 @@ export const KinStatementRpcs = [
     success: KinStatementRowsResult,
     error,
   }),
-  Rpc.make(KIN_STATEMENT_WS_METHODS.passwords, {
-    payload: KinStatementPasswordsInput,
-    success: KinStatementPasswordsResult,
-    error,
-  }),
-  Rpc.make(KIN_STATEMENT_WS_METHODS.forgetAccount, {
-    payload: KinStatementForgetAccountInput,
-    success: KinStatementPasswordsResult,
-    error,
-  }),
 ] as const;
 
 export const KIN_STATEMENT_RPC_SCOPES = {
@@ -312,10 +300,8 @@ export const KIN_STATEMENT_RPC_SCOPES = {
   [KIN_STATEMENT_WS_METHODS.undo]: AuthKinChatScope,
   [KIN_STATEMENT_WS_METHODS.reread]: AuthKinChatScope,
   [KIN_STATEMENT_WS_METHODS.select]: AuthKinChatScope,
-  [KIN_STATEMENT_WS_METHODS.forgetAccount]: AuthKinChatScope,
   // Statement rows and kept accounts are the owner's money: read as Money is.
   [KIN_STATEMENT_WS_METHODS.rows]: AuthKinChatScope,
-  [KIN_STATEMENT_WS_METHODS.passwords]: AuthKinChatScope,
 } as const;
 
 export const KIN_MONEY_IN_CHECK_CARD = "money_in_check";

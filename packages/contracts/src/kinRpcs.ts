@@ -1,4 +1,3 @@
-import { KinAsksDismissAllRpc } from "./kinAsk.ts";
 import {
   KinCompanySettingsRpcs,
   KIN_COMPANY_SETTINGS_RPC_ACCESS,
@@ -44,7 +43,6 @@ import { KinScheduledRpcs } from "./kinScheduled.ts";
 import { KinFilesRpcs, KIN_FILES_RPC_SCOPES } from "./kinFiles.ts";
 import { KinDealRpcs, KIN_DEAL_RPC_SCOPES } from "./kinDeals.ts";
 import { KinImportRpcs, KIN_IMPORT_RPC_SCOPES } from "./kinImport.ts";
-import { KinNumbersRpcs, KIN_NUMBERS_RPC_SCOPES } from "./kinNumbers.ts";
 import { KinFinanceRpcs, KIN_FINANCE_RPC_SCOPES } from "./kinFinance.ts";
 import { KinStatementRpcs, KIN_STATEMENT_RPC_SCOPES } from "./kinStatements.ts";
 import { KinMoneyAnswerRpcs, KIN_MONEY_ANSWER_RPC_SCOPES } from "./kinMoneyAnswers.ts";
@@ -228,7 +226,6 @@ export type KinSubscriptionRpcTag =
   | (typeof KIN_PUSH_WS_METHODS)["watch" | "desktopNotices"];
 export const KinRpcs = [
   ...KinChatAndBudgetRpcs,
-  KinAsksDismissAllRpc,
   ...KinCompanySettingsRpcs,
   ...KinMemoryRpcs,
   ...KinWorkRpcs,
@@ -238,7 +235,6 @@ export const KinRpcs = [
   ...KinFilesRpcs,
   ...KinScheduledRpcs,
   ...KinFinanceRpcs,
-  ...KinNumbersRpcs,
   ...KinMoneyAnswerRpcs,
   ...KinMoneyLiveRpcs,
   ...KinStatementRpcs,
@@ -272,7 +268,6 @@ export const KIN_STREAM_METHODS = KinRpcs.filter(
 export const KIN_RPC_SCOPES = {
   ...KIN_COMPANY_SETTINGS_RPC_SCOPES,
   ...KIN_CHAT_RPC_SCOPES,
-  [KinAsksDismissAllRpc._tag]: AuthKinChatScope,
   ...KIN_MEMORY_RPC_SCOPES,
   ...KIN_WORK_RPC_SCOPES,
   ...KIN_BANK_SENDER_RPC_SCOPES,
@@ -281,7 +276,6 @@ export const KIN_RPC_SCOPES = {
   ...KIN_DOCS_RPC_SCOPES,
   ...KIN_FILES_RPC_SCOPES,
   ...KIN_FINANCE_RPC_SCOPES,
-  ...KIN_NUMBERS_RPC_SCOPES,
   ...KIN_MONEY_ANSWER_RPC_SCOPES,
   ...KIN_MONEY_LIVE_RPC_SCOPES,
   ...KIN_STATEMENT_RPC_SCOPES,
@@ -371,7 +365,6 @@ const KIN_RPC_ACCESS = {
   "kin.messages.send": "person",
   "kin.messages.markRead": "person",
   "kin.asks.get": "person",
-  [KinAsksDismissAllRpc._tag]: "person",
   "kin.widgets.act": "person",
   "kin.messages.react": "person",
   "kin.groups.create": "owner_level",
@@ -498,7 +491,6 @@ const KIN_RPC_ACCESS = {
   "kin.docs.undoRecipe": "owner_level",
   "kin.docs.label": "owner_level",
   "kin.docs.file": "person",
-  "kin.docs.clearRecipeLabel": "owner_level",
   "kin.docs.labelRecipe": "owner_level",
   "kin.docs.setDefaultRecipe": "owner_level",
   "kin.docs.startWhatWeSell": "owner_level",
@@ -569,8 +561,6 @@ const KIN_RPC_ACCESS = {
   "kin.work.statementReread": "owner_level",
   "kin.work.statementSelect": "owner_level",
   "kin.work.statementRows": "owner_level",
-  "kin.work.statementPasswords": "owner_level",
-  "kin.work.statementForgetAccount": "owner_level",
   "kin.bills.add": "owner_level",
   "kin.bills.list": "owner_level",
   "kin.bills.keepRead": "owner_level",
@@ -607,7 +597,6 @@ const KIN_RPC_ACCESS = {
   "kin.pulse.subscribe": "person",
   "kin.pulse.handle": "person",
   "kin.pulse.aside": "person",
-  "kin.open.read": "person",
   "kin.open.subscribe": "person",
   // Which mail may write Bank transactions: the owner level's, as other money settings are.
   "kin.bankSenders.list": "owner_level",
@@ -647,11 +636,6 @@ const KIN_RPC_ACCESS = {
   "kin.watches.again": "person",
   "kin.goals.list": "person",
   "kin.goals.save": "owner_level",
-  "kin.numbers.list": "person",
-  "kin.numbers.values": "person",
-  "kin.numbers.record": "person",
-  "kin.numbers.definitions": "owner_level",
-  "kin.numbers.save": "owner_level",
   "kin.checkIns.list": "owner_level",
   "kin.checkIns.save": "owner_level",
   "kin.checkIns.act": "owner_level",
@@ -675,7 +659,6 @@ const KIN_RPC_ACCESS = {
   "kin.connections.update": "owner_level",
   "kin.connections.setReach": "owner_level",
   "kin.connections.remove": "owner_level",
-  "kin.mailRules.create": "owner_level",
   "kin.mailRules.pause": "owner_level",
   "kin.mailRules.setLimit": "owner_level",
   "kin.mailRules.resume": "owner_level",
@@ -757,7 +740,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.pulse.subscribe": "kin-pulse",
   "kin.pulse.handle": "kin-pulse",
   "kin.pulse.aside": "kin-pulse",
-  "kin.open.read": "kin-pulse",
   "kin.open.subscribe": "kin-pulse",
   "kin.bankSenders.list": "kin-work",
   "kin.bankSenders.add": "kin-work",
@@ -794,11 +776,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.watches.again": "kin-watches",
   "kin.goals.list": "kin-pulse",
   "kin.goals.save": "kin-pulse",
-  "kin.numbers.list": "kin-pulse",
-  "kin.numbers.values": "kin-pulse",
-  "kin.numbers.record": "kin-pulse",
-  "kin.numbers.definitions": "kin-pulse",
-  "kin.numbers.save": "kin-pulse",
   "kin.checkIns.list": "kin-pulse",
   "kin.checkIns.save": "kin-pulse",
   "kin.checkIns.act": "kin-pulse",
@@ -860,7 +837,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.messages.send": "kin-chat",
   "kin.messages.markRead": "kin-chat",
   "kin.asks.get": "kin-chat",
-  [KinAsksDismissAllRpc._tag]: "kin-chat",
   "kin.widgets.act": "kin-chat",
   "kin.messages.react": "kin-chat",
   "kin.memory.undo": "kin-memory",
@@ -884,7 +860,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.docs.undoRecipe": "kin-docs",
   "kin.docs.label": "kin-docs",
   "kin.docs.file": "kin-docs",
-  "kin.docs.clearRecipeLabel": "kin-docs",
   "kin.docs.labelRecipe": "kin-docs",
   "kin.docs.setDefaultRecipe": "kin-docs",
   "kin.docs.startWhatWeSell": "kin-docs",
@@ -1001,8 +976,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.work.statementReread": "kin-work",
   "kin.work.statementSelect": "kin-work",
   "kin.work.statementRows": "kin-work",
-  "kin.work.statementPasswords": "kin-work",
-  "kin.work.statementForgetAccount": "kin-work",
   "kin.bills.add": "kin-work",
   "kin.bills.list": "kin-work",
   "kin.bills.keepRead": "kin-work",
@@ -1030,7 +1003,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.connections.update": "kin-connections",
   "kin.connections.setReach": "kin-connections",
   "kin.connections.remove": "kin-connections",
-  "kin.mailRules.create": "kin-connections",
   "kin.mailRules.pause": "kin-connections",
   "kin.mailRules.setLimit": "kin-connections",
   "kin.mailRules.resume": "kin-connections",

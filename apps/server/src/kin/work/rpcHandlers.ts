@@ -325,9 +325,6 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
       "kin.docs.file": Effect.fn("KinDocs.rpc.file")(function* (input) {
         return yield* call((people) => Docs.file(people, input));
       }),
-      "kin.docs.clearRecipeLabel": Effect.fn("KinDocs.rpc.clearRecipeLabel")(function* (input) {
-        return yield* call((people) => Docs.labelRecipe(people, { ...input, sensitive: false }));
-      }),
       "kin.docs.labelRecipe": Effect.fn("KinDocs.rpc.labelRecipe")(function* (input) {
         return yield* call((people) => Docs.labelRecipe(people, input));
       }),
@@ -461,14 +458,6 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
       "kin.work.statementRows": Effect.fn("KinWork.rpc.statementRows")(function* (input) {
         return yield* call((people) => Statements.rows(people, input));
       }),
-      "kin.work.statementPasswords": Effect.fn("KinWork.rpc.statementPasswords")(function* (input) {
-        return yield* call((people) => Statements.passwords(people, input));
-      }),
-      "kin.work.statementForgetAccount": Effect.fn("KinWork.rpc.statementForgetAccount")(
-        function* (input) {
-          return yield* call((people) => Statements.forgetAccount(people, input));
-        },
-      ),
     }),
     ...bills.of({
       "kin.bills.add": Effect.fn("KinWork.rpc.billsAdd")(function* (input) {
@@ -500,9 +489,6 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
       }),
     }),
     ...open.of({
-      "kin.open.read": Effect.fn("KinOpen.rpc.read")(function* (input) {
-        return yield* call((people) => Open.read(people, input));
-      }),
       "kin.open.subscribe": (input) => stream((people) => Open.subscribe(people, input)),
     }),
     ...pulse.of({

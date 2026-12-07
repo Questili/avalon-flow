@@ -748,7 +748,6 @@ const KIN_DOCS_WS_METHODS = {
   undoRecipe: "kin.docs.undoRecipe",
   label: "kin.docs.label",
   file: "kin.docs.file",
-  clearRecipeLabel: "kin.docs.clearRecipeLabel",
   labelRecipe: "kin.docs.labelRecipe",
   setDefaultRecipe: "kin.docs.setDefaultRecipe",
   startWhatWeSell: "kin.docs.startWhatWeSell",
@@ -807,11 +806,6 @@ export const KinDocsRpcs = [
   }),
   Rpc.make(KIN_DOCS_WS_METHODS.label, { payload: KinDocLabelInput, success: KinDocDetail, error }),
   Rpc.make(KIN_DOCS_WS_METHODS.file, { payload: KinDocFileInput, success: KinDocDetail, error }),
-  Rpc.make(KIN_DOCS_WS_METHODS.clearRecipeLabel, {
-    payload: KinRecipeClearLabelInput,
-    success: KinRecipeClearLabelResult,
-    error,
-  }),
   Rpc.make(KIN_DOCS_WS_METHODS.labelRecipe, {
     payload: KinRecipeLabelInput,
     success: KinRecipeClearLabelResult,
@@ -866,7 +860,6 @@ export const KIN_DOCS_RPC_SCOPES = {
   [KIN_DOCS_WS_METHODS.label]: AuthKinChatScope,
   // Where a doc is filed, as the entry edits beside it are; it starts no agent work.
   [KIN_DOCS_WS_METHODS.file]: AuthKinChatScope,
-  [KIN_DOCS_WS_METHODS.clearRecipeLabel]: AuthKinChatScope,
   [KIN_DOCS_WS_METHODS.labelRecipe]: AuthKinChatScope,
   // Which recipe makes a list's documents, as undoing a recipe's change is.
   [KIN_DOCS_WS_METHODS.setDefaultRecipe]: AuthKinChatScope,

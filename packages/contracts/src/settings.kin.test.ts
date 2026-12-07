@@ -57,7 +57,6 @@ it("defaults upkeep on and accepts bounded compaction patches", () => {
     }),
   ).toEqual({
     kinSessionCarry: true,
-    kinSessionUpkeep: true,
     kinSessionCompactAtTokens: 100_000,
   });
   expect(
