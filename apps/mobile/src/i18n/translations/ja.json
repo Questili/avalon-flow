@@ -2811,6 +2811,8 @@
   "93efe2d31392f93f": "Paused",
   "1933e426a651d270": "Resumed",
   "a46c734cc3d6eb39": "It runs in a moment",
+  "ca61934875e62c42": "開始中",
+  "f5655e9e3559a718": "作業中",
   "a88a5f313dac798f": "Saved",
   "a994d4e4accede16": "Deleted",
   "555488a01dcd89b7": "Pause it?",
@@ -2853,44 +2855,17 @@
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
   "c406c37af4f11a8f": "このリンクは http:// で始まるため、拒否されます。https:// で始まるアドレスで Avalon Flow を開き、そこでリンクを作成してください。",
-  "f5edee50acc1ce4e": "Dismiss all questions",
-  "f18ddd96e0f3daf2": "Dismiss the questions waiting on you?",
-  "23d8ce34738b3d70": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["You have ", ["count"], " open question now."],
-        "other": ["You have ", ["count"], " open questions now."]
-      }
-    ]
-  ],
-  "881e84904961863c": "This dismisses what is waiting on you when you confirm, including anything that arrived since. Agents will see you dismissed them. Some cards need their own answer and stay, such as ones that would send money or mail, or that someone else is also waiting on.",
-  "df8e67af7288544d": "Dismiss",
-  "846dcd696f8c7b71": "You can't dismiss these questions.",
-  "50dd8ce8a4323cdc": "This device isn't allowed to dismiss questions.",
-  "25352995af0ea8ed": "Couldn't dismiss the questions.",
-  "3bea64ffa7992840": [
-    [
-      "dismissed",
-      "plural",
-      {
-        "=0": "No questions dismissed.",
-        "one": ["Dismissed ", ["dismissed"], " question."],
-        "other": ["Dismissed ", ["dismissed"], " questions."]
-      }
-    ]
-  ],
-  "8de7bbc486660f9c": [
-    [
-      "skipped",
-      "plural",
-      {
-        "one": [["skipped"], " stayed for its own answer."],
-        "other": [["skipped"], " stayed for their own answers."]
-      }
-    ]
-  ],
+  "164a422d1b83813a": "Only the first few are shown. Couldn't load the rest.",
+  "fa6b163c84186fb6": "Loading the rest…",
+  "7a8f9c6a2754f167": "Some of this didn't load, so items may be missing.",
+  "a24902cec452a4e9": "Still loading some of this…",
+  "255d6e730f0fb6f5": "Nothing needs attention right now.",
+  "57a162b8f79673b9": "Couldn't load what needs attention.",
+  "a8b6729072d06597": "Loading what needs attention…",
+  "2956fe8fadf4f5b6": "On me",
+  "05ed7100b6901ab1": "Nothing on you needs action today.",
+  "4cb58b0c9bd1698e": "Couldn't load what's on you.",
+  "a60e214c0bb82c41": "Loading what's on you…",
   "94bf1f38fc8b649e": [["host"], " は 60 秒以内にメッセージを確認しませんでした。"],
   "43f8b64a91308514": "Git URL",
   "6e7f53f8debf9323": "URL",
@@ -3487,7 +3462,6 @@
       }
     ]
   ],
-  "f5655e9e3559a718": "作業中",
   "8f87dd57633cf866": "承認が必要",
   "775c4a4f12684201": "入力が必要",
   "7648cd8201317d85": "失敗",
@@ -3505,7 +3479,6 @@
   "a9085ba0260e7e7b": "完了",
   "8faa4d870b9d92cd": "中断",
   "50961c67ff831d25": "キャンセル済み",
-  "ca61934875e62c42": "開始中",
   "4124c529476df32b": [["label"], " ", ["elapsed"]],
   "afb937fdab286709": [["label"], " (", ["elapsed"], ")"],
   "2e3539a242bc0579": "サブエージェント",

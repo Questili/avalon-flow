@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   kinFailure,
+  kinReadFirst,
   kinReadPhase,
   kinReadView,
   type KinReadPhase,
@@ -82,6 +83,17 @@ describe("kinFailure", () => {
     const text = (said: string) => kinFailure(refusal("not_allowed", said), "Couldn't save.").text;
     for (const said of shown) expect(text(said), said).toBe(said);
     for (const said of hidden) expect(text(said), said).toBe("You can't do that here.");
+  });
+});
+
+describe("kinReadFirst", () => {
+  it("answers for the worst read of a screen, ready only when all are", () => {
+    const failed = { _tag: "failed", cause: "x" } as const;
+    expect(kinReadFirst([{ _tag: "ready" }, { _tag: "loading" }, failed])).toBe(failed);
+    expect(kinReadFirst([failed, { _tag: "refused" }])).toEqual({ _tag: "refused" });
+    expect(kinReadFirst([{ _tag: "ready" }, { _tag: "loading" }])).toEqual({ _tag: "loading" });
+    expect(kinReadFirst([{ _tag: "ready" }, { _tag: "ready" }])).toEqual({ _tag: "ready" });
+    expect(kinReadFirst([])).toEqual({ _tag: "ready" });
   });
 });
 

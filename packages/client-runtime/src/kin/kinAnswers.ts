@@ -161,6 +161,18 @@ export type KinReadState =
   | { readonly _tag: "offline" }
   | { readonly _tag: "failed"; readonly cause?: unknown };
 
+/**
+ * Where a screen built from several reads stands: the first that can't show, the worst first.
+ * A refusal or nothing there outranks a failure, which outranks offline, then loading.
+ */
+export function kinReadFirst(states: ReadonlyArray<KinReadState>): KinReadState {
+  for (const tag of ["refused", "gone", "failed", "offline", "loading"] as const) {
+    const found = states.find((state) => state._tag === tag);
+    if (found !== undefined) return found;
+  }
+  return { _tag: "ready" };
+}
+
 /** How long a read has been loading, as what it says: nothing yet, its words, or slow. */
 export type KinReadPhase = "quiet" | "words" | "slow";
 

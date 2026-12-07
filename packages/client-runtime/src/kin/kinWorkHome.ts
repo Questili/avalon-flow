@@ -1,3 +1,4 @@
+import { mFallback, msg, type M } from "gt-i18n";
 import type {
   KinAskId,
   KinChatId,
@@ -64,14 +65,38 @@ export const KIN_WORK_HOME = {
  * The pane with no chat open, in the words Tasks uses for this viewer: what needs attention for
  * the owner and a co-owner, what is on them for anyone else.
  */
-export const kinNeedsPane = (ownerLevel: boolean) =>
+export const kinNeedsPane = (ownerLevel: boolean, resolve: M = mFallback) => ({
+  ...kinNeedsPaneTitle(ownerLevel, resolve),
+  /** See all asked for the whole list and it hasn't come: what shows is only the first rows. */
+  rest: {
+    what: resolve(msg("Only the first few are shown. Couldn't load the rest.")),
+    loading: resolve(msg("Loading the rest…")),
+  },
+  /** A read some rows come from didn't come back, so rows may be missing. */
+  part: {
+    what: resolve(msg("Some of this didn't load, so items may be missing.")),
+    loading: resolve(msg("Still loading some of this…")),
+  },
+});
+
+const kinNeedsPaneTitle = (ownerLevel: boolean, resolve: M) =>
   ownerLevel
-    ? { title: "Needs attention", empty: "Nothing needs attention right now." }
-    : { title: "On me", empty: "Nothing on you needs action today." };
+    ? {
+        title: resolve(msg("Needs attention")),
+        empty: resolve(msg("Nothing needs attention right now.")),
+        what: resolve(msg("Couldn't load what needs attention.")),
+        loading: resolve(msg("Loading what needs attention…")),
+      }
+    : {
+        title: resolve(msg({ context: "heading: tasks on the viewer" })`On me`),
+        empty: resolve(msg("Nothing on you needs action today.")),
+        what: resolve(msg("Couldn't load what's on you.")),
+        loading: resolve(msg("Loading what's on you…")),
+      };
 
 /**
  * "Dismiss all questions" on Needs you, web and phone: the questions waiting on the viewer go,
- * except a card that would send money or mail, which stays for its own answer.
+ * except cards the host keeps for their own answer (money or mail, shared, host setup, sealed).
  */
 export const KIN_DISMISS_ALL = {
   action: msg("Dismiss all questions"),
@@ -86,6 +111,7 @@ export const KIN_DISMISS_ALL = {
   cancel: msg("Cancel"),
   refused: msg("You can't dismiss these questions."),
   device: msg("This device isn't allowed to dismiss questions."),
+  offline: msg("You're offline. You can dismiss them once you're back online."),
   failed: msg("Couldn't dismiss the questions."),
 };
 

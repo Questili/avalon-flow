@@ -1340,7 +1340,7 @@ export function makeKinClient<R, ER>(
       tag: KIN_CHAT_WS_METHODS.widgetsAct,
       concurrency: { mode: "singleFlight", key: ({ input }) => input.clientActionId },
     }),
-    /** Dismisses the questions waiting on the viewer; one that would send money or mail stays. */
+    /** Dismisses the questions waiting on the viewer; cards the host keeps for their own answer stay. */
     asksDismissAll: createKinRpcCommand(runtime, {
       label: "kin:asks-dismiss-all",
       tag: "kin.asks.dismissAll",

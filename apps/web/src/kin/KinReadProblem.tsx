@@ -64,7 +64,9 @@ export function KinReadProblem(props: {
   }, [timing]);
   const frame = useRef<HTMLDivElement>(null);
   const view = kinReadView(props.state, { words: props.words, phase, offline }, m);
-  if (view === null && props.children === undefined) return null;
+  // With nothing to show the frame goes, unless Try again put focus in it: then it stays, empty,
+  // so focus doesn't drop to the page.
+  if (view === null && props.children === undefined && attempt === 0) return null;
   const retry = () => {
     setAttempt(attempt + 1);
     setPhase("quiet");
