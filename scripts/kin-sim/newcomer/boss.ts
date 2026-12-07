@@ -9,7 +9,7 @@ import { Command, Flag } from "effect/cli";
 import { auditWorker } from "./audit.ts";
 import { sessionPaths } from "./journal.ts";
 import { writeSheet } from "./sheet.ts";
-import { markTask, results, writeSummary, type Level } from "./tasks.ts";
+import { markStart, markTask, results, writeSummary, type Level } from "./tasks.ts";
 
 const session = Flag.String("session");
 const id = Flag.String("id");
@@ -81,7 +81,13 @@ const sheet = Command.make("sheet", { session, task: Flag.String("task") }, ({ s
 
 const premise = Command.make(
   "premise",
-  { session, id, check: Flag.String("check"), ok: Flag.Boolean("ok").pipe(Flag.withDefault(false)), bad: Flag.Boolean("bad").pipe(Flag.withDefault(false)) },
+  {
+    session,
+    id,
+    check: Flag.String("check"),
+    ok: Flag.Boolean("ok").pipe(Flag.withDefault(false)),
+    bad: Flag.Boolean("bad").pipe(Flag.withDefault(false)),
+  },
   ({ session, id, check, ok, bad }) =>
     attempt(async () => {
       if (ok === bad) throw new Error("Choose exactly one of --ok and --bad");
@@ -107,9 +113,15 @@ const interrupt = Command.make(
     }),
 );
 
+const relevant = Command.make(
+  "mark-start",
+  { session, seq: Flag.String("seq").pipe(Flag.withSchema(positiveInt)) },
+  ({ session, seq }) => attempt(async () => markStart(await sessionPaths(session), seq)),
+);
+
 export const boss = Command.make("boss").pipe(
   Command.withDescription("Mark tasks and read private first-time worker evidence."),
-  Command.withSubcommands([begin, end, hint, premise, interrupt, audit, summary, sheet]),
+  Command.withSubcommands([begin, end, hint, premise, interrupt, audit, relevant, summary, sheet]),
 );
 
 if (import.meta.main)
