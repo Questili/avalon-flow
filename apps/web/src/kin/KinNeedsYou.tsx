@@ -6,6 +6,7 @@ import {
   type KinAttentionOpen,
   type KinAttentionRow,
 } from "@t3tools/client-runtime/kin/kinAttention";
+import { kinReadFirst, type KinReadState } from "@t3tools/client-runtime/kin/kinAnswers";
 import { selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import type { KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
 import { kinOpenNeeds } from "@t3tools/client-runtime/kin/kinOpenList";
@@ -17,10 +18,11 @@ import {
   type KinNeedsYouOpen,
   type KinNeedsYouRow,
 } from "@t3tools/client-runtime/kin/kinWorkHome";
-import type { KinAskId, KinRecord, KinRecordKey } from "@t3tools/contracts";
+import type { KinAskId, KinRecordKey } from "@t3tools/contracts";
 import type { KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import { useNavigate } from "@tanstack/react-router";
 import { BanknoteIcon, CircleAlertIcon, CircleCheckIcon, type LucideIcon } from "lucide-react";
+import { useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "../components/ui/button";
@@ -33,18 +35,29 @@ import {
 } from "./KinAttention";
 import { KinAskDialog } from "./KinWaitingAsk";
 import { KinWaitsForFolds } from "./KinWaitsFor";
+import { KinReadProblem } from "./KinReadProblem";
 import { KinWorkSection } from "./KinWorkParts";
 import {
-  useKinAttention,
   useKinAttentionHandle,
+  useKinAttentionRead,
   useKinInboxShown,
-  useKinOpen,
+  useKinOpenRead,
 } from "./useKinAttention";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinInbox } from "./useKinHost";
 import { kinListsOf, useKinLists, useKinMoneySummary } from "./useKinMoney";
+import type { useKinMyDueTasks } from "./useKinPlaces";
 import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
+
+/** Your open tasks due today as `useKinMyDueTasks` reads them. */
+type KinDueRead = ReturnType<typeof useKinMyDueTasks>;
+/** Work's own read, which the rest waits on. */
+interface KinNeedsWork {
+  readonly state: KinReadState;
+  readonly retry: () => void;
+}
+const WORK_READY: KinNeedsWork = { state: { _tag: "ready" }, retry: () => {} };
 
 const ICON: Record<KinNeedsYouRow["kind"], LucideIcon> = {
   task: CircleCheckIcon,
@@ -60,31 +73,56 @@ export interface KinNeedsYouGo {
 }
 
 /**
- * What needs attention and what needs you, read for one screen: the host's open list where it
- * streams one, in its order. Else, as composed here: the attention rows, then your late tasks,
- * what clients owe past due, what an agent waits on you for, and your tasks today. Null while
- * `mine` is (still loading, or not asked for: then nothing is read), or the list is.
+ * What needs attention and what needs you: the host's open list where it streams one, else the
+ * attention rows, your late tasks, what clients owe, what an agent waits on you for, your tasks
+ * today. `rows` is null until your tasks, the open list and attention are read; `problem` says
+ * where those reads stand, with a Try again for the ones that didn't come back.
  */
 function useKinNeedsRows(
   props: KinWorkTarget & { readonly names: KinWorkNames },
-  mine: ReadonlyArray<KinRecord> | null,
+  due: KinDueRead,
+  work: KinNeedsWork,
 ) {
   const { environmentId, orgId, names } = props;
+  const mine = due.records;
   const asked = mine !== null;
   const now = new Date(useNowMinuteMs());
   const money = useKinMoneySummary(props, { enabled: asked });
   const lists = useKinLists(props, { enabled: asked });
   const held = useKinInbox();
   const inbox = { ...held, state: useKinInboxShown(held.state, props) };
-  const open = useKinOpen(asked ? props : null);
+  const openRead = useKinOpenRead(asked ? props : null);
+  const open = openRead.value;
   const [expanded, setExpanded] = useState(false);
   // The first page until See all; then everything, the page standing in until it arrives. With
   // the open list these give only what was handled or set aside, which isn't in it.
-  const pagedRead = useKinAttention(props, asked, true);
-  const fullRead = useKinAttention(props, asked && expanded);
-  const attentionRead = expanded && fullRead !== null ? fullRead : pagedRead;
+  const paged = useKinAttentionRead(props, asked, true);
+  const full = useKinAttentionRead(props, asked && expanded);
+  const attentionRead = expanded && full.value !== null ? full.value : paged.value;
   const handler = useKinAttentionHandle(props);
-  if (mine === null || open === null) return null;
+  const reads = [work, due, openRead, paged];
+  const problem = {
+    state: kinReadFirst(reads.map((read) => read.state)),
+    retry: () => {
+      for (const read of reads) if (read.state._tag !== "ready") read.retry();
+    },
+  };
+  // Reads some rows come from: until they are in, the list may be missing rows. Money kept from
+  // this viewer on purpose is no gap.
+  const sides = [
+    { state: money.state._tag === "refused" ? READY : money.state, retry: money.refresh },
+    { state: lists.state._tag === "refused" ? READY : lists.state, retry: lists.refresh },
+    { state: kinNeedsInboxState(inbox.state, environmentId), retry: held.retry },
+  ];
+  const part = {
+    state: kinReadFirst(sides.map((read) => read.state)),
+    retry: () => {
+      for (const read of sides) if (read.state._tag !== "ready") read.retry();
+    },
+  };
+  // See all asked for the whole list; until it comes, the first page stands in and says so.
+  const rest = expanded && full.value === null ? { state: full.state, retry: full.retry } : null;
+  if (mine === null || open === null || attentionRead === null) return { problem, rows: null };
   const attentionNames = kinAttentionNames(names);
   const attention = kinAttention(attentionRead, {
     scope: { type: "all" },
@@ -131,25 +169,44 @@ function useKinNeedsRows(
     ...(listed === null ? kinNeedsYouBeside(before, attention, attentionRead) : listed.needs),
   ];
   return {
-    attention: split.rows,
-    needs,
-    // What waits on someone else the viewer may see, to look at only: a co-owner's view of the owner's.
-    waitsFor: (inboxView?.waitsFor ?? []).flatMap((group) => {
-      const items = group.items.filter((item) => item.orgId === orgId);
-      return items.length === 0 ? [] : [{ ...group, items }];
-    }),
-    chats: ready?.inbox.value.chats ?? [],
-    inboxDirectory: kinDirectory(inbox.host),
-    // Who answers an ask opened here: the viewer, not always the row's person.
-    viewerPersonId: kinMeIn(inbox.host, orgId),
-    hidden: listed === null ? split.hidden : listed.hidden,
-    handled: attention.handled,
-    asides: attention.asides,
-    notListed: attention.more,
-    handler,
-    expanded,
-    setExpanded,
+    problem,
+    rows: {
+      attention: split.rows,
+      needs,
+      // What waits on someone else the viewer may see, to look at only: a co-owner's view of the owner's.
+      waitsFor: (inboxView?.waitsFor ?? []).flatMap((group) => {
+        const items = group.items.filter((item) => item.orgId === orgId);
+        return items.length === 0 ? [] : [{ ...group, items }];
+      }),
+      chats: ready?.inbox.value.chats ?? [],
+      inboxDirectory: kinDirectory(inbox.host),
+      // Who answers an ask opened here: the viewer, not always the row's person.
+      viewerPersonId: kinMeIn(inbox.host, orgId),
+      hidden: listed === null ? split.hidden : listed.hidden,
+      handled: attention.handled,
+      asides: attention.asides,
+      notListed: attention.more,
+      handler,
+      expanded,
+      setExpanded,
+      part,
+      rest,
+    },
   };
+}
+
+const READY: KinReadState = { _tag: "ready" };
+
+/** The inbox as one more read rows come from: its failure is a gap, the host's own gates aren't. */
+function kinNeedsInboxState(
+  state: ReturnType<typeof useKinInbox>["state"],
+  environmentId: KinWorkTarget["environmentId"],
+): KinReadState {
+  if (state._tag === "ready")
+    return state.environmentId === environmentId ? READY : { _tag: "loading" };
+  if (state._tag === "loading" || state._tag === "offline") return state;
+  if (state._tag === "error") return { _tag: "failed" };
+  return READY;
 }
 
 /**
@@ -160,48 +217,91 @@ export function KinNeedsYou(
   props: KinWorkTarget &
     KinNeedsYouGo & {
       readonly directory: KinWorkDirectory;
-      /** Your open tasks due by the end of today; null until read. */
-      readonly mine: ReadonlyArray<KinRecord> | null;
+      /** Your open tasks due by the end of today. */
+      readonly mine: KinDueRead;
+      /** Work's read where the screen waits on it too; ready when not given. */
+      readonly work?: KinNeedsWork;
     },
 ) {
-  const read = useKinNeedsRows({ ...props, names: props.directory.names }, props.mine);
-  const pane = kinNeedsPane(useKinOwnerLevel(props.environmentId));
-  if (read === null) return null;
-  const cut = kinTasksBlock({
-    ownerLevel: true,
-    onMe: new Set(),
-    attention: read.attention,
-    needs: read.needs,
-    hidden: read.hidden,
-    handled: read.handled.length + read.asides.length,
-    expanded: read.expanded,
-  });
+  const { problem, rows: read } = useKinNeedsRows(
+    { ...props, names: props.directory.names },
+    props.mine,
+    props.work ?? WORK_READY,
+  );
+  const pane = kinNeedsPane(useKinOwnerLevel(props.environmentId), useMessages());
+  const cut =
+    read === null
+      ? null
+      : kinTasksBlock({
+          ownerLevel: true,
+          onMe: new Set(),
+          attention: read.attention,
+          needs: read.needs,
+          hidden: read.hidden,
+          handled: read.handled.length + read.asides.length,
+          expanded: read.expanded,
+        });
+  const seeAll =
+    read === null || !(cut?.more ?? false) ? undefined : (
+      <Button size="xs" variant="ghost" onClick={() => read.setExpanded(!read.expanded)}>
+        {read.expanded ? KIN_WORK_HOME.seeFewer : KIN_WORK_HOME.seeAll(cut?.total ?? 0)}
+      </Button>
+    );
+  // One frame from failure to rows, so focus Try again leaves there lands on the rows.
   return (
-    <KinNeedsBlock
-      {...props}
-      {...read}
-      attention={cut?.attention ?? []}
-      needs={cut?.needs ?? []}
-      title={pane.title}
-      total={cut?.total ?? 0}
-      more={cut?.more ?? false}
-      empty={pane.empty}
-    />
+    <KinWorkSection title={pane.title} action={seeAll}>
+      <KinReadProblem
+        environmentId={props.environmentId}
+        state={read === null ? problem.state : { _tag: "ready" }}
+        words={{ what: pane.what, loading: pane.loading }}
+        onRetry={problem.retry}
+      >
+        {read === null ? null : (
+          <KinNeedsBlock
+            {...props}
+            {...read}
+            attention={cut?.attention ?? []}
+            needs={cut?.needs ?? []}
+            total={cut?.total ?? 0}
+            // Nothing here is only true once every read rows come from is in.
+            empty={read.part.state._tag === "ready" ? pane.empty : null}
+            gaps={
+              <>
+                {read.rest === null ? null : (
+                  <KinReadProblem
+                    environmentId={props.environmentId}
+                    state={read.rest.state}
+                    words={pane.rest}
+                    onRetry={read.rest.retry}
+                  />
+                )}
+                <KinReadProblem
+                  environmentId={props.environmentId}
+                  state={read.part.state}
+                  words={pane.part}
+                  onRetry={read.part.retry}
+                />
+              </>
+            }
+          />
+        )}
+      </KinReadProblem>
+    </KinWorkSection>
   );
 }
 
 function KinNeedsBlock(
   props: KinWorkTarget &
     KinNeedsYouGo &
-    NonNullable<ReturnType<typeof useKinNeedsRows>> & {
-      readonly title: string;
+    NonNullable<ReturnType<typeof useKinNeedsRows>["rows"]> & {
       readonly total: number;
-      readonly more: boolean;
       /** What an empty block says; null where it never shows empty. */
       readonly empty: string | null;
+      /** Where the list stands when some of it didn't come: under the rows. */
+      readonly gaps: React.ReactNode;
     },
 ) {
-  const { environmentId, orgId, handler, expanded, setExpanded, total } = props;
+  const { environmentId, orgId, handler, total } = props;
   const navigate = useNavigate();
   const [ask, setAsk] = useState<KinAskId | null>(null);
   const rows: ReadonlyArray<KinNeedsYouRow> = props.needs;
@@ -260,13 +360,8 @@ function KinNeedsBlock(
       </li>
     );
   };
-  const seeAll = !props.more ? undefined : (
-    <Button size="xs" variant="ghost" onClick={() => setExpanded(!expanded)}>
-      {expanded ? KIN_WORK_HOME.seeFewer : KIN_WORK_HOME.seeAll(total)}
-    </Button>
-  );
   return (
-    <KinWorkSection title={props.title} action={seeAll}>
+    <>
       {shown.length === 0 && shownAttention.length === 0 && total === 0 ? (
         props.empty === null ? null : (
           <p className="px-2 text-sm text-muted-foreground">{props.empty}</p>
@@ -287,6 +382,7 @@ function KinNeedsBlock(
           {shown.slice(lead).map(needRow)}
         </ul>
       )}
+      {props.gaps}
       {total === 0 ? null : (
         <KinAttentionNotListed lines={props.notListed} onOpen={openAttention} />
       )}
@@ -316,6 +412,6 @@ function KinNeedsBlock(
           {handler.problem}
         </p>
       )}
-    </KinWorkSection>
+    </>
   );
 }
