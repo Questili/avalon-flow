@@ -145,9 +145,15 @@ const ASKING = { approvalPolicy: "untrusted", approvalsReviewer: "user" } as con
  * `delegated`: T3's own task session, asking Kin per command as a Claude task's hook does.
  */
 const threadParams = (params: Params, plan: KinSessionPlan, user: UserConfig) => {
-  const config = withoutSettingsServers(
-    params.config as Readonly<Record<string, Json>> | null | undefined,
-  );
+  // The person's own config.toml servers, off by name: none answers a Kin turn outside its gate.
+  const config = {
+    ...withoutSettingsServers(params.config as Readonly<Record<string, Json>> | null | undefined),
+    ...Object.fromEntries(
+      user.servers
+        .filter((name) => !name.startsWith(KIN_SERVER))
+        .map((name) => [`mcp_servers.${name}.enabled`, false] as const),
+    ),
+  };
   if (plan.seat === "dream") return { ...params, config };
   // T3's own sandbox stays: Kin only adds its per-command check and the signing shell.
   if (plan.seat === "delegated")
@@ -465,13 +471,13 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
                     }),
                 ),
               );
-            if (plan === undefined || plan.seat === "dream") return null;
+            if (plan === undefined) return null;
+            const user =
+              cwd == null ? { servers: [], provider: undefined } : yield* userConfig(cwd);
+            // A dream gets no seat: nothing it runs is asked about, as before.
+            if (plan.seat === "dream") return threadParams(params, plan, user);
             starting.set(thread, plan);
             if (typeof params.threadId === "string") seats.set(params.threadId, plan);
-            const user =
-              plan.seat === "delegated" || cwd == null
-                ? { servers: [], provider: undefined }
-                : yield* userConfig(cwd);
             return threadParams(params, plan, user);
           });
           const asked = answering(

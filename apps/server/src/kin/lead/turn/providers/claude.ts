@@ -197,6 +197,8 @@ const apply = (
     return {
       ...options,
       settingSources: [],
+      // Without it Claude Code adds the person's own MCP servers (~/.claude.json) beside these.
+      strictMcpConfig: true,
       ...(options.mcpServers === undefined
         ? {}
         : {

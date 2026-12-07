@@ -288,6 +288,42 @@ it.effect(
     ),
 );
 
+it.effect(
+  "a Codex task a lead delegated, and a dream, start with the person's own config.toml servers off",
+  () =>
+    Effect.gen(function* () {
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      for (const [thread, cwd] of [
+        ["task-from-lead", "/work/scratch"],
+        ["kin-dream:fixture:extract", `${stateDir}/kin/demo-a/dreams/fixture`],
+      ] as const) {
+        const sent = yield* session(thread, cwd);
+        // The app-server's own read of the person's config, as Codex answers it for that folder.
+        assert.strictEqual(sent[0]?.method, "config/read", thread);
+        const started = sent.filter(({ method }) =>
+          ["thread/start", "typed:thread/start", "thread/resume"].includes(method),
+        );
+        assert.lengthOf(started, 2, thread);
+        for (const { params } of started) {
+          const config = params.config as Record<string, unknown>;
+          assert.strictEqual(config["mcp_servers.chrome.enabled"], false, thread);
+          assert.strictEqual(config["mcp_servers.sentry.enabled"], false, thread);
+          assert.notProperty(config, "mcp_servers.t3-code.enabled", thread);
+          assert.deepStrictEqual(
+            config["mcp_servers.t3-code"],
+            t3ThreadStart.config["mcp_servers.t3-code"],
+          );
+        }
+      }
+    }).pipe(
+      Effect.provide(
+        ServerConfig.layerTest(process.cwd(), { prefix: "kin-codex-own-servers-" }).pipe(
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
+);
+
 type Asked = (payload: unknown) => Effect.Effect<unknown>;
 
 it.effect(

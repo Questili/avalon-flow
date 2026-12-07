@@ -306,6 +306,9 @@ it.effect("every seat's options match Kin byte for byte", () =>
             prompt: short,
           });
       }
+      // Every Kin seat, dreams included, loads none of the person's own settings or MCP servers.
+      assert.deepStrictEqual(options.settingSources, [], seat);
+      assert.isTrue(options.strictMcpConfig, seat);
       const bytes = JSON.stringify({ ...options, leadingCacheBlock }, (_key, value: unknown) => {
         if (typeof value === "string") return value.replaceAll(stateDir, "<stateDir>");
         if (typeof value === "function") return "[Function]";
