@@ -1,5 +1,7 @@
 import {
+  KIN_LOGO_MAX_BYTES,
   KIN_RECIPE_FONTS,
+  type KinAttachment,
   type AssetResource,
   type KinCompanyBrand,
   type KinCompanyLogo,
@@ -7,20 +9,16 @@ import {
   type KinCompanyProfileSetInput,
   type KinOrgId,
 } from "@t3tools/contracts";
+import { mFallback, msg, type M } from "gt-i18n";
 
 export const KIN_BRAND = {
   title: "Brand",
   detail: "How the company's invoices, receipts and pictures look.",
   logo: "Logo",
   noLogo: "No logo yet.",
-  addLogo: "To add one, send the image to an agent in a chat and ask it to use it as the logo.",
-  changeLogo: "To change it, send the new image to an agent in a chat.",
-  askLogo: "Send a logo",
-  askLogoDraft: "Here is our company logo. Please use it on our invoices and receipts.",
   removeLogo: "Remove logo",
   removeTitle: "Remove the logo?",
-  removeDetail:
-    "New invoices and receipts are made without it. Send it to an agent again to add it back.",
+  removeDetail: "New invoices and receipts are made without it. You can add a logo again later.",
   primary: "Main colour",
   secondary: "Second colour",
   colorPlaceholder: "#RRGGBB",
@@ -38,8 +36,6 @@ export const KIN_BRAND = {
 /** Web Settings: the brand as rows, each opening one form. */
 export const KIN_BRAND_SETTINGS = {
   detail: "How your invoices and receipts look.",
-  logoNone: "Send the image to an agent in a chat",
-  sendNew: "Send a new one",
   colours: "Colours",
   /** "#1F4E79 and #0F766E"; "Default" where none is set. */
   coloursLine: (main: string | null, second: string | null) =>
@@ -140,6 +136,53 @@ export const kinLogoRemoveInput = (
   orgId: KinOrgId,
   profile: Pick<KinCompanyProfile, "rev">,
 ): KinCompanyProfileSetInput => ({ orgId, rev: profile.rev, logo: null });
+
+/** What a logo picker offers: the image types the host keeps as a logo, never re-encoded. */
+export const KIN_LOGO_ACCEPT = "image/png,image/jpeg,image/svg+xml,.png,.jpg,.jpeg,.svg";
+
+/**
+ * How a picked file uploads: PNG and JPEG as images, SVG as a file, as the upload path takes
+ * them; `undefined` with the reason when the host would refuse it anyway, before any upload.
+ */
+export function kinLogoFile(
+  file: { readonly name: string; readonly type: string; readonly size: number },
+  resolve: M = mFallback,
+):
+  | {
+      readonly ok: true;
+      readonly type: KinAttachment["type"];
+      readonly mimeType: KinCompanyLogo["mimeType"];
+    }
+  | { readonly ok: false; readonly problem: string } {
+  const extension = /\.([a-z0-9]+)$/i.exec(file.name)?.[1]?.toLowerCase();
+  const mimeType =
+    file.type === "image/png" || (file.type === "" && extension === "png")
+      ? "image/png"
+      : file.type === "image/jpeg" ||
+          (file.type === "" && (extension === "jpg" || extension === "jpeg"))
+        ? "image/jpeg"
+        : file.type === "image/svg+xml" || extension === "svg"
+          ? "image/svg+xml"
+          : undefined;
+  if (mimeType === undefined)
+    return { ok: false, problem: resolve(msg("A logo is a PNG, JPEG or SVG image.")) };
+  if (file.size > KIN_LOGO_MAX_BYTES) {
+    const megabytes = Math.floor(KIN_LOGO_MAX_BYTES / 1048576);
+    return {
+      ok: false,
+      problem: resolve(msg`That file is over ${{ megabytes }} MB. Choose a smaller logo.`),
+    };
+  }
+  if (file.size === 0) return { ok: false, problem: resolve(msg("That file is empty.")) };
+  return { ok: true, type: mimeType === "image/svg+xml" ? "file" : "image", mimeType };
+}
+
+/** Save with a freshly uploaded logo: the host checks it and keeps its own copy. */
+export const kinLogoSetInput = (
+  orgId: KinOrgId,
+  profile: Pick<KinCompanyProfile, "rev">,
+  logo: KinAttachment,
+): KinCompanyProfileSetInput => ({ orgId, rev: profile.rev, logo });
 
 /** Kin's copy of the logo, as the asset the client reads to show it. */
 export const kinLogoResource = (logo: KinCompanyLogo): AssetResource => ({

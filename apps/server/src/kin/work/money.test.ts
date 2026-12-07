@@ -4,13 +4,22 @@ import * as NodeZlib from "node:zlib";
 import { assert, describe, it } from "@effect/vitest";
 import { demoteBeforeSave } from "./ownerWork.testkit.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  recordTestUploadOwner,
+  TEST_UPLOAD_OWNER,
+  testUploadOwner,
+} from "../../assets/AttachmentUpload.testkit.ts";
+import { attachmentRelativePath, createPendingAttachmentId } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
+import * as DocumentText from "../../provider/DocumentText.ts";
+import * as AttachmentStore from "../chat/KinAttachmentStore.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import {
   AuthSessionId,
   AuthStandardClientScopes,
   EnvironmentId,
   KinAgentId,
+  type KinAttachment,
   KinCash,
   KinListDefinition,
   KinListField,
@@ -5899,7 +5908,9 @@ const seedCountryCards = Effect.fn("MoneyTest.seedCountryCards")(function* () {
   return { orgId, rhea: rhea!, meera, cards, tick, sql, waiting };
 });
 const runCountryCards = <A, E>(
-  run: (ctx: Effect.Success<ReturnType<typeof seedCountryCards>>) => Effect.Effect<A, E, Services>,
+  run: (
+    ctx: Effect.Success<ReturnType<typeof seedCountryCards>>,
+  ) => Effect.Effect<A, E, Services | FileSystem.FileSystem | ServerConfig>,
 ) =>
   Effect.andThen(
     TestClock.setTime(Date.UTC(2026, 10, 25, 10)),
@@ -5920,6 +5931,12 @@ const runCountryCards = <A, E>(
           Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
           Layer.provideMerge(environment),
           Layer.provideMerge(authorityLayer),
+          // A profile save may keep a logo upload's file.
+          Layer.provideMerge(
+            ServerConfig.layerTest(process.cwd(), { prefix: "kin-country-cards-" }).pipe(
+              Layer.provideMerge(NodeServices.layer),
+            ),
+          ),
         ),
       ),
     ),
@@ -7280,6 +7297,95 @@ describe("the company profile", () => {
         });
         assert.isNull(cleared.logo);
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("takes a logo the owner picked on screen from their own upload, checked the same", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const fs = yield* FileSystem.FileSystem;
+      const { attachmentsDir } = yield* ServerConfig;
+      yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+      const upload = (name: string, bytes: Uint8Array, owner = TEST_UPLOAD_OWNER) => {
+        const svg = name.endsWith(".svg");
+        const attachment: KinAttachment = {
+          type: svg ? "file" : "image",
+          id: createPendingAttachmentId(svg ? "svg" : undefined),
+          name,
+          mimeType: svg ? "image/svg+xml" : "image/png",
+          sizeBytes: bytes.byteLength,
+        };
+        return fs
+          .writeFile(`${attachmentsDir}/${attachmentRelativePath(attachment)}`, bytes)
+          .pipe(
+            Effect.andThen(
+              Effect.sync(() => recordTestUploadOwner(attachmentsDir, attachment.id, owner)),
+            ),
+            Effect.as(attachment),
+          );
+      };
+      const set = (logo: KinAttachment | null) =>
+        Effect.gen(function* () {
+          const { rev } = yield* OwnerMoney.companyProfile(people, { orgId });
+          return yield* OwnerMoney.setCompanyProfile(
+            people,
+            { orgId, rev, logo },
+            TEST_UPLOAD_OWNER,
+          );
+        });
+      const refused = (logo: KinAttachment) =>
+        set(logo).pipe(
+          Effect.flip,
+          Effect.map((error) => error.message),
+        );
+
+      // The server's own words, and the upload is put back for another try.
+      const script = yield* upload(
+        "logo.svg",
+        new TextEncoder().encode(
+          '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+        ),
+      );
+      assert.match(yield* refused(script), /That logo can't be used: .*<script>\. Nothing changed/);
+      assert.isTrue(yield* fs.exists(`${attachmentsDir}/${attachmentRelativePath(script)}`));
+      assert.match(
+        yield* refused(yield* upload("wide.png", pngOf(20_000, 10))),
+        /20000 × 10 pixels; a logo is at most 12000/,
+      );
+      // Someone else's upload is never theirs to claim.
+      const theirs = yield* upload("theirs.png", pngOf(40, 40), testUploadOwner("someone-else"));
+      assert.isString(yield* refused(theirs));
+      assert.isNull((yield* OwnerMoney.companyProfile(people, { orgId })).logo);
+
+      const png = pngOf(400, 120);
+      const picked = yield* upload("brand.png", png);
+      const saved = yield* set(picked);
+      const logo = saved.logo!;
+      assert.match(logo.attachmentId, /^kin-chat-[0-9a-f-]+-png$/);
+      assert.deepStrictEqual(
+        [logo.name, logo.mimeType, logo.width, logo.height],
+        ["brand.png", "image/png", 400, 120],
+      );
+      assert.deepStrictEqual(yield* fs.readFile(`${attachmentsDir}/${logo.attachmentId}.png`), png);
+      // Only the org's copy stays: the claimed upload is gone, and can't be sent again.
+      assert.isFalse(yield* fs.exists(`${attachmentsDir}/${attachmentRelativePath(picked)}`));
+      assert.isString(yield* refused(picked));
+
+      const replaced = yield* set(yield* upload("new.png", pngOf(200, 200)));
+      assert.deepStrictEqual([replaced.logo?.name, replaced.logo?.width], ["new.png", 200]);
+      assert.isNull((yield* set(null)).logo);
+    }).pipe(
+      Effect.provide(
+        AttachmentStore.layer.pipe(
+          Layer.provide(
+            Layer.succeed(
+              DocumentText.DocumentText,
+              DocumentText.DocumentText.of({ ensure: () => Effect.undefined }),
+            ),
+          ),
+          Layer.provideMerge(layer),
+        ),
+      ),
+    ),
   );
 });
 

@@ -2570,6 +2570,13 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "93f835e06e4d7ea7": "ロゴは PNG、JPEG、SVG のいずれかの画像です。",
+  "02151734037e3161": [
+    "ファイルが ",
+    ["megabytes"],
+    " MB を超えています。もっと小さいロゴを選んでください。"
+  ],
+  "ba7db3b5813aa038": "ファイルが空です。",
   "0be55fab5c58dde5": "chat not eligible to continue",
   "77e3f8fcbd1cc83f": "no session to continue",
   "1f0dd9faee7cbb14": "chat access changed",
