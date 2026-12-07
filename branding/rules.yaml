@@ -1328,6 +1328,8 @@ scopes:
 
 # New files in branding/assets that upstream has no path for.
 addAssets:
+  - apps/mobile/src/features/observability/LastCrashDetailsAction.tsx
+  - apps/mobile/src/features/observability/localCrashDetails.ts
   - apps/mobile/src/lib/kinMobileReleaseVersion.ts
   # The iPhone icon's star is its own layer so each colour can follow light and dark mode.
   - assets/prod/app-icon.icon/Assets/star.svg
