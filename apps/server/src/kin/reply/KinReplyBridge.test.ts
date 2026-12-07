@@ -2735,7 +2735,7 @@ it.effect("settles only the failure notices whose request ran again", () =>
     });
     assert.deepStrictEqual(
       (yield* posted).map((row) => row.body),
-      [...snapshot, `${original} Trying once more in about 15 minutes.`],
+      [`${original} Trying once more in about 15 minutes.`],
     );
     yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, model, started_at, status,
       event_ids) SELECT org_id, ${recovered}, agent_id, model, started_at + 3, 'completed', event_ids
@@ -2745,9 +2745,108 @@ it.effect("settles only the failure notices whose request ran again", () =>
     yield* bridge.end({ orgId, agentId, wakeupId: recovered });
     assert.deepStrictEqual(
       (yield* posted).map((row) => row.body),
-      [`${original} Tried again and it worked.`, `${original} Tried again and it worked.`],
+      [`${original} Tried again and it worked.`],
     );
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps one posted failure line when the same request exhausts retries", () =>
+  Effect.gen(function* () {
+    const { bridge, owner, chatId, wakeupId, sql } = yield* setup({
+      ask: "Is the delivery booked?",
+    });
+    const { orgId } = owner;
+    const lane = { chatId, mode: "reply", voice: "text", owed: true, leadName: "Ada" } as const;
+    const attempt = (label: string) =>
+      sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids)
+          SELECT org_id, ${label}, agent_id, model, started_at + 1, 'failed', event_ids
+          FROM kin_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
+    yield* attempt("later");
+    yield* attempt("terminal");
+    yield* attempt("terminal-replay");
+    for (const [id, outcome, advance] of [
+      [wakeupId, "retrying", "0 seconds"],
+      ["later", "retrying_later", "3 minutes"],
+      ["terminal", "gave_up", "15 minutes"],
+      ["terminal-replay", "gave_up", "0 seconds"],
+    ] as const) {
+      yield* TestClock.adjust(advance);
+      yield* bridge.failed({
+        orgId,
+        lane,
+        wakeupId: KinWakeupId.make(id),
+        outcome,
+        cause: "unreachable",
+      });
+    }
+    assert.deepStrictEqual(
+      yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${chatId}
+        AND author_kind = 'system' AND status = 'posted' ORDER BY seq`,
+      [
+        {
+          body: "Ada couldn't start: Avalon Flow couldn't reach the AI provider. It won't try again on its own.",
+        },
+      ],
+    );
+
+    const recovered = KinWakeupId.make("recovered");
+    yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids)
+      SELECT org_id, ${recovered}, agent_id, model, started_at + 2, 'completed', event_ids
+      FROM kin_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
+    yield* sql`UPDATE kin_events SET state = 'done', attempts = 4, wakeup_id = ${recovered}
+      WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
+    yield* bridge.end({ orgId, agentId, wakeupId: recovered });
+    assert.deepStrictEqual(
+      yield* sql`SELECT status FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${chatId}
+        AND message_id LIKE 'kin-failed:subject:%'`,
+      [{ status: "dismissed" }],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  'API Error: 502 {"error":"fixture_gateway_unavailable"}',
+  "API Error: 502 Bad Gateway",
+  "API Error: 529 Overloaded",
+  "API Error: 503",
+])("does not post a provider diagnostic received without a failure item: %s", (diagnostic) =>
+  Effect.gen(function* () {
+    const { fake, runId, complete, posted } = yield* setup({
+      ask: "Can you check the loading slot?",
+    });
+    fake.items = [text("diagnostic", 1, diagnostic, runId)];
+    yield* complete;
+    assert.deepStrictEqual(
+      (yield* posted).map((row) => row.body),
+      ["Ada didn't reply."],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+const errorExplanation =
+  "API Error: 401 means the dashboard rejected the upload because its session expired.";
+
+it.effect.each([
+  ["one line", errorExplanation],
+  ["after a status phrase", "API Error: 401 Unauthorized means your session expired."],
+  [
+    "multiple lines",
+    [
+      errorExplanation,
+      "Sign in again in Settings and return to the draft. The draft remains saved on the device, so you can retry the upload without losing what you entered.",
+    ].join("\n\n"),
+  ],
+] as const)(
+  "posts a real answer that begins with an API error explanation (%s)",
+  ([_kind, answer]) =>
+    Effect.gen(function* () {
+      const { fake, runId, complete, posted } = yield* setup({
+        ask: "Why did my dashboard reject its upload?",
+      });
+      fake.items = [text("answer", 1, answer, runId)];
+      yield* complete;
+      assert.strictEqual((yield* posted).map((row) => row.body).join("\n\n"), answer);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each([
@@ -3104,7 +3203,7 @@ it.effect(
 
 it.effect.each([
   ["lands the reply of a rescue turn that keeps working for ten minutes", true],
-  ["ends a rescue turn silent from its start after the silence window, and says so", false],
+  ["delivers a rescue reply after an hour of silence without interrupting the provider", false],
 ] as const)("%s", ([, working]) =>
   Effect.gen(function* () {
     const { fake, complete, posted, sql } = yield* setup({ ask: "Did the deploy finish?" });
@@ -3123,19 +3222,20 @@ it.effect.each([
           occurredAt: yield* DateTime.now,
         });
       }
-      fake.rescueItems = [text("r", 30, "Sorry, here it is: the deploy is done.", rescueRunId)];
-      yield* Deferred.succeed(fake.rescueRun, undefined);
     } else {
-      yield* TestClock.adjust("14 minutes");
+      yield* TestClock.adjust("61 minutes");
+      assert.isUndefined(fiber.pollUnsafe());
       assert.deepStrictEqual(fake.interrupts, []);
-      yield* TestClock.adjust("1 minute");
+      assert.deepStrictEqual(yield* posted, []);
     }
+    fake.rescueItems = [text("r", 30, "The deploy is done.", rescueRunId)];
+    yield* Deferred.succeed(fake.rescueRun, undefined);
     yield* Fiber.join(fiber);
     assert.strictEqual(fake.rescues, 1);
-    assert.deepStrictEqual(fake.interrupts, working ? [] : [rescueRunId]);
+    assert.deepStrictEqual(fake.interrupts, []);
     assert.deepStrictEqual(
       (yield* posted).map((row) => `${row.authorKind}:${row.body}`),
-      working ? ["agent:Sorry, here it is: the deploy is done."] : ["system:Ada didn't reply."],
+      ["agent:The deploy is done."],
     );
   }).pipe(Effect.provide(layer)),
 );

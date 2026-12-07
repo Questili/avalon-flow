@@ -23,6 +23,8 @@ it.each([
   ["apps/server/src/kin/mcp/agentContextBudget.json", ["budgets", "wire"]],
   ["apps/server/src/mcp/toolkits/thread/tools.ts", ["budgets"]],
   ["packages/contracts/src/kinChat.ts", ["budgets", "wire"]],
+  ["packages/contracts/src/kinRpcs.ts", ["budgets", "wire", "rpc"]],
+  ["evals/mcp-tool-use/cases/kin-fixture.ndjson", ["pattern", "case"]],
   ["packages/shared/src/kinVisual.ts", ["budgets"]],
   ["apps/web/src/components/sidebar/SidebarThreadRow.tsx", []],
   ["apps/mobile/src/features/chats/widgets/KinVisual.tsx", ["phone", "coverage"]],
@@ -40,6 +42,9 @@ it.each([
       "apps/server/src/kin/featureMap/featureMap.test.ts",
       "evals/mcp-tool-use/kin-checks.test.ts",
     ],
+    rpc: ["apps/server/src/kin/tasksKey/reach.test.ts", "apps/server/src/kin/rpcAccess.test.ts"],
+    pattern: ["evals/mcp-tool-use/pattern.test.ts"],
+    case: ["evals/mcp-tool-use/kin-checks.test.ts"],
     leaver: ["apps/server/src/kin/people/leaver.test.ts"],
     phone: [
       "apps/mobile/src/features/chats/contract/mcpAppWebView.kin-contract.test.ts",
@@ -96,7 +101,7 @@ it.effect("keeps branch and model steps ordered when a model is skipped", () =>
 
     assert.deepStrictEqual(
       checks.steps.map(({ name }) => name),
-      ["PR reminders", "kin branch", "kin model money"],
+      ["PR reminders", "kin branch", "kin bounded work", "kin model money"],
     );
     assert.deepStrictEqual(
       yield* checks.steps.find(({ name }) => name === "kin model money")!.run,
