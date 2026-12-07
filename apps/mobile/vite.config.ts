@@ -84,6 +84,7 @@ const reactTests = [
   "src/features/chats/KinGroupScreen.test.tsx",
   "src/features/chats/components/KinMessageSheet.test.tsx",
   "src/features/chats/components/KinAskSheet.test.tsx",
+  "src/features/chats/components/KinAway.test.tsx",
   "src/features/voice-input/useVoiceInputController.test.tsx",
 ];
 

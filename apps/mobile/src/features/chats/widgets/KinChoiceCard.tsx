@@ -25,6 +25,7 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
+import { kinLines, useKinTextGrows } from "../components/kinTextGrows";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../../files/FileMarkdownPreview";
 import { assetImageSource } from "../../../lib/assetImageSource";
@@ -807,6 +808,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
 
   const dismissible = canAct && kinChoiceDismissible(choice, phase, props.viewerPersonId);
   const dismissed = kinChoiceDismissedLine(choice, props.viewerPersonId);
+  const grows = useKinTextGrows();
   const dismissing = pending !== null && choice.options.every((option) => option.id !== pending);
   const files = useKinAskFiles({
     ask: blocks?.ask ?? [],
@@ -915,12 +917,12 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   if (phase === "dismissed" && dismissed !== null)
     return (
       <View className="gap-1 px-1">
-        <View className="flex-row items-center gap-3">
+        <View className={cn("gap-3", grows ? "items-start" : "flex-row items-center")}>
           <Text
             textRole="footnote"
-            numberOfLines={2}
+            numberOfLines={kinLines(2, grows)}
             accessibilityLabel={`${dismissed.text}. ${choice.question}`}
-            className="min-w-0 flex-1 text-foreground-muted"
+            className={cn("min-w-0 text-foreground-muted", !grows && "flex-1")}
           >
             <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
               {dismissed.text}
