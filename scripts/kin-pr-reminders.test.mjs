@@ -689,6 +689,15 @@ it.each([
     'const key = "kin-refusal-old";',
     "settle, dismiss, retry, clear and undo",
   ],
+  [
+    "lock-exits-unchecked",
+    "Lock paths",
+    "apps/server/src/kin/queue.ts",
+    "withPermits(1)(next);",
+    "withPermits(1)(next); if (timedOut) return;",
+    "withPermits(1)(next);",
+    "same lock",
+  ],
 ])(
   "requires evidence for %s without blocking unrelated changes",
   (label, evidence, file, before, after, safeAfter, message) => {

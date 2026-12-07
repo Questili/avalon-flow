@@ -317,6 +317,18 @@ const lessonChecks = [
       return old.size > 0 && (old.size !== next.size || [...old].some((key) => !next.has(key)));
     },
   },
+  {
+    label: "lock-exits-unchecked",
+    evidence: "Lock paths",
+    why: "A new timeout or early exit can mutate the same state without the normal path's lock.",
+    fix: "Make competing paths use the same lock and drive the new exit while the normal path holds it.",
+    matches: ({ file, code, whole }) =>
+      !nonProduct.test(file) &&
+      /\b(?:withPermits(?:IfAvailable)?|makeSemaphore|withLock|SynchronizedRef)\b/.test(whole) &&
+      /\b(?:timedOut|timeout(?:Option|OrElse)?|interrupt|catchCause)\b|\bif\s*\([^\n]*\)\s*(?:\{\s*)?return\b/.test(
+        code,
+      ),
+  },
 
 ];
 
