@@ -474,6 +474,7 @@
     "apps/web/src/components/ui/switch.tsx",
     "apps/web/src/components/ui/textarea.tsx",
     "apps/web/src/components/ui/toggle.tsx",
+    "apps/web/src/components/ui/wizard.tsx",
     "apps/web/src/components/usage/UsagePage.tsx",
     "apps/web/src/composerDraftStore.ts",
     "apps/web/src/connection/platform.ts",
