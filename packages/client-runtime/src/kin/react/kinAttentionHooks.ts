@@ -82,6 +82,16 @@ export function makeKinAttentionHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinAt
     paged = false,
     scope?: KinAttentionScope,
   ) {
+    return useKinAttentionRead(target, enabled, paged, scope).value;
+  }
+
+  /** `useKinAttention` with where its read stands and a Try again that reads it again. */
+  function useKinAttentionRead(
+    target: KinScreenTarget,
+    enabled = true,
+    paged = false,
+    scope?: KinAttentionScope,
+  ) {
     const streamed = useAtomValue(streamedAtom(target));
     const atom =
       enabled && streamed !== null
@@ -100,9 +110,10 @@ export function makeKinAttentionHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinAt
     const answered = useAtomValue(kinReads.answered(target));
     // A section's own or Tasks' facts are the open list's, where the host streams it.
     const open = useKinOpen(enabled && !paged ? target : null);
-    if (state._tag !== "ready") return null;
+    const retry = () => registry.refresh(atom);
+    if (state._tag !== "ready") return { value: null, state, retry };
     const shown = kinAttentionShown(state.value, new Set(answered));
-    return open == null ? shown : kinOpenAttention(shown, open);
+    return { value: open == null ? shown : kinOpenAttention(shown, open), state, retry };
   }
 
   /**
@@ -111,20 +122,31 @@ export function makeKinAttentionHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinAt
    * host that doesn't stream it, whose screens read as before; null until first read.
    */
   function useKinOpen(target: KinScreenTarget | null): KinOpenRead | null | undefined {
+    return useKinOpenRead(target).value;
+  }
+
+  /** `useKinOpen` with where its read stands and a Try again that reads it again. */
+  function useKinOpenRead(target: KinScreenTarget | null) {
     const environmentId = target?.environmentId ?? null;
     const input = { orgId: target?.orgId ?? ("" as KinScreenTarget["orgId"]) };
     const streamed = useAtomValue(
       environmentId === null ? noStreamedAtom : kinClient.openStreamed({ environmentId, input }),
     );
-    const live = useAtomValue(
+    const liveAtom =
       environmentId !== null && streamed === true
         ? kinClient.openLive({ environmentId, input })
-        : noOpenAtom,
-    );
+        : noOpenAtom;
+    const live = useAtomValue(liveAtom);
     const answered = useAtomValue(target === null ? noAnsweredAtom : kinReads.answered(target));
-    if (target === null || streamed === false) return undefined;
+    const retry = () => registry.refresh(liveAtom);
+    if (target === null || streamed === false)
+      return { value: undefined, state: { _tag: "ready" } as const, retry };
     const read = Option.getOrNull(AsyncResult.value(live));
-    return read === null ? null : kinOpenShown(read, new Set(answered));
+    return {
+      value: read === null ? null : kinOpenShown(read, new Set(answered)),
+      state: kinWorkReadState(live),
+      retry,
+    };
   }
 
   /** A screen's inbox with Waiting on you as the open list has it (`kinInboxWithOpen`). */
@@ -293,6 +315,8 @@ export function makeKinAttentionHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinAt
 
   return {
     useKinAttention,
+    useKinAttentionRead,
+    useKinOpenRead,
     useKinOpen,
     useKinInboxShown,
     useKinTasksNeedsYou,
