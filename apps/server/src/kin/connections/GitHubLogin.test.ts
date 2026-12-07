@@ -15,7 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
@@ -93,7 +93,7 @@ const harness = Effect.gen(function* () {
 });
 
 const layer = Layer.mergeAll(KinPersistence.layer, ServerSettingsService.layerTest()).pipe(
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-github-login-" })),
   Layer.provideMerge(NodeServices.layer),

@@ -17,7 +17,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as Service from "../chat/KinChatService.ts";
@@ -48,7 +48,7 @@ const layer = Layer.mergeAll(Service.layer, KinEventQueue.layer).pipe(
   Layer.provideMerge(Presence.layer),
   Layer.provideMerge(Hub.layer),
   Layer.provideMerge(Repository.layer),
-  Layer.provideMerge(Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory)),
+  Layer.provideMerge(Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer())),
   Layer.provideMerge(environment),
 );
 

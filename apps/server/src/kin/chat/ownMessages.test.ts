@@ -34,6 +34,7 @@ import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvo
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
+import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import * as Kin from "../layer.ts";
 import * as KinToolGate from "../mcp/KinToolGate.ts";
 import * as Handoff from "../lead/Handoff.ts";
@@ -112,6 +113,7 @@ const layer = Layer.mergeAll(
   ),
   Layer.provideMerge(authorityLayer),
   Layer.provideMerge(kinSecretsTest),
+  Layer.provide(withoutBackgroundLoops),
 );
 
 /** A tool call exactly as an agent's provider sends it: its JSON answer, or its refusal. */

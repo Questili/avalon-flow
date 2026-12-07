@@ -17,7 +17,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Chat from "../chat/KinChatService.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
@@ -36,7 +36,7 @@ const layer = TriggerService.syncHooksLayer.pipe(
   Layer.provideMerge(TriggerService.layer),
   Layer.provideMerge(Chat.layer.pipe(Layer.provideMerge(Hub.layer))),
   Layer.provideMerge(Repository.layer),
-  Layer.provideMerge(Persistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+  Layer.provideMerge(Persistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()))),
 );
 
 const deferral = (overrides: Partial<MemoryItemHead> = {}) =>

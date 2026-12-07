@@ -15,7 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as Presence from "../reply/KinPresence.ts";
@@ -49,7 +49,7 @@ const layer = Layer.mergeAll(Groups.layer, Service.layer).pipe(
   Layer.provideMerge(Presence.layer),
   Layer.provideMerge(Hub.layer),
   Layer.provideMerge(Repository.layer),
-  Layer.provideMerge(Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory)),
+  Layer.provideMerge(Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer())),
   Layer.provideMerge(environment),
 );
 

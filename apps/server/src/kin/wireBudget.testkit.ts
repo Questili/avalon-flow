@@ -25,12 +25,12 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
-import * as Sqlite from "../persistence/Sqlite.ts";
 import { KinIdentity, type PersonIdentity } from "./chat/KinIdentity.ts";
 import * as RefreshHub from "./chat/KinRefreshHub.ts";
 import * as KinEventQueue from "./lead/KinEventQueue.ts";
 import { KinLevelGate } from "./lead/LevelGate.ts";
 import * as KinPersistence from "./persistence/KinPersistence.ts";
+import { makeMigratedSqliteLayer } from "./persistence/migratedSqlite.testkit.ts";
 import * as Pulse from "./pulse/people.ts";
 import * as Docs from "./work/docs.ts";
 import * as KinImport from "./work/KinImport.ts";
@@ -411,7 +411,7 @@ export const layer = KinImport.layer.pipe(
   Layer.provideMerge(RefreshHub.layer),
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-wire-budget-" })),
   Layer.provideMerge(NodeServices.layer),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),

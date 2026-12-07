@@ -1,0 +1,130 @@
+[
+  {
+    "id": "chat.streaming-reply",
+    "title": "An agent reply streams in slowly",
+    "as": "owner",
+    "covers": ["web.chat.thread.streaming", "phone.chat.thread.streaming"],
+    "open": {
+      "web": "/chat/c-chief",
+      "phone": "kin://chat/c-chief"
+    }
+  },
+  {
+    "id": "chat.thread-loading",
+    "title": "Chat thread waits on history",
+    "as": "teammate",
+    "covers": ["web.chat.thread.loading", "phone.chat.thread.loading"],
+    "open": {
+      "web": "/chat/c-chief"
+    }
+  },
+  {
+    "id": "chat.thread-empty",
+    "title": "A new chat with nothing in it",
+    "as": "teammate",
+    "covers": ["web.chat.thread.empty", "phone.chat.thread.empty"],
+    "open": {
+      "web": "/chat/c-new"
+    }
+  },
+  {
+    "id": "chat.thread-huge",
+    "title": "Two thousand messages, longest strings",
+    "as": "owner",
+    "covers": ["web.chat.thread.huge"],
+    "open": {
+      "web": "/chat/c-chief"
+    }
+  },
+  {
+    "id": "chat.send-refused",
+    "title": "Sending is refused for a teammate",
+    "as": "teammate",
+    "covers": ["web.chat.thread.refused-access"],
+    "open": {
+      "web": "/chat/c-finance"
+    }
+  },
+  {
+    "id": "chat.list-offline",
+    "title": "Chats list goes offline then returns",
+    "as": "lead",
+    "covers": ["web.chat.list.offline", "web.chat.list.reconnecting", "phone.chat.list.offline"],
+    "open": {
+      "web": "/chats",
+      "phone": "kin://chats"
+    }
+  },
+  {
+    "id": "work.board-many",
+    "title": "A busy work board",
+    "as": "lead",
+    "covers": ["web.work.board.many", "phone.work.board.many"],
+    "open": {
+      "web": "/work"
+    }
+  },
+  {
+    "id": "work.board-held",
+    "title": "A task held for the owner",
+    "as": "owner",
+    "covers": ["web.work.board.held"],
+    "open": {
+      "web": "/work"
+    }
+  },
+  {
+    "id": "work.board-failed",
+    "title": "Work board fails to load",
+    "as": "teammate",
+    "covers": ["web.work.board.failed-network"],
+    "open": {
+      "web": "/work"
+    }
+  },
+  {
+    "id": "money.summary-empty",
+    "title": "No money recorded yet",
+    "as": "owner",
+    "covers": ["web.money.summary.empty", "phone.money.summary.empty"],
+    "open": {
+      "web": "/money"
+    }
+  },
+  {
+    "id": "money.summary-rtl",
+    "title": "Money with right-to-left client names",
+    "as": "co-owner",
+    "covers": ["web.money.summary.many"],
+    "open": {
+      "web": "/money"
+    }
+  },
+  {
+    "id": "people.list-one",
+    "title": "Only the owner on the team",
+    "as": "owner",
+    "covers": ["web.people.list.one"],
+    "open": {
+      "web": "/settings/team"
+    }
+  },
+  {
+    "id": "pulse.home-reconnecting",
+    "title": "Home while the socket reconnects",
+    "as": "teammate",
+    "covers": ["web.pulse.home.reconnecting", "phone.pulse.home.reconnecting"],
+    "open": {
+      "web": "/"
+    }
+  },
+  {
+    "id": "docs.list-emoji",
+    "title": "Docs titled entirely in emoji",
+    "as": "teammate",
+    "covers": ["web.docs.list.many"],
+    "open": {
+      "web": "/docs"
+    }
+  }
+]

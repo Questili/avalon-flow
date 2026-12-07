@@ -24,7 +24,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import * as Chat from "../chat/layer.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
@@ -50,7 +50,7 @@ const root = Kin.layer.pipe(
   Layer.provide(dormantLeadDependencies),
   Layer.provideMerge(Chat.layer),
   Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
 );
 const decodeCard = Schema.decodeUnknownSync(KinMemoryChangeCard);
 const encodeCard = Schema.encodeSync(KinMemoryChangeCard);

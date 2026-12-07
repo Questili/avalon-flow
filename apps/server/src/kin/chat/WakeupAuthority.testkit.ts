@@ -21,14 +21,16 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as CheckpointStore from "../../checkpointing/CheckpointStore.ts";
+import * as RuntimePolicy from "../../orchestration-v2/RuntimePolicy.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../orchestration-v2/testkit/ProviderReplayHarness.ts";
 import { CodexProviderCapabilitiesV2 } from "../../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 
-const database = KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+const database = KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
 const instanceId = ProviderInstanceId.make("codex");
 export const authorityLayerWithDatabase = (
   databaseLayer: NonNullable<
@@ -46,7 +48,21 @@ export const authorityLayerWithDatabase = (
         openSession: () => Effect.die("Authority tests do not start provider processes"),
       },
     ]),
-    { databaseLayer, runEffectWorker: false },
+    {
+      databaseLayer,
+      runEffectWorker: false,
+      checkpointStoreLayer: Layer.mock(CheckpointStore.CheckpointStore)({
+        isGitRepository: () => Effect.succeed(false),
+      }),
+      workspacePolicyLayer: Layer.succeed(RuntimePolicy.RuntimePolicyV2, {
+        resolve: (input) =>
+          Effect.succeed({
+            runtimeMode: input.thread.runtimeMode,
+            interactionMode: input.thread.interactionMode,
+            cwd: input.thread.worktreePath ?? "/private/tmp",
+          }),
+      }),
+    },
   ).pipe(Layer.provideMerge(databaseLayer));
 
 export const authorityLayer = authorityLayerWithDatabase(database);

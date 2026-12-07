@@ -7,7 +7,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinRetention from "../persistence/KinRetention.ts";
@@ -39,7 +39,7 @@ const DAY = 24 * HOUR;
 const T0 = Date.UTC(2026, 10, 25, 8, 40);
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
-const layer = KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+const layer = KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
 
 const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
