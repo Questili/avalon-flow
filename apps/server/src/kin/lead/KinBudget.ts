@@ -11,6 +11,7 @@ import {
   type KinOrgId,
   type KinPersonId,
   type KinWakeupId,
+  type RunId,
   type ThreadId,
   type TurnTokenUsage,
   type OrchestrationV2ProviderTurnTokenUsage,
@@ -30,6 +31,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { isSqlError } from "effect/sql/SqlError";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 import { toPersistenceSqlError, PersistenceSqlError } from "../../persistence/Errors.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
@@ -99,6 +101,12 @@ export const unitsOf = (usage: ReadonlyArray<Usage>) => {
 };
 /** Whose work a limit held back: the owner's own, or a teammate's. */
 export type HeldBy = "org" | "teammates";
+type RunningUsage = (input: {
+  readonly threadId: ThreadId;
+  readonly rootRunId: RunId | null;
+}) => Effect.Effect<ReadonlyArray<Usage>, never, SqlClient.SqlClient>;
+
+const OVERLAP_HEADROOM = 0.2;
 type Admission = {
   readonly allowed: boolean;
   readonly atLimit: boolean;
@@ -230,6 +238,12 @@ export class KinBudget extends Context.Service<
       priority: Priority,
       asker?: "owner" | "teammate",
     ) => Effect.Effect<Admission, BudgetError>;
+    readonly allowOverlap: (input: {
+      readonly orgId: KinOrgId;
+      readonly asker: "owner" | "teammate";
+      readonly route: PlanRoute;
+      readonly usage: RunningUsage;
+    }) => Effect.Effect<boolean, BudgetError>;
     /**
      * Returns events a limit held back to the queue until the reset, and in the same transaction
      * posts the line whoever asked sees in that chat and the owner's one notice a day per limit.
@@ -320,7 +334,7 @@ const make = Effect.gen(function* () {
       GROUP BY w.agent_id ORDER BY "leadUnits" DESC, w.agent_id`;
   });
   // A turn is a teammate's when any event in it was asked by someone below the owner's level.
-  const askedByTeammates = (orgId: KinOrgId, wakeupId: KinWakeupId) =>
+  const askedByTeammates = (orgId: KinOrgId, wakeupId: KinWakeupId | Statement.Fragment) =>
     sql`EXISTS (SELECT 1 FROM kin_events e
       JOIN kin_agents a ON a.org_id = e.org_id AND a.agent_id = e.agent_id
       WHERE e.org_id = ${orgId} AND e.wakeup_id = ${wakeupId}
@@ -777,6 +791,68 @@ const make = Effect.gen(function* () {
             remaining,
             heldBy: allowed ? null : asker === "owner" ? ("org" as const) : ("teammates" as const),
           };
+        }),
+      );
+    }, Effect.mapError(mapError)),
+    allowOverlap: Effect.fn("KinBudget.allowOverlap")(function* ({ orgId, asker, route, usage }) {
+      const { day, now } = yield* period(orgId);
+      const registry = yield* Effect.serviceOption(ProviderRegistry);
+      if (Option.isSome(registry)) {
+        const providers = yield* registry.value.getProviders;
+        const plan = providerPlanReading(
+          orgId,
+          providers.find((provider) => provider.instanceId === route.instanceId),
+          route.model,
+          now,
+        );
+        const { planWarnAtPercent } = yield* warningSettings(orgId);
+        if (
+          plan?.windows.some(
+            ({ usedPercent }) =>
+              usedPercent >= 100 ||
+              (planWarnAtPercent !== "off" && usedPercent >= planWarnAtPercent),
+          )
+        )
+          return false;
+      }
+
+      return yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const budget = yield* totals(orgId, day);
+          const teammateOnly = asker === "teammate" && budget.limits.teammateUnits !== null;
+          const leftOf =
+            asker === "owner"
+              ? budget.limits.leadUnits
+              : (budget.limits.teammateUnits ?? budget.limits.leadUnits);
+          if (leftOf === null) return true;
+          const settled =
+            asker === "owner"
+              ? ownerUnits(budget)
+              : teammateOnly
+                ? budget.teammates
+                : budget.leadUnits;
+          const running = yield* sql<{
+            threadId: ThreadId;
+            rootRunId: RunId;
+            charged: number;
+            teammate: number;
+          }>`SELECT w.thread_id AS "threadId", w.run_id AS "rootRunId",
+            COALESCE(c.units, 0) AS charged, ${askedByTeammates(orgId, sql`w.wakeup_id`)} AS teammate
+            FROM kin_wakeups w LEFT JOIN kin_budget_charges c
+              ON c.org_id = w.org_id AND c.wakeup_id = w.wakeup_id AND c.day = ${day}
+            WHERE w.org_id = ${orgId} AND w.status = 'running'
+              AND w.thread_id IS NOT NULL AND w.run_id IS NOT NULL
+            ORDER BY w.started_at, w.wakeup_id`;
+          let spent = settled;
+          for (const run of running) {
+            if (asker === "owner" && run.teammate === 1) continue;
+            if (teammateOnly && run.teammate !== 1) continue;
+            const measured = unitsOf(
+              yield* usage(run).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+            );
+            spent += Math.max(0, measured - run.charged);
+          }
+          return left(leftOf, spent) >= OVERLAP_HEADROOM;
         }),
       );
     }, Effect.mapError(mapError)),
