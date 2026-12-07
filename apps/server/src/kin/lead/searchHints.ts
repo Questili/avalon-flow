@@ -16,6 +16,8 @@ export const KIN_SEARCH_HINTS: Readonly<Record<string, string>> = {
   deal_stages: "pipeline steps sales sequence",
   doc_edit: "change section replace phrase page",
   doc_history: "versions changes who when past",
+  files_list: "browse folder find items search names",
+  file_read: "open text markdown PDF contents",
   doc_link: "connect page entries tasks related",
   doc_move: "refile client project kind owner delete",
   doc_read: "open page outline sections text",
