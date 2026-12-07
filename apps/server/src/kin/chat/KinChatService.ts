@@ -5088,6 +5088,7 @@ const make = Effect.gen(function* () {
         ...key,
         on: request.on,
         now: nowMs,
+        wakeupId: identity._tag === "agent" ? (identity.wakeupId ?? null) : null,
       }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
       if (reaction === null) return yield* notFound;
       for (const withdrawn of replaced)

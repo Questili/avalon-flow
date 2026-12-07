@@ -6,6 +6,7 @@ import {
   KinMessageId,
   KinOrgId,
   KinReactionEmoji,
+  type KinWakeupId,
   type KinChoiceCardState,
   type KinReaction,
 } from "@t3tools/contracts";
@@ -70,7 +71,13 @@ export const reactionOption = (card: KinChoiceCardState, emoji: KinReactionEmoji
  * false when it already was; a re-added reaction gets a fresh `created_at`, so it reads as new.
  */
 export const setReaction = Effect.fn("KinReactions.set")(
-  function* (input: Key & { readonly on: boolean; readonly now: number }) {
+  function* (
+    input: Key & {
+      readonly on: boolean;
+      readonly now: number;
+      readonly wakeupId: KinWakeupId | null;
+    },
+  ) {
     const sql = yield* SqlClient.SqlClient;
     const replaced = input.on
       ? yield* SqlSchema.findAll({
@@ -85,11 +92,11 @@ export const setReaction = Effect.fn("KinReactions.set")(
       : [];
     const rows = input.on
       ? yield* sql`INSERT INTO kin_reactions
-          (org_id, chat_id, message_id, member_id, emoji, created_at, removed_at)
+          (org_id, chat_id, message_id, member_id, emoji, created_at, removed_at, source_wakeup_id)
         VALUES (${input.orgId}, ${input.chatId}, ${input.messageId}, ${input.memberId}, ${input.emoji},
-          ${input.now}, NULL)
+          ${input.now}, NULL, ${input.wakeupId})
         ON CONFLICT (org_id, chat_id, message_id, member_id, emoji) DO UPDATE SET
-          created_at = excluded.created_at, removed_at = NULL
+          created_at = excluded.created_at, removed_at = NULL, source_wakeup_id = excluded.source_wakeup_id
         WHERE kin_reactions.removed_at IS NOT NULL
         RETURNING 1 AS changed`
       : yield* sql`UPDATE kin_reactions SET removed_at = ${input.now}

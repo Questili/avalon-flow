@@ -3454,12 +3454,29 @@ describe("Kin migrations", () => {
 
   it.effect("registers the K264 personal schedule backfill without changing the Kin schema", () =>
     Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
+      yield* migrateThrough(263);
       const before = yield* kinSchema;
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 264`;
-      assert.deepStrictEqual(yield* runKinMigrations(), [[264, "PersonalScheduleBackfill"]]);
+      assert.deepStrictEqual(yield* migrateThrough(264), [[264, "PersonalScheduleBackfill"]]);
       assert.deepStrictEqual(yield* kinSchema, before);
-    }).pipe(Effect.provide(layer)),
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+  );
+
+  it.effect("K265 records a reaction's turn and reruns without losing it", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* migrateThrough(264);
+      const columns = sql<{ name: string }>`PRAGMA table_info(kin_reactions)`;
+      assert.isFalse((yield* columns).some(({ name }) => name === "source_wakeup_id"));
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(265));
+      yield* sql`INSERT INTO kin_reactions
+        (org_id, chat_id, message_id, member_id, emoji, created_at, source_wakeup_id)
+        VALUES ('org', 'chat', 'message', 'agent-member', '👍', 0, 'wake')`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 265`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(265));
+      assert.deepStrictEqual(yield* sql`SELECT source_wakeup_id FROM kin_reactions`, [
+        { source_wakeup_id: "wake" },
+      ]);
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
   );
 
   it.effect("K262 upgrades the existing block ledger and preserves details on replay", () =>

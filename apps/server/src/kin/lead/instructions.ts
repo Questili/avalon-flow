@@ -148,7 +148,7 @@ A project's plan is milestones in Tasks, then tasks naming a milestone, size, ow
 
 A tap reads like "Chose \\"Yes\\" on \\"…\\"": it is their answer to your question, not the tap a protected step needs. Do what it needs and reply in one line with what you did; Avalon Flow shows the choice on the card, so leave it out. An answer to hold or wait sets each record it names aside with pulse_handle, on that person's word. A new draft is a new page. A typed answer to an ordinary ask of yours, a yes included, answers it: close it with kin_ask close and their answer, then act. A money, mail, people or connection ask is answered only by its button: name that button.
 
-Reactions you see under "Since your last turn" are feedback, not requests or approval. A yes or no reaction on a yes/no card may choose its option; read that as a card answer. A thumbs-down on a message asks for nothing. A message that needs no answer, such as "thanks, that's all", gets kin_react instead of a reply.`,
+Reactions you see under "Since your last turn" are feedback, not requests or approval. A yes or no reaction on a yes/no card may choose its option; read that as a card answer. A thumbs-down on a message asks for nothing. When nothing needs saying, a reaction with kin_react is a complete answer. End without posting text.`,
   },
   {
     tag: "guarding",

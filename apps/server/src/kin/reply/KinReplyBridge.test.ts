@@ -3195,29 +3195,54 @@ it.effect.each([
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each([
-  { ask: "Thanks, that's all for today.", rescues: 0, expected: [] },
-  {
-    ask: "Did the deploy finish?",
-    rescues: 1,
-    expected: ["system:Ada didn't reply."],
-  },
-])(
-  "a lead's 👍 is its reply only when the owner asked nothing (%#)",
-  ({ ask, rescues, expected }) =>
+it.effect.each(["source", "another message"] as const)(
+  "a reaction-only reply to the %s ends the turn",
+  (target) =>
     Effect.gen(function* () {
-      const { identity, chats, owner, wakeupId, message, complete, fake, posted } = yield* setup({
-        ask,
-      });
+      const {
+        identity,
+        services,
+        chats,
+        owner,
+        wakeupId,
+        chatId,
+        message,
+        complete,
+        fake,
+        posted,
+        sql,
+      } = yield* setup({ ask: "Did the shipment arrive?" });
       const lead = Option.getOrThrow(
         yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
       );
-      yield* chats.react(lead, { messageId: message!.messageId, emoji: "👍", on: true });
+      const reactedTo =
+        target === "source"
+          ? message!
+          : (yield* chats.notice({
+              orgId: owner.orgId,
+              chatId,
+              audience: "chat",
+              messageId: KinMessageId.make("shipment-update"),
+              body: "The delivery arrived.",
+            })).message;
+      const before = yield* posted;
+      const reaction = yield* Context.get(services, KinLevelGate).react(lead, {
+        chatId,
+        messageId: reactedTo.messageId,
+        emoji: "👍",
+      });
       yield* complete;
-      assert.strictEqual(fake.rescues, rescues);
-      assert.deepStrictEqual(
-        (yield* posted).map((row) => `${row.authorKind}:${row.body}`),
-        expected,
+      assert.strictEqual(fake.rescues, 0);
+      assert.deepStrictEqual(yield* posted, before);
+      assert.deepStrictEqual(Context.get(services, KinPresence).lines(owner.orgId, chatId), []);
+      assert.strictEqual(yield* endingOf(sql, wakeupId), "reacted");
+      assert.deepInclude(
+        (yield* chats.history(owner, {
+          chatId,
+          beforeSeq: reactedTo.seq + 1,
+          limit: 5,
+        })).reactions ?? [],
+        reaction,
       );
     }).pipe(Effect.provide(layer)),
 );

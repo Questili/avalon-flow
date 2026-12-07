@@ -7,7 +7,7 @@
 EXTENDS Naturals
 
 CONSTANTS Broken, Msgs, PerChat,
-  Quiet,     \* messages that may go unanswered: a plain new reaction, another agent's answer
+  Quiet,     \* messages that may go unanswered: another agent's answer
              \* coming back, a message this agent handed off (KinReplyBridge quietAllowed)
   Triggers   \* events that may arrive from a trigger instead (a check-in, GitHub, a pulse fact):
              \* reply/turnVoice.ts startedBy reads no person's act among them
@@ -17,7 +17,7 @@ VARIABLES
   tries,     \* kin_events.attempts
   wake,      \* "idle" or "running": one running wake-up per lead (K034_PerLeadWakeups)
   covered,   \* this wake-up's reply already covers the message (the bridge's slot)
-  replies,   \* replies the person got for the message, over all wake-ups: a group counts once
+  replies,   \* answers over all wake-ups: a group of bubbles or a reaction counts once
   answered,  \* kin_events.replied_at: set the moment a reply for the message posts
   promise,   \* what the reply promised this wake-up: "none", "kept", or "open" (not done yet)
   notes,     \* lines naming a promise the reply made that a failure left undone
@@ -533,6 +533,22 @@ RunCompletes ==
   /\ UNCHANGED <<notes, thought, nudged, lost, floor, restarts, shown, twice, diagnostic, lasting,
                  marks>>
 
+(* A reaction from this wake-up to a visible message in its lane is the whole answer.
+   Completion marks the claimed messages replied and clears the working line without a rescue. *)
+ReactionCompletes ==
+  /\ ReplyStep
+  /\ wake = "running" /\ ended = "completed" /\ ~joined /\ ~aborted /\ ~noticed /\ ~sent
+  /\ Claimed # {} /\ \A m \in Claimed : ~held[m] /\ ~covered[m] /\ ~shown[m]
+  /\ Ev(Ended)
+  /\ answered' = [m \in Msgs |-> answered[m] \/ m \in Claimed]
+  /\ replies' = [m \in Msgs |-> IF m \in Claimed THEN replies[m] + 1 ELSE replies[m]]
+  /\ fails' = [m \in Msgs |-> IF m \in Claimed /\ Broken = "reaction-extra-reply"
+                                               THEN fails[m] + 1 ELSE fails[m]]
+  /\ wake' = "idle" /\ presence' = "off"
+  /\ TurnOver
+  /\ UNCHANGED <<notes, thought, nudged, lost, floor, restarts, shown, asked,
+                 twice, diagnostic, lasting, marks>>
+
 (* WakeupRunner.finishWakeup after a failed or timed-out run, once the flush posted what it held
    (`rescue: false`, so no rescue): something visible → each message with its reply posted is
    done, the others failed with "{Lead} stopped partway." (KinEventQueue.finish `stranded` /
@@ -873,7 +889,7 @@ Next ==
   \/ LeadNudgesAsker \/ LeadWorks \/ TerminalDiagnostic
   \/ FloorCloses \/ SomeoneJoins \/ JoinStops \/ MadeMember \/ PersonStops
   \/ Skip \/ RunEnds \/ Flush \/ ReplyHeldBack
-  \/ Nudge \/ RunCompletes \/ RunFails \/ RunStopped \/ Restart
+  \/ Nudge \/ RunCompletes \/ ReactionCompletes \/ RunFails \/ RunStopped \/ Restart
   \/ ClaimSession \/ ReadOutside \/ CompleteSession \/ AbortSession
   \/ JoinSessionChat \/ ReturnSessionReader \/ DemoteSessionReader \/ WidenSessionVisibility \/ AgeOwnerSession \/ CompactOwnerSession
 
@@ -915,7 +931,7 @@ StopPostsNothing == ~stopPosted
 \* A reply group rings (push, unread) at most once: bubble 1, or none for a quiet one.
 OneRing == ~twoRings
 \* A chart or file asked for its line stands as the answer when none comes; a message its
-\* person stopped ends with their own Stop; a reaction or another agent's answer that needed no
+\* person stopped ends with their own Stop; another agent's answer that needed no
 \* answer ends with the agent's kin_skip, and nothing else may.
 EveryMessageAnswered ==
   \A m \in Msgs : ev[m] # "none" ~> (replies[m] + fails[m] >= 1 \/ (shown[m] /\ asked[m])
