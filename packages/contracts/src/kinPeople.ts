@@ -222,6 +222,10 @@ export const KinPeopleSetPlacesInput = Schema.Struct({
 });
 export type KinPeopleSetPlacesInput = typeof KinPeopleSetPlacesInput.Type;
 
+/** A live view's final frame after its viewer is removed from the company. */
+export const KinAccessEnded = Schema.TaggedStruct("access_ended", { orgId: KinOrgId });
+export type KinAccessEnded = typeof KinAccessEnded.Type;
+
 export const KinAccessMeInput = Schema.Struct({ orgId: KinOrgId });
 export type KinAccessMeInput = typeof KinAccessMeInput.Type;
 /** The caller's own kind, which decides their dock and screens. */
