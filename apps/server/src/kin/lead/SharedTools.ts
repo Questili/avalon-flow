@@ -233,6 +233,7 @@ export const SHARED_TOOLS = {
   doc_create: "view",
   doc_read: "view",
   doc_edit: "view",
+  files_save: "view",
   doc_rewrite: "view",
   doc_move: "view",
   doc_link: "view",

@@ -194,6 +194,7 @@ export const OUTSIDE_TOOLS = {
   doc_create: "allowed",
   doc_read: "allowed",
   doc_edit: "allowed",
+  files_save: "refused",
   doc_rewrite: "allowed",
   doc_move: "allowed",
   doc_link: "allowed",
