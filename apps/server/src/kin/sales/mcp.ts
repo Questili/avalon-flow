@@ -1,4 +1,4 @@
-import { registerToolkit } from "../mcp/registerToolkit.ts";
+import { registerLeadToolkit } from "../mcp/registerToolkit.ts";
 import { KinChatError, OrchestratorMcpFailure } from "@t3tools/contracts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Context from "effect/Context";
@@ -11,7 +11,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
-import { withAlwaysLoaded } from "../lead/deferredTools.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { PipelineInput, PipelineResult, pipelineRead } from "./pipeline.ts";
 import { WebPageInput, WebPageResult, webPage } from "./read.ts";
@@ -76,6 +75,6 @@ const handlers = McpToolAccess.toLayer(KinSalesToolkit, {
   ),
 });
 
-export const registration = registerToolkit(withAlwaysLoaded(KinSalesToolkit), handlers).pipe(
+export const registration = registerLeadToolkit(KinSalesToolkit, handlers).pipe(
   Layer.provide(WebPages.layer),
 );

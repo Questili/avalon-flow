@@ -230,11 +230,12 @@ const tool = (
   ordinal: number,
   name: string,
   runId: RunId,
+  input: unknown = {},
 ): OrchestrationV2TurnItem => ({
   ...base(id, ordinal, runId),
   type: "dynamic_tool",
   toolName: name,
-  input: {},
+  input,
 });
 const failure = (
   id: string,
@@ -681,6 +682,82 @@ it.effect.each(["person asks", "person asks live", "person reads", "trigger asks
           ],
         );
       }
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "keeps text before a proxied kin_ask visible and shows each proxied tool's own presence line",
+  () =>
+    Effect.gen(function* () {
+      const { fake, runId, complete, posted, owner, wakeupId, services, direct } = yield* setup({
+        ask: "Ship it or wait?",
+      });
+      const chats = Context.get(services, KinChatService);
+      const identity = Context.get(services, KinIdentity);
+      const presence = Context.get(services, KinPresence);
+      const lead = Option.getOrThrow(
+        yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+      );
+      yield* chats.ask(lead, {
+        chatId: direct.chatId,
+        clientMessageId: "proxied-route-question",
+        question: "Which route should we choose?",
+        options: [{ label: "North" }, { label: "South" }],
+      });
+      const answer = "The inventory is ready. We can ship the first batch today.";
+      const last = "Pick one below.";
+      const proxiedDoc = tool("doc", 1, "mcp__t3-code__tool_call", runId, {
+        name: "doc_create",
+        arguments: { title: "Batch plan" },
+      });
+      const proxiedMail = tool("mail", 2, "mcp__t3-code__tool_call", runId, {
+        name: "kin_connection_call",
+        arguments: { connection: "google", tool: "mail_send" },
+      });
+      const proxiedAsk = tool("ask", 4, "mcp__t3-code__tool_call", runId, {
+        name: "kin_ask",
+        arguments: { question: "Which route should we choose?" },
+      });
+      fake.items = [
+        proxiedDoc,
+        proxiedMail,
+        text("a", 3, answer, runId),
+        proxiedAsk,
+        text("b", 5, last, runId),
+      ];
+      const all = yield* Context.get(services, KinChatHub).subscribeAll;
+      const waitLabel = (expected: string) =>
+        all.pipe(
+          Stream.filter(
+            (event) => event.type === "presence.updated" && event.presence?.label === expected,
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped,
+        );
+      const docLine = yield* waitLabel("Making a doc");
+      yield* Queue.offer(fake.live, itemEvent({ ...proxiedDoc, status: "running" }));
+      yield* Fiber.join(docLine);
+      assert.deepStrictEqual(
+        presence.lines(owner.orgId, direct.chatId).map((line) => line.label),
+        ["Making a doc"],
+      );
+      const mailLine = yield* waitLabel("Writing an email");
+      yield* Queue.offer(fake.live, itemEvent({ ...proxiedMail, status: "running" }));
+      yield* Fiber.join(mailLine);
+      assert.deepStrictEqual(
+        presence.lines(owner.orgId, direct.chatId).map((line) => line.label),
+        ["Writing an email"],
+      );
+      const askLine = yield* waitLabel("Writing a question");
+      yield* Queue.offer(fake.live, itemEvent(text("a", 3, answer, runId)));
+      yield* Queue.offer(fake.live, itemEvent({ ...proxiedAsk, status: "running" }));
+      yield* Fiber.join(askLine);
+      yield* complete;
+      assert.deepStrictEqual((yield* posted).map((row) => row.body).filter(Boolean), [
+        answer,
+        last,
+      ]);
     }).pipe(Effect.provide(layer)),
 );
 
