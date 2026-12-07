@@ -32,6 +32,8 @@ it.each([
   ["apps/server/src/kin/people/leaver.test.ts", ["wire"]],
   ["apps/server/src/kin/lead/instructions.ts", ["budgets", "wire", "instructions"]],
   ["apps/server/src/kin/agentWorkLimits.ts", ["budgets", "wire", "limits"]],
+  [".agents/skills/verify-kin/scripts/owner-devices.sh", ["releaseCheck"]],
+  ["packages/client-runtime/src/kin/kinOutbox.ts", ["phone", "wire", "outboxMobile"]],
 ] as const)("runs cross-file checks for %s", (file, checks) => {
   const tests = {
     coverage: [
@@ -47,7 +49,10 @@ it.each([
     rpc: ["apps/server/src/kin/tasksKey/reach.test.ts", "apps/server/src/kin/rpcAccess.test.ts"],
     pattern: ["evals/mcp-tool-use/pattern.test.ts"],
     case: ["evals/mcp-tool-use/kin-checks.test.ts"],
-    leaver: ["apps/server/src/kin/people/leaver.test.ts"],
+    leaver: [
+      "apps/server/src/kin/people/leaver.test.ts",
+      "apps/server/src/kin/replay/import.test.ts",
+    ],
     phone: [
       "apps/mobile/src/features/chats/contract/mcpAppWebView.kin-contract.test.ts",
       "apps/mobile/src/features/chats/widgets/kinVisualMessage.test.ts",
@@ -67,7 +72,11 @@ it.each([
       "apps/server/src/kin/host/sessionUpkeep.test.ts",
       "apps/server/src/kin/reply/KinReplyBridge.test.ts",
       "apps/server/src/kin/tasksKey/mcp.test.ts",
+      "apps/server/src/kin/pictures/picture.test.ts",
+      "apps/server/src/kin/lead/sharedChatTools.test.ts",
     ],
+    releaseCheck: ["scripts/kin-release-check.test.ts"],
+    outboxMobile: ["apps/mobile/src/state/use-composer-drafts.kin.test.ts"],
   };
   if (checks.some((check) => check === "phone"))
     assert.include(decide([file], readWorkspace(), false).affected, "@t3tools/mobile");
