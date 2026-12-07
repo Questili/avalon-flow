@@ -518,7 +518,7 @@ function KinRetiredChatItem(props: {
 }
 
 /** One chat: who, the last line, when, and whether it is unread, working or waiting on you. */
-function KinChatListItem(props: {
+export function KinChatListItem(props: {
   readonly row: KinChatListRow;
   /** Who "You" is in the company chat's line of who is there. */
   readonly me?: ReadonlySet<string>;
