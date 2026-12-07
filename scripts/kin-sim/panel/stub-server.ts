@@ -6,7 +6,6 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import { intervalBounded } from "../core/delay.ts";
-import { readCatalogue } from "../catalogue/index.ts";
 import { allowedOrigin, panelAsset } from "./serve.ts";
 import { methodsWithFaults } from "../core/methods.ts";
 import type {
@@ -131,7 +130,26 @@ export async function startStub(options: StubOptions = {}): Promise<Stub> {
   const random = mulberry(options.seed ?? 1206);
   const methods = methodsWithFaults();
   const scenarios = readJson<Array<ScenarioSummary>>("scenarios.json");
-  const catalogue = [...readCatalogue()] as Array<CatalogueEntry>;
+  const catalogue: Array<CatalogueEntry> = [
+    ...new Map(
+      scenarios.flatMap((scenario) =>
+        scenario.covers.map((id) => [
+          id,
+          {
+            id,
+            surface: id.startsWith("phone.") ? "phone" : "web",
+            screen: id.split(".").slice(1, 3).join(" / "),
+            reach: scenario.open.web ?? scenario.open.phone ?? "/kin",
+            state: id.split(".").at(-1) ?? "ready",
+            roles: [scenario.as],
+            source: "stub",
+            cause: scenario.title,
+            scenario: scenario.id,
+          } satisfies CatalogueEntry,
+        ]),
+      ),
+    ).values(),
+  ];
   const started = Date.now();
   let seq = 0;
   let rate = options.rate ?? 20;

@@ -7,7 +7,6 @@ export default backlogScene(
   {
     covers: [
       ...web("message", "refs", "turn-receipt"),
-      "web.message-rows.empty-buttons-length-0-receipt-null.one",
       ...phone("message.refs", "message.reply-footer"),
     ],
     messages: [
