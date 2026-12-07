@@ -1324,6 +1324,49 @@ it.effect("submit stores only fields the card actually solicits", () =>
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a card with several fields settles as each field's label and value", () =>
+  Effect.gen(function* () {
+    const { chat, open, asks, direct } = yield* seed();
+    const first = yield* open({
+      askerChatId: direct.chatId,
+      to: rhea.personId,
+      options: [{ label: "Record it" }],
+      blocks: {
+        v: 1,
+        show: [],
+        ask: [
+          { type: "value", id: "value-1", label: "Amount received", fallback: "Amount" },
+          { type: "value", id: "value-2", label: "Payment terms", fallback: "Terms" },
+        ],
+        buttons: [{ id: "submit", label: "Record it", does: "submit" }],
+      },
+    });
+    const { widget } = yield* asks.read(first.askId, [rhea]);
+    const filled = yield* chat.act([rhea], {
+      ...tap(widget),
+      actionId: KIN_ASK_SUBMIT_ACTION,
+      value: { button: "submit", values: { "value-2": "30 days", "value-1": "1,18,000" } },
+    });
+    assert.strictEqual(
+      decode((yield* asks.read(first.askId, [rhea])).widget.state).answerWords,
+      "Amount received: 1,18,000 · Payment terms: 30 days",
+    );
+    // What the agent hears is unchanged: the values as given, and each field by its id.
+    assert.propertyVal(JSON.parse(filled.body), "answer", "30 days, 1,18,000");
+    const told =
+      (yield* askTurnText({
+        orgId,
+        agentId,
+        askId: first.askId,
+        chatId: direct.chatId,
+        ending: "answered",
+      })) ?? "";
+    assert.match(told, /value-1: 1,18,000/);
+    assert.match(told, /value-2: 30 days/);
+    assert.notInclude(told, "Amount received:");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "an already sealed legacy Start closes without starting while deferrals are stopped",
   () =>

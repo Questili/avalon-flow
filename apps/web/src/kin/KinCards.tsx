@@ -73,6 +73,7 @@ import {
 import {
   kinHasAskBlocks,
   kinAskEnded,
+  kinAskEndedLong,
   kinAskForShown,
   kinAskTapInput,
   kinAskWordsOnTap,
@@ -972,7 +973,7 @@ function KinChoiceCard(props: {
         <KinAskEndedQuestion text={ended.question} />
         <CardNotice notice={status?.notice} />
         <div className="flex flex-wrap items-center gap-2">
-          <p className="min-w-0 text-xs text-muted-foreground">{ended.outcome}</p>
+          <KinAskEndedOutcome text={ended.outcome} />
           {choice.outcome?.open == null ? null : (
             <KinChoiceOpenLink
               open={choice.outcome.open}
@@ -1279,6 +1280,26 @@ function KinAskEndedQuestion(props: { readonly text: string }) {
       className={cn(
         "min-w-0 rounded-sm text-start font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         whole ? "whitespace-normal" : "truncate",
+      )}
+    >
+      {props.text}
+    </button>
+  );
+}
+
+/** An ended ask's outcome; a long one shows two lines until pressed, as the question does. */
+function KinAskEndedOutcome(props: { readonly text: string }) {
+  const [whole, setWhole] = useState(false);
+  if (!kinAskEndedLong(props.text))
+    return <p className="min-w-0 text-xs text-muted-foreground">{props.text}</p>;
+  return (
+    <button
+      type="button"
+      aria-expanded={whole}
+      onClick={() => setWhole((current) => !current)}
+      className={cn(
+        "min-w-0 rounded-sm text-start text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        whole ? "whitespace-pre-wrap" : "line-clamp-2",
       )}
     >
       {props.text}

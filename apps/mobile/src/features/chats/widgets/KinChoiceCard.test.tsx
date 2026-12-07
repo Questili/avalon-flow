@@ -173,7 +173,9 @@ vi.mock("../../../state/atom-registry", () => ({
   },
 }));
 vi.mock("../../../components/ui/AppText", () => ({
-  AppText: ({ children }: Props) => <span>{children}</span>,
+  AppText: ({ children, numberOfLines }: Props) => (
+    <span data-lines={numberOfLines as number | undefined}>{children}</span>
+  ),
 }));
 vi.mock("../../../components/ui/Button", () => ({
   Button: (props: Props) => (
@@ -911,6 +913,54 @@ it("an ended ask keeps what was asked and says who chose it; words keep the pers
     ),
   );
   expect(screen.text("You answered: “₹1,16,820”")).not.toBeNull();
+});
+
+it("a long answered line shows two lines until pressed, then the whole of it", () => {
+  using screen = setup();
+  const said =
+    "Amount received: 1,18,000 · Payment terms: 30 days from the invoice date, paid by bank transfer";
+  screen.render(
+    card({
+      ...oneAsk(paymentBlocks, {
+        answer: {
+          optionId: "record",
+          personId: "rhea",
+          via: "tap",
+          emoji: null,
+          answeredAt: "2026-11-30T09:00:00.000Z",
+        },
+        decidedBy: { personId: "rhea", name: "Rhea Kapoor" },
+        answerWords: said,
+        outcome: { title: "Answered", text: "Record correction" },
+      }),
+      revision: 2,
+      closedAt: "2026-11-30T09:00:00.000Z",
+    } as KinWidget),
+  );
+  const line = () => screen.text(`You answered: “${said}”`)!;
+  expect(line().dataset.lines).toBe("2");
+  act(() => (line().parentElement as HTMLElement).click());
+  expect(line().dataset.lines).toBeUndefined();
+
+  screen.render(
+    card({
+      ...oneAsk(paymentBlocks, {
+        decidedBy: { personId: "rhea", name: "Rhea Kapoor" },
+        answerWords: "₹1,16,820",
+        answer: {
+          optionId: "leave",
+          personId: "rhea",
+          via: "tap",
+          emoji: null,
+          answeredAt: "2026-11-30T09:00:00.000Z",
+        },
+        outcome: { title: "Answered", text: "Leave it as recorded" },
+      }),
+      revision: 3,
+      closedAt: "2026-11-30T09:00:00.000Z",
+    } as KinWidget),
+  );
+  expect(screen.text("You answered: “₹1,16,820”")!.dataset.lines).toBeUndefined();
 });
 
 it("Zoya's tap on the line in the group opens the ask in a sheet; Arjun's line has no tap target", async () => {

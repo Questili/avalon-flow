@@ -7,6 +7,7 @@ import type { EnvironmentId, KinPersonId, KinSendTry } from "@t3tools/contracts"
 import { Image as ExpoImage } from "expo-image";
 import {
   kinAskEnded,
+  kinAskEndedLong,
   kinAskForShown,
   kinAskTapInput,
   kinAskWordsOnTap,
@@ -897,9 +898,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
       <View className="gap-1.5 rounded-[20px] border border-border bg-card-alt p-4">
         <KinAskEndedQuestion text={ended.question} />
         {notice}
-        <Text textRole="footnote" className="text-foreground-secondary">
-          {ended.outcome}
-        </Text>
+        <KinAskEndedOutcome text={ended.outcome} grows={grows} />
         {props.ask?.told == null ? null : (
           <Text textRole="footnote" className="text-foreground-muted">
             {props.ask.told}
@@ -1235,6 +1234,31 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
     </View>
   );
 });
+
+/** An ended ask's outcome; a long one shows two lines until pressed, as the question does. */
+function KinAskEndedOutcome(props: { readonly text: string; readonly grows: boolean }) {
+  const [whole, setWhole] = useState(false);
+  const long = kinAskEndedLong(props.text) && !props.grows;
+  const line = (
+    <Text
+      textRole="footnote"
+      numberOfLines={long && !whole ? 2 : undefined}
+      className="text-foreground-secondary"
+    >
+      {props.text}
+    </Text>
+  );
+  if (!long) return line;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded: whole }}
+      onPress={() => setWhole((current) => !current)}
+    >
+      {line}
+    </Pressable>
+  );
+}
 
 /** An ended ask's question on one line; a press shows the whole of it. */
 function KinAskEndedQuestion(props: { readonly text: string }) {

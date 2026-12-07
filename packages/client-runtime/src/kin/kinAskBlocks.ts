@@ -337,6 +337,9 @@ export interface KinAskEndedView {
   readonly outcome: string;
 }
 
+/** An ended card's outcome longer than this shows two lines until pressed, on web and phone. */
+export const kinAskEndedLong = (outcome: string) => outcome.length > 100;
+
 const KIN_ASK_ENDED_COPY = {
   youDismissed: msg("You dismissed this."),
   theyDismissed: (name: string) => msg`${{ name }} dismissed this.`,

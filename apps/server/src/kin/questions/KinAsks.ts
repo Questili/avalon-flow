@@ -4,6 +4,7 @@ import {
   KIN_ASK_BLOCKS_VERSION,
   KIN_CHOICE_DISMISS_ACTION,
   KinAskBlocks,
+  decodeKinAskBlocks,
   type KinAskId,
   KinChatError,
   KinChatId,
@@ -234,6 +235,28 @@ const answerTyped = (answer: {
   readonly words?: string | undefined;
   readonly values?: Readonly<Record<string, string>> | undefined;
 }) => answer.words?.trim() || Object.values(answer.values ?? {}).join(", ");
+/**
+ * The settled card's answered line: the person's words, else the card's
+ * fields in order, as "Label: value" when there are several (an amount's own commas stay clear).
+ */
+const answerLine = (
+  answer: {
+    readonly words?: string | undefined;
+    readonly values?: Readonly<Record<string, string>> | undefined;
+  },
+  blocks: KinAskBlocks | null,
+) => {
+  const words = answer.words?.trim();
+  if (words) return words;
+  const fields = (blocks?.ask ?? []).flatMap((block) => {
+    if (block.type !== "value" || !("label" in block)) return [];
+    const value = answer.values?.[block.id]?.trim();
+    return value ? [{ label: block.label, value }] : [];
+  });
+  return fields.length === 1
+    ? fields[0]!.value
+    : fields.map(({ label, value }) => `${label}: ${value}`).join(" · ");
+};
 const encodePlan = Schema.encodeEffect(CardPlan);
 const AnswerJson = Schema.fromJsonString(StoredAnswer);
 const encodeAnswer = Schema.encodeEffect(AnswerJson);
@@ -543,6 +566,8 @@ const make = Effect.gen(function* () {
     if (Option.isSome(stored) && stored.value.closedAt === null) {
       const widget = stored.value;
       const card = yield* decodeCard(widget.state);
+      const line =
+        answer === undefined ? "" : answerLine(answer.saved, decodeKinAskBlocks(card.blocks));
       const updated = yield* repo.updateWidget({
         ...widget,
         audience: "chat",
@@ -557,9 +582,7 @@ const make = Effect.gen(function* () {
             ? {}
             : {
                 ...(toldTo === undefined ? {} : { toldTo }),
-                ...(answerTyped(answer.saved) === ""
-                  ? {}
-                  : { answerWords: capText(answerTyped(answer.saved), 2000) }),
+                ...(line === "" ? {} : { answerWords: capText(line, 2000) }),
                 decidedBy: {
                   personId: answer.saved.personId,
                   name: capText(answer.saved.name, 200),
