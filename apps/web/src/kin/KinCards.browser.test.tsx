@@ -1143,6 +1143,42 @@ describe("an ended ask card", () => {
       .toBeVisible();
     await expect.element(screen.getByText("Replied in words")).not.toBeInTheDocument();
   });
+
+  it("a filled-in card says each field's value as the phone does; a long one opens on a press", async () => {
+    setup();
+    const tapped = (answerWords: string | undefined) =>
+      closed({
+        answer: {
+          optionId: "record",
+          personId: "rhea",
+          via: "tap",
+          emoji: null,
+          answeredAt: "2026-11-19T09:30:00.000Z",
+        },
+        decidedBy: { personId: "rhea", name: "Rhea Kapoor" },
+        ...(answerWords === undefined ? {} : { answerWords }),
+        outcome: { title: "Answered", text: "Record correction" },
+      });
+    const said =
+      "Amount received: 1,18,000 · Payment terms: 30 days from the invoice date, paid by bank transfer";
+    await using screen = await render(view(tapped(said)));
+    const line = page.getByRole("button", { name: `You answered: “${said}”` });
+    await expect.element(line).toHaveAttribute("aria-expanded", "false");
+    await expect.element(line).toHaveClass(/line-clamp-2/);
+    await userEvent.click(line);
+    await expect.element(line).toHaveAttribute("aria-expanded", "true");
+    await expect.element(line).not.toHaveClass(/line-clamp-2/);
+
+    await screen.rerender(view(tapped("₹1,16,820")));
+    await expect.element(screen.getByText("You answered: “₹1,16,820”")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: /You answered/ }))
+      .not.toBeInTheDocument();
+
+    // A card whose only field was a secret settles with no line from the server: who, not what.
+    await screen.rerender(view(tapped(undefined)));
+    await expect.element(screen.getByText("You chose “Record correction”.")).toBeVisible();
+  });
 });
 
 describe("an ask in Waiting on you", () => {
