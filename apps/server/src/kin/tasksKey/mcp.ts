@@ -58,6 +58,7 @@ import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { clean } from "../connections/ResultText.ts";
 import { KinServer, type Services } from "../KinServer.ts";
+import { isOrgPaused } from "../lead/orgState.ts";
 import { toolVisibility } from "../mcp/toolPolicy.ts";
 import { orgOwner, toolName, toolNamesOf } from "../work/toolNames.ts";
 import {
@@ -1789,10 +1790,13 @@ const listed = toolVisibility(
   }),
 );
 
-const refused = HttpServerResponse.jsonUnsafe(
-  { error: "invalid_kin_key", message: "A live Avalon Flow coding agent key is required." },
-  { status: 401, headers: { "cache-control": "no-store", "www-authenticate": "Bearer" } },
-);
+const refuse = (message: string) =>
+  HttpServerResponse.jsonUnsafe(
+    { error: "invalid_kin_key", message },
+    { status: 401, headers: { "cache-control": "no-store", "www-authenticate": "Bearer" } },
+  );
+const refused = refuse("A live Avalon Flow coding agent key is required.");
+const stopped = refuse("Avalon Flow is stopped for this company.");
 
 type Admitted = Effect.Effect<
   HttpServerResponse.HttpServerResponse,
@@ -1830,6 +1834,12 @@ const auth = HttpRouter.middleware<{ provides: TasksKeyCaller }>()<
         Effect.orElseSucceed(() => Option.none<LiveTasksKey>()),
       );
       if (Option.isNone(holder)) return refused;
+      const paused = yield* isOrgPaused(holder.value.orgId).pipe(
+        Effect.provideContext(services),
+        Effect.option,
+      );
+      if (Option.isNone(paused)) return refused;
+      if (paused.value) return stopped;
       return yield* effect.pipe(
         Effect.provideService(TasksKeyCaller, { holder: holder.value, services, files }),
       );
