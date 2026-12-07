@@ -7206,6 +7206,24 @@
   "d3525873a1d4f72a": "Nouvel onglet",
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
+  "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",
+  "e383e5fef833243b": "Rename group",
+  "b5dd49b8692e9358": "Clear chat",
+  "18b420a023cef256": "Clear this chat?",
+  "f9d861ee7dab486d": "Chat cleared",
+  "02d665deeb3e00d0": [
+    [
+      "keptFiles",
+      "plural",
+      {
+        "one": "1 file stays because a document uses it.",
+        "other": [["keptFiles"], " files stay because documents use them."]
+      }
+    ]
+  ],
+  "14bacddb308af4c9": "This deletes every message here for good, and unpins anything pinned here.",
+  "e83d3ac659e98577": "What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
+  "0480b6e1d5530d7a": "The group closes for everyone in it. This can't be undone.",
   "a7ddc2e3231f2462": "Actualiser les environnements",
   "b7a9f45c51f95881": ["Connectez-vous à votre compte T3 pour configurer ", ["product"], "."],
   "bb42e5259b4a0da4": "Aide l’équipe T3 Code à résoudre les problèmes de connexion. Les traces contiennent des durées, des types d’erreur, un identifiant de cette session de l’app et la version de l’app, jamais vos fils, prompts ni votre code. Modifiable dans Réglages > À propos de T3 Code > Diagnostic.",
