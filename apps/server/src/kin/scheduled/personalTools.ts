@@ -138,6 +138,7 @@ export const PERSONAL_RUN_TOOLS = new Map<
     "doc_create",
     "doc_edit",
     "doc_rewrite",
+    "files_save",
     "doc_move",
     "doc_link",
     "kin_connection_call",
