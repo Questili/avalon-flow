@@ -291,7 +291,7 @@ function KinTeamBody(props: KinTeamTarget) {
     <KinSettingsPage purpose={KIN_TEAM_PAGE.purpose}>
       <KinSettingsSection
         title={rows === null ? KIN_TEAM_PAGE.people : KIN_TEAM_LIST.heading(grouped.people.length)}
-        {...(alone
+        {...(alone || rows === null
           ? {}
           : {
               action: (
@@ -315,7 +315,7 @@ function KinTeamBody(props: KinTeamTarget) {
                 </div>
               ),
             })}
-        {...(reachNone
+        {...(reachNone && !alone
           ? { description: KIN_TEAM_PAGE.reachNone, searchId: "kin-who-can-message" }
           : {})}
         problem={edits.problem}
@@ -821,7 +821,11 @@ function KinTeammateTasks(props: {
       title={KIN_PERSON_TASKS.title}
       description={held === null || held.total === 0 ? undefined : held.count}
       action={
-        profile === null || (profile.load?.open ?? 0) === 0 ? undefined : (
+        // Offered once their list has loaded, so the count it gives away is the one shown.
+        held === null ||
+        held.total === 0 ||
+        profile === null ||
+        (profile.load?.open ?? 0) === 0 ? undefined : (
           <KinHandOverButton
             environmentId={environmentId}
             orgId={orgId}

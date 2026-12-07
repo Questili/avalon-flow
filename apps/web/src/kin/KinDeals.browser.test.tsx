@@ -982,6 +982,22 @@ describe("Settings › Sections", () => {
     await expect.element(page.getByRole("switch", { name: "Clients", exact: true })).toBeVisible();
   });
 
+  it("keeps the renamed name on whole lines at phone width", async () => {
+    await page.viewport(390, 844);
+    setup({});
+    await using _screen = await render(<div className="w-[358px]">{sections()}</div>);
+    await userEvent.click(page.getByRole("button", { name: "Rename" }));
+    await userEvent.fill(page.getByLabelText("Plural"), "Patients");
+    await userEvent.fill(page.getByLabelText("Singular"), "patient");
+    await userEvent.click(page.getByRole("button", { name: "Save name" }));
+    const name = page.getByText("Patients, one patient");
+    await expect.element(name).toBeVisible();
+    // One line each, not a few letters a line beside Rename and Use Avalon Flow's name.
+    expect(name.element().getBoundingClientRect().height).toBeLessThanOrEqual(20);
+    const title = page.getByText("What you call clients");
+    expect(title.element().getBoundingClientRect().height).toBeLessThanOrEqual(24);
+  });
+
   it("offers a teammate nothing to switch", async () => {
     setup({ canSet: false });
     await using _screen = await render(sections());

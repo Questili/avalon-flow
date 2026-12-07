@@ -83,7 +83,7 @@ export function FoldedSettingsSection({
             />
             <span className="shrink-0 text-sm font-medium">{title}</span>
             {summary ? (
-              <span className="min-w-0 truncate text-xs text-muted-foreground">{summary}</span>
+              <span className="min-w-0 text-xs text-muted-foreground">{summary}</span>
             ) : null}
           </CollapsibleTrigger>
           {control ? (
