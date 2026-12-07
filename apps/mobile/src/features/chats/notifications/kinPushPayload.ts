@@ -18,7 +18,7 @@ import {
   kinChoiceFailureNotice,
 } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 import { kinActionFailureNotice } from "@t3tools/client-runtime/kin/kinDeferralPresentation";
-import { kinNotificationDestination } from "@t3tools/client-runtime/kin/kinNotificationDestination";
+import { kinPushPlace } from "@t3tools/client-runtime/kin/kinPushLanding";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -46,8 +46,13 @@ const isCategory = Schema.is(KinPushCategory);
 const field = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
 
-/** The push's data, its `subject` left raw: one a later build adds must not lose the chat. */
-function pushData(raw: unknown): { readonly data: KinPushData; readonly subject: unknown } | null {
+/**
+ * The push's data, its `subject` and `landing` left raw: a kind a later build adds must not lose
+ * the chat, or the whole notification.
+ */
+function pushData(
+  raw: unknown,
+): { readonly data: KinPushData; readonly subject: unknown; readonly landing: unknown } | null {
   let data = raw;
   if (typeof raw === "string") {
     try {
@@ -57,10 +62,10 @@ function pushData(raw: unknown): { readonly data: KinPushData; readonly subject:
     }
   }
   if (typeof data !== "object" || data === null) return null;
-  const { subject, ...rest } = data as Record<string, unknown>;
+  const { subject, landing, ...rest } = data as Record<string, unknown>;
   return Option.match(decodePushData(rest), {
     onNone: () => null,
-    onSome: (decoded) => ({ data: decoded, subject }),
+    onSome: (decoded) => ({ data: decoded, subject, landing }),
   });
 }
 
@@ -83,39 +88,57 @@ const RECORD_SCREEN = {
   client: "clients",
   project: "projects",
   doc: "docs",
+  deal: "deals",
 } as const;
 
 /**
- * What a tap opens: the push's subject when this build can open it, over the chat it came in;
- * else the link's own screen. A subject that is gone shows its screen's not-found over the chat.
+ * What a tap opens: the push's landing, else its subject, when this build can open it, over the
+ * chat it came in (or Tasks, for work told in no chat), so Back lands where the person would look
+ * next; else the link's own screen. A subject that is gone shows its screen's not-found over that.
  */
 function landing(
   data: KinPushData,
-  subject: unknown,
-  target: { readonly environmentId: string; readonly path: string },
+  raw: { readonly subject: unknown; readonly landing: unknown },
+  target: {
+    readonly environmentId: string;
+    readonly path: string;
+    readonly retiredApproval?: true;
+  },
 ): ReadonlyArray<string> {
+  const at = (...rest: ReadonlyArray<string>) => kinPath(target.environmentId, data.orgId, ...rest);
   const opensChat =
     data.chatId !== undefined &&
     target.path === kinChatPath(target.environmentId, data.orgId, data.chatId);
-  const destination = opensChat
-    ? kinNotificationDestination({ chatId: data.chatId, subject })
-    : null;
-  if (destination === null)
-    return target.path.startsWith(`${kinPath(target.environmentId, data.orgId, "work")}/`)
-      ? [kinPath(target.environmentId, data.orgId, "work"), target.path]
-      : [target.path];
-  if (destination._tag === "chat")
-    return [
-      destination.messageId === null
-        ? target.path
-        : `${target.path}?message=${encodeURIComponent(destination.messageId)}`,
-    ];
-  if (destination._tag === "tasks")
-    return [target.path, kinPath(target.environmentId, data.orgId, "work")];
-  return [
-    target.path,
-    kinPath(target.environmentId, data.orgId, RECORD_SCREEN[destination.kind], destination.key),
-  ];
+  const place =
+    target.retiredApproval === true
+      ? null
+      : kinPushPlace({
+          chatId: opensChat ? data.chatId : undefined,
+          subject: opensChat ? raw.subject : undefined,
+          landing: raw.landing,
+        });
+  const under = opensChat ? [target.path] : [];
+  if (place === null)
+    return target.path.startsWith(`${at("work")}/`) ? [at("work"), target.path] : [target.path];
+  switch (place._tag) {
+    case "chat": {
+      const chat = at("chats", place.chatId);
+      return [
+        place.messageId === null ? chat : `${chat}?message=${encodeURIComponent(place.messageId)}`,
+      ];
+    }
+    case "tasks":
+    case "set":
+      return [...under, at("work")];
+    case "device":
+      return [at("people", place.personId, "devices")];
+    case "record": {
+      const screen = RECORD_SCREEN[place.kind];
+      const record = at(screen, place.key);
+      if (under.length > 0) return [...under, record];
+      return screen === "work" ? [at("work"), record] : [record];
+    }
+  }
 }
 
 /**
@@ -224,7 +247,7 @@ export function kinNotificationRoute(response: unknown): KinNotificationRoute | 
   return {
     responseKey: `${delivery}\u0000${pressed}`,
     environmentId: EnvironmentId.make(target.environmentId),
-    paths: landing(data, read.subject, target),
+    paths: landing(data, read, target),
     act:
       target.retiredApproval === true || action === undefined
         ? null

@@ -187,6 +187,115 @@ describe("kinNotificationRoute", () => {
     expect(route?.act).toBeNull();
   });
 
+  // The landing the host worked out wins over the subject and the link.
+  it.each([
+    [
+      "a chat banner, to its message",
+      { ...deferral, landing: { _tag: "chat", chatId: "chat-1", messageId: "msg-3" } },
+      `${chatLink}?message=msg-3`,
+    ],
+    [
+      "a takeover, to its notice in another chat",
+      {
+        kin: 1,
+        orgId: "kin-default",
+        deepLink: "/kin/env-1/kin-default/work",
+        landing: { _tag: "notice", chatId: "chat-cos", messageId: "msg-9" },
+      },
+      "/kin/env-1/kin-default/chats/chat-cos?message=msg-9",
+    ],
+    [
+      "one task's comment, to the task over Tasks",
+      {
+        kin: 1,
+        orgId: "kin-default",
+        deepLink: "/kin/env-1/kin-default/work",
+        landing: { _tag: "record", recordKind: "task", key: "W-4", commentIds: ["cmt_1"] },
+      },
+      ["/kin/env-1/kin-default/work", "/kin/env-1/kin-default/work/W-4"],
+    ],
+    [
+      "a deal, to the deal over its chat",
+      { ...deferral, landing: { _tag: "record", recordKind: "deal", key: "DL-2" } },
+      [chatLink, "/kin/env-1/kin-default/deals/DL-2"],
+    ],
+    [
+      "a set, to Tasks",
+      {
+        kin: 1,
+        orgId: "kin-default",
+        deepLink: "/kin/env-1/kin-default/work",
+        landing: {
+          _tag: "set",
+          title: "Zoya commented on 2 tasks",
+          records: [
+            { recordKind: "task", key: "W-1" },
+            { recordKind: "task", key: "W-2" },
+          ],
+        },
+      },
+      "/kin/env-1/kin-default/work",
+    ],
+    [
+      "a new device, to Your devices",
+      {
+        kin: 1,
+        orgId: "kin-default",
+        deepLink: "/kin/env-1/kin-default/people/zoya/devices",
+        landing: { _tag: "device", personId: "zoya", deviceId: "sess-1" },
+      },
+      "/kin/env-1/kin-default/people/zoya/devices",
+    ],
+    // A later host's landing must not make the notification unreadable on this build.
+    [
+      "a landing of a later kind, to what the subject says",
+      {
+        ...deferral,
+        subject: { _tag: "record", key: "W-4", kind: "task" },
+        landing: { _tag: "meeting", meetingId: "m-1" },
+      },
+      [chatLink, "/kin/env-1/kin-default/work/W-4"],
+    ],
+    [
+      "a landing of a later kind with no subject, to the link's screen",
+      {
+        kin: 1,
+        orgId: "kin-default",
+        deepLink: "/kin/env-1/kin-default/work",
+        landing: { _tag: "meeting", meetingId: "m-1" },
+      },
+      "/kin/env-1/kin-default/work",
+    ],
+    [
+      "a record of a later kind, to its fallback notice",
+      {
+        kin: 1,
+        orgId: "kin-default",
+        deepLink: "/kin/env-1/kin-default/work",
+        landing: {
+          _tag: "record",
+          recordKind: "invoice",
+          key: "IN-3",
+          fallback: { chatId: "chat-cos", messageId: "msg-9" },
+        },
+      },
+      "/kin/env-1/kin-default/chats/chat-cos?message=msg-9",
+    ],
+    [
+      "a retired approval ignores its landing",
+      {
+        kin: 1,
+        orgId: "kin-default",
+        deepLink: "/kin/env-1/kin-default/approvals",
+        landing: { _tag: "record", recordKind: "task", key: "W-4" },
+      },
+      "/kin/env-1/kin-default/chats",
+    ],
+  ])("lands %s", (_name, data, path) => {
+    const route = kinNotificationRoute(response({ data }));
+    expect(route?.paths).toEqual(typeof path === "string" ? [path] : path);
+  });
+
   it.each([
     ["a thread link", { ...deferral, deepLink: "/threads/env-1/thread-1" }],
     ["a protocol-relative link", { ...deferral, deepLink: "//evil.example/kin/x" }],
