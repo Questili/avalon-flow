@@ -89,7 +89,7 @@ export const list = leadTool(
 export const read = leadTool(
   "KinFiles.agentRead",
   Effect.fnUntraced(function* (lead, input: typeof ReadInput.Type) {
-    yield* admitted(lead, "file_read", input);
+    yield* admitted(lead, "files_read", input);
     const { files, actor } = yield* filesForTurn(lead);
     const { id, path } = input;
     if ((id === undefined) === (path === undefined))

@@ -71,7 +71,7 @@ export const SECTIONS = {
     doc_create: null,
     doc_read: null,
     files_list: null,
-    file_read: null,
+    files_read: null,
     doc_edit: null,
     doc_rewrite: null,
     doc_move: null,

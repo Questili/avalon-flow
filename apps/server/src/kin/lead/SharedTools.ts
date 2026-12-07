@@ -232,7 +232,7 @@ export const SHARED_TOOLS = {
   // their project). Restoring stays the owner's.
   doc_create: "view",
   files_list: "view",
-  file_read: "view",
+  files_read: "view",
   doc_read: "view",
   doc_edit: "view",
   doc_rewrite: "view",

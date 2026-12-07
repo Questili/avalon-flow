@@ -24,7 +24,7 @@ const handlers = McpToolAccess.toLayer(KinFilesReadToolkit, {
       return yield* Reads.list(yield* McpInvocationContext, input);
     }, Effect.mapError(failure)),
   ),
-  file_read: McpToolAccess.reads(
+  files_read: McpToolAccess.reads(
     Effect.fn("KinFilesMcp.read")(function* (input) {
       return yield* Reads.read(yield* McpInvocationContext, input);
     }, Effect.mapError(failure)),

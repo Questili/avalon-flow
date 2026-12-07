@@ -193,7 +193,7 @@ export const OUTSIDE_TOOLS = {
   project_note: "refused",
   doc_create: "allowed",
   files_list: "allowed",
-  file_read: "allowed",
+  files_read: "allowed",
   doc_read: "allowed",
   doc_edit: "allowed",
   doc_rewrite: "allowed",
