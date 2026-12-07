@@ -20,7 +20,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
 import { ThemedSwitch } from "../../../components/ui/ThemedSwitch";
-import { assetImageSource } from "../../../lib/assetImageSource";
+import { useKinImageTile } from "../state/kinAttachmentTile";
 import { downloadAndShareAttachment } from "../../../lib/attachmentDownload";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { cn } from "../../../lib/cn";
@@ -73,6 +73,13 @@ function MediaThumb(props: {
   const resource = image ? attachmentOf(media) : null;
   const uri = useAssetUrl(props.environmentId, resource);
   const [failed, setFailed] = useState(false);
+  const tile = useKinImageTile(
+    props.environmentId,
+    resource,
+    uri,
+    media.mimeType,
+    props.size === "small",
+  );
   const box = props.size === "small" ? "h-16 w-16" : "h-44 w-full";
   return (
     <View
@@ -81,7 +88,7 @@ function MediaThumb(props: {
         "items-center justify-center overflow-hidden rounded-xl border border-border bg-subtle",
       )}
     >
-      {resource === null || uri === null || failed ? (
+      {tile === null || failed ? (
         <Text
           textRole="caption"
           className="px-1 text-center text-foreground-muted"
@@ -91,11 +98,13 @@ function MediaThumb(props: {
         </Text>
       ) : (
         <ExpoImage
-          source={assetImageSource(props.environmentId, resource, uri)}
+          source={tile.source}
           contentFit="cover"
           accessibilityLabel={KIN_SOCIAL_COPY.postPicture(media.name)}
           style={{ width: "100%", height: "100%" }}
-          onError={() => setFailed(true)}
+          onError={() => {
+            if (!tile.retryOriginal()) setFailed(true);
+          }}
         />
       )}
     </View>

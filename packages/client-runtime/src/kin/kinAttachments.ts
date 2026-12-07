@@ -1,4 +1,30 @@
-import type { KinAttachment } from "@t3tools/contracts";
+import {
+  KIN_ATTACHMENT_TILE_EDGE,
+  KIN_ATTACHMENT_TILE_QUERY,
+  type KinAttachment,
+} from "@t3tools/contracts";
+
+/** The smaller rendition of an already signed host URL. The expanded preview uses the original. */
+export function kinAttachmentTileUrl(signedUrl: string): string {
+  const url = new URL(signedUrl);
+  url.searchParams.set(KIN_ATTACHMENT_TILE_QUERY, String(KIN_ATTACHMENT_TILE_EDGE));
+  return url.href;
+}
+
+/** Only JPEG and PNG tiles use the small rendition. Previews always keep the signed original. */
+export function kinAttachmentDisplayUrl(
+  signedUrl: string,
+  mimeType: string,
+  intent: "tile" | "original",
+  failedTileFor?: string | null,
+): string {
+  const mime = mimeType.split(";", 1)[0]?.trim().toLowerCase();
+  return intent === "tile" &&
+    failedTileFor !== signedUrl &&
+    (mime === "image/jpeg" || mime === "image/png")
+    ? kinAttachmentTileUrl(signedUrl)
+    : signedUrl;
+}
 
 /** What stands in for a message's files where only a line fits: the list, a label, a reader. */
 export function kinAttachmentSummary(attachments: ReadonlyArray<KinAttachment>): string {
