@@ -3633,6 +3633,7 @@
   "68e6cd40ceef9501": "Эта ссылка начинается с http://, поэтому входить по ней небезопасно. Попросите отправителя прислать ссылку, которая начинается с https://.",
   "3ba70ed9c790993c": "Эта ссылка обрезана или изменена. Откройте ссылку целиком, как её прислала команда, или попросите новую.",
   "03ed2b35c6f2a73f": "New rule",
+  "704e88fecc681776": "No rules yet. Make one with New rule, or ask an agent in chat.",
   "c79c6aab2e03dc26": "New mail rule",
   "97fee3604475ce44": "When mail that fits these filters arrives, the lead does what you write here. Its runs post in your chat with that lead.",
   "e0ba31a8b02bd1a8": "Включить",

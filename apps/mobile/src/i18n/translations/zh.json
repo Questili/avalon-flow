@@ -2653,6 +2653,7 @@
   "68e6cd40ceef9501": "此链接以 http:// 开头，无法安全登录。请让发送者提供一个以 https:// 开头的链接。",
   "3ba70ed9c790993c": "此链接不完整或已被修改。请打开团队发给你的完整链接，或向他们索取新链接。",
   "03ed2b35c6f2a73f": "New rule",
+  "704e88fecc681776": "No rules yet. Make one with New rule, or ask an agent in chat.",
   "c79c6aab2e03dc26": "New mail rule",
   "97fee3604475ce44": "When mail that fits these filters arrives, the lead does what you write here. Its runs post in your chat with that lead.",
   "e0ba31a8b02bd1a8": "Turn on",

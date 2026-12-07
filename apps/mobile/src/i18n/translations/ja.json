@@ -2787,6 +2787,7 @@
   "68e6cd40ceef9501": "このリンクは http:// で始まるため、安全にサインインできません。送信者に https:// で始まるリンクを送ってもらってください。",
   "3ba70ed9c790993c": "このリンクは途中で切れているか、変更されています。チームから届いたリンクを最後まで開くか、新しいリンクを依頼してください。",
   "03ed2b35c6f2a73f": "New rule",
+  "704e88fecc681776": "No rules yet. Make one with New rule, or ask an agent in chat.",
   "c79c6aab2e03dc26": "New mail rule",
   "97fee3604475ce44": "When mail that fits these filters arrives, the lead does what you write here. Its runs post in your chat with that lead.",
   "e0ba31a8b02bd1a8": "Turn on",

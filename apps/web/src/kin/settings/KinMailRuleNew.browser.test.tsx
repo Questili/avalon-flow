@@ -6,6 +6,7 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { KinMailRuleNew } from "./KinMailRuleNew";
+import { KinMailRulesBlock } from "./KinMailRules";
 
 const host = vi.hoisted(() => ({
   allowed: true,
@@ -31,6 +32,7 @@ vi.mock(import("../kinClient"), async (importOriginal) => {
   const agents = A.make(() => R.success({ leads: [...host.leads] })).pipe(A.keepAlive);
   host.reread = () => registry.refresh(agents);
   const allowed = A.make(() => host.allowed);
+  const noRules = A.make(() => R.success({ rules: [] }));
   // Spread through a type parameter, so the fake keeps the real command's type.
   const fake = <C extends object>(real: C, extra: object) => ({ ...real, ...extra });
   return {
@@ -39,6 +41,7 @@ vi.mock(import("../kinClient"), async (importOriginal) => {
       ...real.kinClient,
       agents: (() => agents) as unknown as typeof real.kinClient.agents,
       mailRulesList: fake(real.kinClient.mailRulesList, { permissionStateAtom: () => granted }),
+      mailRules: (() => noRules) as unknown as typeof real.kinClient.mailRules,
       mailRuleCreate: fake(real.kinClient.mailRuleCreate, {
         permissionAtom: () => allowed,
         run: async (_registry: unknown, { input }: { readonly input: unknown }) => {
@@ -183,6 +186,30 @@ describe("KinMailRuleNew: Settings' New rule", () => {
       .element(page.getByText("There's no active lead to run it. Add or restore a lead first."))
       .toBeVisible();
     await expect.element(page.getByRole("button", { name: "Turn on" })).toBeDisabled();
+  });
+
+  it("an empty Rules list points to New rule only for someone who has it", async () => {
+    setup();
+    const rules = () => (
+      <AppAtomRegistryProvider>
+        <KinMailRulesBlock {...target} connectionId="conn_mail" onOpen={() => {}} />
+      </AppAtomRegistryProvider>
+    );
+    {
+      await using _view = await render(rules());
+      await expect
+        .element(page.getByText("No rules yet. Make one with New rule, or ask an agent in chat."))
+        .toBeVisible();
+    }
+    host.allowed = false;
+    await using _view = await render(rules());
+    await expect
+      .element(
+        page.getByText(
+          "No rules yet. Ask an agent in chat for one. It turns on when you tap its card.",
+        ),
+      )
+      .toBeVisible();
   });
 
   it("isn't offered to someone the host won't let make rules", async () => {

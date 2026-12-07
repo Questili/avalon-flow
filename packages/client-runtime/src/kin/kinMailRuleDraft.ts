@@ -29,6 +29,8 @@ const MAX_WHAT = 2000;
 
 export const KIN_MAIL_RULE_DRAFT = {
   newRule: msg("New rule"),
+  /** An empty Rules list, to someone who has New rule beside it. */
+  empty: msg("No rules yet. Make one with New rule, or ask an agent in chat."),
   title: msg("New mail rule"),
   description: msg(
     "When mail that fits these filters arrives, the lead does what you write here. Its runs post in your chat with that lead.",

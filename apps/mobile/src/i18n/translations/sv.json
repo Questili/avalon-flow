@@ -3067,6 +3067,7 @@
   "68e6cd40ceef9501": "Länken börjar med http:// och är därför inte säker att logga in med. Be den som skickade den om en länk som börjar med https://.",
   "3ba70ed9c790993c": "Länken är avklippt eller har ändrats. Öppna hela länken som ditt team skickade, eller be dem om en ny.",
   "03ed2b35c6f2a73f": "New rule",
+  "704e88fecc681776": "No rules yet. Make one with New rule, or ask an agent in chat.",
   "c79c6aab2e03dc26": "New mail rule",
   "97fee3604475ce44": "When mail that fits these filters arrives, the lead does what you write here. Its runs post in your chat with that lead.",
   "e0ba31a8b02bd1a8": "Turn on",

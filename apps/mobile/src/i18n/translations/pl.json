@@ -3659,6 +3659,7 @@
   "68e6cd40ceef9501": "Ten link zaczyna się od http://, więc nie można się przez niego bezpiecznie zalogować. Poproś nadawcę o link zaczynający się od https://.",
   "3ba70ed9c790993c": "Ten link jest ucięty lub został zmieniony. Otwórz cały link od zespołu albo poproś o nowy.",
   "03ed2b35c6f2a73f": "New rule",
+  "704e88fecc681776": "No rules yet. Make one with New rule, or ask an agent in chat.",
   "c79c6aab2e03dc26": "New mail rule",
   "97fee3604475ce44": "When mail that fits these filters arrives, the lead does what you write here. Its runs post in your chat with that lead.",
   "e0ba31a8b02bd1a8": "Turn on",
