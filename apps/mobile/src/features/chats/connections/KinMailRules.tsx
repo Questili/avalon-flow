@@ -605,7 +605,9 @@ function RulePage(props: {
               ? ran.value
               : ran._tag === "failed"
                 ? ran.text
-                : COPY.runNowDescription
+                : limitsOn
+                  ? COPY.runNowDescription
+                  : COPY.runNowDescriptionLimitsOff
           }
         >
           <ListActionRow

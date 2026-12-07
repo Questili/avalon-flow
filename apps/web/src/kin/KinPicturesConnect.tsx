@@ -121,7 +121,7 @@ function PicturesSection(props: {
     <>
       <KinSettingsSection
         title={COPY.title}
-        description={COPY.intro}
+        description={rows?.intro ?? COPY.intro}
         problem={open === null ? problem : null}
       >
         {rows === null ? (

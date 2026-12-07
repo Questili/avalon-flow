@@ -8,6 +8,7 @@ type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 const { state } = vi.hoisted(() => ({
   state: {
     limitsOn: true,
+    connected: true,
     viewer: "owner" as "owner" | "co_owner",
     sent: [] as Array<KinPicturesSetInput>,
   },
@@ -16,7 +17,7 @@ const { state } = vi.hoisted(() => ({
 const view = (): KinPicturesView => ({
   orgId: KinOrgId.make("org-1"),
   vendor: { label: "Invented Pictures", keyUrl: "https://pictures.example/keys" },
-  connected: true,
+  connected: state.connected,
   savedAt: "2026-11-19T10:00:00.000Z",
   model: "invented-image-1",
   monthlyLimit: 50,
@@ -85,10 +86,11 @@ vi.mock("../../../components/ui/ListRowLayout", () => ({
   ),
 }));
 vi.mock("../../../components/ui/ListSection", () => ({
-  ListSection: ({ title, children }: Props) => (
+  ListSection: ({ title, footer, children }: Props) => (
     <section>
       <h2>{String(title)}</h2>
       {children}
+      {footer === undefined ? null : <footer>{String(footer)}</footer>}
     </section>
   ),
 }));
@@ -107,9 +109,16 @@ afterEach(async () => {
   state.sent.length = 0;
 });
 
-async function render(limitsOn: boolean, viewer: "owner" | "co_owner" = "owner") {
+const INTRO_ON =
+  "Agents make photo-like pictures with a service you pay for when anyone asks in a chat, and each counts toward the monthly limit. Without a key, agents still design posters, quote cards and infographics.";
+const INTRO_OFF =
+  "Agents make photo-like pictures with a service you pay for when anyone asks in a chat. Without a key, agents still design posters, quote cards and infographics.";
+const intro = (container: HTMLElement) => container.querySelector("footer")?.textContent;
+
+async function render(limitsOn: boolean, viewer: "owner" | "co_owner" = "owner", connected = true) {
   state.limitsOn = limitsOn;
   state.viewer = viewer;
+  state.connected = connected;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -134,6 +143,19 @@ describe("Pictures on the phone: monthly limit", () => {
     expect(container.textContent).toContain(WHERE);
     expect(container.textContent).toContain("12 this month");
     expect(container.textContent).not.toContain("12 of 50");
+    expect(intro(container)).toBe(INTRO_OFF);
+  });
+
+  it("before the first key, offers a limit only with limits on, and says so with them off", async () => {
+    const off = await render(false, "owner", false);
+    expect(choices(off)).toHaveLength(0);
+    expect(off.textContent).toContain(OFF);
+    expect(intro(off)).toBe(INTRO_OFF);
+    await unmount?.();
+    const on = await render(true, "owner", false);
+    expect(choices(on).map((one) => one.textContent)).toContain("100 pictures a month");
+    expect(on.textContent).not.toContain(OFF);
+    expect(intro(on)).toBe(INTRO_ON);
   });
 
   it("tells only the owner where limits are switched on", async () => {
@@ -146,6 +168,7 @@ describe("Pictures on the phone: monthly limit", () => {
     const container = await render(true);
     expect(container.textContent).not.toContain(OFF);
     expect(container.textContent).toContain("12 of 50 this month");
+    expect(intro(container)).toBe(INTRO_ON);
     const hundred = choices(container).find((one) => one.textContent === "100 pictures a month");
     expect(hundred).toBeDefined();
     await act(async () => hundred?.click());

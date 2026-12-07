@@ -210,6 +210,7 @@ export const KIN_MAIL_RULES = {
   },
   runNowTitle: "Run now",
   runNowDescription: "Runs it once on the newest mail it matches, even past its monthly limit.",
+  runNowDescriptionLimitsOff: "Runs it once on the newest mail it matches.",
   runNow: "Run now",
   running: "Looking for mail",
   runNowFailed: "Couldn't run it.",
@@ -990,7 +991,10 @@ export function kinMailRuleCardView(
   const facts = [
     { label: labels.mailbox, value: visible(card.mailbox.label) },
     { label: labels.lead, value: visible(card.lead.name) },
-    { label: labels.limit, value: KIN_MAIL_RULES.capLine(card.monthlyCap) },
+    // A card proposed while the host switched limits off names no cap, since none would hold.
+    ...(card.limitsOn === false
+      ? []
+      : [{ label: labels.limit, value: KIN_MAIL_RULES.capLine(card.monthlyCap) }]),
   ];
   const what = visible(card.what);
   const answers = open && options.ownerLevel !== false && options.readOnly !== true;

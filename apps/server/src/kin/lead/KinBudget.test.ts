@@ -94,6 +94,14 @@ describe("KinBudget", () => {
       const [row] = yield* sql<{ notified: number | null }>`SELECT exhausted_notified_at AS notified
         FROM kin_budget WHERE org_id = ${orgId}`;
       assert.strictEqual(row?.notified !== null, limited);
+      // The developer panel's allowances show a limit only while one holds work.
+      const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
+      const health = (yield* diagnostics.health({ orgId })).entries;
+      for (const kind of ["agent_units", "teammate_units", "delegated_units"])
+        assert.include(
+          health.find((entry) => entry.kind === kind),
+          { code: "allowance", limit: limited ? 0 : null },
+        );
     }).pipe(Effect.provide(budgetLayer.pipe(Layer.provideMerge(workLimitsForTest(limited))))),
   );
   it.effect(

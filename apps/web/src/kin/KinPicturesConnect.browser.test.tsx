@@ -10,6 +10,8 @@ import { KinPicturesConnect } from "./KinPicturesConnect";
 const host = vi.hoisted(() => ({
   limit: 50 as number | null,
   limitsOn: true,
+  connected: true,
+  viewer: "owner" as "owner" | "co_owner",
   calls: [] as Array<KinPicturesSetInput["monthlyLimit"]>,
   show: () => {},
 }));
@@ -23,7 +25,7 @@ vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => ({
 vi.mock("@t3tools/client-runtime/kin/react/kinLimitsOffHooks", async () => {
   const { kinLimitsOffLines } = await import("@t3tools/client-runtime/kin/kinLimitsOff");
   return {
-    makeKinLimitsOffHooks: () => ({ useKinLimitsOffLines: () => kinLimitsOffLines("owner") }),
+    makeKinLimitsOffHooks: () => ({ useKinLimitsOffLines: () => kinLimitsOffLines(host.viewer) }),
   };
 });
 
@@ -36,7 +38,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
   const view = () => ({
     orgId: OrgId.make("org-1"),
     vendor: { label: "Invented Pictures", keyUrl: "https://pictures.example/keys" },
-    connected: true,
+    connected: host.connected,
     savedAt: "2026-11-19T10:00:00.000Z",
     model: "invented-image-1",
     monthlyLimit: host.limit,
@@ -77,9 +79,22 @@ vi.mock("../state/use-atom-command", async () => {
 const OFF = "Limits are switched off on Avalon Flow's computer.";
 const WHERE = "Turn them on in that computer's settings file.";
 
-function setup(limitsOn: boolean) {
+const INTRO_ON =
+  "Agents make photo-like pictures with a service you pay for when anyone asks in a chat, and each counts toward the monthly limit. Without a key, agents still design posters, quote cards and infographics.";
+const INTRO_OFF =
+  "Agents make photo-like pictures with a service you pay for when anyone asks in a chat. Without a key, agents still design posters, quote cards and infographics.";
+
+function setup(
+  limitsOn: boolean,
+  {
+    viewer = "owner",
+    connected = true,
+  }: { viewer?: "owner" | "co_owner"; connected?: boolean } = {},
+) {
   host.limit = 50;
   host.limitsOn = limitsOn;
+  host.viewer = viewer;
+  host.connected = connected;
   host.calls.length = 0;
   host.show();
 }
@@ -97,8 +112,34 @@ describe("Settings → Connections → Pictures: monthly limit", () => {
     await expect.element(page.getByText(OFF)).toBeVisible();
     await expect.element(page.getByText(WHERE)).toBeVisible();
     await expect.element(page.getByText("12 this month", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(INTRO_OFF)).toBeVisible();
+    expect(page.getByText(INTRO_ON).elements()).toHaveLength(0);
     expect(page.getByRole("combobox", { name: "Monthly limit" }).elements()).toHaveLength(0);
   });
+
+  it("tells a co-owner limits are off, but not where they are switched on", async () => {
+    setup(false, { viewer: "co_owner" });
+    await using _screen = await render(section());
+    await expect.element(page.getByText(OFF)).toBeVisible();
+    expect(page.getByText(WHERE).elements()).toHaveLength(0);
+    await expect.element(page.getByText("12 this month", { exact: true })).toBeVisible();
+  });
+
+  it.each([
+    [false, 0],
+    [true, 1],
+  ])(
+    "the first key's dialog offers a monthly limit only with limits on (%s)",
+    async (on, fields) => {
+      setup(on, { connected: false });
+      await using _screen = await render(section());
+      await userEvent.click(page.getByRole("button", { name: "Connect" }));
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByText("Make a key and copy it")).toBeVisible();
+      expect(dialog.getByRole("combobox").elements()).toHaveLength(fields);
+      await expect.element(page.getByText(on ? INTRO_ON : INTRO_OFF)).toBeVisible();
+    },
+  );
 
   it("with limits on, offers the choice and saves it", async () => {
     setup(true);
@@ -110,5 +151,6 @@ describe("Settings → Connections → Pictures: monthly limit", () => {
     await expect.element(trigger).toHaveTextContent("100 pictures a month");
     expect(host.calls).toEqual([100]);
     expect(page.getByText(OFF).elements()).toHaveLength(0);
+    await expect.element(page.getByText(INTRO_ON)).toBeVisible();
   });
 });

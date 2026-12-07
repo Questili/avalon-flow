@@ -25,6 +25,9 @@ export const KIN_PICTURES_COPY = {
   title: "Pictures",
   intro:
     "Agents make photo-like pictures with a service you pay for when anyone asks in a chat, and each counts toward the monthly limit. Without a key, agents still design posters, quote cards and infographics.",
+  /** The intro while the host switches limits off, when no monthly limit counts anything. */
+  introLimitsOff:
+    "Agents make photo-like pictures with a service you pay for when anyone asks in a chat. Without a key, agents still design posters, quote cards and infographics.",
   connectTitle: "Connect a picture service",
   connectDetail: (service: string) =>
     `Paste ${/^[aeiou]/i.test(service) ? "an" : "a"} ${service} key. ${KIN_KEY_KEPT}`,
@@ -81,6 +84,7 @@ export interface KinPicturesRows {
   readonly usage: string;
   /** False while the host switches limits off: no limit is offered, since none would hold. */
   readonly limitsOn: boolean;
+  readonly intro: string;
   readonly limit: number | null;
   readonly limitLabel: string;
   readonly choices: ReadonlyArray<KinPicturesLimitChoice>;
@@ -135,6 +139,7 @@ export function kinPicturesRows(
             view.unclearThisMonth,
           ),
     limitsOn,
+    intro: limitsOn ? KIN_PICTURES_COPY.intro : KIN_PICTURES_COPY.introLimitsOff,
     limit: view.monthlyLimit,
     limitLabel: limitLabel(view.monthlyLimit),
     choices: kinPicturesChoices(view.monthlyLimit),

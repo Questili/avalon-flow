@@ -733,7 +733,7 @@ export function KinMailRulePage(
         >
           <KinSettingsRow
             wrap
-            title={COPY.runNowDescription}
+            title={limitsOn ? COPY.runNowDescription : COPY.runNowDescriptionLimitsOff}
             detail={ran._tag === "done" ? <span role="status">{ran.value}</span> : undefined}
             control={
               <Button
