@@ -10,6 +10,8 @@ import { assert, describe, it } from "@effect/vitest";
 import { demoteBeforeSave } from "../work/ownerWork.testkit.ts";
 import {
   EnvironmentId,
+  KIN_DOC_CARD,
+  KinDocCardState,
   KinAgentId,
   KinChatError,
   KinNewInvoiceInput,
@@ -35,7 +37,9 @@ import * as TestClock from "effect/testing/TestClock";
 import { ServerConfig } from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import * as Vcs from "../../vcs/VcsProcess.ts";
-import { KinChatService } from "../chat/KinChatService.ts";
+import * as ChatHub from "../chat/KinChatHub.ts";
+import { KinChatService, layer as chatServiceLayer } from "../chat/KinChatService.ts";
+import { environment } from "../chat/TaskCard.testkit.ts";
 import { chatShared } from "../chat/sharing.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
@@ -130,7 +134,6 @@ const chat = Layer.unwrap(
 );
 // Doc cards the agent's call showed in the chat, by the key of the doc each shows.
 const shownCards: Array<string> = [];
-const shownCardTitles = new Map<string, unknown>();
 
 // Kin's card for the owner, stored as the chat service stores a lead's question; no level gate here.
 const gate = Layer.unwrap(
@@ -141,7 +144,6 @@ const gate = Layer.unwrap(
       showCard: (_agent, input) =>
         Effect.sync(() => {
           shownCards.push(String(Reflect.get(input.state as object, "key")));
-          shownCardTitles.set(input.clientMessageId, Reflect.get(input.state as object, "title"));
         }).pipe(Effect.as({} as never)),
       ask: (agent, input, bind) =>
         Effect.gen(function* () {
@@ -329,7 +331,6 @@ const company = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   rendered.length = 0;
   shownCards.length = 0;
-  shownCardTitles.clear();
   notices.length = 0;
   failing.reason = undefined;
   failing.toolchainMissing = false;
@@ -1067,16 +1068,65 @@ describe("recipe documents", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("three invoice edits show one card named for the invoice", () =>
+  it.effect("two invoice edits update the same chat card to the latest title and document", () =>
     Effect.gen(function* () {
       yield* seed;
-      for (const title of ["Invoice sample", "Invoice sample page 1", "Changed Invoice sample"])
-        yield* LeadDocuments.make(
-          scope,
-          invoice({ title, inputs: { billTo: "42 Invented Road" } }),
+      yield* Effect.gen(function* () {
+        const chat = yield* KinChatService;
+        const gate = yield* KinLevelGate;
+        const make = (input: LeadDocuments.DocumentInput) =>
+          LeadDocuments.make(scope, input).pipe(
+            Effect.provideService(KinLevelGate, {
+              ...gate,
+              showCard: (agent, card) => chat.showCard({ ...agent, hostPosted: true }, card),
+            }),
+          );
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_agent_threads (org_id, thread_id, agent_id, started_at, chat_id)
+          VALUES (${orgId}, 'lead-thread', ${lead}, ${at}, 'lead-chat')`;
+        const invoiceCards = sql<{
+          widgetId: string;
+          messageId: string;
+          revision: number;
+          state: string;
+        }>`SELECT
+          widget_id AS "widgetId", message_id AS "messageId", revision, state_json AS state
+          FROM kin_widgets WHERE org_id = ${orgId} AND chat_id = 'lead-chat' AND type = ${KIN_DOC_CARD}`;
+        const readState = Schema.decodeUnknownEffect(Schema.fromJsonString(KinDocCardState));
+
+        const records = yield* KinRecords.KinRecords;
+        const owner = OwnerWork.ownerWriter(people[0]!);
+        yield* records.update(orgId, owner, "INV-1", { title: "First retainer edit" });
+        yield* make(invoice({ title: "Invoice sample", inputs: { billTo: "42 Invented Road" } }));
+        const first = yield* invoiceCards;
+        assert.lengthOf(first, 1);
+        assert.strictEqual(
+          (yield* readState(first[0]!.state)).title,
+          "First retainer edit · INV-1",
         );
-      const row = yield* (yield* KinRecords.KinRecords).get(orgId, "INV-1");
-      assert.deepStrictEqual([...shownCardTitles.values()], [`${row!.title} · INV-1`]);
+
+        yield* records.update(orgId, owner, "INV-1", {
+          title: "Revised October retainer",
+        });
+        const made = yield* make(
+          invoice({ title: "Changed Invoice sample", inputs: { billTo: "81 Invented Lane" } }),
+        );
+        assert.strictEqual(latestData().billedAt, "81 Invented Lane");
+        const latest = yield* invoiceCards;
+        assert.lengthOf(latest, 1);
+        assert.strictEqual(latest[0]!.widgetId, first[0]!.widgetId);
+        assert.strictEqual(latest[0]!.messageId, first[0]!.messageId);
+        assert.strictEqual(latest[0]!.revision, first[0]!.revision + 1);
+        assert.deepInclude(yield* readState(latest[0]!.state), {
+          title: "Revised October retainer · INV-1",
+          key: made.documents[0]!.key,
+          version: 2,
+        });
+      }).pipe(
+        Effect.provide(
+          chatServiceLayer.pipe(Layer.provide(ChatHub.layer), Layer.provide(environment)),
+        ),
+      );
     }).pipe(Effect.provide(layer)),
   );
 
