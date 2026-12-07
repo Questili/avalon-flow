@@ -46,6 +46,7 @@ const label = arg("label", "run")!;
 const runs = Number(arg("runs", "5"));
 const screens = arg("screens", "chats,tasks")!.split(",");
 const person = arg("person", "zoya")!;
+const PALETTE_SEARCH = "Search commands, projects, and threads...";
 const instance = instanceOf(arg("instance", "perfb")!);
 const e2e = flag("e2e");
 const out = NodePath.resolve(
@@ -773,6 +774,24 @@ async function checks(
     },
     wide,
   );
+  // A person who types the moment the palette is asked for, before it has drawn.
+  await run(
+    "palette-typed-at-once-on-chats",
+    "/kin",
+    async (page) => {
+      await page.getByText("Studio floor", { exact: true }).first().waitFor({ timeout: 60_000 });
+      await settle(page);
+      await page.keyboard.press("ControlOrMeta+k");
+      await page.keyboard.type("money");
+      const input = page.getByPlaceholder(PALETTE_SEARCH);
+      await input.waitFor({ timeout: 60_000 });
+      await page.waitForTimeout(1_000);
+      const typed = await input.inputValue();
+      if (typed !== "money") throw new Error(`the palette kept "${typed}" of "money"`);
+      return "keys typed right after Cmd+K reached the palette";
+    },
+    wide,
+  );
   await run(
     "theme-editor-on-chats",
     "/kin",
@@ -780,6 +799,7 @@ async function checks(
       await page.getByText("Studio floor", { exact: true }).first().waitFor({ timeout: 60_000 });
       await settle(page);
       await page.keyboard.press("ControlOrMeta+k");
+      await page.getByPlaceholder(PALETTE_SEARCH).waitFor({ timeout: 60_000 });
       await page.keyboard.type("theme editor");
       await page
         .getByRole("option", { name: /Toggle theme editor/ })
