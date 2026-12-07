@@ -419,8 +419,9 @@ export const ensureTaskChatForKey = Effect.fn("KinTaskDiscuss.ensureForKey")(fun
 
 /**
  * Resolves a task's discussion chat for a company agent (`kin_chat_read` / `kin_chat_post`).
- * Checks that every person the agent acts for can see the task; missing, hidden, and solo tasks
- * all return the same `not_found` error to avoid leaking private task existence.
+ * Checks that every person the agent's turn acts for can see the task; missing, hidden, and solo
+ * tasks all return the same `not_found` error, and a refused call creates, joins and announces
+ * nothing.
  */
 export const resolveTaskChatForAgent = Effect.fn("KinTaskDiscuss.resolveForAgent")(function* (
   agent: AgentIdentity,
@@ -452,9 +453,10 @@ export const resolveTaskChatForAgent = Effect.fn("KinTaskDiscuss.resolveForAgent
     .pipe(Effect.mapError(() => unavailable));
 
   if (mode === "read") {
-    return Option.isSome(existing) && existing.value.archivedAt === null
-      ? existing.value.chatId
-      : null;
+    if (Option.isSome(existing) && existing.value.archivedAt === null) return existing.value.chatId;
+    // A one-person task has no chat to read; it answers as a missing or hidden one does.
+    if ((yield* taskPeopleIds(orgId, row)).length <= 1) return yield* notFound(key);
+    return null;
   }
 
   const nowMs = yield* Clock.currentTimeMillis;

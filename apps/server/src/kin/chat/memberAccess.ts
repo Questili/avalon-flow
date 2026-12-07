@@ -8,15 +8,16 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
-import { effectiveAudience, turnPeople } from "../lead/Audience.ts";
+import { effectiveAudience, peopleBehind } from "../lead/Audience.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { canHearRecord, personSeesRecord } from "../work/recordComments.ts";
 import { teamVisible } from "../work/teamView.ts";
 import type { AgentIdentity, PersonIdentity } from "./KinIdentity.ts";
 
 /**
- * The people an agent acts for on this turn: on a shared turn, every non-owner person behind
- * the turn; otherwise the agent's owner (always including a non-owner agent's own owner).
+ * Who an agent acts for: its turn's people, from the server's own record of the turn; a turn of
+ * owner-level people only acts for the owner. No turn acts for no one, except a post the server
+ * makes itself. A member's agent also always acts for its own owner.
  */
 export const actingPeopleForAgent = Effect.fn("KinChatMembers.actingPeopleForAgent")(function* (
   agent: AgentIdentity,
@@ -24,19 +25,23 @@ export const actingPeopleForAgent = Effect.fn("KinChatMembers.actingPeopleForAge
 ) {
   const sql = yield* SqlClient.SqlClient;
   const people = new Set<KinPersonId>(extraPeople ?? []);
-  if (agent.wakeupId !== undefined) {
-    const turn = { orgId: agent.orgId, agentId: agent.agentId, wakeupId: agent.wakeupId };
+  const wakeupId = agent.wakeupId ?? agent.turnWakeupId;
+  if (wakeupId !== undefined) {
+    const turn = { orgId: agent.orgId, agentId: agent.agentId, wakeupId };
     const audience = yield* effectiveAudience(turn).pipe(
       Effect.mapError(toPersistenceSqlError("KinChatMembers.actingPeopleForAgent")),
     );
     if (audience === "shared") {
-      const behind = yield* turnPeople(turn).pipe(
+      const behind = yield* peopleBehind(turn).pipe(
         Effect.mapError(toPersistenceSqlError("KinChatMembers.actingPeopleForAgent")),
       );
-      if (behind === undefined || behind.people.length === 0) return null;
-      for (const pid of behind.people) people.add(pid);
+      if (behind === undefined) return null;
+      const everyone = new Set([...behind.readers, ...behind.askers]);
+      if (everyone.size === 0) return null;
+      for (const pid of everyone) if (!behind.level.has(pid)) people.add(pid);
+      if (people.size === 0) return null;
     }
-  }
+  } else if (people.size === 0 && agent.hostPosted !== true) return null;
   const [ownerRow] = yield* sql<{ owner: string }>`SELECT owner_person_id AS owner
     FROM kin_agents WHERE org_id = ${agent.orgId} AND agent_id = ${agent.agentId} LIMIT 1`.pipe(
     Effect.mapError(toPersistenceSqlError("KinChatMembers.actingPeopleForAgent")),

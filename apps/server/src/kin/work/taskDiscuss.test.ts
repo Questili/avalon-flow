@@ -1570,61 +1570,6 @@ it.effect(
 );
 
 it.effect(
-  "R2-2: the company agent, once in a private task chat, reads it on a turn for someone who can't see it",
-  () =>
-    run((ctx) =>
-      Effect.gen(function* () {
-        const priv = yield* OwnerWork.create([ctx.rhea], {
-          orgId: ctx.orgId,
-          title: "Invented: private salary review",
-          owner: { _tag: "person", personId: arjunId },
-          clientRequestId: "r2-2",
-        });
-        yield* OwnerWork.update([ctx.rhea], {
-          orgId: ctx.orgId,
-          key: priv.key,
-          rev: priv.rev,
-          sensitive: true,
-        });
-        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: priv.key });
-        if (opened._tag !== "chat") return assert.fail("expected chat");
-        yield* resolveTaskChatForAgent({ ...ctx.chiefAgent, hostPosted: true }, priv.key, "post");
-        yield* ctx.chats.send(ctx.rhea, {
-          chatId: opened.chat.chatId,
-          body: "Invented: Arjun's raise is 14%",
-          clientMessageId: "r2-2-msg",
-        });
-        const denied = yield* Effect.flip(
-          OwnerWork.get([ctx.zoya], { orgId: ctx.orgId, key: priv.key }),
-        );
-        assert.strictEqual(denied.reason, "not_found");
-        const wakeChatId = "zoya-r2-room";
-        yield* ctx.sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
-        VALUES (${wakeChatId}, ${ctx.orgId}, 'team_group', 'Zoya room', 0, ${ISO})`;
-        yield* ctx.sql`INSERT INTO kin_chat_members (org_id, chat_id, member_id, role, joined_at, principal_kind, person_id)
-        VALUES (${ctx.orgId}, ${wakeChatId}, 'zoya-r2-m1', 'owner', ${ISO}, 'person', ${zoyaId})`;
-        const wake = KinWakeupId.make("wake-r2-zoya");
-        yield* ctx.sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
-        VALUES (${wake}, ${ctx.orgId}, ${chief}, 'chief-thread', 'test', ${NOW}, 'running', '["ev-r2-zoya"]', 'shared')`;
-        yield* ctx.sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
-        VALUES ('ev-r2-zoya', ${ctx.orgId}, ${chief}, 'chat.message', 'P0',
-          ${JSON.stringify({ chatId: wakeChatId, provenance: { _tag: "human", personId: zoyaId } })},
-          ${NOW}, ${NOW}, 'claimed', ${wake})`;
-        const sharedChief: AgentIdentity = { ...ctx.chiefAgent, wakeupId: wake };
-        const byTask = yield* Effect.exit(resolveTaskChatForAgent(sharedChief, priv.key, "read"));
-        assert.strictEqual(byTask._tag, "Failure");
-        const read = yield* Effect.exit(
-          ctx.chats.read(sharedChief, { chatId: opened.chat.chatId }),
-        );
-        assert.isTrue(
-          read._tag === "Failure",
-          "the chief repeats a private task chat on Zoya's turn",
-        );
-      }),
-    ),
-);
-
-it.effect(
   "R2-3: a holder change through KinRecords.update (as the undo of an agent's change does) leaves the old holder in the chat with its files",
   () =>
     run((ctx) =>

@@ -294,8 +294,9 @@ const make = Effect.gen(function* () {
 
   const turnOf = Effect.fn("KinLevelGate.turnOf")(
     function* (agent: AgentIdentity) {
-      if (agent.wakeupId !== undefined)
-        return { orgId: agent.orgId, agentId: agent.agentId, wakeupId: agent.wakeupId };
+      const known = agent.wakeupId ?? agent.turnWakeupId;
+      if (known !== undefined)
+        return { orgId: agent.orgId, agentId: agent.agentId, wakeupId: known };
       const [row] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
         FROM kin_wakeups WHERE org_id = ${agent.orgId} AND agent_id = ${agent.agentId}
           AND thread_id = ${agent.threadId} AND status = 'running'
