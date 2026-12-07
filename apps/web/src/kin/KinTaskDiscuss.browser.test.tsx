@@ -179,7 +179,7 @@ describe("a task's Discuss card", () => {
       await using screen = await render(card({ discussion: solo }), {
         router: "/kin/env-1/org-1/tasks",
       });
-      await expect.element(page.getByText(/Only you are on this task/)).toBeVisible();
+      await expect.element(page.getByText(/No teammate is on this task yet/)).toBeVisible();
       await userEvent.click(page.getByRole("button", { name: "Your agent" }));
       await vi.waitFor(() => expect(at(screen)).toBe("/kin/env-1/org-1/chat-rhea-milo"));
     }

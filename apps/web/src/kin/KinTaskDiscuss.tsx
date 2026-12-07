@@ -162,7 +162,7 @@ export function KinTaskDiscussCard(
       >
         {header}
         <p className="text-sm text-muted-foreground">
-          {gt`Only you are on this task. Talk it over with your agent or a teammate.`}
+          {gt`No teammate is on this task yet. Talk it over with your agent or pick someone.`}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button
