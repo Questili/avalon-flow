@@ -3,7 +3,6 @@ import type { KinCardGroupRow } from "@t3tools/client-runtime/kin/kinCardGroups"
 import {
   KIN_LAND_MARK_MS,
   kinChatFeedFollow,
-  kinChatFeedRows,
   kinChatReads,
   kinChatScreen,
   type KinChatRow,
@@ -254,6 +253,7 @@ import { useKinWaiting } from "@t3tools/client-runtime/kin/react/kinWaitingHooks
 import { KinChatPinsStrip, useKinChatPins } from "./components/KinChatPins";
 import { KinChatTaskPinLive } from "./components/KinChatTaskPin";
 import { kinChatStreamTask, useKinChatTaskApart } from "./state/kinChatTaskApart";
+import { useKinFeedRowsKept } from "./state/kinFeedRowsKept";
 import { kinRescueDraft } from "./state/kinRescueDraft";
 import { kinTaskDiscussWords } from "./components/kinTaskDiscussWords";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
@@ -1260,7 +1260,7 @@ function KinChatFeed(props: {
   );
   if (newLine !== heldLine) setHeldLine(newLine);
   // Apart from `follow`, so a scroll recomputes only where the feed stands, not its rows.
-  const feed = kinChatFeedRows({
+  const feed = useKinFeedRowsKept({
     chatId: props.chatId,
     live,
     earlier: paging.earlier,
@@ -1398,7 +1398,6 @@ function KinChatFeed(props: {
       });
     };
     send();
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- lists every value the effect reads; the rest are refs. The rule started flagging it once the feed grew.
   }, [markRead, seesEnd, latestSeq, unread, connected, focused]);
 
   // Read by scroll callbacks in the same frame as the reader's drag, before React renders.

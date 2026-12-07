@@ -7,10 +7,10 @@ import type { KinSynced } from "./kinClient";
 
 type ChatResult = AsyncResult.AsyncResult<KinSynced<KinChatState>, unknown> | null;
 
-const sameExcept = (a: object, b: object, skip: string) => {
+const sameExcept = (a: object, b: object, ...skip: ReadonlyArray<string>) => {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const key of keys)
-    if (key !== skip && Reflect.get(a, key) !== Reflect.get(b, key)) return false;
+    if (!skip.includes(key) && Reflect.get(a, key) !== Reflect.get(b, key)) return false;
   return true;
 };
 
@@ -24,7 +24,8 @@ export function kinChatTaskApart(kept: ChatResult, next: ChatResult): ChatResult
   if (kept.waiting !== next.waiting) return next;
   const a = kept.value;
   const b = next.value;
-  if (!sameExcept(a, b, "value")) return next;
+  // Each event saves the chat again; an earlier saved time only matters offline, with no events.
+  if (!sameExcept(a, b, "value", "savedAt")) return next;
   if (a.value.task === b.value.task || !sameExcept(a.value, b.value, "task")) return next;
   return kept;
 }
