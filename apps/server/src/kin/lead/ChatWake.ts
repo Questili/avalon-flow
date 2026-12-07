@@ -309,7 +309,7 @@ const make = Effect.gen(function* () {
   const showQueued = Effect.fn("KinChatWake.showQueued")(
     function* (orgId: KinOrgId, chatId: KinChatId, agentId: KinAgentId) {
       if (Option.isNone(presence)) return;
-      const label = yield* queueLabel(orgId, agentId).pipe(
+      const label = yield* queueLabel(orgId, agentId, chatId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
       yield* presence.value.queued(orgId, chatId, agentId, label, yield* Clock.currentTimeMillis);

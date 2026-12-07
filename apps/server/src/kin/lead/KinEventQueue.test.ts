@@ -27,6 +27,8 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import { endOfDay } from "../work/recordRows.ts";
 import * as KinWhy from "../why/KinWhy.ts";
 import { holdLine } from "../triggers/quietHold.ts";
+import { PHASE_LABELS } from "../reply/classify.ts";
+import { queueLabel } from "../reply/KinPresence.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 
 const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
@@ -2366,6 +2368,11 @@ it.effect.each([
       (yield* queue.busyThread(KinOrgId.make("a"), agentId)) === undefined,
       overlaps,
     );
+    // The waiting chat's line says whether it waits on the running turn, as the claim decides.
+    assert.strictEqual(
+      yield* queueLabel(KinOrgId.make("a"), agentId, KinChatId.make(next)),
+      overlaps ? PHASE_LABELS.preparing : PHASE_LABELS.queued,
+    );
     // A turn that can't run beside the other waits for it.
     const second = yield* queue.claim(input("second")).pipe(Effect.forkChild);
     yield* TestClock.adjust("1 second");
@@ -2408,6 +2415,10 @@ it.effect("keeps one turn per agent while overlap is off", () =>
       yield* TestClock.adjust("20 seconds");
     }
     yield* Effect.scoped(queue.claim(input("running")));
+    assert.strictEqual(
+      yield* queueLabel(KinOrgId.make("a"), KinAgentId.make("lead-a"), KinChatId.make("mate-dm")),
+      PHASE_LABELS.queued,
+    );
     const asked: string[] = [];
     const second = yield* queue
       .claim(input("second"), (asker) => Effect.sync(() => asked.push(asker)).pipe(Effect.as(true)))
@@ -2422,6 +2433,75 @@ it.effect("keeps one turn per agent while overlap is off", () =>
       ["mate-dm-ask"],
     );
   }).pipe(Effect.provide(layer)),
+);
+
+// Two turns of one agent run at once. Each takes in only what its own person writes next, and a
+// crash in one gives back only its own work while the other keeps running.
+it.effect(
+  "with two turns running, each steers in its own chat and a crash requeues only its own",
+  () =>
+    Effect.gen(function* () {
+      yield* seed();
+      const queue = yield* KinEventQueue.KinEventQueue;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member')`;
+      const person = { "owner-dm": "person-lead-a", "mate-dm": "mate" } as const;
+      for (const [chat, who] of Object.entries(person))
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES (${chat}, 'a', 'direct', ${`${who}:lead-a`}, 0, '2026-11-07T00:00:00.000Z')`;
+      const ask = (id: string, chat: keyof typeof person) =>
+        Effect.gen(function* () {
+          yield* stored(id, chat, person[chat]);
+          const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+          FROM kin_chat_members WHERE chat_id = ${chat} AND person_id = ${person[chat]}`;
+          const asked = {
+            ...(yield* event(id, "chat.message")),
+            chatId: KinChatId.make(chat),
+            provenance: {
+              _tag: "human" as const,
+              personId: KinPersonId.make(person[chat]),
+              memberId: KinMemberId.make(member!.memberId),
+            },
+          };
+          yield* queue.enqueue(asked);
+        });
+      const ids = (events: ReadonlyArray<{ readonly eventId: string }>) =>
+        events.map(({ eventId }) => eventId);
+      yield* ask("owner-1", "owner-dm");
+      yield* TestClock.adjust("20 seconds");
+      assert.deepStrictEqual(ids(yield* queue.claim(input("owner-turn"))), ["owner-1"]);
+      yield* ask("mate-1", "mate-dm");
+      yield* TestClock.adjust("20 seconds");
+      assert.deepStrictEqual(ids(yield* queue.claim(input("mate-turn"))), ["mate-1"]);
+      yield* sql`UPDATE kin_wakeups SET run_id = 'run-' || wakeup_id`;
+      yield* ask("owner-2", "owner-dm");
+      yield* ask("mate-2", "mate-dm");
+      assert.deepStrictEqual(ids(yield* queue.steer(input("owner-turn"))), ["owner-2"]);
+      assert.deepStrictEqual(ids(yield* queue.steer(input("mate-turn"))), ["mate-2"]);
+      // The teammate's turn's process died; recovery gives back only that turn's messages.
+      yield* queue.requeueUnfinished(KinOrgId.make("a"), KinWakeupId.make("mate-turn"));
+      assert.deepStrictEqual(
+        yield* sql`SELECT event_id, state, wakeup_id FROM kin_events ORDER BY event_id`,
+        [
+          { event_id: "mate-1", state: "queued", wakeup_id: null },
+          { event_id: "mate-2", state: "queued", wakeup_id: null },
+          { event_id: "owner-1", state: "claimed", wakeup_id: "owner-turn" },
+          { event_id: "owner-2", state: "claimed", wakeup_id: "owner-turn" },
+        ],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT wakeup_id, status FROM kin_wakeups ORDER BY wakeup_id`,
+        [
+          { wakeup_id: "mate-turn", status: "interrupted" },
+          { wakeup_id: "owner-turn", status: "running" },
+        ],
+      );
+      // The teammate's next turn starts again beside the owner's, from the same messages.
+      yield* TestClock.adjust("20 seconds");
+      assert.deepStrictEqual(ids(yield* queue.claim(input("mate-again"))), ["mate-1", "mate-2"]);
+    }).pipe(Effect.provide(layer), Effect.provideService(KinEventQueue.KinTurnOverlap, 2)),
 );
 
 // The claim alone decides; the budget is asked only beside another turn, with whose limit pays.

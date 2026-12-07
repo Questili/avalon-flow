@@ -142,6 +142,52 @@ const personAsked = (
   AND json_extract(${alias}.json, '$.provenance._tag') = 'human'
   AND json_extract(${alias}.json, '$.origin') IS NULL)`;
 
+type AgentKey = { readonly orgId: KinOrgId; readonly agentId: KinAgentId };
+const chatReader = (
+  sql: SqlClient.SqlClient,
+  orgId: KinOrgId,
+  alias: string,
+  chat: Statement.Fragment,
+) =>
+  sql`${sql.literal(alias)}.org_id = ${orgId} AND ${sql.literal(alias)}.chat_id = ${chat}
+    AND ${sql.literal(alias)}.principal_kind = 'person' AND ${sql.literal(alias)}.left_at IS NULL`;
+const teammateChatSql = (sql: SqlClient.SqlClient, input: AgentKey, chat: Statement.Fragment) =>
+  sql`(EXISTS (SELECT 1 FROM kin_chat_members m WHERE ${chatReader(sql, input.orgId, "m", chat)})
+    AND NOT EXISTS (SELECT 1 FROM kin_chat_members m WHERE ${chatReader(sql, input.orgId, "m", chat)}
+      AND (m.person_id = (SELECT a.owner_person_id FROM kin_agents a
+          WHERE a.org_id = ${input.orgId} AND a.agent_id = ${input.agentId})
+        OR ${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))})))`;
+/**
+ * A running turn of the agent that a turn answering `next.chat` with events `next.events` can't
+ * run beside. Two turns overlap only when both are people's own messages in different direct
+ * chats, no person reads both, and at most one is the owner's: background work runs alone.
+ */
+export const overlapBlockerSql = (
+  sql: SqlClient.SqlClient,
+  input: AgentKey,
+  next: { readonly chat: Statement.Fragment; readonly events: Statement.Fragment },
+) => {
+  const chat = sql`c.chat_id`;
+  const running = sql`w.reply_chat_id`;
+  const direct = (one: Statement.Fragment) => sql`EXISTS (SELECT 1 FROM kin_chats k
+    WHERE k.org_id = ${input.orgId} AND k.chat_id = ${one} AND k.kind = 'direct')`;
+  return sql<{ blocker: string }>`
+    WITH c AS (SELECT (${next.chat}) AS chat_id)
+    SELECT COALESCE(w.thread_id, w.wakeup_id) AS blocker FROM kin_wakeups w, c
+    WHERE w.org_id = ${input.orgId} AND w.agent_id = ${input.agentId} AND w.status = 'running'
+      AND NOT (${chat} IS NOT NULL AND ${running} IS NOT NULL AND ${running} <> ${chat}
+        AND ${direct(chat)} AND ${direct(running)}
+        AND NOT EXISTS (SELECT 1 FROM kin_chat_members a JOIN kin_chat_members b
+          ON b.person_id = a.person_id
+          WHERE ${chatReader(sql, input.orgId, "a", chat)} AND ${chatReader(sql, input.orgId, "b", running)})
+        AND (${teammateChatSql(sql, input, chat)} OR ${teammateChatSql(sql, input, running)})
+        AND NOT EXISTS (SELECT 1 FROM kin_events x WHERE x.org_id = ${input.orgId}
+          AND x.event_id IN (${next.events}) AND NOT ${sql.literal(personAsked("x"))})
+        AND NOT EXISTS (SELECT 1 FROM kin_events y WHERE y.org_id = w.org_id
+          AND y.wakeup_id = w.wakeup_id AND NOT ${sql.literal(personAsked("y"))}))
+    ORDER BY w.started_at, w.wakeup_id LIMIT 1`;
+};
+
 /** Who asked by event `e`: its stored message (a tap's own tap row) or the server's reaction. */
 const STORED_AUTHOR = `LEFT JOIN kin_messages m ON m.org_id = e.org_id
   AND e.tag IN ('chat.message', 'widget.action') AND m.message_id = json_extract(e.json, '$.messageId')
@@ -931,47 +977,14 @@ const make = Effect.gen(function* () {
     WHERE l.org_id = ${input.orgId} AND l.agent_id = ${input.agentId}
   `;
 
-  const reader = (input: Pick<ClaimInput, "orgId">, alias: string, chat: Statement.Fragment) =>
-    sql`${sql.literal(alias)}.org_id = ${input.orgId} AND ${sql.literal(alias)}.chat_id = ${chat}
-      AND ${sql.literal(alias)}.principal_kind = 'person' AND ${sql.literal(alias)}.left_at IS NULL`;
   /** Only teammates read the chat, so its turn is shared: no files, no writes past team memory. */
-  const teammateChat = (input: Pick<ClaimInput, "orgId" | "agentId">, chat: Statement.Fragment) =>
-    sql`(EXISTS (SELECT 1 FROM kin_chat_members m WHERE ${reader(input, "m", chat)})
-      AND NOT EXISTS (SELECT 1 FROM kin_chat_members m WHERE ${reader(input, "m", chat)}
-        AND (m.person_id = (SELECT a.owner_person_id FROM kin_agents a
-            WHERE a.org_id = ${input.orgId} AND a.agent_id = ${input.agentId})
-          OR ${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))})))`;
-  /**
-   * A running turn of the agent the next turn can't run beside. Two turns overlap only when both
-   * are people's own messages in different direct chats, no person reads both, and at most one is
-   * the owner's: background work in the owner's chat runs alone. The next turn is always the
-   * oldest waiting work's, so work that must run alone is never overtaken.
-   */
-  const overlapBlocker = (
-    input: Pick<ClaimInput, "orgId" | "agentId">,
-    now: number,
-    limited: boolean,
-  ) => {
-    const next = sql`c.chat_id`;
-    const running = sql`w.reply_chat_id`;
-    const direct = (chat: Statement.Fragment) => sql`EXISTS (SELECT 1 FROM kin_chats k
-      WHERE k.org_id = ${input.orgId} AND k.chat_id = ${chat} AND k.kind = 'direct')`;
-    return sql<{ blocker: string }>`
-      WITH c AS (SELECT (${replyChat(input, now, limited)}) AS chat_id)
-      SELECT COALESCE(w.thread_id, w.wakeup_id) AS blocker FROM kin_wakeups w, c
-      WHERE w.org_id = ${input.orgId} AND w.agent_id = ${input.agentId} AND w.status = 'running'
-        AND NOT (${next} IS NOT NULL AND ${running} IS NOT NULL AND ${running} <> ${next}
-          AND ${direct(next)} AND ${direct(running)}
-          AND NOT EXISTS (SELECT 1 FROM kin_chat_members a JOIN kin_chat_members b
-            ON b.person_id = a.person_id WHERE ${reader(input, "a", next)} AND ${reader(input, "b", running)})
-          AND (${teammateChat(input, next)} OR ${teammateChat(input, running)})
-          AND NOT EXISTS (SELECT 1 FROM kin_events x WHERE x.org_id = ${input.orgId}
-            AND x.event_id IN (${claimableEvents(input, now, limited)})
-            AND NOT ${sql.literal(personAsked("x"))})
-          AND NOT EXISTS (SELECT 1 FROM kin_events y WHERE y.org_id = w.org_id
-            AND y.wakeup_id = w.wakeup_id AND NOT ${sql.literal(personAsked("y"))}))
-      ORDER BY w.started_at, w.wakeup_id LIMIT 1`;
-  };
+  const teammateChat = (input: AgentKey, chat: Statement.Fragment) =>
+    teammateChatSql(sql, input, chat);
+  const overlapBlocker = (input: AgentKey, now: number, limited: boolean) =>
+    overlapBlockerSql(sql, input, {
+      chat: replyChat(input, now, limited),
+      events: claimableEvents(input, now, limited),
+    });
   const busyThread = Effect.fn("KinEventQueue.busyThread")(
     function* (orgId: KinOrgId, agentId: KinAgentId) {
       // One turn at a time: main's rule, the agent's last thread.
