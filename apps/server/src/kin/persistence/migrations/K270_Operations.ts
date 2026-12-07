@@ -47,14 +47,19 @@ export default Effect.gen(function* () {
     ON kin_operations (at)`;
   yield* addColumn("kin_connection_tools", "marks_json", "TEXT");
   yield* addColumn("kin_connection_tools", "owner_marks_json", "TEXT");
-  // Carry pre-K270 owner off/ask/read choices into owner_marks_json, bound to pin_digest so
-  // pre-upgrade open tools stay open until changed while off/ask stay sticky across vendor edits.
+  // Before this, a person's Off, Allowed or Ask me was the only way a tool ran: carry each as an
+  // owner-level choice. Allowed binds to the definition they accepted, so a tool that changed
+  // since (frozen until looked at again) is judged afresh; Off and Ask me only hold, so they stay.
   yield* sql`UPDATE kin_connection_tools
     SET owner_marks_json = json_object(
       'mode', mode,
       'setAt', COALESCE(accepted_at, changed_at, first_seen_at, 0),
-      'digest', pin_digest
+      'digest', CASE WHEN mode = 'read' THEN accepted_digest ELSE pin_digest END
     )
     WHERE owner_marks_json IS NULL
-      AND mode IN ('off', 'ask', 'read')`;
+      AND (mode IN ('off', 'ask') OR (mode = 'read' AND accepted_digest IS NOT NULL))`;
+  // "Changed since you accepted it" is now the lapsed Allowed above, not a second frozen state.
+  yield* sql`UPDATE kin_connection_tools
+    SET accepted_digest = pin_digest, accepted_json = definition_json
+    WHERE accepted_digest IS NOT pin_digest`;
 });

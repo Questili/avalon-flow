@@ -1572,6 +1572,64 @@ describe("Review probes: spaces backbone step 1", () => {
   );
 
   it.effect(
+    "R8: a tool frozen before the upgrade (changed since its Allowed) is not opened by the K270 carry; it waits and says it changed",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp([
+          { name: "list_orders", description: "List recent customer orders." },
+          { name: "export_csv", description: "Export orders as CSV." },
+        ]);
+        yield* Effect.gen(function* () {
+          const { orgId, leadScope } = yield* seedOrgAndLead();
+          const identity = yield* KinIdentity;
+          const connections = yield* KinConnections;
+          const sql = yield* SqlClient.SqlClient;
+          const owner = [identity.owner];
+          const added = yield* connections.add(owner, {
+            orgId,
+            service: "posthog",
+            key: Redacted.make(KEY),
+          });
+          const id = added.connection.connectionId;
+          // As main left them: both Allowed; export_csv changed since, so main froze it.
+          yield* sql`UPDATE kin_connection_tools
+            SET marks_json = NULL, owner_marks_json = NULL, mode = 'read',
+              accepted_digest = CASE WHEN tool_name = 'export_csv' THEN 'sha256:before' ELSE pin_digest END
+            WHERE org_id = ${orgId} AND connection_id = ${id}`;
+          yield* K270Operations.pipe(Effect.provideService(SqlClient.SqlClient, sql));
+          const detail = yield* connections.get(owner, { orgId, connectionId: id });
+          const byName = new Map(detail.tools.map((t) => [t.name, t]));
+          yield* connections.call(leadScope, {
+            connection: id,
+            tool: "list_orders",
+            arguments: {},
+          });
+          yield* connections.call(leadScope, { connection: id, tool: "export_csv", arguments: {} });
+          const asks = yield* sql<{
+            tool: string;
+          }>`SELECT tool_name AS tool FROM kin_connection_asks
+            WHERE org_id = ${orgId} AND connection_id = ${id}`;
+          assert.deepStrictEqual(
+            {
+              listHold: byName.get("list_orders")!.hold ?? null,
+              exportHold: byName.get("export_csv")!.hold ?? null,
+              exportChangedState: byName.get("export_csv")!.changed,
+              ran: fakeMcp.calls.map((c) => c.tool),
+              waiting: asks.map((row) => row.tool),
+            },
+            {
+              listHold: null,
+              exportHold: "changed",
+              exportChangedState: false,
+              ran: ["list_orders"],
+              waiting: ["export_csv"],
+            },
+          );
+        }).pipe(Effect.provide(makeLayer(fakeMcp.fetch)));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
     "R9: remove and re-add carries Off and Ask me whatever changed, and Allowed only for the same definition, each carry recorded",
     () =>
       Effect.gen(function* () {
