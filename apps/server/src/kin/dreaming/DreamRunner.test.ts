@@ -1,3 +1,4 @@
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
@@ -995,7 +996,7 @@ it.effect.each([false, true])(
     ),
 );
 
-it.effect("drain stops retries at 08:00 and counts three failed tries as one night", () =>
+it.effect.each([true, false])("dream retry cutoff enabled = %s", (limited) =>
   TestClock.setTime(retryNight).pipe(
     Effect.andThen(
       fixture(({ behave, turns, notices }) =>
@@ -1010,15 +1011,15 @@ it.effect("drain stops retries at 08:00 and counts three failed tries as one nig
             expect(turns).toHaveLength(tries);
             expect(yield* pending()).toEqual(["night"]);
           }
-          yield* TestClock.adjust("1 hour");
+          yield* TestClock.adjust("2 hours");
           yield* runner.drain(orgId);
-          expect(turns).toHaveLength(3);
-          expect(yield* pending()).toEqual([]);
+          expect(turns).toHaveLength(limited ? 3 : 4);
+          expect(yield* pending()).toEqual(limited ? [] : ["night"]);
           const rows = yield* runRow();
           expect(rows).toHaveLength(1);
           expect(rows[0]).toMatchObject({ status: "failed" });
           expect(notices).toEqual([]);
-        }),
+        }).pipe(withWorkLimitsForTest(limited)),
       ),
     ),
   ),

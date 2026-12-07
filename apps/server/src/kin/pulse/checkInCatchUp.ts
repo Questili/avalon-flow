@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { KinMemoryItemId, KinTriggerFired, type KinOrgId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -34,11 +35,12 @@ export const missedSlot = (
   },
   now: number,
   zone: string,
+  limited: boolean,
 ) => {
   const opens = KinSchedules.timeOnDayOf(now, zone, task.timeOfDay);
   const weekDay = DateTime.toParts(DateTime.makeZonedUnsafe(now, { timeZone: zone })).weekDay;
   if (task.weekdays.length > 0 && !task.weekdays.includes(weekDay)) return undefined;
-  if (now < opens || now - opens >= CATCH_UP_MS) return undefined;
+  if (now < opens || (limited && now - opens >= CATCH_UP_MS)) return undefined;
   if (task.nextRunAt === null || task.nextRunAt <= now) return undefined;
   if (task.lastRunAt !== null && task.lastRunAt >= opens) return undefined;
   return opens;
@@ -66,6 +68,7 @@ const recordPassed = Effect.fn("KinPulse.recordPassedSlots")(function* (
     readonly zone: string;
     readonly owners: string;
     readonly firing: boolean;
+    readonly limited: boolean;
   },
 ) {
   if (task.nextRunAt === null || task.nextRunAt <= at.now) return;
@@ -98,7 +101,14 @@ const recordPassed = Effect.fn("KinPulse.recordPassedSlots")(function* (
     let reason: SkipReason = "time_passed";
     if (row.checkIn === 1 && slot === KinSchedules.timeOnDayOf(at.now, at.zone, task.timeOfDay)) {
       if (at.firing) continue;
-      const closes = slot + CATCH_UP_MS;
+      const closes = at.limited
+        ? slot + CATCH_UP_MS
+        : DateTime.toEpochMillis(
+            DateTime.add(
+              DateTime.startOf(DateTime.makeZonedUnsafe(slot, { timeZone: at.zone }), "day"),
+              { days: 1 },
+            ),
+          );
       // Still catchable today: skipped only when no hours are left before its window closes.
       if (at.now < closes) {
         let hoursLeft = false;
@@ -143,6 +153,7 @@ export const missedCheckIns = Effect.fn("KinPulse.missedCheckIns")(function* (
     WHERE s.org_id = ${orgId} AND s.live AND s.schedule_type = 'fixed_time'
     ORDER BY s.task_id`;
   const zone = KinSchedules.hostTimeZone();
+  const limited = yield* agentWorkLimits;
   const owners = yield* ownerZone(orgId);
   const fires: Array<KinTriggerFired> = [];
   for (const row of rows) {
@@ -157,9 +168,9 @@ export const missedCheckIns = Effect.fn("KinPulse.missedCheckIns")(function* (
       nextRunAt,
       lastRunAt: tapAt ?? nativeLastRun,
     };
-    const opens = row.checkIn === 1 ? missedSlot(task, now, zone) : undefined;
+    const opens = row.checkIn === 1 ? missedSlot(task, now, zone, limited) : undefined;
     const firing = opens !== undefined && inHoursAt(row, owners, now);
-    yield* recordPassed(orgId, row, task, { now, zone, owners, firing });
+    yield* recordPassed(orgId, row, task, { now, zone, owners, firing, limited });
     if (!firing) continue;
     fires.push(
       yield* decodeFire({

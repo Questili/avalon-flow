@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { DEFAULT_KIN_BACKGROUND_MODEL_SELECTION, type KinOrgId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -50,6 +51,10 @@ const make = Effect.gen(function* () {
       const startedAt = DateTime.toEpochMillis(now);
       const dayStart = DateTime.toEpochMillis(DateTime.startOf(now, "day"));
       const { source, itemId } = item;
+      const admission = (yield* agentWorkLimits)
+        ? sql`SELECT count(*) < ${readerDailyCap(orgId)} AS admitted
+          FROM kin_outside_reads WHERE org_id = ${orgId} AND read_at >= ${dayStart}`
+        : sql`SELECT 1 AS admitted`;
 
       // Claim and count in one statement so concurrent requests cannot overbook a company.
       const [claimed] = yield* sql<{ tries: number }>`
@@ -61,10 +66,7 @@ const make = Effect.gen(function* () {
         CASE WHEN admitted THEN ${selection.instanceId} END, ${sha256Hex(json)},
         CASE WHEN NOT admitted THEN 'wake' END, admitted, ${startedAt},
         CASE WHEN admitted THEN ${startedAt} END
-      FROM (
-        SELECT count(*) < ${readerDailyCap(orgId)} AS admitted
-        FROM kin_outside_reads WHERE org_id = ${orgId} AND read_at >= ${dayStart}
-      )
+      FROM (${admission})
       WHERE true
       ON CONFLICT (org_id, source, item_id) DO UPDATE SET
         state = excluded.state, reader = excluded.reader, content_sha = excluded.content_sha,

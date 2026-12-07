@@ -186,22 +186,24 @@ const fakeApp = (github: FakeGitHub, repo: string) => {
 };
 
 const sqlite = makeMigratedSqliteLayer();
-const database = KinPersistence.layer.pipe(
-  Layer.provideMerge(sqlite),
-  Layer.provideMerge(
-    ConfigProvider.layer(
-      ConfigProvider.fromUnknown({
-        KIN_ENABLED: true,
-        KIN_MEMORY_REPOSITORIES: JSON.stringify([
-          { orgId, repoUrl: `https://github.com/${MEMORY_REPO}.git` },
-        ]),
-      }),
+const database = (limited: boolean) =>
+  KinPersistence.layer.pipe(
+    Layer.provideMerge(sqlite),
+    Layer.provideMerge(
+      ConfigProvider.layer(
+        ConfigProvider.fromUnknown({
+          KIN_ENABLED: true,
+          KIN_AGENT_WORK_LIMITS: limited,
+          KIN_MEMORY_REPOSITORIES: JSON.stringify([
+            { orgId, repoUrl: `https://github.com/${MEMORY_REPO}.git` },
+          ]),
+        }),
+      ),
     ),
-  ),
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-github-watch-" })),
-  Layer.provideMerge(NodeServices.layer),
-  withFixtureClock(T0),
-);
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-github-watch-" })),
+    Layer.provideMerge(NodeServices.layer),
+    withFixtureClock(T0),
+  );
 
 const setup = (
   options: {
@@ -210,6 +212,7 @@ const setup = (
     readonly signedIn?: () => boolean;
     readonly chat?: Layer.Layer<KinChatService>;
     readonly beforeCall?: BeforeGitHubCall;
+    readonly limited?: boolean;
   } = {},
 ) => {
   const github = new FakeGitHub(emptyWorld("invented-owner", T0));
@@ -240,7 +243,7 @@ const setup = (
           : Layer.empty,
     ),
     Layer.provideMerge(options.chat ?? Layer.empty),
-    Layer.provideMerge(database),
+    Layer.provideMerge(database(options.limited ?? true)),
   );
   return { github, layer };
 };
@@ -1553,8 +1556,8 @@ describe("a reviewed PR whose head moves", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("the hourly cap counts re-reviews as it counts every wake", () => {
-    const { github, layer } = setup();
+  it.effect.each([true, false])("hourly re-review cap enabled = %s", (limited) => {
+    const { github, layer } = setup({ limited });
     return Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const { number } = yield* reviewed(github);
@@ -1570,10 +1573,10 @@ describe("a reviewed PR whose head moves", () => {
       assert.lengthOf(yield* reReviews, 1);
       const capped = github.push({ repo: REPO, number });
       yield* look(github, 5);
-      assert.lengthOf(yield* reReviews, 1);
+      assert.lengthOf(yield* reReviews, limited ? 1 : 2);
       const [row] = yield* sql<{ outcome: string }>`SELECT outcome FROM kin_github_handled
         WHERE trigger_key = ${headKey(REPO, number, capped)}`;
-      assert.strictEqual(row?.outcome, "capped");
+      assert.strictEqual(row?.outcome, limited ? "capped" : "woke");
     }).pipe(Effect.provide(layer));
   });
 

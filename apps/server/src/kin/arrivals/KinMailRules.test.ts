@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- the source-level boundary guard scans this checkout.
+import { withWorkLimitsForTest, workLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -124,6 +125,7 @@ const sqlLayer = NodeSqliteClient.layer({ filename: ":memory:" });
 const chats = ChatHub.layer.pipe(Layer.provideMerge(ChatRepository.layer));
 const rulesWithQueue = MailRules.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(verifiedHeaders, EventQueue.layer, chats)),
+  Layer.provideMerge(workLimitsForTest(true)),
 );
 const fixture = rulesWithQueue.pipe(Layer.provideMerge(sqlLayer));
 
@@ -298,7 +300,7 @@ it.effect("lists only recently removed rules and reads history after mailbox rem
   }).pipe(Effect.provide(fixture)),
 );
 
-it.effect("applies a changed cap to the next matching mail and keeps held mail held", () =>
+it.effect.each([true, false])("mail rule cap enabled = %s", (limited) =>
   Effect.gen(function* () {
     const sql = yield* seed();
     const rules = yield* MailRules.KinMailRules;
@@ -336,11 +338,23 @@ it.effect("applies a changed cap to the next matching mail and keeps held mail h
       yield* sql`SELECT content_sha256, said_by, source_event, activation FROM kin_mail_rules`;
     yield* feed("first");
     const lower = yield* rules.setLimit(owners, { ...ref, monthlyCap: 1 });
-    assert.include(lower, { ...ref, monthlyCap: 1, fired: 1, atLimit: true, setterName: "Meera" });
+    assert.include(lower, {
+      ...ref,
+      monthlyCap: 1,
+      fired: 1,
+      atLimit: limited,
+      setterName: "Meera",
+    });
     yield* claim(KinWakeupId.make("01KA4Y3GD3FC3FR2A9G7K80JD4"));
     const firstRanAt = iso(yield* Clock.currentTimeMillis);
     assert.strictEqual((yield* rules.list(owners, { orgId })).rules[0]?.lastRanAt, firstRanAt);
     yield* feed("held");
+    if (!limited) {
+      const event = yield* claim(KinWakeupId.make("01KA4Y3GD3FC3FR2A9G7K80JD5"));
+      assert.strictEqual(event?._tag, "pulse");
+      assert.include((yield* rules.list(owners, { orgId })).rules[0], { fired: 2, atLimit: false });
+      return;
+    }
     assert.deepStrictEqual(
       yield* sql`SELECT rule, attempted, agent_id FROM kin_gate_hits
       WHERE org_id = ${orgId} ORDER BY rowid`,
@@ -390,7 +404,10 @@ it.effect("applies a changed cap to the next matching mail and keeps held mail h
       yield* sql`SELECT content_sha256, said_by, source_event, activation FROM kin_mail_rules`,
       before,
     );
-  }).pipe(Effect.provide(rulesWithQueue.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(
+    withWorkLimitsForTest(limited),
+    Effect.provide(rulesWithQueue.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+  ),
 );
 
 const withChats = rulesWithQueue.pipe(Layer.provideMerge(Sqlite.layerMemory));
@@ -1013,7 +1030,7 @@ it.effect(
         FROM kin_events`,
         [{ agent_id: agentId, tag: "pulse", chat_id: chatId, rule_id: rule.ruleId, manual: 1 }],
       );
-    }).pipe(Effect.provide(sqlLayer)),
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(sqlLayer)),
 );
 
 it.effect.each([

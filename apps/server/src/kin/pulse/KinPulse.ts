@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import {
   KinAgentId,
   KinChatError,
@@ -972,7 +973,11 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
           continue;
         }
         const headStart = PREPARES.has(fact.sense);
-        if (headStart && (yield* headStartsToday(fact.actor.agentId)) >= HEAD_STARTS_PER_DAY)
+        if (
+          headStart &&
+          (yield* agentWorkLimits) &&
+          (yield* headStartsToday(fact.actor.agentId)) >= HEAD_STARTS_PER_DAY
+        )
           continue;
         const eventId = KinEventId.make(`pulse-${shortHash(`${orgId}\0${fact.key}\0${at}`, 32)}`);
         const enqueued = yield* queue

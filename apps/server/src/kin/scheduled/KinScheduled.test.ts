@@ -1,3 +1,4 @@
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
@@ -522,9 +523,9 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "keeps five results past inbox pruning and pauses and tells the setter once after three failures",
-  () =>
+it.effect.each([true, false])(
+  "keeps five results and automatically pauses after three failures only when enabled = %s",
+  (limited) =>
     Effect.gen(function* () {
       const service = yield* setup();
       const sql = yield* SqlClient.SqlClient;
@@ -538,7 +539,8 @@ it.effect(
         );
       }
       const { item, runs } = yield* service.get(owner, key(repeatId));
-      assert.deepInclude(item.pause, { by: null, note: failurePause });
+      if (limited) assert.deepInclude(item.pause, { by: null, note: failurePause });
+      else assert.isNull(item.pause);
       assert.lengthOf(runs, 5);
       assert.deepEqual(
         runs.map((run) => run.at),
@@ -547,7 +549,7 @@ it.effect(
       assert.deepEqual(
         yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId}
       AND chat_id = 'chat-a' AND body LIKE '%Paused after%' ORDER BY seq`,
-        [{ body: '"Count open tasks": Paused after 3 failed runs.' }],
+        limited ? [{ body: '"Count open tasks": Paused after 3 failed runs.' }] : [],
       );
       yield* sql`INSERT INTO kin_trigger_inbox (org_id, fire_id, payload_json, received_at, consumed_at)
       VALUES (${orgId}, 'fire-2', '{}', ${at}, ${at})`;
@@ -556,90 +558,98 @@ it.effect(
         1,
       );
       assert.deepEqual((yield* service.get(owner, key(repeatId))).runs, runs);
-    }).pipe(Effect.provide(layer)),
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
 );
 
-it.effect(
-  "notices a personal allowance wait in their chat without a failure; runs at midnight and still posts fixed reminders",
-  () =>
-    Effect.gen(function* () {
-      const service = yield* setup();
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE kin_schedules SET said_by = ${member.personId}, chat_id = ${office},
+it.effect.each([true, false])("personal scheduled-run allowance enabled = %s", (limited) =>
+  Effect.gen(function* () {
+    const service = yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_schedules SET said_by = ${member.personId}, chat_id = ${office},
       source_event = 'kin-settings:scheduled:a:sch-native'
       WHERE org_id = ${orgId} AND schedule_id = 'sch-native'`;
-      const wakeupId = "allowance-setup";
-      yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, thread_id, event_ids, model, status, started_at)
+    const wakeupId = "allowance-setup";
+    yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, thread_id, event_ids, model, status, started_at)
       VALUES (${orgId}, ${wakeupId}, 'lead-a', 'allowance-thread', '[]', 'fixture', 'completed', ${at})`;
-      yield* recordPersonalSetup(
-        sql,
-        { orgId, wakeupId },
-        "sch-native",
-        "schedule",
-        "kin-settings:scheduled:a:sch-native",
-        member.personId,
-      );
-      const occurrence = (id: string): KinTriggerFired => ({
-        orgId,
-        fireId: KinTriggerFireId.make(id),
-        dueAt: timestamp,
-        firedAt: timestamp,
-        lateByMs: 0,
-        payload: {
-          kind: "time",
-          triggerId: KinTriggerId.make(nativeId),
-          subject: { type: "scheduled_task", itemId: KinMemoryItemId.make("sch-native") },
-        },
-      });
-      for (let i = 0; i < 20; i++)
-        yield* markAdmission(sql, occurrence(`used-${i}`), member.personId, "2026-12-05");
-      assert.isTrue(
-        (yield* service.list(member, list)).items.find(({ id }) => id === nativeId)?.agentRuns,
-      );
-      const fire = occurrence("native-slot:waiting");
-      yield* sql`INSERT INTO kin_trigger_inbox (org_id, fire_id, payload_json, received_at)
+    yield* recordPersonalSetup(
+      sql,
+      { orgId, wakeupId },
+      "sch-native",
+      "schedule",
+      "kin-settings:scheduled:a:sch-native",
+      member.personId,
+    );
+    const occurrence = (id: string): KinTriggerFired => ({
+      orgId,
+      fireId: KinTriggerFireId.make(id),
+      dueAt: timestamp,
+      firedAt: timestamp,
+      lateByMs: 0,
+      payload: {
+        kind: "time",
+        triggerId: KinTriggerId.make(nativeId),
+        subject: { type: "scheduled_task", itemId: KinMemoryItemId.make("sch-native") },
+      },
+    });
+    for (let i = 0; i < 20; i++)
+      yield* markAdmission(sql, occurrence(`used-${i}`), member.personId, "2026-12-05");
+    assert.isTrue(
+      (yield* service.list(member, list)).items.find(({ id }) => id === nativeId)?.agentRuns,
+    );
+    const fire = occurrence("native-slot:waiting");
+    yield* sql`INSERT INTO kin_trigger_inbox (org_id, fire_id, payload_json, received_at)
       VALUES (${orgId}, ${fire.fireId}, ${JSON.stringify(fire)}, ${at})`;
-      const handler = yield* Handler.KinHandler;
-      yield* handler.drainNative(orgId);
-      const waited = yield* service.get(member, key(nativeId));
-      assert.strictEqual(waited.item.waitsUntil, iso(reset));
-      assert.deepEqual(waited.runs, [
-        { at: timestamp, outcome: "could_not_run", reason: ALLOWANCE_WAIT },
-      ]);
-      assert.deepEqual(
-        yield* sql`SELECT chat_id FROM kin_messages WHERE org_id = ${orgId} AND body = ${ALLOWANCE_WAIT} ORDER BY seq`,
-        [{ chat_id: office }],
-      );
-      assert.deepEqual(
-        yield* sql`SELECT counts_as_failure FROM kin_scheduled_results
-      WHERE org_id = ${orgId} AND id = ${nativeId} ORDER BY fire_id`,
-        [{ counts_as_failure: 0 }],
-      );
-      assert.strictEqual((yield* service.list(member, list)).allowance.usedToday, 20);
-      yield* service.runNow(member, key(reminderId));
-      yield* handler.drain(orgId);
-      assert.strictEqual((yield* service.get(member, key(reminderId))).runs[0]?.outcome, "posted");
-      yield* TestClock.setTime(reset);
-      assert.strictEqual((yield* service.list(member, list)).allowance.usedToday, 0);
-      assert.strictEqual((yield* scheduledGate(sql, fire, reset)).kind, "run");
-      yield* handler.drainNative(orgId);
+    const handler = yield* Handler.KinHandler;
+    yield* handler.drainNative(orgId);
+
+    if (!limited) {
       assert.isNull((yield* service.get(member, key(nativeId))).item.waitsUntil);
-      assert.strictEqual((yield* service.list(member, list)).allowance.usedToday, 1);
-      assert.strictEqual(
-        (yield* sql<{ person: string }>`SELECT json_extract(json, '$.origin.personId') AS person
-      FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due' ORDER BY event_id`)[0]
-          ?.person,
-        member.personId,
+      assert.strictEqual((yield* service.list(member, list)).allowance.usedToday, 21);
+      assert.deepEqual(
+        yield* sql`SELECT chat_id FROM kin_messages WHERE org_id = ${orgId} AND body = ${ALLOWANCE_WAIT}`,
+        [],
       );
-      yield* sql`DELETE FROM kin_trigger_inbox WHERE org_id = ${orgId} AND fire_id = ${fire.fireId}
+      return;
+    }
+    const waited = yield* service.get(member, key(nativeId));
+    assert.strictEqual(waited.item.waitsUntil, iso(reset));
+    assert.deepEqual(waited.runs, [
+      { at: timestamp, outcome: "could_not_run", reason: ALLOWANCE_WAIT },
+    ]);
+    assert.deepEqual(
+      yield* sql`SELECT chat_id FROM kin_messages WHERE org_id = ${orgId} AND body = ${ALLOWANCE_WAIT} ORDER BY seq`,
+      [{ chat_id: office }],
+    );
+    assert.deepEqual(
+      yield* sql`SELECT counts_as_failure FROM kin_scheduled_results
+      WHERE org_id = ${orgId} AND id = ${nativeId} ORDER BY fire_id`,
+      [{ counts_as_failure: 0 }],
+    );
+    assert.strictEqual((yield* service.list(member, list)).allowance.usedToday, 20);
+    yield* service.runNow(member, key(reminderId));
+    yield* handler.drain(orgId);
+    assert.strictEqual((yield* service.get(member, key(reminderId))).runs[0]?.outcome, "posted");
+    yield* TestClock.setTime(reset);
+    assert.strictEqual((yield* service.list(member, list)).allowance.usedToday, 0);
+    assert.strictEqual((yield* scheduledGate(sql, fire, reset)).kind, "run");
+    yield* handler.drainNative(orgId);
+    assert.isNull((yield* service.get(member, key(nativeId))).item.waitsUntil);
+    assert.strictEqual((yield* service.list(member, list)).allowance.usedToday, 1);
+    assert.strictEqual(
+      (yield* sql<{ person: string }>`SELECT json_extract(json, '$.origin.personId') AS person
+      FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due' ORDER BY event_id`)[0]
+        ?.person,
+      member.personId,
+    );
+    yield* sql`DELETE FROM kin_trigger_inbox WHERE org_id = ${orgId} AND fire_id = ${fire.fireId}
       AND consumed_at IS NOT NULL`;
-      yield* sql`UPDATE kin_events SET state = 'failed' WHERE org_id = ${orgId} AND tag = 'deferral.due'`;
-      yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
-      assert.deepEqual((yield* service.get(member, key(nativeId))).runs, [
-        { at: iso(reset), outcome: "could_not_run", reason: "The agent couldn't finish this run." },
-        { at: timestamp, outcome: "could_not_run", reason: ALLOWANCE_WAIT },
-      ]);
-    }).pipe(Effect.provide(layer)),
+    yield* sql`UPDATE kin_events SET state = 'failed' WHERE org_id = ${orgId} AND tag = 'deferral.due'`;
+    yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
+    assert.deepEqual((yield* service.get(member, key(nativeId))).runs, [
+      { at: iso(reset), outcome: "could_not_run", reason: "The agent couldn't finish this run." },
+      { at: timestamp, outcome: "could_not_run", reason: ALLOWANCE_WAIT },
+    ]);
+  }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
 );
 
 it.effect("a decision deferral waits through pause and the cap, then settles once", () =>
@@ -699,7 +709,7 @@ it.effect("a decision deferral waits through pause and the cap, then settles onc
         AND json_extract(json, '$.subject.itemId') = ${decision.id} ORDER BY event_id`,
       [{ type: "deferral" }],
     );
-  }).pipe(Effect.provide(layer)),
+  }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
 it.effect(
@@ -818,7 +828,7 @@ it.effect("the existing chat card shows an automatic pause and can resume it", (
       ),
     );
     assert.isNull((yield* service.get(owner, key(repeatId))).item.pause);
-  }).pipe(Effect.provide(layer)),
+  }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
 it.effect("a blocked memory Run now clears its own tap so a later Run now wakes the agent", () =>
@@ -1461,7 +1471,7 @@ it.effect.each([
         (yield* Effect.flip(service.get(owner, key(scheduleId)))).reason,
         "not_found",
       );
-    }).pipe(Effect.provide(leadLayer));
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(leadLayer));
   },
 );
 

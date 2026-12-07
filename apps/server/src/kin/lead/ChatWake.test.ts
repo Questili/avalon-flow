@@ -1170,7 +1170,12 @@ describe("ChatWake", () => {
       for (const _ of [1, 2])
         yield* Effect.scoped(Effect.flatMap(start(), ({ settle }) => settle)).pipe(
           Effect.provide(
-            ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 0 })),
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({
+                KIN_TEAMMATE_DAILY_TURNS: 0,
+                KIN_AGENT_WORK_LIMITS: true,
+              }),
+            ),
           ),
         );
 
@@ -1251,7 +1256,12 @@ describe("ChatWake", () => {
       Effect.provide(
         Layer.merge(
           services,
-          ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 0 })),
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({
+              KIN_TEAMMATE_DAILY_TURNS: 0,
+              KIN_AGENT_WORK_LIMITS: true,
+            }),
+          ),
         ),
       ),
     ),
@@ -1387,7 +1397,12 @@ describe("ChatWake", () => {
         Effect.provide(
           Layer.merge(
             services,
-            ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 2 })),
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({
+                KIN_TEAMMATE_DAILY_TURNS: 2,
+                KIN_AGENT_WORK_LIMITS: true,
+              }),
+            ),
           ),
         ),
       ),
@@ -1478,7 +1493,12 @@ describe("ChatWake", () => {
       Effect.provide(
         Layer.merge(
           services,
-          ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 2 })),
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({
+              KIN_TEAMMATE_DAILY_TURNS: 2,
+              KIN_AGENT_WORK_LIMITS: true,
+            }),
+          ),
         ),
       ),
     ),

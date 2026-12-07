@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { Fragment } from "effect/sql/Statement";
@@ -147,6 +148,7 @@ export const memberScheduleRoom = Effect.fn("KinScheduled.memberScheduleRoom")(f
   sourceEvent: string,
   replacing?: string,
 ) {
+  if (!(yield* agentWorkLimits)) return true;
   const [row] = yield* sql<{ count: number; retry: number }>`SELECT
     (SELECT count(*) FROM kin_schedules s WHERE s.org_id = ${turn.orgId}
        AND s.said_by = ${personId} AND s.deleted_at IS NULL AND s.check_in = 0)

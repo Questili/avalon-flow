@@ -1,3 +1,4 @@
+import { withWorkLimitsForTest, workLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { KinChatId } from "@t3tools/contracts";
@@ -59,6 +60,7 @@ const dependenciesOn = (sqlite = Sqlite.layerMemory) =>
     Layer.provideMerge(LeadDelivery.layer),
     Layer.provideMerge(Budget.layer.pipe(Layer.provide(MemoryCache.layer))),
     Layer.provideMerge(fixture([reminder, selfFollowUp, task], { sqlite })),
+    Layer.provideMerge(workLimitsForTest(true)),
   );
 
 const dependencies = dependenciesOn();
@@ -182,7 +184,7 @@ it.effect("an agent's own follow-up wakes it without promising a reminder card",
   }).pipe(Effect.provide(dependencies)),
 );
 
-it.effect("task retries at 1, 2 and 4 minutes across drain restarts, then skips at two hours", () =>
+it.effect.each([true, false])("scheduled-task late cutoff enabled = %s", (limited) =>
   Effect.gen(function* () {
     yield* setup();
     const sql = yield* SqlClient.SqlClient;
@@ -202,17 +204,20 @@ it.effect("task retries at 1, 2 and 4 minutes across drain restarts, then skips 
       yield* drain;
       assert.deepStrictEqual(yield* settled, retry);
     }
+    yield* sql`DROP TRIGGER fail_task`;
     yield* TestClock.setTime(taskAt + 2 * HOUR_MS + 1);
     yield* drain;
-    assert.lengthOf(yield* queued, 0);
+    assert.lengthOf(yield* queued, limited ? 0 : 1);
     assert.deepStrictEqual(yield* settled, [
       {
         attempts: 3,
         retryAt: null,
-        outcome: '{"outcome":"skipped","reason":"it was due too long ago to run now."}',
+        outcome: limited
+          ? '{"outcome":"skipped","reason":"it was due too long ago to run now."}'
+          : '{"outcome":"queued"}',
       },
     ]);
-  }).pipe(Effect.provide(dependencies)),
+  }).pipe(withWorkLimitsForTest(limited), Effect.provide(dependencies)),
 );
 
 it.effect("leaves a GitHub recheck for its own drain", () =>

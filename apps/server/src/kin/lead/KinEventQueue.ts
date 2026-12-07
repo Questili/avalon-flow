@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { ACTIVE_RUN_STATUSES } from "../../orchestration-v2/ThreadManagementService.ts";
 import {
   KinEvent,
@@ -727,9 +728,12 @@ const make = Effect.gen(function* () {
   const dueEvents = (
     input: Pick<ClaimInput, "orgId" | "agentId">,
     now: number,
+    limited: boolean,
     includeRelease = false,
   ) => {
-    const original = sql`COALESCE(e.not_before, e.queued_at)`;
+    const original = limited
+      ? sql`COALESCE(e.not_before, e.queued_at)`
+      : sql`CASE WHEN e.budget_deferred = 1 THEN e.queued_at ELSE COALESCE(e.not_before, e.queued_at) END`;
     const until = sql`json_extract(e.json, '$._checkInPause.until')`;
     const dayEnd = sql`COALESCE(json_extract(e.json, '$._checkInPause.dayEndsAt'), ${Number.MAX_SAFE_INTEGER})`;
     const quietAt = (since: string | Statement.Fragment) => {
@@ -769,6 +773,7 @@ const make = Effect.gen(function* () {
     input: Pick<ClaimInput, "orgId" | "agentId">,
     now: number,
   ) {
+    const limited = yield* agentWorkLimits;
     const [window] = yield* sql<{
       first_at: number | null;
       last_at: number | null;
@@ -785,7 +790,7 @@ const make = Effect.gen(function* () {
               AND json_extract(json, '$.provenance._tag') = 'human'))
           AND due_at <= ${now} THEN queued_at END) AS urgent_at,
         MIN(CASE WHEN due_at > ${now} THEN due_at END) AS deferred_at
-      FROM (${dueEvents(input, now)}) e WHERE NOT ${sql.literal(passiveAsk("e"))}
+      FROM (${dueEvents(input, now, limited)}) e WHERE NOT ${sql.literal(passiveAsk("e"))}
     `;
     const readyAt =
       window?.first_at != null && window.last_at !== null
@@ -875,6 +880,7 @@ const make = Effect.gen(function* () {
                     Effect.gen(function* () {
                       yield* expireStaleHolds(input.orgId, input.agentId);
                       const now = yield* Clock.currentTimeMillis;
+                      const limited = yield* agentWorkLimits;
                       if ((yield* readiness(input, now)).readyAt > now)
                         return yield* new NoClaimableEvents({});
                       const collision =
@@ -910,7 +916,7 @@ const make = Effect.gen(function* () {
                       AND json_extract(e.json, '$.provenance._tag') = 'human'
                       AND json_extract(e.json, '$.origin') IS NULL) AS person_asked,
                     MAX(e.queued_at, e.released_at) AS due
-                  FROM (${dueEvents(input, now, true)}) e
+                  FROM (${dueEvents(input, now, limited, true)}) e
                   WHERE e.due_at <= ${now}
                 ), ranked AS (
                   -- A person's priority applies against background work and to budget admission.
@@ -935,7 +941,7 @@ const make = Effect.gen(function* () {
                   SELECT event_id FROM selected o
                   WHERE CASE WHEN (SELECT alone FROM brief) THEN o.asked = 0 ELSE o.page IS NOT 1 END
                   ORDER BY passive, turn_priority, received_at, priority, event_id
-                  LIMIT (SELECT CASE WHEN lane LIKE 'prepare:%' THEN ${PREPARES_PER_TURN} ELSE 50 END
+                  LIMIT (SELECT CASE WHEN ${limited} AND lane LIKE 'prepare:%' THEN ${PREPARES_PER_TURN} ELSE 50 END
                     FROM first)
                 ) RETURNING json, priority, received_at, queued_at, event_id`;
                       if (rows.length === 0) return yield* new NoClaimableEvents({});
@@ -1088,16 +1094,19 @@ const make = Effect.gen(function* () {
           const attemptLimit =
             input.countAttempt && input.attemptLimit === "run" ? RUN_ATTEMPTS : 3;
           const readRetry = input.countAttempt && input.attemptLimit === "read";
-          const exhausted = readRetry
-            ? sql`json_extract(json, '$._readRetried') IS 1`
-            : sql`attempts + ${attempts} >= ${attemptLimit}`;
+          const limited = yield* agentWorkLimits;
+          const exhausted = !limited
+            ? sql`0`
+            : readRetry
+              ? sql`json_extract(json, '$._readRetried') IS 1`
+              : sql`attempts + ${attempts} >= ${attemptLimit}`;
           const ids =
             input.eventIds === undefined ? undefined : yield* encodeEventIds(input.eventIds);
           const rows = yield* sql<{ event_id: string; state: string }>`
           UPDATE kin_events SET attempts = attempts + ${attempts},
             state = CASE WHEN replied_at IS NOT NULL THEN 'done'
               WHEN ${exhausted} THEN 'failed' ELSE 'queued' END,
-            json = CASE WHEN ${readRetry} THEN json_set(json, '$._readRetried', 1) ELSE json END,
+            json = CASE WHEN ${limited && readRetry} THEN json_set(json, '$._readRetried', 1) ELSE json END,
             wakeup_id = CASE WHEN replied_at IS NULL THEN NULL ELSE wakeup_id END,
             not_before = ${notBefore}, budget_deferred = ${input.budgetDeferred === true ? 1 : 0}
           WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND state = 'claimed'
@@ -1240,13 +1249,14 @@ const make = Effect.gen(function* () {
               AND wakeup_id = ${input.wakeupId} AND state = 'claimed' LIMIT 1 OFFSET 1
           ) AS split`;
           const split = batch?.split === 1 && input.final !== true;
+          const limited = yield* agentWorkLimits;
           const ends = input.final === true;
           const rows = yield* sql<{
             event_id: string;
             state: string;
             not_before: number;
           }>`UPDATE kin_events SET attempts = attempts + ${split ? 0 : 1},
-            state = CASE WHEN ${ends} OR (NOT ${split} AND attempts + 1 >= ${RUN_ATTEMPTS}) THEN 'failed'
+            state = CASE WHEN ${ends} OR (${limited} AND NOT ${split} AND attempts + 1 >= ${RUN_ATTEMPTS}) THEN 'failed'
               ELSE 'queued' END,
             json = CASE WHEN ${split} THEN json_set(json, '$._retryAlone', 1) ELSE json END,
             wakeup_id = NULL,
