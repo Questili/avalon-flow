@@ -44,12 +44,17 @@ export const editedMailOutcome = Effect.fn("KinLeadDelivery.editedMailOutcome")(
     subject: string;
     body: string;
     reason: string | null;
-  }>`SELECT state, json_extract(payload_json, '$.confirmed.subject') AS subject,
+  }>`WITH latest AS (
+      SELECT state, payload_json, reason FROM kin_connection_asks
+      WHERE org_id = ${orgId} AND widget_id = ${widgetId}
+        AND state IN ('sending', 'sent', 'failed')
+      ORDER BY (state = 'sending') DESC, done_at DESC, proposed_at DESC, rowid DESC
+      LIMIT 1
+    )
+    SELECT state, json_extract(payload_json, '$.confirmed.subject') AS subject,
       json_extract(payload_json, '$.confirmed.body') AS body, reason
-    FROM kin_connection_asks
-    WHERE org_id = ${orgId} AND widget_id = ${widgetId}
-      AND state IN ('sending', 'sent', 'failed')
-      AND json_type(payload_json, '$.confirmed.subject') = 'text'
+    FROM latest
+    WHERE json_type(payload_json, '$.confirmed.subject') = 'text'
       AND json_type(payload_json, '$.confirmed.body') = 'text'`;
   return mail;
 });

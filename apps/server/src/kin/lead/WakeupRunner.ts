@@ -79,6 +79,9 @@ import { draftWakeGone, isDraftWake } from "../pulse/draftWake.ts";
 import { feedOf } from "../numbers/numberRows.ts";
 import { askTurnText } from "../questions/KinAsks.ts";
 import { dueTurnText } from "../questions/openQuestions.ts";
+import { chatShared } from "../chat/sharing.ts";
+import { privateDirectChat } from "../scheduled/personal.ts";
+import { askerOf, directChatWith } from "../triggers/deferralOrigin.ts";
 import { dismissalGone } from "../questions/dismissed.ts";
 import { writeQueuedApproval } from "../questions/sentUpDraft.ts";
 import * as Bills from "../work/bills.ts";
@@ -120,7 +123,7 @@ import {
   isDevServer,
   leadModelProblem,
   driverOf,
-  findProviderModel,
+  providerModelProblem,
   leadProviderProblem,
   modelNotOffered,
 } from "./leadModels.ts";
@@ -763,6 +766,45 @@ const make = Effect.gen(function* () {
     );
     return true;
   });
+  const routePrivateReminder = Effect.fn("WakeupRunner.routePrivateReminder")(function* (
+    event: Extract<KinEvent, { readonly _tag: "deferral.due" }>,
+    itemId: KinMemoryItemId,
+    wakeupId: KinWakeupId,
+  ) {
+    if (Option.isNone(deliveries)) return false;
+    const { orgId, agentId, eventId } = event;
+    const [pending] = yield* sql<{ chatId: KinChatId; ownerId: KinPersonId }>`
+      SELECT d.chat_id AS "chatId", a.owner_person_id AS "ownerId"
+      FROM kin_lead_deliveries d JOIN kin_agents a ON a.org_id = d.org_id AND a.agent_id = d.agent_id
+      WHERE d.org_id = ${orgId} AND d.event_id = ${eventId} AND d.agent_id = ${agentId}
+        AND d.status = 'pending' AND d.kind = 'reminder' AND json_type(d.state_json, '$.askedBy') IS NULL`;
+    if (pending === undefined || !(yield* chatShared(sql, { orgId, chatId: pending.chatId })))
+      return false;
+    const read = yield* memory.readItemQuietly(orgId, itemId, "triggers").pipe(Effect.option);
+    if (Option.isNone(read) || read.value.head.for_chat === true) return false;
+    const author = yield* askerOf(sql, orgId, read.value.head.said_by);
+    if (author?.personId !== pending.ownerId || author.left === true) return false;
+    const chatId = yield* directChatWith(sql, orgId, pending.ownerId, agentId);
+    if (chatId === undefined || chatId === pending.chatId) return false;
+
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        if (
+          !(yield* privateDirectChat(sql, orgId, chatId, pending.ownerId, agentId)) ||
+          (yield* chatShared(sql, { orgId, chatId }))
+        )
+          return false;
+        // The delivery sweep posts the stored fallback once the wake-up settles.
+        const moved = yield* sql`UPDATE kin_lead_deliveries SET chat_id = ${chatId}
+          WHERE org_id = ${orgId} AND event_id = ${eventId}
+            AND status = 'pending' AND chat_id = ${pending.chatId}
+            AND EXISTS (SELECT 1 FROM kin_events e WHERE e.org_id = ${orgId} AND e.event_id = ${eventId}
+              AND e.wakeup_id = ${wakeupId} AND e.state = 'claimed')
+          RETURNING event_id`;
+        return moved.length > 0;
+      }),
+    );
+  });
   /**
    * A due run of a scheduled task that no longer exists, a question with nothing left to take, or
    * a task an agent was put on and is off now or closed: no prompt shows it (`KinLeadPrompt`), so
@@ -809,6 +851,8 @@ const make = Effect.gen(function* () {
           })) === undefined
         );
       if (subject.type === "deferral") return yield* staleStart(orgId, subject.itemId);
+      if (subject.type === "reminder")
+        return yield* routePrivateReminder(event, subject.itemId, wakeupId);
       if (subject.type === "scheduled_task") {
         const schedule = yield* KinSchedules.readSchedule(sql, orgId, subject.itemId);
         const manual = manualScheduledFire(subject.runId);
@@ -852,8 +896,10 @@ const make = Effect.gen(function* () {
       )
         return false;
       if (subject.dismissed === true) return yield* dismissalGone(orgId, subject);
-      const due = yield* dueTurnText(orgId, subject.questionId, yield* Clock.currentTimeMillis);
-      return due === undefined;
+      return yield* dueTurnText(orgId, subject.questionId, yield* Clock.currentTimeMillis).pipe(
+        Effect.map((due) => due === undefined),
+        Effect.catchTags({ SqlError: () => Effect.succeed("retry_read" as const) }),
+      );
     },
     (effect) =>
       effect.pipe(
@@ -1383,7 +1429,7 @@ const make = Effect.gen(function* () {
             })).messages;
       const steering = {
         // A new message waits for the agent’s own model rather than joining this background turn.
-        open: wakeState?.background !== 1,
+        open: wakeState?.background !== 1 && landed < MAX_RUN_STEERS,
         steers: landed,
         // The session holds a steer's framing once it read one; a taken run's first steer is the
         // whole prompt, which has none.
@@ -1391,7 +1437,6 @@ const make = Effect.gen(function* () {
         lock: yield* Semaphore.make(1),
       };
       const deadline = row.startedAt + MAX_RUN_MS;
-      const steerLimit = yield* Deferred.make<void>();
       const waitingSince = yield* Clock.currentTimeMillis;
       lastWork.set(threadId, waitingSince);
       const lastActivity = () => lastWork.get(threadId) ?? waitingSince;
@@ -1432,9 +1477,7 @@ const make = Effect.gen(function* () {
         // An owner-only turn takes no message that would let someone else read its reply, and a
         // turn a join or clear aborted after the claim takes none: those wait for the next
         // wake-up, and this one stops taking more.
-        const overflow = steering.steers >= MAX_RUN_STEERS;
         if (
-          overflow ||
           (yield* Clock.currentTimeMillis) >= deadline ||
           (yield* isAborted(row)) ||
           (yield* audienceChanged({ orgId, agentId, wakeupId }).pipe(provideSql)) ||
@@ -1457,7 +1500,6 @@ const make = Effect.gen(function* () {
             notBefore: yield* Clock.currentTimeMillis,
             countAttempt: false,
           });
-          if (overflow) yield* Deferred.succeed(steerLimit, undefined);
           return;
         }
         steering.steers++;
@@ -1514,6 +1556,8 @@ const make = Effect.gen(function* () {
         });
         // A steer that may have landed is never re-sent; one that did not goes back to the queue.
         yield* deliver.pipe(
+          // Give a steer already in progress a short grace period, not an unbounded lock hold.
+          Effect.timeout(Math.max(0, deadline + 1_000 - (yield* Clock.currentTimeMillis))),
           Effect.catch((error) =>
             Effect.gen(function* () {
               const landed =
@@ -1538,6 +1582,7 @@ const make = Effect.gen(function* () {
             }),
           ),
         );
+        if (steering.steers >= MAX_RUN_STEERS) steering.open = false;
       });
       const steerer = yield* Effect.gen(function* () {
         while (true) {
@@ -1597,25 +1642,17 @@ const make = Effect.gen(function* () {
       });
       const result = yield* Effect.gen(function* () {
         while (true) {
-          const input = { projectId, threadId, runId: current };
-          const result = yield* Effect.raceFirst(
-            waitAsking(
-              threads,
-              input,
-              lastActivity,
-              eachQuietWindow,
-              (ask, since) => onQuiet(ask, since, input.runId),
-              deadline,
-              asked,
-            ),
-            Deferred.await(steerLimit).pipe(
-              Effect.andThen(
-                Effect.suspend(() => threads.waitForThread({ ...input, timeoutMs: 0 })),
-              ),
-            ),
+          const result = yield* waitAsking(
+            threads,
+            { projectId, threadId, runId: current },
+            lastActivity,
+            eachQuietWindow,
+            (ask, since) => onQuiet(ask, since, current),
+            deadline,
+            asked,
           );
           if (result.timedOut) {
-            // Under the steer lock: a steer already being delivered finishes before the run is stopped.
+            // Under the steer lock: an in-flight steer settles or returns its messages before stopping.
             yield* steering.lock.withPermits(1)(
               Effect.sync(() => {
                 steering.open = false;
@@ -1708,9 +1745,7 @@ const make = Effect.gen(function* () {
       // Someone besides the owner joined while it worked: it says nothing more, and a fresh
       // wake-up answers its events (`KinEventQueue.finish`).
       let abandoned = yield* isAborted(row);
-      let forced =
-        result.timedOut &&
-        ((yield* Clock.currentTimeMillis) >= deadline || (yield* Deferred.isDone(steerLimit)));
+      let forced = result.timedOut && (yield* Clock.currentTimeMillis) >= deadline;
       yield* Effect.gen(function* () {
         if (result.timedOut) {
           yield* threads.interruptThread({
@@ -2202,8 +2237,13 @@ const make = Effect.gen(function* () {
             const providers = Option.isSome(providerRegistry)
               ? yield* providerRegistry.value.getProviders
               : null;
+            const providerOf = (candidate: ModelSelection) =>
+              providers?.find(({ instanceId }) => instanceId === candidate.instanceId);
             const problemOf = (candidate: ModelSelection) =>
               leadModelProblem(hostSettings, providers, candidate, devServer);
+            const missingFromProvider = (candidate: ModelSelection) =>
+              providerModelProblem(hostSettings, providerOf(candidate), candidate.model) !==
+              undefined;
             let own = current.model;
             let background = false;
             const backgroundModel =
@@ -2211,23 +2251,12 @@ const make = Effect.gen(function* () {
                 ? DEFAULT_KIN_BACKGROUND_MODEL_SELECTION
                 : hostSettings.kinBackgroundModelSelection;
             if (backgroundModel !== null && backgroundWake(events.map((event) => event._tag))) {
-              const listed = providers?.find(
-                ({ instanceId }) => instanceId === backgroundModel.instanceId,
-              );
-              const slug =
-                findProviderModel(listed?.models ?? [], backgroundModel.model)?.slug ??
-                backgroundModel.model;
-              const refusedAt =
-                hostSettings.providerModelPreferences?.[backgroundModel.instanceId]?.refusedAt?.[
-                  slug
-                ];
+              const listed = providerOf(backgroundModel);
               const reason =
                 problemOf(backgroundModel) ??
-                (refusedAt !== undefined
-                  ? "The provider previously refused this model."
-                  : listed?.auth.status === "unauthenticated"
-                    ? `${listed.displayName ?? listed.instanceId} is signed out.`
-                    : undefined);
+                (listed?.auth.status === "unauthenticated"
+                  ? `${listed.displayName ?? listed.instanceId} is signed out.`
+                  : undefined);
               if (reason === undefined) {
                 own = backgroundModel;
                 background = true;
@@ -2245,6 +2274,12 @@ const make = Effect.gen(function* () {
             const wrongProvider = leadProviderProblem(hostSettings, modelSelection, devServer);
             if (wrongProvider !== undefined)
               return yield* new KinWakeupError({ orgId, agentId, cause: wrongProvider });
+            if (missingFromProvider(own) && Option.isSome(refusals))
+              yield* refusals.value.refused({ orgId, selection: own });
+            if (missingFromProvider(modelSelection)) {
+              yield* finishWakeup(row, "failed", "model");
+              return;
+            }
             // T3 starts the run that answers a finished task at once: own it before the slow
             // preparation below, so its first tool calls already find their turn.
             for (const event of events) {
@@ -2361,13 +2396,26 @@ const make = Effect.gen(function* () {
                   )
                 : Effect.succeed(true),
             );
-            events = yield* Effect.filter(events, (event) =>
-              event._tag === "github" && event.askedBy !== undefined
-                ? askedReviewMayStart(event, wakeupId).pipe(
+            events = yield* Effect.filter(
+              events,
+              Effect.fnUntraced(function* (event: (typeof events)[number]) {
+                if (event._tag === "github" && event.askedBy !== undefined)
+                  return yield* askedReviewMayStart(event, wakeupId).pipe(
                     provideSql,
                     Effect.provideService(KinGitHubApi, github),
-                  )
-                : goneBeforeTurn(orgId, wakeupId, event).pipe(Effect.map((gone) => !gone)),
+                  );
+                const gone = yield* goneBeforeTurn(orgId, wakeupId, event);
+                if (gone !== "retry_read") return !gone;
+                yield* queue.release({
+                  orgId,
+                  wakeupId,
+                  eventIds: [event.eventId],
+                  countAttempt: true,
+                  attemptLimit: "read",
+                  notBefore: (yield* Clock.currentTimeMillis) + KinEventQueue.FIRST_RETRY_MS,
+                });
+                return false;
+              }),
             );
             if (
               Option.isSome(billFiles) &&

@@ -1,6 +1,7 @@
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 
 export const CHAT_MODEL_IMAGE_BYTES = 1024 * 1024;
+export const TILE_MAX_PIXELS = 16_000_000;
 export const BILL_MODEL_IMAGE_BYTES = 4 * 1024 * 1024;
 
 export type BillBox = readonly [x: number, y: number, width: number, height: number];
@@ -28,7 +29,7 @@ export const paddedBillBox = ([x, y, w, h]: BillBox): BillBox => {
 };
 
 export type BillPage = (
-  | { readonly kind: "photo"; readonly preview?: "chat" }
+  | { readonly kind: "photo"; readonly preview?: "chat" | "tile" }
   | { readonly kind: "pdf"; readonly page: number }
 ) & { readonly boxes: ReadonlyArray<BillBox> };
 

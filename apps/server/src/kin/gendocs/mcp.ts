@@ -108,7 +108,7 @@ export const handlers = McpToolAccess.toLayer(KinDocumentToolkit, {
     Effect.fn("KinDocumentToolkit.document")(function* (input) {
       const scope = yield* McpInvocationContext;
       if (input.writeRecipe === true) return yield* writeRecipe(scope, input);
-      return input.recipe === undefined
+      return input.recipe === undefined && input.example === undefined
         ? yield* fileDocument(scope, input)
         : yield* Documents.make(scope, input);
     }, Effect.mapError(failure)),

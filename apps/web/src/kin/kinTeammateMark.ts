@@ -31,8 +31,12 @@ export function wasKinTeammate() {
   return was === "1" || was === "left";
 }
 
+export function leftKinTeam() {
+  return mark() === "left";
+}
+
 /** Why this browser has no session: they left the team here, or their access ended. */
-export const kinAccessEnded = () => kinAccessEndedCopy("browser", mark() === "left");
+const kinAccessEnded = () => kinAccessEndedCopy("browser", leftKinTeam());
 
 /** A chat or the chat list that can't open; a teammate whose session ended reads that instead. */
 export function kinDeadEndCopy(tag: keyof typeof KIN_DEAD_END) {
