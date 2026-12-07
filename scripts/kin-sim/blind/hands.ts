@@ -1,0 +1,140 @@
+#!/usr/bin/env node
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Console from "effect/Console";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { Argument, Command, Flag } from "effect/cli";
+import { sessionPaths } from "./journal.ts";
+import { notes, roles, themes, validate, type Args, type Input } from "./protocol.ts";
+import { ask, start, stop } from "./session.ts";
+
+const session = Flag.String("session");
+const expect = Flag.String("expect").pipe(
+  Flag.withDescription("What I think will happen before I act."),
+);
+const coordinate = (name: string) =>
+  Argument.String(name).pipe(Argument.withSchema(Schema.FiniteFromString));
+const dimension = Schema.FiniteFromString.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(200),
+  Schema.isLessThanOrEqualTo(2560),
+);
+
+class HandsError extends Schema.TaggedError<HandsError, { readonly brand: unique symbol }>()(
+  "HandsError",
+  { message: Schema.String },
+) {}
+const attempt = <A>(try_: () => Promise<A>) =>
+  Effect.tryPromise({
+    try: try_,
+    catch: (error) =>
+      new HandsError({ message: error instanceof Error ? error.message : "Blind hands failed" }),
+  });
+
+const encodeLook = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      picture: Schema.String,
+      width: Schema.Number,
+      height: Schema.Number,
+      address: Schema.String,
+      title: Schema.String,
+    }),
+  ),
+);
+
+const send = Effect.fn("hands.send")(function* (dir: string, input: Input) {
+  const reply = yield* attempt(async () => {
+    validate(input);
+    return ask(await sessionPaths(dir), input);
+  });
+  if (reply.look) yield* encodeLook(reply.look).pipe(Effect.flatMap(Console.log));
+  if (!reply.ok) return yield* new HandsError({ message: reply.message });
+});
+
+const startCli = Command.make(
+  "start",
+  {
+    session,
+    instance: Flag.String("instance"),
+    as: Flag.Literals("as", roles),
+    width: Flag.String("width").pipe(Flag.withSchema(dimension), Flag.withDefault(1440)),
+    height: Flag.String("height").pipe(Flag.withSchema(dimension), Flag.withDefault(900)),
+    theme: Flag.Literals("theme", themes).pipe(Flag.withDefault("light" as const)),
+  },
+  (config) => attempt(() => start(config)),
+);
+const stopCli = Command.make("stop", { session }, ({ session }) =>
+  attempt(async () => stop(await sessionPaths(session))),
+);
+const look = Command.make("look", { session }, ({ session }) =>
+  send(session, { command: "look", args: [] }),
+);
+const pointers = (["click", "double-click", "right-click", "hover"] as const).map((command) =>
+  Command.make(
+    command,
+    { session, expect, x: coordinate("x"), y: coordinate("y") },
+    ({ session, expect, x, y }) => send(session, { command, expect, args: [x, y] }),
+  ),
+);
+const scroll = Command.make(
+  "scroll",
+  {
+    session,
+    expect,
+    x: coordinate("x"),
+    y: coordinate("y"),
+    deltaY: coordinate("deltaY"),
+  },
+  ({ session, expect, x, y, deltaY }) =>
+    send(session, { command: "scroll", expect, args: [x, y, deltaY] }),
+);
+const textAction = (["type", "key", "wait"] as const).map((command) =>
+  Command.make(
+    command,
+    {
+      session,
+      expect,
+      value: Argument.String(command === "wait" ? "ms" : command === "key" ? "combo" : "text"),
+    },
+    ({ session, expect, value }) => {
+      const args: Args = [command === "wait" ? Number(value) : value];
+      return send(session, { command, expect, args });
+    },
+  ),
+);
+const history = (["back", "forward"] as const).map((command) =>
+  Command.make(command, { session, expect }, ({ session, expect }) =>
+    send(session, { command, expect, args: [] }),
+  ),
+);
+const notebook = notes.map((command) =>
+  Command.make(
+    command,
+    { session, text: Argument.String(command === "say" ? "text" : "why") },
+    ({ session, text }) => send(session, { command, args: [text] }),
+  ),
+);
+
+export const hands = Command.make("hands").pipe(
+  Command.withDescription(
+    "Use a picture, pointer and keyboard on one isolated Avalon Flow web session.",
+  ),
+  Command.withSubcommands([
+    startCli,
+    stopCli,
+    look,
+    ...pointers,
+    scroll,
+    ...textAction,
+    ...history,
+    ...notebook,
+  ]),
+);
+
+if (import.meta.main)
+  Command.run(hands, { version: "0.0.0" }).pipe(
+    Effect.provide(NodeServices.layer),
+    NodeRuntime.runMain,
+  );

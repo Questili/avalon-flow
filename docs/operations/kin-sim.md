@@ -67,6 +67,49 @@ The CLI and gallery report the same units: catalogue ID × permitted role, separ
 
 The gallery's picture browser and historical counts are separate from proof. Role declarations come from the current catalogue, not from this command testing server permissions. A fixture only proves the state that was rendered, not that production naturally returns the shaped response.
 
+## Blind hands
+
+Use the web pilot to watch a first-time visitor try a task on the real app. The boss gives the worker only the task in plain language. The worker gets only its session folder and the worker commands below. Do not give it the checkout, a shell, a browser debugging port, the simulator controls, or the sibling `truth/` folder. Blind hands is a tool boundary, not a sandbox: the worker harness must enforce that access.
+
+From the repository root, the boss starts a named simulator and a fresh session folder outside the checkout. Use invented data and an existing, disposable parent directory. The browser is always headless.
+
+```sh
+hands() { node scripts/kin-sim/blind/hands.ts "$@"; }
+boss() { node scripts/kin-sim/blind/boss.ts "$@"; }
+run=/absolute/disposable/new-session
+node scripts/kin-sim.ts up --instance blindp
+hands start --instance blindp --as owner --session "$run" --width 1440 --height 900 --theme light
+boss task-begin --session "$run" --id example --goal "Find where you can change your profile." --best 2
+```
+
+Roles are `owner`, `co-owner`, `lead`, and `teammate`. The default is 1440 × 900 in light mode. Pass `--session "$run"` on every command.
+
+| Worker command                                                                  | What it does                                                       |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `look`                                                                          | Prints only the screenshot path, size, address, and tab title.     |
+| `click <x> <y>`, `double-click <x> <y>`, `right-click <x> <y>`, `hover <x> <y>` | Acts at the screenshot's CSS-pixel coordinates.                    |
+| `type "<text>"`, `key "<combo>"`                                                | Sends text or a key to whatever has focus.                         |
+| `scroll <x> <y> <deltaY>`, `back`, `forward`, `wait <ms>`                       | Scrolls, moves through browser history, or waits up to 15 seconds. |
+| `say "<text>"`, `give-up "<why>"`, `done "<why>"`                               | Records a note or the worker's own verdict without acting.         |
+
+Every action requires `--expect "<what I think will happen>"` and automatically takes a look. There is no selector, page inspection, or direct navigation command. The pilot follows one tab; new tabs, downloads, and external sites are out of scope.
+
+The boss can record a hint with `hint --level 1|2|3 --text "..."` (screen, area, control), and finishes the active task with `task-end --id example --result done|gave-up|wrong`. Use `wrong` if the worker says it is done but the task isn't. Run these commands between worker actions.
+
+- The session's `journal.jsonl` is worker-safe. It records the input and expectation, pictures and addresses before and after, sequence, and wall time.
+- The sibling `truth/<session-name>.jsonl` is boss-only. It joins by sequence and adds pointer target and sampled hit area, the before/after pixel-change share, sampled first-change and settling times, browser errors, failed requests, and simulator rule counters when available. A screen is sampled until it is unchanged for 300 ms, for at most 10 seconds. A deliberate `wait` can run longer and still delivers an after-picture. Short flashes between samples can be missed; pixel changes can also be unrelated to the action.
+
+After withdrawing worker access, stop the browser, write the summaries and sheets, then stop the simulator. The summary goes inside the session directory and **contains boss-only diagnostics**. The contact sheet goes into the sibling `truth/` directory.
+
+```sh
+hands stop --session "$run"
+boss summary --session "$run"
+boss sheet --session "$run" --task example
+node scripts/kin-sim.ts down --instance blindp
+```
+
+The summaries list each action's expectation and observed change, not a judgment of whether it met the expectation. Look at the screenshots and make that judgment yourself.
+
 ## Other capture lanes
 
 - **Time and data:** a recipe can set a UTC instant, IANA time zone and locale. Run `prove-time … --with-negative` for an existing clock proof. The server/browser clock is distinct from wire speed; native time capture still refuses until the Hermes adapter is wired. See [time and stress data](../../scripts/kin-sim/time/README.md).

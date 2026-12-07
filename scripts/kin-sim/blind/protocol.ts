@@ -1,0 +1,98 @@
+import type { Role } from "../types.ts";
+
+export const roles = ["owner", "co-owner", "lead", "teammate"] as const satisfies readonly Role[];
+export const pointerActions = ["click", "double-click", "right-click", "hover", "scroll"] as const;
+export const actions = [...pointerActions, "type", "key", "back", "forward", "wait"] as const;
+export const notes = ["say", "give-up", "done"] as const;
+export const themes = ["light", "dark"] as const;
+export type Action = (typeof actions)[number];
+export type Command = Action | (typeof notes)[number] | "look";
+export type Args = readonly (string | number)[];
+export type Point = { readonly x: number; readonly y: number };
+
+export interface Start {
+  readonly session: string;
+  readonly instance: string;
+  readonly as: Role;
+  readonly width: number;
+  readonly height: number;
+  readonly theme: (typeof themes)[number];
+}
+
+export interface Input {
+  readonly command: Command;
+  readonly args: Args;
+  readonly expect?: string;
+}
+
+export interface Look {
+  readonly picture: string;
+  readonly width: number;
+  readonly height: number;
+  readonly address: string;
+  readonly title: string;
+}
+
+export const isAction = (command: string): command is Action =>
+  actions.some((action) => action === command);
+
+export function commandPoint(input: {
+  readonly command: string;
+  readonly args: Args;
+}): Point | null {
+  return pointerActions.some((action) => action === input.command)
+    ? { x: Number(input.args[0]), y: Number(input.args[1]) }
+    : null;
+}
+
+export function validate(input: Input) {
+  const { command, args, expect } = input;
+  if (!Array.isArray(args)) throw new Error("Invalid command arguments");
+  if (isAction(command) && (typeof expect !== "string" || !expect.trim()))
+    throw new Error(`${command} requires --expect "<what I think will happen>"`);
+  if ((expect?.length ?? 0) > 8_000) throw new Error("--expect cannot exceed 8000 characters");
+  let ok: boolean;
+  switch (command) {
+    case "click":
+    case "double-click":
+    case "right-click":
+    case "hover":
+    case "scroll":
+      ok =
+        args.length === (command === "scroll" ? 3 : 2) &&
+        args.every((value) => typeof value === "number" && Number.isFinite(value));
+      break;
+    case "wait":
+      ok =
+        args.length === 1 &&
+        typeof args[0] === "number" &&
+        Number.isInteger(args[0]) &&
+        args[0] >= 0 &&
+        args[0] <= 15_000;
+      if (!ok) throw new Error("wait needs an integer from 0 to 15000 milliseconds");
+      break;
+    case "type":
+    case "key":
+    case "say":
+    case "give-up":
+    case "done":
+      ok =
+        args.length === 1 &&
+        typeof args[0] === "string" &&
+        args[0].trim().length > 0 &&
+        args[0].length <= 32_000;
+      // A person can type whitespace as well.
+      if (command === "type")
+        ok = args.length === 1 && typeof args[0] === "string" && args[0].length <= 32_000;
+      break;
+    case "look":
+    case "back":
+    case "forward":
+      ok = args.length === 0;
+      break;
+    default:
+      throw new Error("Unknown hands command");
+  }
+  if (!ok) throw new Error(`Invalid arguments for ${command}`);
+  return input;
+}
