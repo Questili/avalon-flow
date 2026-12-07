@@ -483,11 +483,6 @@ export function KinScheduledItemView(props: {
             “{pauseNote}”
           </Text>
         ) : null}
-        {status?.tone === "failed" && item.lastRun?.outcome === "could_not_run" ? (
-          <Text textRole="body" className="text-foreground-secondary">
-            {item.lastRun.reason}
-          </Text>
-        ) : null}
       </View>
       {can.resume || can.pause || can.delete ? (
         <View className="flex-row flex-wrap gap-2">
