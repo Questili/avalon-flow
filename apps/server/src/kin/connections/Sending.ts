@@ -28,6 +28,8 @@ import * as KinShell from "../shell/KinShell.ts";
 import { registerSectionColumns, sectionOfRegister } from "../shell/sections.ts";
 import { readProfile, type TextClock } from "../work/companyProfile.ts";
 import type { KinRecords } from "../work/KinRecords.ts";
+import { clientContacts } from "../work/billingContact.ts";
+import { billedParty, billingClientFromProject } from "../work/billTo.ts";
 import { formatMoney } from "../work/money.ts";
 import { listDef, stateLabel } from "../work/registers.ts";
 import { seenBy } from "../work/teamView.ts";
@@ -452,8 +454,107 @@ export const fromOf = (
   return found === undefined ? undefined : { address: found.address, name: found.name };
 };
 
+/**
+ * Who a new mail carrying invoices or receipts goes to when it names nobody: the name an invoice
+ * bills by, with its email; else its client's billing contact, else that client's first contact
+ * with an email. Also the line that says which. `null` when it carries none.
+ */
+const billedTo = Effect.fn("KinSending.billedTo")(function* (
+  orgId: KinOrgId,
+  keys: ReadonlyArray<string>,
+) {
+  const entries = (yield* attachmentsOf(orgId, keys)).flatMap((one) =>
+    one.entryRecordId === null ? [] : [one.entryRecordId],
+  );
+  if (entries.length === 0) return null;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{
+    partyId: string | null;
+    client: string | null;
+    registerId: string;
+    fieldsJson: string | null;
+  }>`
+    SELECT DISTINCT c.record_id AS "partyId", c.title AS client, r.register_id AS "registerId",
+      CASE WHEN c.record_id IS NULL AND r.register_id = 'invoices' THEN r.fields_json END
+        AS "fieldsJson"
+    FROM kin_records r
+    LEFT JOIN kin_records p ON p.org_id = r.org_id AND p.record_id = r.project_id
+    LEFT JOIN kin_records c ON c.org_id = r.org_id AND c.register_id = 'clients'
+      AND c.record_id = ${billingClientFromProject(sql, sql`p.party_id`)}
+    WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in(entries)}
+      AND r.register_id IN ('invoices', 'receipts')
+    ORDER BY c.record_id`;
+  // One rule for who an entry bills (`billTo.ts`): its client record, else the name typed on it.
+  const parties = new Map(
+    rows.map((row) => {
+      const typed =
+        row.partyId === null && row.fieldsJson !== null
+          ? billedParty({ registerId: row.registerId, fieldsJson: row.fieldsJson }, undefined)
+          : undefined;
+      const key =
+        row.partyId !== null
+          ? `client:${row.partyId}`
+          : typed === undefined
+            ? "none"
+            : `named:${(typed.email ?? typed.name).toLowerCase()}`;
+      return [key, { ...row, typed }] as const;
+    }),
+  );
+  const [party, ...more] = parties.values();
+  if (party === undefined) return null;
+  const needsTo = (why: string) => refused(`${MAIL_TOOL.send} needs to: ${why}.`);
+  if (more.length > 0)
+    return yield* needsTo(
+      parties.has("none") ? "one of these has no client" : "these are for different clients",
+    );
+  if (party.typed !== undefined)
+    return party.typed.email === null
+      ? yield* needsTo(`it bills ${party.typed.name} by name, with no email`)
+      : {
+          email: party.typed.email,
+          note: `It goes to ${party.typed.name} (${party.typed.email}), who it bills.`,
+        };
+  if (party.partyId === null) return yield* needsTo("it has no client");
+  const client = party.client ?? "its client";
+  const found = (yield* clientContacts(orgId, [party.partyId])).get(party.partyId);
+  // A marked billing contact is who it goes to, or nobody: never someone else on the mark's say.
+  const billing = found?.billing;
+  if (billing !== undefined)
+    return billing.email === null
+      ? yield* needsTo(`${billing.name} is ${client}'s billing contact and has no email`)
+      : {
+          email: billing.email,
+          note: `It goes to ${billing.name} (${billing.email}), ${client}'s billing contact.`,
+        };
+  const first = found?.first;
+  if (first === undefined) return yield* needsTo(`${client} has no contact with an email`);
+  return {
+    email: first.email,
+    note: `${client} has no billing contact, so it goes to ${first.name} (${first.email}), its first contact with an email.`,
+  };
+});
+
+/**
+ * What a mail send tool would send, and `picked`, the line saying who Kin chose when a new mail
+ * with an invoice or receipt named nobody (`billedTo`). `fillRecipient` is false where the sender
+ * may not read a client's contact emails: the mail then names its own `to`, as any other mail.
+ */
+export const prepareMail = Effect.fn("KinSending.prepareMail")(function* (
+  input: Parameters<typeof prepareOne>[0] & { readonly fillRecipient: boolean },
+) {
+  const { fillRecipient, ...mail } = input;
+  const billed =
+    fillRecipient && mail.tool === MAIL_TOOL.send && recipients(mail.args.to).length === 0
+      ? yield* billedTo(mail.orgId, strings(mail.args.attachments))
+      : null;
+  const prepared = yield* prepareOne(
+    billed === null ? mail : { ...mail, args: { ...mail.args, to: [billed.email] } },
+  );
+  return { prepared, picked: billed?.note ?? null };
+});
+
 /** What a mail send tool would send, checked and filled in from the thread it answers. */
-export const prepareMail = Effect.fn("KinSending.prepareMail")(function* (input: {
+const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
   readonly provider: MailProvider;
   readonly http: HttpClient.HttpClient;
   readonly token: Effect.Effect<string, KinGatewayError | KinChatError>;

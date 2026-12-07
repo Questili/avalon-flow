@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { cutText } from "../text.ts";
 import {
   formatKinWhen,
@@ -783,6 +784,7 @@ const milestoneCards = Effect.fn("KinFactCards.milestones")(function* (input: {
   const [owner] = yield* sql<{ personId: string }>`SELECT owner_person_id AS "personId"
     FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${chief}`;
   if (owner === undefined) return;
+  const limited = yield* agentWorkLimits;
   const sent = new Map<string, number>();
   for (const fact of input.open) {
     if (!MILESTONE_SENSES.has(fact.sense) || fact.subject.recordId === undefined) continue;
@@ -815,7 +817,7 @@ const milestoneCards = Effect.fn("KinFactCards.milestones")(function* (input: {
         ((yield* input.sees(lead, [fact])).length > 0 &&
           (yield* mayChange(orgId, lead, { recordId: fact.subject.recordId, key: row.key }))));
     const personId = mayMove ? lead : KinPersonId.make(owner.personId);
-    if ((sent.get(personId) ?? 0) >= MILESTONE_CARDS_PER_PASS) continue;
+    if (limited && (sent.get(personId) ?? 0) >= MILESTONE_CARDS_PER_PASS) continue;
     if (!(yield* input.budget.free(personId))) continue;
     const agentId =
       row.holderKind === "agent" && row.holderId !== null && ctx.liveAgents.has(row.holderId)
@@ -867,7 +869,7 @@ const milestoneCards = Effect.fn("KinFactCards.milestones")(function* (input: {
       posted: input.posted,
     });
     if (card === undefined) continue;
-    sent.set(personId, (sent.get(personId) ?? 0) + 1);
+    if (limited) sent.set(personId, (sent.get(personId) ?? 0) + 1);
     input.budget.spend(personId);
     yield* markTold({
       orgId,
@@ -925,6 +927,7 @@ const noticeCards = Effect.fn("KinFactCards.notices")(function* (input: {
   const [owner] = yield* sql<{ personId: string }>`SELECT owner_person_id AS "personId"
     FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${chief}`;
   if (owner === undefined) return;
+  const limited = yield* agentWorkLimits;
   const sent = new Map<string, number>();
   for (const fact of input.open) {
     if (fact.sense !== "notice_due" || fact.scope.projectKey === undefined) continue;
@@ -959,7 +962,8 @@ const noticeCards = Effect.fn("KinFactCards.notices")(function* (input: {
       : dayIn(at, zone) >= day
         ? ownerId
         : undefined;
-    if (personId === undefined || (sent.get(personId) ?? 0) >= NOTICE_CARDS_PER_PASS) continue;
+    if (personId === undefined || (limited && (sent.get(personId) ?? 0) >= NOTICE_CARDS_PER_PASS))
+      continue;
     if (!(yield* input.budget.free(personId))) continue;
     const [drafter] = yield* draftersFor(orgId, row.recordId, "mail", chief);
     const agentId =
@@ -1017,7 +1021,7 @@ const noticeCards = Effect.fn("KinFactCards.notices")(function* (input: {
       posted: input.posted,
     });
     if (card === undefined) continue;
-    sent.set(personId, (sent.get(personId) ?? 0) + 1);
+    if (limited) sent.set(personId, (sent.get(personId) ?? 0) + 1);
     input.budget.spend(personId);
     yield* markTold({ orgId, personId, eventId: card.messageId, facts: [fact], at, zone });
   }

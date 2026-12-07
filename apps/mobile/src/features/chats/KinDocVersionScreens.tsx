@@ -1,4 +1,4 @@
-import { useKinViewerScope } from "./state/kinChatOnly";
+import { useKinIsOwnerLevel, useKinPlaceReach, useKinViewerScope } from "./state/kinChatOnly";
 import { KIN_RETRY, KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -384,7 +384,9 @@ function KinSearch(props: KinWorkTarget) {
   const { state, search } = useKinSearch(props, null);
   const scope = useKinViewerScope(props.environmentId);
   const shell = useKinShell(props.environmentId);
-  const placeholder = kinSearchPlaceholder(shell);
+  const reach = useKinPlaceReach(props.environmentId);
+  const seesMoney = useKinIsOwnerLevel(props.environmentId) || reach?.money === true;
+  const placeholder = kinSearchPlaceholder(shell, seesMoney);
   const input = useRef<TextInputInstance>(null);
   const open = useKinOpenHit(props);
   return (
@@ -407,7 +409,7 @@ function KinSearch(props: KinWorkTarget) {
         />
       </ListSection>
       {state.text.trim() === "" ? (
-        <EmptyState variant="plain" {...kinSearchHint(scope, shell)} />
+        <EmptyState variant="plain" {...kinSearchHint(scope, shell, seesMoney)} />
       ) : (
         <View className="-mx-4">
           <KinSearchHits

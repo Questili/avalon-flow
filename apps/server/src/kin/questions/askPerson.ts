@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { sha256Hex } from "../shortHash.ts";
 import {
   type KinAgentId,
@@ -729,7 +730,7 @@ const ask = Effect.fn("KinQuestions.ask")(function* (
             : `${target.name} already has an open question on this; don't ask it again.`,
         );
       const forOthers = open.filter((row) => row.forChatId !== null);
-      if (forOthers.length >= ASKED_FOR_PER_PERSON)
+      if ((yield* agentWorkLimits) && forOthers.length >= ASKED_FOR_PER_PERSON)
         return yield* refuse(
           (yield* Effect.forEach(forOthers, readable)).every(Boolean)
             ? `${ASKED_FOR_PER_PERSON} questions asked for others already wait on ${target.name}: ${forOthers

@@ -39,6 +39,21 @@ import { scheduledTaskWidgetId, taskFallback } from "./task.ts";
 const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
 const decodeCard = Schema.decodeUnknownEffect(KinScheduledTaskCard);
 const skipped = { outcome: "skipped" } as const;
+const countedSkip = (
+  code: "paused" | "no_agent" | "budget",
+  why: string,
+  countsAsFailure: boolean,
+): {
+  readonly outcome: "skipped";
+  readonly code: "paused" | "no_agent" | "budget";
+  readonly reason: string;
+  readonly countsAsFailure: boolean;
+} => ({
+  outcome: "skipped",
+  code,
+  reason: why,
+  countsAsFailure,
+});
 
 /** A schedule as `sharedChatOf` reads it: set for its chat when its row's audience is 'shared'. */
 export const sourceOf = (
@@ -91,7 +106,8 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
     const { orgId, payload } = fire;
     if (payload.kind !== "time" || payload.subject.type !== "scheduled_task") return;
     const schedule = yield* KinSchedules.readSchedule(sql, orgId, payload.subject.itemId);
-    if (schedule === undefined) return Effect.succeed(skipped);
+    if (schedule === undefined)
+      return Effect.succeed({ ...skipped, countsAsFailure: true as const });
     const manual = fire.fireId.endsWith(":manual");
     const task = yield* KinSchedules.readNativeTask(sql, schedule.taskId);
     const lead = yield* scheduleLead(sql, orgId, schedule.agentId);
@@ -115,7 +131,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
         row.deletedAt !== null ||
         !(yield* KinSchedules.runnable(sql, row, task))
       )
-        return skipped;
+        return { ...skipped, countsAsFailure: true as const };
       // Prepared outside facts and budget only apply to this assignment and wording.
       if (
         row.agentId !== schedule.agentId ||
@@ -141,12 +157,13 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
         setup !== "personal" &&
         (setup !== "owner" || !(yield* ownerRoutineSetter(sql, orgId, row.saidBy)))
       )
-        return skipped;
+        return { ...skipped, countsAsFailure: true as const };
       const personal = setup === "personal";
       if (personal && (!confirmed || theirs !== row.chatId))
         return {
           ...skipped,
           reason: "The schedule needs its original chat and confirmed wording.",
+          countsAsFailure: true as const,
         };
       const lane = chatOwn?.open === true ? chatOwn.chatId : theirs;
       // Words set before someone now reading the room joined: the room's turn gets none of them.
@@ -171,7 +188,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
         ? Option.getOrUndefined(yield* decodeCard(widget.value.state).pipe(Effect.option))
         : undefined;
       const every = KinSchedules.everyOf(task, row.looseAt) ?? card?.every;
-      if (every === undefined) return skipped;
+      if (every === undefined) return { ...skipped, countsAsFailure: true as const };
       const askedBy =
         card?.askedBy ?? (personal ? yield* askerOf(sql, orgId, row.saidBy) : undefined);
       const base = yield* projectSchedulePause(sql, orgId, "native", {
@@ -209,7 +226,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
             now,
             personal ? "chat" : "owner",
           );
-        return { ...skipped, code, reason: why, ...(personal ? { countsAsFailure: false } : {}) };
+        return countedSkip(code, why, !personal);
       });
       if (
         paused ||
@@ -255,7 +272,7 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
           now,
           "chat",
         );
-        return { ...skipped, reason: why };
+        return { ...skipped, reason: why, countsAsFailure: true as const };
       }
       // One run at a time per routine: a slot while the last is still owed or going is skipped.
       const [going] = yield* sql`SELECT 1 FROM kin_lead_deliveries WHERE org_id = ${orgId}
@@ -283,9 +300,10 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
             note: "waiting for you to confirm its new wording.",
           });
           return {
-            ...skipped,
+            outcome: "skipped",
             code: "awaiting_confirmation",
             reason: "Waiting for you to confirm its new wording.",
+            countsAsFailure: true,
           } as const;
         }
         yield* sql`UPDATE kin_schedules SET asked_sha256 = ${hash}, updated_at = ${now}

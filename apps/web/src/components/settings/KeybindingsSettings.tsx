@@ -251,27 +251,41 @@ function WarningTooltipIcon({
   );
 }
 
-function UnknownWhenVariableWarning({
-  identifiers,
-  focusable = true,
-}: {
-  identifiers: ReadonlyArray<string>;
-  focusable?: boolean;
-}) {
+function unknownConditionsLabel(identifiers: ReadonlyArray<string>, gt: ReturnType<typeof useGT>) {
+  return identifiers.length === 1
+    ? gt`Unknown condition: ${{ condition: identifiers[0] }}`
+    : gt`Unknown conditions: ${{ conditions: identifiers.join(", ") }}`;
+}
+
+// The explanation sits under the expression (UnknownWhenVariableNote), so a tooltip never covers the editor.
+function UnknownWhenVariableWarning({ identifiers }: { identifiers: ReadonlyArray<string> }) {
   const gt = useGT();
   if (identifiers.length === 0) return null;
-  const label =
-    identifiers.length === 1
-      ? gt`Unknown condition: ${{ condition: identifiers[0] }}`
-      : gt`Unknown conditions: ${{ conditions: identifiers.join(", ") }}`;
-
   return (
-    <WarningTooltipIcon label={label} focusable={focusable} className="size-4.5">
-      <T>
-        T3 Code does not recognize this condition yet. It can still be saved, but it may not match
-        unless the runtime provides it.
-      </T>
-    </WarningTooltipIcon>
+    <span
+      role="img"
+      aria-label={unknownConditionsLabel(identifiers, gt)}
+      className="inline-flex size-4.5 shrink-0 items-center justify-center text-warning"
+    >
+      <TriangleAlertIcon className="size-3.5" />
+    </span>
+  );
+}
+
+function UnknownWhenVariableNote({ identifiers }: { identifiers: ReadonlyArray<string> }) {
+  const gt = useGT();
+  if (identifiers.length === 0) return null;
+  return (
+    <div className="flex items-start gap-1.5 text-2xs text-warning-foreground">
+      <TriangleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0" />
+      <p className="min-w-0">
+        {unknownConditionsLabel(identifiers, gt)}.{" "}
+        <T>
+          T3 Code does not recognize this condition yet. It can still be saved, but it may not match
+          unless the runtime provides it.
+        </T>
+      </p>
+    </div>
   );
 }
 
@@ -313,7 +327,7 @@ function WhenVariableSelect({
       <SelectTrigger size="compact" className="min-w-0 flex-1">
         <SelectValue placeholder={gt`Condition`} />
         {unknownIdentifiers && unknownIdentifiers.length > 0 ? (
-          <UnknownWhenVariableWarning identifiers={unknownIdentifiers} focusable={false} />
+          <UnknownWhenVariableWarning identifiers={unknownIdentifiers} />
         ) : null}
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false} matchTriggerWidth={false} className="max-h-72">
@@ -680,6 +694,7 @@ function WhenExpressionBuilder({
             </InputGroupAddon>
           ) : null}
         </InputGroup>
+        <UnknownWhenVariableNote identifiers={unknownIdentifiers} />
         {parseError ? (
           <div className="flex items-center gap-1.5 text-2xs text-destructive">
             <CircleXIcon className="size-3.5" />

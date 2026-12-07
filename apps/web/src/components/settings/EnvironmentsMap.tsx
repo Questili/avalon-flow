@@ -2212,7 +2212,7 @@ const FleetScene = memo(function FleetScene({
                 </span>
                 <span
                   className={cn(
-                    "block truncate text-2xs leading-4",
+                    "line-clamp-2 text-2xs leading-4",
                     node.outgoing === "error" && node.phase === "connected"
                       ? "text-destructive"
                       : "text-muted-foreground",
