@@ -1,4 +1,5 @@
 import * as KinShell from "../shell/KinShell.ts";
+import { workLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { assert, expect, it } from "@effect/vitest";
 import { Tool } from "effect/ai";
@@ -40,6 +41,7 @@ import * as ChatService from "../chat/KinChatService.ts";
 import { environment as chatEnvironment } from "../chat/TaskCard.testkit.ts";
 import * as Open from "../open/people.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
+import * as KinStop from "../lead/KinStop.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { keyMessageSourceKey, keySentClientId } from "../chat/keySent.ts";
 import {
@@ -205,6 +207,44 @@ it.effect("a default coding agent key lists exactly the task tools", () =>
     });
     assert.include(task, '"title":"Invented: count chairs"');
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a company's stop switch refuses a live key until the company resumes", () =>
+  Effect.gen(function* () {
+    const { orgId, rhea, zoya } = yield* team;
+    const { secret } = yield* TasksKeys.issue(zoya.app, { orgId });
+    const services = yield* Effect.context<SqlClient.SqlClient | KinIdentity | KinRecords>();
+    const { call, text } = yield* endpoint(
+      services as unknown as Context.Context<Services>,
+      yield* SessionStore,
+    );
+    const opened = yield* call({ token: secret, method: "initialize", params: initialize });
+    const session = opened.headers["mcp-session-id"];
+    assert.isDefined(session);
+    const listTasks = call({
+      token: secret,
+      method: "tools/call",
+      params: { name: "list_my_tasks", arguments: {} },
+      ...(session === undefined ? {} : { session }),
+    });
+    assert.strictEqual((yield* listTasks).status, 200);
+
+    const stop = yield* KinStop.KinStop;
+    const owner = [{ _tag: "person" as const, orgId, personId: rhea.personId }];
+    yield* stop.pause(owner, { orgId });
+    const paused = yield* listTasks;
+    assert.strictEqual(paused.status, 401);
+    assert.strictEqual(paused.headers["www-authenticate"], "Bearer");
+    assert.deepEqual(JSON.parse(yield* text(paused)), {
+      error: "invalid_kin_key",
+      message: "Avalon Flow is stopped for this company.",
+    });
+
+    yield* stop.resume(owner, { orgId });
+    const resumed = yield* listTasks;
+    assert.strictEqual(resumed.status, 200);
+    assert.notInclude(yield* text(resumed), '"isError":true');
+  }).pipe(Effect.provide(KinStop.layer.pipe(Layer.provideMerge(layer)))),
 );
 
 it.effect("a tasks key sees wider tools as unknown, even when called directly", () =>
@@ -1010,7 +1050,9 @@ const startTestWake = Effect.fn("test.startKeyChatWake")(function* () {
         }),
       ),
       Layer.provide(
-        ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 0 })),
+        ConfigProvider.layerAdd(ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 0 }), {
+          asPrimary: true,
+        }),
       ),
     ),
   );
@@ -1211,7 +1253,7 @@ it.effect(
         yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId} AND state = 'queued'`,
         0,
       );
-    }).pipe(Effect.provide(chatLayer)),
+    }).pipe(Effect.provide(chatLayer.pipe(Layer.provideMerge(workLimitsForTest(true))))),
 );
 
 it.effect(

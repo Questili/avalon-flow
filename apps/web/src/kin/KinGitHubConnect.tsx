@@ -474,7 +474,8 @@ function AllowHook(props: { readonly environmentId: EnvironmentId; readonly orgI
   const [problem, setProblem] = useState<string | null>(null);
   if (!allowed) return null;
   return (
-    <div className="flex shrink-0 flex-col gap-2">
+    // Within the row's width, so a long failure wraps instead of pushing the page sideways.
+    <div className="flex max-w-full min-w-0 flex-col items-start gap-2">
       <Button
         size="xs"
         disabled={busy}

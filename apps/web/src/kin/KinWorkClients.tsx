@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import type { KinDocsUnder as KinDocsUnderOf } from "@t3tools/client-runtime/kin/kinDocs";
 import { KIN_PROMISES } from "@t3tools/client-runtime/kin/kinPromises";
 import {
@@ -1478,6 +1479,7 @@ function ClientPage(
           orgId={orgId}
           party={view.ref}
           editing={editingContact}
+          owner={can.owner}
           onSaved={() => {
             setDialog(null);
             props.onRefresh();
@@ -1525,6 +1527,7 @@ function ContactRow(props: {
   readonly onTag: (tag: string) => void;
 }) {
   const { contact } = props;
+  const m = useMessages();
   const detail = (
     Icon: typeof MailIcon,
     value: KinContactView["emails"][number],
@@ -1559,6 +1562,9 @@ function ContactRow(props: {
           {contact.role === null ? null : (
             <span className="text-muted-foreground"> · {contact.role}</span>
           )}
+          {contact.billing ? (
+            <span className="text-muted-foreground"> · {m(KIN_CLIENTS_WORDS.billingMark)}</span>
+          ) : null}
           {contact.closed ? (
             <span className="text-muted-foreground"> · No longer a contact</span>
           ) : null}

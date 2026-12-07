@@ -1,9 +1,19 @@
 import type { KinReplyButton } from "@t3tools/client-runtime/kin/kinReplyButtons";
 import type { KinMessageLinkTarget, KinReactionEmoji } from "@t3tools/contracts";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
-import { Pressable, ScrollView, Text as SystemText, useWindowDimensions, View } from "react-native";
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  Text as SystemText,
+  useWindowDimensions,
+  View,
+} from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
+import { AppText as Text } from "../../../components/ui/AppText";
+import { IconButton } from "../../../components/ui/IconButton";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { cn } from "../../../lib/cn";
@@ -16,11 +26,48 @@ import { kinBodyMarkdown, kinImageSource } from "@t3tools/client-runtime/kin/kin
 import {
   KIN_PICKER_REACTIONS,
   KIN_QUICK_REACTIONS,
-  KIN_REACTION_NAMES,
 } from "@t3tools/client-runtime/kin/kinReactions";
 import { KinPlainSheet } from "./KinPlainSheet";
+import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 const PER_ROW = 6;
+// Android's plain sheet pads its content above this sheet's own top row (`pt-4` there).
+const SHEET_TOP_PADDING = Platform.OS === "android" ? 16 : 0;
+
+/** A reaction's name as a screen reader says it, in the reader's language. */
+function reactionName(gt: ReturnType<typeof useGT>, emoji: KinReactionEmoji): string {
+  switch (emoji) {
+    case "👍":
+      return gt`thumbs up`;
+    case "✅":
+      return gt`check mark`;
+    case "👎":
+      return gt`thumbs down`;
+    case "❌":
+      return gt`cross mark`;
+    case "❤️":
+      return gt`heart`;
+    case "👀":
+      return gt`eyes`;
+    case "😂":
+      return gt`laughing`;
+    case "🎉":
+      return gt`party`;
+    case "😮":
+      return gt`surprised`;
+    case "🔥":
+      return gt`fire`;
+    case "🙏":
+      return gt`thank you`;
+    case "😢":
+      return gt`sad`;
+    case "💯":
+      return gt`hundred`;
+  }
+}
+
+/** The message on one line, so the sheet shows what it acts on. */
+export const kinMessageExcerpt = (body: string) => body.replace(/\s+/g, " ").trim();
 const ALL_ROWS = [KIN_PICKER_REACTIONS.slice(0, PER_ROW), KIN_PICKER_REACTIONS.slice(PER_ROW)];
 
 /**
@@ -42,6 +89,8 @@ export function KinMessageSheet(props: {
   readonly developer?: { readonly label: string; readonly onPress: () => void } | null;
   readonly onClose: () => void;
 }) {
+  const bottomInset = useUnadjustedBottomInset();
+  const gt = useGT();
   const [selecting, setSelecting] = useState(false);
   const [allReactions, setAllReactions] = useState(false);
   const rows = allReactions ? ALL_ROWS : [KIN_QUICK_REACTIONS];
@@ -50,14 +99,34 @@ export function KinMessageSheet(props: {
   const { height } = useWindowDimensions();
   const { onReact, onClose } = props;
   const hasBody = props.body.trim().length > 0;
+  // The list scrolls under its own top row, so at the largest sizes the chat still shows above:
+  // the whole sheet, top row included, stays within this share of the screen.
+  const [actionsHeight, setActionsHeight] = useState(0);
+  const [topHeight, setTopHeight] = useState(0);
+  const bodyHeight = Math.max(0, height * 0.7 - topHeight - SHEET_TOP_PADDING);
+  const excerpt = kinMessageExcerpt(props.body);
   return (
-    <KinPlainSheet title="Message actions" onClose={onClose}>
+    <KinPlainSheet title={gt`Message actions`} onClose={onClose}>
+      <View
+        className="flex-row items-center gap-2 pt-4 pr-2 pl-5"
+        onLayout={(event) => setTopHeight(Math.ceil(event.nativeEvent.layout.height))}
+      >
+        <Text
+          textRole="footnote"
+          numberOfLines={2}
+          className="min-w-0 flex-1 text-foreground-muted"
+          accessibilityLabel={hasBody ? gt`Message: ${{ excerpt }}` : undefined}
+        >
+          {hasBody ? excerpt : ""}
+        </Text>
+        <IconButton icon="xmark" accessibilityLabel={gt`Close`} onPress={onClose} />
+      </View>
       {selecting ? (
         <ScrollView
-          style={{ height: Math.min(textHeight, height * 0.7), flexGrow: 0 }}
+          style={{ height: Math.min(textHeight, bodyHeight), flexGrow: 0 }}
           onContentSizeChange={(_, contentHeight) => setTextHeight(Math.ceil(contentHeight))}
-          contentContainerClassName="px-5 pt-6 pb-10"
-          accessibilityLabel="Message text"
+          contentContainerClassName="px-5 pt-3 pb-10"
+          accessibilityLabel={gt`Message text`}
         >
           <SelectableMarkdownText
             markdown={kinBodyMarkdown(props.body)}
@@ -67,9 +136,14 @@ export function KinMessageSheet(props: {
           />
         </ScrollView>
       ) : (
-        <View className="gap-4 px-4 pt-7 pb-10">
+        <ScrollView
+          style={{ height: Math.min(actionsHeight, bodyHeight), flexGrow: 0 }}
+          onContentSizeChange={(_, contentHeight) => setActionsHeight(Math.ceil(contentHeight))}
+          contentContainerClassName="gap-4 px-4 pt-3"
+          contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
+        >
           {onReact === null ? null : (
-            <View className="gap-3" accessibilityRole="toolbar" accessibilityLabel="Reactions">
+            <View className="gap-3" accessibilityRole="toolbar" accessibilityLabel={gt`Reactions`}>
               {rows.map((row) => (
                 <View key={row[0]} className="flex-row justify-between">
                   {Array.from({ length: PER_ROW }, (_, column) => {
@@ -79,7 +153,7 @@ export function KinMessageSheet(props: {
                         <Pressable
                           key="more"
                           accessibilityRole="button"
-                          accessibilityLabel="More reactions"
+                          accessibilityLabel={gt`More reactions`}
                           onPress={() => setAllReactions(true)}
                           className="size-13 items-center justify-center rounded-full bg-subtle-strong active:opacity-70"
                         >
@@ -96,7 +170,15 @@ export function KinMessageSheet(props: {
                       <Pressable
                         key={emoji}
                         accessibilityRole="button"
-                        accessibilityLabel={`${selected ? "Remove" : "React"} ${KIN_REACTION_NAMES[emoji]}`}
+                        accessibilityLabel={
+                          selected
+                            ? gt({ context: "verb, takes your emoji reaction off" })`Remove ${{
+                                name: reactionName(gt, emoji),
+                              }}`
+                            : gt({ context: "verb, adds an emoji reaction" })`React ${{
+                                name: reactionName(gt, emoji),
+                              }}`
+                        }
                         accessibilityState={{ selected }}
                         onPress={() => {
                           onReact(emoji);
@@ -138,7 +220,7 @@ export function KinMessageSheet(props: {
             <ListSection>
               <ListActionRow
                 icon="doc.on.doc"
-                label="Copy"
+                label={gt({ context: "verb, copies the message text" })`Copy`}
                 onPress={() => {
                   copyTextWithHaptic(props.body, { target: "kin-message" });
                   onClose();
@@ -147,7 +229,7 @@ export function KinMessageSheet(props: {
               <View className="border-t border-border-subtle">
                 <ListActionRow
                   icon="text.alignleft"
-                  label="Select text"
+                  label={gt`Select text`}
                   onPress={() => setSelecting(true)}
                 />
               </View>
@@ -165,7 +247,7 @@ export function KinMessageSheet(props: {
               />
             </ListSection>
           )}
-        </View>
+        </ScrollView>
       )}
     </KinPlainSheet>
   );

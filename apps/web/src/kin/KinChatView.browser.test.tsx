@@ -1,5 +1,5 @@
 import { KIN_SEND_HOLD_MS, KIN_STOP_PENDING_MAX_MS } from "@t3tools/client-runtime/kin/kinLive";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, KinChatId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -13,6 +13,13 @@ const host = vi.hoisted(() => ({
   stopFails: false,
   again: 0,
   firstAnswer: null as Promise<boolean> | null,
+  // Marks read, each with whether the main view covered the chat when it went.
+  reads: [] as Array<{ readonly seq: unknown; readonly covered: boolean }>,
+  covered: false,
+  // A chat a message arrives in while the main view covers it, and its unread count.
+  arrive: null as
+    | ((registry: { readonly set: (atom: never, value: never) => void }) => void)
+    | null,
 }));
 // Group chats with agents at work, by chat: who is working, as wake-up ids "w-<agent>".
 const WORKING: Readonly<Record<string, ReadonlyArray<string>>> = vi.hoisted(() => ({
@@ -106,6 +113,69 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     ]),
   );
   const chat = Atom.make(synced(emptyKinChat));
+  // Chats with the reader's own messages and the lead's answers, for the message rail.
+  const said = (chatId: string, seq: number, own: boolean, body: string) => ({
+    ...posted,
+    messageId: `${chatId}-${seq}`,
+    chatId,
+    seq,
+    body,
+    replyTo: null,
+    createdAt: `2026-11-30T09:${String(seq).padStart(2, "0")}:00.000Z`,
+    author: own
+      ? { _tag: "human", personId: "p-1", memberId: "m-me" }
+      : {
+          _tag: "agent",
+          agentId: "agent-ada",
+          memberId: "m-ada",
+          ownerPersonId: "p-1",
+          threadId: "thread-ada",
+        },
+  });
+  for (const [chatId, asks] of [
+    ["chat-rail", 3],
+    ["chat-rail-one", 1],
+  ] as const)
+    chats.set(
+      chatId,
+      Atom.make(
+        synced({
+          ...emptyKinChat,
+          messages: Array.from({ length: asks }, (_, ask) => [
+            said(chatId, ask * 2 + 1, true, `Invented ask ${ask + 1}: is the van booked?`),
+            said(chatId, ask * 2 + 2, false, `Invented answer ${ask + 1}: booked for Saturday.`),
+          ]).flat(),
+        }),
+      ),
+    );
+  // A chat with a week of history: a message 3 days back, then one today.
+  const dayAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  chats.set(
+    "chat-days",
+    Atom.make(
+      synced({
+        ...emptyKinChat,
+        messages: [
+          {
+            ...posted,
+            messageId: "days-1",
+            chatId: "chat-days",
+            seq: 1,
+            createdAt: dayAgo(3),
+            body: "Invented: the van was serviced.",
+          },
+          {
+            ...posted,
+            messageId: "days-2",
+            chatId: "chat-days",
+            seq: 2,
+            createdAt: dayAgo(0),
+            body: "Invented: the van is booked for Saturday.",
+          },
+        ],
+      }),
+    ),
+  );
   const group = (chatId: string) => ({
     orgId: "org-1",
     chatId,
@@ -156,7 +226,37 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       },
     ),
   });
-  const inbox = Atom.make(synced({ chats: Object.keys(WORKING).map(summary) }));
+  // Covered: one answer read, then another arrives while the main view covers the chat.
+  const coveredChat = Atom.make(
+    synced({
+      ...emptyKinChat,
+      readSeq: 1,
+      messages: [said("chat-covered", 1, false, "Invented: the van is booked for Saturday.")],
+    }),
+  );
+  chats.set("chat-covered", coveredChat);
+  const inboxOf = (unread: number) =>
+    synced({
+      chats: [
+        ...Object.keys(WORKING).map(summary),
+        { ...group("chat-covered"), lastSeq: unread + 1, unread },
+      ],
+    });
+  const inbox = Atom.make(inboxOf(0));
+  host.arrive = (registry) => {
+    registry.set(
+      coveredChat as never,
+      synced({
+        ...emptyKinChat,
+        readSeq: 1,
+        messages: [
+          said("chat-covered", 1, false, "Invented: the van is booked for Saturday."),
+          said("chat-covered", 2, false, "Invented: the quote for the van came in."),
+        ],
+      }) as never,
+    );
+    registry.set(inbox as never, inboxOf(1) as never);
+  };
   const members = Atom.make(AsyncResult.success({ chat: group("chat-one"), members: [] }));
   const orgs = Atom.make(AsyncResult.success({ orgs: [], me: [] }));
   return {
@@ -168,6 +268,16 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       inbox: () => inbox,
       orgs: () => orgs,
       chatMembers: () => members,
+      markRead: {
+        label: "test:markRead",
+        permissionAtom: () => allowed,
+        run: commandRun(
+          async (_registry: unknown, { input }: { readonly input: Record<string, unknown> }) => {
+            host.reads.push({ seq: input.seq, covered: host.covered });
+            return AsyncResult.success({});
+          },
+        ),
+      },
       leadInterrupt: stopCommand(false),
       leadInterruptAgain: stopCommand(true),
       send: {
@@ -196,7 +306,9 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
 
 import "~/index.css";
 import { act, fakeTimers, render } from "../../test/render";
-import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
+import { KinChatCovered } from "./kinChatCovered";
+import { kinOutbox } from "./kinOutbox";
 import { KinChatView } from "./KinChatView";
 
 function setup(refuse: string | null, stopFails = false) {
@@ -208,14 +320,85 @@ function setup(refuse: string | null, stopFails = false) {
   host.stopFails = stopFails;
   host.again = 0;
   host.firstAnswer = null;
+  host.reads = [];
+  host.covered = false;
 }
 
-const screen = (chatId: string) =>
+const screen = (chatId: string, locale?: string) =>
   render(
     <AppAtomRegistryProvider>
       <KinChatView environmentId={EnvironmentId.make("env-1")} orgId="org-1" chatId={chatId} />
     </AppAtomRegistryProvider>,
+    locale === undefined ? {} : { locale },
   );
+
+describe("the header's way back", () => {
+  it("names one arrow Back to chats at every width, for owners and teammates alike, in their language", async () => {
+    setup(null);
+    for (const width of [390, 1280]) {
+      await page.viewport(width, 800);
+      await using _screen = await screen("chat-a");
+      const back = page.getByRole("link", { name: "Back to chats" });
+      await expect.element(back).toBeVisible();
+      await expect.element(back).toHaveAttribute("href", "/kin");
+      await expect.element(back).toHaveAttribute("title", "Back to chats");
+    }
+    await using _german = await screen("chat-a", "de");
+    await expect.element(page.getByRole("link", { name: "Zurück zu den Chats" })).toBeVisible();
+  });
+});
+
+describe("the message rail", () => {
+  const jump = () => page.getByRole("button", { name: /^Jump to message/ });
+
+  it("shows on a wide chat pane, and a keyboard moves through the reader's messages", async () => {
+    setup(null);
+    await page.viewport(1440, 900);
+    await using _screen = await screen("chat-rail");
+    await expect.element(page.getByText("Invented answer 3: booked for Saturday.")).toBeVisible();
+    await expect.element(jump()).toBeInTheDocument();
+    jump().element().focus();
+    await expect.element(jump()).toHaveFocus();
+    await userEvent.keyboard("{Home}");
+    await expect
+      .element(jump())
+      .toHaveAccessibleName("Jump to message: Invented ask 1: is the van booked?");
+    await userEvent.keyboard("{ArrowDown}");
+    await expect
+      .element(jump())
+      .toHaveAccessibleName("Jump to message: Invented ask 2: is the van booked?");
+  });
+
+  it("is left out where the pane has no gutter to point at, rather than a control no one reaches", async () => {
+    setup(null);
+    await page.viewport(760, 900);
+    await using _screen = await screen("chat-rail");
+    await expect.element(page.getByText("Invented answer 3: booked for Saturday.")).toBeVisible();
+    await expect.element(jump()).not.toBeInTheDocument();
+  });
+
+  it("needs two of the reader's messages, as T3's rail does", async () => {
+    setup(null);
+    await page.viewport(1440, 900);
+    await using _screen = await screen("chat-rail-one");
+    await expect.element(page.getByText("Invented answer 1: booked for Saturday.")).toBeVisible();
+    await expect.element(jump()).not.toBeInTheDocument();
+  });
+});
+
+describe("a chat's first view", () => {
+  it("opens on today and yesterday, and Load earlier activity shows what came before", async () => {
+    setup(null);
+    await using _screen = await screen("chat-days");
+    await expect.element(page.getByText("Invented: the van is booked for Saturday.")).toBeVisible();
+    await expect.element(page.getByText("Invented: the van was serviced.")).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Load earlier activity" }).click();
+    await expect.element(page.getByText("Invented: the van was serviced.")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Load earlier activity" }))
+      .not.toBeInTheDocument();
+  });
+});
 
 // Each test writes in its own chat: the outbox is one per page, like the app's.
 describe("sending from a chat", () => {
@@ -327,13 +510,33 @@ describe("Stop sits where Send is", () => {
     const box = page.getByRole("textbox");
     await userEvent.type(box, "Invented: and bring the ladder");
     using _timers = fakeTimers();
-    await userEvent.keyboard("{Enter}");
-    await expect.element(box).toHaveValue("");
+    // Wait for enqueue's atom milestone and cross-tab write without moving fake time.
+    const queued = Promise.withResolvers<void>();
+    const stopWatching = appAtomRegistry.subscribe(
+      kinOutbox.chatAtom(EnvironmentId.make("env-1"), KinChatId.make("chat-hold")),
+      (rows) => {
+        if (rows.length > 0) queued.resolve();
+      },
+    );
+    try {
+      await act(async () => {
+        box
+          .element()
+          .dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+          );
+        await queued.promise;
+        await kinOutbox.flushWrites();
+      });
+    } finally {
+      stopWatching();
+    }
+    expect(box.element()).toHaveValue("");
 
     const stop = page.getByRole("button", { name: "Stop Ada" });
     await act(() => vi.advanceTimersByTime(KIN_SEND_HOLD_MS - 1));
-    await expect.element(stop).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Submit message" })).toBeVisible();
+    expect(stop.query()).toBeNull();
+    expect(page.getByRole("button", { name: "Submit message" }).query()).not.toBeNull();
 
     await act(() => vi.advanceTimersByTime(1));
     await expect.element(stop).toBeVisible();
@@ -445,5 +648,43 @@ describe("a message set to wait for the reply", () => {
       "Invented: also bring the ladder",
     ]);
     expect(host.sends).toEqual([]);
+  });
+});
+
+// The main view covers a chat that stays mounted underneath; the person reads a record, not it.
+describe("a chat the main view covers", () => {
+  const covered = (on: boolean) => (
+    <AppAtomRegistryProvider>
+      <KinChatCovered value={on}>
+        <KinChatView
+          environmentId={EnvironmentId.make("env-1")}
+          orgId="org-1"
+          chatId="chat-covered"
+        />
+      </KinChatCovered>
+    </AppAtomRegistryProvider>
+  );
+
+  it("marks nothing read while covered; back on the chat, what came is new, then read", async () => {
+    setup(null);
+    await using view = await render(covered(false));
+    await expect.element(page.getByText("Invented: the van is booked for Saturday.")).toBeVisible();
+
+    host.covered = true;
+    await view.rerender(covered(true));
+    await act(() => host.arrive!(appAtomRegistry as never));
+    await expect
+      .element(page.getByText("Invented: the quote for the van came in."))
+      .toBeInTheDocument();
+
+    host.covered = false;
+    await view.rerender(covered(false));
+    const line = page.getByText("New", { exact: true });
+    await expect.element(line).toBeVisible();
+    const quote = page.getByText("Invented: the quote for the van came in.").element();
+    expect(
+      line.element().compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await vi.waitFor(() => expect(host.reads).toEqual([{ seq: 2, covered: false }]));
   });
 });

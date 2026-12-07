@@ -49,6 +49,8 @@ export const KIN_SCHEDULED = {
   paused: msg("Paused"),
   resumed: msg("Resumed"),
   running: msg("It runs in a moment"),
+  starting: msg("Starting"),
+  runInProgress: msg("Working"),
   saved: msg("Saved"),
   deleted: msg("Deleted"),
   pauseTitle: msg("Pause it?"),
@@ -191,9 +193,19 @@ export type KinScheduledStatus =
   | { readonly tone: "failed"; readonly text: string }
   | null;
 
-export function kinScheduledStatus(row: KinScheduledRow): KinScheduledStatus {
+export function kinScheduledStatus(
+  row: KinScheduledRow,
+  resolve: M = mFallback,
+): KinScheduledStatus {
   if (row.pause !== null) return { tone: "paused", text: scheduledPauseLabel(row.pause) };
   if (row.waitsUntil !== null) return { tone: "waits", text: scheduledText.waits };
+  if (row.runState !== undefined)
+    return {
+      tone: "waits",
+      text: resolve(
+        row.runState === "starting" ? KIN_SCHEDULED.starting : KIN_SCHEDULED.runInProgress,
+      ),
+    };
   if (row.lastRun?.outcome === "could_not_run")
     return { tone: "failed", text: scheduledText.failed };
   return null;
@@ -215,9 +227,13 @@ export function kinScheduledWhen(
   };
 }
 
-/** "Tue 8 Dec, 09:30, Greenwich Mean Time": an instant on the item's own clock, saying which. */
-const kinScheduledAt = (at: string, zone: string, locale?: string) =>
-  `${formatKinWhen(Date.parse(at), "dayTime", { zone, locale })}, ${kinZoneLabel(zone, locale, Date.parse(at))}`;
+const kinScheduledAt = (at: string, zone: string, locale?: string) => {
+  const instant = Date.parse(at);
+  const abbreviation = new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: "short" })
+    .formatToParts(instant)
+    .find((part) => part.type === "timeZoneName")?.value;
+  return `${formatKinWhen(instant, "dayTime", { zone, locale })}, ${abbreviation ?? kinZoneLabel(zone, locale, instant)}`;
+};
 
 /**
  * "Agent runs · Finance → Release group": the row's quiet second line. A chat named as its agent

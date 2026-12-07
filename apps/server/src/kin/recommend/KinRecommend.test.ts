@@ -1,3 +1,4 @@
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinHostDependencies, kinSecretsTest } from "../lead/layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
@@ -153,7 +154,11 @@ const run = <A, E, R>(
     Effect.provide(
       Kin.layer.pipe(
         Layer.provide(kinSecretsTest),
-        Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
+        Layer.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({ KIN_ENABLED: true, KIN_AGENT_WORK_LIMITS: true }),
+          ),
+        ),
         // These cases drive recommendation sweeps; the server's five-second scheduler stays parked.
         Layer.provide(Layer.succeed(ServerActivation, Effect.never)),
         Layer.provideMerge(environment),
@@ -861,6 +866,14 @@ it.effect(
         assert.strictEqual(reasonOf(yield* dailyLimit(newYork)), fewer);
         yield* limitDay(ctx, "2026-03-03", USUAL);
         assert.strictEqual(reasonOf(yield* dailyLimit(newYork)), "fires");
+        // Those used-up days don't count while the host switches limits off: raising does nothing.
+        const off = ConfigProvider.layer(
+          ConfigProvider.fromUnknown({ KIN_AGENT_WORK_LIMITS: false }),
+        );
+        assert.strictEqual(
+          reasonOf(yield* dailyLimit(newYork).pipe(Effect.provide(off))),
+          "limits are switched off on this host",
+        );
       }),
     ),
 );
@@ -1849,9 +1862,9 @@ it.effect(
     ),
 );
 
-it.effect(
-  "billing sender cards ask once, cap the day's cards and do not show in a teammate's chat",
-  () =>
+it.effect.each([false, true])(
+  "billing sender cards ask once in the owner chat with limits enabled = %s",
+  (limited) =>
     run(({ ctx }) =>
       Effect.gen(function* () {
         yield* idle(ctx);
@@ -1876,8 +1889,9 @@ it.effect(
         yield* BillSenderCards.offer(ctx.orgId, now);
         yield* BillSenderCards.offer(ctx.orgId, now);
         const drawn = yield* billingCards(ctx);
-        assert.lengthOf(drawn, 3);
+        assert.lengthOf(drawn, limited ? 3 : addresses.length);
         assert.isTrue(drawn.every((card) => card.chatId === ctx.chiefChat));
+        if (!limited) return;
         const harbor = drawn.find((card) => card.address === "billing@harbor.example")!;
         const state = JSON.parse(harbor.state) as {
           question: string;
@@ -1958,7 +1972,7 @@ it.effect(
           days.map((row) => row.day),
           ["1970-01-02", "1970-01-02", "1970-01-03", "1970-01-03", "1970-01-03"],
         );
-      }),
+      }).pipe(withWorkLimitsForTest(limited)),
     ),
 );
 

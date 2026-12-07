@@ -234,8 +234,6 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                       cwd: input.cwd,
                       driver: kinProviderFacts(driver)?.driver ?? "acpRegistry",
                       path: input.processEnvironment?.PATH ?? environment.PATH,
-                      // ACP lists every MCP tool up front: there is no search to find one by.
-                      toolLookup: false,
                     })
                     .pipe(
                       Effect.mapError((cause) =>
@@ -279,7 +277,8 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
 /** ACP agents bring their own tools; Kin reaches only what they ask for and what T3 serves them. */
 export const acp = {
   driver: "acpRegistry",
-  lookup: "none",
+  // ACP cannot refresh most harnesses’ tool lists mid-turn; the server proxy leaves it fixed.
+  lookup: "kin",
   turnContextBeside: false,
   instructionPlacement: "system",
   capabilities: {},

@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import {
   KinAgentId,
   KinChatError,
@@ -70,7 +71,6 @@ import {
 import { visibleOverflow } from "./senses/capped.ts";
 import { draftWakes } from "./draftWake.ts";
 import { factCards } from "./factCards.ts";
-import { reviewWakes } from "./reviewWake.ts";
 import {
   HEAD_STARTS_PER_DAY,
   PREPARE_EVENT_SQL,
@@ -972,7 +972,11 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
           continue;
         }
         const headStart = PREPARES.has(fact.sense);
-        if (headStart && (yield* headStartsToday(fact.actor.agentId)) >= HEAD_STARTS_PER_DAY)
+        if (
+          headStart &&
+          (yield* agentWorkLimits) &&
+          (yield* headStartsToday(fact.actor.agentId)) >= HEAD_STARTS_PER_DAY
+        )
           continue;
         const eventId = KinEventId.make(`pulse-${shortHash(`${orgId}\0${fact.key}\0${at}`, 32)}`);
         const enqueued = yield* queue
@@ -1055,8 +1059,6 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
         open,
         sees: (personId, some) => visibleTo(orgId, { _tag: "people", people: [personId] }, some),
       });
-      // An agent's unread messages whose subject moved on: one wake to keep them true.
-      const reviewed = yield* reviewWakes({ orgId, at });
       if (moved > 0 || sensedNow !== lastSensed.get(orgId)) yield* refreshes.touch(orgId, "pulse");
       yield* sql.afterCommit(
         Effect.sync(() => {
@@ -1072,7 +1074,6 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
         told,
         pages,
         drafted,
-        reviewed,
       };
     }),
   );

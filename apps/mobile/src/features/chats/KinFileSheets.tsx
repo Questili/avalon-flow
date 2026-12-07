@@ -29,7 +29,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinWorkFieldBox, KinWorkLoading } from "./components/KinWorkPieces";
@@ -88,7 +88,7 @@ function SheetFrame(props: {
         {...(props.confirm === undefined ? {} : { confirm: props.confirm })}
       />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
@@ -96,7 +96,7 @@ function SheetFrame(props: {
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 16 }}
         >
           {props.children}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

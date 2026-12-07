@@ -23,6 +23,8 @@ import { useAtomCommand } from "../../../state/use-atom-command";
 import { useVisibleSecondClock } from "../../threads/use-visible-second-clock";
 import { kinClient } from "../state/kinClient";
 import { KinAvatar } from "./KinAvatar";
+import { kinLines, useKinTextGrows } from "./kinTextGrows";
+import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 export interface KinWorkingStop {
   /** The wake-up a stop is in flight for. */
@@ -92,10 +94,15 @@ export function KinWorkingSheet(props: {
   readonly onOpen: (item: KinWorkingItem) => void;
   readonly onClose: () => void;
 }) {
+  const bottomInset = useUnadjustedBottomInset();
   const now = useVisibleSecondClock(true);
   return (
     <Sheet title={KIN_WORKING_COPY.title} onClose={props.onClose}>
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerClassName="px-5 pb-10">
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerClassName="px-5"
+        contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
+      >
         {props.items.map((item) => (
           <KinWorkingRow
             key={item.key}
@@ -125,13 +132,23 @@ function KinWorkingRow(props: {
     item.since === null ? null : formatWorkingTimer(item.since, props.environmentId, props.now, m);
   const stopping = item.wakeupId !== null && stop.stopping === item.wakeupId;
   const failed = stop.failed?.key === item.key ? stop.failed.text : null;
+  // Set larger, the name, state and timer wrap rather than cut the name to a letter.
+  const large = useKinTextGrows();
   const row = (
     <View className="flex-row gap-3 py-3.5">
       <KinAvatar avatar={kinAgentAvatar(item.agentId ?? `worker:${item.key}`)} size="small" />
       <View className="min-w-0 flex-1 gap-1">
-        <View className="min-h-5 flex-row items-center gap-2">
-          <View className="min-w-0 flex-1 flex-row items-baseline gap-1.5">
-            <Text numberOfLines={1} className="min-w-0 shrink font-t3-medium text-sm">
+        <View className={cn("min-h-5 flex-row items-center gap-2", large && "flex-wrap")}>
+          <View
+            className={cn(
+              "min-w-0 flex-1 flex-row items-baseline gap-1.5",
+              large && "basis-full flex-wrap",
+            )}
+          >
+            <Text
+              numberOfLines={kinLines(1, large)}
+              className="min-w-0 shrink font-t3-medium text-sm"
+            >
               {item.name}
             </Text>
             <Text
@@ -142,7 +159,7 @@ function KinWorkingRow(props: {
               ·
             </Text>
             <Text
-              numberOfLines={1}
+              numberOfLines={kinLines(1, large)}
               className={cn(
                 "shrink text-xs font-t3-medium",
                 item.held ? "text-warning-foreground" : "text-foreground-muted",
@@ -159,7 +176,7 @@ function KinWorkingRow(props: {
           )}
         </View>
         {item.doing === null ? null : (
-          <Text numberOfLines={2} className="text-xs text-foreground-muted">
+          <Text numberOfLines={kinLines(2, large)} className="text-xs text-foreground-muted">
             {item.doing}
           </Text>
         )}

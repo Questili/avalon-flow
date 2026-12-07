@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 
 import type * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 
-/** A run that shows no activity for this long is stuck and ended. It measures silence, never work. */
+/** Times a silence observation window, not a chat run. */
 export const RUN_SILENCE_MS = 900_000;
 
 const PROVIDER_EVENTS: ReadonlySet<OrchestrationV2DomainEvent["type"]> = new Set([
@@ -76,9 +76,13 @@ export const waitAsking = Effect.fn("KinRunSilence.waitAsking")(function* <
     yield* eachWindow(stillQuiet ? since : null);
     const result = yield* threads.waitForThread({
       ...input,
-      timeoutMs: stillQuiet
-        ? RUN_SILENCE_MS
-        : Math.min(RUN_SILENCE_MS, Math.max(0, quietAt - (yield* Clock.currentTimeMillis))),
+      timeoutMs: Math.max(
+        0,
+        Math.min(
+          RUN_SILENCE_MS,
+          (stillQuiet ? Infinity : quietAt) - (yield* Clock.currentTimeMillis),
+        ),
+      ),
     });
     if (!result.timedOut) return result;
     const latest = lastActivity();

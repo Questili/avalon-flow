@@ -4,7 +4,7 @@ import { Platform, View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { AndroidNavigationAppearanceSection } from "../settings/appearance/sections/AndroidNavigationAppearanceSection";
 import { TextAppearanceSection } from "../settings/appearance/sections/TextAppearanceSection";
 import { ThemeAppearanceSection } from "../settings/appearance/sections/ThemeAppearanceSection";
@@ -16,7 +16,7 @@ export function KinAppearanceScreen() {
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={KIN_SETTINGS_PAGE_TITLES.appearance} onBack={() => navigation.goBack()} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
@@ -24,7 +24,7 @@ export function KinAppearanceScreen() {
           <ThemeAppearanceSection />
           {Platform.OS === "android" ? <AndroidNavigationAppearanceSection /> : null}
           <TextAppearanceSection />
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

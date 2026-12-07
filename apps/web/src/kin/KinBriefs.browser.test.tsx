@@ -10,6 +10,7 @@ import { KinBriefsSetting } from "./KinBriefs";
 const host = vi.hoisted(() => ({
   briefs: [] as KinBrief[],
   saves: [] as Omit<KinBriefSaveInput, "orgId">[],
+  fail: false as boolean | "refused" | "revoked",
   show: () => {},
 }));
 
@@ -17,10 +18,21 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
   const real = await importOriginal();
   const { Atom: A, AsyncResult: R } = await import("effect/reactivity");
   const { sync } = await import("effect/Effect");
+  const { fail } = await import("effect/Cause");
+  const { KinChatError } = await import("@t3tools/contracts");
   const { appAtomRegistry: registry } = await import("../rpc/atomRegistry");
-  const read = A.make(() => R.success({ zone: "Pacific/Auckland", briefs: host.briefs })).pipe(
-    A.keepAlive,
-  );
+  const { some } = await import("effect/Option");
+  const read = A.make(() =>
+    host.fail === "revoked"
+      ? R.failure(fail(new KinChatError({ reason: "not_allowed", message: "Not for this key." })), {
+          previousSuccess: some(R.success({ zone: "Pacific/Auckland", briefs: host.briefs })),
+        })
+      : host.fail === "refused"
+        ? R.failure(fail(new KinChatError({ reason: "not_allowed", message: "Not for this key." })))
+        : host.fail
+          ? R.failure(fail(new Error("socket closed")))
+          : R.success({ zone: "Pacific/Auckland", briefs: host.briefs }),
+  ).pipe(A.keepAlive);
   host.show = () => registry.refresh(read);
   return {
     ...real,
@@ -43,8 +55,13 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
           }),
       },
     },
-  };
+  } as never;
 });
+
+vi.mock(import("./useKinHost"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useKinHostAt: () => ({ _tag: "host", environmentId: "env-1", connected: true }) as never,
+}));
 
 vi.mock("../state/use-atom-command", async () => {
   const { runAtomCommand } = await import("@t3tools/client-runtime/state/runtime");
@@ -57,8 +74,9 @@ vi.mock("../state/use-atom-command", async () => {
 
 const weekdays = [1, 2, 3, 4, 5];
 
-function setup(briefs: KinBrief[]) {
+function setup(briefs: KinBrief[], fail: typeof host.fail = false) {
   host.briefs = briefs;
+  host.fail = fail;
   host.saves.length = 0;
   host.show();
 }
@@ -108,8 +126,59 @@ describe("Settings → Briefs", () => {
   it("the owner's morning brief keeps coming: it has no switch", async () => {
     setup([{ kind: "morning", at: "09:30", days: [0, 1, 2, 3, 4, 5, 6], around: true, on: true }]);
     await using _screen = await render(setting());
-    await expect.element(page.getByText("Morning brief")).toBeVisible();
+    await expect.element(page.getByText("Morning check-in")).toBeVisible();
     await expect.element(page.getByText("Around 9:30 AM · Every day")).toBeVisible();
     expect(page.getByRole("switch").elements()).toHaveLength(0);
+  });
+
+  it("a read that failed says so with Try again, which reads them again", async () => {
+    setup(
+      [{ kind: "morning", at: "08:00", days: weekdays, around: false, on: true, page: true }],
+      true,
+    );
+    await using _screen = await render(setting());
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "Couldn't load your briefs. Check your connection to the server and try again.",
+        ),
+      )
+      .toBeVisible();
+    host.fail = false;
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    await expect.element(page.getByRole("switch")).toBeVisible();
+    // Focus stays on the frame that now holds the briefs.
+    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement?.contains(page.getByRole("switch").element())).toBe(true);
+  });
+
+  it("a refused read says so in the section instead of hiding it", async () => {
+    setup([], "refused");
+    await using _screen = await render(setting());
+    await expect.element(page.getByText("You can't see your briefs here.")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("a refusal after briefs were read says so, instead of showing the old ones", async () => {
+    setup([{ kind: "morning", at: "08:00", days: weekdays, around: false, on: true, page: true }]);
+    await using _screen = await render(setting());
+    await expect.element(page.getByRole("switch")).toBeVisible();
+    host.fail = "revoked";
+    host.show();
+    await expect.element(page.getByText("You can't see your briefs here.")).toBeVisible();
+    await expect.element(page.getByRole("switch")).not.toBeInTheDocument();
+  });
+
+  it("Try again that finds no briefs says so, and focus stays in the section", async () => {
+    setup([], true);
+    await using _screen = await render(setting());
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    host.fail = false;
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    await expect.element(page.getByText("You don't get any briefs.")).toBeVisible();
+    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement?.textContent).toBe("You don't get any briefs.");
   });
 });

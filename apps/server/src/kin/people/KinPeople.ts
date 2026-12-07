@@ -1,7 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- synchronous hashing and constant-time invite verification.
 import * as NodeCrypto from "node:crypto";
 import {
+  AuthAccessWriteScope,
   AuthKinChatScope,
+  AuthStandardClientScopes,
   KIN_DEVICE_LIMIT,
   KIN_DEVICE_LINKED_NOTICE,
   KIN_DEVICE_LINK_TTL_MINUTES,
@@ -42,6 +44,7 @@ import {
   type KinAccessMeResult,
   type KinPeopleUpdateProfileInput,
   KinChatsSettleAfterHours,
+  KinChatOpensIn,
   KinPersonProfile,
   KinPersonQuietHours,
   type KinPeopleSetOwnerNameInput,
@@ -56,7 +59,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
+import { EnvironmentAuth, type AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import { sessionUploadOwner } from "../../assets/AttachmentUpload.ts";
 import { iso } from "../dayText.ts";
@@ -144,6 +147,7 @@ const decodePersonRow = Schema.decodeUnknownSync(KinPerson);
 const decodePerson = (row: Record<string, unknown>) => decodePersonRow(row);
 const decodeProfileRow = Schema.decodeUnknownSync(KinPersonProfile);
 const decodeSettleAfter = Schema.decodeUnknownSync(KinChatsSettleAfterHours);
+const decodeOpensIn = Schema.decodeUnknownSync(KinChatOpensIn);
 const decodeQuiet = Schema.decodeUnknownOption(Schema.fromJsonString(KinPersonQuietHours));
 const decodeProfile = (
   row: {
@@ -264,6 +268,7 @@ export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const identity = yield* KinIdentity;
   const sessions = yield* SessionStore;
+  const auth = yield* Effect.serviceOption(EnvironmentAuth);
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
   const refresh = yield* KinRefreshObserver;
@@ -308,7 +313,16 @@ export const make = Effect.gen(function* () {
     personId: KinPersonId,
   ) {
     const caller = yield* callerIn(session, orgId);
-    if (caller.personId === personId && !isOwnerHimself(identity.owner, personId)) return caller;
+    if (
+      isOwnerHimself(identity.owner, caller.personId) &&
+      !session.scopes.includes(AuthAccessWriteScope)
+    )
+      return yield* new KinChatError({
+        reason: "not_allowed",
+        message: "This session cannot manage devices as the owner.",
+      });
+    if (caller.personId === personId) return caller;
+    if (isOwnerHimself(identity.owner, personId)) return yield* denied;
     return yield* owner(session, orgId);
   });
   /** A co-owner acts on members and on themself; another owner-level person is the owner's call. */
@@ -1028,11 +1042,63 @@ export const make = Effect.gen(function* () {
   /** Whether the caller reaches this person's devices as the owner level, not as themself. */
   const asOwnerLevel = (caller: { readonly personId: KinPersonId }, personId: KinPersonId) =>
     caller.personId !== personId;
+  const pairedOwnerDevices = Effect.fn("KinPeople.pairedOwnerDevices")(function* (
+    session: AuthenticatedSession,
+    orgId: KinOrgId,
+  ) {
+    const active = yield* sessions
+      .listActive()
+      .pipe(Effect.mapError(sqlError("KinPeople.ownerDevices")));
+    const candidates = active.filter((device) => {
+      if (device.sessionId === session.sessionId) return true;
+      const granted = device.permissions ?? device.scopes;
+      return (
+        !granted.includes(AuthKinChatScope) &&
+        AuthStandardClientScopes.every((scope) => granted.includes(scope))
+      );
+    });
+    if (candidates.length === 0) return [];
+    const now = yield* Clock.currentTimeMillis;
+    const rows = yield* sql<{ sessionId: AuthSessionId; keysMade: number }>`
+      SELECT a.session_id AS "sessionId", (SELECT COUNT(*) FROM kin_tasks_keys k
+        WHERE k.org_id = ${orgId} AND k.person_id = ${identity.owner.personId}
+          AND k.made_by_session_id = a.session_id AND ${liveKey(sql, now)}) AS "keysMade"
+      FROM auth_sessions a
+      LEFT JOIN kin_auth_paired_sessions p ON p.session_id = a.session_id
+      WHERE a.session_id IN ${sql.in(candidates.map((device) => device.sessionId))}
+        AND (a.session_id = ${session.sessionId} OR p.session_id IS NOT NULL)
+    `.pipe(Effect.mapError(sqlError("KinPeople.ownerDevices")));
+    const paired = new Map(rows.map((row) => [row.sessionId, row.keysMade]));
+    return candidates.flatMap((device) => {
+      const keysMade = paired.get(device.sessionId);
+      if (keysMade === undefined) return [];
+      const current = device.sessionId === session.sessionId;
+      return [
+        {
+          sessionId: device.sessionId,
+          label: device.client.label ?? null,
+          deviceType: device.client.deviceType,
+          boundAt: DateTime.formatIso(device.issuedAt),
+          expiresAt: DateTime.formatIso(device.expiresAt),
+          revokedAt: null,
+          lastConnectedAt:
+            device.lastConnectedAt === null ? null : DateTime.formatIso(device.lastConnectedAt),
+          current,
+          linkedFrom: null,
+          linkId: null,
+          removable: !current,
+          keysMade,
+        },
+      ];
+    });
+  });
   const listDevices = Effect.fn("KinPeople.listDevices")(function* (
     session: AuthenticatedSession,
     input: KinPeopleListDevicesInput,
   ) {
     const caller = yield* deviceViewer(session, input.orgId, input.personId);
+    if (isOwnerHimself(identity.owner, caller.personId) && caller.personId === input.personId)
+      return { devices: yield* pairedOwnerDevices(session, input.orgId) };
     yield* person(input.orgId, input.personId);
     const rows = yield* deviceRows(input.orgId, input.personId);
     const removable = removableBy(
@@ -1066,6 +1132,31 @@ export const make = Effect.gen(function* () {
     session: AuthenticatedSession,
     input: KinPeopleRevokeDeviceInput,
   ) {
+    if (isOwnerHimself(identity.owner, input.personId)) {
+      yield* deviceViewer(session, input.orgId, input.personId);
+      const devices = yield* pairedOwnerDevices(session, input.orgId);
+      if (!devices.some((device) => device.sessionId === input.sessionId && device.removable))
+        return yield* missing;
+      if (Option.isNone(auth))
+        return yield* new KinChatError({
+          reason: "unavailable",
+          message: "Avalon Flow is unavailable.",
+        });
+      const revoked = yield* auth.value
+        .revokeClientSession(session.sessionId, input.sessionId)
+        .pipe(
+          Effect.mapError((cause) =>
+            cause._tag === "ServerAuthForbiddenOperationError"
+              ? new KinChatError({
+                  reason: "not_allowed",
+                  message: "You cannot remove the device you are using.",
+                })
+              : toPersistenceSqlError("KinPeople.revokeOwnerDevice")(cause),
+          ),
+        );
+      if (revoked) yield* refresh.touch(input.orgId, "people");
+      return { revoked };
+    }
     const gone = yield* sql
       .withTransaction(
         Effect.gen(function* () {
@@ -1725,10 +1816,11 @@ export const make = Effect.gen(function* () {
       pending: string | null;
       ring: number | null;
       settleAfter: number | null;
+      opensIn: string | null;
     }>`
       SELECT person_id AS "personId", github_login AS login, github_login_pending AS pending,
         answers_ring AS ring,
-        chats_settle_after_hours AS "settleAfter" FROM kin_people
+        chats_settle_after_hours AS "settleAfter", chat_opens_in AS "opensIn" FROM kin_people
       WHERE org_id = ${orgId} ORDER BY person_id`.pipe(
       Effect.mapError(toPersistenceSqlError("KinPeople.githubLogins")),
     );
@@ -1750,6 +1842,7 @@ export const make = Effect.gen(function* () {
         ...(isReader && own?.settleAfter != null
           ? { chatsSettleAfterHours: decodeSettleAfter(own.settleAfter) }
           : {}),
+        ...(isReader && own?.opensIn != null ? { chatOpensIn: decodeOpensIn(own.opensIn) } : {}),
       };
     };
     if (!ownerLevelReader)
@@ -1816,6 +1909,11 @@ export const make = Effect.gen(function* () {
         reason: "not_allowed",
         message: "Only they can choose when their read chats settle.",
       });
+    if (caller.personId !== input.personId && input.chatOpensIn !== undefined)
+      return yield* new KinChatError({
+        reason: "not_allowed",
+        message: "Only they can choose where what they open from a chat shows.",
+      });
     const picture = input.picture;
     if (picture != null && picture.type !== "image")
       return yield* new KinChatError({
@@ -1868,7 +1966,9 @@ export const make = Effect.gen(function* () {
               ? yield* sql<{
                   ring: number | null;
                   settleAfter: number | null;
-                }>`SELECT answers_ring AS ring, chats_settle_after_hours AS "settleAfter"
+                  opensIn: string | null;
+                }>`SELECT answers_ring AS ring, chats_settle_after_hours AS "settleAfter",
+                    chat_opens_in AS "opensIn"
                   FROM kin_people
                   WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
                   Effect.mapError(toPersistenceSqlError("KinPeople.updateProfile")),
@@ -1880,6 +1980,7 @@ export const make = Effect.gen(function* () {
             ...(own?.settleAfter == null
               ? {}
               : { chatsSettleAfterHours: decodeSettleAfter(own.settleAfter) }),
+            ...(own?.opensIn == null ? {} : { chatOpensIn: decodeOpensIn(own.opensIn) }),
           };
           return { profile, replaced: pictureId === undefined ? null : before.pictureId };
         }),

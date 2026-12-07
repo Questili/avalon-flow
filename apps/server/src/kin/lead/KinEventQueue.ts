@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { ACTIVE_RUN_STATUSES } from "../../orchestration-v2/ThreadManagementService.ts";
 import {
   KinEvent,
@@ -75,7 +76,7 @@ const ReleaseInput = Schema.Union([
   Schema.Struct({
     ...ReleaseFields,
     countAttempt: Schema.Literal(true),
-    attemptLimit: Schema.optional(Schema.Literal("run")),
+    attemptLimit: Schema.optional(Schema.Literals(["run", "read"])),
     notBefore: Schema.optional(NonNegativeInt),
   }),
 ]);
@@ -103,8 +104,7 @@ const SteerInput = Schema.Struct({
 
 /**
  * An event's lane, the chat a wake-up answers (asking chat, else the owner chat). Other chats'
- * deferrals, GitHub triggers, approved drafts, follow-ups (`draftWake.ts`), reviews
- * (`reviewWake.ts`), Kin's head starts and each group of bills to read get their own lanes:
+ * deferrals, GitHub triggers, approved drafts, follow-ups, Kin's head starts and bills get their own lanes:
  * nothing else mixes in.
  */
 const LANE_OF = `CASE WHEN e.tag = 'bills.read' THEN 'bills:' || e.event_id
@@ -121,8 +121,6 @@ const LANE_OF = `CASE WHEN e.tag = 'bills.read' THEN 'bills:' || e.event_id
   THEN json_extract(e.json, '$.chatId')
   WHEN e.tag = 'pulse' AND json_extract(e.json, '$.rule') IS NOT NULL
   THEN 'mail-rule:' || e.event_id
-  WHEN e.tag = 'pulse' AND json_extract(e.json, '$.review') IS NOT NULL
-  THEN 'review:' || json_extract(e.json, '$.chatId')
   WHEN e.tag = 'pulse' AND json_extract(e.json, '$.chatId') IS NOT NULL
   THEN 'draft:' || json_extract(e.json, '$.chatId') || ':' || json_extract(e.json, '$.factKeys[0]')
   WHEN ${PREPARE_EVENT_SQL} THEN 'prepare:' || l.owner_chat_id
@@ -235,6 +233,12 @@ export class KinEventQueue extends Context.Service<
     >;
     readonly reconsiderBudget: (orgId: KinOrgId) => Effect.Effect<void, PersistenceSqlError>;
     /** Wakes the runner to look again, such as after an agent is resumed. */
+    readonly retryFailedChatRequest: (input: {
+      readonly orgId: KinOrgId;
+      readonly chatId: KinChatId;
+      readonly eventId: KinEventId;
+      readonly wakeupId: KinWakeupId;
+    }) => Effect.Effect<boolean, PersistenceSqlError>;
     readonly nudge: (orgId: KinOrgId) => Effect.Effect<void>;
     readonly changes: (orgId: KinOrgId) => Effect.Effect<Effect.Effect<void>>;
     /** Ends when work is queued for an org no one awaits `changes` of yet: a brand-new company. */
@@ -561,6 +565,34 @@ const make = Effect.gen(function* () {
     yield* Deferred.succeed(changed, undefined);
   });
 
+  const retryFailedChatRequest = Effect.fn("KinEventQueue.retryFailedChatRequest")(
+    function* (input: {
+      readonly orgId: KinOrgId;
+      readonly chatId: KinChatId;
+      readonly eventId: KinEventId;
+      readonly wakeupId: KinWakeupId;
+    }) {
+      const { orgId, chatId, eventId, wakeupId } = input;
+      const now = yield* Clock.currentTimeMillis;
+      const rows = yield* sql`UPDATE kin_events AS e
+        SET state = 'queued', wakeup_id = NULL, not_before = NULL, queued_at = ${now},
+          held_by = NULL, budget_deferred = 0, attempts = MAX(attempts, ${RUN_ATTEMPTS}),
+          json = json_set(json, '$._retryAlone', 1)
+        WHERE e.org_id = ${orgId} AND e.event_id = ${eventId} AND e.why_wakeup_id = ${wakeupId}
+          AND e.tag = 'chat.message' AND e.state = 'failed' AND e.replied_at IS NULL
+          AND json_extract(e.json, '$.chatId') = ${chatId}
+          AND ${canRetry}
+          AND EXISTS (SELECT 1 FROM kin_chat_members a WHERE a.org_id = e.org_id
+            AND a.chat_id = ${chatId} AND a.principal_kind = 'agent' AND a.agent_id = e.agent_id
+            AND a.left_at IS NULL)
+        RETURNING event_id`;
+      if (rows.length === 0) return false;
+      yield* sql.afterCommit(notify(orgId));
+      return true;
+    },
+    Effect.mapError(toPersistenceSqlError("KinEventQueue.retryFailedChatRequest")),
+  );
+
   const enqueue = Effect.fn("KinEventQueue.enqueue")(
     function* (input: KinEvent, options?: EnqueueOptions) {
       yield* validateEvent(input);
@@ -591,9 +623,6 @@ const make = Effect.gen(function* () {
           const event = input._tag === "github" ? { ...input, dedupeKey: input.deliveryId } : input;
           let priority: "P0" | "P1" | "P2" | "P3" = "P2";
           switch (event._tag) {
-            case "resume":
-              priority = "P0";
-              break;
             case "deferral.due":
             case "action.resolved":
             case "task.finished":
@@ -727,9 +756,12 @@ const make = Effect.gen(function* () {
   const dueEvents = (
     input: Pick<ClaimInput, "orgId" | "agentId">,
     now: number,
+    limited: boolean,
     includeRelease = false,
   ) => {
-    const original = sql`COALESCE(e.not_before, e.queued_at)`;
+    const original = limited
+      ? sql`COALESCE(e.not_before, e.queued_at)`
+      : sql`CASE WHEN e.budget_deferred = 1 THEN e.queued_at ELSE COALESCE(e.not_before, e.queued_at) END`;
     const until = sql`json_extract(e.json, '$._checkInPause.until')`;
     const dayEnd = sql`COALESCE(json_extract(e.json, '$._checkInPause.dayEndsAt'), ${Number.MAX_SAFE_INTEGER})`;
     const quietAt = (since: string | Statement.Fragment) => {
@@ -769,6 +801,7 @@ const make = Effect.gen(function* () {
     input: Pick<ClaimInput, "orgId" | "agentId">,
     now: number,
   ) {
+    const limited = yield* agentWorkLimits;
     const [window] = yield* sql<{
       first_at: number | null;
       last_at: number | null;
@@ -785,7 +818,7 @@ const make = Effect.gen(function* () {
               AND json_extract(json, '$.provenance._tag') = 'human'))
           AND due_at <= ${now} THEN queued_at END) AS urgent_at,
         MIN(CASE WHEN due_at > ${now} THEN due_at END) AS deferred_at
-      FROM (${dueEvents(input, now)}) e WHERE NOT ${sql.literal(passiveAsk("e"))}
+      FROM (${dueEvents(input, now, limited)}) e WHERE NOT ${sql.literal(passiveAsk("e"))}
     `;
     const readyAt =
       window?.first_at != null && window.last_at !== null
@@ -875,6 +908,7 @@ const make = Effect.gen(function* () {
                     Effect.gen(function* () {
                       yield* expireStaleHolds(input.orgId, input.agentId);
                       const now = yield* Clock.currentTimeMillis;
+                      const limited = yield* agentWorkLimits;
                       if ((yield* readiness(input, now)).readyAt > now)
                         return yield* new NoClaimableEvents({});
                       const collision =
@@ -906,13 +940,22 @@ const make = Effect.gen(function* () {
                     ${sql.literal(passiveAsk("e"))} AS passive,
                     ${retryAlone} AS solo, ${sql.literal(CHECK_IN_PAGE)} AS page,
                     e.tag IN ('chat.message', 'widget.action', 'chat.reaction') AS asked,
+                    (e.tag IN ('chat.message', 'widget.action', 'chat.reaction')
+                      AND json_extract(e.json, '$.provenance._tag') = 'human'
+                      AND json_extract(e.json, '$.origin') IS NULL) AS person_asked,
                     MAX(e.queued_at, e.released_at) AS due
-                  FROM (${dueEvents(input, now, true)}) e
+                  FROM (${dueEvents(input, now, limited, true)}) e
                   WHERE e.due_at <= ${now}
+                ), ranked AS (
+                  -- A person's priority applies against background work and to budget admission.
+                  -- Among people it breaks ties at the same arrival time.
+                  SELECT *, CASE WHEN person_asked THEN MIN(priority) FILTER (WHERE person_asked) OVER ()
+                    ELSE priority END AS turn_priority FROM eligible
                 ), first AS (
-                  SELECT event_id, lane, solo FROM eligible WHERE NOT passive ORDER BY priority, received_at, event_id LIMIT 1
+                  SELECT event_id, lane, solo FROM ranked WHERE NOT passive
+                  ORDER BY turn_priority, received_at, priority, event_id LIMIT 1
                 ), selected AS (
-                  SELECT e.* FROM eligible e JOIN first f
+                  SELECT e.* FROM ranked e JOIN first f
                     ON CASE WHEN f.solo THEN e.event_id = f.event_id ELSE e.lane = f.lane AND NOT e.solo END
                 ), brief AS (
                   -- The check-in page is a turn of its own. It waits for one turn on the messages
@@ -925,8 +968,8 @@ const make = Effect.gen(function* () {
                 WHERE org_id = ${input.orgId} AND event_id IN (
                   SELECT event_id FROM selected o
                   WHERE CASE WHEN (SELECT alone FROM brief) THEN o.asked = 0 ELSE o.page IS NOT 1 END
-                  ORDER BY passive, priority, received_at, event_id
-                  LIMIT (SELECT CASE WHEN lane LIKE 'prepare:%' THEN ${PREPARES_PER_TURN} ELSE 50 END
+                  ORDER BY passive, turn_priority, received_at, priority, event_id
+                  LIMIT (SELECT CASE WHEN ${limited} AND lane LIKE 'prepare:%' THEN ${PREPARES_PER_TURN} ELSE 50 END
                     FROM first)
                 ) RETURNING json, priority, received_at, queued_at, event_id`;
                       if (rows.length === 0) return yield* new NoClaimableEvents({});
@@ -1021,21 +1064,29 @@ const make = Effect.gen(function* () {
               AND e.tag IN ('chat.message', 'widget.action', 'chat.reaction')
               AND ${authorOf} <> (SELECT person_id FROM owner)
             LIMIT 1
+          ), pending AS (
+            SELECT e.event_id, e.received_at, e.priority, ${authorOf} AS person_id,
+              (NOT (${retryAlone}) AND json_extract(e.json, '$.chatId') = (SELECT chat_id FROM lane)
+                AND (${authorOf} = (SELECT person_id FROM owner)
+                  OR EXISTS (SELECT 1 FROM others_asked))) AS can_steer
+            FROM kin_events e JOIN wakeup w ON w.org_id = e.org_id AND w.agent_id = e.agent_id
+            ${storedAuthor}
+            WHERE e.org_id = ${input.orgId} AND e.state = 'queued'
+              AND e.tag IN ('chat.message', 'widget.action', 'chat.reaction')
+              AND json_extract(e.json, '$.provenance._tag') = 'human'
+              AND json_extract(e.json, '$.origin') IS NULL
+              AND (e.not_before IS NULL OR e.not_before <= ${now})
+              AND ${authorOf} IS NOT NULL
           )
           UPDATE kin_events SET state = 'claimed', why_wakeup_id = ${input.wakeupId}, wakeup_id = ${input.wakeupId}, budget_deferred = 0
           WHERE org_id = ${input.orgId} AND event_id IN (
-            SELECT e.event_id FROM kin_events e JOIN wakeup w ON w.org_id = e.org_id AND w.agent_id = e.agent_id
-            ${storedAuthor}
-            WHERE e.org_id = ${input.orgId} AND e.state = 'queued'
-              AND NOT (${retryAlone})
-              AND e.tag IN ('chat.message', 'widget.action', 'chat.reaction')
-              AND json_extract(e.json, '$.provenance._tag') = 'human'
-              AND json_extract(e.json, '$.chatId') = (SELECT chat_id FROM lane)
-              AND json_extract(e.json, '$.origin') IS NULL
-              AND (e.not_before IS NULL OR e.not_before <= ${now})
-              AND (${authorOf} = (SELECT person_id FROM owner)
-                OR (${authorOf} IS NOT NULL AND EXISTS (SELECT 1 FROM others_asked)))
-            ORDER BY e.priority, e.received_at, e.event_id LIMIT 50
+            SELECT next.event_id FROM pending next
+            -- A steer cannot pass someone else already waiting for the next turn.
+            WHERE next.can_steer AND NOT EXISTS (
+              SELECT 1 FROM pending older WHERE older.can_steer IS NOT TRUE
+                AND older.person_id <> next.person_id AND older.received_at < next.received_at
+            )
+            ORDER BY next.received_at, next.priority, next.event_id LIMIT 50
           ) RETURNING json, priority, received_at, event_id`;
           if (rows.length === 0) return [];
           const ordered = rows.toSorted(
@@ -1067,14 +1118,20 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
           const notBefore = input.notBefore ?? now + 300_000;
+          const attempts = input.countAttempt ? 1 : 0;
           const attemptLimit =
             input.countAttempt && input.attemptLimit === "run" ? RUN_ATTEMPTS : 3;
+          const readRetry = input.countAttempt && input.attemptLimit === "read";
+          const exhausted = readRetry
+            ? sql`json_extract(json, '$._readRetried') IS 1`
+            : sql`attempts + ${attempts} >= ${attemptLimit}`;
           const ids =
             input.eventIds === undefined ? undefined : yield* encodeEventIds(input.eventIds);
           const rows = yield* sql<{ event_id: string; state: string }>`
-          UPDATE kin_events SET attempts = attempts + ${input.countAttempt ? 1 : 0},
+          UPDATE kin_events SET attempts = attempts + ${attempts},
             state = CASE WHEN replied_at IS NOT NULL THEN 'done'
-              WHEN attempts + ${input.countAttempt ? 1 : 0} >= ${attemptLimit} THEN 'failed' ELSE 'queued' END,
+              WHEN ${exhausted} THEN 'failed' ELSE 'queued' END,
+            json = CASE WHEN ${readRetry} THEN json_set(json, '$._readRetried', 1) ELSE json END,
             wakeup_id = CASE WHEN replied_at IS NULL THEN NULL ELSE wakeup_id END,
             not_before = ${notBefore}, budget_deferred = ${input.budgetDeferred === true ? 1 : 0}
           WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND state = 'claimed'
@@ -1141,14 +1198,15 @@ const make = Effect.gen(function* () {
               AND ${sql.literal(DID_VISIBLE_WORK)}
             ORDER BY w.wakeup_id LIMIT 1`;
           const skipped = input.status === "completed" && input.ending === "skipped";
-          const closed =
-            yield* sql`UPDATE kin_wakeups SET status = ${input.status}, ended_at = ${now},
+          const [closed] = yield* sql<{
+            ending: string | null;
+          }>`UPDATE kin_wakeups SET status = ${input.status}, ended_at = ${now},
               why_code = ${input.why ?? null}${
                 skipped ? sql`, ending = 'skipped', settled_at = ${now}` : sql``
               }
           WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND status = 'running'
-          RETURNING wakeup_id`;
-          if (closed.length === 0) return none;
+          RETURNING ending`;
+          if (closed === undefined) return none;
           // A review someone asked for is told how it ended, in this same step.
           const settle = (ended: ReadonlyArray<{ readonly event_id: string }>) =>
             settled(
@@ -1168,13 +1226,15 @@ const make = Effect.gen(function* () {
               RETURNING event_id, state`;
             yield* settle(recovered.filter((event) => event.state === "done"));
           }
-          // Stopped by a person: what it was asked is over, never retried or told as failed.
+          // A reaction answers only the original batch. Unanswered steers wait for a fresh turn.
           if (input.status === "completed" || input.status === "interrupted") {
-            yield* settle(
-              yield* sql<{ event_id: string }>`UPDATE kin_events SET state = 'done'
-            WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND state = 'claimed'
-            RETURNING event_id`,
-            );
+            const waiting = sql`${input.status === "completed" && closed.ending === "reacted"} AND replied_at IS NULL`;
+            const ended = yield* sql<{ event_id: string; state: string }>`UPDATE kin_events
+              SET state = CASE WHEN ${waiting} THEN 'queued' ELSE 'done' END,
+                wakeup_id = CASE WHEN ${waiting} THEN NULL ELSE wakeup_id END
+              WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND state = 'claimed'
+              RETURNING event_id, state`;
+            yield* settle(ended.filter((row) => row.state === "done"));
             return none;
           }
           if (visible !== undefined) {
@@ -1423,6 +1483,7 @@ const make = Effect.gen(function* () {
       yield* notify(orgId);
     }),
     enqueue,
+    retryFailedChatRequest,
     claim,
     steer,
     release,

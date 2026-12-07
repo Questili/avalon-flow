@@ -1,4 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { withWorkLimitsForTest } from "./agentWorkLimits.testkit.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   KIN_HOST_TROUBLE_CARD,
@@ -389,7 +390,10 @@ it.effect.each(["recovered", "cutoff", "consumed"] as const)(
         state: outcome === "recovered" ? "ok" : "failing",
         action: null,
       });
-    }).pipe(Effect.provide(services.pipe(withFixtureClock(Date.parse("2026-11-11T01:30:00Z"))))),
+    }).pipe(
+      withWorkLimitsForTest(true),
+      Effect.provide(services.pipe(withFixtureClock(Date.parse("2026-11-11T01:30:00Z")))),
+    ),
 );
 
 it.effect("a nightly memory refusal tells the owner once per actionable cause", () =>
@@ -519,8 +523,9 @@ it.effect.each(["deleted-quotes", "online-copy"] as const)(
       yield* writeEpisode(orgId, operation, refusal);
       assert.deepStrictEqual(
         (yield* rows).map(({ open }) => open),
-        [0, 1],
+        [1],
       );
+      assert.propertyVal(yield* statusFor(area), "state", "failing");
     }).pipe(
       Effect.provide(
         OwnerNotices.layer.pipe(
@@ -661,7 +666,7 @@ const provider = (fields: {
 }) => ({ code: null, retryable: null, ...fields });
 
 describe("usingText", () => {
-  const GB = 1024 ** 3;
+  const GB = 1000 ** 3;
   const usage = (temporary: number, builds: number | null, backups: number | null) => ({
     temporary: temporary * GB,
     builds: builds === null ? null : builds * GB,

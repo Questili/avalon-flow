@@ -3,8 +3,11 @@ import { KIN_CARD_REREAD_COPY } from "@t3tools/client-runtime/kin/kinChoicePrese
 import { makeKinFixtureMessages } from "@t3tools/client-runtime/kin/kinChatFixtures";
 import {
   EnvironmentId,
+  KinAgentId,
+  KinMemberId,
   KinMessageId,
   KinPersonId,
+  ThreadId,
   type KinMessage,
   type KinWidget,
   type KinWidgetsActInput,
@@ -151,6 +154,87 @@ describe("Kin's morning page in a chat", () => {
     expect(text).not.toContain("##");
     expect(text).not.toContain("- Corran");
     expect(text).not.toContain("Clients:");
+  });
+});
+
+// Ambermill, invented: the lead names a task and a client in words the renderer may not link.
+describe("an agent's reply opens what it names from its words, never from buttons under it", () => {
+  const reply = (seq: number, body: string): KinMessage => ({
+    ...makeKinFixtureMessages(1)[0]!,
+    messageId: KinMessageId.make(`kin-lead-names-${seq}`),
+    seq,
+    author: {
+      _tag: "agent",
+      agentId: KinAgentId.make("lead"),
+      memberId: KinMemberId.make("member-lead"),
+      ownerPersonId: zoya,
+      threadId: ThreadId.make("thread-lead"),
+    },
+    kind: "text",
+    status: "posted",
+    body,
+    links: [
+      { text: "W-3", to: { _tag: "record", key: "W-3", kind: "task" }, note: null },
+      { text: "Harbourline", to: { _tag: "record", key: "C-2", kind: "client" }, note: null },
+    ],
+  });
+  const drawn = async (message: KinMessage) => {
+    const [row] = buildKinFeedRows(
+      [message],
+      { personId: zoya, agentNames: new Map() },
+      new Set(),
+    ).filter((one) => one.type === "message");
+    if (row?.type !== "message") throw new Error("no message row");
+    return render(
+      <KinMessageRow
+        row={row}
+        head={null}
+        direct
+        widget={undefined}
+        environmentId={EnvironmentId.make("env-1")}
+        orgId="ambermill"
+        viewerPersonId={zoya}
+        heldFor={null}
+        reactions={[]}
+        onReact={null}
+        previewKey="names"
+        firstName="Zoya"
+        connected
+      />,
+    );
+  };
+  const opens = (text: string) => ({
+    inWords: page.getByRole("article").getByRole("link", { name: text, exact: true }),
+    button: page.getByRole("link", { name: `Open ${text}`, exact: true }),
+  });
+
+  it("links each name its plain words write, with no button under the reply", async () => {
+    await using _screen = await drawn(reply(1, "W-3 is late; Harbourline asked twice."));
+    await expect.element(opens("W-3").inWords).toBeVisible();
+    await expect.element(opens("Harbourline").inWords).toBeVisible();
+    await expect.element(opens("W-3").button).not.toBeInTheDocument();
+    await expect.element(opens("Harbourline").button).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["indented code", "See below:\n\n    W-3 for Harbourline\n\nDone.", []],
+    ["a fenced code block", "See below:\n\n```\nW-3 for Harbourline\n```\n\nDone.", []],
+    ["inline code", "See `W-3` and `Harbourline`.", []],
+    ["a table", "| Task | Client |\n| --- | --- |\n| W-3 | Harbourline |", ["W-3", "Harbourline"]],
+    ["a quote", "> W-3 is late for Harbourline.", ["W-3", "Harbourline"]],
+    ["a page's titles only", "**W-3**\n\nThe launch moved.\n\n## Harbourline\n\nThey agreed.", []],
+  ] as const)("shows no Open button for names written in %s", async (_shape, body, linked) => {
+    await using _screen = await drawn(reply(2, body));
+    await expect.element(page.getByRole("article")).toBeVisible();
+    await expect
+      .element(page.getByRole("group", { name: "Open what this reply names" }))
+      .not.toBeInTheDocument();
+    for (const text of ["W-3", "Harbourline"]) {
+      expect(opens(text).button.elements(), text).toHaveLength(0);
+      expect(opens(text).inWords.elements().length, text).toBe(
+        (linked as ReadonlyArray<string>).includes(text) ? 1 : 0,
+      );
+    }
   });
 });
 

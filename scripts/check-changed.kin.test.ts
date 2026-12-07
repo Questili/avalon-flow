@@ -23,11 +23,17 @@ it.each([
   ["apps/server/src/kin/mcp/agentContextBudget.json", ["budgets", "wire"]],
   ["apps/server/src/mcp/toolkits/thread/tools.ts", ["budgets"]],
   ["packages/contracts/src/kinChat.ts", ["budgets", "wire"]],
+  ["packages/contracts/src/kinRpcs.ts", ["budgets", "wire", "rpc"]],
+  ["evals/mcp-tool-use/cases/kin-fixture.ndjson", ["pattern", "case"]],
   ["packages/shared/src/kinVisual.ts", ["budgets"]],
   ["apps/web/src/components/sidebar/SidebarThreadRow.tsx", []],
   ["apps/mobile/src/features/chats/widgets/KinVisual.tsx", ["phone", "coverage"]],
   ["packages/client-runtime/src/mcpApps/host.ts", ["phone"]],
   ["apps/server/src/kin/people/leaver.test.ts", ["wire"]],
+  ["apps/server/src/kin/lead/instructions.ts", ["budgets", "wire", "instructions"]],
+  ["apps/server/src/kin/agentWorkLimits.ts", ["budgets", "wire", "limits"]],
+  [".agents/skills/verify-kin/scripts/owner-devices.sh", ["releaseCheck"]],
+  ["packages/client-runtime/src/kin/kinOutbox.ts", ["phone", "wire", "outboxMobile"]],
 ] as const)("runs cross-file checks for %s", (file, checks) => {
   const tests = {
     coverage: [
@@ -40,7 +46,13 @@ it.each([
       "apps/server/src/kin/featureMap/featureMap.test.ts",
       "evals/mcp-tool-use/kin-checks.test.ts",
     ],
-    leaver: ["apps/server/src/kin/people/leaver.test.ts"],
+    rpc: ["apps/server/src/kin/tasksKey/reach.test.ts", "apps/server/src/kin/rpcAccess.test.ts"],
+    pattern: ["evals/mcp-tool-use/pattern.test.ts"],
+    case: ["evals/mcp-tool-use/kin-checks.test.ts"],
+    leaver: [
+      "apps/server/src/kin/people/leaver.test.ts",
+      "apps/server/src/kin/replay/import.test.ts",
+    ],
     phone: [
       "apps/mobile/src/features/chats/contract/mcpAppWebView.kin-contract.test.ts",
       "apps/mobile/src/features/chats/widgets/kinVisualMessage.test.ts",
@@ -49,6 +61,22 @@ it.each([
       "apps/server/src/kin/lead/deferredTools.test.ts",
       "apps/server/src/kin/mcp/layer.test.ts",
     ],
+    instructions: [
+      "apps/server/src/kin/lead/LeadPrompt.test.ts",
+      "apps/server/src/kin/lead/LeadPrompt.budget.test.ts",
+    ],
+    limits: [
+      "apps/server/src/kin/triggers/scheduledTasks.test.ts",
+      "apps/server/src/kin/work/KinRecords.test.ts",
+      "apps/server/src/kin/connections/MailEndToEnd.test.ts",
+      "apps/server/src/kin/host/sessionUpkeep.test.ts",
+      "apps/server/src/kin/reply/KinReplyBridge.test.ts",
+      "apps/server/src/kin/tasksKey/mcp.test.ts",
+      "apps/server/src/kin/pictures/picture.test.ts",
+      "apps/server/src/kin/lead/sharedChatTools.test.ts",
+    ],
+    releaseCheck: ["scripts/kin-release-check.test.ts"],
+    outboxMobile: ["apps/mobile/src/state/use-composer-drafts.kin.test.ts"],
   };
   if (checks.some((check) => check === "phone"))
     assert.include(decide([file], readWorkspace(), false).affected, "@t3tools/mobile");
@@ -96,7 +124,7 @@ it.effect("keeps branch and model steps ordered when a model is skipped", () =>
 
     assert.deepStrictEqual(
       checks.steps.map(({ name }) => name),
-      ["PR reminders", "kin branch", "kin model money"],
+      ["PR reminders", "kin branch", "kin bounded work", "kin model money"],
     );
     assert.deepStrictEqual(
       yield* checks.steps.find(({ name }) => name === "kin model money")!.run,

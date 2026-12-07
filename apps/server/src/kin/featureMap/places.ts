@@ -272,6 +272,7 @@ export const KIN_PLACES = [
     "web": [
       "home",
       "section:Waiting on you",
+      "section:Needs attention",
       "chat",
       "card:Choice"
     ],
@@ -286,7 +287,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Stored only for a direct chat with one person. A repeat (same intent about a shared record) is refused; at its day Avalon Flow takes the default once, or raises a question with no safe default once on the next working morning. Text questions close on the person's next message. Only the asker records an answer in words, in a turn woken by the person's message in that chat; its note's Undo reopens the question. kin_ask_person puts a card with no default in someone else's chat with the agent, saying who asks; their answer comes back to the asking chat as Avalon Flow's line and one turn there, and at its day the asker is told once that it is still open.",
+    "note": "Stored only for a direct chat with one person. A repeat (same intent about a shared record) is refused; at its day Avalon Flow takes the default once, or raises a question with no safe default once on the next working morning. Text questions close on the person's next message. Only the asker records an answer in words, in a turn woken by the person's message in that chat; its note's Undo reopens the question. kin_ask_person puts a card with no default in someone else's chat with the agent, saying who asks; their answer comes back to the asking chat as Avalon Flow's line and one turn there, and at its day the asker is told once that it is still open. On the web, Needs attention's \"Dismiss all questions\" dismisses what waits on the person (kin.asks.dismissAll); the phone has no such action yet.",
     "form": false
   },
   {
@@ -1754,23 +1755,6 @@ export const KIN_PLACES = [
     "form": false
   },
   {
-    "id": "docs-map",
-    "name": "See what is being worked on as a map, grouped by project, and read a card in place",
-    "web": [
-      "docs",
-      "?view"
-    ],
-    "phone": [],
-    "roles": {
-      "owner": "web",
-      "co_owner": "web",
-      "lead": "web",
-      "member": "web"
-    },
-    "note": "Read only, from the viewer's own Work and Docs reads: tasks in progress (or all open) and docs, up to 300 tasks and 400 docs, saying where it stops. Not on the phone, whose Docs is the list.",
-    "form": false
-  },
-  {
     "id": "doc",
     "name": "Read and write a doc",
     "web": [
@@ -2034,6 +2018,24 @@ export const KIN_PLACES = [
     "form": true
   },
   {
+    "id": "statement-passwords",
+    "name": "Saved statement passwords, and forgetting one",
+    "web": [
+      "settings",
+      "section:Connections",
+      "button:Statement passwords"
+    ],
+    "phone": [],
+    "roles": {
+      "owner": "web",
+      "co_owner": "web",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Lists each bank account whose statement password Avalon Flow keeps, with when it was saved and never the password, each with Forget; the confirmation says the password is asked for again with the next statement. Only the owner or a co-owner sees the row; the phone has no screen for it yet.",
+    "form": false
+  },
+  {
     "id": "developer-panel",
     "name": "Developer mode, what Avalon Flow's rules stopped and why a reply, notification or scheduled run didn't happen",
     "web": [
@@ -2179,12 +2181,12 @@ export const KIN_PLACES = [
     "name": "Your briefs, when the morning brief, afternoon check-in and evening summary come",
     "web": [
       "settings",
-      "section:Briefs",
-      "dialog:Morning brief"
+      "section:Your check-ins",
+      "dialog:Morning check-in"
     ],
     "phone": [
       "SettingsKin",
-      "section:Briefs",
+      "section:Your check-ins",
       "KinBriefForm"
     ],
     "roles": {
@@ -2256,7 +2258,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "A lead proposes a rule as a card in the asker's direct chat; only that person's Turn on makes it. Its runs post in that chat. Connections' Mail rules row says how many wait and opens every company mailbox's rules: waiting, turned on, and paused folded, searchable once long, with Pause, Resume, Remove, Preview, Run now, Change limit and its last 30 days, and rules removed in the last 30 days read-only. A mailbox's own page lists its rules too. A teammate sees none of it.",
+    "note": "A lead proposes a rule as a card in the asker's direct chat; only that person's Turn on makes it. New rule on either Rules list makes one from the same fields, run by the chosen lead. Its runs post in that chat. Connections' Mail rules row says how many wait and opens every company mailbox's rules: waiting, turned on, and paused folded, searchable once long, with Pause, Resume, Remove, Preview, Run now, Change limit and its last 30 days, and rules removed in the last 30 days read-only. A mailbox's own page lists its rules too. A teammate sees none of it.",
     "form": false
   },
   {

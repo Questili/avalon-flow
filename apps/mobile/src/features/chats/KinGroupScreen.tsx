@@ -20,13 +20,6 @@ import {
 } from "@t3tools/client-runtime/kin/kinProfiles";
 import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
-  KIN_CLEAR_CHAT_ACTION,
-  KIN_CLEAR_CHAT_DONE,
-  KIN_CLEAR_CHAT_TITLE,
-  kinClearChatBody,
-  kinClearChatKept,
-} from "@t3tools/client-runtime/kin/kinClearChat";
-import {
   kinGroupCountLabel,
   kinGroupManaged,
   kinGroupMemberViews,
@@ -42,6 +35,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -57,16 +51,27 @@ import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { Menu } from "../../components/ui/Menu";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { KinAvatar } from "./components/KinAvatar";
+import { KinInlineConfirm } from "./components/KinInlineConfirm";
+import { kinClearChatWords, kinDeleteGroupDetail } from "./components/kinClearChatWords";
 import { KinLoading } from "./components/KinScreenState";
 import { kinClient } from "./state/kinClient";
 import { useKinHostAt } from "./state/useKinHost";
 import { useKinIsOwnerLevel } from "./state/kinChatOnly";
 import { KinWorkToggleRow } from "./components/KinWorkPieces";
+
+type KinGroupConfirm = {
+  readonly kind: "clear" | "delete";
+  readonly chatId: string;
+  readonly title: string;
+  readonly message: string;
+  readonly confirmText: string;
+  readonly onConfirm: () => void;
+};
 
 export type KinGroupParams = {
   readonly environmentId: string;
@@ -93,7 +98,7 @@ export function KinGroupScreen({ route }: StaticScreenProps<KinGroupParams>) {
       <View collapsable={false} className="flex-1 bg-screen">
         <AppBar title="Group details" onClose={() => navigation.goBack()} />
         <ScreenContent surface="screen">
-          <ScreenScrollView
+          <KinScrollView
             className="flex-1"
             contentInsetAdjustmentBehavior="automatic"
             contentContainerStyle={{ padding: 16 }}
@@ -103,7 +108,7 @@ export function KinGroupScreen({ route }: StaticScreenProps<KinGroupParams>) {
               title="This link doesn't name a group"
               detail="Open a group from your chats."
             />
-          </ScreenScrollView>
+          </KinScrollView>
         </ScreenContent>
       </View>
     );
@@ -131,7 +136,7 @@ function KinGroupBody(props: {
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title="Group details" onClose={() => navigation.goBack()} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
@@ -161,7 +166,7 @@ function KinGroupBody(props: {
               }
             />
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );
@@ -176,6 +181,8 @@ function KinGroupDetails(props: {
   readonly retiredAgents: ReadonlySet<string> | undefined;
   readonly onChanged: () => void;
 }) {
+  const gt = useGT();
+  const clearWords = kinClearChatWords(gt);
   const navigation = useNavigation();
   const { environmentId, orgId, group, personId } = props;
   const { chatId } = group.chat;
@@ -209,6 +216,7 @@ function KinGroupDetails(props: {
   const preview = useAtomCommand(kinClient.clearPreview, { reportFailure: false });
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<KinGroupConfirm | null>(null);
   const title = group.chat.title ?? "Group";
   const muted = mutedNow(group, personId);
 
@@ -269,42 +277,64 @@ function KinGroupDetails(props: {
         ),
     });
 
-  // The confirm says what a doc keeps, so it opens once the host has said.
-  const askClear = () =>
-    void preview({ environmentId, input: { chatId, preview: true } }).then((asked) =>
-      Dialog.confirm({
-        title: KIN_CLEAR_CHAT_TITLE,
-        message: kinClearChatBody(
-          "group",
-          AsyncResult.isSuccess(asked) ? asked.value.keptFiles : undefined,
-          "unknown",
+  // The confirm says what a doc keeps, so it opens once the host has said. While it asks, the
+  // rows are busy, so Delete can't open first and be replaced by this answer.
+  const askClear = async () => {
+    if (busy !== null) return;
+    setBusy("clear");
+    setProblem(null);
+    const asked = await preview({ environmentId, input: { chatId, preview: true } });
+    setBusy(null);
+    if (!AsyncResult.isSuccess(asked)) {
+      setProblem(
+        kinGroupProblem(
+          AsyncResult.isFailure(asked) ? squashAtomCommandFailure(asked) : null,
+          "clear this chat",
         ),
-        confirmText: KIN_CLEAR_CHAT_ACTION,
-        destructive: true,
-        onConfirm: () => {
-          let kept: number | undefined;
-          void change("clear", "clear this chat", () =>
-            clear({ environmentId, input: { chatId } }).then((result) => {
-              if (AsyncResult.isSuccess(result)) kept = result.value.keptFiles;
-              return result;
-            }),
-          ).then((done) => {
-            if (!done) return;
-            // The chat behind this screen is empty; only files a doc kept need saying.
-            const line = kinClearChatKept(kept);
-            if (line !== null) Dialog.alert(KIN_CLEAR_CHAT_DONE, line);
-            navigation.goBack();
-          });
-        },
-      }),
-    );
+      );
+      return;
+    }
+    setConfirming({
+      kind: "clear",
+      chatId,
+      title: clearWords.title,
+      message: clearWords.body(asked.value.keptFiles),
+      confirmText: clearWords.action,
+      onConfirm: () => {
+        let kept: number | undefined;
+        void change("clear", "clear this chat", () =>
+          clear({ environmentId, input: { chatId } }).then((result) => {
+            if (AsyncResult.isSuccess(result)) kept = result.value.keptFiles;
+            return result;
+          }),
+        ).then((done) => {
+          if (!done) return;
+          // The chat behind this screen is empty; only files a doc kept need saying.
+          const line = clearWords.kept(kept);
+          if (line !== null) Dialog.alert(clearWords.done, line);
+          navigation.goBack();
+        });
+      },
+    });
+  };
+
+  // A confirmation holds only while its chat is this one and the person may still do it; once
+  // either changes it is dropped, so it can't come back stale.
+  const current =
+    confirming !== null &&
+    confirming.chatId === chatId &&
+    (confirming.kind === "delete" ? canChange : canClear)
+      ? confirming
+      : null;
+  if (confirming !== null && current === null) setConfirming(null);
 
   const askDelete = () =>
-    Dialog.confirm({
-      title: `Delete ${title}?`,
-      message: KIN_GROUP_FORM.closeDetail,
-      confirmText: "Delete group",
-      destructive: true,
+    setConfirming({
+      kind: "delete",
+      chatId,
+      title: gt`Delete ${{ title }}?`,
+      message: kinDeleteGroupDetail(gt),
+      confirmText: gt`Delete group`,
       onConfirm: () =>
         void change("delete", "delete this group", () =>
           deleteGroup({ environmentId, input: { chatId } }),
@@ -429,10 +459,20 @@ function KinGroupDetails(props: {
           ) : null}
         </ListSection>
       ) : null}
-      {canChange ? (
-        <ListSection footer="Deleting closes the group for everyone in it.">
+      {current !== null ? (
+        <KinInlineConfirm
+          {...current}
+          onConfirm={() => {
+            setConfirming(null);
+            current.onConfirm();
+          }}
+          onCancel={() => setConfirming(null)}
+        />
+      ) : null}
+      {canChange && current === null ? (
+        <ListSection footer={gt`Deleting closes the group for everyone in it.`}>
           <ListActionRow
-            label="Rename group"
+            label={gt`Rename group`}
             icon="pencil"
             loading={busy === "rename"}
             disabled={busy !== null}
@@ -441,18 +481,18 @@ function KinGroupDetails(props: {
           {canClear ? (
             <View className="border-t border-border-subtle">
               <ListActionRow
-                label={KIN_CLEAR_CHAT_ACTION}
+                label={clearWords.action}
                 icon="bubble.left"
                 tone="danger"
                 loading={busy === "clear"}
                 disabled={busy !== null}
-                onPress={askClear}
+                onPress={() => void askClear()}
               />
             </View>
           ) : null}
           <View className="border-t border-border-subtle">
             <ListActionRow
-              label="Delete group"
+              label={gt`Delete group`}
               icon="trash"
               tone="danger"
               loading={busy === "delete"}

@@ -12,6 +12,7 @@ import {
 import { kinDestinations, type KinDestination, type KinPlacesRefused } from "./kinNavigation.ts";
 import { kinSectionOn, type KinListSectionId } from "./kinShell.ts";
 import { msg } from "gt-i18n";
+import type { ConnectionAttemptError } from "../connection/model.ts";
 import { readKinJoinLink, type KinJoinLinkRead } from "@t3tools/shared/kinJoinLink";
 
 /** A join link a teammate gave the app, and the address it points at, shown before joining. */
@@ -171,21 +172,18 @@ export function kinAppShell(input: {
   return input.saved > 0 && input.chatOnly === input.saved ? "chatOnly" : "coding";
 }
 
-/**
- * The host no longer accepts this session: the owner removed the teammate, or it ran out. Only a
- * new join link brings it back, so the app says so instead of retrying.
- */
+/** Only a host rejection of the session itself ends access, not a proof or device failure. */
 export function kinAccessEnded(
   connection: {
     readonly phase: string;
-    readonly lastFailure: { readonly _tag: string; readonly reason: string } | null;
+    readonly lastFailure: ConnectionAttemptError | null;
   } | null,
 ): boolean {
   return (
     connection !== null &&
     connection.phase === "blocked" &&
     connection.lastFailure?._tag === "ConnectionBlockedError" &&
-    connection.lastFailure.reason === "authentication"
+    connection.lastFailure.sessionCredentialRejected === true
   );
 }
 

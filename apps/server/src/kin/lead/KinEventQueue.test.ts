@@ -1,3 +1,4 @@
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   KinAgentId,
@@ -21,6 +22,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { runKinMigrations } from "../persistence/KinMigrations.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { endOfDay } from "../work/recordRows.ts";
 import * as KinWhy from "../why/KinWhy.ts";
@@ -82,8 +84,6 @@ const event = Effect.fn("test.event")(function* (
     finding: "Check",
     itemIds: [],
     routine: "owner_check",
-    pausedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
-    expired: { count: 0, events: [] },
     subject: { type: "reminder", itemId: "reminder" },
     lateByMs: 0,
     recordId: id,
@@ -210,6 +210,41 @@ const claimAt = Effect.fn("test.claimAt")(function* (wakeupId: string) {
 });
 
 describe("KinEventQueue", () => {
+  it.effect("claims the next event after upgrading old resume rows", () =>
+    Effect.gen(function* () {
+      yield* seed();
+      const sql = yield* SqlClient.SqlClient;
+      const queue = yield* KinEventQueue.KinEventQueue;
+      for (const state of ["queued", "claimed", "done"]) {
+        const id = `resume-${state}`;
+        const legacy = {
+          ...(yield* event(id)),
+          _tag: "resume",
+          pausedAt: "2026-11-08T00:00:00.000Z",
+          expired: { count: 0, events: [] },
+        };
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state)
+          VALUES (${id}, 'a', 'lead-a', 'resume', 'P0', ${JSON.stringify(legacy)}, 0, 0, ${state})`;
+      }
+      yield* queue.enqueue(yield* event("next", "chat.message"));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 265`;
+      yield* runKinMigrations();
+      const claim = yield* Effect.scoped(queue.claim(input("after-upgrade"))).pipe(
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("20 seconds");
+      assert.deepStrictEqual(
+        (yield* Fiber.join(claim)).map((one) => one.eventId),
+        ["next"],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT state FROM kin_events WHERE tag = 'resume' ORDER BY event_id`,
+        [{ state: "expired" }, { state: "done" }, { state: "expired" }],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("coalesces a quiet window and leaves later arrivals for a new batch", () =>
     Effect.gen(function* () {
       yield* seed();
@@ -289,7 +324,7 @@ describe("KinEventQueue", () => {
         yield* TestClock.adjust("1 second");
         yield* queue.enqueue(yield* event("chat.message", "chat.message"));
         yield* TestClock.adjust("200 millis");
-        for (const tag of ["widget.action", "resume"]) yield* queue.enqueue(yield* event(tag, tag));
+        yield* queue.enqueue(yield* event("widget.action", "widget.action"));
         yield* TestClock.adjust("200 millis");
         yield* queue.enqueue(yield* event("noisy"));
         // An owner message waits only until its burst has been quiet for 300 ms.
@@ -306,7 +341,6 @@ describe("KinEventQueue", () => {
           events.map((entry) => entry.eventId),
           [
             "chat.message",
-            "resume",
             "widget.action",
             "due",
             "resolved",
@@ -600,6 +634,54 @@ describe("KinEventQueue", () => {
           [],
         );
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each([false, true])("queued budget holds under limits = %s", (limited) =>
+    Effect.gen(function* () {
+      yield* seed();
+      const queue = yield* KinEventQueue.KinEventQueue;
+      const sql = yield* SqlClient.SqlClient;
+      yield* queue.enqueue(yield* event("held-by-budget"));
+      yield* queue.enqueue(yield* event("still-held-by-person"));
+      yield* sql`UPDATE kin_events SET not_before = 120000,
+        budget_deferred = event_id = 'held-by-budget'`;
+      yield* TestClock.setTime(60_000);
+      const next = input("after-restart");
+      const [ready] = yield* queue.readyLeads(next.orgId);
+      if (limited) {
+        assert.strictEqual(ready?.readyAt, 120_000);
+      } else {
+        assert.isAtMost(ready?.readyAt ?? Infinity, 60_000);
+        const claimed = yield* Effect.scoped(queue.claim(next));
+        assert.deepStrictEqual(
+          claimed.map(({ eventId }) => eventId),
+          ["held-by-budget"],
+        );
+      }
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
+  );
+
+  it.effect.each([false, true])("prepare-batch limits enabled = %s", (limited) =>
+    Effect.gen(function* () {
+      yield* seed();
+      const queue = yield* KinEventQueue.KinEventQueue;
+      for (let i = 0; i < 11; i++)
+        yield* queue.enqueue(
+          yield* decodeEvent({
+            _tag: "pulse",
+            orgId: "a",
+            agentId: "lead-a",
+            receivedAt: DateTime.formatIso(DateTime.makeUnsafe(0)),
+            provenance: { _tag: "system" },
+            eventId: `prepare-${i}`,
+            dedupeKey: `prepare:${i}`,
+            factKeys: [`quote_unanswered:${i}`],
+          }),
+        );
+      yield* TestClock.adjust("20 seconds");
+      const claimed = yield* Effect.scoped(queue.claim(input("prepared")));
+      assert.lengthOf(claimed, limited ? 10 : 11);
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
   );
 
   it.effect("holds pause and partial budget deferrals without consuming provider attempts", () =>
@@ -1338,7 +1420,7 @@ describe("KinEventQueue", () => {
           ids(yield* Effect.scoped(queue.claim(input("rest")))),
           quotes.slice(10),
         );
-      }).pipe(Effect.provide(layer)),
+      }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
   );
 
   it.effect("bills to read run alone, and no message is steered into their turn", () =>
@@ -1458,6 +1540,56 @@ describe("KinEventQueue", () => {
       assert.deepStrictEqual(memberClaimed?.provenance, member.provenance);
       assert.strictEqual(memberClaimed?.priority, "P2");
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each([[false], [true]] as const)(
+    "takes a teammate's queued message before an owner's later message (steering: %s)",
+    ([steering]) =>
+      Effect.gen(function* () {
+        yield* seed();
+        const queue = yield* KinEventQueue.KinEventQueue;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+        VALUES ('chat-teammate', 'a', 'team_group', 0, '2026-11-07T00:00:00.000Z')`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('teammate', 'a', 'teammate', 'Teammate', '2026-11-07T00:00:00.000Z')`;
+        yield* ownerPosts("busy", "text");
+        yield* queue.enqueue(yield* event("busy", "chat.message"));
+        yield* TestClock.adjust("300 millis");
+        const active = input("busy");
+        yield* Effect.scoped(queue.claim(active));
+        yield* sql`UPDATE kin_wakeups SET run_id = 'run' WHERE wakeup_id = 'busy'`;
+
+        yield* ownerPosts("teammate-first", "text", "chat-teammate", "teammate");
+        yield* queue.enqueue(
+          yield* decodeEvent({
+            ...(yield* event("teammate-first", "chat.message")),
+            chatId: "chat-teammate",
+            receivedAt: DateTime.formatIso(yield* DateTime.now),
+            provenance: { _tag: "human", personId: "teammate", memberId: "chat-teammate-teammate" },
+          }),
+        );
+        yield* TestClock.adjust("1 second");
+        yield* ownerPosts("owner-second", "text");
+        yield* queue.enqueue(yield* event("owner-second", "chat.message"));
+        const steered = steering ? yield* queue.steer(active) : [];
+        yield* finish("busy");
+        yield* TestClock.adjust("300 millis");
+        const next = yield* Effect.scoped(queue.claim(input("next")));
+        assert.deepStrictEqual(
+          {
+            steers: steered.map((entry) => entry.eventId),
+            next: next.map((entry) => entry.eventId),
+          },
+          { steers: [], next: ["teammate-first"] },
+        );
+        yield* finish("next");
+        const owner = yield* Effect.scoped(queue.claim(input("after")));
+        assert.deepStrictEqual(
+          owner.map((entry) => [entry.eventId, entry.priority]),
+          [["owner-second", "P0"]],
+        );
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("leaves a later message queued after a person's Stop, including on restart", () =>
@@ -1611,7 +1743,36 @@ describe("KinEventQueue", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("retries failed provider runs soon, then after a quarter hour, then fails them", () =>
+  it.effect.each([false, true])("transient read retry cap enabled = %s", (limited) =>
+    Effect.gen(function* () {
+      yield* seed();
+      const queue = yield* KinEventQueue.KinEventQueue;
+      const sql = yield* SqlClient.SqlClient;
+      yield* queue.enqueue(yield* event("transient-read"));
+      yield* TestClock.adjust("20 seconds");
+      for (const attempt of [1, 2]) {
+        const receipt = input(`read-${attempt}`);
+        assert.lengthOf(yield* Effect.scoped(queue.claim(receipt)), 1);
+        const result = yield* queue.release({
+          ...receipt,
+          attemptLimit: "read",
+          countAttempt: true,
+        });
+        assert.deepStrictEqual(
+          result.failedEventIds,
+          attempt === 2 ? [KinEventId.make("transient-read")] : [],
+        );
+        assert.deepStrictEqual(
+          yield* sql`SELECT json_extract(json, '$._readRetried') AS marker
+            FROM kin_events WHERE event_id = 'transient-read'`,
+          [{ marker: 1 }],
+        );
+        yield* TestClock.adjust("5 minutes");
+      }
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
+  );
+
+  it.effect.each([true, false])("retry caps enabled = %s", (limited) =>
     Effect.gen(function* () {
       yield* seed();
       const queue = yield* KinEventQueue.KinEventQueue;
@@ -1622,6 +1783,7 @@ describe("KinEventQueue", () => {
         yield* TestClock.adjust("20 seconds");
         // A counted release still fails its third; a failed or timed-out run its fourth.
         const last = mode === "release" ? 3 : 4;
+        const capped = (attempt: number) => attempt === last;
         for (let attempt = 1; attempt <= last; attempt++) {
           const claimInput = input(`${id}-${attempt}`);
           yield* Effect.scoped(queue.claim(claimInput));
@@ -1637,9 +1799,9 @@ describe("KinEventQueue", () => {
           const terminal = yield* failed;
           assert.deepStrictEqual(
             terminal.failedEventIds,
-            attempt === last ? [KinEventId.make(id)] : [],
+            capped(attempt) ? [KinEventId.make(id)] : [],
           );
-          if ("retried" in terminal) assert.strictEqual(terminal.retried, attempt === last ? 0 : 1);
+          if ("retried" in terminal) assert.strictEqual(terminal.retried, capped(attempt) ? 0 : 1);
           assert.deepStrictEqual((yield* failed).failedEventIds, []);
           const now = yield* Clock.currentTimeMillis;
           // A run that showed nothing retries soon; a counted release keeps its five minutes.
@@ -1655,13 +1817,13 @@ describe("KinEventQueue", () => {
             yield* sql`SELECT state, attempts, not_before FROM kin_events WHERE event_id = ${id}`,
             [
               {
-                state: attempt === last ? "failed" : "queued",
+                state: capped(attempt) ? "failed" : "queued",
                 attempts: attempt,
                 not_before: now + delay,
               },
             ],
           );
-          if (attempt < last) {
+          if (!capped(attempt)) {
             const retry = yield* Effect.scoped(queue.claim(input(`${id}-early-${attempt}`))).pipe(
               Effect.forkChild,
             );
@@ -1706,7 +1868,7 @@ describe("KinEventQueue", () => {
         Effect.flip,
       );
       assert.strictEqual(invalid._tag, "PersistenceDecodeError");
-    }).pipe(Effect.provide(layer)),
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
   );
 
   it.effect(

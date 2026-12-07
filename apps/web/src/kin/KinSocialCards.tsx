@@ -1,3 +1,4 @@
+import { kinAttachmentDisplayUrl } from "@t3tools/client-runtime/kin/kinAttachments";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import type { KinCardNotice } from "@t3tools/client-runtime/kin/kinDeferralPresentation";
 import {
@@ -74,6 +75,7 @@ function MediaThumb(props: {
       : [],
   );
   const [failed, setFailed] = useState(false);
+  const [failedTile, setFailedTile] = useState<string | null>(null);
   const box = props.size === "small" ? "size-16 shrink-0" : "h-40 w-full max-w-xs self-start";
   if (!image || failed || src == null)
     return (
@@ -86,15 +88,21 @@ function MediaThumb(props: {
         <span className="line-clamp-3 break-all">{media.name}</span>
       </div>
     );
+  const displaySrc = kinAttachmentDisplayUrl(
+    src,
+    media.mimeType,
+    props.size === "small" ? "tile" : "original",
+    failedTile,
+  );
   return (
     <div className={cn(box, "overflow-hidden rounded-md border border-border bg-image-ground")}>
       <AttachmentImage
         name={media.name}
         mimeType={media.mimeType}
-        src={src}
+        src={displaySrc}
         alt={KIN_SOCIAL_COPY.postPicture(media.name)}
         decoding="async"
-        onError={() => setFailed(true)}
+        onError={() => (displaySrc === src ? setFailed(true) : setFailedTile(src))}
         className="size-full object-cover"
       />
     </div>

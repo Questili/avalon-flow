@@ -1,3 +1,4 @@
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { KinAgentId, KinChatError, KinPersonId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -40,7 +41,7 @@ const person = (personId: string) => [
 const asOwner = person(owner);
 const isKinError = Schema.is(KinChatError);
 
-const harness = () => {
+const harness = (limited = true) => {
   const fake = makeFakeImageVendor();
   const keys = new Map<string, Redacted.Redacted<string>>();
   const stored: Array<{ readonly orgId: string; readonly sha256: string; readonly bytes: number }> =
@@ -93,7 +94,7 @@ const harness = () => {
   const run = <A, E>(body: Effect.Effect<A, E, Layer.Success<typeof layer>>) =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW);
-      return yield* body.pipe(Effect.provide(layer));
+      return yield* body.pipe(withWorkLimitsForTest(limited), Effect.provide(layer));
     });
   return { fake, keys, stored, storage, logs, run };
 };
@@ -395,15 +396,23 @@ describe("KinPictures", () => {
     );
   });
 
-  it.effect("makes only what is left of the limit, and says so", () => {
-    const { run } = harness();
+  it.effect.each([true, false])("monthly picture limit enabled = %s", (limited) => {
+    const { run } = harness(limited);
     return run(
       Effect.gen(function* () {
         yield* setUp;
         yield* connect(5);
         yield* madeRows(3);
         const made = yield* ask({ count: 4, size: "landscape" });
-        assert.strictEqual(made._tag === "made" ? made.files.length : 0, 2);
+        assert.strictEqual(made._tag === "made" ? made.files.length : 0, limited ? 2 : 4);
+        assert.include(yield* (yield* KinPictures).get(asOwner, { orgId }), {
+          usedThisMonth: limited ? 5 : 7,
+          limitsOn: limited,
+        });
+        if (!limited) {
+          assert.deepStrictEqual(yield* notices, []);
+          return;
+        }
         assert.strictEqual(
           made._tag === "made" ? made.note : null,
           "Made at 1536×1024, the picture service's nearest size to landscape (1920×1080). Only 2 of this month's 5 pictures were left, so Avalon Flow made 2.",

@@ -2,10 +2,7 @@ import type { KinMessage, KinMessageLinkTarget } from "@t3tools/contracts";
 
 const KIN_REPLY_BUTTONS_MAX = 3;
 
-export const KIN_REPLY_BUTTONS = {
-  label: "Open what this reply names",
-  open: (text: string) => `Open ${text}`,
-} as const;
+const openLabel = (text: string) => `Open ${text}`;
 
 export interface KinReplyButton {
   /** Stable per target, for React keys. */
@@ -66,7 +63,7 @@ export function kinReplyButtons(
     seen.add(id);
     buttons.push({
       id,
-      label: KIN_REPLY_BUTTONS.open(link.text),
+      label: openLabel(link.text),
       note: link.note,
       to: link.to,
       rank,

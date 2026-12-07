@@ -86,6 +86,10 @@ const PLAIN_LINK = /^kin-link:(\d{1,3})$/;
 export type KinLinkHref = "context" | "plain";
 const FENCED = /^\s{0,3}(```|~~~)[^\n]*\n[\s\S]*?(?:^\s{0,3}\1[^\n]*$|(?![\s\S]))/gm;
 const INLINE_CODE = /`[^`\n]*`/g;
+// A block indented four spaces after a blank line, a heading or a rule is drawn as code, where a
+// link shows as raw text. The heading or rule above it is not part of it.
+const INDENTED_CODE =
+  /(?:^|\n[ \t]*\n|(?<=(?:^|\n) {0,3}(?:#{1,6}(?:[ \t][^\n]*)?|(?:[-*_][ \t]*){3,}))\n)(?: {4}|\t)[^\n]*(?:\n(?:(?: {4}|\t)[^\n]*|[ \t]*(?=\n(?: {4}|\t))))*/g;
 const MARKDOWN_LINK = /!?\[[^\]\n]*\]\([^)\n]*\)/g;
 const BARE_URL = /<?https?:\/\/[^\s<>()]+>?/g;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -119,8 +123,24 @@ export function kinLinkedMarkdown(
   href: KinLinkHref = "context",
 ) {
   if (links === undefined || links.length === 0) return body;
+  let out = "";
+  let from = 0;
+  for (const one of placeLinks(body, links)) {
+    const target =
+      href === "plain"
+        ? `${LINK_KIND}:${one.index}`
+        : formatComposerContextHref(LINK_KIND, ComposerContextId.make(String(one.index)));
+    const written = body.slice(one.at, one.end);
+    out += `${body.slice(from, one.at)}[${linkLabel(links[one.index]!, written)}](${target})`;
+    from = one.end;
+  }
+  return out + body.slice(from);
+}
+
+/** Where each link goes: the first place its text is written outside code and links. */
+function placeLinks(body: string, links: ReadonlyArray<KinMessageLink>) {
   const taken: Array<{ at: number; end: number; index: number }> = [];
-  for (const pattern of [FENCED, INLINE_CODE, MARKDOWN_LINK, BARE_URL])
+  for (const pattern of [FENCED, INDENTED_CODE, INLINE_CODE, MARKDOWN_LINK, BARE_URL])
     for (const match of body.matchAll(pattern))
       taken.push({ at: match.index, end: match.index + match[0].length, index: -1 });
   const free = (at: number, end: number) => taken.every((one) => end <= one.at || at >= one.end);
@@ -137,18 +157,7 @@ export function kinLinkedMarkdown(
       break;
     }
   }
-  let out = "";
-  let from = 0;
-  for (const one of taken.filter((t) => t.index >= 0).sort((a, b) => a.at - b.at)) {
-    const target =
-      href === "plain"
-        ? `${LINK_KIND}:${one.index}`
-        : formatComposerContextHref(LINK_KIND, ComposerContextId.make(String(one.index)));
-    const written = body.slice(one.at, one.end);
-    out += `${body.slice(from, one.at)}[${linkLabel(links[one.index]!, written)}](${target})`;
-    from = one.end;
-  }
-  return out + body.slice(from);
+  return taken.filter((one) => one.index >= 0).sort((a, b) => a.at - b.at);
 }
 
 /** The link an in-app href made by `kinLinkedMarkdown` stands for, or null for any other href. */

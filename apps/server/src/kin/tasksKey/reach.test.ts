@@ -502,9 +502,12 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.chat.working": "not a person action (screens only: live 'agent is working' line)",
   "kin.chat.subscribe": "not a person action (screens only: live chat stream)",
   "kin.chat.history": ["read_chat", "get_agent_reply", "list_needs_you"],
+  "kin.messages.retry":
+    "stays in the app: 1 (one failed reply line; ask_agent starts a fresh request)",
   "kin.messages.send": ["ask_agent", "send_message"],
   "kin.messages.markRead": "not a person action (screens only: read receipts)",
   "kin.asks.get": ["read_chat", "list_needs_you"],
+  "kin.asks.dismissAll": "stays in the app: 1 (tapping a card)",
   "kin.widgets.act": "stays in the app: 1 (tapping a card)",
   "kin.messages.react":
     "stays in the app: 1 (tapping a card) (a reaction is an answer to an agent's ask)",

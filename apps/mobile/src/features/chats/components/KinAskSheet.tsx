@@ -2,16 +2,23 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, KinAskId, KinPersonId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { ScrollView, View } from "react-native";
+import { kinChoiceCardView } from "@t3tools/client-runtime/kin/kinChoicePresentation";
+import { useGT } from "gt-react-native";
+import { useRef, useState, type ComponentRef } from "react";
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { Sheet } from "../../../components/ui/Sheet";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { kinClient } from "../state/kinClient";
 import { KIN_ASK_PHONE_COPY } from "../widgets/KinAskBlocks";
 import { KinWidgetView } from "../widgets/KinWidgetView";
 import { KinLoadFailed } from "./KinLoadFailed";
+import { useKinTextGrows } from "./kinTextGrows";
+import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 /**
  * An ask's whole card in a sheet, read by id from the host when the sheet opens and never kept
@@ -28,6 +35,7 @@ export function KinAskSheet(props: {
   /** After a tap on the card, such as reading Waiting on you again. */
   readonly onTapped?: () => void;
 }) {
+  const bottomInset = useUnadjustedBottomInset();
   const read = kinClient.askCard({
     environmentId: props.environmentId,
     input:
@@ -36,36 +44,126 @@ export function KinAskSheet(props: {
   const result = useAtomValue(read);
   const card = Option.getOrNull(AsyncResult.value(result));
   const reread = () => appAtomRegistry.refresh(read);
+  // Set larger, a long ask's answers and Dismiss scroll far below its question, so the question
+  // stays pinned over them here (only here: a chat shows the card at its own length).
+  const grows = useKinTextGrows();
+  const question =
+    grows && card?.kind === "card" ? (kinChoiceCardView(card.ask.widget)?.question ?? null) : null;
+  // A sticky row pins to the scroll view's top edge, which under the translucent sheet header is
+  // behind it. Measured once at rest, the header's overlap moves the scroll view below it instead.
+  const frame = useRef<ComponentRef<typeof View>>(null);
+  const [barOverlap, setBarOverlap] = useState<number | null>(null);
+  const measureOverlap = (pin: ComponentRef<typeof View>, offset: number) => {
+    if (barOverlap !== null) return;
+    frame.current?.measureInWindow((_x, frameTop) =>
+      pin.measureInWindow((_px, pinTop) => {
+        const overlap = Math.round(pinTop - frameTop - offset);
+        if (overlap > 0) setBarOverlap(overlap);
+      }),
+    );
+  };
   return (
     <Sheet title={KIN_ASK_PHONE_COPY.sheetTitle} onClose={props.onClose}>
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        contentContainerClassName="px-4 pt-2 pb-10"
+      <View
+        ref={frame}
+        collapsable={false}
+        className="flex-1"
+        style={barOverlap === null ? undefined : { paddingTop: barOverlap }}
       >
-        {card?.kind === "card" ? (
-          <KinWidgetView
-            widget={card.ask.widget}
-            environmentId={props.environmentId}
-            viewerPersonId={props.viewerPersonId}
-            onOpenLink={props.onOpenLink}
-            onTapped={() => {
-              reread();
-              props.onTapped?.();
-            }}
-          />
-        ) : card?.kind === "line" ? (
-          <Text textRole="footnote" className="px-1 py-4 text-foreground-muted">
-            {KIN_ASK_PHONE_COPY.notYours}
-          </Text>
-        ) : AsyncResult.isFailure(result) ? (
-          <KinLoadFailed title={KIN_ASK_PHONE_COPY.loadFailed} cause={result} onRetry={reread} />
-        ) : (
-          <View className="items-center py-8">
-            <AppActivityIndicator />
-          </View>
-        )}
-      </ScrollView>
+        <ScreenScrollView
+          contentInsetAdjustmentBehavior={barOverlap === null ? "automatic" : "never"}
+          keyboardShouldPersistTaps="handled"
+          contentContainerClassName="px-4 pt-2"
+          contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
+          {...(question === null ? {} : { stickyHeaderIndices: [0] })}
+        >
+          {question === null ? null : (
+            <KinPinnedQuestion question={question} onPlaced={measureOverlap} />
+          )}
+          {card?.kind === "card" ? (
+            <KinWidgetView
+              widget={card.ask.widget}
+              environmentId={props.environmentId}
+              viewerPersonId={props.viewerPersonId}
+              onOpenLink={props.onOpenLink}
+              onTapped={() => {
+                reread();
+                props.onTapped?.();
+              }}
+            />
+          ) : card?.kind === "line" ? (
+            <Text textRole="footnote" className="px-1 py-4 text-foreground-muted">
+              {KIN_ASK_PHONE_COPY.notYours}
+            </Text>
+          ) : AsyncResult.isFailure(result) ? (
+            // A card, not a centred page: in a half-height sheet Try again stays in the first view.
+            <KinLoadFailed
+              title={KIN_ASK_PHONE_COPY.loadFailed}
+              cause={result}
+              onRetry={reread}
+              variant="sheet"
+            />
+          ) : (
+            <View className="items-center py-8">
+              <AppActivityIndicator />
+            </View>
+          )}
+        </ScreenScrollView>
+      </View>
     </Sheet>
+  );
+}
+
+/**
+ * The ask's question kept over its answers as they scroll: two lines, and a tap shows it whole
+ * (up to a third of the screen, scrolling inside), so a clause that tells two asks apart is never
+ * out of reach while an answer is.
+ */
+function KinPinnedQuestion(props: {
+  readonly question: string;
+  readonly onPlaced: (pin: ComponentRef<typeof View>, offset: number) => void;
+}) {
+  const gt = useGT();
+  const [whole, setWhole] = useState(false);
+  const { height } = useWindowDimensions();
+  const pin = useRef<ComponentRef<typeof View>>(null);
+  return (
+    <Pressable
+      ref={pin}
+      onLayout={(event) => {
+        if (pin.current !== null) props.onPlaced(pin.current, event.nativeEvent.layout.y);
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={props.question}
+      accessibilityHint={whole ? gt`Shows two lines of the question` : gt`Shows the whole question`}
+      accessibilityState={{ expanded: whole }}
+      onPress={() => setWhole(!whole)}
+      className="-mx-4 min-h-11 flex-row items-start gap-2 border-b border-border-subtle bg-sheet-solid px-5 py-2"
+    >
+      {whole ? (
+        <ScrollView
+          nestedScrollEnabled
+          className="min-w-0 flex-1"
+          style={{ maxHeight: height / 3 }}
+        >
+          <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
+            {props.question}
+          </Text>
+        </ScrollView>
+      ) : (
+        <Text
+          textRole="footnote"
+          numberOfLines={2}
+          className="min-w-0 flex-1 font-t3-medium text-foreground-secondary"
+        >
+          {props.question}
+        </Text>
+      )}
+      <SymbolView
+        name={whole ? "chevron.up" : "chevron.down"}
+        size={14}
+        tintColorClassName="accent-icon-muted"
+      />
+    </Pressable>
   );
 }

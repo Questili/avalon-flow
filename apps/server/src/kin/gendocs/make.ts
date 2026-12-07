@@ -23,6 +23,7 @@ import { dayIn, formatMoney } from "../work/money.ts";
 import { isOwnerOnly, ownerZone, type RecordRow } from "../work/recordRows.ts";
 import { priceDraft, pricedByDocuments, unpriced } from "./amounts.ts";
 import { gatherFacts, jobSensitive } from "./facts.ts";
+import { InvoiceDetails, printedInvoiceDetails } from "./invoiceDetails.ts";
 import { issuedNumber } from "./numbering.ts";
 import { computeData, type TaxRegime } from "./compute.ts";
 import {
@@ -62,6 +63,8 @@ export type Requester =
 export type MakeRequest = {
   readonly orgId: KinOrgId;
   readonly recipe: string;
+  /** When the person picked an earlier invoice, keep its layout through draft and issue. */
+  readonly recipeCommit?: string;
   readonly entry: string | undefined;
   /** Only the recipe's inputs that are the requester's; never a figure Kin stores. */
   readonly given: Readonly<Record<string, unknown>>;
@@ -99,6 +102,8 @@ export type Made = {
 const Stored = Schema.fromJsonString(
   Schema.Struct({
     draft: Schema.Boolean,
+    pinnedRecipe: Schema.optional(Schema.Literal(true)),
+    companyDetails: Schema.optional(InvoiceDetails),
     documents: Schema.Array(
       Schema.Struct({
         recordId: Schema.String,
@@ -310,6 +315,7 @@ export const makeDocument = Effect.fn("KinDocMaker.make")(function* (request: Ma
   const fingerprint = sha256(
     stableStringify({
       recipe: request.recipe,
+      ...(request.recipeCommit === undefined ? {} : { recipeCommit: request.recipeCommit }),
       entry: request.entry ?? null,
       given,
       // Only when set, so a request made before docs could be named keeps its fingerprint.
@@ -349,7 +355,7 @@ export const makeDocument = Effect.fn("KinDocMaker.make")(function* (request: Ma
       written: [],
     } satisfies Made;
 
-  const recipes = yield* workspace.recipes(request.orgId);
+  const recipes = yield* workspace.recipes(request.orgId, request.recipeCommit);
   const recipe = recipes.find((one) => one.name === request.recipe);
   if (recipe === undefined)
     return yield* new KinChatError({
@@ -492,8 +498,17 @@ export const makeDocument = Effect.fn("KinDocMaker.make")(function* (request: Ma
           version: filed.version.version,
         });
       }
+      const companyDetails =
+        final.entry?.registerId === "invoices" && final.number !== null
+          ? printedInvoiceDetails(recipe, final.inputs)
+          : undefined;
       yield* sql`UPDATE kin_doc_jobs SET collected_at = ${now},
-          outcome_json = ${yield* encodeStored({ draft: final.draft, documents })}
+          outcome_json = ${yield* encodeStored({
+            draft: final.draft,
+            documents,
+            ...(companyDetails === undefined ? {} : { companyDetails }),
+            ...(request.recipeCommit === undefined ? {} : { pinnedRecipe: true as const }),
+          })}
         WHERE org_id = ${request.orgId} AND worker_id = ${jobId}`;
       if (final.entry !== undefined && issuable(recipe))
         yield* priceDraft(request.orgId, requester.writer, final.entry.key, final.priced);
@@ -534,8 +549,10 @@ export const remakeForEntry = Effect.fn("KinDocMaker.remake")(function* (input: 
     givenJson: string;
     title: string;
     docOrigin: string;
-  }>`SELECT recipe, given_json AS "givenJson", title, doc_origin AS "docOrigin" FROM (
-      SELECT recipe, given_json, title, doc_origin, ROW_NUMBER() OVER (
+    recipeCommit: string | null;
+  }>`SELECT recipe, given_json AS "givenJson", title, doc_origin AS "docOrigin",
+      CASE WHEN json_extract(outcome_json, '$.pinnedRecipe') = 1 THEN recipe_commit END AS "recipeCommit" FROM (
+      SELECT recipe, recipe_commit, outcome_json, given_json, title, doc_origin, ROW_NUMBER() OVER (
         PARTITION BY doc_origin ORDER BY created_at DESC, worker_id DESC) AS latest
       FROM kin_doc_jobs
       WHERE org_id = ${input.orgId} AND entry_record_id = ${entry.recordId}
@@ -552,6 +569,7 @@ export const remakeForEntry = Effect.fn("KinDocMaker.remake")(function* (input: 
     const made = yield* makeDocument({
       orgId: input.orgId,
       recipe: row.recipe,
+      ...(row.recipeCommit === null ? {} : { recipeCommit: row.recipeCommit }),
       entry: entry.key,
       given: given._tag === "Some" ? given.value : {},
       title: row.title,

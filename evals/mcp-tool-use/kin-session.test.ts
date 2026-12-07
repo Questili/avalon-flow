@@ -13,6 +13,7 @@ import {
   TURN_DIVIDER,
 } from "../../apps/server/src/kin/lead/LeadPrompt.ts";
 import * as Kin from "./kin.ts";
+import { isCore, kinExposure } from "../../apps/server/src/kin/lead/toolCatalog.ts";
 import { fillKinRules, kinInstructions, kinLegacyHeaderPlace, kinSessionSplit } from "./kin.ts";
 import { buildBase, buildMessages, makeSample, McpToolUseCase, requestBody } from "./run.ts";
 import {
@@ -104,7 +105,11 @@ it("sends each real carry seed as one session request that carries its earlier t
     assert.deepEqual(
       blocks.filter(({ type }) => type === "tool_use").map(({ name, input }) => ({ name, input })),
       earlier.flatMap(({ toolCalls = [] }) =>
-        toolCalls.map(({ tool, input }) => ({ name: `mcp__t3-code__${tool}`, input })),
+        toolCalls.map(({ tool, input }) =>
+          isCore(tool)
+            ? { name: `mcp__t3-code__${tool}`, input }
+            : { name: "mcp__t3-code__tool_call", input: { name: tool, arguments: input } },
+        ),
       ),
       `${seed.id}: earlier tool calls`,
     );
@@ -177,8 +182,6 @@ const carryCase: McpToolUseCase = {
 };
 const txt = (text: string) => ({ type: "text", text });
 const date = txt("Today's date is 2026-11-26.");
-const instructionText = kinInstructions("owner", "claudeAgent").text;
-const markedInstructions = { ...txt(instructionText), cache_control: KIN_SESSION_CACHE };
 const caseBase = (kinPlacement?: "system" | "first_block") => ({
   ...buildBase(
     {
@@ -200,17 +203,20 @@ const caseBase = (kinPlacement?: "system" | "first_block") => ({
       keepUserInstructions: false,
     },
   ),
-  deferredAnnouncement: "The deferred tools list.",
   environment: { cwd: "/home/user/app", platform: "linux", date: "2026-11-26" },
   reminders: [],
 });
+const instructionText = Kin.indexedInstructions(
+  kinInstructions("owner", "claudeAgent").text,
+  caseBase().t3,
+);
+const markedInstructions = { ...txt(instructionText), cache_control: KIN_SESSION_CACHE };
 const harness = (withDate: boolean) => ({
   role: "system" as const,
   content: [
     txt(
       [
         "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: /home/user/app\n - Platform: linux",
-        "The deferred tools list.",
         "<total_tokens>15000000 tokens left</total_tokens>",
         ...(withDate ? [date.text] : []),
       ].join("\n\n"),
@@ -280,31 +286,9 @@ it("replays only the last wake in legacy and the real earlier tool blocks in ses
       content: [
         {
           type: "tool_use",
-          id: "toolu_prior_1",
-          name: "ToolSearch",
-          input: { query: "select:mcp__t3-code__record_comment", max_results: 1 },
-        },
-      ],
-    },
-    {
-      role: "user",
-      content: [
-        {
-          type: "tool_result",
-          tool_use_id: "toolu_prior_1",
-          content: [{ type: "tool_reference", tool_name: "mcp__t3-code__record_comment" }],
-        },
-        txt("Tool loaded."),
-      ],
-    },
-    {
-      role: "assistant",
-      content: [
-        {
-          type: "tool_use",
           id: "toolu_prior_0",
-          name: "mcp__t3-code__record_comment",
-          input: { key: "INV-7", text: "Checked" },
+          name: "mcp__t3-code__tool_call",
+          input: { name: "record_comment", arguments: { key: "INV-7", text: "Checked" } },
         },
       ],
     },
@@ -568,50 +552,37 @@ const ownerFirstRequest = (effort?: string) =>
     ).toString(),
   );
 
-it("puts the Kin deferred names in the Environment system message after the wake", () => {
+it("keeps the catalog in the leading instruction block, before the wake", () => {
   const { messages } = ownerFirstRequest();
-  assert.equal(messages.at(-2).role, "user");
-  assert.notInclude(JSON.stringify(messages.at(-2)), "The following deferred tools");
-  assert.equal(messages.at(-1).role, "system");
-  const content = JSON.stringify(messages.at(-1).content);
-  assert.match(
-    content,
-    /# Environment.*The following deferred tools.*<total_tokens>.*Today's date/s,
-  );
+  const owner = messages.find(({ role }: { role: string }) => role === "user");
+  assert.include(JSON.stringify(owner.content[0]), "# Tools by name");
+  assert.notInclude(JSON.stringify(messages.at(-1)), "The following deferred tools");
 });
 
-it("advertises ToolSearch and owner native tools by their real names", () => {
+it("advertises the fixed proxy and owner native tools, not native ToolSearch", () => {
   const { tools } = ownerFirstRequest();
-  assert.includeMembers(
-    tools.map(({ name }: { name: string }) => name),
-    ["Bash", "Edit", "Read", "Write", "ToolSearch"],
-  );
-  assert.notMatch(
-    JSON.stringify(tools.map(({ name }: { name: string }) => name)),
-    /mcp__select_sight__/,
-  );
-});
-
-it("describes ToolSearch as finding names in a system message", () => {
-  const { tools } = ownerFirstRequest();
-  const tool = tools.find(({ name }: { name: string }) => name.endsWith("ToolSearch"));
-  assert.include(tool.description, "Deferred tools appear by name in a message from the system.");
+  const names = tools.map(({ name }: { name: string }) => name);
+  assert.includeMembers(names, [
+    "Bash",
+    "Edit",
+    "Read",
+    "Write",
+    "mcp__t3-code__tool_search",
+    "mcp__t3-code__tool_call",
+  ]);
+  assert.notInclude(names, "ToolSearch");
+  assert.notInclude(names, "mcp__t3-code__delegate_task");
 });
 
 it("sorts the actual owner inventory and omits tools of unconnected or engineering seats", () => {
   const { messages } = ownerFirstRequest();
-  const deferred = messages
-    .flatMap(({ content }: { content: Array<{ text: string }> }) =>
-      content.flatMap(
-        ({ text }) => text.match(/(?:^|\n)(?:Web\w+|mcp__t3-code__\w+)(?=\n)/g) ?? [],
-      ),
-    )
-    .map((line: string) => line.trim());
-  assert.includeMembers(deferred, ["WebSearch", "mcp__t3-code__delegate_task"]);
+  const owner = messages.find(({ role }: { role: string }) => role === "user");
+  const deferred: string[] = owner.content[0].text.split("# Tools by name\n")[1].split("\n");
+  assert.isTrue(deferred.some((line) => line.startsWith("delegate_task: ")));
   assert.deepEqual(deferred, [...deferred].sort());
   assert.notMatch(
     deferred.join("\n"),
-    /mcp__t3-code__(?:kin_github_|device_|preview_|watch_pull_request|t3_worktree_|t3_project_create)/,
+    /^(?:kin_github_|device_|preview_|watch_pull_request|t3_worktree_|t3_project_create)/m,
   );
 });
 
@@ -628,29 +599,13 @@ it("lets the run override Kin's default effort", () => {
   assert.equal(ownerFirstRequest("low").output_config.effort, "low");
 });
 
-it("uses the thirteen-tool Claude owner core, keeps WebSearch deferred, and drops WebFetch", () => {
-  const { tools, messages } = ownerFirstRequest();
+it("advertises only the shared MCP core, plus allowed native tools", () => {
+  const { tools } = ownerFirstRequest();
+  const names = tools.map(({ name }: { name: string }) => name);
   assert.sameMembers(
-    tools
-      .map(({ name }: { name: string }) => name)
-      .filter((name: string) => name.startsWith("mcp__t3-code__")),
-    [
-      "record_update",
-      "record_assign",
-      "kin_relay",
-      "kin_defer",
-      "records_query",
-      "record_get",
-      "docs_search",
-      "client_read",
-      "doc_create",
-      "record_create",
-      "kin_ask",
-      "kin_send",
-      "kin_skip",
-    ].map((name) => `mcp__t3-code__${name}`),
+    names.filter((name: string) => name.startsWith("mcp__t3-code__")),
+    [...kinExposure.directTools].map((name) => `mcp__t3-code__${name}`),
   );
-  const announcement = String(messages.at(-1).content[0]?.text).split("\n");
-  assert.include(announcement, "WebSearch");
-  assert.notInclude(announcement, "WebFetch");
+  assert.include(names, "WebSearch");
+  assert.notInclude(names, "WebFetch");
 });

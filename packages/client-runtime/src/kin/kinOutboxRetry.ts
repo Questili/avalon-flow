@@ -8,8 +8,11 @@ const KIN_RETRY_MAX_MS = 60_000;
  * session sends at once and starts over at 5 s; nothing is scheduled in the background.
  */
 export function createKinOutboxRetry(options: {
-  /** Delivers what's waiting; resolves true while a connected environment still has sends left. */
-  readonly deliver: () => Promise<boolean>;
+  /**
+   * Delivers what's waiting; resolves true while a connected environment still has sends left.
+   * `fresh`: a new session or the app's return, where sends that stopped trying get another go.
+   */
+  readonly deliver: (fresh: boolean) => Promise<boolean>;
   readonly isForeground: () => boolean;
 }) {
   let delay = KIN_RETRY_BASE_MS;
@@ -22,9 +25,9 @@ export function createKinOutboxRetry(options: {
     timer = null;
   };
 
-  const attempt = async (retrying: boolean): Promise<void> => {
+  const attempt = async (retrying: boolean, fresh = false): Promise<void> => {
     cancel();
-    const stillWaiting = await options.deliver();
+    const stillWaiting = await options.deliver(fresh);
     if (!stillWaiting) {
       delay = KIN_RETRY_BASE_MS;
       return;
@@ -39,7 +42,7 @@ export function createKinOutboxRetry(options: {
 
   const restart = () => {
     delay = KIN_RETRY_BASE_MS;
-    return attempt(false);
+    return attempt(false, true);
   };
 
   return {

@@ -7,16 +7,40 @@ import {
   KinPersonId,
   type KinChatMembersResult,
 } from "@t3tools/contracts";
-import type { ReactNode } from "react";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
-const { state, box, label } = vi.hoisted(() => ({
-  state: { group: null as unknown, ownerLevel: true, personId: "cole" },
+const { state, box, label, atoms } = vi.hoisted(() => ({
+  atoms: {
+    version: 0,
+    listeners: new Set<() => void>(),
+    subscribe(listener: () => void) {
+      atoms.listeners.add(listener);
+      return () => atoms.listeners.delete(listener);
+    },
+    changed() {
+      atoms.version += 1;
+      for (const listener of atoms.listeners) listener();
+    },
+  },
+  state: {
+    group: null as unknown,
+    ownerLevel: true,
+    personId: "cole",
+    /** Permission atoms by command name; any not listed is allowed. */
+    perms: {} as Record<string, boolean>,
+    commands: {} as Record<string, (input: unknown) => Promise<unknown>>,
+  },
   box: ({ children }: Props) => <div>{children}</div>,
-  label: ({ label: text }: Props) => <button type="button">{String(text)}</button>,
+  label: ({ label: text, onPress, disabled }: Props) => (
+    <button type="button" disabled={disabled === true} onClick={onPress as () => void}>
+      {String(text)}
+    </button>
+  ),
 }));
 
 vi.mock("react-native", () => ({ View: ({ children }: Props) => <div>{children}</div> }));
@@ -25,10 +49,22 @@ vi.mock("@react-navigation/native", () => ({
 }));
 vi.mock("@effect/atom-react", async () => {
   const { AsyncResult } = await import("effect/reactivity");
+  const { useSyncExternalStore } = await import("react");
   return {
     useAtomRefresh: () => () => {},
-    useAtomValue: (atom: { readonly read?: "members" }) =>
-      atom.read === "members" ? AsyncResult.success(state.group) : true,
+    // Subscribed like a real atom, so `changed()` re-renders the readers it reaches.
+    useAtomValue: (atom: { readonly read?: "members"; readonly perm?: string }) => {
+      useSyncExternalStore(
+        atoms.subscribe,
+        () => atoms.version,
+        () => atoms.version,
+      );
+      return atom.read === "members"
+        ? AsyncResult.success(state.group)
+        : atom.perm === undefined
+          ? true
+          : (state.perms[atom.perm] ?? true);
+    },
   };
 });
 vi.mock("./state/kinClient", () => ({
@@ -36,7 +72,9 @@ vi.mock("./state/kinClient", () => ({
     { chatMembers: () => ({ read: "members" }) },
     {
       get: (target, key) =>
-        key === "chatMembers" ? target.chatMembers : { permissionAtom: () => ({}) },
+        key === "chatMembers"
+          ? target.chatMembers
+          : { name: key, permissionAtom: () => ({ perm: key }) },
     },
   ),
 }));
@@ -57,17 +95,24 @@ vi.mock("./state/kinHome", () => ({ kinListRoute: () => null }));
 vi.mock("./state/kinChatStack", () => ({ kinStackWithoutChat: () => null }));
 vi.mock("../../lib/root-stack-reset", () => ({ resetRootStack: () => {} }));
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: { refresh: () => {} } }));
-vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => async () => null }));
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: (command: { readonly name?: string }) => (input: unknown) =>
+    state.commands[command.name ?? ""]?.(input) ?? Promise.resolve(null),
+}));
 vi.mock("../../components/ui/AppBar", () => ({ AppBar: () => null }));
 vi.mock("../../components/ui/AppText", () => ({ AppText: box }));
 vi.mock("../../components/ui/Button", () => ({
-  Button: ({ accessibilityLabel, label: text }: Props) => (
-    <button type="button">{String(accessibilityLabel ?? text)}</button>
+  Button: ({ accessibilityLabel, label: text, onPress }: Props) => (
+    <button type="button" onClick={onPress as () => void}>
+      {String(accessibilityLabel ?? text)}
+    </button>
   ),
 }));
-vi.mock("../../components/ui/Dialog", () => ({}));
+vi.mock("../../components/ui/Dialog", () => ({ alert: () => {} }));
 vi.mock("../../components/ui/EmptyState", () => ({ EmptyState: () => null }));
-vi.mock("../../components/ui/ErrorBanner", () => ({ ErrorBanner: () => null }));
+vi.mock("../../components/ui/ErrorBanner", () => ({
+  ErrorBanner: ({ message }: Props) => <div>{String(message)}</div>,
+}));
 vi.mock("../../components/ui/ListActionRow", () => ({ ListActionRow: label }));
 vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: label }));
 vi.mock("../../components/ui/ListRowLayout", () => ({
@@ -82,10 +127,17 @@ vi.mock("../../components/ui/ListSection", () => ({ ListSection: box }));
 vi.mock("../../components/ui/Menu", () => ({ Menu: () => null }));
 vi.mock("../../components/ui/ScreenContent", () => ({ ScreenContent: box }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: box }));
+vi.mock("./components/KinScrollView", () => ({ KinScrollView: box }));
 vi.mock("../settings/components/SettingsRow", () => ({ SettingsRow: () => null }));
 vi.mock("./components/KinAvatar", () => ({ KinAvatar: () => null }));
 vi.mock("./components/KinScreenState", () => ({ KinLoading: () => null }));
 vi.mock("./components/KinWorkPieces", () => ({ KinWorkToggleRow: () => null }));
+
+import { AsyncResult } from "effect/reactivity";
+import * as Cause from "effect/Cause";
+import { kinClearChatBody } from "@t3tools/client-runtime/kin/kinClearChat";
+import { KIN_GROUP_FORM } from "@t3tools/client-runtime/kin/kinGroups";
+import { KinChatError } from "@t3tools/contracts";
 
 import { KinGroupScreen } from "./KinGroupScreen";
 
@@ -174,5 +226,190 @@ describe("the phone's group details", () => {
   it("offers the maker alone on a host that doesn't say", () => {
     expect(offered(group(undefined), "cole", true)).toEqual([]);
     expect(offered(group(undefined), "ana", true)).toHaveLength(all.length + 1);
+  });
+});
+
+describe("the phone's group details, deleting", () => {
+  it("says what can't be undone above the Delete group button, in the page", async () => {
+    state.group = group(true);
+    state.personId = "ana";
+    state.ownerLevel = true;
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <KinGroupScreen
+          route={
+            {
+              params: { environmentId: "env-1", orgId: "org-1", chatId: "chat-launch" },
+            } as never
+          }
+        />,
+      ),
+    );
+    const press = (text: string) =>
+      [...host.querySelectorAll("button")].find((button) => button.textContent === text)!.click();
+    await act(async () => press("Delete group"));
+    const text = host.textContent ?? "";
+    expect(text).toContain("Delete Launch?");
+    const warning = text.indexOf("This can't be undone.");
+    expect(warning).toBeGreaterThan(-1);
+    const buttons = [...host.querySelectorAll("button")].map((button) => button.textContent);
+    expect(buttons.slice(-2)).toEqual(["Delete group", "Cancel"]);
+    expect(text.lastIndexOf("Delete group")).toBeGreaterThan(warning);
+    expect(buttons).not.toContain("Rename group");
+    await act(async () => press("Cancel"));
+    expect(host.textContent).not.toContain("This can't be undone.");
+    expect([...host.querySelectorAll("button")].map((button) => button.textContent)).toContain(
+      "Rename group",
+    );
+    await act(async () => root.unmount());
+  });
+});
+
+describe("the phone's group details, clearing", () => {
+  const open = async () => {
+    state.group = group(true);
+    state.personId = "ana";
+    state.ownerLevel = true;
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <KinGroupScreen
+          route={
+            {
+              params: { environmentId: "env-1", orgId: "org-1", chatId: "chat-launch" },
+            } as never
+          }
+        />,
+      ),
+    );
+    const button = (text: string) =>
+      [...host.querySelectorAll("button")].find((each) => each.textContent === text);
+    return {
+      host,
+      button,
+      rerender: () =>
+        act(async () =>
+          root.render(
+            <KinGroupScreen
+              route={
+                {
+                  params: { environmentId: "env-1", orgId: "org-1", chatId: "chat-launch" },
+                } as never
+              }
+            />,
+          ),
+        ),
+      press: (text: string) => act(async () => button(text)!.click()),
+      [Symbol.asyncDispose]: () => act(async () => root.unmount()),
+    };
+  };
+
+  it("keeps Delete group shut while it asks what Clear would keep, then opens Clear's warning", async () => {
+    let answer: (value: unknown) => void = () => {};
+    state.commands = {
+      clearPreview: () => new Promise((resolve) => (answer = resolve)),
+    };
+    await using screen = await open();
+    await screen.press("Clear chat");
+    expect(screen.button("Delete group")?.disabled).toBe(true);
+    expect(screen.button("Rename group")?.disabled).toBe(true);
+    await act(async () => answer(AsyncResult.success({ keptFiles: 0 })));
+    expect(screen.host.textContent).toContain("Clear this chat?");
+    expect(screen.button("Delete group")).toBeUndefined();
+    await screen.press("Cancel");
+    expect(screen.host.textContent).not.toContain("Clear this chat?");
+    expect(screen.button("Delete group")?.disabled).toBe(false);
+  });
+
+  it("offers no Clear warning when the host refused to say what clearing keeps", async () => {
+    state.commands = {
+      clearPreview: async () =>
+        AsyncResult.failure(
+          Cause.fail(new KinChatError({ reason: "not_allowed", message: "not_allowed" })),
+        ),
+    };
+    await using screen = await open();
+    await screen.press("Clear chat");
+    expect(screen.host.textContent).not.toContain("Clear this chat?");
+    expect(screen.button("Clear chat")?.disabled).toBe(false);
+    expect(screen.host.textContent).toContain("You can't do that here.");
+  });
+
+  it("offers no Clear warning when the preview got no answer, and Clear chat can be tried again", async () => {
+    state.commands = {
+      clearPreview: async () => AsyncResult.failure(Cause.fail(new Error("socket closed"))),
+    };
+    await using screen = await open();
+    await screen.press("Clear chat");
+    expect(screen.host.textContent).not.toContain("Clear this chat?");
+    expect(screen.button("Clear chat")?.disabled).toBe(false);
+  });
+
+  it("says, above Clear chat, what clearing does and the files a doc keeps, then clears", async () => {
+    const cleared: unknown[] = [];
+    state.commands = {
+      clearPreview: async () => AsyncResult.success({ keptFiles: 3 }),
+      clear: async (input) => {
+        cleared.push(input);
+        return AsyncResult.success({ keptFiles: 3 });
+      },
+    };
+    await using screen = await open();
+    await screen.press("Clear chat");
+    const text = screen.host.textContent ?? "";
+    // The phone's words are the shared English web reads.
+    const body = kinClearChatBody("group", 3, "unknown");
+    expect(text).toContain(body);
+    const buttons = [...screen.host.querySelectorAll("button")].map((each) => each.textContent);
+    expect(buttons.slice(-2)).toEqual(["Clear chat", "Cancel"]);
+    expect(cleared).toEqual([]);
+    await screen.press("Clear chat");
+    expect(cleared).toEqual([{ environmentId: "env-1", input: { chatId: "chat-launch" } }]);
+  });
+
+  it("drops an open Clear warning when the person may no longer clear, and it doesn't come back", async () => {
+    state.commands = { clearPreview: async () => AsyncResult.success({ keptFiles: 0 }) };
+    await using screen = await open();
+    await screen.press("Clear chat");
+    expect(screen.host.textContent).toContain("Clear this chat?");
+    state.perms = { clear: false };
+    await act(async () => atoms.changed());
+    expect(screen.host.textContent).not.toContain("Clear this chat?");
+    expect(screen.button("Delete group")?.disabled).toBe(false);
+    state.perms = {};
+    await act(async () => atoms.changed());
+    expect(screen.host.textContent).not.toContain("Clear this chat?");
+    expect(screen.button("Clear chat")?.disabled).toBe(false);
+  });
+});
+
+describe("the phone's group words", () => {
+  it("delete in the shared English", async () => {
+    state.group = group(true);
+    state.personId = "ana";
+    state.commands = {};
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <KinGroupScreen
+          route={
+            {
+              params: { environmentId: "env-1", orgId: "org-1", chatId: "chat-launch" },
+            } as never
+          }
+        />,
+      ),
+    );
+    await act(async () =>
+      [...host.querySelectorAll("button")]
+        .find((each) => each.textContent === "Delete group")!
+        .click(),
+    );
+    expect(host.textContent).toContain(KIN_GROUP_FORM.closeDetail);
+    await act(async () => root.unmount());
   });
 });

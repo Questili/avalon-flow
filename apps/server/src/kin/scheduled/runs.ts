@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { nativeLane } from "./personal.ts";
 import { readSchedule } from "../triggers/kinSchedules.ts";
 import {
@@ -23,12 +24,19 @@ import { pausedCard, updateScheduleCard } from "./cardState.ts";
 import { notice } from "./notice.ts";
 import { clearWait, scheduledMoved, targetOf } from "./wait.ts";
 import { personAccess, scheduleRows, type SourceRow } from "./rows.ts";
+import {
+  HANDED_OFF,
+  NOTHING_TO_REPORT,
+  OVERLAPPING_RUN,
+  type ScheduledRunMark,
+} from "./runMark.ts";
 
-export const OVERLAPPING_RUN = "The last run was still going.";
-export const HANDED_OFF = "handed to agent";
+export { NOTHING_TO_REPORT, OVERLAPPING_RUN };
+
 export const ALLOWANCE_WAIT =
   "Today's scheduled-run allowance is used up. This run will wait until it resets.";
-export const NOTHING_TO_REPORT = "nothing to report.";
+const nothingToReport = (reason: string | null) =>
+  reason === NOTHING_TO_REPORT || reason === "nothing to report.";
 export const failurePause = "Paused after 3 failed runs";
 export const manualScheduledFire = (fireId: string) =>
   fireId.endsWith(":manual") ||
@@ -73,7 +81,7 @@ export const readRuns = Effect.fn("KinScheduled.readRuns")(function* (
   return rows.map(({ at, reason }) =>
     reason === null
       ? { at: iso(at), outcome: "posted" as const }
-      : reason === NOTHING_TO_REPORT
+      : nothingToReport(reason)
         ? { at: iso(at), outcome: "nothing_new" as const }
         : reason === HANDED_OFF
           ? { at: iso(at), outcome: "handed_off" as const }
@@ -131,7 +139,8 @@ export const scheduledGate = Effect.fn("KinScheduled.gate")(function* (
       WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
     return { kind: "wait" as const, row, until: null };
   }
-  if (row.waitingFire !== null && row.waitingFire !== fireId && row.repeats)
+  const limited = yield* agentWorkLimits;
+  if (limited && row.waitingFire !== null && row.waitingFire !== fireId && row.repeats)
     return { kind: "drop" as const };
   const person = yield* personAccess(sql, orgId, row.ownerId);
   if (person === undefined)
@@ -157,7 +166,7 @@ export const scheduledGate = Effect.fn("KinScheduled.gate")(function* (
   }
   if (target.headsUp || !row.agentRuns) return { kind: "run" as const, row };
   const period = yield* allowance(sql, orgId, row.ownerId, person, now);
-  if (period.usedToday >= period.cap) {
+  if (limited && period.usedToday >= period.cap) {
     yield* sql`INSERT INTO kin_scheduled_control (org_id, id, waiting_fire, waiting_until)
       VALUES (${orgId}, ${row.id}, ${fireId}, ${period.reset})
       ON CONFLICT (org_id, id) DO UPDATE SET waiting_fire = excluded.waiting_fire,
@@ -203,10 +212,18 @@ export const recordRun = Effect.fn("KinScheduled.recordRun")(function* (
   id: string,
   fireId: string,
   at: number,
-  reason: string | null,
-  countsAsFailure = reason !== null && reason !== NOTHING_TO_REPORT && reason !== HANDED_OFF,
+  mark: ScheduledRunMark,
 ) {
-  if (reason === OVERLAPPING_RUN) return;
+  if (mark.kind === "overlap" || mark.kind === "omit") return;
+  const reason =
+    mark.kind === "posted"
+      ? null
+      : mark.kind === "nothing_new"
+        ? NOTHING_TO_REPORT
+        : mark.kind === "handed_off"
+          ? HANDED_OFF
+          : mark.reason;
+  const countsAsFailure = mark.kind === "failed";
   const { sql } = deps;
   const [row] = yield* scheduleRows(sql, orgId, { id });
   if (row === undefined) return;

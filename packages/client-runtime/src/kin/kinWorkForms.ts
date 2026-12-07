@@ -1,3 +1,4 @@
+import { msg } from "gt-i18n";
 import {
   KIN_CAMPAIGN_SOURCE,
   KIN_CONTACT_DETAILS_MAX,
@@ -30,7 +31,13 @@ import { kinFailureText } from "./kinAnswers.ts";
 import { KIN_BILL_TO } from "./kinBillTo.ts";
 import type { KinLink } from "./kinHost.ts";
 import { kinSectionNamed } from "./kinShell.ts";
-import { isKinChatError, kinWorkFailuresOf, kinWorkRefused, type KinWorkRef } from "./kinWork.ts";
+import {
+  isKinAuthorizationError,
+  isKinChatError,
+  kinWorkFailuresOf,
+  kinWorkRefused,
+  type KinWorkRef,
+} from "./kinWork.ts";
 import { kinMoneyDraft, kinParseMoney } from "./kinLists.ts";
 import { kinNoticeDays } from "./kinPromises.ts";
 import { kinContactPhoneOk, KIN_PROJECTS } from "./kinWorkClients.ts";
@@ -113,6 +120,10 @@ export const KIN_WORK_FORM_COPY = {
       "Only the owner, co-owners and teammates with Clients access see emails and phone numbers. Others see names.",
     notes: "Notes",
     notesPlaceholder: "Anything worth remembering about them",
+    billing: msg("Gets the invoices"),
+    billingNote: msg(
+      "Invoices and receipts for this client go to them. Turning this on for someone else moves it.",
+    ),
     remove: "No longer a contact",
     restore: "Make a contact again",
   },
@@ -413,6 +424,8 @@ export interface KinContactDraft {
   readonly notes: string;
   /** Absent on a client's first contact, which takes none. */
   readonly tags?: ReadonlyArray<string>;
+  /** Gets the client's invoices, in place of any other contact; absent on a first contact. */
+  readonly billing?: boolean;
 }
 
 /** Every one a contact has, main first, from a host that sends the list or only the main one. */
@@ -426,6 +439,7 @@ export const kinContactDraftOf = (contact?: KinContact): KinContactDraft => ({
   phones: detailsOf(contact?.phones, contact?.phone),
   notes: contact?.notes ?? "",
   tags: contact?.tags ?? [],
+  billing: contact?.billing === true,
 });
 
 /** One more empty field below the last, up to what a contact takes. */
@@ -520,6 +534,7 @@ export const kinContactCreateInput = (
   ...(draft.role.trim() === "" ? {} : { role: draft.role.trim() }),
   ...newDetails(draft.emails, draft.phones),
   ...(draft.tags === undefined || draft.tags.length === 0 ? {} : { tags: draft.tags }),
+  ...(draft.billing === true ? { billing: true } : {}),
   ...(draft.notes.trim() === "" ? {} : { notes: draft.notes.trim() }),
 });
 
@@ -530,6 +545,7 @@ export const kinContactUpdateInput = (
   ...(changed.role === undefined ? {} : { role: changed.role.trim() || null }),
   ...changedDetails(changed.emails, changed.phones),
   ...(changed.tags === undefined ? {} : { tags: changed.tags }),
+  ...(changed.billing === undefined ? {} : { billing: changed.billing }),
   ...(changed.notes === undefined ? {} : { notes: changed.notes.trim() }),
 });
 
@@ -973,7 +989,8 @@ export function createKinWorkForm<D extends Draft, A>(options: {
 export type KinWorkReadState<A> =
   | { readonly _tag: "loading" }
   | { readonly _tag: "gone" }
-  | { readonly _tag: "refused" }
+  /** `device`: this device's sign-in may not, whoever is using it (not the person's access). */
+  | { readonly _tag: "refused"; readonly device?: true }
   /** `cause` says whether to offer Retry (`kinFailure`). */
   | { readonly _tag: "failed"; readonly cause: unknown }
   | {
@@ -994,7 +1011,10 @@ export function kinWorkReadState<A>(
   result: AsyncResult.AsyncResult<A, unknown>,
 ): KinWorkReadState<A> {
   const failures = AsyncResult.isFailure(result) ? kinWorkFailuresOf(result.cause) : [];
-  if (failures.some(kinWorkRefused)) return { _tag: "refused" };
+  if (failures.some(kinWorkRefused))
+    return failures.some(isKinAuthorizationError)
+      ? { _tag: "refused", device: true }
+      : { _tag: "refused" };
   if (failures.some((error) => isKinChatError(error) && error.reason === "not_found"))
     return { _tag: "gone" };
   const value = Option.getOrNull(AsyncResult.value(result));

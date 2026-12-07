@@ -1,3 +1,4 @@
+import { withWorkLimitsForTest, workLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { KinChatId } from "@t3tools/contracts";
@@ -59,6 +60,7 @@ const dependenciesOn = (sqlite = Sqlite.layerMemory) =>
     Layer.provideMerge(LeadDelivery.layer),
     Layer.provideMerge(Budget.layer.pipe(Layer.provide(MemoryCache.layer))),
     Layer.provideMerge(fixture([reminder, selfFollowUp, task], { sqlite })),
+    Layer.provideMerge(workLimitsForTest(true)),
   );
 
 const dependencies = dependenciesOn();
@@ -182,7 +184,7 @@ it.effect("an agent's own follow-up wakes it without promising a reminder card",
   }).pipe(Effect.provide(dependencies)),
 );
 
-it.effect("task retries at 1, 2 and 4 minutes across drain restarts, then skips at two hours", () =>
+it.effect.each([true, false])("scheduled-task late cutoff enabled = %s", (limited) =>
   Effect.gen(function* () {
     yield* setup();
     const sql = yield* SqlClient.SqlClient;
@@ -202,17 +204,20 @@ it.effect("task retries at 1, 2 and 4 minutes across drain restarts, then skips 
       yield* drain;
       assert.deepStrictEqual(yield* settled, retry);
     }
+    yield* sql`DROP TRIGGER fail_task`;
     yield* TestClock.setTime(taskAt + 2 * HOUR_MS + 1);
     yield* drain;
-    assert.lengthOf(yield* queued, 0);
+    assert.lengthOf(yield* queued, limited ? 0 : 1);
     assert.deepStrictEqual(yield* settled, [
       {
         attempts: 3,
         retryAt: null,
-        outcome: '{"outcome":"skipped","reason":"it was due too long ago to run now."}',
+        outcome: limited
+          ? '{"outcome":"skipped","reason":"it was due too long ago to run now."}'
+          : '{"outcome":"queued"}',
       },
     ]);
-  }).pipe(Effect.provide(dependencies)),
+  }).pipe(withWorkLimitsForTest(limited), Effect.provide(dependencies)),
 );
 
 it.effect("leaves a GitHub recheck for its own drain", () =>
@@ -386,33 +391,34 @@ it.effect("settles a permanent task failure once and posts the existing notice",
   }).pipe(Effect.provide(dependencies)),
 );
 
-it.effect("an unrecoverable Run now tap clears at the give-up window and posts once", () =>
-  Effect.gen(function* () {
-    yield* setup();
-    yield* stageTap();
-    yield* failDelivery();
-    yield* drain;
-    yield* TestClock.setTime(start + DAY_MS);
-    yield* drain;
-    assert.deepStrictEqual(yield* settled, [
-      { attempts: 2, retryAt: start + DAY_MS + 1, outcome: null },
-    ]);
-    yield* TestClock.adjust("1 millis");
-    yield* drain;
-    yield* drain;
-    assert.lengthOf(yield* queued, 0);
-    assert.deepStrictEqual(yield* tapMarker, [{ run_now_at: null }]);
-    assert.deepStrictEqual(yield* settled, [
-      {
-        attempts: 3,
-        retryAt: null,
-        outcome: '{"outcome":"failed","reason":"time passed"}',
-      },
-    ]);
-    assert.deepStrictEqual(yield* noticeLines, [
-      { body: 'Skipped "Open PRs digest": it was due too long ago to run now.' },
-    ]);
-  }).pipe(Effect.provide(dependencies)),
+it.effect.each([false, true])(
+  "Run now tap after the retry deadline with limits enabled = %s",
+  (limited) =>
+    Effect.gen(function* () {
+      yield* setup();
+      yield* stageTap();
+      yield* failDelivery();
+      yield* drain;
+      yield* TestClock.setTime(start + DAY_MS);
+      yield* drain;
+      const due = start + DAY_MS + 1;
+      assert.deepStrictEqual(yield* settled, [{ attempts: 2, retryAt: due, outcome: null }]);
+      yield* TestClock.setTime(due);
+      yield* drain;
+      yield* drain;
+      assert.lengthOf(yield* queued, 0);
+      assert.deepStrictEqual(yield* tapMarker, [{ run_now_at: null }]);
+      assert.deepStrictEqual(yield* settled, [
+        {
+          attempts: 3,
+          retryAt: null,
+          outcome: '{"outcome":"failed","reason":"time passed"}',
+        },
+      ]);
+      assert.deepStrictEqual(yield* noticeLines, [
+        { body: 'Skipped "Open PRs digest": it was due too long ago to run now.' },
+      ]);
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(dependencies)),
 );
 
 it.effect("a failed outcome write does not stall the next fire in the same tick", () =>

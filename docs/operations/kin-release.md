@@ -13,7 +13,7 @@ An Avalon Flow release is a commit on `main` that runs on the host. The release 
 
 ## Publishing phone updates
 
-iOS and Android builds stay local. Our update feed serves static files from our domain; the installed app verifies each manifest against the certificate baked into that build. No Expo project or token is needed for this feed. The first update-capable build, a feed URL, channel or certificate change, or a different native fingerprint still needs a new phone install.
+iOS and Android builds stay local. Our update feed serves static files from our domain; the installed app verifies each manifest against the certificate baked into that build. The feed itself does not use an Expo account or token, but the phone release needs Avalon Flow's Expo project ID. Set `KIN_EAS_PROJECT_ID` and run `node scripts/kin-brand.ts --check --mobile` before preparing a release. The production configuration refuses to build without it. A local debug build can leave it unset by setting `APP_VARIANT=development`; remote updates are then disabled. The first update-capable build, a feed URL, channel or certificate change, or a different native fingerprint still needs a new phone install.
 
 ### Set up once
 
@@ -73,7 +73,18 @@ curl -i -H 'expo-protocol-version: 1' -H 'expo-platform: ios' -H 'expo-channel-n
   -H 'expo-runtime-version: none' "$KIN_UPDATES_URL"
 ```
 
-To roll back, check out the earlier good commit with the same native fingerprint and use the same build and deploy steps, passing the **current** feed to `--previous`. This signs a new update ID with a new timestamp and the old code. Re-deploying an older directory is not a rollback for a phone that already downloaded the bad update; the app prefers the newer timestamp. Confirm the new rollback ID on the phone.
+To switch off over-the-air updates for one installed build, publish a signed rollback-to-embedded directive. Use the latest deployed **local** prebuilt directory (not an HTTPS origin), the affected build's exact channel and runtime, and the same certificate and key as that build. It does not export an app or recompute the installed runtime:
+
+```sh
+KIN_UPDATES_CHANNEL=production ops/kin/phone-update/publish.sh "$(git rev-parse HEAD)" \
+  --build-only --previous "$LAST_FEED_DIR" --platform ios \
+  --rollback-to-embedded "$IOS_BUILD_FINGERPRINT"
+ops/kin/phone-update/publish.sh --deploy "$FEED_DIR"
+```
+
+Set `FEED_DIR` to the new **Prebuilt output**, not `LAST_FEED_DIR`. Check that the expected row in its `index.json` says `"directive": "rollBackToEmbedded"` before deploying. Only the selected channel, runtime and platform stop receiving the current update. For Android, repeat with the Android fingerprint and `--platform android`, using the newly deployed output as `--previous`. Open a matching phone online and let it check, then fully close and reopen it. Confirm **This phone → About → Running update** shows **Built-in**. Phones that cannot reach the feed or check for updates do not switch immediately. To resume updates, publish a good update with this rollback directory as `--previous`.
+
+To roll back to earlier code rather than the installed bundle, check out the earlier good commit with the same native fingerprint and use the same build and deploy steps, passing the **current** feed to `--previous`. This signs a new update ID with a new timestamp and the old code. Re-deploying an older directory is not a rollback for a phone that already downloaded the bad update; the app prefers the newer timestamp. Confirm the new rollback ID on the phone.
 
 **Expo-hosted alternative.** Expo's [code signing documentation](https://docs.expo.dev/eas-update/code-signing/) requires a paid Production or Enterprise plan. With `KIN_UPDATES_URL` unset in the native build, set `KIN_EAS_PROJECT_ID` and the signing certificate instead. Set up the Expo channel to point to the same-named branch. Publish with `--feed expo`, an exported `EXPO_TOKEN`, and the same certificate and key checks. Run with `--print-only` first; removing that flag publishes through EAS rather than staging a Vercel directory.
 
@@ -107,7 +118,7 @@ A host backup, this one or the nightly one, holds everything, every person's own
 
 A full check takes over an hour on a laptop. A faster machine you can reach over ssh can run it instead. This is optional: when that machine is off, asleep, busy with another run, or can't fetch the commit, the check runs on this one, and the result is the same either way.
 
-1. On the second machine: a clone of this repo with `vp i`, Java 21, `fd`, `rg` and `lsof` on `PATH`, Chromium for Playwright (`node <playwright-core>/cli.js install --with-deps chromium` from `scripts/`), and Bombadil with `BOMBADIL` pointing at it. Run it as a normal user: as root, the server tests that expect a permission error fail, so `static` reports findings this machine wouldn't. `KIN_VERIFY_HEADLESS=1` keeps browser windows off its screen.
+1. On the second machine: a clone of this repo with `vp i`, Java 21, `fd`, `rg` and `lsof` on `PATH`, Chromium for Playwright (`node <playwright-core>/cli.js install --with-deps chromium` from `scripts/`), and Bombadil with `BOMBADIL` pointing at it. Run it as a normal user: as root, the server tests that expect a permission error fail, so `static` reports findings this machine wouldn't. kin-verify's browsers are headless unless `KIN_VERIFY_HEADLESS=0`.
 2. Give it a command that sets that environment and runs `bash <clone>/scripts/kin-release-remote.sh "$@"`.
 3. Here, set `KIN_RELEASE_REMOTE` to the ssh host (an alias in your `~/.ssh/config`) and `KIN_RELEASE_REMOTE_COMMAND` to that command. The commit must be pushed. Pass `--here` to run locally anyway.
 
@@ -116,3 +127,7 @@ The findings, summary and (on `--full`) the new fixture come back into the usual
 ## Pictures on the host
 
 Avalon Flow draws each picture in a browser held in a user systemd scope (1 GB of memory, 256 tasks) where the host has one. A host without a user scope, such as a container, draws without it and relies on the container's own memory limit.
+
+## Agent work limits
+
+Discretionary caps on agent work (daily unit budgets, per-day/per-hour/per-turn quotas, cooldowns, and Team-room turn caps) are off by default. Spend recording, access checks, person-tapped approvals, and failure handling (retry ceilings, delivery fallbacks, and automatic pauses after repeated failures) stay on either way. To turn discretionary limits back on for a host, set `KIN_AGENT_WORK_LIMITS=true` in the server's environment (for example `~/.t3/service.env`) and restart `kin-server`.

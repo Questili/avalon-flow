@@ -36,15 +36,17 @@ import * as Cache from "../memory/MemoryCache.ts";
 import * as Queue from "./KinEventQueue.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import * as Budget from "./KinBudget.ts";
+import { workLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { seed, orgId, agentId } from "./WakeupRunner.testkit.ts";
 
 const database = Persistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
-const layer = Budget.layer.pipe(
+const budgetLayer = Budget.layer.pipe(
   Layer.provideMerge(
     Layer.mergeAll(Queue.layer, Cache.layer, Hub.layer).pipe(Layer.provideMerge(Chat.layer)),
   ),
   Layer.provideMerge(database),
 );
+const layer = budgetLayer.pipe(Layer.provideMerge(workLimitsForTest(true)));
 const owner = [{ _tag: "person" as const, orgId, personId: KinPersonId.make("owner") }];
 const usage = [
   {
@@ -62,6 +64,46 @@ const usage = [
 ];
 
 describe("KinBudget", () => {
+  it.effect.each([false, true])("admission and usage with limits enabled = %s", (limited) =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const budget = yield* Budget.KinBudget;
+      const wakeupId = KinWakeupId.make("at-limit");
+      yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids)
+        VALUES (${orgId}, ${wakeupId}, ${agentId}, 'fixture', 0, 'running', '[]')`;
+      yield* budget.set(owner, {
+        orgId,
+        limits: { leadUnits: 0, teammateUnits: 0, workerUnits: 0 },
+      });
+      assert.strictEqual((yield* budget.admit(orgId, "P0")).allowed, true);
+      for (const priority of ["P1", "P2", "P3", "P4"] as const)
+        assert.strictEqual((yield* budget.admit(orgId, priority)).allowed, !limited);
+      assert.strictEqual((yield* budget.admit(orgId, "P0", "teammate")).allowed, !limited);
+      assert.strictEqual(yield* Budget.teammatesLimited(orgId), limited);
+      assert.strictEqual(yield* budget.admitTask(orgId), !limited);
+      yield* budget.charge({ orgId, wakeupId, usage });
+      yield* budget.chargeTask({ orgId, threadId: ThreadId.make("fixture-task"), usage });
+      assert.include(yield* budget.get(orgId), {
+        leadUnits: 55.5,
+        workerUnits: 55.5,
+        inputTokens: 20,
+        limitsOn: limited,
+      });
+      yield* budget.notifyOwner(orgId, "org");
+      const [row] = yield* sql<{ notified: number | null }>`SELECT exhausted_notified_at AS notified
+        FROM kin_budget WHERE org_id = ${orgId}`;
+      assert.strictEqual(row?.notified !== null, limited);
+      // The developer panel's allowances show a limit only while one holds work.
+      const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
+      const health = (yield* diagnostics.health({ orgId })).entries;
+      for (const kind of ["agent_units", "teammate_units", "delegated_units"])
+        assert.include(
+          health.find((entry) => entry.kind === kind),
+          { code: "allowance", limit: limited ? 0 : null },
+        );
+    }).pipe(Effect.provide(budgetLayer.pipe(Layer.provideMerge(workLimitsForTest(limited))))),
+  );
   it.effect(
     "enforces every threshold boundary, worker headroom, and once-daily exhaustion notice",
     () =>

@@ -182,7 +182,8 @@ const KinTaskRow = memo(function KinTaskRow(props: {
           <Text
             key={line.role}
             textRole="footnote"
-            numberOfLines={2}
+            // What went wrong and when to try again is read whole; other details stay short.
+            numberOfLines={task.tone === "attention" ? undefined : 2}
             className="text-foreground-secondary"
           >
             {line.text}
@@ -204,7 +205,7 @@ const KinTaskRow = memo(function KinTaskRow(props: {
         </Text>
       ) : null}
       {task.pullRequests.length === 0 && task.model === null ? null : (
-        <View className="flex-row flex-wrap items-center gap-2">
+        <View className="flex-row flex-wrap items-center gap-x-2 gap-y-5.5">
           {task.pullRequests.map((pr) => (
             <Chip
               key={pr.url}

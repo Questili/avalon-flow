@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { KinChatError, type KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -125,7 +126,13 @@ export const postIssueComment = Effect.fn("KinGitHubIssue.postComment")(function
         if (!comment.kin) people.add(comment.author.toLowerCase());
     }
   }
-  const comment = issueCommentText(input.body, agent?.name ?? "Agent", repo, people);
+  const comment = issueCommentText(
+    input.body,
+    agent?.name ?? "Agent",
+    repo,
+    people,
+    yield* agentWorkLimits,
+  );
 
   const claimed = yield* sql.withTransaction(
     Effect.gen(function* () {

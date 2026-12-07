@@ -121,12 +121,6 @@ const eventSamples = {
     batchId: "batch-1",
     bills: ["a".repeat(64)],
   },
-  resume: {
-    ...event,
-    _tag: "resume",
-    pausedAt: at,
-    expired: { count: 1, events: [{ eventId: "event-0", tag: "github", receivedAt: at }] },
-  },
 } satisfies Record<Kin.KinEvent["_tag"], unknown>;
 
 const samples = {
