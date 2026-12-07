@@ -974,6 +974,8 @@ const routedFields = new Map<string, ReadonlyArray<string>>([
   ["tell", ["work"]],
   ["leftover", ["work"]],
   ["next", ["deals"]],
+  // Stored as `billing`, a key projects use for their own billing.
+  ["billingContact", ["contacts"]],
 ]);
 const storedFieldLists = new Map<string, Array<string>>();
 for (const [list, def] of Object.entries(LISTS)) {

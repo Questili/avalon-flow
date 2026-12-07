@@ -2417,8 +2417,12 @@ const make = Effect.gen(function* () {
           result.created &&
           result.row.registerId === "contacts" &&
           parseFields(result.row.fieldsJson).billing !== undefined
-        )
+        ) {
+          // As on an update: a removed contact can't take the mark from the live one.
+          if (result.row.state === "dropped")
+            return yield* invalid(`${result.row.key} is removed; restore them first.`);
           yield* onlyBilling(orgId, writer, result.row);
+        }
         // Made already closed, a repeating entry's next one is owed at once.
         if (result.created && isClosed(result.row.state))
           yield* spawnNext(orgId, writer, result.row);

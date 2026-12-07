@@ -881,6 +881,42 @@ it.effect(
           ["Invented Ravi", false],
         ],
       );
+      // Made already removed, a contact can't take the mark from Mira, as an update can't.
+      const droppedMark = yield* Effect.flip(
+        LeadWork.create(scope, {
+          sourceEventId: "again-event",
+          records: [
+            {
+              list: "contacts",
+              title: "Invented Old",
+              client: "C-1",
+              state: "dropped",
+              billingContact: true,
+            },
+          ],
+        }),
+      );
+      assert.include(droppedMark.message, "is removed; restore them first.");
+      // billingContact is a contact's: on a project it is refused, not stored as its billing.
+      const db0 = yield* SqlClient.SqlClient;
+      const projectFields = () =>
+        db0<{ fields: string | null }>`SELECT fields_json AS fields FROM kin_records
+          WHERE org_id = ${orgId} AND key = 'P-1'`;
+      const projectBefore = yield* projectFields();
+      yield* Effect.flip(
+        LeadWork.update(scope, { key: "P-1", sourceEventId: "again-event", billingContact: true }),
+      );
+      assert.deepStrictEqual(yield* projectFields(), projectBefore);
+      assert.deepStrictEqual(
+        (yield* LeadWork.get(scope, { key: "C-1" })).contacts!.map((row) => [
+          row.title,
+          row.billingContact ?? false,
+        ]),
+        [
+          ["Invented Mira", true],
+          ["Invented Ravi", false],
+        ],
+      );
       assert.deepStrictEqual(client.projects, [
         { key: "P-1", title: "Invented site", health: "on_track" },
       ]);

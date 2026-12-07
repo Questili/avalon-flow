@@ -3086,6 +3086,12 @@ describe("KinPulse", () => {
       assert.deepInclude(rows(yield* section()).get(keys[0]!), {
         writeTo: { name: "Zara", email: "zara@lumen.example", billing: true },
       });
+      // Marked with no email: the draft names her and goes to nobody else, as mail_send does.
+      yield* sql`UPDATE kin_records SET fields_json = '{"billing":"true"}'
+        WHERE org_id = ${orgId} AND record_id = 'r-K-3'`;
+      assert.deepInclude(rows(yield* section()).get(keys[0]!), {
+        writeTo: "Zara is Lumen's billing contact and has no email",
+      });
       yield* sql`DELETE FROM kin_records WHERE org_id = ${orgId} AND record_id = 'r-K-3'`;
 
       // No address on file and no mail connected: each fact says so, once, in plain words.

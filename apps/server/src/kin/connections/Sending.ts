@@ -28,7 +28,7 @@ import * as KinShell from "../shell/KinShell.ts";
 import { registerSectionColumns, sectionOfRegister } from "../shell/sections.ts";
 import { readProfile, type TextClock } from "../work/companyProfile.ts";
 import type { KinRecords } from "../work/KinRecords.ts";
-import { clientRecipients } from "../work/billingContact.ts";
+import { clientContacts } from "../work/billingContact.ts";
 import { billedParty, billingClientFromProject } from "../work/billTo.ts";
 import { formatMoney } from "../work/money.ts";
 import { listDef, stateLabel } from "../work/registers.ts";
@@ -516,29 +516,39 @@ const billedTo = Effect.fn("KinSending.billedTo")(function* (
         };
   if (party.partyId === null) return yield* needsTo("it has no client");
   const client = party.client ?? "its client";
-  const picked = (yield* clientRecipients(orgId, [party.partyId], true)).get(party.partyId);
-  if (picked === undefined) return yield* needsTo(`${client} has no contact with an email`);
+  const found = (yield* clientContacts(orgId, [party.partyId])).get(party.partyId);
+  // A marked billing contact is who it goes to, or nobody: never someone else on the mark's say.
+  const billing = found?.billing;
+  if (billing !== undefined)
+    return billing.email === null
+      ? yield* needsTo(`${billing.name} is ${client}'s billing contact and has no email`)
+      : {
+          email: billing.email,
+          note: `It goes to ${billing.name} (${billing.email}), ${client}'s billing contact.`,
+        };
+  const first = found?.first;
+  if (first === undefined) return yield* needsTo(`${client} has no contact with an email`);
   return {
-    email: picked.email,
-    note: picked.billing
-      ? `It goes to ${picked.name} (${picked.email}), ${client}'s billing contact.`
-      : `${client} has no billing contact, so it goes to ${picked.name} (${picked.email}), its first contact with an email.`,
+    email: first.email,
+    note: `${client} has no billing contact, so it goes to ${first.name} (${first.email}), its first contact with an email.`,
   };
 });
 
 /**
  * What a mail send tool would send, and `picked`, the line saying who Kin chose when a new mail
- * with an invoice or receipt named nobody (`billedTo`).
+ * with an invoice or receipt named nobody (`billedTo`). `fillRecipient` is false where the sender
+ * may not read a client's contact emails: the mail then names its own `to`, as any other mail.
  */
 export const prepareMail = Effect.fn("KinSending.prepareMail")(function* (
-  input: Parameters<typeof prepareOne>[0],
+  input: Parameters<typeof prepareOne>[0] & { readonly fillRecipient: boolean },
 ) {
+  const { fillRecipient, ...mail } = input;
   const billed =
-    input.tool === MAIL_TOOL.send && recipients(input.args.to).length === 0
-      ? yield* billedTo(input.orgId, strings(input.args.attachments))
+    fillRecipient && mail.tool === MAIL_TOOL.send && recipients(mail.args.to).length === 0
+      ? yield* billedTo(mail.orgId, strings(mail.args.attachments))
       : null;
   const prepared = yield* prepareOne(
-    billed === null ? input : { ...input, args: { ...input.args, to: [billed.email] } },
+    billed === null ? mail : { ...mail, args: { ...mail.args, to: [billed.email] } },
   );
   return { prepared, picked: billed?.note ?? null };
 });

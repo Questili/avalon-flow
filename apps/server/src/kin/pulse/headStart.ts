@@ -5,7 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { liveConnections } from "../connections/ConnectionRows.ts";
 import { mailProviderOf } from "../connections/mailProviders.ts";
 import { billedParty, billingClientFromProject } from "../work/billTo.ts";
-import { clientRecipients } from "../work/billingContact.ts";
+import { clientContacts } from "../work/billingContact.ts";
 import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 
@@ -94,16 +94,7 @@ export const headStarts = Effect.fn("KinPulse.headStarts")(function* (
     ),
   ];
   // The contact a draft goes to: for money owed, the client's billing contact first.
-  const contacts = yield* clientRecipients(orgId, partyIds, false);
-  const billed = yield* clientRecipients(
-    orgId,
-    [
-      ...new Set(
-        facts.flatMap((fact) => (BILLED.has(fact.sense) ? [fact.subject.recordId ?? ""] : [])),
-      ),
-    ].flatMap((id) => clients.get(id)?.partyId ?? []),
-    true,
-  );
+  const contacts = yield* clientContacts(orgId, partyIds);
   const fileIds = facts.flatMap((fact) =>
     WITH_FILE.has(fact.sense) && fact.subject.recordId !== undefined ? [fact.subject.recordId] : [],
   );
@@ -146,18 +137,15 @@ export const headStarts = Effect.fn("KinPulse.headStarts")(function* (
     const recordId = fact.subject.recordId;
     if (recordId === undefined) continue;
     const client = clients.get(recordId);
-    const picked =
-      client?.partyId == null
-        ? undefined
-        : (BILLED.has(fact.sense) ? billed : contacts).get(client.partyId);
+    const held = client?.partyId == null ? undefined : contacts.get(client.partyId);
+    // Money owed goes to the billing contact, or to nobody when they have no email (as mail_send).
+    const billing = BILLED.has(fact.sense) ? held?.billing : undefined;
     const contact =
-      picked === undefined
-        ? undefined
-        : {
-            name: picked.name,
-            email: picked.email,
-            ...(picked.billing ? { billing: true as const } : {}),
-          };
+      billing !== undefined
+        ? billing.email === null
+          ? `${billing.name} is ${client?.partyTitle ?? "this client"}'s billing contact and has no email`
+          : { name: billing.name, email: billing.email, billing: true as const }
+        : held?.first;
     const billTo =
       client?.fieldsJson == null
         ? undefined

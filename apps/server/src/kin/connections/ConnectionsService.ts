@@ -4228,12 +4228,23 @@ const make = Effect.gen(function* () {
           ),
         );
     }
+    // A person's own mailbox: whether they may send from it is settled before anything a mail
+    // bills is looked up, and only the owner level has its recipient filled from a client's contacts.
+    const notTheirs =
+      row.personId == null
+        ? null
+        : yield* confirmRefusal(turn.orgId, row, row.personId, undefined).pipe(provideSql);
+    if (notTheirs !== null) return yield* refuse(turn, entry, fail("not_allowed", notTheirs));
+    const fillRecipient =
+      row.personId == null ||
+      (yield* ownerLevel(turn.orgId, KinPersonId.make(row.personId)).pipe(provideSql));
     const {
       prepared: called,
       picked,
     }: { readonly prepared: Prepared; readonly picked: string | null } =
       provider !== undefined
         ? yield* prepareMail({
+            fillRecipient,
             provider,
             http,
             token: tokenOf(turn.orgId, row, false),
