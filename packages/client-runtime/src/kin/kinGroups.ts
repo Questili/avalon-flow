@@ -233,31 +233,6 @@ export function kinApplyMention(
   return { text: text.slice(0, start) + inserted + rest, cursor: start + inserted.length };
 }
 
-/** The leads a message names, read from its text: `@Name`, whole, in any letter case. */
-export function kinMentionsIn(
-  text: string,
-  candidates: ReadonlyArray<KinMentionCandidate>,
-): ReadonlyArray<KinMemberId> {
-  if (!text.includes("@")) return [];
-  const lower = text.toLowerCase();
-  const taken: Array<readonly [number, number]> = [];
-  const named: KinMemberId[] = [];
-  // Longest first, so "@Growth lead" never also names a lead called "Growth".
-  // Copied and sorted by hand: Hermes has no `toSorted`.
-  for (const candidate of [...candidates].sort((a, b) => b.name.length - a.name.length)) {
-    const needle = `@${candidate.name.toLowerCase()}`;
-    for (let at = lower.indexOf(needle); at !== -1; at = lower.indexOf(needle, at + 1)) {
-      const end = at + needle.length;
-      const whole = end === lower.length || !/[\p{L}\p{N}_]/u.test(lower[end]!);
-      const free = taken.every(([from, to]) => end <= from || at >= to);
-      if (!startsMention(text, at) || !whole || !free) continue;
-      taken.push([at, end]);
-      if (!named.includes(candidate.memberId)) named.push(candidate.memberId);
-    }
-  }
-  return named;
-}
-
 /** Making or changing a group: who answers and who can still be added. */
 export const KIN_GROUP_FORM = {
   newGroup: "New group",

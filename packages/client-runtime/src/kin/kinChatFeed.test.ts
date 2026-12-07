@@ -213,7 +213,7 @@ describe("rows", () => {
       "Tech lead and Agent talked it over",
       "Settled on a fixed timeout.",
     ]);
-    expect(fold.key).toBe("fold:run-0");
+    expect(fold.key).toBe("fold:team:run-0");
     // On screen, a folded run counts as seen through its last message.
     expect(kinRowSeq(fold)).toBe(24);
   });
@@ -224,7 +224,7 @@ describe("rows", () => {
     [undefined, false],
   ])("a Team-room discussion's fold is still going while its host says so (%s)", (said, open) => {
     const messages = all.slice(19, 26).map((m) =>
-      m.floorRunId === "run-0"
+      m.floorRunId === "team:run-0"
         ? {
             ...m,
             discussionId: "TD-1" as KinMessage["discussionId"],
@@ -315,7 +315,7 @@ describe("rows", () => {
   });
 
   it("lists an expanded run's messages right after its fold line", () => {
-    const rows = messageRows(all.slice(19, 26), viewer, new Set(["run-0"]));
+    const rows = messageRows(all.slice(19, 26), viewer, new Set(["team:run-0"]));
     expect(rows.map((row) => (row.type === "message" ? row.message.seq : row.type))).toEqual([
       20,
       21,
@@ -325,6 +325,50 @@ describe("rows", () => {
       24,
       25,
       26,
+    ]);
+  });
+
+  it("does not fold parallel named agent replies on the same group floor run", () => {
+    const run = { floorRunId: "group-run-1" };
+    const qa = {
+      ...all[1]!.author,
+      agentId: KIN_FIXTURE_QA,
+      memberId: "member-qa",
+    } as KinMessage["author"];
+    const rows = messageRows(
+      [
+        ownMessage(1),
+        agentMessage(2, { ...run, sourceWakeupId: KinWakeupId.make("w1"), body: "Tech part 1" }),
+        agentMessage(3, {
+          ...run,
+          author: qa,
+          sourceWakeupId: KinWakeupId.make("w2"),
+          body: "QA part 1",
+        }),
+        agentMessage(4, { ...run, sourceWakeupId: KinWakeupId.make("w1"), body: "Tech part 2" }),
+        agentMessage(5, {
+          ...run,
+          author: qa,
+          sourceWakeupId: KinWakeupId.make("w2"),
+          body: "QA part 2",
+        }),
+      ],
+      viewer,
+      new Set(),
+    );
+    expect(rows.map((row) => row.type)).toEqual([
+      "message",
+      "message",
+      "message",
+      "message",
+      "message",
+    ]);
+    expect(rows.map((row) => (row.type === "message" ? row.message.body : ""))).toEqual([
+      rows[0]!.type === "message" ? rows[0]!.message.body : "",
+      "Tech part 1",
+      "QA part 1",
+      "Tech part 2",
+      "QA part 2",
     ]);
   });
 
@@ -650,7 +694,7 @@ describe("rows", () => {
       open(new Set()).map((row) => (row.type === "message" ? row.message.seq : row.type)),
     ).toEqual([20, 21, "fold", 22, 23, 24, 25, 26]);
     // Closed, it reads as a run does anywhere else.
-    expect(open(new Set(["run-0"])).map((row) => row.key)).toEqual(
+    expect(open(new Set(["team:run-0"])).map((row) => row.key)).toEqual(
       messageRows(room, viewer, new Set(), new Date(0)).map((row) => row.key),
     );
   });
@@ -832,7 +876,7 @@ describe("rows", () => {
   });
 
   it("puts a fold under the day its run starts on", () => {
-    const run = { floorRunId: "r" };
+    const run = { floorRunId: "team:r" };
     const qa = {
       ...all[1]!.author,
       agentId: KIN_FIXTURE_QA,

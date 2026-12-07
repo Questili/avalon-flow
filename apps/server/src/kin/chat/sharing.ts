@@ -50,13 +50,21 @@ export const recordJoin = Effect.fn("KinChatSharing.recordJoin")(function* (
     readonly chatId: string;
     readonly memberId: string;
     readonly preserveHistory?: true;
+    readonly showEarlier?: boolean | undefined;
   },
 ) {
   const now = yield* Clock.currentTimeMillis;
+  const showEarlier = input.showEarlier === true ? 1 : 0;
   if (input.preserveHistory !== true)
     yield* sql`UPDATE kin_chat_members AS m SET joined_seq = CASE
       WHEN m.principal_kind = 'person' AND ${sql.literal(notOwnerSql("m.org_id", "m.chat_id", "m.person_id"))}
-      THEN (SELECT c.last_seq + 1 FROM kin_chats c WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id)
+      THEN (SELECT CASE
+        WHEN ${showEarlier} = 1 AND c.shared_at IS NOT NULL THEN COALESCE(c.shared_from_seq, c.last_seq + 1)
+        ELSE c.last_seq + 1 END
+        FROM kin_chats c WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id)
+      WHEN m.principal_kind = 'agent'
+      THEN (SELECT CASE WHEN c.kind <> 'direct' AND c.last_seq > 0 THEN c.last_seq + 1 ELSE 0 END
+        FROM kin_chats c WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id)
       ELSE 0 END
     WHERE m.org_id = ${input.orgId} AND m.member_id = ${input.memberId} AND m.left_at IS NULL`;
   const shared = yield* sql`UPDATE kin_chats AS c SET shared_at = ${now},

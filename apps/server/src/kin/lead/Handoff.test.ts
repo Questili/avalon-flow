@@ -156,7 +156,9 @@ const setup = Effect.gen(function* () {
           messageId: message.messageId,
           ...event,
         },
-      )}, 0, 0, 'claimed', ${`${agentId}-wake`})`;
+      )}, 0, 0, 'claimed', ${`${agentId}-wake`})
+      ON CONFLICT (event_id) DO UPDATE SET state = 'claimed', wakeup_id = excluded.wakeup_id,
+        json = excluded.json`;
     // As building the prompt for what it claimed records it.
     const turn = { orgId, agentId, wakeupId: `${agentId}-wake` };
     yield* recordAudience(turn, yield* turnAudience(turn));
@@ -1050,7 +1052,10 @@ it.effect(
           clientMessageId: "group-ask",
         });
         yield* ctx.claim("group-event", chief, { chatId: "team", messageId: inGroup.messageId });
-        assert.include((yield* pass("group-event")).message, "No other agent is in this group");
+        assert.include(
+          (yield* pass("group-event")).message,
+          "Agents don't hand off inside a group",
+        );
 
         // Not a person's message, another wake-up's event, an unknown event.
         yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
@@ -1226,7 +1231,9 @@ const room = Effect.fn("HandoffTest.room")(function* (ctx: Effect.Success<typeof
       VALUES (${wakeupId}, ${orgId}, ${agentId}, ${threadId}, ${wakeRun.id}, 'test', 0, 'completed', '[]')`;
     yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
       VALUES (${event.eventId}, ${orgId}, ${agentId}, 'chat.message', 'P0', ${JSON.stringify(event)},
-        0, 0, 'claimed', ${wakeupId})`;
+        0, 0, 'claimed', ${wakeupId})
+      ON CONFLICT (event_id) DO UPDATE SET state = 'claimed', wakeup_id = excluded.wakeup_id,
+        json = excluded.json`;
     const turn = { orgId, agentId, wakeupId };
     return {
       message,
@@ -1309,86 +1316,46 @@ it.effect(
 );
 
 it.effect(
-  "in the group, an agent passes a person's question to the agent there who owns it, once",
+  "in a group, kin_hand_off is refused for both teammate and owner-only groups and wakes nobody",
   () =>
     run(({ ctx, handoff }) =>
       Effect.gen(function* () {
-        const { sql, orgId } = ctx;
+        const { sql, orgId, owner } = ctx;
         const { mate, ask } = yield* room(ctx);
-        const sent = yield* ask("mate-event", mate, "Why is CI red?");
-        const pass = (to: string, from = chief) =>
-          handoff.handOff(scopeFor(from), {
+        yield* ask("mate-event", mate, "Why is CI red?");
+        const mateAttempt = yield* Effect.flip(
+          handoff.handOff(scopeFor(chief), {
             wantsAnswer: true,
-            to,
+            to: "Tech lead",
             request: "Yours.",
             sourceEventId: "mate-event",
-          });
-        // Restricted from the Tech lead, Arjun's request isn't handed to it in the group.
-        const pair = (restricted: boolean) =>
-          Reach.setLimit({
-            orgId,
-            by: ctx.owner.personId,
-            a: Reach.person(KinPersonId.make("mate")),
-            b: Reach.agent(tech),
-            restricted,
-          });
-        yield* pair(true);
-        assert.strictEqual(
-          (yield* Effect.flip(pass("Tech lead"))).message,
-          "Arjun and Tech lead can't message each other here, so nothing was sent. Tell Arjun in one line that the owner can lift it. Don't try another way.",
+          }),
         );
-        assert.lengthOf(yield* sql`SELECT 1 FROM kin_handoffs WHERE org_id = ${orgId}`, 0);
-        yield* pair(false);
-        assert.deepStrictEqual(yield* pass("Tech lead"), { to: "Tech lead", passed: true });
-        yield* pass("engineering");
-        const events = yield* sql<{ agentId: string; json: string }>`SELECT agent_id AS "agentId",
-          json FROM kin_events WHERE org_id = ${orgId} AND state = 'queued' ORDER BY event_id`;
-        // The same event naming the Tech lead would have made: it answers there, once.
-        assert.deepStrictEqual(
-          events.map((row) => [row.agentId, JSON.parse(row.json).dedupeKey]),
-          [[tech, wakeEvent(sent, tech, undefined).dedupeKey]],
-        );
-        // Not a second agent, and nothing posted in anyone's private chat.
-        yield* ctx.addLead(KinAgentId.make("ops"), "Ops", "operations", "1970-01-01T00:00:02.000Z");
-        assert.strictEqual((yield* Effect.flip(pass("Ops"))).reason, "not_found");
-        assert.lengthOf(yield* systemRows(sql, orgId, ctx.techChat), 0);
-      }),
-    ),
-);
+        assert.strictEqual(mateAttempt.reason, "not_allowed");
+        assert.include(mateAttempt.message, "@");
+        assert.include(mateAttempt.message, "kin_take_private");
 
-// A group hand-off after an outside read is the passing agent's, not the owner's ask in person.
-it.effect.each([true, false])(
-  "in the group, a hand-off after an outside read wakes the other agent as a request with the read (%s)",
-  (read) =>
-    run(({ ctx, handoff }) =>
-      Effect.gen(function* () {
-        const { sql, orgId, owner } = ctx;
-        const { ask } = yield* room(ctx);
-        const sent = yield* ask("owner-event", owner, "Can someone pay the new account today?");
-        if (read) yield* markOutside({ orgId, wakeupId: `${chief}-wake` }, "web:example.org");
-        yield* handoff.handOff(scopeFor(chief), {
-          wantsAnswer: true,
-          to: "Tech lead",
-          request: "Yours.",
-          sourceEventId: "owner-event",
-        });
-        const event = wakeEvent(sent, tech, undefined);
-        yield* sql`UPDATE kin_events SET state = 'claimed', wakeup_id = 'tech-wake'
-          WHERE org_id = ${orgId} AND event_id = ${event.eventId}`;
-        // Still the one event a mention makes, so the dedupe holds.
-        const [stored] = yield* sql<{ dedupeKey: string }>`SELECT json_extract(json, '$.dedupeKey')
-            AS "dedupeKey" FROM kin_events WHERE org_id = ${orgId} AND agent_id = ${tech}`;
-        assert.strictEqual(stored?.dedupeKey, event.dedupeKey);
-        assert.strictEqual(yield* ownerLevelAsked(orgId, tech, "tech-wake"), !read);
-        const follows = yield* inheritOutside({
-          orgId,
-          wakeupId: "tech-wake",
-          eventIds: [event.eventId],
-        });
-        assert.deepStrictEqual(
-          follows === undefined ? undefined : stampReads(follows),
-          read ? [{ k: "web", host: "example.org" }] : undefined,
+        // An owner-only group (owner + agents) refuses kin_hand_off the same way.
+        yield* ask("owner-event", owner, "Why is CI red?");
+        const ownerAttempt = yield* Effect.flip(
+          handoff.handOff(scopeFor(chief), {
+            wantsAnswer: true,
+            to: "Tech lead",
+            request: "Yours.",
+            sourceEventId: "owner-event",
+          }),
         );
+        assert.strictEqual(ownerAttempt.reason, "not_allowed");
+        assert.include(ownerAttempt.message, "@");
+
+        // Nothing queued in kin_handoffs, no queued event for Tech lead, and nothing posted privately.
+        assert.lengthOf(yield* sql`SELECT 1 FROM kin_handoffs WHERE org_id = ${orgId}`, 0);
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM kin_events
+            WHERE org_id = ${orgId} AND agent_id = ${tech} AND state = 'queued'`,
+          0,
+        );
+        assert.lengthOf(yield* systemRows(sql, orgId, ctx.techChat), 0);
       }),
     ),
 );
@@ -2906,15 +2873,10 @@ it.effect("two agents in a group each relay about the same group message, as bef
   run(({ ctx, handoff }) =>
     Effect.gen(function* () {
       const { mate, ask } = yield* room(ctx);
-      const sent = yield* ask("mate-event", mate, "Can we give Lumen a discount?");
-      assert.deepStrictEqual(
-        yield* handoff.handOff(scopeFor(chief), {
-          wantsAnswer: true,
-          to: "Tech lead",
-          request: "Yours.",
-          sourceEventId: "mate-event",
-        }),
-        { to: "Tech lead", passed: true },
+      const sent = yield* ask(
+        "mate-event",
+        mate,
+        "@Chief of staff @Tech lead Can we give Lumen a discount?",
       );
       yield* ctx.claim("mate-tech", tech, {
         chatId: "company",
