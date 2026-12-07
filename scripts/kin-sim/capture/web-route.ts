@@ -20,6 +20,18 @@ export function substituteRoute(route: string, values: Readonly<Record<string, s
   );
 }
 
+export function webBaseRoute(route: string, hasSetup: boolean) {
+  // /kin is the Chats inbox; the environment/org prefix has no index route.
+  if (
+    hasSetup &&
+    /^\/kin\/(?:\$environmentId|\{environmentId\})\/(?:kin-default|\$orgId|\{orgId\})\/(?:\$chatId|\{chatId\})(?:[?#].*)?$/.test(
+      route,
+    )
+  )
+    return { route: "/kin", kind: "chats-inbox" } as const;
+  return { route, kind: "scenario-route" } as const;
+}
+
 export async function webUrl(
   host: Host,
   role: Role,

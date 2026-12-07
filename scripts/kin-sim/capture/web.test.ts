@@ -7,14 +7,16 @@ import { checkAnchor, webAction } from "./web-actions.ts";
 import { checkDeviceOffline, focusOfflineReload, networkErrorPageRefusal } from "./web-offline.ts";
 import {
   captureRuleHits,
+  isWitnessScroll,
   measureNavigation,
   preflightWeb,
   rejectBaseWitness,
+  resampleDetachedScroll,
   rulesOffWitnessPresent,
   runWeb,
   UnprovenWebCapture,
 } from "./web.ts";
-import { substituteRoute } from "./web-route.ts";
+import { substituteRoute, webBaseRoute } from "./web-route.ts";
 
 const nothing = async () => undefined;
 
@@ -25,6 +27,53 @@ describe("web proof", () => {
     ).toBe("/kin/invented/a%2Fb");
     expect(() => substituteRoute("/kin/{missing}", {})).toThrow("Unknown route value missing");
     expect(() => substituteRoute("//elsewhere.invalid/kin", {})).toThrow("isolated Kin route");
+  });
+
+  it("uses the real Chats inbox only for a setup-dependent chat route", () => {
+    for (const route of [
+      "/kin/$environmentId/kin-default/$chatId",
+      "/kin/{environmentId}/{orgId}/{chatId}?view=detail",
+    ]) {
+      expect(webBaseRoute(route, true)).toEqual({ route: "/kin", kind: "chats-inbox" });
+      expect(webBaseRoute(route, false)).toEqual({ route, kind: "scenario-route" });
+    }
+    for (const route of ["/kin/$environmentId/kin-default/$chatTypo", "chat:team", "tasks"]) {
+      expect(webBaseRoute(route, true)).toEqual({ route, kind: "scenario-route" });
+    }
+  });
+
+  it("records one fresh observation of a detached scroll, not arbitrary control errors", async () => {
+    const detach = new Error("locator.scrollIntoViewIfNeeded: Element is not attached to the DOM");
+    const observation = async () => {
+      throw detach;
+    };
+    const attempts: Array<string> = [];
+    const record = () => attempts.push("detached");
+    await expect(resampleDetachedScroll(observation, async () => "fresh", record)).resolves.toBe(
+      "fresh",
+    );
+    await expect(resampleDetachedScroll(observation, observation, record)).rejects.toBe(detach);
+    const browserClosed = new Error("Target page, context or browser has been closed");
+    await expect(
+      resampleDetachedScroll(
+        async () => {
+          throw browserClosed;
+        },
+        observation,
+        record,
+      ),
+    ).rejects.toBe(browserClosed);
+    expect(attempts).toEqual(["detached", "detached"]);
+  });
+
+  it("defers only a passive scroll to the same positive witness to witness sampling", () => {
+    const step = { do: "scroll", target: "css:.busy" } as const;
+    const anchor = { target: step.target, scroll: true };
+    expect(isWitnessScroll(step, [anchor])).toBe(true);
+    expect(isWitnessScroll({ ...step, value: "end" }, [anchor])).toBe(false);
+    expect(isWitnessScroll(step, [{ ...anchor, within: "role:dialog" }])).toBe(false);
+    expect(isWitnessScroll(step, [{ ...anchor, hidden: true }])).toBe(false);
+    expect(isWitnessScroll({ do: "tap", target: step.target }, [anchor])).toBe(false);
   });
 
   it("refuses private step and witness locators at the same preflight the runner uses", () => {

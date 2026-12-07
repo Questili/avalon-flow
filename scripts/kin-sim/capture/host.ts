@@ -17,7 +17,7 @@ import {
 import { captureHostLabel, instanceBrand } from "../core/instance.ts";
 import { simHandle } from "../core/handle.ts";
 import { withCleanup } from "./lifecycle.ts";
-import { copySeed } from "./seed-snapshot.ts";
+import { copySeed, seedSnapshotEpoch } from "./seed-snapshot.ts";
 import { capturePreload } from "./preload.ts";
 import { scenarioTime, type ScenarioTime } from "../time/settings.ts";
 import { writeEpoch } from "../time/server-clock.ts";
@@ -129,11 +129,12 @@ export async function usingHost<A>(
   const { epoch, timeZone } = scenarioTime(time);
   if ((epoch !== undefined || timeZone !== undefined) && seed)
     throw new Error("Scenarios with a host instant or time zone cannot reuse seed snapshots");
-  const settings = freezeEnv({
-    epoch: epoch ?? FROZEN_AT,
+  const freeze = {
+    epoch: seed && "from" in seed ? await seedSnapshotEpoch(seed.from) : (epoch ?? FROZEN_AT),
     origin: Date.now(),
     starts: NodePath.join(instance.meta, "capture-starts.json"),
-  });
+  };
+  const settings = freezeEnv(freeze);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ...settings,
@@ -166,7 +167,7 @@ export async function usingHost<A>(
       await NodeFSP.mkdir(NodePath.dirname(instance.home), { recursive: true });
       await NodeFSP.mkdir(instance.home);
       owned = true;
-      if (seed && "from" in seed) await copySeed(seed.from, instance.home, false);
+      if (seed && "from" in seed) await copySeed(seed.from, instance.home);
       else await NodeFSP.mkdir(instance.meta);
       if (epoch !== undefined) await writeEpoch(instance.meta, epoch);
       await exec(
@@ -193,7 +194,9 @@ export async function usingHost<A>(
       if (!owned) return;
       try {
         await exec(process.execPath, [core, "down", "--instance", name], { cwd: ROOT });
-        if (ready && seed && "saveTo" in seed) await copySeed(instance.home, seed.saveTo, true);
+        // A clone must not put new floor runs or messages before those already in the seed.
+        if (ready && seed && "saveTo" in seed)
+          await copySeed(instance.home, seed.saveTo, freeze.epoch + (Date.now() - freeze.origin));
       } finally {
         await verifyCommand(name, ["down", "--wipe"]);
       }

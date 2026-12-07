@@ -90,7 +90,16 @@ function relocateDatabase(source: string, target: string, database: string) {
   }
 }
 
-export async function copySeed(source: string, target: string, snapshot: boolean) {
+const epochFile = (snapshot: string) => NodePath.join(snapshot, "verify", "capture-epoch");
+
+export async function seedSnapshotEpoch(snapshot: string) {
+  const value = Number((await NodeFSP.readFile(epochFile(snapshot), "utf8")).trim());
+  if (!Number.isSafeInteger(value) || value <= 0)
+    throw new Error("Seed snapshot has an invalid clock epoch");
+  return value;
+}
+
+export async function copySeed(source: string, target: string, snapshotEpoch?: number) {
   await NodeFSP.mkdir(NodePath.join(target, "userdata"), { recursive: true, mode: 0o700 });
   await NodeFSP.mkdir(NodePath.join(target, "verify"), { recursive: true, mode: 0o700 });
   for (const path of necessary)
@@ -107,7 +116,7 @@ export async function copySeed(source: string, target: string, snapshot: boolean
     if (exists) await copyPath(input, NodePath.join(target, path));
   }
   const database = "userdata/statev2.sqlite";
-  if (snapshot) {
+  if (snapshotEpoch !== undefined) {
     const { DatabaseSync, backup } = sqlite();
     const db = new DatabaseSync(NodePath.join(source, database), { readOnly: true });
     try {
@@ -120,4 +129,6 @@ export async function copySeed(source: string, target: string, snapshot: boolean
   }
   relocateDatabase(source, target, database);
   await relocateMemory(source, target);
+  if (snapshotEpoch !== undefined)
+    await NodeFSP.writeFile(epochFile(target), `${snapshotEpoch}\n`, { flag: "wx", mode: 0o600 });
 }

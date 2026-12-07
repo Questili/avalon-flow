@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 import { sqlite } from "../../kin-verify/actors.ts";
-import { copySeed } from "./seed-snapshot.ts";
+import { copySeed, seedSnapshotEpoch } from "./seed-snapshot.ts";
 
 it("resets a fresh instance from a SQLite snapshot without copying processes or browser state", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "webrun-seed-"));
@@ -27,6 +27,8 @@ it("resets a fresh instance from a SQLite snapshot without copying processes or 
     await NodeFSP.writeFile(full, "fixture");
   }
   const { DatabaseSync } = sqlite();
+  const lastSeededWrite = Date.parse("2030-06-04T02:35:45.000Z");
+  const stoppedAt = lastSeededWrite + 250;
   const dbPath = (folder: string) => NodePath.join(folder, "userdata", "statev2.sqlite");
   const workspace = (folder: string) => NodePath.join(folder, "userdata", "kin", "org", "memory");
   const config = (folder: string) => NodePath.join(workspace(folder), ".git", "config");
@@ -43,11 +45,13 @@ it("resets a fresh instance from a SQLite snapshot without copying processes or 
     original
       .prepare("INSERT INTO orchestration_events VALUES (?)")
       .run(JSON.stringify({ workspaceRoot: workspace(seed) }));
-    await copySeed(seed, snapshot, true);
+    await copySeed(seed, snapshot, stoppedAt);
   } finally {
     original.close();
   }
-  await copySeed(snapshot, clone, false);
+  expect(await seedSnapshotEpoch(snapshot)).toBe(stoppedAt);
+  expect(await seedSnapshotEpoch(snapshot)).toBeGreaterThan(lastSeededWrite);
+  await copySeed(snapshot, clone);
   const first = new DatabaseSync(dbPath(clone));
   try {
     expect(
@@ -67,7 +71,7 @@ it("resets a fresh instance from a SQLite snapshot without copying processes or 
     first.close();
   }
   expect(await NodeFSP.readFile(config(clone), "utf8")).toContain(remote(clone));
-  await copySeed(snapshot, another, false);
+  await copySeed(snapshot, another);
   const second = new DatabaseSync(dbPath(another), { readOnly: true });
   try {
     expect(second.prepare("SELECT id FROM fixture").get()?.id).toBe(1);
