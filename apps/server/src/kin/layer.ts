@@ -8,6 +8,7 @@ import * as KinFilesHttp from "./files/http.ts";
 import * as KinVisualFonts from "./visualFonts.ts";
 import * as KinGitHubAppSetupHttp from "./github/appSetupHttp.ts";
 import * as KinGitHubHookHttp from "./github/hookHttp.ts";
+import * as KinFastBootHttp from "./fastBoot/http.ts";
 import { mailRuleTap } from "./arrivals/mailRuleTap.ts";
 import { KinWidgetId } from "@t3tools/contracts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
@@ -381,4 +382,5 @@ export const layerRoutes = Layer.mergeAll(
   KinFilesHttp.layer,
   KinGitHubAppSetupHttp.layer,
   KinGitHubHookHttp.layer,
+  KinFastBootHttp.layer,
 );
