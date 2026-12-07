@@ -10,6 +10,11 @@ fi
 shard=$1
 count=$2
 instance=$3
+suite=${KIN_LIFECYCLE_SUITE:-all}
+case "$suite" in
+  all|quick|slow) ;;
+  *) echo "Unknown lifecycle suite: $suite" >&2; exit 1 ;;
+esac
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 runner="$root/.agents/skills/verify-kin/scripts/run-all.sh"
 
@@ -18,6 +23,11 @@ selected=()
 i=0
 while IFS= read -r name; do
   [[ -n $name ]] || continue
+  # This case alone waited over ten minutes in the local rehearsal.
+  case "$suite" in
+    quick) [[ $name != told-once-quiet-hours ]] || continue ;;
+    slow) [[ $name == told-once-quiet-hours ]] || continue ;;
+  esac
   if (( i % count == shard - 1 )); then selected+=("$name"); fi
   i=$((i + 1))
 done <<< "$list"
