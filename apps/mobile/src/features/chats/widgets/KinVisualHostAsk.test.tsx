@@ -1,3 +1,4 @@
+import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { KinChatError } from "@t3tools/contracts";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -61,10 +62,13 @@ async function card(answer: () => Promise<{ readonly ok: true } | { readonly cau
 
 it("allows nothing until the reader has read the warning and confirmed it", async () => {
   await using screen = await card(async () => ({ ok: true }));
+  expect(screen.host.textContent).toContain(`${KIN_CARD_COPY.asksToLoadFrom} tiles.example.com.`);
   await screen.press("Allow");
   expect(screen.asked).toEqual([]);
-  expect(screen.host.textContent).toContain("Allow this host for every visual?");
-  expect(screen.buttons()).toEqual(["Allow for every visual", "Cancel"]);
+  // The phone's translated words are the shared English web shows.
+  expect(screen.host.textContent).toContain(KIN_CARD_COPY.allowHostTitle);
+  expect(screen.host.textContent).toContain(KIN_CARD_COPY.allowHostDetail);
+  expect(screen.buttons()).toEqual([KIN_CARD_COPY.visualAllowAll, "Cancel"]);
   await screen.press("Cancel");
   expect(screen.asked).toEqual([]);
   expect(screen.declined()).toBe(0);

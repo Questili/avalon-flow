@@ -1,14 +1,15 @@
 import type { KinSocialWeekView } from "@t3tools/client-runtime/kin/kinSocial";
-import type { ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { KinChatError } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
-const { taps } = vi.hoisted(() => ({
-  taps: {
-    notice: null as { readonly kind: "sent" | "stale" | "error"; readonly text: string } | null,
-  },
+const { host } = vi.hoisted(() => ({
+  host: { posted: [] as unknown[], answer: (): unknown => null },
 }));
 
 vi.mock("react-native", () => ({
@@ -16,17 +17,18 @@ vi.mock("react-native", () => ({
   Linking: {},
 }));
 vi.mock("expo-image", () => ({ Image: () => null }));
-vi.mock("@t3tools/client-runtime/kin/react/kinSocialHooks", () => ({
-  makeKinSocialHooks: () => ({
-    useKinSocialTaps: () => ({
-      canAct: true,
-      pending: null,
-      notice: taps.notice,
-      press: async () => {},
-    }),
-  }),
+vi.mock("@effect/atom-react", () => ({ useAtomValue: () => true }));
+// The real social hook, run against a host that answers each tap as the test says.
+vi.mock("../state/kinHookApp", () => ({
+  kinHookApp: {
+    newId: () => "tap-1",
+    useAtomCommand: () => async (value: unknown) => {
+      host.posted.push(value);
+      return host.answer();
+    },
+    kinClient: { widgetAction: { permissionAtom: () => ({}) } },
+  },
 }));
-vi.mock("../state/kinHookApp", () => ({ kinHookApp: {} }));
 vi.mock("../state/useKinShell", () => ({
   useKinShell: () => null,
   useKinSectionNamed: () => (text: string) => text,
@@ -35,8 +37,13 @@ vi.mock("../../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <p>{children}</p>,
 }));
 vi.mock("../../../components/ui/Button", () => ({
-  Button: ({ label, tone }: Props) => (
-    <button type="button" data-tone={String(tone)}>
+  Button: ({ label, tone, onPress, disabled }: Props) => (
+    <button
+      type="button"
+      data-tone={String(tone)}
+      disabled={disabled === true}
+      onClick={onPress as () => void}
+    >
       {String(label)}
     </button>
   ),
@@ -57,7 +64,22 @@ const week = {
   group: { kind: "own" },
   eyebrow: "Our own accounts",
   title: "This week's posts",
-  posts: [],
+  posts: [
+    {
+      postId: "post-1",
+      when: "Tue 10:00",
+      account: "@northdesk",
+      platform: "Instagram",
+      caption: "Paper swatches are in.",
+      media: null,
+      state: "Scheduled",
+      tone: "waiting",
+      url: null,
+      reason: null,
+      undoUntilMs: null,
+      actions: ["remove"],
+    },
+  ],
   status: "Nothing is out yet.",
   confirm: { label: "Confirm the week", digest: "d-1", ready: true },
   clientReview: null,
@@ -65,14 +87,28 @@ const week = {
   accessibilityLabel: "This week's posts",
 } as unknown as KinSocialWeekView;
 
-const confirmTone = () =>
-  /data-tone="(\w+)">Confirm the week/.exec(
-    renderToStaticMarkup(<KinSocialWeekCard week={week} environmentId={"env-1" as never} />),
-  )?.[1];
-
-it("leads with Confirm until a tap is refused, then the refusal leads and Confirm steps back", () => {
-  taps.notice = null;
-  expect(confirmTone()).toBe("primary");
-  taps.notice = { kind: "error", text: "Only the owner can remove this post." };
-  expect(confirmTone()).toBe("outline");
+it("after a refused Remove, the refusal shows and Confirm steps back from the lead", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  host.answer = () =>
+    AsyncResult.failure(
+      Cause.fail(
+        new KinChatError({
+          reason: "not_allowed",
+          message: "Only the owner can remove a scheduled post.",
+        }),
+      ),
+    );
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(<KinSocialWeekCard week={week} environmentId={"env-1" as never} />),
+  );
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find((each) => each.textContent === label)!;
+  expect(button("Confirm the week").dataset.tone).toBe("primary");
+  await act(async () => button("Remove").click());
+  expect(host.posted).toHaveLength(1);
+  expect(container.textContent).toContain("Only the owner can remove a scheduled post.");
+  expect(button("Confirm the week").dataset.tone).toBe("outline");
+  await act(async () => root.unmount());
 });

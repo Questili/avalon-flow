@@ -1,8 +1,6 @@
-import { KIN_VISUAL_HOSTS } from "@t3tools/client-runtime/kin/kinConnections";
-import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { KIN_RETRY, kinFailure, type KinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinVisualHostUnicode } from "@t3tools/shared/kinVisual";
-import { useGT } from "gt-react-native";
+import { T, useGT, Var } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -38,7 +36,7 @@ export function KinVisualHostAsk(props: {
     const result = await props.allow(host);
     setAllowing(false);
     if ("cause" in result) {
-      setProblem(kinFailure(result.cause, KIN_VISUAL_HOSTS.allowFailed));
+      setProblem(kinFailure(result.cause, gt`Couldn't allow it.`));
       return;
     }
     props.onAllowed();
@@ -47,9 +45,9 @@ export function KinVisualHostAsk(props: {
   if (asking)
     return (
       <KinInlineConfirm
-        title={KIN_CARD_COPY.allowHostTitle}
-        message={`${host}${shownAs === "" ? "" : `\n${shownAs}`}\n\n${KIN_CARD_COPY.allowHostDetail}`}
-        confirmText={KIN_CARD_COPY.visualAllowAll}
+        title={gt`Allow this host for every visual?`}
+        message={`${host}${shownAs === "" ? "" : `\n${shownAs}`}\n\n${gt`The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.`}`}
+        confirmText={gt`Allow for every visual`}
         onConfirm={() => void allowHost()}
         onCancel={() => setAsking(false)}
       />
@@ -57,15 +55,21 @@ export function KinVisualHostAsk(props: {
   return (
     <View className="gap-1">
       <Text textRole="caption" className="text-foreground-muted">
-        {KIN_CARD_COPY.asksToLoadFrom}{" "}
-        <Text
-          textRole="caption"
-          className="text-foreground"
-          style={{ fontFamily: MOBILE_MONO_FONT_FAMILIES.system }}
-        >
-          {host}
-        </Text>
-        {shownAs === "" ? "" : ` ${shownAs}`}.
+        {/* The host keeps a code face, so a look-alike address stands out. */}
+        <T>
+          This visual asks to load from{" "}
+          <Var>
+            <Text
+              textRole="caption"
+              className="text-foreground"
+              style={{ fontFamily: MOBILE_MONO_FONT_FAMILIES.system }}
+            >
+              {host}
+            </Text>
+          </Var>
+          .
+        </T>
+        {shownAs === "" ? "" : ` ${shownAs}`}
       </Text>
       {problem === null ? null : (
         <Text accessibilityRole="alert" textRole="footnote" className="text-danger-foreground">
