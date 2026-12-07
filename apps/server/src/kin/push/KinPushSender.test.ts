@@ -9,6 +9,7 @@ import {
   KinMessageId,
   KinOrgId,
   KinPersonId,
+  KinPushData,
   KinRecordKey,
   KinWidgetId,
   type KinPushError,
@@ -55,6 +56,7 @@ import * as Sender from "./KinPushSender.ts";
 import { KinSealed } from "../replay/sealed.ts";
 import { kinTopicCollapseId, prunePushSent } from "./KinPushTopics.ts";
 
+const decodePushData = Schema.decodeUnknownSync(KinPushData);
 const NOW = Date.parse("2026-11-08T00:00:00Z");
 const T = "2026-11-07T00:00:00.000Z";
 const orgId = Schema.decodeSync(KinOrgId)("org_01");
@@ -2023,6 +2025,73 @@ describe("KinPushSender", () => {
     },
   );
 
+  it.effect("lands comment and mixed task news on every record counted in the banner", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sender, sql } = yield* seed;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        VALUES ('org_01', 'work', 'Work', 'W', 1, 0),
+               ('org_01', 'projects', 'Projects', 'P', 1, 0)`;
+      const addRecord = (recordId: string, key: string, register: string) =>
+        sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+          VALUES ('org_01', ${recordId}, ${register}, ${key}, 'Invented work', 'person',
+            ${owner}, 0, 'person', ${recordId}, 0, 0)`;
+      const hold = (change: string, notices: Parameters<typeof tellOnTasks>[1]) =>
+        tellOnTasks({ orgId, personId: member, agentId: null, change }, notices);
+      const deliver = deliverHeld(
+        orgId,
+        {
+          notice: () => Effect.die("no chat"),
+          dismissArrival: () => Effect.die("no arrival note"),
+        },
+        { notify: (notification) => sender.notify(notification).pipe(Effect.tap(Fiber.join)) },
+      );
+      type SetRecords = Extract<KinPushData["landing"], { _tag: "set" }>["records"];
+      const expectSet = (body: string, records: SetRecords) => {
+        assert.lengthOf(apns.sent, 2);
+        for (const push of apns.sent) {
+          const payload = push.payload as { aps: { alert?: { body: string } }; body: unknown };
+          assert.strictEqual(payload.aps.alert?.body, body);
+          assert.deepStrictEqual(decodePushData(payload.body).landing, {
+            _tag: "set",
+            title: body,
+            records,
+          });
+          assert.isBelow(Buffer.byteLength(JSON.stringify(payload)), 4096);
+        }
+      };
+      const comments: Array<SetRecords[number]> = [];
+      for (let index = 1; index <= 6; index++) {
+        const recordId = `task-${index}`;
+        const key = `W-${index}`;
+        const commentId = `comment-${index}`;
+        yield* addRecord(recordId, key, "work");
+        const row = (yield* byId(orgId, recordId))!;
+        yield* hold(`screen:comment:${commentId}`, [
+          { personId: owner, kind: "commented", row, why: null },
+        ]);
+        comments.push({ recordKind: "task", key, commentIds: [commentId] });
+      }
+      yield* TestClock.adjust(Duration.minutes(2));
+      yield* deliver;
+      expectSet("priya commented on 6 tasks", comments);
+
+      apns.sent.length = 0;
+      yield* addRecord("project-1", "P-1", "projects");
+      yield* hold("screen:mixed", [
+        { personId: owner, kind: "returned", row: (yield* byId(orgId, "task-1"))!, why: null },
+        { personId: owner, kind: "added", row: (yield* byId(orgId, "project-1"))!, why: null },
+      ]);
+      yield* TestClock.adjust(Duration.minutes(2));
+      yield* deliver;
+      expectSet("priya updated 2 of your tasks", [
+        { recordKind: "task", key: "W-1" },
+        { recordKind: "project", key: "P-1" },
+      ]);
+    }).pipe(Effect.provide(build(apns)));
+  });
+
   it.effect("tells a person's taps on someone's tasks in one banner per mover, in no chat", () => {
     const apns = makeApns();
     return Effect.gen(function* () {
@@ -3699,6 +3768,60 @@ describe("KinPushSender withdrawals", () => {
       }).pipe(Effect.provide(build(apns, fcm)));
     },
   );
+
+  it.effect("includes visible holder digest records absent from the wording", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { notify, sql, devices } = yield* seedTopical;
+      yield* devices.register(caller("sess-member", member), {
+        orgId,
+        token: memberPhone,
+        platform: "ios",
+        apsEnvironment: "development",
+        withdraws: true,
+      });
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
+          created_at)
+        VALUES ('org_01', 'work', 'Work', 'W', 1, 0)`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES ('org_01', 'w1', 'work', 'W-1', 'Logo files', 'person', ${member}, 0, 'person',
+            'w1', 0, 0),
+          ('org_01', 'w2', 'work', 'W-2', 'Brand deck', 'person', ${member}, 0, 'person',
+            'w2', 0, 0),
+          ('org_01', 'w3', 'work', 'W-3', 'Other paperwork', 'person', ${member}, 0, 'person',
+            'w3', 0, 0)`;
+      yield* sql`INSERT INTO kin_pulse_facts (org_id, fact_key, sense, subject_record_id, scope_json,
+          first_seen_at, last_seen_at)
+        VALUES ('org_01', 'due-w3', 'task_due_soon', 'w3', '{}', ${NOW}, ${NOW})`;
+      yield* sql`INSERT INTO kin_push_about (org_id, ref, key, at)
+        VALUES ('org_01', 'kin-holder-two', 'fact:due-w3', ${NOW})`;
+      const tell = (id: string, body: string) =>
+        Effect.gen(function* () {
+          const messageId = yield* postMessage(sql, "system", "posted", {
+            messageId: id,
+            kind: "system",
+            mentions: ["m_priya"],
+            body,
+          });
+          yield* notify({ _tag: "message", orgId, messageId });
+        });
+      yield* tell(
+        "kin-holder-two",
+        "3 of your tasks need you:\n• W-1 Logo files\n• W-2 Brand deck\nand 1 more",
+      );
+      const payload = apns.sent.at(-1)?.payload as { body: unknown };
+      assert.deepStrictEqual(decodePushData(payload.body).landing, {
+        _tag: "set",
+        title: "Your tasks",
+        records: [
+          { recordKind: "task", key: "W-1" },
+          { recordKind: "task", key: "W-2" },
+          { recordKind: "task", key: "W-3" },
+        ],
+      });
+    }).pipe(Effect.provide(build(apns)));
+  });
 
   it.effect("Kin's notice of one task goes with the task; of several, once none is hers", () => {
     const apns = makeApns();

@@ -8,6 +8,7 @@ import type {
   KinPushCategory,
   KinPushChannel,
   KinPushData,
+  KinPushLanding,
   KinPushPlatform,
   KinPushSendingStatus,
   KinPushSubject,
@@ -23,6 +24,7 @@ import {
   KIN_DEVICE_LINKED_NOTICE,
   KIN_PUSH_TOPICS_MAX,
   KinPushError,
+  KinPushLanding as PushLandingSchema,
   KinChoiceCardState,
   KinMessageId,
   KinMessageRelay,
@@ -56,6 +58,8 @@ import { MemoryCache } from "../memory/MemoryCache.ts";
 import { isHolderNotice } from "../pulse/holderNotice.ts";
 import { DM_NEWS, HELD_ID } from "../triggers/heldDelivery.ts";
 import { answerRings, personHoldNow, personQuietUntil } from "../triggers/quietHold.ts";
+import { canHearRecord } from "../work/recordComments.ts";
+import { aboutOf } from "./pushAbout.ts";
 import { taskNewsBanner } from "../work/assignNotices.ts";
 import { KinApnsTransport } from "./Apns.ts";
 import { KinFcmTransport } from "./Fcm.ts";
@@ -142,6 +146,7 @@ type Recipient = {
   readonly capped?: { readonly since?: number; readonly spent: "quiet" | "badge" };
   /** What a tap opens for them, from what they may open. */
   readonly subject?: KinPushSubject;
+  readonly landing?: KinPushLanding;
 };
 
 type Push = {
@@ -178,6 +183,7 @@ const KIN_FCM_DATA_MAX = 4096;
 const WITHDRAW_PAYLOAD_MAX = 3_600;
 
 const utf8 = new TextEncoder();
+const PUSH_ELLIPSIS_BYTES = utf8.encode("…").length;
 const jsonBytes = (value: unknown) => utf8.encode(JSON.stringify(value)).length;
 const dataBytes = (data: Readonly<Record<string, string>>) =>
   Object.entries(data).reduce(
@@ -384,6 +390,13 @@ export const kinTasksSubject = (keys: ReadonlyArray<KinRecordKey>): KinPushSubje
     ? { _tag: "record", key: unique[0]!, kind: "task" }
     : { _tag: "tasks" };
 };
+type PushSet = Extract<KinPushLanding, { _tag: "set" }>;
+const isLanding = Schema.is(PushLandingSchema);
+const setLanding = (records: PushSet["records"], title: string) => {
+  if (records.length < 2) return undefined;
+  const landing = { _tag: "set", records, title } satisfies PushSet;
+  return isLanding(landing) ? landing : undefined;
+};
 // One per message, not per chat: iOS and Android make it the notification's identifier, and a
 // phone acts once per identifier, so a shared id left every later tap from that chat dead.
 /** Fits `apns-collapse-id`'s 64 bytes whatever the ids' length. */
@@ -546,6 +559,33 @@ const make = Effect.gen(function* () {
     return row !== undefined && row.rangAt >= Date.parse(row.createdAt);
   });
 
+  const holderTaskKeys = Effect.fn("KinPushSender.holderTaskKeys")(function* (
+    orgId: KinOrgId,
+    messageId: KinMessageId,
+    personId: KinPersonId,
+  ) {
+    const facts = yield* aboutOf(orgId, messageId, "fact:").pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    if (facts.length === 0) return [];
+    const rows = yield* sql<{ key: KinRecordKey; recordId: string }>`SELECT DISTINCT
+      r.key, r.record_id AS "recordId" FROM kin_pulse_facts f
+      JOIN kin_records r ON r.org_id = f.org_id AND r.record_id = f.subject_record_id
+      WHERE f.org_id = ${orgId} AND f.fact_key IN ${sql.in(facts)}
+        AND f.cleared_at IS NULL AND r.register_id = 'work'
+      ORDER BY r.key`;
+    const visible = [];
+    for (const row of rows) {
+      if (
+        yield* canHearRecord(orgId, personId, row.recordId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        )
+      )
+        visible.push(row.key);
+    }
+    return visible;
+  });
+
   /**
    * What `messageId` is about for `personId`, from the names in it they may open: what the chat
    * shows them. None when it can't be read; the push still opens the chat.
@@ -565,16 +605,24 @@ const make = Effect.gen(function* () {
         const [listed] = yield* withLinks(orgId, reader, [{ ...message.value, kind: "text" }]).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         );
-        return kinTasksSubject(
-          (listed?.links ?? []).flatMap(({ to }) =>
-            to._tag === "record" && to.kind === "task" ? [to.key] : [],
-          ),
+        const listedKeys = (listed?.links ?? []).flatMap(({ to }) =>
+          to._tag === "record" && to.kind === "task" ? [to.key] : [],
         );
+        const factKeys = yield* holderTaskKeys(orgId, messageId, personId);
+        const keys = [...new Set([...listedKeys, ...factKeys])];
+        return {
+          subject: kinTasksSubject(listedKeys),
+          landing: setLanding(
+            keys.map((key) => ({ recordKind: "task", key })),
+            "Your tasks",
+          ),
+        };
       }
       const [linked] = yield* withLinks(orgId, reader, [message.value]).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
-      return linked === undefined ? undefined : (kinMessageSubject(linked) ?? undefined);
+      const subject = linked === undefined ? undefined : (kinMessageSubject(linked) ?? undefined);
+      return { subject, landing: undefined };
     },
     Effect.catch((error) =>
       Effect.logWarning("Kin push couldn't read its subject.", { error: error._tag }).pipe(
@@ -792,13 +840,22 @@ const make = Effect.gen(function* () {
       if (direct && hold === "quiet" && !recipient.muted) later.push(recipient.personId);
       // A brief opens at itself; a reply whose turn left a card waiting on them, at the card.
       const card = turnCards.find((one) => one.awaiting.includes(recipient.personId));
-      const subject =
+      const target:
+        | {
+            readonly subject?: KinPushSubject | undefined;
+            readonly landing?: KinPushLanding | undefined;
+          }
+        | undefined =
         row.is_card === 1 || brief
-          ? ({ _tag: "message", messageId } as const)
+          ? { subject: { _tag: "message", messageId } as const }
           : card !== undefined
-            ? ({ _tag: "message", messageId: card.messageId } as const)
+            ? { subject: { _tag: "message", messageId: card.messageId } as const }
             : yield* subjectFor(orgId, messageId, recipient.personId);
-      const told = { personId: recipient.personId, ...(subject === undefined ? {} : { subject }) };
+      const told = {
+        personId: recipient.personId,
+        ...(target?.subject === undefined ? {} : { subject: target.subject }),
+        ...(target?.landing === undefined ? {} : { landing: target.landing }),
+      };
       recipients.push(
         recipient.muted
           ? { ...told, delivery: "badge", reason: "muted" }
@@ -1124,6 +1181,7 @@ const make = Effect.gen(function* () {
       readonly reason: KinWhyCode | undefined;
       readonly badge: number;
       readonly subject: KinPushSubject | undefined;
+      readonly landing: KinPushLanding | undefined;
       /** Their unread in the push's chat, for a chat topic's count. */
       readonly unread: number;
       /** Their next version of the push's topic, taken once, by the first phone that shows it. */
@@ -1173,8 +1231,11 @@ const make = Effect.gen(function* () {
       topical && recipient.delivery !== "badge" && recipient.version !== undefined
         ? yield* recipient.version
         : undefined;
+    const { landing: defaultLanding, ...baseData } = push.data;
+    const landing =
+      recipient.delivery === "badge" ? undefined : (recipient.landing ?? defaultLanding);
     const data = {
-      ...push.data,
+      ...baseData,
       ...(recipient.subject === undefined ? {} : { subject: recipient.subject }),
       ...(topical ? { topic: push.topic } : {}),
       ...(version === undefined ? {} : { version }),
@@ -1197,7 +1258,7 @@ const make = Effect.gen(function* () {
           "skipped",
           recipient.delivery === "badge" ? "badge_unsupported" : "quiet_unsupported",
         ).pipe(Effect.as("skipped" as const));
-      const encoded = yield* encodeJson(data);
+      let encoded = yield* encodeJson(landing === undefined ? data : { ...data, landing });
       // Data only: the app draws the banner, with its category's buttons, even when killed.
       const message = (body: string) => ({
         title,
@@ -1211,6 +1272,8 @@ const make = Effect.gen(function* () {
         // The shown banner with this tag is replaced, as `apns-collapse-id` replaces on iOS.
         ...(collapseId === undefined ? {} : { tag: collapseId }),
       });
+      if (landing !== undefined && dataBytes(message("")) > KIN_FCM_DATA_MAX - PUSH_ELLIPSIS_BYTES)
+        encoded = yield* encodeJson(data);
       const result = yield* fcm.send({
         token: device.token,
         priority: "HIGH",
@@ -1219,6 +1282,7 @@ const make = Effect.gen(function* () {
       yield* reportGateway(result);
       return yield* fcmOutcome(orgId, device, result, recipient.badge);
     }
+    let apnsData: KinPushData = landing === undefined ? data : { ...data, landing };
     const payload = (body: string) => ({
       aps:
         recipient.delivery === "badge"
@@ -1234,8 +1298,13 @@ const make = Effect.gen(function* () {
               ...(push.chatId === undefined ? {} : { "thread-id": `kin:${orgId}:${push.chatId}` }),
             },
       // expo-notifications reads a remote push's `content.data` from `body`.
-      body: data,
+      body: apnsData,
     });
+    if (
+      landing !== undefined &&
+      jsonBytes(payload("")) > KIN_APNS_PAYLOAD_MAX - PUSH_ELLIPSIS_BYTES
+    )
+      apnsData = data;
     const result = yield* apns.send({
       token: device.token,
       environment: device.apsEnvironment,
@@ -1326,6 +1395,7 @@ const make = Effect.gen(function* () {
         replaceBanner: boolean;
         badge: number;
         subject: KinPushSubject | undefined;
+        landing: KinPushLanding | undefined;
         unread: number;
         version: Effect.Effect<number | undefined> | undefined;
       }
@@ -1370,6 +1440,7 @@ const make = Effect.gen(function* () {
         replaceBanner,
         badge: yield* badgeFor(orgId, recipient.personId),
         subject: recipient.subject,
+        landing: recipient.landing,
         unread:
           counted === undefined ? 0 : yield* topics.unreadIn(orgId, recipient.personId, counted),
         // Taken only when a phone that matches by topic shows it. A unique topic has none.
@@ -1399,7 +1470,7 @@ const make = Effect.gen(function* () {
     }
     if (push.desktop !== false && (yield* desktop.listeningIn(orgId))) {
       const notices = [];
-      for (const [personId, { delivery, subject }] of recipients) {
+      for (const [personId, { delivery, subject, landing }] of recipients) {
         if (delivery === "badge" || !(yield* desktop.listening(orgId, personId))) continue;
         // Check the source again before sending, just as sendTo does for phones.
         if (
@@ -1408,7 +1479,7 @@ const make = Effect.gen(function* () {
             !(yield* stillReads(orgId, personId, push.chatId, push.source)))
         )
           continue;
-        notices.push({ personId, delivery, subject });
+        notices.push({ personId, delivery, subject, landing });
       }
       yield* desktop.offer(orgId, push, notices);
     }
@@ -1753,6 +1824,8 @@ const make = Effect.gen(function* () {
         ? { _tag: "tasks" }
         : { _tag: "record", key: news.opens.key, kind: news.opens.project ? "project" : "task" };
     const base = `/kin/${host}/${segment(orgId)}`;
+    const landing =
+      news.records.length === news.count ? setLanding(news.records, news.body) : undefined;
     return {
       category: "kin.message",
       channel: "kin.messages",
@@ -1766,6 +1839,7 @@ const make = Effect.gen(function* () {
       data: {
         kin: 1,
         orgId,
+        ...(landing === undefined ? {} : { landing }),
         deepLink:
           news.opens === undefined
             ? `${base}/work`

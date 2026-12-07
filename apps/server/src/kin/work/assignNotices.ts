@@ -3,6 +3,7 @@ import {
   KinChatId,
   KinMessageId,
   type KinOrgId,
+  type KinPushLanding,
   KinPersonId,
   type KinWorkPrincipal,
   formatKinWhen,
@@ -766,6 +767,7 @@ const TaskNews = Schema.Struct({
   by: KinPersonId,
   name: Schema.String,
   codingAgent: Schema.optional(Schema.Boolean),
+  commentId: Schema.optional(Schema.String),
   kind: Schema.Literals(NOTICE_KINDS),
   recordId: Schema.String,
   key: Schema.String,
@@ -859,10 +861,16 @@ export const tellOnTasks = Effect.fn("KinAssignNotices.tellOnTasks")(function* (
         WHERE org_id = ${orgId} AND person_id = ${person} AND kind = ${kind} LIMIT 1`;
           if (already !== undefined) continue;
           const to = notice.to;
+          const commentPrefix = "screen:comment:";
+          const commentId =
+            notice.kind === "commented" && mover.change.startsWith(commentPrefix)
+              ? mover.change.slice(commentPrefix.length)
+              : undefined;
           const news: TaskNews = {
             by: mover.personId,
             name: participantKind(notice.kind) && !coding ? firstName(name) : name,
             ...(coding ? { codingAgent: true } : {}),
+            ...(commentId ? { commentId } : {}),
             kind: notice.kind,
             recordId: notice.row.recordId,
             key: notice.row.key,
@@ -979,8 +987,8 @@ const stillNews = (news: TaskNews, row: RecordRow | undefined, person: KinPerson
 };
 
 /**
- * The one banner for held news `holdIds` (one person's, from one mover): its words, the chat whose
- * mute keeps it silent, and the one task or project it opens, else none (their Tasks).
+ * The one banner for held news `holdIds` (one person's, from one mover), including the
+ * records that the reader can open and the chat whose mute keeps it silent.
  */
 export const taskNewsBanner = Effect.fn("KinAssignNotices.taskNewsBanner")(function* (
   orgId: KinOrgId,
@@ -997,15 +1005,26 @@ export const taskNewsBanner = Effect.fn("KinAssignNotices.taskNewsBanner")(funct
   if (person === undefined) return undefined;
   const told: Array<TaskNews> = [];
   const seen = new Set<string>();
+  const visible = new Map<string, boolean>();
+  const records = new Map<
+    string,
+    Extract<KinPushLanding, { _tag: "set" }>["records"][number] & { commentIds?: Array<string> }
+  >();
   for (const row of rows) {
     const news = Option.getOrUndefined(decodeNews(row.body));
     const id = news === undefined ? "" : `${news.recordId}:${news.kind}`;
-    if (news === undefined || row.personId !== person || seen.has(id)) continue;
+    if (news === undefined || row.personId !== person) continue;
+    if (seen.has(id) && news.kind !== "commented") continue;
     const record = yield* byId(orgId, news.recordId);
     if (record === undefined) continue;
+    let canOpen = visible.get(news.recordId);
+    if (canOpen === undefined) {
+      canOpen = yield* canHearRecord(orgId, person, news.recordId);
+      visible.set(news.recordId, canOpen);
+    }
     if (
       (participantKind(news.kind) || news.kind === "commented" || news.kind === "updated") &&
-      !(yield* canHearRecord(orgId, person, news.recordId))
+      !canOpen
     )
       continue;
     if (
@@ -1014,8 +1033,26 @@ export const taskNewsBanner = Effect.fn("KinAssignNotices.taskNewsBanner")(funct
         : stillNews(news, record, person))
     )
       continue;
-    seen.add(id);
-    told.push(news);
+    if (!seen.has(id)) {
+      seen.add(id);
+      told.push(news);
+    }
+    if (canOpen) {
+      const target = records.get(news.recordId) ?? {
+        key: record.key,
+        recordKind:
+          record.registerId === "work"
+            ? "task"
+            : record.registerId === "projects"
+              ? "project"
+              : "entry",
+      };
+      if (news.kind === "commented" && news.commentId !== undefined) {
+        target.commentIds ??= [];
+        if (!target.commentIds.includes(news.commentId)) target.commentIds.push(news.commentId);
+      }
+      records.set(news.recordId, target);
+    }
   }
   if (told.length === 0) return undefined;
   const opened = new Map(
@@ -1023,8 +1060,11 @@ export const taskNewsBanner = Effect.fn("KinAssignNotices.taskNewsBanner")(funct
   );
   const [only, ...more] = opened.values();
   const chatId = rows.find((row) => row.chatId !== "")?.chatId;
+  const count = new Set(told.map((news) => news.recordId)).size;
   return {
     personId: person,
+    count,
+    records: [...records.values()],
     body: [
       told.filter((one) => one.codingAgent !== true),
       told.filter((one) => one.codingAgent === true),

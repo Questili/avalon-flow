@@ -7,6 +7,7 @@ import {
   KIN_REFRESH_TOPICS,
   KinAgentId,
   KinDocsRpcs,
+  KinDesktopNotice,
   KinWorkLookedInput,
   KinWorkRpcs,
   KinChatPinsResult,
@@ -776,6 +777,29 @@ withLayer(Layer.merge(layer, connections))("Kin wire budget", (it) => {
       Object.assign(measured, yield* numbersBytes());
       Object.assign(measured, yield* accessBytes().pipe(Effect.provide(KinShell.layer)));
       Object.assign(measured, yield* looksBytes());
+      measured["notification.sixComments.bytes"] = wireBytes(
+        KinDesktopNotice,
+        KinDesktopNotice.make({
+          title: "Tasks",
+          body: "A teammate commented on 6 tasks",
+          ring: true,
+          data: {
+            kin: 1,
+            orgId,
+            subject: { _tag: "tasks" },
+            deepLink: `/kin/env_example/${orgId}/work`,
+            landing: {
+              _tag: "set",
+              title: "A teammate commented on 6 tasks",
+              records: Array.from({ length: 6 }, (_, index) => ({
+                recordKind: "task",
+                key: `W-${index + 1}`,
+                commentIds: [`comment-${String(index).padStart(36, "0")}`],
+              })),
+            },
+          },
+        }),
+      );
 
       expect(over, `Unpaged Avalon Flow reads over ${UNPAGED_CEILING} bytes: page them.`).toEqual(
         [],
