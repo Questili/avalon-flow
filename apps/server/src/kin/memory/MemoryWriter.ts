@@ -625,7 +625,7 @@ const make = Effect.gen(function* () {
       files: new Map<string, string>(),
       lines: [],
       supersessions: new Map<string, string>(),
-      changes: new Map<string, MemoryChange>(),
+      changes: new Map(),
     };
     if (!previous && ctx.stagedReceipts && !finished.has(key)) {
       const { writer } = yield* validate(orgId);
@@ -1354,7 +1354,7 @@ const make = Effect.gen(function* () {
                     (error._tag !== "MemoryWriteRejected" ||
                       ![BESIDES_REFUSAL, "Cannot replace a different item"].includes(error.reason))
                   )
-                    return yield* Effect.fail(error);
+                    return yield* error;
                   conflicts.push(staged.title);
                 }
                 if (conflicts.length === 0) fingerprint = yield* fingerprintOf();
