@@ -11,6 +11,7 @@ import * as Kin from "../layer.ts";
 import * as ToolBlockStarts from "../reply/ToolBlockStarts.ts";
 import * as ReferenceRates from "../work/referenceRates.ts";
 import * as BankAlertReader from "../work/statements/BankAlertReader.ts";
+import * as Marking from "../connections/marking.ts";
 import { withoutReplayRecovery } from "./runtimeRecovery.ts";
 import * as Seal from "./sealed.ts";
 
@@ -19,7 +20,7 @@ export { offlineInstallers } from "./providerInstallers.ts";
 export { layerRoutes } from "../layer.ts";
 
 export const proofKeySessions = ProofKeySessions.layer;
-export const bankAlertReader = BankAlertReader.layer;
+export const bankAlertReader = Layer.merge(BankAlertReader.layer, Marking.smallModelLayer);
 export const mcpLayer = (entry: Parameters<typeof Kin.mcpLayer>[0]) =>
   Kin.mcpLayer(entry).pipe(Layer.provide(bankAlertReader));
 

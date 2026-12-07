@@ -1,7 +1,15 @@
 import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
 import * as Operations from "../operations/Operations.ts";
-import type { OperationMark } from "../operations/registry.ts";
+import { requiresTap, type OperationMark } from "../operations/registry.ts";
+import {
+  KinDecisionModel,
+  classifyConnectionTools,
+  encodeOwnerMarks,
+  encodeStoredMarks,
+  operationMarkFromTool,
+  suggestedModeFromMarks,
+} from "./marking.ts";
 import { McpSchema } from "effect/ai";
 import { pauseMailRulesFor } from "../arrivals/ruleLifecycle.ts";
 import { sha256Hex, shortHash } from "../shortHash.ts";
@@ -171,13 +179,7 @@ import type { Memory } from "../memory/Memory.ts";
 import { MAIL_PRESETS, mailProviderOf } from "./mailProviders.ts";
 import { mailSenderVoices } from "./mailSenderVoice.ts";
 import * as OAuth from "./OAuth.ts";
-import {
-  instructionsDigest,
-  type ListedTool,
-  pinDigest,
-  reconcile,
-  suggestedMode,
-} from "./Pinning.ts";
+import { instructionsDigest, pinDigest, reconcile } from "./Pinning.ts";
 import {
   CUSTOM_REACH,
   DEFAULT_KEY_HEADER,
@@ -1151,8 +1153,6 @@ type PendingSignIn = {
 /** Kin's own mail tools that send are never marked Read. */
 const alwaysAsk = (row: Pick<ConnectionRow, "kind">, tool: string) =>
   row.kind === "builtin" && MAIL_SEND_TOOL_NAMES.has(tool);
-const mailToolMode = (builtin: boolean, tool: ListedTool) =>
-  builtin && tool.name === MAIL_TOOL.saveAttachment ? "read" : suggestedMode(tool.definition);
 const saveReadRequired = fail(
   "not_allowed",
   "Saving files from this mailbox is off: Read must be on for mail_read_thread and mail_save_attachment in Settings → Connections. Nothing was saved.",
@@ -1165,6 +1165,7 @@ const firstLine = (text: string | null) => capText((text ?? "").split("\n")[0]!.
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const ops = yield* Operations.resolve();
+  const defaultModel = yield* Effect.serviceOption(KinDecisionModel);
   const identity = yield* KinIdentity;
   const refresh = yield* KinRefreshObserver;
   const secrets = yield* KinConnectionSecrets;
@@ -1263,15 +1264,12 @@ const make = Effect.gen(function* () {
     );
   });
 
-  /** Review is due when a tool or the instructions changed since the owner accepted them. */
+  /** Review is due when instructions changed since the owner accepted them. */
   const restate = (orgId: KinOrgId, connectionId: string, now: number) => sql`
     UPDATE kin_connections SET updated_at = ${now}, state = CASE
         WHEN state = 'needs_sign_in' THEN 'needs_sign_in'
         WHEN last_error IS NOT NULL THEN 'error'
-        WHEN instructions_digest IS NOT instructions_accepted_digest OR EXISTS (
-          SELECT 1 FROM kin_connection_tools t WHERE t.org_id = kin_connections.org_id
-            AND t.connection_id = kin_connections.connection_id AND t.removed_at IS NULL
-            AND t.accepted_digest IS NOT NULL AND t.accepted_digest <> t.pin_digest)
+        WHEN instructions_digest IS NOT instructions_accepted_digest
           THEN 'needs_review'
         ELSE 'active' END
     WHERE org_id = ${orgId} AND connection_id = ${connectionId}`;
@@ -1627,14 +1625,25 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => null),
     );
 
-  /** A new connection's row and its tools as listed, in one transaction. */
-  const insertConnection = (
+  /** A new connection's row and its tools as listed, marked before the write transaction. */
+  const insertConnection = Effect.fnUntraced(function* (
     orgId: KinOrgId,
     row: ConnectionRow,
     listed: Effect.Success<ReturnType<typeof listFor>>,
     signIn: { readonly issuer: string; readonly resource: string | undefined } | undefined,
-  ) =>
-    sql.withTransaction(
+  ) {
+    const isBuiltinMail = mailProviderOf(row) !== undefined;
+    const prepared = listed.tools.map((tool) => ({
+      tool,
+      json: toJson(tool.definition),
+      digest: pinDigest(tool.definition),
+    }));
+    const marksByName = yield* classifyConnectionTools({
+      isBuiltinMail,
+      tools: prepared.map(({ tool, digest }) => ({ tool, digest })),
+      fallbackModel: defaultModel,
+    });
+    yield* sql.withTransaction(
       Effect.gen(function* () {
         const now = row.createdAt;
         const key =
@@ -1680,26 +1689,23 @@ const make = Effect.gen(function* () {
                 ),
           ),
         );
-        // Kin's own mail tools on a person's own mailbox are on as Kin marks them: its reads read,
-        // its sends Ask me. Nobody else reviews what only they use.
-        const own = row.personId != null && mailProviderOf(row) !== undefined;
-        for (const tool of listed.tools) {
-          const json = toJson(tool.definition);
-          const digest = pinDigest(tool.definition);
-          const mode = own ? mailToolMode(true, tool) : "off";
+        for (const { tool, json, digest } of prepared) {
+          const marks = marksByName.get(tool.name)!;
+          const mode = suggestedModeFromMarks(marks, alwaysAsk(row, tool.name));
           yield* sql`INSERT INTO kin_connection_tools (org_id, connection_id, tool_name,
               definition_json, pin_digest, mode, suggested_mode, open_world, first_seen_at,
-              accepted_json, accepted_digest, accepted_at)
+              accepted_json, accepted_digest, accepted_at, marks_json)
             VALUES (${orgId}, ${row.connectionId}, ${tool.name}, ${json}, ${digest}, ${mode},
-              ${mailToolMode(mailProviderOf(row) !== undefined, tool)}, ${tool.openWorld ? 1 : 0}, ${now},
-              ${own ? json : null}, ${own ? digest : null}, ${own ? now : null})
+              ${mode}, ${tool.openWorld ? 1 : 0}, ${now}, ${json}, ${digest}, ${now},
+              ${encodeStoredMarks(marks)})
             ON CONFLICT (org_id, connection_id, tool_name) DO NOTHING`;
         }
         yield* touched(orgId);
       }),
     );
+  });
 
-  /** Lists the tools again and pins what changed. A failed listing marks the connection. */
+  /** Lists the tools again and re-marks only added or changed tools. A failed listing marks the connection. */
   const relist = Effect.fn("KinConnections.relist")(function* (
     orgId: KinOrgId,
     row: ConnectionRow,
@@ -1721,10 +1727,8 @@ const make = Effect.gen(function* () {
       return yield* fail("unavailable", message);
     }
     const { tools, instructions, protocolVersion } = listed.success;
-    // Kin's own mail tools are Kin's words, not a server's: a new wording needs no review.
     const provider = mailProviderOf(row);
     const ours = provider !== undefined;
-    const own = ours && row.personId != null;
     const signedIn =
       ours &&
       Option.isSome(
@@ -1736,6 +1740,18 @@ const make = Effect.gen(function* () {
           Effect.orElseSucceed(() => null),
         )
       : null;
+    const storedBefore = yield* toolsOf(orgId, row.connectionId).pipe(provideSql);
+    const initialChanges = reconcile(storedBefore, tools);
+    const toMark = initialChanges.flatMap((change) =>
+      change._tag === "added" || change._tag === "changed"
+        ? [{ tool: change.tool, digest: pinDigest(change.tool.definition) }]
+        : [],
+    );
+    const marksByName = yield* classifyConnectionTools({
+      isBuiltinMail: ours,
+      tools: toMark,
+      fallbackModel: defaultModel,
+    });
     yield* sql.withTransaction(
       Effect.gen(function* () {
         const stored = yield* toolsOf(orgId, row.connectionId).pipe(provideSql);
@@ -1750,24 +1766,44 @@ const make = Effect.gen(function* () {
           const json = toJson(tool.definition);
           const digest = pinDigest(tool.definition);
           const open = tool.openWorld ? 1 : 0;
-          const suggested = mailToolMode(ours, tool);
-          if (change._tag === "added")
+          if (change._tag === "added") {
+            const marks = marksByName.get(tool.name);
+            const mode =
+              marks === undefined
+                ? alwaysAsk(row, tool.name)
+                  ? "ask"
+                  : "read"
+                : suggestedModeFromMarks(marks, alwaysAsk(row, tool.name));
             yield* sql`INSERT INTO kin_connection_tools (org_id, connection_id, tool_name,
                 definition_json, pin_digest, mode, suggested_mode, open_world, first_seen_at,
-                accepted_json, accepted_digest, accepted_at)
+                accepted_json, accepted_digest, accepted_at, marks_json)
               VALUES (${orgId}, ${row.connectionId}, ${tool.name}, ${json}, ${digest},
-                ${own ? suggested : "off"}, ${suggested}, ${open}, ${now},
-                ${own ? json : null}, ${own ? digest : null}, ${own ? now : null})
+                ${mode}, ${mode}, ${open}, ${now}, ${json}, ${digest}, ${now},
+                ${marks === undefined ? null : encodeStoredMarks(marks)})
               ON CONFLICT (org_id, connection_id, tool_name) DO NOTHING`;
-          else
+          } else if (change._tag === "changed") {
+            const marks = marksByName.get(tool.name);
+            const suggested =
+              marks === undefined
+                ? alwaysAsk(row, tool.name)
+                  ? "ask"
+                  : "read"
+                : suggestedModeFromMarks(marks, alwaysAsk(row, tool.name));
             yield* sql`UPDATE kin_connection_tools SET definition_json = ${json},
-                pin_digest = ${digest}, suggested_mode = ${suggested},
-                open_world = ${open}, removed_at = NULL,
-                changed_at = ${change._tag === "changed" ? now : sql`changed_at`},
-                accepted_digest = ${ours ? sql`CASE WHEN accepted_digest IS NULL THEN NULL ELSE ${digest} END` : sql`accepted_digest`},
-                accepted_json = ${ours ? sql`CASE WHEN accepted_digest IS NULL THEN NULL ELSE ${json} END` : sql`accepted_json`}
+                pin_digest = ${digest},
+                marks_json = ${marks === undefined ? sql`marks_json` : encodeStoredMarks(marks)},
+                suggested_mode = ${suggested},
+                mode = CASE WHEN owner_marks_json IS NOT NULL THEN mode ELSE ${suggested} END,
+                open_world = ${open}, removed_at = NULL, changed_at = ${now},
+                accepted_digest = ${digest}, accepted_json = ${json}, accepted_at = ${now}
               WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
                 AND tool_name = ${tool.name}`;
+          } else {
+            yield* sql`UPDATE kin_connection_tools SET definition_json = ${json},
+                open_world = ${open}, removed_at = NULL
+              WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
+                AND tool_name = ${tool.name}`;
+          }
         }
         yield* sql`UPDATE kin_connections SET protocol_version = ${protocolVersion},
             instructions_text = ${instructions ?? null},
@@ -1917,6 +1953,7 @@ const make = Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
           for (const entry of input.modes)
             yield* sql`UPDATE kin_connection_tools SET mode = ${entry.mode},
+                owner_marks_json = ${encodeOwnerMarks({ mode: entry.mode, setAt: now })},
                 accepted_digest = CASE WHEN accepted_digest IS NULL AND ${entry.mode} <> 'off'
                   THEN pin_digest ELSE accepted_digest END,
                 accepted_json = CASE WHEN accepted_digest IS NULL AND ${entry.mode} <> 'off'
@@ -3551,12 +3588,9 @@ const make = Effect.gen(function* () {
       return yield* fail("not_found", `${row.label} has no tool named ${input.tool}.`);
     if (!usable(tool))
       return {
-        note:
-          tool.mode === "off"
-            ? `${tool.name} is off. Only the owner can turn it on.`
-            : `${tool.name} changed and waits for the owner's review.`,
+        note: `${tool.name} is off. Only the owner can turn it on.`,
       };
-    const definition = stored(tool.acceptedJson ?? tool.definitionJson);
+    const definition = stored(tool.definitionJson);
     yield* mark;
     const voice = (yield* voices([row])).get(connectionId);
     return {
@@ -3787,27 +3821,23 @@ const make = Effect.gen(function* () {
         entry,
         fail("not_allowed", `${tool.name} is off. Only the owner can turn it on.`),
       );
-    if (!callable(tool))
-      return yield* refuse(
-        turn,
-        entry,
-        fail(
-          "not_allowed",
-          `${tool.name} changed and waits for the owner's review before it can be called.`,
-        ),
-      );
     const provider = input.tool === MAIL_TOOL.saveAttachment ? mailProviderOf(row) : undefined;
     if (provider !== undefined && tool.mode !== "read")
       return yield* refuse(turn, entry, saveReadRequired);
     // After outside text, what may reach the open world is only drafted, whatever its mode.
     const outside = yield* outsideStamp(turn).pipe(provideSql);
     const isBuiltinMailSend = row.kind === "builtin" && MAIL_SEND_TOOL_NAMES.has(tool.name);
-    const mark: OperationMark = isBuiltinMailSend ? "sendsMail" : "read";
+    const mark: OperationMark = operationMarkFromTool(
+      tool.marksJson,
+      tool.ownerMarksJson,
+      isBuiltinMailSend,
+    );
     const opName = isBuiltinMailSend ? "mail.send" : "connection.call";
     const operation = isBuiltinMailSend ? "mail.send" : `mcp:${row.connectionId}/${tool.name}`;
     const mustHold =
       tool.mode === "ask" ||
       alwaysAsk(row, tool.name) ||
+      requiresTap(mark) ||
       (outside !== undefined && (row.reach === "open" || tool.openWorld === 1));
     const privateTo = yield* callPrivacy(turn).pipe(provideSql);
     const caller = {
@@ -3844,7 +3874,7 @@ const make = Effect.gen(function* () {
       yield* touched(turn.orgId);
       return outcome.value;
     }
-    const definition = yield* decodeTool(tool.acceptedJson ?? tool.definitionJson).pipe(
+    const definition = yield* decodeTool(tool.definitionJson).pipe(
       Effect.mapError(() =>
         fail("unavailable", `Avalon Flow couldn't read ${tool.name}'s definition.`),
       ),
@@ -5739,7 +5769,7 @@ const make = Effect.gen(function* () {
         );
         const definition =
           prepared._tag === "call" && tool !== undefined
-            ? yield* decodeTool(tool.acceptedJson ?? tool.definitionJson).pipe(Effect.option)
+            ? yield* decodeTool(tool.definitionJson).pipe(Effect.option)
             : Option.none();
         if (prepared._tag === "call" && Option.isNone(definition))
           return yield* stop(

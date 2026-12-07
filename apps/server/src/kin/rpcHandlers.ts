@@ -47,6 +47,7 @@ import { makeKinPushHandlers } from "./push/rpcHandlers.ts";
 import { KIN_READ_RPCS, readOnlyStream } from "./readRpcs.ts";
 import { makeKinRetiredApprovalHandlers } from "./retiredApprovals.ts";
 import { BankAlertReader } from "./work/statements/BankAlertReader.ts";
+import { KinDecisionModel } from "./connections/marking.ts";
 import { makeKinBillSenderHandlers } from "./work/billMail/rpcHandlers.ts";
 import { makeKinBankSenderHandlers } from "./work/statements/bankSenderRpcHandlers.ts";
 import { makeKinRecommendHandlers } from "./recommend/rpcHandlers.ts";
@@ -202,6 +203,7 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
 ) {
   const kin = yield* Effect.serviceOption(KinServer);
   const bankReader = yield* Effect.serviceOption(BankAlertReader);
+  const decisionModel = yield* Effect.serviceOption(KinDecisionModel);
   const services = Option.flatMap(kin, (kin) => kin.services);
   const handlers = group.of({
     ...(yield* makeKinPeopleHandlers(session)),
@@ -285,13 +287,17 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
           );
           if (reads) return Effect.andThen(check, NodeSqliteClient.readOnly(effect));
           const authorized = Effect.andThen(check, effect);
+          let provided = authorized;
           if (
             Option.isSome(bankReader) &&
             (tag === "kin.widgets.act" || tag === "kin.bankSenders.add")
           ) {
-            return Effect.provideService(authorized, BankAlertReader, bankReader.value);
+            provided = Effect.provideService(provided, BankAlertReader, bankReader.value);
           }
-          return authorized;
+          if (Option.isSome(decisionModel) && tag.startsWith("kin.connections.")) {
+            provided = Effect.provideService(provided, KinDecisionModel, decisionModel.value);
+          }
+          return provided;
         };
   }
   // Every entry keeps its handler's signature; only a refusal is added, typed as the group's error.
