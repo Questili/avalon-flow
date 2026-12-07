@@ -35,8 +35,6 @@ Rules can delay, hang, pace, replace, synthesize or replay a response. Streams c
 
 ```sh
 node scripts/kin-sim.ts capture --surface web --only <id,id> --jobs 1 --audit-host --out /absolute/new/run
-node scripts/kin-sim.ts coverage /absolute/new/run
-node scripts/kin-sim.ts gallery /absolute/new/run --against /absolute/previous/run --sheets
 ```
 
 Web capture defaults to light and dark at 390 and 1440 CSS pixels. Use `--web-poses light-1440` for a quick check; it cannot prove a four-pose state. Owned hosts are disposable; `--snapshot-seed` can share baseline seed data between owned hosts but not for custom instants or zones. A clone starts its clock at the stopped seed’s capture instant, so new turns cannot be dated before seeded chat history. `--reuse-instance <name>` is for a clean, read-only web lane you own. It refuses missing or stock brand receipts unless you explicitly pair `up --unbranded` with `capture --unbranded`. The hosted build sets `VITE_KIN_WEB_ONLY=1`. The owned browser starts on the fixture calendar and advances at real speed so app deadlines still fire. `--unbranded` enables the full client for diagnosis. Give that run a separate output directory. Only hosted branded pictures can contribute proof. Stop a reused host yourself.
@@ -49,23 +47,18 @@ All branded web proofs require the intended witness in the viewport and any expe
 
 A final passive scroll to the witness is part of sampling it, not a prerequisite for checking whether it exists. If a bounded locator or scroll wait expires, or the element detaches while sampling, the runner takes a fresh observation and records the reason on the control. If the fresh observation still cannot be evaluated, the pose stays unproven. The stock control uses the build receipt, not a second build.
 
-To order a full web sweep, pass `--only-authored --snapshot-seed --audit-host --no-gallery --resume --priority-evidence <older-run>`. The queue takes four owner poses per catalogue state, then two light widths for authored role-specific views, then the remaining poses. Prior accepted recipes guide ordering. Proof uses captures from the named current run. On Linux, read `/proc/pressure/memory` and `free -m` before starting concurrent lanes. The disk guard defaults to 15 GiB free. Set a different floor with `--min-free-gib`, with a minimum of 10 GiB. The 390 px pose uses touch and a coarse pointer. Capture walks at most twelve Tab stops and compares focus-indicator pixels at up to six visible stops. It can miss later indicators and traps.
+To run a web sweep, pass `--only-authored --snapshot-seed --audit-host --resume`. On Linux, read `/proc/pressure/memory` and `free -m` before starting concurrent lanes. The disk guard defaults to 15 GiB free. Set a different floor with `--min-free-gib`, with a minimum of 10 GiB. The 390 px pose uses touch and a coarse pointer. Capture walks at most twelve Tab stops and compares focus-indicator pixels at up to six visible stops. It can miss later indicators and traps.
 
 The kit walks Tab order last. A document that navigates while it is walked fails the capture as stale, with one exception: on a device-offline recipe, a reload that lands on the browser's own `chrome-error://chromewebdata/` is kept, because that page is then the state under test. Any other destination fails, offline or not, and a finding with no element still reaches `kit.json` under the label "Page".
 
 `faults.chat-device-offline-nav-reload` records a product bug: offline, giving a sidebar or back link keyboard focus preloads its route chunk, and the failed preload makes the app reload onto the browser's no-internet page. Its picture is that page, not the app. Chrome Headless Shell draws it blank, so the recipe reports **unavailable** with the default browser (an unavailable pose is listed in the manifest but does not fail the run); set `KIN_VERIFY_CHROME` to a full Chrome or Chromium with `KIN_VERIFY_HEADLESS=1` and leave no browser running for that role. When the app is fixed the recipe must stop navigating, and its witness must become the chat that survived.
 
-Each accepted or shown pose has `shot.png` and `kit.json`. The latter includes the measured design input and `designChecks`: single-screen findings, scale usage, outliers and control density. These are review candidates, not product verdicts. For cross-theme, skeleton, and text-scale comparisons, run `node scripts/kin-sim/kit/web/design-run.ts <run> --out <new-dir> --plan <json>`. A run at two widths is not a text-scale ladder. `--resume` resumes only compatible, measured web receipts; older captures don't acquire proof by being resumed.
+Each accepted or shown pose has `shot.png` and `kit.json`. `--resume` resumes only compatible, measured web receipts; older captures don't acquire proof by being resumed.
 
-The CLI and gallery report the same units: catalogue ID × permitted role, separated by product and surface.
+- **Shown:** a measured branded web picture with a passing ordinary-state witness but no rejecting contrast.
+- **Proven:** in the named run only, the same scenario, role and build have all four accepted poses, screenshots and measured kits. Web also requires the appropriate control receipts above. Branded iPhone requires an installed-app identity match, branded Metro provenance, a host-name audit and a native witness receipt for every pose; it does not run the web-style base comparison. One witness cannot credit multiple unrelated state IDs. Legacy, partial, stock, inconclusive and failed captures do not count. Android does not count toward proof.
 
-- **Catalogued:** the ID is in the current inventory for that role and surface. The inventory is derived on demand into `node_modules/.cache/kin-sim/catalogue/` (content-hashed by source inputs); `node scripts/kin-sim/catalogue/generate.ts --stats` reports the inventory without writing.
-- **Authored:** at least one declaration for that role and surface names the ID or an equivalent alias. Excluded and unknown IDs do not count. A phone declaration with only manual directions or an invalid native route does not count unless it has a native route override.
-- **Executable:** at least one applicable recipe passes its runner's preflight, including both web width variants or the native route/witness plan. This does not promise a route, callback or witness will succeed at runtime.
-- **Shown:** a measured branded web picture with a passing ordinary-state witness but no rejecting contrast. The catalogue counts an unambiguous state and role with at least one shown pose; if all four poses prove it in the same run, it counts only as proven. The gallery also labels individual shown pictures.
-- **Proven:** in the named run only, the same scenario, role and build have all four accepted poses, screenshots and measured kits. Web also requires the appropriate control receipts above. Desktop requires its own differential, brand and host-name audit receipts. Branded iPhone requires an installed-app identity match, branded Metro provenance, a host-name audit and a native witness receipt for every pose; it does not run the web-style base comparison. One witness cannot credit multiple unrelated state IDs. Legacy, partial, stock, inconclusive and failed captures do not count. No named run means zero proven. Android does not count toward proof.
-
-The gallery's picture browser and historical counts are separate from proof. Role declarations come from the current catalogue, not from this command testing server permissions. A fixture only proves the state that was rendered, not that production naturally returns the shaped response.
+A fixture only proves the state that was rendered, not that production naturally returns the shaped response.
 
 ## First-time worker
 
@@ -125,7 +118,7 @@ A glance downsamples and softens the whole image to about one third of the viewp
 
 ### Boss evidence
 
-Pass `--session "$run"` to each command. Use `premise --id <id> --check "<text>" --ok|--bad` after checking the seed. Missing premises produce a warning at `task-begin`. Record hints with `hint --level 1|2|3 --text "<text>"` (screen, area, control). Close each attempt with `task-end --id <id> --result done|gave-up|wrong`; retry that ID with a new `--attempt` number. `mark-start --seq <n>` marks the first relevant counted action in an attempt, including after it ends. The job's cost of crossing counts actions after the previous job ended and strictly before that action; a missing mark is not a zero.
+Pass `--session "$run"` to each command. Use `premise --id <id> --check "<text>" --ok|--bad` after checking the seed. Missing premises produce a warning at `task-begin`. Record hints with `hint --level 1|2|3 --text "<text>"` (screen, area, control). Close each attempt with `task-end --id <id> --result done|gave-up|wrong` (`task-end` does not take `--attempt`; retry that ID by starting a new `task-begin --id <id> --attempt <n> ...`). `mark-start --seq <n>` marks the first relevant counted action in an attempt, including after it ends. The job's cost of crossing counts actions after the previous job ended and strictly before that action; a missing mark is not a zero.
 
 Simulate an interruption separately on the isolated instance, then use `boss interrupt --text "<what arrived>"`. The next worker command prints the interruption before its normal output. The boss command itself does not change the app. The summary measures from delivery until the worker returns to the address it left or says `resumed`.
 
@@ -148,35 +141,8 @@ Restore the phone's appearance and text size using the same bound launcher, then
 ## Other capture lanes
 
 - **Time and data:** a recipe can set a UTC instant, IANA time zone and locale. Run `prove-time … --with-negative` for an existing clock proof. The server/browser clock is distinct from wire speed; native time capture still refuses until the Hermes adapter is wired. See [time and stress data](../../scripts/kin-sim/time/README.md).
-- **Roles:** `node scripts/kin-sim/roles/cli.ts coverage --details` lists derived and original recipe candidates. A role candidate is not a runtime permission proof. Review unavailable reasons and avoid inferring a lead or teammate view from an owner capture.
-- **Desktop:** `capture --surface desktop --plan` lists recipes and unavailable states. Use the [hidden Linux runner](#capture-desktop-on-linux) to exercise Avalon Flow’s teammate shell.
 - **Phone:** use a separately authorized bound device and its own [capture setup](../../scripts/kin-sim/phone/README.md). The four poses use light and dark with normal and largest text. `--poses light-normal,dark-largest` limits a diagnostic run to those poses. Use the Metro manifest adapter described in the phone setup when the Expo dev client needs it. Use the [branded iPhone development client](../../scripts/kin-sim/phone/ios.md) for proof. Metro identifies the JavaScript bundle, not the installed app. The development client is not the signed store binary.
-- **Motion and brand:** use [motion review](../../scripts/kin-sim/review/README.md) for interaction packets and [brand sweep](../../scripts/kin-sim/brand/README.md) for targeted build checks. Neither adds four-pose proof to a catalogue entry.
-
-## Capture desktop on Linux
-
-Install Xvfb, xauth, xwininfo, ImageMagick, Tesseract, Python 3, libXtst, and the [Electron runtime libraries](00_development.md#linux-appimage-prerequisites). Put the build cache and disposable profiles under the same dedicated directory outside the checkout. Use its absolute path.
-
-```sh
-scratch=/absolute/disposable/desktop-data
-mkdir -p "$scratch"
-export KIN_SIM_BRAND_CACHE="$scratch/brand-cache"
-
-node scripts/kin-sim.ts --instance desktop-review up
-node scripts/kin-sim/brand/copy.ts desktop > "$scratch/desktop-build.json"
-desktop_copy=$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1])).root' "$scratch/desktop-build.json")
-(cd "$desktop_copy/apps/desktop" && node scripts/build-preview-annotation-css.mjs && vp pack)
-
-node scripts/kin-sim.ts --instance desktop-review capture --surface desktop \
-  --execute-on-isolated-desktop --scratch "$scratch" --brand-copy "$desktop_copy" \
-  --audit-host --out /absolute/new/desktop-run
-node scripts/kin-sim.ts coverage /absolute/new/desktop-run
-node scripts/kin-sim.ts --instance desktop-review down
-```
-
-The runner uses an authenticated private Xvfb display, software drawing and one disposable Electron process at a time. It records **unavailable** when the display tooling is missing. It never uses the active desktop. The shell and the simulator’s served web build must have matching brand inputs. Start a clean lifecycle simulator with the default test host label.
-
-Each recipe runs in light and dark at 1440 × 900 and at the shell’s 420 × 520 minimum. The runner compares the witness with a fresh base profile before applying scenario setup and actions. It audits every retained image and uses the same measurement kit as web captures. `shot.png` shows the native window and any modal extending past its edges. `renderer.png` is the input to the web kit. Kit findings describe the renderer, so review menus, titlebar controls and system dialogs in the native shot. Use `--only <id,id>` and `--pose light-420` to diagnose a recipe.
+- **Motion and brand:** use [motion review](../../scripts/kin-sim/review/README.md) for interaction packets and [brand sweep](../../scripts/kin-sim/brand/README.md) for targeted build checks.
 
 ## Add a scenario safely
 
