@@ -40,8 +40,12 @@ async function bootWithFailingMainChunk(storage: Storage) {
     "window",
     Object.assign(new EventTarget(), { sessionStorage: storage, location: { reload } }),
   );
+  const probe = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", () => probe.promise);
   try {
     const { boot } = await import("./bootstrap");
+    await vi.dynamicImportSettled();
+    probe.resolve(new Response(null, { headers: { "content-type": "image/png" } }));
     await boot;
     return { reload, showBootError: mocks.showBootError };
   } finally {

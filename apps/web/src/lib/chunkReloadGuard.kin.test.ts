@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 
 import { chunkLoadState, handleChunkLoadErrors } from "./chunkReloadGuard";
+import { waitForChunkReloadProbe } from "./chunkReloadGuard.kin";
 
 it("keeps the reload available until an online browser can reach the app", async () => {
   const store = new Map<string, string>();
@@ -28,20 +29,21 @@ it("keeps the reload available until an online browser can reach the app", async
 
     navigator.onLine = true;
     failChunk();
-    await Promise.resolve();
+    await waitForChunkReloadProbe();
     expect(reload).not.toHaveBeenCalled();
     expect(store.size).toBe(0);
     expect(fetch).toHaveBeenCalledTimes(1);
 
-    fetch.mockResolvedValue(
-      new Response("<!doctype html>", { headers: { "content-type": "text/html" } }),
-    );
+    fetch.mockImplementation(async (url) => {
+      if (url === "/") throw new TypeError("Root redirects to sign-in");
+      return new Response(null, { headers: { "content-type": "image/png" } });
+    });
     failChunk();
     failChunk();
-    await Promise.resolve();
+    await waitForChunkReloadProbe();
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(fetch).toHaveBeenLastCalledWith(
-      "/",
+      "/favicon-16x16.png",
       expect.objectContaining({ cache: "no-store", mode: "same-origin", redirect: "error" }),
     );
     expect(reload).toHaveBeenCalledTimes(1);
