@@ -79,7 +79,10 @@ export const groupRecipes = {
         return new URL("groups/" + encodeURIComponent(id), base).href;
       },
     }),
-    manage: group("Deleting closes the group for everyone", { steps: [scrollTo("Rename group")] }),
+    manage: group("Deleting closes the group for everyone", {
+      witness: { text: "Deleting closes the group for everyone", scroll: "down" },
+      steps: [scrollTo("Rename group")],
+    }),
     "read-only": group("Owner", {
       witness: { text: "Owner", absentText: ["Rename group", "Add agents or people"] },
     }),
@@ -115,7 +118,7 @@ export const groupRecipes = {
       ],
     }),
     "clear-done": group("Chat cleared", {
-      steps: [...clear, tap("Clear chat")],
+      steps: [...clear, { do: "tap", target: "ax-dialog-button:Clear this chat?|Clear chat" }],
       rules: [replace("kin.chats.clear", { keptFiles: 2 })],
     }),
     "confirm-delete": group("The group closes for everyone in it", {
