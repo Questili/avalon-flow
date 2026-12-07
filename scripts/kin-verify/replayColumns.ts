@@ -62,7 +62,7 @@ export const replayColumns = new Map([
   ["kin_chat_pins", "chat_id org_id pin_id pinned_at pinned_by_person_id record_id"],
   [
     "kin_chats",
-    "archived_at change_seq chat_id cleared_change_seq cleared_seq created_at direct_key kind last_message_at last_seq lead_agent_id org_id shared_at shared_from_seq team_id title",
+    "archived_at change_seq chat_id cleared_change_seq cleared_seq created_at direct_key kind last_message_at last_seq lead_agent_id org_id shared_at shared_from_seq task_record_id team_id title",
   ],
   [
     "kin_client_builds",
@@ -229,7 +229,7 @@ export const replayColumns = new Map([
   ],
   [
     "kin_people",
-    "access answers_ring avatar_attachment_id away_until chats_settle_after_hours created_at display_name github_login github_login_pending handle hold_outside_hours morning_json org_id person_id profile_updated_at quiet_hours_json removed_access_json removed_at role_tags_json sees_clients sees_docs sees_money skills talk_style time_zone work_hours_json",
+    "access answers_ring avatar_attachment_id away_until chat_opens_in chats_settle_after_hours created_at display_name github_login github_login_pending handle hold_outside_hours morning_json org_id person_id profile_updated_at quiet_hours_json removed_access_json removed_at role_tags_json sees_clients sees_docs sees_money skills talk_style time_zone work_hours_json",
   ],
   ["kin_picture_counts", "agent_id at count count_id made_json month org_id person_id state"],
   ["kin_picture_images", "attachment_id org_id page prompt record_id version"],
@@ -281,7 +281,10 @@ export const replayColumns = new Map([
     "lifted_at lifted_by_person_id limit_id one_id one_kind org_id other_id other_kind set_at set_by_person_id",
   ],
   ["kin_reaction_wakes", "answer chat_id emoji message_id org_id wakes woke_at"],
-  ["kin_reactions", "chat_id created_at emoji member_id message_id org_id removed_at woke_at"],
+  [
+    "kin_reactions",
+    "chat_id created_at emoji member_id message_id org_id removed_at source_wakeup_id woke_at",
+  ],
   ["kin_read_state", "answered_seq chat_id last_read_seq member_id org_id updated_at"],
   [
     "kin_receipt_proposals",

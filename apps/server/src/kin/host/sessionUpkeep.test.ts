@@ -21,6 +21,7 @@ import * as TestClock from "effect/testing/TestClock";
 import type { ClaudeAgentSdkQuerySession } from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { Scheduler } from "../../scheduling/Scheduler.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import { KinChatRepository, layer as repositoryLayer } from "../chat/KinChatRepository.ts";
 import * as Budget from "../lead/KinBudget.ts";
@@ -361,57 +362,62 @@ it.effect("a compaction receipt is neither the last ping sample nor new demand",
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a ping's cost reaches the day's spend exactly once", () =>
-  Effect.gen(function* () {
-    yield* seed([10, ...Array<number>(20).fill(65)]);
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json) VALUES (${orgId}, '{"leadUnits":4000,"workerUnits":null}')`;
-    assert.deepEqual(yield* run(), [part.fingerprint]);
-    const [upkeep] = yield* sql<{
-      wakeupId: string;
-    }>`SELECT wakeup_id AS "wakeupId" FROM kin_wakeups WHERE kind = 'upkeep'`;
-    assert.deepEqual(
-      yield* sql`SELECT units, teammate FROM kin_budget_charges WHERE wakeup_id = ${upkeep!.wakeupId}`,
-      [{ units: 3208, teammate: 0 }],
-    );
-    const budget = yield* Budget.KinBudget;
-    assert.include(yield* budget.get(orgId), {
-      leadUnits: 3208,
-      ownerUnits: 3208,
-      teammateUnits: 0,
-      inputTokens: 0,
-      cachedInputTokens: 0,
-    });
-    assert.deepEqual((yield* budget.get(orgId)).leads, [
-      { agentId, name: "Zoya", leadUnits: 3208 },
-    ]);
-    assert.lengthOf(yield* sql`SELECT 1 FROM kin_messages WHERE body LIKE '%80%'`, 1);
-    yield* run();
-    assert.deepEqual(yield* sql`SELECT units FROM kin_budget_charges`, [{ units: 3208 }]);
-    assert.equal((yield* budget.get(orgId)).leadUnits, 3208);
-    yield* budget.charge({
-      orgId,
-      wakeupId: KinWakeupId.make("turn-21"),
-      usage: [
-        {
-          providerTurnId: "turn-21",
-          turnTokenUsage: {
-            usageStatus: "complete",
-            usageScope: "main_agent",
-            hasSubagents: false,
-            inputTokens: 100,
-            cachedInputTokens: 25,
-            outputTokens: 0,
+it.effect.each([true, false])(
+  "a ping's cost reaches the day's spend exactly once (limits = %s)",
+  (limited) =>
+    Effect.gen(function* () {
+      yield* seed([10, ...Array<number>(20).fill(65)]);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json) VALUES (${orgId}, '{"leadUnits":4000,"workerUnits":null}')`;
+      assert.deepEqual(yield* run(), [part.fingerprint]);
+      const [upkeep] = yield* sql<{
+        wakeupId: string;
+      }>`SELECT wakeup_id AS "wakeupId" FROM kin_wakeups WHERE kind = 'upkeep'`;
+      assert.deepEqual(
+        yield* sql`SELECT units, teammate FROM kin_budget_charges WHERE wakeup_id = ${upkeep!.wakeupId}`,
+        [{ units: 3208, teammate: 0 }],
+      );
+      const budget = yield* Budget.KinBudget;
+      assert.include(yield* budget.get(orgId), {
+        leadUnits: 3208,
+        ownerUnits: 3208,
+        teammateUnits: 0,
+        inputTokens: 0,
+        cachedInputTokens: 0,
+      });
+      assert.deepEqual((yield* budget.get(orgId)).leads, [
+        { agentId, name: "Zoya", leadUnits: 3208 },
+      ]);
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_messages WHERE body LIKE '%80%'`,
+        limited ? 1 : 0,
+      );
+      yield* run();
+      assert.deepEqual(yield* sql`SELECT units FROM kin_budget_charges`, [{ units: 3208 }]);
+      assert.equal((yield* budget.get(orgId)).leadUnits, 3208);
+      yield* budget.charge({
+        orgId,
+        wakeupId: KinWakeupId.make("turn-21"),
+        usage: [
+          {
+            providerTurnId: "turn-21",
+            turnTokenUsage: {
+              usageStatus: "complete",
+              usageScope: "main_agent",
+              hasSubagents: false,
+              inputTokens: 100,
+              cachedInputTokens: 25,
+              outputTokens: 0,
+            },
           },
-        },
-      ],
-    });
-    assert.include(yield* budget.get(orgId), {
-      inputTokens: 100,
-      cachedInputTokens: 25,
-      leadUnits: 3285.5,
-    });
-  }).pipe(Effect.provide(layer)),
+        ],
+      });
+      assert.include(yield* budget.get(orgId), {
+        inputTokens: 100,
+        cachedInputTokens: 25,
+        leadUnits: 3285.5,
+      });
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
 );
 
 it.effect("leaves the last sliver for a real turn when lowest priority is refused", () =>
@@ -425,7 +431,7 @@ it.effect("leaves the last sliver for a real turn when lowest priority is refuse
     assert.isTrue((yield* budget.admit(orgId, "P1")).allowed, "a real turn could already run");
     assert.deepEqual(yield* run(), []);
     assert.isTrue((yield* budget.admit(orgId, "P1")).allowed, "the ping must not hold the turn");
-  }).pipe(Effect.provide(layer)),
+  }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
 it.effect(
@@ -470,7 +476,7 @@ it.effect("rechecks lowest priority at exactly 30% left after preparing a ping",
     });
     assert.isTrue(prepared);
     assert.isEmpty(yield* sql`SELECT 1 FROM kin_wakeups WHERE kind = 'upkeep'`);
-  }).pipe(Effect.provide(layer)),
+  }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
 it.effect("uses the startup windows for just three at-risk gaps even with 25 total", () =>
