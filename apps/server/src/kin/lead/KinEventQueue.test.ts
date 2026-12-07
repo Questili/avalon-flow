@@ -2211,7 +2211,7 @@ it.effect.each([
     const queue = yield* KinEventQueue.KinEventQueue;
     const sql = yield* SqlClient.SqlClient;
     // The later release drops the old one-turn-per-agent index (K034).
-    yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+    yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
         VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member'),
           ('mate2', 'a', 'mate2', 'Mate Two', '2026-11-07T00:00:00.000Z', 'member'),
@@ -2269,7 +2269,7 @@ it.effect("keeps one turn per agent while overlap is off", () =>
     yield* seed();
     const queue = yield* KinEventQueue.KinEventQueue;
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+    yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
       VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member')`;
     for (const [chat, person] of [

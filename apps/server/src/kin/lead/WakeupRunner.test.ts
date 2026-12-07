@@ -9296,7 +9296,7 @@ describe("WakeupRunner", () => {
         const sql = yield* SqlClient.SqlClient;
         const queue = yield* KinEventQueue.KinEventQueue;
         // The later release drops the old one-turn-per-agent index (K034).
-        yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+        yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
         const at = "2026-11-08T00:00:00.000Z";
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
           VALUES ('teammate', ${orgId}, 'teammate', 'Teammate', ${at}, 'member')`;
