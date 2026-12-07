@@ -168,7 +168,15 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
     id: "kin-check-ins",
     title: "Check-ins",
     to: "/settings/check-ins",
-    searchTerms: ["kin schedule morning afternoon weekly brief routine time run now"],
+    // Its old names, so a search for one lands here.
+    searchTerms: ["brief briefs", "kin schedule morning afternoon weekly routine time run now"],
+  },
+  {
+    // The check-ins that come to you, on Profile; once called briefs.
+    id: "kin-my-check-ins",
+    title: msg("Your check-ins"),
+    to: "/settings/kin-profile",
+    searchTerms: ["brief briefs", "kin my own morning evening summary routine schedule time days"],
   },
   ...KIN_PROFILE_SETTINGS_SEARCH_ITEMS,
   {

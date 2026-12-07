@@ -1,3 +1,4 @@
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinHostDependencies, kinSecretsTest } from "../lead/layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
@@ -1849,9 +1850,9 @@ it.effect(
     ),
 );
 
-it.effect(
-  "billing sender cards ask once, cap the day's cards and do not show in a teammate's chat",
-  () =>
+it.effect.each([false, true])(
+  "billing sender cards ask once in the owner chat with limits enabled = %s",
+  (limited) =>
     run(({ ctx }) =>
       Effect.gen(function* () {
         yield* idle(ctx);
@@ -1876,8 +1877,9 @@ it.effect(
         yield* BillSenderCards.offer(ctx.orgId, now);
         yield* BillSenderCards.offer(ctx.orgId, now);
         const drawn = yield* billingCards(ctx);
-        assert.lengthOf(drawn, 3);
+        assert.lengthOf(drawn, limited ? 3 : addresses.length);
         assert.isTrue(drawn.every((card) => card.chatId === ctx.chiefChat));
+        if (!limited) return;
         const harbor = drawn.find((card) => card.address === "billing@harbor.example")!;
         const state = JSON.parse(harbor.state) as {
           question: string;
@@ -1958,7 +1960,7 @@ it.effect(
           days.map((row) => row.day),
           ["1970-01-02", "1970-01-02", "1970-01-03", "1970-01-03", "1970-01-03"],
         );
-      }),
+      }).pipe(withWorkLimitsForTest(limited)),
     ),
 );
 

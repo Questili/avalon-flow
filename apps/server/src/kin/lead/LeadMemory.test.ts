@@ -2016,7 +2016,9 @@ it.live(
         Layer.mergeAll(
           runtime,
           Vcs.layer,
-          ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_TEAM_MEMORY: "on" })),
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({ KIN_TEAM_MEMORY: "on", KIN_AGENT_WORK_LIMITS: true }),
+          ),
         ).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
       ),
       Effect.scoped,

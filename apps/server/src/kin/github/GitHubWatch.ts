@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { isSealed } from "../replay/sealed.ts";
 import {
   githubWakeHasShell,
@@ -681,16 +682,20 @@ const readConversation = Effect.fn("KinGitHubWatch.conversation")(function* (
 const triageHistory = Effect.fn("KinGitHubWatch.triageHistory")(function* (
   orgId: KinOrgId,
   ref: string,
+  limited: boolean,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const prefix = `triage_reply:${ref}:`;
   const [row] = yield* sql<{ kinSaid: number | null; replies: number }>`
     SELECT MAX(CASE WHEN outcome = 'posted' THEN at END) AS "kinSaid",
-           COUNT(CASE WHEN outcome = 'woke' THEN 1 END) AS replies
+           ${limited ? sql`COUNT(CASE WHEN outcome = 'woke' THEN 1 END)` : sql`0`} AS replies
     FROM kin_github_handled WHERE org_id = ${orgId} AND
       (trigger_key = ${`triaged:${ref}`} OR
         (trigger_key >= ${prefix} AND trigger_key < ${`triage_reply:${ref};`}))`;
-  return { kinSaid: row?.kinSaid ?? undefined, repliesLeft: TRIAGE_REPLIES - (row?.replies ?? 0) };
+  return {
+    kinSaid: row?.kinSaid ?? undefined,
+    repliesLeft: limited ? TRIAGE_REPLIES - (row?.replies ?? 0) : Infinity,
+  };
 });
 
 /**
@@ -746,10 +751,14 @@ export const readDiff = (
 /** The head a first review (`review:<repo>#<n>`) read, kept under that head's own key. */
 export const FIRST_REVIEW_HEAD = "head";
 /** Whether an ask may claim this head again: nothing ran for it, or its cap's hour is over. */
-export const reclaimable = (row: { readonly outcome: string; readonly at: number }, now: number) =>
+export const reclaimable = (
+  row: { readonly outcome: string; readonly at: number },
+  now: number,
+  limited: boolean,
+) =>
   row.outcome === UNFINISHED ||
   row.outcome === "stale" ||
-  (row.outcome === "capped" && row.at <= now - HOUR_MS);
+  (row.outcome === "capped" && (!limited || row.at <= now - HOUR_MS));
 
 /**
  * The head Kin last reviewed on a PR: a first review's head, or a review of a head that posted or
@@ -858,13 +867,15 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
   const sql = yield* SqlClient.SqlClient;
   const queue = yield* KinEventQueue.KinEventQueue;
   const { orgId, thread, trigger, now, askedBy } = input;
+  const limited = yield* agentWorkLimits;
   const repo = thread.repo.toLowerCase();
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       if (isTriage(trigger.kind) && !(yield* triageIsOn(orgId, repo))) return "off" as const;
       const [already] = yield* sql<{ outcome: string; at: number }>`SELECT outcome, at
         FROM kin_github_handled WHERE org_id = ${orgId} AND trigger_key = ${trigger.key}`;
-      const retry = already !== undefined && askedBy !== undefined && reclaimable(already, now);
+      const retry =
+        already !== undefined && askedBy !== undefined && reclaimable(already, now, limited);
       if (already !== undefined && !retry) return "seen" as const;
       // A first review and an ask share one identity per head: whichever came first holds it.
       const head =
@@ -877,7 +888,7 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
           at: number;
         }>`SELECT outcome, at FROM kin_github_handled
           WHERE org_id = ${orgId} AND trigger_key = ${head}`;
-        if (asked !== undefined && !reclaimable(asked, now)) {
+        if (asked !== undefined && !reclaimable(asked, now, limited)) {
           yield* sql`INSERT INTO kin_github_handled (org_id, trigger_key, repo, number, agent_id,
               outcome, at)
             VALUES (${orgId}, ${trigger.key}, ${repo}, ${thread.number}, ${input.agentId}, 'seen',
@@ -885,20 +896,26 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
           return "seen" as const;
         }
       }
-      const [recent] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
+      const [recent] = limited
+        ? yield* sql<{ count: number }>`SELECT COUNT(*) AS count
         FROM kin_github_handled WHERE org_id = ${orgId} AND repo = ${repo}
-          AND number = ${thread.number} AND outcome = 'woke' AND at > ${now - HOUR_MS}`;
+          AND number = ${thread.number} AND outcome = 'woke' AND at > ${now - HOUR_MS}`
+        : [];
       // Past the look's cap, it waits for the next look, which reads from the same point.
-      if (now - input.happenedAt <= STALE_MS && input.woken >= WAKES_PER_LOOK)
+      if (limited && now - input.happenedAt <= STALE_MS && input.woken >= WAKES_PER_LOOK)
         return "later" as const;
       const outside = askedBy === undefined && !trigger.inside;
-      const stale = now - input.happenedAt > STALE_MS;
+      const stale = limited && now - input.happenedAt > STALE_MS;
       // Automatic wakes past their hour's allowance stay unclaimed until a later look.
-      if (!stale && !(yield* hasAutomaticAllowance(orgId, repo, trigger, now, outside)))
+      if (limited && !stale && !(yield* hasAutomaticAllowance(orgId, repo, trigger, now, outside)))
         return "later" as const;
       if (!stale && trigger.kind === "triage_reply") {
-        const { kinSaid, repliesLeft } = yield* triageHistory(orgId, `${repo}#${thread.number}`);
-        if (kinSaid === undefined || kinSaid >= input.happenedAt || repliesLeft <= 0)
+        const { kinSaid, repliesLeft } = yield* triageHistory(
+          orgId,
+          `${repo}#${thread.number}`,
+          limited,
+        );
+        if (kinSaid === undefined || kinSaid >= input.happenedAt || (limited && repliesLeft <= 0))
           return "seen" as const;
       }
       const outcome = stale
@@ -915,7 +932,7 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
             VALUES (${orgId}, ${trigger.key}, ${repo}, ${thread.number}, ${input.agentId},
               ${outcome}, ${now})`;
       if (outcome !== "woke") return outcome;
-      if (outside)
+      if (outside && limited)
         yield* sql`INSERT INTO kin_github_handled (org_id, trigger_key, repo, number, agent_id,
             outcome, at)
           VALUES (${orgId}, ${`outside:${trigger.key}`}, ${repo}, ${thread.number},
@@ -1506,7 +1523,8 @@ export const make = Effect.gen(function* () {
     const triage = context.triage.get(repo);
     const triageFrom =
       current.item === "issue" && current.open && triage?.outcome === "on" ? triage.at : undefined;
-    const history = triageFrom === undefined ? undefined : yield* triageHistory(orgId, at);
+    const limited = yield* agentWorkLimits;
+    const history = triageFrom === undefined ? undefined : yield* triageHistory(orgId, at, limited);
     const kinCommented =
       triageFrom !== undefined &&
       current.comments.some((comment) => isAgentsOwn(comment.body, comment.author, bot, posts));
@@ -1592,7 +1610,7 @@ export const make = Effect.gen(function* () {
     if (base.appOn === undefined)
       for (const trigger of decideTriggers(current, { ...decide, appOn: true })) {
         if (!isTriage(trigger.kind) || trigger.inside || handled.has(trigger.key)) continue;
-        if (now - triggerTime(trigger) > STALE_MS) continue;
+        if (limited && now - triggerTime(trigger) > STALE_MS) continue;
         tally.later = true;
         if (trigger.kind === "triage_reply")
           for (const comment of replyComments) held.add(comment.id);
@@ -1616,9 +1634,10 @@ export const make = Effect.gen(function* () {
       const triage = isTriage(trigger.kind);
       const triageContext =
         triage &&
-        now - happenedAt <= STALE_MS &&
-        tally.woken < WAKES_PER_LOOK &&
-        (yield* hasAutomaticAllowance(orgId, repo, trigger, now, !trigger.inside));
+        (!limited ||
+          (now - happenedAt <= STALE_MS &&
+            tally.woken < WAKES_PER_LOOK &&
+            (yield* hasAutomaticAllowance(orgId, repo, trigger, now, !trigger.inside))));
       const related = triageContext
         ? yield* readRelatedIssues(get, current, trigger.inside)
         : undefined;
@@ -1656,8 +1675,7 @@ export const make = Effect.gen(function* () {
         !triage &&
         trigger.inside &&
         !hasShell &&
-        now - happenedAt <= STALE_MS &&
-        tally.woken < WAKES_PER_LOOK
+        (!limited || (now - happenedAt <= STALE_MS && tally.woken < WAKES_PER_LOOK))
           ? yield* readConversation(get, read.thread, decide, true, (login) =>
               canWrite(orgId, repo, login, account.login, now),
             )

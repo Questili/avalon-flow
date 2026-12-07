@@ -1,3 +1,4 @@
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
@@ -1056,9 +1057,9 @@ it.effect("a waited-on card closes once its task waits on someone else", () =>
   ),
 );
 
-it.effect(
-  "milestone cards keep the limits: a teammate's is their nudge of the day, and anyone gets at most three a pass",
-  () =>
+it.effect.each([false, true])(
+  "milestone pass limit enabled = %s, while the teammate nudge rule stays",
+  (limited) =>
     run((ctx) =>
       Effect.gen(function* () {
         yield* TestClock.setTime(NOW);
@@ -1073,12 +1074,15 @@ it.effect(
         yield* tickAt(ctx, NOW);
         const first = yield* cards(ctx);
         assert.strictEqual(first.filter((card) => card.who === zoyaId).length, 1);
-        assert.strictEqual(first.filter((card) => card.who === ctx.owner.personId).length, 3);
+        assert.strictEqual(
+          first.filter((card) => card.who === ctx.owner.personId).length,
+          limited ? 3 : 4,
+        );
         yield* tickAt(ctx, NOW + HOUR);
         const second = yield* cards(ctx);
         assert.strictEqual(second.filter((card) => card.who === zoyaId).length, 1);
         assert.strictEqual(second.filter((card) => card.who === ctx.owner.personId).length, 4);
-      }),
+      }).pipe(withWorkLimitsForTest(limited)),
     ),
 );
 
@@ -1355,7 +1359,9 @@ const startTapWorker = Effect.fn("FactCardsTest.startTapWorker")(function* (ctx:
         }),
       ),
       Layer.provide(
-        ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 1 })),
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 1, KIN_AGENT_WORK_LIMITS: true }),
+        ),
       ),
       Layer.provide(services),
     ),
@@ -2070,7 +2076,7 @@ it.effect(
     ),
 );
 
-it.effect("at most three notice cards to one person a pass: the rest come on the next", () =>
+it.effect.each([true, false])("notice cards per pass limited = %s", (limited) =>
   run((ctx) =>
     Effect.gen(function* () {
       for (const [n, day] of ["25", "26", "27", "28", "29"].entries())
@@ -2081,12 +2087,12 @@ it.effect("at most three notice cards to one person a pass: the rest come on the
         });
       yield* TestClock.setTime(NOW);
       yield* tickAt(ctx, NOW);
-      assert.lengthOf(yield* noticeCards(ctx), 3);
+      assert.lengthOf(yield* noticeCards(ctx), limited ? 3 : 5);
       yield* tickAt(ctx, NOW + HOUR);
       const all = yield* noticeCards(ctx);
       assert.lengthOf(all, 5);
       assert.isTrue(all.every((card) => card.who === ctx.owner.personId));
-    }),
+    }).pipe(withWorkLimitsForTest(limited)),
   ),
 );
 

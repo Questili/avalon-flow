@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import type { KinOrgId, KinRoutine, KinTriggerFired } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -49,13 +50,14 @@ export const dreamRetryPending = Effect.fn("Dream.retryPending")(
     const config = yield* dreamSettings(orgId);
     const inbox = yield* TriggerInbox.KinTriggerInbox;
     const pending = yield* inbox.listPending(orgId, DREAM_DRAIN_LIMIT, dreamRoutines);
+    const limited = yield* agentWorkLimits;
     return pending.some((fire) => {
       const window = dreamFireWindow(fire, config);
       return (
         window !== undefined &&
         !window.suppressed &&
         window.ownerDate === run.ownerDate &&
-        now < window.cutoff
+        (!limited || now < window.cutoff)
       );
     });
   },
