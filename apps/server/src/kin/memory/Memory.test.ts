@@ -1464,7 +1464,7 @@ it.live("pins two running wake-ups without replacing their shared working direct
             orgA,
             "first",
             { lead },
-            { scope: yield* Effect.scope, files: true },
+            { scope: yield* Effect.scope },
           );
           const cwd = (yield* fs.stat(first.read)).ino;
           const note = "deferrals/def-001.md";
@@ -1481,12 +1481,12 @@ it.live("pins two running wake-ups without replacing their shared working direct
             WHERE wakeup_id = 'second'`;
           yield* Effect.scoped(
             Effect.gen(function* () {
-              // A shared second turn has no file tools: the first turn's files stay as they were.
+              // The first turn's working folder stays as it was; the second reads its own pin.
               const second = yield* memory.prepareWakeup(
                 orgA,
                 "second",
                 { lead },
-                { scope: yield* Effect.scope, files: false },
+                { scope: yield* Effect.scope },
               );
               expect(second.head).toBe(head);
               expect(second.read).toBe(first.read);
@@ -1526,7 +1526,7 @@ it.live("pins two running wake-ups without replacing their shared working direct
 );
 
 it.live.each(["cold", "warm"] as const)(
-  "gives a second turn with file tools its own commit in place (%s checkout)",
+  "beside a running turn, a second turn writes nothing into its folder, nor through a link (%s)",
   (start) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -1539,40 +1539,55 @@ it.live.each(["cold", "warm"] as const)(
       // Both are claimed before either prepares, as two turns started together are.
       yield* sql`UPDATE kin_wakeups SET status = 'running',
         reply_chat_id = CASE wakeup_id WHEN 'shared' THEN 'one' ELSE 'two' END`;
+      const outside = `${root}/outside.txt`;
+      yield* fs.writeFileString(outside, "Not memory.\n");
       yield* Effect.gen(function* () {
         const memory = yield* Memory.Memory;
         if (start === "warm") yield* memory.prepareWakeup(orgA, undefined, { lead });
         yield* Effect.scoped(
           Effect.gen(function* () {
+            // A missing folder is made, even beside another turn.
             const shared = yield* memory.prepareWakeup(
               orgA,
               "shared",
               { lead },
-              { scope: yield* Effect.scope, files: false },
+              { scope: yield* Effect.scope },
             );
             const cwd = (yield* fs.stat(shared.read)).ino;
             const note = "deferrals/def-001.md";
             const old = yield* fs.readFileString(`${shared.read}/${note}`);
+            // What the running turn may have done to its own folder.
+            yield* fs.remove(`${shared.read}/rules.md`);
+            yield* fs.symlink(outside, `${shared.read}/rules.md`);
             yield* fs.writeFileString(`${source}/${note}`, `${old}\nSecond version.\n`);
-            yield* fs.writeFileString(`${source}/rules.md`, "Second rules.\n");
+            yield* fs.writeFileString(`${source}/rules.md`, "Owner-private rules.\n");
             const head = yield* commit(source);
             yield* memory.syncCheckout(orgA);
             const owner = yield* memory.prepareWakeup(
               orgA,
               "owner",
               { lead },
-              { scope: yield* Effect.scope, files: true },
+              { scope: yield* Effect.scope },
             );
             expect(owner.head).toBe(head);
             expect(owner.read).toBe(shared.read);
             expect((yield* fs.stat(owner.read)).ino).toEqual(cwd);
-            expect(yield* fs.readFileString(`${owner.read}/${note}`)).toContain("Second version.");
-            expect(yield* fs.readFileString(`${owner.read}/rules.md`)).toBe("Second rules.\n");
+            expect(yield* fs.readFileString(outside)).toBe("Not memory.\n");
+            expect((yield* fs.lstat(`${shared.read}/rules.md`)).type).toBe("SymbolicLink");
+            expect(yield* fs.readFileString(`${shared.read}/${note}`)).toBe(old);
+            expect(
+              (yield* memory.readItemQuietly(orgA, itemId, { lead, wakeup: "owner" })).body,
+            ).toContain("Second version.");
             expect(
               (yield* memory.readItemQuietly(orgA, itemId, { lead, wakeup: "shared" })).body,
             ).not.toContain("Second version.");
           }),
         );
+        // Once no turn reads it, the next turn's folder is made fresh, and the link is gone.
+        yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgA}`;
+        const next = yield* memory.prepareWakeup(orgA, "third", { lead });
+        expect((yield* fs.lstat(`${next.read}/rules.md`)).type).toBe("File");
+        expect(yield* fs.readFileString(outside)).toBe("Not memory.\n");
       }).pipe(
         Effect.provide(
           memoryTestLayer.pipe(
