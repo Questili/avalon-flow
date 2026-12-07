@@ -1,5 +1,6 @@
 import { readQuestion, recordTextQuestion } from "./openQuestions.ts";
 import { dismissAllQuestions } from "./dismissed.ts";
+import { dismissChoice } from "../work/cardAnswers.ts";
 import { markPrivate, privateTo } from "../connections/privateTurn.ts";
 import { askQuestion, askRequest, inAskTurn } from "./askTool.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
@@ -1174,6 +1175,38 @@ it.effect("dismiss all closes only the caller's ordinary asks and leaves mail an
     assert.isFalse(yield* closed(money.askId, rhea));
     assert.isFalse(yield* closed(mail.askId, rhea));
     assert.deepStrictEqual(yield* dismissAllQuestions(rhea, chat), { dismissed: 0, skipped: 2 });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("dismiss all keeps a shared card open for everyone it asks", () =>
+  Effect.gen(function* () {
+    const { chat, repo } = yield* seed();
+    const services = yield* Effect.context<Effect.Services<ReturnType<typeof dismissChoice>>>();
+    yield* chat.attachChoiceAnswers(
+      () => Effect.undefined,
+      undefined,
+      (input) => dismissChoice(input).pipe(Effect.provide(services)),
+    );
+    const shared = yield* chat.ask(
+      { _tag: "agent", agentId, orgId, threadId, ownerPersonId: rhea.personId, hostPosted: true },
+      {
+        chatId: groupId,
+        clientMessageId: "review-group-choice",
+        question: "Should we move the joint review?",
+        options: [
+          { label: "Keep", kind: "no" },
+          { label: "Move", kind: "yes" },
+        ],
+      },
+    );
+    assert.sameMembers(
+      [...shared.awaiting],
+      [rhea.personId, meera.personId, arjun.personId, zoya.personId],
+    );
+    assert.deepStrictEqual(yield* dismissAllQuestions(rhea, chat), { dismissed: 0, skipped: 0 });
+    const found = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId: shared.widgetId }));
+    assert.isNull(found.closedAt);
+    assert.deepStrictEqual(found.awaiting, shared.awaiting);
   }).pipe(Effect.provide(layer)),
 );
 

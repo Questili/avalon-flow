@@ -227,7 +227,13 @@ export const dismissAllQuestions = Effect.fn("KinQuestionDismissed.dismissAll")(
             widgetId: item.widgetId,
           }),
         );
-        if (widget?.type !== "choice" || widget.closedAt !== null) continue;
+        if (
+          widget?.type !== "choice" ||
+          widget.closedAt !== null ||
+          widget.awaiting.length !== 1 ||
+          widget.awaiting[0] !== person.personId
+        )
+          continue;
         const card = Option.getOrUndefined(decodeCard(widget.state));
         if (card === undefined || card.answer !== null) continue;
         if (card.askId !== undefined) {
