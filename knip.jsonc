@@ -34,6 +34,7 @@
         // These fixture scripts are injected into a browser page by path.
         "fixtures/*/*.js",
         "kin-bench.ts",
+        "kin-bench/startup.ts",
         "kin-lookbook.ts",
         "kin-lookbook/preload.ts",
         "kin-model.ts",
