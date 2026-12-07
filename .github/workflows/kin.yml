@@ -57,6 +57,9 @@ jobs:
       - name: Kin branch checks
         run: node scripts/kin-branch-checks.ts "${{ steps.base.outputs.ref }}"
 
+      - name: Kin bounded work
+        run: node scripts/kin-bounded-work.ts "${{ steps.base.outputs.ref }}"
+
       # A model whose covered code changed only gets a reminder to re-confirm it, which fails nothing.
       # The list is taken on its own so a failed selection fails the job instead of running nothing.
       - name: Kin models

@@ -29,7 +29,9 @@ export const OVERLAPPING_RUN = "The last run was still going.";
 export const HANDED_OFF = "handed to agent";
 export const ALLOWANCE_WAIT =
   "Today's scheduled-run allowance is used up. This run will wait until it resets.";
-export const NOTHING_TO_REPORT = "nothing to report.";
+export const NOTHING_TO_REPORT = "Nothing new to report";
+const nothingToReport = (reason: string | null) =>
+  reason === NOTHING_TO_REPORT || reason === "nothing to report.";
 export const failurePause = "Paused after 3 failed runs";
 export const manualScheduledFire = (fireId: string) =>
   fireId.endsWith(":manual") ||
@@ -74,7 +76,7 @@ export const readRuns = Effect.fn("KinScheduled.readRuns")(function* (
   return rows.map(({ at, reason }) =>
     reason === null
       ? { at: iso(at), outcome: "posted" as const }
-      : reason === NOTHING_TO_REPORT
+      : nothingToReport(reason)
         ? { at: iso(at), outcome: "nothing_new" as const }
         : reason === HANDED_OFF
           ? { at: iso(at), outcome: "handed_off" as const }
@@ -206,7 +208,7 @@ export const recordRun = Effect.fn("KinScheduled.recordRun")(function* (
   fireId: string,
   at: number,
   reason: string | null,
-  countsAsFailure = reason !== null && reason !== NOTHING_TO_REPORT && reason !== HANDED_OFF,
+  countsAsFailure = reason !== null && !nothingToReport(reason) && reason !== HANDED_OFF,
 ) {
   if (reason === OVERLAPPING_RUN) return;
   const { sql } = deps;

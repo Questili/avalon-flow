@@ -179,10 +179,17 @@ export class MemoryRecoveryHooks extends Context.Service<
       branch: string;
       reason: string;
       conflictBranch?: string;
-      /** What the owner reads, in plain words, when they must act or lost something; else only logged. */
+      /** What the owner reads in Host status, in plain words; otherwise only logged. */
       owner?: string;
+      /** Only instructions requiring the owner's action also go to chat. */
+      needsAction?: true;
+      /** A loss must remain recorded after quiet informational updates age out. */
+      dataLost?: true;
+      /** Rule review changes can replace or clear a previously pending review. */
+      rules?: true;
       /** The agent whose turn a restart cut, so the owner's line names it. */
       restartOf?: KinAgentId;
+      restartWakeupId?: string;
     }) => Effect.Effect<void>;
     readonly writeEpisode?: WriteEpisode;
   }
@@ -755,6 +762,7 @@ const make = Effect.gen(function* () {
           orgId,
           branch,
           reason: "Reset tampered branch to anchor; unpushed work at the replaced tip is lost",
+          dataLost: true,
           owner:
             "Avalon Flow's memory was changed outside it, so it put back its last saved copy. The outside changes were dropped.",
         });
@@ -1507,6 +1515,7 @@ const make = Effect.gen(function* () {
             orgId,
             branch: row.branch,
             reason: `Shadow memory at ${row.head} never reached the remote and is gone from this server; the agent's shadow memory restarts from the default branch`,
+            dataLost: true,
             owner:
               "Some of an agent's recent notes were never backed up and are gone from this server. It carries on from the rest of its memory.",
           });

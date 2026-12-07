@@ -2868,6 +2868,7 @@
   "7fe4471856cfe9aa": "Coding helpers",
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
+  "8824f67a27e92e6e": ["Inget nytt att rapportera (", ["at"], ")."],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
   "f53cbcdc3cbec501": "After 12 hours",
@@ -22428,5 +22429,12 @@
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
   "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
-  "3467c1409ffeabf9": "Tillbaka till chattar"
+  "3467c1409ffeabf9": "Tillbaka till chattar",
+  "2d01cb662c30d02e": "Öppnar filen…",
+  "c9c57ada4f259aae": "Filen öppnades inte",
+  "ad83b97b10a0e223": "Öppna PDF",
+  "1537f040aad83737": ["Tillbaka till ", ["place"]],
+  "21d3c18fb82f36c0": "Tillbaka till dokumentet",
+  "d04daddd8fa18b9a": "Chatt",
+  "98445e1881643eb7": "Läs in tidigare aktivitet"
 }

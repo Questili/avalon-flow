@@ -3,7 +3,7 @@ import * as NodeBuffer from "node:buffer";
 import * as NodeModule from "node:module";
 import * as NodeV8 from "node:v8";
 
-import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
+import { KIN_ATTACHMENT_TILE_EDGE, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
 import type { Canvas, Image } from "@napi-rs/canvas";
 import {
   IMAGE_ATTACHMENT_MAX_EDGE,
@@ -18,6 +18,7 @@ import {
   BILL_MODEL_IMAGE_BYTES,
   CHAT_MODEL_IMAGE_BYTES,
   MAX_BILL_BOXES,
+  TILE_MAX_PIXELS,
   refuseBillPage,
   BILL_GRID,
   paddedBillBox,
@@ -133,18 +134,63 @@ const cut = async (
   };
 };
 
+const tileFormat = (bytes: NodeBuffer.Buffer) => {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return true;
+  if (bytes.length < 33 || bytes.readBigUInt64BE(0) !== 0x89504e470d0a1a0an) return false;
+  // Animated PNG declares its frames before the first IDAT. Keep its original.
+  for (let offset = 8; offset + 12 <= bytes.length;) {
+    const length = bytes.readUInt32BE(offset);
+    if (length > bytes.length - offset - 12) return false;
+    const type = bytes.toString("ascii", offset + 4, offset + 8);
+    if (type === "acTL") return false;
+    if (type === "IDAT") return true;
+    offset += length + 12;
+  }
+  return false;
+};
+
+const makeTile = async (photo: Image): Promise<BillPageOutcome> => {
+  const { width, height } = photo;
+  const scale = KIN_ATTACHMENT_TILE_EDGE / Math.max(width, height);
+  if (scale >= 1) return refuseBillPage("damaged");
+  const sheet = createCanvas(
+    Math.max(1, Math.round(width * scale)),
+    Math.max(1, Math.round(height * scale)),
+  );
+  try {
+    sheet.getContext("2d").drawImage(photo, 0, 0, sheet.width, sheet.height);
+    return {
+      _tag: "cut",
+      frame: { width, height },
+      crops: [],
+      preview: await sheet.encode("webp", 75),
+    };
+  } finally {
+    sheet.width = 1;
+  }
+};
+
 const cutPhoto = async (bytes: NodeBuffer.Buffer, page: Extract<BillPage, { kind: "photo" }>) => {
   const header = bytes.subarray(0, IMAGE_DIMENSIONS_HEADER_BYTES);
   if (isHeic(header)) return refuseBillPage("heic");
   const dimensions = readImageDimensions(header);
   if (dimensions === null) return refuseBillPage("damaged");
-  if (dimensions.width * dimensions.height > BILL_PHOTO_MAX_PIXELS)
-    return refuseBillPage("photo_pixels");
+  const tile = page.preview === "tile";
+  if (
+    tile &&
+    (!tileFormat(bytes) ||
+      Math.max(dimensions.width, dimensions.height) <= KIN_ATTACHMENT_TILE_EDGE)
+  )
+    return refuseBillPage("damaged");
+  const maxPixels = tile ? TILE_MAX_PIXELS : BILL_PHOTO_MAX_PIXELS;
+  if (dimensions.width * dimensions.height > maxPixels) return refuseBillPage("photo_pixels");
 
   // Canvas applies JPEG EXIF during decode, so both outputs can sample the same bitmap directly.
   const photo = await loadImage(bytes);
-  if (photo.width * photo.height > BILL_PHOTO_MAX_PIXELS) return refuseBillPage("photo_pixels");
-  return cut(photo, page.boxes, undefined, page.preview);
+  if (photo.width * photo.height > maxPixels) return refuseBillPage("photo_pixels");
+  return page.preview === "tile"
+    ? makeTile(photo)
+    : cut(photo, page.boxes, undefined, page.preview);
 };
 
 const cutPdf = async (bytes: Uint8Array, input: Extract<BillPage, { kind: "pdf" }>) => {

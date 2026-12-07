@@ -122,6 +122,7 @@ import { KinWorkShareRow } from "./KinWorkShareRow";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { kinClient } from "./kinClient";
+import { useKinInvoicePdf } from "./useKinInvoicePdf";
 import {
   kinListsOf,
   useKinAskAgent,
@@ -593,6 +594,7 @@ export function KinListEntry(
     : null;
   const quote = item.list === KIN_QUOTES_LIST ? kinQuoteRow(item, null, props.now) : null;
   const creditNote = kinIsCreditNote(item) ? kinCreditNoteView(item) : null;
+  const pdf = useKinInvoicePdf(environmentId, props.orgId, invoice ?? creditNote);
   const creditNoteLocked = creditNote !== null && creditNote.state !== "draft";
   const money = useKinMoneyActions(props);
   const rates = useKinRates(props, invoice !== null || quote !== null);
@@ -920,7 +922,7 @@ export function KinListEntry(
               </dt>
               <dd className="flex min-w-0 flex-col items-start gap-1.5 text-foreground">
                 <InvoiceFileDoc
-                  doc={kinInvoiceFileDoc(field, invoice ?? creditNote)}
+                  doc={kinInvoiceFileDoc(field, invoice ?? creditNote, pdf)}
                   onOpenDoc={props.onOpenDoc}
                 />
                 {canDraft &&

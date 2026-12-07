@@ -2519,6 +2519,7 @@
   "7fe4471856cfe9aa": "Coding helpers",
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
+  "8824f67a27e92e6e": [["at"], "에 새로 보고할 내용이 없었습니다."],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
   "f53cbcdc3cbec501": "After 12 hours",
@@ -21460,5 +21461,12 @@
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
   "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
-  "3467c1409ffeabf9": "채팅으로 돌아가기"
+  "3467c1409ffeabf9": "채팅으로 돌아가기",
+  "2d01cb662c30d02e": "파일을 여는 중…",
+  "c9c57ada4f259aae": "파일이 열리지 않았습니다",
+  "ad83b97b10a0e223": "PDF 열기",
+  "1537f040aad83737": ["", ["place"], "(으)로 돌아가기"],
+  "21d3c18fb82f36c0": "문서로 돌아가기",
+  "d04daddd8fa18b9a": "채팅",
+  "98445e1881643eb7": "이전 활동 불러오기"
 }

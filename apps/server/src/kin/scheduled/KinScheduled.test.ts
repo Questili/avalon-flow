@@ -959,6 +959,8 @@ it.effect("a completed turn without a post settles as nothing new, not a pause f
       yield* sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${orgId} AND tag = 'deferral.due'`;
       yield* deliveries.settle(orgId);
     }
+    yield* sql`UPDATE kin_scheduled_results SET reason = 'nothing to report.'
+      WHERE org_id = ${orgId} AND id = ${repeatId} AND at = ${at}`;
     const detail = yield* service.get(owner, key(repeatId));
     assert.deepEqual(
       detail.runs,
@@ -966,9 +968,13 @@ it.effect("a completed turn without a post settles as nothing new, not a pause f
     );
     assert.isNull(detail.item.pause);
     assert.deepEqual(
-      yield* sql`SELECT counts_as_failure AS failed FROM kin_scheduled_results
+      yield* sql`SELECT counts_as_failure AS failed, reason FROM kin_scheduled_results
       WHERE org_id = ${orgId} AND id = ${repeatId} ORDER BY at`,
-      [{ failed: 0 }, { failed: 0 }, { failed: 0 }],
+      [
+        { failed: 0, reason: "nothing to report." },
+        { failed: 0, reason: "Nothing new to report" },
+        { failed: 0, reason: "Nothing new to report" },
+      ],
     );
   }).pipe(Effect.provide(layer)),
 );

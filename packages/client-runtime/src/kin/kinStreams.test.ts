@@ -20,10 +20,11 @@ import {
   KinWidgetId,
   ThreadId,
   type KinChatHistoryInput,
-  type KinChatId,
+  KinChatId,
   type KinChatListEvent,
   type KinChatStreamEvent,
   type KinChatSubscribeInput,
+  type KinChatsSubscribeInput,
   type KinChatSummary,
   type KinMessage,
   type KinPulseEvent,
@@ -140,13 +141,16 @@ function fakeCache(rows: Map<string, string>) {
 
 function fakeSession(streams: {
   readonly chat: (input: KinChatSubscribeInput) => Stream.Stream<KinChatStreamEvent, KinChatError>;
-  readonly inbox: Stream.Stream<KinChatListEvent, KinChatError>;
+  readonly inbox:
+    | Stream.Stream<KinChatListEvent, KinChatError>
+    | ((input: KinChatsSubscribeInput) => Stream.Stream<KinChatListEvent, KinChatError>);
   readonly pulse?: (input: KinPulseSubscribeInput) => Stream.Stream<KinPulseEvent, KinChatError>;
 }): RpcSession {
   return {
     client: {
       [KIN_CHAT_WS_METHODS.chatSubscribe]: streams.chat,
-      [KIN_CHAT_WS_METHODS.chatsSubscribe]: () => streams.inbox,
+      [KIN_CHAT_WS_METHODS.chatsSubscribe]:
+        typeof streams.inbox === "function" ? streams.inbox : () => streams.inbox,
       "kin.pulse.subscribe": streams.pulse ?? (() => Stream.never),
     },
     initialConfig: Effect.never,
@@ -443,6 +447,149 @@ describe("Kin streams", () => {
     }),
   );
 
+  it.effect.each(["snapshot", "resumed"] as const)(
+    "keeps the previous inbox preview on a progress %s and clears its cursor",
+    (_tag) =>
+      Effect.gen(function* () {
+        const inbox = yield* Queue.unbounded<KinChatListEvent>();
+        const views = yield* Queue.unbounded<KinSynced<KinInboxState>>();
+        const subscribed = yield* Deferred.make<KinChatsSubscribeInput>();
+        const activeSession = yield* SubscriptionRef.make<Option.Option<RpcSession>>(
+          Option.some(fakeSession({ chat: () => Stream.never, inbox: Stream.fromQueue(inbox) })),
+        );
+        const provide = yield* provider(activeSession, new Map());
+        const fiber = yield* kinInboxStream({}).pipe(
+          Stream.runForEach((view) => Queue.offer(views, view)),
+          provide,
+          Effect.forkChild,
+        );
+        const held = { ...summary("c1"), lastMessage: message(1, "Previous reply") };
+        yield* Queue.offer(inbox, { _tag: "snapshot", chats: [held], waiting: [], cursor: "held" });
+        expect((yield* Queue.take(views)).value.chats[0]?.lastMessage?.body).toBe("Previous reply");
+        yield* Queue.offer(inbox, {
+          ...(_tag === "resumed" ? { _tag, removedWaiting: [] } : { _tag }),
+          chats: [
+            {
+              ...held,
+              lastSeq: 2,
+              unread: 3,
+              lastMessage: { ...message(2, "Still working"), progress: true },
+            },
+          ],
+          waiting: [],
+          cursor: "progress",
+        });
+        const row = (yield* Queue.take(views)).value.chats[0];
+        expect(row?.lastMessage?.body).toBe("Previous reply");
+        expect(row?.unread).toBe(3);
+        yield* SubscriptionRef.set(
+          activeSession,
+          Option.some(
+            fakeSession({
+              chat: () => Stream.never,
+              inbox: (input) =>
+                Stream.fromEffect(Deferred.succeed(subscribed, input)).pipe(
+                  Stream.drain,
+                  Stream.concat(Stream.never),
+                ),
+            }),
+          ),
+        );
+        expect((yield* Deferred.await(subscribed)).resumeFrom).toBeNull();
+        yield* Fiber.interrupt(fiber);
+      }),
+  );
+
+  it.effect("drops buffered inbox events from before the cursor was requested", () =>
+    Effect.gen(function* () {
+      const output = yield* Queue.unbounded<KinSynced<KinInboxState>>();
+      const release = yield* Deferred.make<void>();
+      const buffer = yield* Deferred.make<void>();
+      const subscribed = yield* Deferred.make<KinChatsSubscribeInput>();
+      const oldInbox = Stream.succeed<KinChatListEvent>({
+        _tag: "snapshot",
+        chats: [summary("held")],
+        waiting: [],
+        cursor: "held",
+      }).pipe(
+        Stream.concat(
+          Stream.succeed<KinChatListEvent>({
+            _tag: "chat",
+            chat: summary("old-socket"),
+            cursor: "old",
+          }),
+        ),
+        Stream.onEnd(Deferred.succeed(buffer, undefined)),
+      );
+      const activeSession = yield* SubscriptionRef.make<Option.Option<RpcSession>>(
+        Option.some(fakeSession({ chat: () => Stream.never, inbox: oldInbox })),
+      );
+      const provide = yield* provider(activeSession, new Map());
+      const fiber = yield* kinInboxStream({}).pipe(
+        Stream.runForEach((view) =>
+          Queue.offer(output, view).pipe(
+            Effect.andThen(view.value.chats.length === 1 ? Deferred.await(release) : Effect.void),
+          ),
+        ),
+        provide,
+        Effect.forkChild,
+      );
+      expect((yield* Queue.take(output)).value.chats.map((chat) => chat.chatId)).toEqual(["held"]);
+      yield* Deferred.await(buffer);
+      yield* SubscriptionRef.set(
+        activeSession,
+        Option.some(
+          fakeSession({
+            chat: () => Stream.never,
+            inbox: (input) =>
+              Stream.fromEffect(Deferred.succeed(subscribed, input)).pipe(
+                Stream.drain,
+                Stream.concat(
+                  Stream.succeed<KinChatListEvent>({
+                    _tag: "resumed",
+                    chats: [],
+                    groups: [
+                      {
+                        orgId: summary("held").orgId,
+                        personId: KinPersonId.make("reader"),
+                        role: "member",
+                        kind: "team_group",
+                        since: 0,
+                        rows: [
+                          [
+                            KinChatId.make("new-socket"),
+                            KinMemberId.make("reader"),
+                            "An updated group",
+                            0,
+                            1,
+                            2,
+                            1,
+                            "The rendered preview",
+                          ],
+                        ],
+                      },
+                    ],
+                    waiting: [],
+                    removedWaiting: [],
+                    cursor: "fresh",
+                  }),
+                ),
+                Stream.concat(Stream.never),
+              ),
+          }),
+        ),
+      );
+      expect(yield* Deferred.await(subscribed)).toMatchObject({
+        resumeFrom: "held",
+      });
+      yield* Deferred.succeed(release, undefined);
+      const chats = (yield* Queue.take(output)).value.chats;
+      expect(chats.map((chat) => chat.chatId)).toEqual(["held", "new-socket"]);
+      expect(chats[1]?.lastLine?.text).toBe("The rendered preview");
+      yield* Fiber.interrupt(fiber);
+    }),
+  );
+
   it.effect("waits out Kin turned off and resubscribes both streams on the next session", () =>
     Effect.gen(function* () {
       const subscribed = yield* Queue.unbounded<KinChatSubscribeInput>();
@@ -518,6 +665,7 @@ describe("Kin streams", () => {
               _tag: "snapshot",
               chats: [summary("c1")],
               waiting: [],
+              cursor: null,
             } as unknown as KinChatListEvent).pipe(Stream.concat(Stream.never)),
           }),
         ),
@@ -634,6 +782,7 @@ describe("Kin streams", () => {
         _tag: "snapshot",
         chats: [summary("c1"), summary("c2")],
         waiting: [],
+        cursor: null,
       } as unknown as KinChatListEvent);
       expect((yield* Queue.take(inboxViews)).value.chats.map((c) => c.chatId)).toEqual([
         "c1",
@@ -841,7 +990,13 @@ describe("Kin streams", () => {
       const ids = (inbox: KinInboxState) => inbox.waiting.map((item) => item.waitingId);
       // A cache an older build saved with the owner's row in it shows her own row only.
       const rows = new Map([
-        [inboxRowKey, encodeCachedInbox({ inbox: { chats, waiting: [own, owners] }, savedAt: at })],
+        [
+          inboxRowKey,
+          encodeCachedInbox({
+            inbox: { chats, waiting: [own, owners] },
+            savedAt: at,
+          }),
+        ],
       ]);
       const inbox = yield* Queue.unbounded<KinChatListEvent>();
       const views = yield* Queue.unbounded<KinSynced<KinInboxState>>();
@@ -857,7 +1012,7 @@ describe("Kin streams", () => {
       const cached = yield* Queue.take(views);
       expect([cached.live, ids(cached.value)]).toEqual([false, ["w-own"]]);
       expect(cached.value.chats[0]?.activeWakeups).toBeUndefined();
-      yield* Queue.offer(inbox, { _tag: "snapshot", chats, waiting: [own, owners] });
+      yield* Queue.offer(inbox, { _tag: "snapshot", chats, waiting: [own, owners], cursor: null });
       const live = (yield* Queue.take(views)).value;
       expect(ids(live)).toEqual(["w-own", "w-rhea"]);
       expect(live.chats[0]?.activeWakeups).toEqual([turn]);
