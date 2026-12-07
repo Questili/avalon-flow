@@ -1345,6 +1345,30 @@ it.effect(
           events.map((row) => [row.agentId, JSON.parse(row.json).dedupeKey]),
           [[tech, wakeEvent(sent, tech, undefined).dedupeKey]],
         );
+        const [queued] = yield* sql<{ eventId: string }>`SELECT event_id AS "eventId"
+          FROM kin_events WHERE org_id = ${orgId} AND state = 'queued'`;
+        const turn = yield* techTurn(ctx, queued!.eventId);
+        const reply = yield* Effect.flip(
+          ctx.chats.send(
+            {
+              _tag: "agent",
+              ...turn,
+              wakeupId: KinWakeupId.make(turn.wakeupId),
+              threadId: ThreadId.make("tech-thread"),
+              ownerPersonId: ctx.owner.personId,
+            },
+            {
+              chatId: sent.chatId,
+              body: "An answer to the passed question.",
+              intent: "answer",
+              clientMessageId: "attempt-hand-off-answer",
+            },
+          ),
+        );
+        assert.strictEqual(
+          reply._tag === "KinChatError" ? reply.reason : reply._tag,
+          "floor_not_granted",
+        );
         // Not a second agent, and nothing posted in anyone's private chat.
         yield* ctx.addLead(KinAgentId.make("ops"), "Ops", "operations", "1970-01-01T00:00:02.000Z");
         assert.strictEqual((yield* Effect.flip(pass("Ops"))).reason, "not_found");

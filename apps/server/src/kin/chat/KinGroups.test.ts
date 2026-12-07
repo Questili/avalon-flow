@@ -28,6 +28,7 @@ import * as ChatWake from "../lead/ChatWake.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinLevels from "../lead/KinLevels.ts";
 import * as Reach from "../lead/Reach.ts";
+import { sessionAudience } from "../lead/sessionAudience.ts";
 import { setInChat } from "../lead/tracked.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as Presence from "../reply/KinPresence.ts";
@@ -192,6 +193,7 @@ const seed = Effect.gen(function* () {
     orgId,
     tech,
     growth,
+    lead,
     priya,
     sam,
     say,
@@ -426,6 +428,166 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("one agent's reply cuts off the other agent's running answer", () =>
+  Effect.gen(function* () {
+    const { groups, chats, owner, orgId, tech, growth, priya, say, wake, events } = yield* seed;
+    const { chatId } = yield* groups.create([owner], {
+      orgId,
+      title: "Sample group",
+      agentIds: [tech, growth],
+      personIds: [priya.personId],
+    });
+    const { members } = yield* groups.members([owner], { chatId });
+    const agentMembers = members.filter((member) => member.principal._tag === "agent");
+    const asked = yield* say(
+      priya,
+      chatId,
+      "@Tech lead @Growth lead Can you check this?",
+      agentMembers.map((member) => member.memberId),
+    );
+    const [slow, fast] = yield* Effect.all([wake(tech), wake(growth)], { concurrency: 2 });
+    assert.sameDeepMembers(
+      (yield* events).map((event) => [event.messageId, event.wakeupId]),
+      [
+        [asked.messageId, slow.wakeupId],
+        [asked.messageId, fast.wakeupId],
+      ],
+    );
+    const started = yield* say(slow, chatId, "First part of the slow answer");
+    yield* say(fast, chatId, "The fast answer");
+    assert.strictEqual(
+      yield* reason(say(slow, chatId, "Second part of the slow answer")),
+      "invalid_state",
+    );
+    const page = yield* chats.history([priya], { chatId, beforeSeq: 100, limit: 50 });
+    assert.deepStrictEqual(
+      page.messages.map((message) => [message.seq, message.body]),
+      [
+        [1, asked.body],
+        [2, started.body],
+        [3, "The fast answer"],
+      ],
+    );
+    assert.isNull(started.replyTo);
+    assert.isNull(page.messages.at(-1)?.replyTo);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a seventh named agent is queued but cannot post its answer", () =>
+  Effect.gen(function* () {
+    const { groups, owner, orgId, tech, growth, lead, say, wake, events } = yield* seed;
+    const others = yield* Effect.forEach([3, 4, 5, 6, 7], (n) =>
+      lead("sample-" + n, "Sample " + n),
+    );
+    const agentIds = [tech, growth, ...others];
+    const { chatId } = yield* groups.create([owner], {
+      orgId,
+      title: "Sample group",
+      agentIds,
+      personIds: [],
+    });
+    const { members } = yield* groups.members([owner], { chatId });
+    const names = members.filter((member) => member.principal._tag === "agent");
+    const asked = yield* say(
+      owner,
+      chatId,
+      names.map((member) => "@" + member.displayName).join(" "),
+      names.map((member) => member.memberId),
+    );
+    assert.sameDeepMembers(
+      (yield* events).map((event) => [event.messageId, event.agentId]),
+      agentIds.map((agentId) => [asked.messageId, agentId]),
+    );
+    for (const agentId of agentIds.slice(0, -1)) {
+      yield* say(yield* wake(agentId), chatId, "An answer from " + agentId);
+    }
+    assert.strictEqual(
+      yield* reason(say(yield* wake(agentIds[6]!), chatId, "The seventh answer")),
+      "floor_closed",
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an agent turn in a group is currently capped at 8 posts and 32,000 characters", () =>
+  Effect.gen(function* () {
+    const { groups, queue, owner, orgId, tech, say, wake } = yield* seed;
+    const { chatId } = yield* groups.create([owner], {
+      orgId,
+      title: "Sample group",
+      agentIds: [tech],
+      personIds: [],
+    });
+    yield* say(owner, chatId, "Give me a detailed answer");
+    const turn = yield* wake(tech);
+    for (let i = 1; i <= 8; i++) {
+      yield* say(turn, chatId, "Part " + i);
+    }
+    assert.strictEqual(yield* reason(say(turn, chatId, "Part 9")), "limit");
+    yield* queue.finish({ orgId, wakeupId: turn.wakeupId, status: "completed" });
+    const { chatId: charChatId } = yield* groups.create([owner], {
+      orgId,
+      title: "Char cap group",
+      agentIds: [tech],
+      personIds: [],
+    });
+    yield* say(owner, charChatId, "Long answer please");
+    const turn2 = yield* wake(tech);
+    for (let i = 1; i <= 3; i++) {
+      yield* say(turn2, charChatId, "x".repeat(10_000));
+    }
+    assert.strictEqual(yield* reason(say(turn2, charChatId, "x".repeat(10_000))), "limit");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("adding an agent invalidates the stored session audience", () =>
+  Effect.gen(function* () {
+    const { groups, owner, orgId, tech, growth, priya } = yield* seed;
+    const { chatId } = yield* groups.create([owner], {
+      orgId,
+      title: "Sample group",
+      agentIds: [tech],
+      personIds: [priya.personId],
+    });
+    const before = yield* sessionAudience(orgId, chatId);
+    assert.isNotNull(before);
+    yield* groups.addMember([owner], { chatId, principal: { _tag: "agent", agentId: growth } });
+    assert.notStrictEqual(yield* sessionAudience(orgId, chatId), before);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("measures 200 sends with three people and three agents", () =>
+  Effect.gen(function* () {
+    const { groups, chats, owner, orgId, tech, growth, lead, priya, sam, said } = yield* seed;
+    const third = yield* lead("sample-3", "Sample 3");
+    const { chatId } = yield* groups.create([owner], {
+      orgId,
+      title: "Sample group",
+      agentIds: [tech, growth, third],
+      personIds: [priya.personId, sam.personId],
+    });
+    const timings: Array<number> = [];
+    for (let i = 0; i < 200; i++) {
+      // Report elapsed time for this fixed workload without making it a pass condition.
+      // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- this case measures send latency.
+      const start = performance.now();
+      const posted = yield* chats.send(owner, {
+        chatId,
+        body: "Sample request " + i,
+        clientMessageId: "measure-" + i,
+      });
+      // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- this case measures send latency.
+      timings.push(performance.now() - start);
+      assert.strictEqual(posted.seq, i + 1);
+      yield* said(posted);
+    }
+    const ordered = timings.toSorted((a, b) => a - b);
+    const median = (ordered[99]! + ordered[100]!) / 2;
+    yield* Effect.logInfo(
+      `200 group sends: median ${median.toFixed(2)} ms, p95 ${ordered[189]!.toFixed(2)} ms`,
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "a lead a teammate's message woke works as that teammate, alone or batched with the owner's",
   () =>
@@ -648,55 +810,34 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "an answer changed while the lead still works on the first waits its turn, then runs",
-  () =>
-    Effect.gen(function* () {
-      const { sql, chats, queue, owner, orgId, tech, say, said, wake } = yield* seed;
-      const [direct] = yield* sql<{ chatId: KinChatId }>`SELECT owner_chat_id AS "chatId"
+it.effect("reactions on a direct question stay feedback and start no agent wake-up", () =>
+  Effect.gen(function* () {
+    const { sql, chats, queue, owner, orgId, tech, say, said, wake } = yield* seed;
+    const [direct] = yield* sql<{ chatId: KinChatId }>`SELECT owner_chat_id AS "chatId"
       FROM kin_leads WHERE agent_id = ${tech}`;
-      const chatId = direct!.chatId;
-      yield* say(owner, chatId, "Merge the release PR");
-      const first = yield* wake(tech);
-      const offer = yield* chats
-        .send(first, {
-          chatId,
-          clientMessageId: "tag-release",
-          body: "Tag the release too?",
-          intent: "question",
-        })
-        .pipe(Effect.flatMap(said));
-      yield* queue.finish({ orgId, wakeupId: first.wakeupId, status: "completed" });
-      const react = (emoji: "👍" | "👎") =>
-        chats
-          .react(owner, { messageId: offer.messageId, emoji, on: true })
-          .pipe(Effect.andThen(said(offer)));
-      const reactions = sql<{
-        emoji: string;
-        changedFrom: string | null;
-        state: string;
-        wakeupId: string | null;
-      }>`SELECT json_extract(json, '$.emoji') AS emoji,
-        json_extract(json, '$.changedFrom') AS "changedFrom", state, wakeup_id AS "wakeupId"
-      FROM kin_events WHERE tag = 'chat.reaction' ORDER BY queued_at, event_id`;
-      yield* react("👍");
-      const tagging = yield* wake(tech);
-      yield* react("👎");
-      const [yes, no] = yield* reactions;
-      assert.include(yes, { emoji: "👍", changedFrom: null, wakeupId: tagging.wakeupId });
-      assert.deepStrictEqual(no, {
-        emoji: "👎",
-        changedFrom: "👍",
-        state: "queued",
-        wakeupId: null,
-      });
-      yield* queue.finish({ orgId, wakeupId: tagging.wakeupId, status: "completed" });
-      const stopping = yield* wake(tech);
-      assert.deepStrictEqual(
-        (yield* reactions).map((row) => row.wakeupId),
-        [tagging.wakeupId, stopping.wakeupId],
-      );
-    }).pipe(Effect.provide(layer)),
+    const chatId = direct!.chatId;
+    yield* say(owner, chatId, "Merge the release PR");
+    const first = yield* wake(tech);
+    const offer = yield* chats
+      .send(first, {
+        chatId,
+        clientMessageId: "tag-release",
+        body: "Tag the release too?",
+        intent: "question",
+      })
+      .pipe(Effect.flatMap(said));
+    yield* queue.finish({ orgId, wakeupId: first.wakeupId, status: "completed" });
+    const react = (emoji: "👍" | "👎") =>
+      chats
+        .react(owner, { messageId: offer.messageId, emoji, on: true })
+        .pipe(Effect.andThen(said(offer)));
+    yield* react("👍");
+    yield* react("👎");
+    assert.deepStrictEqual(
+      yield* sql`SELECT event_id FROM kin_events WHERE tag = 'chat.reaction' ORDER BY event_id`,
+      [],
+    );
+  }).pipe(Effect.provide(layer)),
 );
 
 // Fifth review of cfb0c8993b: everything said in a group before someone joined was the owner's
