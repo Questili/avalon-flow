@@ -30,7 +30,13 @@ import { kinFailureText } from "./kinAnswers.ts";
 import { KIN_BILL_TO } from "./kinBillTo.ts";
 import type { KinLink } from "./kinHost.ts";
 import { kinSectionNamed } from "./kinShell.ts";
-import { isKinChatError, kinWorkFailuresOf, kinWorkRefused, type KinWorkRef } from "./kinWork.ts";
+import {
+  isKinAuthorizationError,
+  isKinChatError,
+  kinWorkFailuresOf,
+  kinWorkRefused,
+  type KinWorkRef,
+} from "./kinWork.ts";
 import { kinMoneyDraft, kinParseMoney } from "./kinLists.ts";
 import { kinNoticeDays } from "./kinPromises.ts";
 import { kinContactPhoneOk, KIN_PROJECTS } from "./kinWorkClients.ts";
@@ -973,7 +979,8 @@ export function createKinWorkForm<D extends Draft, A>(options: {
 export type KinWorkReadState<A> =
   | { readonly _tag: "loading" }
   | { readonly _tag: "gone" }
-  | { readonly _tag: "refused" }
+  /** `device`: this device's sign-in may not, whoever is using it (not the person's access). */
+  | { readonly _tag: "refused"; readonly device?: true }
   /** `cause` says whether to offer Retry (`kinFailure`). */
   | { readonly _tag: "failed"; readonly cause: unknown }
   | {
@@ -994,7 +1001,10 @@ export function kinWorkReadState<A>(
   result: AsyncResult.AsyncResult<A, unknown>,
 ): KinWorkReadState<A> {
   const failures = AsyncResult.isFailure(result) ? kinWorkFailuresOf(result.cause) : [];
-  if (failures.some(kinWorkRefused)) return { _tag: "refused" };
+  if (failures.some(kinWorkRefused))
+    return failures.some(isKinAuthorizationError)
+      ? { _tag: "refused", device: true }
+      : { _tag: "refused" };
   if (failures.some((error) => isKinChatError(error) && error.reason === "not_found"))
     return { _tag: "gone" };
   const value = Option.getOrNull(AsyncResult.value(result));
