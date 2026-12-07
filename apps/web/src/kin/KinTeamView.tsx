@@ -291,7 +291,7 @@ function KinTeamBody(props: KinTeamTarget) {
     <KinSettingsPage purpose={KIN_TEAM_PAGE.purpose}>
       <KinSettingsSection
         title={rows === null ? KIN_TEAM_PAGE.people : KIN_TEAM_LIST.heading(grouped.people.length)}
-        {...(alone
+        {...(alone || rows === null
           ? {}
           : {
               action: (
