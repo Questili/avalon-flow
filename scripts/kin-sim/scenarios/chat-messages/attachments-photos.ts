@@ -1,4 +1,4 @@
-import { postAttachments, showPostedAttachments } from "./attachment-fixtures.ts";
+import { stageAttachments } from "./attachment-fixtures.ts";
 import { chatScenario, phone } from "./fixtures.ts";
 
 export default chatScenario(
@@ -13,15 +13,16 @@ export default chatScenario(
       ...phone("message.attachments-images", "message.attachments-only"),
     ],
     setup: async (sim) => {
-      const one = await postAttachments(sim, ["Cover proof.png"], "");
-      const multiple = await postAttachments(
-        sim,
-        ["Matte sample.png", "Vellum sample.png"],
-        "Here are the two versions with the new stock.",
-      );
-      await showPostedAttachments(sim, "attachments-photos", [one, multiple]);
+      await stageAttachments(sim, "attachments-photos", [
+        { names: ["Cover proof.png"], body: "" },
+        {
+          names: ["Matte sample.png", "Vellum sample.png"],
+          body: "Here are the two versions with the new stock.",
+        },
+      ]);
     },
     steps: [{ do: "wait", target: "image:Vellum sample.png" }],
     settle: { text: "Here are the two versions with the new stock." },
+    webProof: { witness: [{ target: 'css=img[alt="Vellum sample.png"]', scroll: true }] },
   },
 );

@@ -5,7 +5,9 @@ import {
   ChatAttachmentId,
   KinChat,
   KinChatHistoryResult,
+  KinChatMembersResult,
   KinMessage,
+  KinMessageId,
   KinOrgsListResult,
   type KinAttachment,
 } from "@t3tools/contracts";
@@ -21,6 +23,7 @@ export const longName =
 const decodeUpload = Schema.decodeUnknownSync(AttachmentCreateUploadUrlResult);
 const decodeOrgs = Schema.decodeUnknownSync(KinOrgsListResult);
 const decodeChat = Schema.decodeUnknownSync(KinChat);
+const decodeMembers = Schema.decodeUnknownSync(KinChatMembersResult);
 const decodeMessage = Schema.decodeUnknownSync(KinMessage);
 const decodeHistory = Schema.decodeUnknownSync(KinChatHistoryResult);
 
@@ -133,4 +136,89 @@ export async function showPostedAttachments(
       readSeq: last.seq,
     }),
   ]);
+}
+
+/**
+ * Stages invented attachments as a shaped backlog instead of sending them for real, so the files
+ * render only while this scenario's replace rule is armed. The bytes are uploaded (the host serves
+ * them), but no message reaches the host, so the rules-off replay shows the ordinary chat.
+ */
+export async function stageAttachments(
+  sim: SimHandle,
+  id: string,
+  specs: ReadonlyArray<{ readonly names: ReadonlyArray<string>; readonly body: string }>,
+) {
+  const who = "owner";
+  const orgs = decodeOrgs(await sim.rpc(who, "kin.orgs.list"));
+  const finance = orgs.orgs[0]?.agents.find((agent) => agent.displayName === "Finance");
+  const viewer = orgs.me[0];
+  if (finance === undefined || viewer === undefined)
+    throw new Error("The lifecycle seed must provide Finance and the owner");
+  const chat = decodeChat(
+    await sim.rpc(who, "kin.chats.createDirect", { agentId: finance.agentId }),
+  );
+  const { members } = decodeMembers(
+    await sim.rpc(who, "kin.chat.members", { chatId: chat.chatId }),
+  );
+  const human = members.find(
+    ({ principal }) => principal._tag === "person" && principal.personId === viewer.personId,
+  );
+  if (human === undefined) throw new Error("The fixture chat must contain the owner");
+  const createdAt = "2026-12-01T10:00:00.000Z";
+  const rows: KinMessage[] = [];
+  for (const [index, spec] of specs.entries()) {
+    const attachments: KinAttachment[] = [];
+    for (const name of spec.names) {
+      const file = await madeUpFile(name);
+      const type = file.mimeType === "image/png" ? "image" : "file";
+      const descriptor = { name, mimeType: file.mimeType, sizeBytes: file.buffer.length };
+      const upload = decodeUpload(
+        await sim.rpc(who, "attachments.createUploadUrl", { type, ...descriptor }),
+      );
+      const response = await fetch(new URL(upload.relativeUrl, sim.server), {
+        method: "POST",
+        headers: { "content-type": file.mimeType },
+        body: new Uint8Array(file.buffer),
+        redirect: "error",
+      });
+      if (!response.ok)
+        throw new Error(`The isolated host refused the invented file (${response.status})`);
+      const attachmentId = ChatAttachmentId.make(upload.attachmentId);
+      attachments.push(
+        type === "image"
+          ? { id: attachmentId, type, name, sizeBytes: descriptor.sizeBytes, mimeType: "image/png" }
+          : { id: attachmentId, type, ...descriptor },
+      );
+    }
+    rows.push({
+      orgId: chat.orgId,
+      chatId: chat.chatId,
+      messageId: KinMessageId.make(`sim-${id}-${index + 1}`),
+      seq: index + 1,
+      author: { _tag: "human", personId: viewer.personId, memberId: human.memberId },
+      authorRole: "owner",
+      kind: "text",
+      body: spec.body,
+      attachments,
+      intent: null,
+      mentions: [],
+      replyTo: null,
+      widgetId: null,
+      floorRunId: null,
+      status: "posted",
+      sentBy: null,
+      createdAt,
+      editedAt: null,
+    });
+  }
+  await sim.setRules([
+    backlogRule(id, chat.chatId, {
+      _tag: "backlog",
+      messages: rows,
+      widgets: [],
+      lastSeq: rows.length,
+      readSeq: rows.length,
+    }),
+  ]);
+  return rows;
 }
