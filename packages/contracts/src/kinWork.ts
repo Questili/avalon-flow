@@ -197,13 +197,16 @@ export const KinTaskDiscussionMember = Schema.Struct({
 });
 export type KinTaskDiscussionMember = typeof KinTaskDiscussionMember.Type;
 
+export const KIN_TASK_DISCUSSION_PREVIEW_MAX = 140;
+export const KIN_TASK_DISCUSSION_DETAIL_PREVIEW_MAX = 240;
+
 /** Summary of a task's linked discussion chat, shown on task detail and task list rows. */
 export const KinTaskDiscussion = Schema.Struct({
   /** Null when nobody has opened Discuss yet. */
   chatId: Schema.NullOr(KinChatId),
   /** Unread messages for the viewer in the linked task chat; 0 when no chat exists yet. */
   unread: NonNegativeInt,
-  /** Latest non-deleted message in the task chat, if one exists. */
+  /** Latest non-deleted message in the task chat (short one-line preview), if one exists. */
   lastMessage: Schema.NullOr(
     Schema.Struct({
       body: KinText,
@@ -215,8 +218,8 @@ export const KinTaskDiscussion = Schema.Struct({
       codingAgent: Schema.optional(Schema.String),
     }),
   ),
-  /** Active chat members when a chat exists, or the task's current people before one is created. */
-  members: Schema.Array(KinTaskDiscussionMember),
+  /** Active chat members (or task people before open). Sent on task detail (`kin.work.get`), omitted on list rows. */
+  members: Schema.optional(Schema.Array(KinTaskDiscussionMember)),
 });
 export type KinTaskDiscussion = typeof KinTaskDiscussion.Type;
 

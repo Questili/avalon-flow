@@ -252,6 +252,7 @@ const runWaited = Effect.fn("KinFactCards.runWaited")(function* (
             agent,
             KinRecordKey.make(plan.key),
             "post",
+            { actingFor: [tap.personId] },
           ).pipe(
             Effect.provideService(KinRecords, records),
             Effect.provideService(KinChatRepository, chatRepoOpt.value),

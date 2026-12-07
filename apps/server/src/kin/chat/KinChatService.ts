@@ -2866,6 +2866,13 @@ const make = Effect.gen(function* () {
           const chat = byId.get(member.chatId);
           if (chat === undefined) return yield* notFound;
           if (chat.teamId === KIN_TEAM_ROOM_TEAM_ID && !readsRoom) continue;
+          if (
+            chat.task !== undefined &&
+            !(yield* roomReadable(identity, chat).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            ))
+          )
+            continue;
           entries.push({ chat, member, unread: unread.get(chat.chatId) ?? 0 });
         }
         chats.push(...(yield* linkRows(identity, yield* unlinkedRows(identity, entries))));
@@ -3002,8 +3009,18 @@ const make = Effect.gen(function* () {
       ...(input.replies === false ? { replies: false as const } : {}),
     });
     if (identity._tag === "person") yield* markAnswered(member, message.seq);
-    if (chat.task !== undefined)
-      yield* sql.afterCommit(refreshWork(identity.orgId).pipe(Effect.ignore));
+    if (chat.task !== undefined) {
+      const [linked] = yield* sql<{
+        taskRecordId: string | null;
+      }>`SELECT task_record_id AS "taskRecordId"
+        FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId} LIMIT 1`.pipe(
+        Effect.mapError(toPersistenceSqlError("KinChatService.sendTaskRefresh")),
+      );
+      if (linked?.taskRecordId != null)
+        yield* sql.afterCommit(
+          refreshWork(identity.orgId, [linked.taskRecordId]).pipe(Effect.ignore),
+        );
+    }
     // A reply someone waits on doesn't use up the hourly room for unprompted notices.
     if (
       Option.isNone(existing) &&
@@ -3928,6 +3945,15 @@ const make = Effect.gen(function* () {
               }),
               Stream.filter(Option.isSome),
               Stream.map((event) => event.value),
+              Stream.filterEffect((event) =>
+                identity._tag === "person" &&
+                (event._tag === "task" || event._tag === "message" || event._tag === "widget")
+                  ? roomReadable(identity, { chatId: input.chatId, teamId: null }).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                      Effect.orElseSucceed(() => false),
+                    )
+                  : Effect.succeed(true),
+              ),
               Stream.mapEffect((event) =>
                 event._tag === "message" || event._tag === "widget"
                   ? viewed({
@@ -4559,8 +4585,18 @@ const make = Effect.gen(function* () {
       const member = yield* memberFor(identity, input.chatId);
       yield* moveMarks(member, input.seq, false);
       const chat = yield* repo.getChat(member);
-      if (Option.isSome(chat) && chat.value.task !== undefined)
-        yield* sql.afterCommit(refreshWork(identity.orgId).pipe(Effect.ignore));
+      if (Option.isSome(chat) && chat.value.task !== undefined) {
+        const [linked] = yield* sql<{
+          taskRecordId: string | null;
+        }>`SELECT task_record_id AS "taskRecordId"
+          FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${chat.value.chatId} LIMIT 1`.pipe(
+          Effect.mapError(toPersistenceSqlError("KinChatService.markReadTaskRefresh")),
+        );
+        if (linked?.taskRecordId != null)
+          yield* sql.afterCommit(
+            refreshWork(identity.orgId, [linked.taskRecordId]).pipe(Effect.ignore),
+          );
+      }
     }, transaction),
     createTaskCard: Effect.fn("KinChatService.createTaskCard")(function* (input) {
       if (input.orgId !== "kin-default") return yield* notFound;

@@ -25,6 +25,7 @@ import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { keyMessageSourceKey, keySentClientId } from "../chat/keySent.ts";
+import { roomReadable } from "../chat/memberAccess.ts";
 import { CATCH_UP_WINDOW, wakeEvent } from "../lead/ChatWake.ts";
 import { codingAgentSource, stampEvent } from "../lead/OutsideContent.ts";
 import { connectionReaches } from "../work/codingAgent.ts";
@@ -289,6 +290,13 @@ export const chatHistory = Effect.fn("KinTasksKeyChat.history")(function* (
           .pipe(workFailure);
         useRepoFallback = Option.isNone(active);
       }
+      if (
+        useRepoFallback &&
+        !(yield* roomReadable(personOf(holder), { chatId: chatId!, teamId: null }).pipe(
+          workFailure,
+        ))
+      )
+        return yield* notFound;
       const page = useRepoFallback
         ? yield* repo
             .history({

@@ -1,3 +1,4 @@
+import { type KinChatId, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -5,13 +6,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { KEY_SENT_STORED } from "../../chat/keySent.ts";
 import { shortHash } from "../../shortHash.ts";
+import { personSeesRecord } from "../../work/recordComments.ts";
 
 type CommentRow = {
   readonly orgId: string;
   readonly commentId: string;
   readonly recordId: string;
   readonly seq: number;
-  readonly authorKind: "person" | "agent";
+  readonly authorKind: string;
   readonly authorId: string;
   readonly body: string;
   readonly filesJson: string;
@@ -21,6 +23,7 @@ type CommentRow = {
   readonly ownerKind: "person" | "agent";
   readonly ownerId: string;
   readonly askedBy: string | null;
+  readonly markedBy: string | null;
   readonly taskFieldsJson: string;
 };
 
@@ -57,6 +60,376 @@ const parseAttachments = (filesJson: string): ReadonlyArray<StoredAttachment> =>
   }
 };
 
+type SkipCounts = {
+  unknownPerson: number;
+  missingAgent: number;
+  unexpectedAuthorKind: number;
+  soloDeferred: number;
+};
+
+const migrateCommentsIntoChat = Effect.fn("K267_TaskDiscussChats.migrateTask")(function* (
+  comments: ReadonlyArray<CommentRow>,
+  options: {
+    readonly existingChatId?: KinChatId;
+    readonly markAllMembersRead: boolean;
+    readonly markReadPersonIds?: ReadonlySet<string>;
+    readonly skipped: SkipCounts;
+  },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const first = comments[0]!;
+  const last = comments[comments.length - 1]!;
+  const { recordId } = first;
+  const orgId = KinOrgId.make(first.orgId);
+  const firstAtIso = iso(first.createdAt);
+  const lastAtIso = iso(last.createdAt);
+
+  const orgExists = yield* sql`SELECT 1 FROM kin_orgs WHERE org_id = ${orgId} LIMIT 1`;
+  if (orgExists.length === 0) return;
+
+  const [existingChat] =
+    options.existingChatId !== undefined
+      ? [{ chatId: options.existingChatId }]
+      : yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId"
+          FROM kin_chats WHERE org_id = ${orgId} AND task_record_id = ${recordId} LIMIT 1`;
+
+  // Gather task people + comment authors to evaluate who can see the task TODAY.
+  const commentAuthors = new Set<string>();
+  const candidatePeople = new Set<string>();
+  if (first.ownerKind === "person") candidatePeople.add(first.ownerId);
+  if (first.askedBy !== null) candidatePeople.add(first.askedBy);
+  if (first.markedBy !== null) candidatePeople.add(first.markedBy);
+  for (const personId of parseAlsoOnPeople(first.taskFieldsJson)) candidatePeople.add(personId);
+  for (const comment of comments) {
+    if (comment.authorKind === "person") {
+      candidatePeople.add(comment.authorId);
+      commentAuthors.add(comment.authorId);
+    }
+  }
+
+  const peopleRows =
+    candidatePeople.size === 0
+      ? []
+      : yield* sql<{ personId: string; removedAt: unknown; access: string | null }>`SELECT
+            person_id AS "personId", removed_at AS "removedAt", access
+          FROM kin_people
+          WHERE org_id = ${orgId} AND person_id IN ${sql.in([...candidatePeople])}
+          ORDER BY person_id`;
+
+  const visibleActivePeople: Array<{
+    readonly personId: string;
+    readonly ownerLevel: boolean;
+  }> = [];
+  const visibleActiveSet = new Set<string>();
+  for (const person of peopleRows) {
+    if (person.removedAt !== null) continue;
+    const isOwnerLevel = person.access === "owner" || person.access === "co_owner";
+    const sees =
+      isOwnerLevel || (yield* personSeesRecord(orgId, KinPersonId.make(person.personId), recordId));
+    if (sees) {
+      visibleActivePeople.push({ personId: person.personId, ownerLevel: isOwnerLevel });
+      visibleActiveSet.add(person.personId);
+    }
+  }
+
+  // Never create a one-member group chat during cutover; those comments stay in
+  // kin_record_comments and migrate lazily when Discuss opens a 2+-person chat.
+  if (existingChat === undefined && visibleActivePeople.length < 2) {
+    options.skipped.soloDeferred += comments.length;
+    return;
+  }
+
+  const chatId = existingChat?.chatId ?? `task-chat-${shortHash(`${orgId}:${recordId}`, 24)}`;
+  if (existingChat === undefined) {
+    const title = first.taskTitle.trim().slice(0, 120) || "Task discussion";
+    yield* sql`INSERT INTO kin_chats (
+        chat_id, org_id, kind, title, team_id, direct_key, last_seq, last_message_at,
+        created_at, archived_at, lead_agent_id, shared_at, shared_from_seq, task_record_id
+      ) VALUES (
+        ${chatId}, ${orgId}, 'team_group', ${title}, NULL, NULL, 0, ${lastAtIso},
+        ${firstAtIso}, NULL, NULL, ${first.createdAt}, 1, ${recordId}
+      ) ON CONFLICT DO NOTHING`;
+  }
+
+  // Only one owner member is allowed per chat (KinChatRepository constraint).
+  const [existingOwner] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+    FROM kin_chat_members
+    WHERE org_id = ${orgId} AND chat_id = ${chatId} AND role = 'owner'
+    LIMIT 1`;
+  const chatOwnerId =
+    existingOwner !== undefined
+      ? null
+      : (visibleActivePeople.find((p) => p.ownerLevel)?.personId ??
+        visibleActivePeople[0]?.personId ??
+        null);
+
+  const personMemberId = new Map<string, { readonly memberId: string; readonly role: string }>();
+  const activeMemberIds: Array<{ readonly personId: string; readonly memberId: string }> = [];
+
+  for (const person of peopleRows) {
+    const isVisibleActive = visibleActiveSet.has(person.personId);
+    const isAuthor = commentAuthors.has(person.personId);
+    // People who cannot see the task today are never made active members; non-authors aren't added.
+    if (!isVisibleActive && !isAuthor) continue;
+    const role = isVisibleActive && person.personId === chatOwnerId ? "owner" : "member";
+    const leftAt = isVisibleActive ? null : firstAtIso;
+    const memberId = `tcm-${shortHash(`${orgId}:${chatId}:p:${person.personId}`, 24)}`;
+    yield* sql`INSERT INTO kin_chat_members (
+        org_id, chat_id, member_id, role, joined_at, left_at, muted_until,
+        principal_kind, person_id, agent_id, joined_seq
+      ) VALUES (
+        ${orgId}, ${chatId}, ${memberId}, ${role}, ${firstAtIso}, ${leftAt}, NULL,
+        'person', ${person.personId}, NULL, 0
+      ) ON CONFLICT DO NOTHING`;
+    const [actual] = yield* sql<{
+      memberId: string;
+      role: string;
+      leftAt: string | null;
+    }>`SELECT member_id AS "memberId", role, left_at AS "leftAt"
+      FROM kin_chat_members
+      WHERE org_id = ${orgId} AND chat_id = ${chatId}
+        AND principal_kind = 'person' AND person_id = ${person.personId}
+      LIMIT 1`;
+    if (actual !== undefined) {
+      personMemberId.set(person.personId, actual);
+      if (actual.leftAt === null) {
+        activeMemberIds.push({ personId: person.personId, memberId: actual.memberId });
+      }
+    }
+  }
+
+  // Also include any pre-existing active person members of the chat (for lazy carry-over).
+  if (existingChat !== undefined) {
+    const preExisting = yield* sql<{ personId: string; memberId: string }>`SELECT
+        person_id AS "personId", member_id AS "memberId"
+      FROM kin_chat_members
+      WHERE org_id = ${orgId} AND chat_id = ${chatId}
+        AND principal_kind = 'person' AND left_at IS NULL AND person_id IS NOT NULL`;
+    const seen = new Set(activeMemberIds.map((m) => m.memberId));
+    for (const row of preExisting) {
+      if (!seen.has(row.memberId)) {
+        seen.add(row.memberId);
+        activeMemberIds.push(row);
+      }
+    }
+  }
+
+  // Collect agent comment authors with left_at set so no default agent stays active.
+  const agentIds = [
+    ...new Set(comments.filter((c) => c.authorKind === "agent").map((c) => c.authorId)),
+  ];
+  const agentInfo = new Map<
+    string,
+    { readonly memberId: string; readonly ownerPersonId: string; readonly threadId: string }
+  >();
+  if (agentIds.length > 0) {
+    const agents = yield* sql<{ agentId: string; ownerPersonId: string }>`SELECT
+        agent_id AS "agentId", owner_person_id AS "ownerPersonId"
+      FROM kin_agents
+      WHERE org_id = ${orgId} AND agent_id IN ${sql.in(agentIds)}`;
+    for (const agent of agents) {
+      const memberId = `tcm-${shortHash(`${orgId}:${chatId}:a:${agent.agentId}`, 24)}`;
+      yield* sql`INSERT INTO kin_chat_members (
+          org_id, chat_id, member_id, role, joined_at, left_at, muted_until,
+          principal_kind, person_id, agent_id, joined_seq
+        ) VALUES (
+          ${orgId}, ${chatId}, ${memberId}, 'member', ${firstAtIso}, ${firstAtIso}, NULL,
+          'agent', NULL, ${agent.agentId}, 0
+        ) ON CONFLICT DO NOTHING`;
+      const [actual] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+        FROM kin_chat_members
+        WHERE org_id = ${orgId} AND chat_id = ${chatId}
+          AND principal_kind = 'agent' AND agent_id = ${agent.agentId}
+        LIMIT 1`;
+      const [thread] = yield* sql<{ threadId: string }>`SELECT thread_id AS "threadId"
+        FROM kin_agent_threads
+        WHERE org_id = ${orgId} AND agent_id = ${agent.agentId}
+        ORDER BY started_at DESC LIMIT 1`;
+      if (actual !== undefined) {
+        agentInfo.set(agent.agentId, {
+          memberId: actual.memberId,
+          ownerPersonId: agent.ownerPersonId,
+          threadId: thread?.threadId ?? `migrated-agent-thread-${agent.agentId}`,
+        });
+      }
+    }
+  }
+
+  const [seqRow] = yield* sql<{ maxSeq: number }>`SELECT
+      COALESCE(MAX(seq), 0) AS "maxSeq"
+    FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
+  let nextSeq = seqRow?.maxSeq ?? 0;
+  let latestMessageAt: string | null = null;
+  let insertedCount = 0;
+
+  for (const comment of comments) {
+    const messageId = `migrated-cmt-${shortHash(`${orgId}:${comment.commentId}`, 24)}`;
+    const exists = yield* sql`SELECT 1 FROM kin_messages
+      WHERE org_id = ${orgId} AND message_id = ${messageId} LIMIT 1`;
+    if (exists.length > 0) continue;
+
+    const createdAtIso = iso(comment.createdAt);
+    const attachments = parseAttachments(comment.filesJson);
+    const attachmentsJson = attachments.length > 0 ? encodeAttachmentsJson(attachments) : null;
+    const clientMessageId =
+      comment.codingAgentKey !== null
+        ? `${KEY_SENT_STORED}${comment.codingAgentKey}:${shortHash(comment.commentId, 24)}`
+        : `send:migrated-cmt:${comment.commentId}`;
+
+    if (comment.authorKind === "person") {
+      const member = personMemberId.get(comment.authorId);
+      if (member === undefined) {
+        options.skipped.unknownPerson += 1;
+        continue;
+      }
+      nextSeq += 1;
+      yield* sql`INSERT INTO kin_messages (
+          message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_agent_id, author_owner_person_id, author_thread_id, author_member_id,
+          author_role, kind, body, intent, mentions_json, reply_to, widget_id,
+          floor_run_id, status, sent_by, client_message_id, created_at, edited_at,
+          attachments_json, silent
+        ) VALUES (
+          ${messageId}, ${orgId}, ${chatId}, ${nextSeq}, 'human', ${comment.authorId},
+          NULL, NULL, NULL, ${member.memberId},
+          ${member.role}, 'text', ${comment.body}, NULL, '[]', NULL, NULL,
+          NULL, 'posted', NULL, ${clientMessageId}, ${createdAtIso}, NULL,
+          ${attachmentsJson}, 0
+        ) ON CONFLICT DO NOTHING`;
+      insertedCount += 1;
+    } else if (comment.authorKind === "agent") {
+      const agent = agentInfo.get(comment.authorId);
+      if (agent === undefined) {
+        options.skipped.missingAgent += 1;
+        continue;
+      }
+      nextSeq += 1;
+      yield* sql`INSERT INTO kin_messages (
+          message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_agent_id, author_owner_person_id, author_thread_id, author_member_id,
+          author_role, kind, body, intent, mentions_json, reply_to, widget_id,
+          floor_run_id, status, sent_by, client_message_id, created_at, edited_at,
+          attachments_json, silent
+        ) VALUES (
+          ${messageId}, ${orgId}, ${chatId}, ${nextSeq}, 'agent', NULL,
+          ${comment.authorId}, ${agent.ownerPersonId}, ${agent.threadId}, ${agent.memberId},
+          'member', 'text', ${comment.body}, 'answer', '[]', NULL, NULL,
+          NULL, 'posted', NULL, ${clientMessageId}, ${createdAtIso}, NULL,
+          ${attachmentsJson}, 0
+        ) ON CONFLICT DO NOTHING`;
+      insertedCount += 1;
+    } else {
+      options.skipped.unexpectedAuthorKind += 1;
+      continue;
+    }
+
+    if (latestMessageAt === null || createdAtIso > latestMessageAt) {
+      latestMessageAt = createdAtIso;
+    }
+
+    for (const file of attachments) {
+      if (typeof file.id === "string" && file.id.length > 0) {
+        yield* sql`INSERT INTO kin_message_attachments (
+            attachment_id, org_id, chat_id, message_id
+          ) VALUES (
+            ${file.id}, ${orgId}, ${chatId}, ${messageId}
+          ) ON CONFLICT DO NOTHING`;
+      }
+    }
+  }
+
+  if (nextSeq > 0) {
+    const readAtIso = latestMessageAt ?? lastAtIso;
+    yield* sql`UPDATE kin_chats
+      SET last_seq = MAX(last_seq, ${nextSeq}),
+          last_message_at = CASE
+            WHEN last_message_at IS NULL THEN ${readAtIso}
+            WHEN ${readAtIso} > last_message_at THEN ${readAtIso}
+            ELSE last_message_at
+          END
+      WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
+
+    // Write read marks at the last migrated message so cutover never floods Waiting on you or Chats.
+    if (insertedCount > 0 || options.markAllMembersRead) {
+      for (const member of activeMemberIds) {
+        if (
+          !options.markAllMembersRead &&
+          options.markReadPersonIds !== undefined &&
+          !options.markReadPersonIds.has(member.personId)
+        )
+          continue;
+        yield* sql`INSERT INTO kin_read_state (
+            org_id, chat_id, member_id, last_read_seq, answered_seq, updated_at
+          ) VALUES (
+            ${orgId}, ${chatId}, ${member.memberId}, ${nextSeq}, ${nextSeq}, ${readAtIso}
+          ) ON CONFLICT (chat_id, member_id) DO NOTHING`;
+      }
+    }
+  }
+});
+
+/**
+ * Moves any deferred standing comments on `recordId` (for example from a task that only had one
+ * person at cutover) into its newly created discussion chat. Safe to call repeatedly.
+ */
+export const migrateTaskCommentsForRecord = Effect.fn("K267_TaskDiscussChats.migrateRecord")(
+  function* (orgId: KinOrgId, recordId: string, chatId: KinChatId) {
+    const sql = yield* SqlClient.SqlClient;
+    const hasCommentsTable = yield* sql`SELECT 1 FROM sqlite_master
+      WHERE type = 'table' AND name = 'kin_record_comments'`;
+    if (hasCommentsTable.length === 0) return;
+
+    const commentColumns = yield* sql<{ name: string }>`PRAGMA table_info(kin_record_comments)`;
+    const hasCodingKey = commentColumns.some(({ name }) => name === "coding_agent_key");
+    const rows = yield* sql<CommentRow>`SELECT
+        c.org_id AS "orgId",
+        c.comment_id AS "commentId",
+        c.record_id AS "recordId",
+        c.seq AS seq,
+        c.author_kind AS "authorKind",
+        c.author_id AS "authorId",
+        c.body AS body,
+        c.files_json AS "filesJson",
+        c.created_at AS "createdAt",
+        ${hasCodingKey ? sql`c.coding_agent_key` : sql`NULL`} AS "codingAgentKey",
+        r.title AS "taskTitle",
+        r.owner_kind AS "ownerKind",
+        r.owner_id AS "ownerId",
+        COALESCE(r.asked_by_person_id,
+          CASE WHEN r.created_by_kind = 'person' THEN r.created_by_id END,
+          r.assigned_by_person_id) AS "askedBy",
+        r.marked_by_person_id AS "markedBy",
+        r.fields_json AS "taskFieldsJson"
+      FROM kin_record_comments c
+      JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
+      WHERE c.org_id = ${orgId} AND c.record_id = ${recordId}
+        AND r.register_id = 'work'
+        AND c.removed_at IS NULL
+        AND c.comment_id NOT GLOB 'pnote_*'
+      ORDER BY c.created_at ASC, c.seq ASC`;
+    if (rows.length === 0) return;
+
+    const skipped: SkipCounts = {
+      unknownPerson: 0,
+      missingAgent: 0,
+      unexpectedAuthorKind: 0,
+      soloDeferred: 0,
+    };
+    yield* migrateCommentsIntoChat(rows, {
+      existingChatId: chatId,
+      markAllMembersRead: true,
+      skipped,
+    });
+    if (skipped.unknownPerson + skipped.missingAgent + skipped.unexpectedAuthorKind > 0) {
+      yield* Effect.logWarning("K267 skipped unmappable deferred task comments", {
+        orgId,
+        recordId,
+        ...skipped,
+      });
+    }
+  },
+);
+
 export const migrateTaskCommentsToChats = Effect.fn("K267_TaskDiscussChats.migrate")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const chatColumns = yield* sql<{ name: string }>`PRAGMA table_info(kin_chats)`;
@@ -88,12 +461,13 @@ export const migrateTaskCommentsToChats = Effect.fn("K267_TaskDiscussChats.migra
       COALESCE(r.asked_by_person_id,
         CASE WHEN r.created_by_kind = 'person' THEN r.created_by_id END,
         r.assigned_by_person_id) AS "askedBy",
+      r.marked_by_person_id AS "markedBy",
       r.fields_json AS "taskFieldsJson"
     FROM kin_record_comments c
     JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
     WHERE r.register_id = 'work'
       AND c.removed_at IS NULL
-      AND c.comment_id NOT LIKE 'pnote_%'
+      AND c.comment_id NOT GLOB 'pnote_*'
     ORDER BY c.org_id ASC, c.record_id ASC, c.created_at ASC, c.seq ASC`;
 
   const byTask = new Map<string, Array<CommentRow>>();
@@ -104,212 +478,27 @@ export const migrateTaskCommentsToChats = Effect.fn("K267_TaskDiscussChats.migra
     byTask.set(key, list);
   }
 
+  const skipped: SkipCounts = {
+    unknownPerson: 0,
+    missingAgent: 0,
+    unexpectedAuthorKind: 0,
+    soloDeferred: 0,
+  };
+
   for (const comments of byTask.values()) {
-    const first = comments[0]!;
-    const last = comments[comments.length - 1]!;
-    const { orgId, recordId } = first;
-    const firstAtIso = iso(first.createdAt);
-    const lastAtIso = iso(last.createdAt);
+    yield* migrateCommentsIntoChat(comments, { markAllMembersRead: true, skipped });
+  }
 
-    // Ensure the org exists (defensive for unusual fixtures).
-    const orgExists = yield* sql`SELECT 1 FROM kin_orgs WHERE org_id = ${orgId} LIMIT 1`;
-    if (orgExists.length === 0) continue;
-
-    // Look up or create the task's linked group chat.
-    const [existingChat] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId"
-      FROM kin_chats WHERE org_id = ${orgId} AND task_record_id = ${recordId} LIMIT 1`;
-    const chatId = existingChat?.chatId ?? `task-chat-${shortHash(`${orgId}:${recordId}`, 24)}`;
-
-    if (existingChat === undefined) {
-      const title = first.taskTitle.trim().slice(0, 120) || "Task discussion";
-      yield* sql`INSERT INTO kin_chats (
-          chat_id, org_id, kind, title, team_id, direct_key, last_seq, last_message_at,
-          created_at, archived_at, lead_agent_id, shared_at, shared_from_seq, task_record_id
-        ) VALUES (
-          ${chatId}, ${orgId}, 'team_group', ${title}, NULL, NULL, 0, ${lastAtIso},
-          ${firstAtIso}, NULL, NULL, ${first.createdAt}, 1, ${recordId}
-        ) ON CONFLICT DO NOTHING`;
-    }
-
-    // Gather people on the task plus comment authors so all FKs hold and active task people are in the chat.
-    const candidatePeople = new Set<string>();
-    if (first.ownerKind === "person") candidatePeople.add(first.ownerId);
-    if (first.askedBy !== null) candidatePeople.add(first.askedBy);
-    for (const personId of parseAlsoOnPeople(first.taskFieldsJson)) candidatePeople.add(personId);
-    for (const comment of comments) {
-      if (comment.authorKind === "person") candidatePeople.add(comment.authorId);
-    }
-
-    const peopleRows =
-      candidatePeople.size === 0
-        ? []
-        : yield* sql<{ personId: string; removedAt: unknown; access: string | null }>`SELECT
-              person_id AS "personId", removed_at AS "removedAt", access
-            FROM kin_people
-            WHERE org_id = ${orgId} AND person_id IN ${sql.in([...candidatePeople])}
-            ORDER BY person_id`;
-
-    const knownPeople = new Map(peopleRows.map((p) => [p.personId, p]));
-    const activePeople = peopleRows.filter((p) => p.removedAt === null);
-
-    const [existingOwner] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
-      FROM kin_chat_members
-      WHERE org_id = ${orgId} AND chat_id = ${chatId} AND role = 'owner'
-      LIMIT 1`;
-    const chatOwnerId =
-      existingOwner !== undefined
-        ? null
-        : (activePeople.find((p) => p.access === "owner" || p.access === "co_owner")?.personId ??
-          activePeople[0]?.personId ??
-          peopleRows[0]?.personId ??
-          null);
-
-    const personMemberId = new Map<string, { readonly memberId: string; readonly role: string }>();
-    for (const person of peopleRows) {
-      const role =
-        person.access === "owner" || person.access === "co_owner" || person.personId === chatOwnerId
-          ? "owner"
-          : "member";
-      const leftAt = person.removedAt === null ? null : firstAtIso;
-      const memberId = `tcm-${shortHash(`${orgId}:${chatId}:p:${person.personId}`, 24)}`;
-      yield* sql`INSERT INTO kin_chat_members (
-          org_id, chat_id, member_id, role, joined_at, left_at, muted_until,
-          principal_kind, person_id, agent_id, joined_seq
-        ) VALUES (
-          ${orgId}, ${chatId}, ${memberId}, ${role}, ${firstAtIso}, ${leftAt}, NULL,
-          'person', ${person.personId}, NULL, 0
-        ) ON CONFLICT DO NOTHING`;
-      const [actual] = yield* sql<{ memberId: string; role: string }>`SELECT
-          member_id AS "memberId", role
-        FROM kin_chat_members
-        WHERE org_id = ${orgId} AND chat_id = ${chatId}
-          AND principal_kind = 'person' AND person_id = ${person.personId}
-        LIMIT 1`;
-      if (actual !== undefined) personMemberId.set(person.personId, actual);
-    }
-
-    // Collect any agent comment authors; keep them left_at != null so no default agent stays active.
-    const agentIds = [
-      ...new Set(comments.filter((c) => c.authorKind === "agent").map((c) => c.authorId)),
-    ];
-    const agentInfo = new Map<
-      string,
-      { readonly memberId: string; readonly ownerPersonId: string; readonly threadId: string }
-    >();
-    if (agentIds.length > 0) {
-      const agents = yield* sql<{ agentId: string; ownerPersonId: string }>`SELECT
-          agent_id AS "agentId", owner_person_id AS "ownerPersonId"
-        FROM kin_agents
-        WHERE org_id = ${orgId} AND agent_id IN ${sql.in(agentIds)}`;
-      for (const agent of agents) {
-        const memberId = `tcm-${shortHash(`${orgId}:${chatId}:a:${agent.agentId}`, 24)}`;
-        yield* sql`INSERT INTO kin_chat_members (
-            org_id, chat_id, member_id, role, joined_at, left_at, muted_until,
-            principal_kind, person_id, agent_id, joined_seq
-          ) VALUES (
-            ${orgId}, ${chatId}, ${memberId}, 'member', ${firstAtIso}, ${firstAtIso}, NULL,
-            'agent', NULL, ${agent.agentId}, 0
-          ) ON CONFLICT DO NOTHING`;
-        const [actual] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
-          FROM kin_chat_members
-          WHERE org_id = ${orgId} AND chat_id = ${chatId}
-            AND principal_kind = 'agent' AND agent_id = ${agent.agentId}
-          LIMIT 1`;
-        const [thread] = yield* sql<{ threadId: string }>`SELECT thread_id AS "threadId"
-          FROM kin_agent_threads
-          WHERE org_id = ${orgId} AND agent_id = ${agent.agentId}
-          ORDER BY started_at DESC LIMIT 1`;
-        if (actual !== undefined) {
-          agentInfo.set(agent.agentId, {
-            memberId: actual.memberId,
-            ownerPersonId: agent.ownerPersonId,
-            threadId: thread?.threadId ?? `migrated-agent-thread-${agent.agentId}`,
-          });
-        }
-      }
-    }
-
-    const [seqRow] = yield* sql<{ maxSeq: number }>`SELECT
-        COALESCE(MAX(seq), 0) AS "maxSeq"
-      FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
-    let nextSeq = seqRow?.maxSeq ?? 0;
-    let latestMessageAt: string | null = null;
-
-    for (const comment of comments) {
-      const messageId = `migrated-cmt-${shortHash(`${orgId}:${comment.commentId}`, 24)}`;
-      const exists = yield* sql`SELECT 1 FROM kin_messages
-        WHERE org_id = ${orgId} AND message_id = ${messageId} LIMIT 1`;
-      if (exists.length > 0) continue;
-
-      const createdAtIso = iso(comment.createdAt);
-      const attachments = parseAttachments(comment.filesJson);
-      const attachmentsJson = attachments.length > 0 ? encodeAttachmentsJson(attachments) : null;
-      const clientMessageId =
-        comment.codingAgentKey !== null
-          ? `${KEY_SENT_STORED}${comment.codingAgentKey}:${shortHash(comment.commentId, 24)}`
-          : `send:migrated-cmt:${comment.commentId}`;
-
-      if (comment.authorKind === "person") {
-        const member = personMemberId.get(comment.authorId);
-        if (member === undefined || !knownPeople.has(comment.authorId)) continue;
-        nextSeq += 1;
-        yield* sql`INSERT INTO kin_messages (
-            message_id, org_id, chat_id, seq, author_kind, author_person_id,
-            author_agent_id, author_owner_person_id, author_thread_id, author_member_id,
-            author_role, kind, body, intent, mentions_json, reply_to, widget_id,
-            floor_run_id, status, sent_by, client_message_id, created_at, edited_at,
-            attachments_json, silent
-          ) VALUES (
-            ${messageId}, ${orgId}, ${chatId}, ${nextSeq}, 'human', ${comment.authorId},
-            NULL, NULL, NULL, ${member.memberId},
-            ${member.role}, 'text', ${comment.body}, NULL, '[]', NULL, NULL,
-            NULL, 'posted', NULL, ${clientMessageId}, ${createdAtIso}, NULL,
-            ${attachmentsJson}, 0
-          ) ON CONFLICT DO NOTHING`;
-      } else {
-        const agent = agentInfo.get(comment.authorId);
-        if (agent === undefined) continue;
-        nextSeq += 1;
-        yield* sql`INSERT INTO kin_messages (
-            message_id, org_id, chat_id, seq, author_kind, author_person_id,
-            author_agent_id, author_owner_person_id, author_thread_id, author_member_id,
-            author_role, kind, body, intent, mentions_json, reply_to, widget_id,
-            floor_run_id, status, sent_by, client_message_id, created_at, edited_at,
-            attachments_json, silent
-          ) VALUES (
-            ${messageId}, ${orgId}, ${chatId}, ${nextSeq}, 'agent', NULL,
-            ${comment.authorId}, ${agent.ownerPersonId}, ${agent.threadId}, ${agent.memberId},
-            'member', 'text', ${comment.body}, 'answer', '[]', NULL, NULL,
-            NULL, 'posted', NULL, ${clientMessageId}, ${createdAtIso}, NULL,
-            ${attachmentsJson}, 0
-          ) ON CONFLICT DO NOTHING`;
-      }
-
-      if (latestMessageAt === null || createdAtIso > latestMessageAt) {
-        latestMessageAt = createdAtIso;
-      }
-
-      for (const file of attachments) {
-        if (typeof file.id === "string" && file.id.length > 0) {
-          yield* sql`INSERT INTO kin_message_attachments (
-              attachment_id, org_id, chat_id, message_id
-            ) VALUES (
-              ${file.id}, ${orgId}, ${chatId}, ${messageId}
-            ) ON CONFLICT DO NOTHING`;
-        }
-      }
-    }
-
-    if (nextSeq > 0) {
-      yield* sql`UPDATE kin_chats
-        SET last_seq = MAX(last_seq, ${nextSeq}),
-            last_message_at = CASE
-              WHEN last_message_at IS NULL THEN ${latestMessageAt ?? lastAtIso}
-              WHEN ${latestMessageAt ?? lastAtIso} > last_message_at THEN ${latestMessageAt ?? lastAtIso}
-              ELSE last_message_at
-            END
-        WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
-    }
+  if (skipped.unknownPerson + skipped.missingAgent + skipped.unexpectedAuthorKind > 0) {
+    yield* Effect.logWarning("K267 skipped comments with missing or unknown authors", skipped);
+  }
+  if (skipped.soloDeferred > 0) {
+    yield* Effect.logInfo(
+      "K267 deferred comments on one-person tasks until a teammate joins Discuss",
+      {
+        soloDeferred: skipped.soloDeferred,
+      },
+    );
   }
 });
 
