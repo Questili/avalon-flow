@@ -21081,5 +21081,8 @@
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
   "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
-  "3467c1409ffeabf9": "返回聊天"
+  "3467c1409ffeabf9": "返回聊天",
+  "2d01cb662c30d02e": "正在打开文件…",
+  "c9c57ada4f259aae": "文件未能打开",
+  "ad83b97b10a0e223": "打开 PDF"
 }
