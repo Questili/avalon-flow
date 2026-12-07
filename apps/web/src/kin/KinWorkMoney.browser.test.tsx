@@ -21,6 +21,8 @@ const host = vi.hoisted(() => ({
   summaryStale: false,
   summaryRefused: false,
   agent: false,
+  /** The one invoice owed, when the host says there is only one. */
+  only: null as unknown,
 }));
 
 vi.mock(import("./useKinMoney"), async (importOriginal) => {
@@ -30,7 +32,17 @@ vi.mock(import("./useKinMoney"), async (importOriginal) => {
     useKinMoneySummary: (() => ({
       state: host.summaryRefused
         ? { _tag: "refused" }
-        : { _tag: "ready", value: summary, stale: host.summaryStale },
+        : {
+            _tag: "ready",
+            value:
+              host.only === null
+                ? summary
+                : {
+                    ...summary,
+                    owed: { ...summary.owed, invoices: 1, overdueInvoices: 1, only: host.only },
+                  },
+            stale: host.summaryStale,
+          },
       refresh: () => {},
     })) as never,
     useKinLists: (() => ({
@@ -118,6 +130,17 @@ vi.mock(import("./KinSubscriptions"), async (importOriginal) => ({
 vi.mock(import("./KinReceipts"), async (importOriginal) => ({
   ...(await importOriginal()),
   KinReceiptsSection: () => null,
+}));
+// An entry's own sheet is tested on its own; here it only says which entry opened over Money.
+vi.mock(import("./KinWorkItemSheet"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  KinWorkItemSheet: ((props: { readonly itemKey: string; readonly onClose: () => void }) => (
+    <section aria-label={`Entry ${props.itemKey}`}>
+      <button type="button" onClick={props.onClose}>
+        Close entry
+      </button>
+    </section>
+  )) as never,
 }));
 vi.mock(import("./KinGoals"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -300,11 +323,13 @@ function setup(over: Partial<typeof host> = {}) {
   host.summaryStale = false;
   host.summaryRefused = false;
   host.agent = false;
+  host.only = null;
   Object.assign(host, over);
 }
 
 function Money(props: { readonly start?: KinRecordWhere }) {
   const [record, setRecord] = useState<KinRecordWhere | null>(props.start ?? null);
+  const [openKey, setOpenKey] = useState<KinRecordKey | null>(null);
   return (
     <KinPlaceView
       {...target}
@@ -316,8 +341,11 @@ function Money(props: { readonly start?: KinRecordWhere }) {
         host.opened.push({ place, next });
         setRecord(next);
       }}
-      openKey={null}
-      onOpenKey={(key) => host.opened.push({ key })}
+      openKey={openKey}
+      onOpenKey={(key) => {
+        host.opened.push({ key });
+        setOpenKey(key);
+      }}
       dialog={null}
       onDialog={() => {}}
       docLink={() => ""}
@@ -510,6 +538,28 @@ describe("a Money page's address", () => {
     await back();
     await expect.element(page.getByRole("button", { name: /^More in Money/ })).toBeVisible();
     expect(home().scrollTop).toBe(left);
+  });
+});
+
+describe("Money's row for one invoice", () => {
+  it.each([
+    [1440, 900],
+    [390, 844],
+  ])("at %s wide, opens that invoice over Money, and closing it comes back", async (w, h) => {
+    setup({
+      only: { recordId: "rec-405", key: KinRecordKey.make("INV-405"), title: "Retainer, November" },
+    });
+    await page.viewport(w, h);
+    await using _screen = await mount();
+    const row = page.getByRole("button", { name: /^Clients owe you Retainer, November/ });
+    host.opened = [];
+    await userEvent.click(row);
+    expect(host.opened).toEqual([{ key: "INV-405" }]);
+    const sheet = page.getByRole("region", { name: "Entry INV-405" });
+    await expect.element(sheet).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Close entry" }));
+    await expect.element(sheet).not.toBeInTheDocument();
+    await expect.element(row).toBeVisible();
   });
 });
 
