@@ -59,7 +59,13 @@ export function KinAskSheet(props: {
             {KIN_ASK_PHONE_COPY.notYours}
           </Text>
         ) : AsyncResult.isFailure(result) ? (
-          <KinLoadFailed title={KIN_ASK_PHONE_COPY.loadFailed} cause={result} onRetry={reread} />
+          // A card, not a centred page: in a half-height sheet Try again stays in the first view.
+          <KinLoadFailed
+            title={KIN_ASK_PHONE_COPY.loadFailed}
+            cause={result}
+            onRetry={reread}
+            variant="card"
+          />
         ) : (
           <View className="items-center py-8">
             <AppActivityIndicator />

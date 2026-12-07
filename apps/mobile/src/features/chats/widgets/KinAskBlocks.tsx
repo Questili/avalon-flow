@@ -19,6 +19,7 @@ import { TextInput, View, type KeyboardTypeOptions } from "react-native";
 import { ComposerAttachmentStrip } from "../../../components/ComposerAttachmentStrip";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { useKinTextGrows } from "../components/kinTextGrows";
 import { Button } from "../../../components/ui/Button";
 import { prepareTurnAttachments } from "../../../lib/attachmentUpload";
 import { uploadComposerAttachmentShared } from "../../../state/composer-attachment-uploads";
@@ -399,10 +400,23 @@ export function KinAskButtons(props: {
   readonly opens?: { readonly buttonId: string } | null;
   /** What follows the buttons in the same stack: the words box, then Dismiss. */
   readonly children?: ReactNode;
+  /** The question, said again over the answers when large text pushes it out of view. */
+  readonly question?: string;
 }) {
   const opens = props.opens ?? null;
+  const grows = useKinTextGrows();
   return (
     <View className="gap-2 pt-1">
+      {grows && props.question !== undefined ? (
+        <Text
+          textRole="footnote"
+          className="px-1 font-t3-medium text-foreground-secondary"
+          importantForAccessibility="no"
+          accessibilityElementsHidden
+        >
+          {props.question}
+        </Text>
+      ) : null}
       {props.buttons.map((button) => (
         <View key={button.id} className="gap-1">
           {button.line === null ? null : (

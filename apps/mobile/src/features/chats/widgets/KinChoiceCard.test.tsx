@@ -7,6 +7,8 @@ import { expect, it, vi } from "vite-plus/test";
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
 const harness = vi.hoisted(() => ({
+  /** Text set larger than the default on this phone. */
+  grows: false,
   atoms: {
     catalog: { atom: "catalog" },
     access: { atom: "access" },
@@ -245,7 +247,10 @@ vi.mock("uniwind", () => ({ useResolveClassNames: () => ({}) }));
 vi.mock("@legendapp/list/react-native", () => ({ useViewabilityAmount: () => {} }));
 vi.mock("../state/kinOutboxDelivery", () => ({ kinOutbox: { deliver: () => {} } }));
 vi.mock("../components/KinAvatar", () => ({ KinAvatar: () => null }));
-vi.mock("../components/kinTextGrows", () => ({ kinLines: () => 1, useKinTextGrows: () => false }));
+vi.mock("../components/kinTextGrows", () => ({
+  kinLines: (lines: number) => (harness.grows ? undefined : lines),
+  useKinTextGrows: () => harness.grows,
+}));
 vi.mock("../components/KinDocRefs", () => ({ KinDocRefs: () => null }));
 vi.mock("../components/KinMessagePage", () => ({
   KinLinkedText: ({ markdown }: Props) => <span>{markdown as string}</span>,
@@ -384,6 +389,26 @@ it("a protected ask draws its facts line above one primary button", async () => 
   expect(harness.posted).toMatchObject([
     { widgetId: "choice:a1", revision: 1, actionId: "choose", value: "record" },
   ]);
+});
+
+it("set larger, an ask says its question again right above its answers", () => {
+  using screen = setup();
+  const question = "Correct the Juniper Cold Chain payment?";
+  const said = () =>
+    [...screen.container.querySelectorAll("span")].filter((one) => one.textContent === question);
+  screen.render(card(oneAsk(paymentBlocks)));
+  expect(said()).toHaveLength(1);
+  harness.grows = true;
+  try {
+    screen.render(card(oneAsk(paymentBlocks, { revision: 2 })));
+    expect(said()).toHaveLength(2);
+    const again = said()[1]!;
+    const answers = screen.buttons();
+    expect(answers.every((answer) => before(again, answer))).toBe(true);
+    expect(before(screen.text(PAYMENT_LINE)!, again)).toBe(false);
+  } finally {
+    harness.grows = false;
+  }
 });
 
 it("a fill ask's amount field opens the number pad and submits the typed value", async () => {
