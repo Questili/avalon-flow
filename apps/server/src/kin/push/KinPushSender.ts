@@ -510,13 +510,15 @@ const make = Effect.gen(function* () {
         ) AS agent
       FROM kin_chats c WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId}`;
     const people = row !== undefined && kinIsPeopleChat({ kind: row.kind, teamId: row.team_id });
-    const taskChat = row?.task_record_id !== null && row?.task_record_id !== undefined;
+    const taskRecordId = row?.task_record_id ?? null;
+    const taskChat = taskRecordId !== null;
     const twoPersonTask = taskChat && (row?.person_count ?? 0) <= 2;
     const direct = row?.kind === "direct" || people || twoPersonTask;
     return {
       direct,
       people,
       taskChat,
+      taskRecordId,
       twoPersonTask,
       name: row?.title ?? (direct ? (row?.agent ?? "Avalon Flow") : "Group"),
     };
@@ -823,7 +825,16 @@ const make = Effect.gen(function* () {
         ? (asked ?? replied)
         : Math.max(asked, replied);
     };
-    const people = yield* chatPeople(orgId, row.chat_id);
+    const rawPeople = yield* chatPeople(orgId, row.chat_id);
+    const people =
+      chat.taskRecordId === null
+        ? rawPeople
+        : yield* Effect.filter(rawPeople, (person) =>
+            canHearRecord(orgId, person.personId, chat.taskRecordId!).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            ),
+          );
+    const twoPersonTask = chat.taskChat && people.length <= 2;
     const [sender] =
       relay?.personId === undefined
         ? []
@@ -864,7 +875,7 @@ const make = Effect.gen(function* () {
           kinPushConcerns({
             // A timed line in a chat with other people is for everyone there (a shared chat's own).
             // A two-person task chat rings on every message like a DM.
-            direct: chat.direct || chat.twoPersonTask || ownerTimed,
+            direct: chat.direct || twoPersonTask || ownerTimed,
             mentioned: mentions.has(person.memberId),
             repliesToThem: askedAt(person.personId) !== undefined,
           }),
@@ -890,7 +901,7 @@ const make = Effect.gen(function* () {
       const asked = askedAt(recipient.personId);
       const answers = asked !== undefined;
       answersAnyone ||= answers;
-      const direct = (chat.people || chat.twoPersonTask) && row.author_kind === "human";
+      const direct = (chat.people || twoPersonTask) && row.author_kind === "human";
       // In a chat with other people each reader keeps their own quiet hours.
       const hold =
         mode === "urgent" || (ownerTimed && chat.direct)
@@ -1088,7 +1099,15 @@ const make = Effect.gen(function* () {
         }
     }
     const chat = yield* chatName(orgId, row.chat_id);
-    const people = yield* chatPeople(orgId, row.chat_id);
+    const rawPeople = yield* chatPeople(orgId, row.chat_id);
+    const people =
+      chat.taskRecordId === null
+        ? rawPeople
+        : yield* Effect.filter(rawPeople, (person) =>
+            canHearRecord(orgId, person.personId, chat.taskRecordId!).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            ),
+          );
     const turn = row.turn_id === null ? undefined : yield* turnOf(orgId, row.turn_id);
     const now = yield* Clock.currentTimeMillis;
     const recipients: Array<Recipient> = [];
