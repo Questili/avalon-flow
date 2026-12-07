@@ -192,8 +192,6 @@ const notFound = new KinChatError({
   reason: "not_found",
   message: "Avalon Flow record not found.",
 });
-const OUTSIDE_ESCALATION =
-  "This came from a turn that read outside text, so it goes only to someone already in the chat it came from. Nothing was asked.";
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const notAllowed = new KinChatError({ reason: "not_allowed", message: "This ask is not for you." });
 const changed = new KinChatError({ reason: "widget_changed", message: REFUSAL_WORDS.cardChanged });
@@ -863,7 +861,13 @@ const make = Effect.gen(function* () {
             ))))
     )
       // Text read outside reaches no one new: only someone already in the chat it came from.
-      return yield* invalid(OUTSIDE_ESCALATION);
+      return yield* invalid(
+        asked === undefined
+          ? "No question was sent. This request has no originating chat, so it can't make a card from outside text. Don't retry it."
+          : owner
+            ? "No question was sent. An owner decision has to start in the owner's own chat, even if the owner is here. Don't retry from this chat or pass on the outside text."
+            : "No question was sent. This person isn't in the chat where the request started. Leave this question unsent and don't pass on the outside text.",
+      );
     const { zone, work } = yield* personClock(orgId, personId);
     const zoned = DateTime.makeZonedUnsafe(now, { timeZone: zone });
     const today = DateTime.setParts(zoned, {
