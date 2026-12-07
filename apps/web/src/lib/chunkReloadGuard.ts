@@ -1,11 +1,8 @@
+import { onReachableChunkLoadFailure, pageEntryBuild } from "./chunkReloadGuard.kin";
+
 // Deploys and desktop server swaps can invalidate lazy chunks; one reload fetches the fresh index.
 // Keyed by build and kept across boots: a chunk loaded after boot can fail on every visit.
 const CHUNK_RELOAD_GUARD_KEY = "t3code:chunk-load-reloaded";
-
-// The hashed entry script names the build; deploys of one version share APP_VERSION.
-const pageEntryBuild = () =>
-  globalThis.document?.querySelector?.<HTMLScriptElement>('script[type="module"][src]')?.src ??
-  import.meta.env.APP_VERSION;
 
 export function reloadOnceForChunkLoadError(
   getStorage: () => Storage = () => window.sessionStorage,
@@ -47,10 +44,5 @@ export const chunkLoadState = { reloadScheduled: false };
 
 // Registered from the entry before main loads, so main-chunk and route-chunk failures share one decision.
 export function handleChunkLoadErrors() {
-  window.addEventListener("vite:preloadError", (event) => {
-    if (reloadOnceForChunkLoadError()) {
-      chunkLoadState.reloadScheduled = true;
-      event.preventDefault();
-    }
-  });
+  onReachableChunkLoadFailure(reloadOnceForChunkLoadError, chunkLoadState);
 }
