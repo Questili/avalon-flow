@@ -538,9 +538,9 @@ export const KIN_HOST_RPC_SCOPES = {
   [KIN_HOST_WS_METHODS.cacheDaily]: AuthDiagnosticsReadScope,
 } as const;
 
-const GB = 1024 ** 3;
-const MB = 1024 ** 2;
-/** Bytes in a person's words: "1.2 GB", "14 GB", "340 MB". */
+const GB = 1000 ** 3;
+const MB = 1000 ** 2;
+/** Bytes in a person's words: "1.2 GB", "14 GB", "340 MB". Decimal, as the computer's own storage screen counts. */
 export const kinBytesText = (bytes: number) =>
   bytes >= GB
     ? `${(bytes / GB).toFixed(bytes >= 10 * GB ? 0 : 1)} GB`

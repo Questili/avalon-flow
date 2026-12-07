@@ -115,7 +115,8 @@ export interface KinTasksKeyRow {
 function expiresText(expiresAt: Date, now: Date): string {
   const when = formatKinTime(expiresAt, now);
   if (expiresAt.toDateString() === now.toDateString()) return `Expires today at ${when}`;
-  const left = Math.max(1, Math.ceil((expiresAt.getTime() - now.getTime()) / KIN_DAY_MS));
+  // Nearest day: the key's expiry is stamped a moment after its creation, and ceil read that as 31 days.
+  const left = Math.max(1, Math.round((expiresAt.getTime() - now.getTime()) / KIN_DAY_MS));
   return `Expires ${when}, in ${kinCount(left, "day")}`;
 }
 
