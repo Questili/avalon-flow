@@ -421,6 +421,7 @@ export const kinBrand = Effect.fn("kinBrand")(function* (options: {
   readonly target: Option.Option<string>;
   readonly rules: Option.Option<string>;
   readonly check: boolean;
+  readonly mobile?: boolean;
   readonly updateDriftBaseline: boolean;
   /** Brand in memory and report problems only: no copy, no writes, no drift, no install. */
   readonly scan?: boolean;
@@ -433,6 +434,17 @@ export const kinBrand = Effect.fn("kinBrand")(function* (options: {
   readonly skipTypecheck?: boolean;
   readonly guards?: ReadonlyArray<Guard>;
 }) {
+  if (options.mobile) {
+    if (!options.check || options.scan)
+      return yield* fail("--mobile requires --check on the branded copy.");
+    const projectId = Option.getOrUndefined(
+      yield* Config.option(Config.String("KIN_EAS_PROJECT_ID")),
+    );
+    if (!projectId?.trim())
+      return yield* fail(
+        "Set KIN_EAS_PROJECT_ID to the Avalon Flow Expo project ID before checking a phone release.",
+      );
+  }
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const repoRoot = path.resolve(
@@ -756,6 +768,12 @@ export const kinBrandCommand = Command.make(
     ),
     check: Flag.Boolean("check").pipe(
       Flag.withDescription("Fail on new upstream text, then install and typecheck the copy."),
+      Flag.withDefault(false),
+    ),
+    mobile: Flag.Boolean("mobile").pipe(
+      Flag.withDescription(
+        "Require the Avalon Flow Expo project ID for a phone release (--check).",
+      ),
       Flag.withDefault(false),
     ),
     updateDriftBaseline: Flag.Boolean("update-drift-baseline").pipe(

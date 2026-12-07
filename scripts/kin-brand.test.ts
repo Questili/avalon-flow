@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -102,6 +103,38 @@ const failure = <A, E extends { readonly message: string }, R>(effect: Effect.Ef
   );
 
 describe("kin-brand", () => {
+  it.live("requires an Expo project only for a phone release check", () =>
+    Effect.gen(function* () {
+      const { root, repo } = yield* makeRepo({});
+      const target = root + "/out";
+      const check = {
+        target: Option.some(target),
+        rules: Option.none(),
+        check: true,
+        updateDriftBaseline: true,
+        repoRoot: repo,
+        skipTypecheck: true,
+        guards: [],
+      };
+      yield* kinBrand(check);
+      const phoneCheck = { ...check, mobile: true };
+      const missing = yield* Effect.result(kinBrand(phoneCheck));
+      assert.strictEqual(missing._tag, "Failure");
+      if (missing._tag === "Failure")
+        assert.match(String(missing.failure), /Set KIN_EAS_PROJECT_ID/);
+      yield* kinBrand(phoneCheck).pipe(
+        Effect.provide(
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { KIN_EAS_PROJECT_ID: "fixture" } })),
+        ),
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.merge(TestLayer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
+      ),
+    ),
+  );
+
   it.live("brands the copy and leaves the checkout alone", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
