@@ -12,8 +12,18 @@ import { type SessionPaths, sessionPaths } from "./journal.ts";
 import type { Input, Look, Start } from "./protocol.ts";
 
 export type Reply =
-  | { readonly ok: true; readonly pid?: number; readonly look?: Look }
-  | { readonly ok: false; readonly message: string; readonly look?: Look };
+  | {
+      readonly ok: true;
+      readonly pid?: number;
+      readonly messages?: readonly string[];
+      readonly look?: Look;
+    }
+  | {
+      readonly ok: false;
+      readonly message: string;
+      readonly messages?: readonly string[];
+      readonly look?: Look;
+    };
 
 export const socketRequest = (socketPath: string, input: Input | null): Promise<Reply> =>
   new Promise((resolve, reject) => {
@@ -60,7 +70,7 @@ export async function start(config: Start) {
   const socket = NodePath.join(socketDir, "hands");
   if (Buffer.byteLength(socket) >= 104) {
     await NodeFSP.rmdir(socketDir);
-    throw new Error("TMPDIR is too long for the blind hands socket");
+    throw new Error("TMPDIR is too long for the first-time worker socket");
   }
   // A single daemon owns one browser and outlives the CLI that started it.
   const child = NodeChildProcess.spawn(
@@ -78,7 +88,7 @@ export async function start(config: Start) {
         ([message]: unknown[]) => message as Reply,
       ),
       NodeEvents.EventEmitter.once(child, "exit", { signal: timeout }).then(() => {
-        throw new Error("Blind hands exited before opening the browser");
+        throw new Error("First-time worker exited before opening the browser");
       }),
     ]);
     child.send({ config, paths, socket } satisfies BootRequest);
@@ -99,7 +109,7 @@ export async function ask(paths: SessionPaths, input: Input | null) {
   try {
     return await socketRequest((await NodeFSP.readFile(paths.socket, "utf8")).trim(), input);
   } catch {
-    throw new Error("Blind hands is not answering for this session");
+    throw new Error("First-time worker is not answering for this session");
   }
 }
 
@@ -117,7 +127,7 @@ export async function signalRecordedProcess(
 
 export async function stop(paths: SessionPaths) {
   const live = await ask(paths, null);
-  if (!live.ok) throw new Error("Could not verify the blind hands process");
+  if (!live.ok) throw new Error("Could not verify the first-time worker process");
   const watcher = NodeFS.watch(paths.dir);
   try {
     const exited = new Promise<void>((resolve, reject) => {
@@ -125,7 +135,7 @@ export async function stop(paths: SessionPaths) {
       const timeout = AbortSignal.timeout(45_000);
       timeout.addEventListener(
         "abort",
-        () => reject(new Error("Blind hands did not finish stopping")),
+        () => reject(new Error("First-time worker did not finish stopping")),
         { once: true },
       );
       watcher.on("change", () => {

@@ -1,17 +1,31 @@
+import type { Temperament } from "./temperament.ts";
 import type { Role } from "../types.ts";
 
 export const roles = ["owner", "co-owner", "lead", "teammate"] as const satisfies readonly Role[];
 export const pointerActions = ["click", "double-click", "right-click", "hover", "scroll"] as const;
-export const actions = [...pointerActions, "type", "key", "back", "forward", "wait"] as const;
+export const actions = [
+  ...pointerActions,
+  "type",
+  "key",
+  "back",
+  "forward",
+  "reload",
+  "open-app",
+  "wait",
+  "look-closer",
+] as const;
 export const notes = ["say", "give-up", "done"] as const;
 export const themes = ["light", "dark"] as const;
 export type Action = (typeof actions)[number];
-export type Command = Action | (typeof notes)[number] | "look";
+export type Command = Action | (typeof notes)[number] | "look" | "note" | "resumed";
 export type Args = readonly (string | number)[];
 export type Point = { readonly x: number; readonly y: number };
 
 export interface Start {
   readonly session: string;
+  readonly surface: "web";
+  readonly temperament: Temperament;
+  readonly hidePath: boolean;
   readonly instance: string;
   readonly as: Role;
   readonly width: number;
@@ -31,16 +45,23 @@ export interface Look {
   readonly height: number;
   readonly address: string;
   readonly title: string;
+  readonly imageWidth?: number;
+  readonly imageHeight?: number;
+  readonly origin?: Point;
 }
 
 export const isAction = (command: string): command is Action =>
   actions.some((action) => action === command);
 
+export const requiresExpectation = (command: string) =>
+  isAction(command) && command !== "look-closer";
+
 export function commandPoint(input: {
   readonly command: string;
   readonly args: Args;
 }): Point | null {
-  return pointerActions.some((action) => action === input.command)
+  return pointerActions.some((action) => action === input.command) ||
+    input.command === "look-closer"
     ? { x: Number(input.args[0]), y: Number(input.args[1]) }
     : null;
 }
@@ -48,7 +69,7 @@ export function commandPoint(input: {
 export function validate(input: Input) {
   const { command, args, expect } = input;
   if (!Array.isArray(args)) throw new Error("Invalid command arguments");
-  if (isAction(command) && (typeof expect !== "string" || !expect.trim()))
+  if (requiresExpectation(command) && (typeof expect !== "string" || !expect.trim()))
     throw new Error(`${command} requires --expect "<what I think will happen>"`);
   if ((expect?.length ?? 0) > 8_000) throw new Error("--expect cannot exceed 8000 characters");
   let ok: boolean;
@@ -58,6 +79,7 @@ export function validate(input: Input) {
     case "right-click":
     case "hover":
     case "scroll":
+    case "look-closer":
       ok =
         args.length === (command === "scroll" ? 3 : 2) &&
         args.every((value) => typeof value === "number" && Number.isFinite(value));
@@ -85,6 +107,23 @@ export function validate(input: Input) {
       if (command === "type")
         ok = args.length === 1 && typeof args[0] === "string" && args[0].length <= 32_000;
       break;
+    case "note":
+      ok =
+        (args[0] === "list" && args.length === 1) ||
+        (args[0] === "drop" &&
+          args.length === 2 &&
+          Number.isInteger(args[1]) &&
+          Number(args[1]) > 0) ||
+        (args[0] === "add" &&
+          args.length === 2 &&
+          typeof args[1] === "string" &&
+          args[1].trim().length > 0 &&
+          [...args[1]].length <= 160 &&
+          !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(args[1]));
+      break;
+    case "resumed":
+    case "reload":
+    case "open-app":
     case "look":
     case "back":
     case "forward":

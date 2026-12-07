@@ -1,11 +1,14 @@
-// @effect-diagnostics nodeBuiltinImport:off -- owns one Playwright process and a private Unix socket.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- owns one Playwright process and a private Unix socket.
 import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
-import { act, openBrowser, targetAt } from "./browser.ts";
+import { webSurface } from "./browser.ts";
 import type { SessionPaths } from "./journal.ts";
 import { isAction, validate, type Input, type Start } from "./protocol.ts";
+import { jobPolicy } from "./job-policy.ts";
+import { taskEvents } from "./tasks.ts";
+import { editNotes } from "./notes.ts";
 import { recorder } from "./record.ts";
 import type { Reply } from "./session.ts";
 
@@ -16,19 +19,9 @@ export interface BootRequest {
 }
 
 async function serve({ config, paths, socket }: BootRequest) {
-  const connection = await openBrowser(config);
-  const { page, browser } = connection;
-  const capture = recorder(paths, {
-    sample: async (timeout) => ({
-      png: await page.screenshot({ scale: "css", caret: "hide", timeout }),
-      address: page.url(),
-      title: await page.title(),
-    }),
-    act: (input, point) => act(page, input, point),
-    targetAt: (point) => targetAt(connection, point),
-    diagnostics: connection.diagnostics,
-    view: { width: config.width, height: config.height },
-  });
+  const surface = await { web: webSurface }[config.surface].open(config);
+  const capture = recorder(paths, surface, undefined, config.hidePath, config.temperament);
+  const policy = jobPolicy(config.temperament, () => new Date().getTime());
   let tail: Promise<unknown> = Promise.resolve();
   let stopping = false;
   const server = NodeHttp.createServer(async (req, res) => {
@@ -45,17 +38,46 @@ async function serve({ config, paths, socket }: BootRequest) {
         reply = { ok: true, pid: process.pid };
       } else {
         validate(input);
-        if (stopping) throw new Error("Blind hands is stopping");
-        const result = tail.then(() => capture(input));
-        tail = result.catch(() => undefined);
-        const { after, actionError } = await result.catch(() => {
-          throw new Error("Could not capture or journal the command");
+        if (stopping) throw new Error("First-time worker is stopping");
+        const result = tail.then(async () => {
+          const context = policy.next(await taskEvents(paths), input);
+          const messages: string[] = [];
+          if (context.interruption)
+            messages.push(
+              `INTERRUPTION: ${context.interruption.replace(/[.!?]+$/, "")}. Deal with it now, then return to your job.`,
+            );
+          let noteError: string | undefined;
+          if (!context.refused && input.command === "note")
+            await editNotes(paths.dir, input.args).then(
+              (lines) => messages.push(...lines),
+              (error: unknown) => {
+                noteError = error instanceof Error ? error.message : "Note command failed";
+              },
+            );
+          const captured = await capture(input, context).catch(() => {
+            throw new Error("Could not capture or journal the command");
+          });
+          if (captured.waitAnnouncementMs !== undefined) {
+            policy.announce(captured.seq, input);
+            messages.push(`Nothing has changed for ${captured.waitAnnouncementMs / 1000} seconds.`);
+          }
+          messages.push(policy.remaining());
+          const look =
+            !context.refused &&
+            captured.after &&
+            (isAction(input.command) || input.command === "look")
+              ? { look: captured.after }
+              : {};
+          const message = context.refused
+            ? "Job limit reached. Only give-up and done are accepted."
+            : (noteError ??
+              (captured.actionError ? "The app could not complete this command" : undefined));
+          return message
+            ? ({ ok: false, message, ...look, messages } as const)
+            : ({ ok: true, ...look, messages } as const);
         });
-        const look =
-          after && (isAction(input.command) || input.command === "look") ? { look: after } : {};
-        reply = actionError
-          ? { ok: false, message: "The browser could not complete this command", ...look }
-          : { ok: true, ...look };
+        tail = result.catch(() => undefined);
+        reply = await result;
       }
     } catch (error) {
       reply = { ok: false, message: error instanceof Error ? error.message : "Command failed" };
@@ -71,7 +93,7 @@ async function serve({ config, paths, socket }: BootRequest) {
       await tail;
       await capture({ command: "stop", args: [] });
     } finally {
-      await browser.close();
+      await surface.close();
       await NodeFSP.rm(paths.socket, { force: true });
       await NodeFSP.rmdir(NodePath.dirname(socket));
       await NodeFSP.rm(paths.pid, { force: true });
@@ -86,6 +108,10 @@ async function serve({ config, paths, socket }: BootRequest) {
     const opened = await capture({
       command: "start",
       args: [
+        "--hide-path",
+        String(config.hidePath),
+        "--surface",
+        config.surface,
         "--instance",
         config.instance,
         "--as",
@@ -105,7 +131,7 @@ async function serve({ config, paths, socket }: BootRequest) {
     process.send?.({ ok: true } satisfies Reply);
   } catch (error) {
     server.close();
-    await browser.close();
+    await surface.close();
     throw error;
   }
 }
@@ -115,7 +141,8 @@ if (import.meta.main && process.send) {
     void serve(data).catch(() => {
       process.send?.({
         ok: false,
-        message: "Could not open blind hands. Check the seeded simulator and headless Chrome.",
+        message:
+          "Could not open first-time worker. Check the seeded simulator and headless Chrome.",
       } satisfies Reply);
       process.exitCode = 1;
     });

@@ -2,7 +2,13 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { ensureOutsideProtected } from "../capture/manifest.ts";
+import type { Temperament } from "./temperament.ts";
 import type { Args, Command, Look, Point } from "./protocol.ts";
+
+export type WaitChoice = {
+  readonly afterSeq: number;
+  readonly choice: "wait" | "repeat" | "something else";
+};
 
 export interface Entry {
   readonly seq: number;
@@ -12,6 +18,11 @@ export interface Entry {
   readonly expect: string | null;
   readonly before: Look | null;
   readonly after: Look | null;
+  readonly temperament?: Temperament;
+  readonly interruption?: string;
+  readonly waitChoice?: WaitChoice;
+  readonly waitAnnouncementMs?: number;
+  readonly refused?: boolean;
 }
 
 export interface Rect extends Point {
@@ -22,6 +33,7 @@ export interface Rect extends Point {
 export interface Target {
   readonly role: string | null;
   readonly name: string | null;
+  readonly state?: string;
   readonly testId: string | null;
   readonly tag: string;
   readonly box: Rect;
@@ -32,9 +44,12 @@ export interface Target {
 }
 
 export interface Truth extends Entry {
+  readonly finishedAt?: string;
   readonly pointer: Point | null;
   readonly target: Target | null;
   readonly changed: boolean | null;
+  readonly swallowedClick: boolean;
+  readonly outsidePointerChangeShare: number | null;
   readonly pixelChangeShare: number | null;
   readonly firstChangeMs: number | null;
   readonly settledMs: number | null;
@@ -50,6 +65,8 @@ export const blankTruth = {
   pointer: null,
   target: null,
   changed: null,
+  swallowedClick: false,
+  outsidePointerChangeShare: null,
   pixelChangeShare: null,
   firstChangeMs: null,
   settledMs: null,
@@ -111,7 +128,7 @@ export async function readLines<A>(file: string): Promise<A[]> {
 export async function record(
   paths: Pick<SessionPaths, "journal" | "truth">,
   entry: Entry,
-  truth: Omit<Truth, keyof Entry>,
+  truth: Omit<Truth, keyof Entry> & Partial<Pick<Entry, "before" | "after">>,
 ) {
   await writeLine(paths.truth, { ...entry, ...truth });
   await writeLine(paths.journal, entry);

@@ -3,10 +3,13 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag } from "effect/cli";
 import { sessionPaths } from "./journal.ts";
 import { notes, roles, themes, validate, type Args, type Input } from "./protocol.ts";
+import { resolveTemperament, temperaments } from "./temperament.ts";
+import { workerShell } from "./shell.ts";
 import { ask, start, stop } from "./session.ts";
 
 const session = Flag.String("session");
@@ -29,7 +32,9 @@ const attempt = <A>(try_: () => Promise<A>) =>
   Effect.tryPromise({
     try: try_,
     catch: (error) =>
-      new HandsError({ message: error instanceof Error ? error.message : "Blind hands failed" }),
+      new HandsError({
+        message: error instanceof Error ? error.message : "First-time worker failed",
+      }),
   });
 
 const encodeLook = Schema.encodeEffect(
@@ -40,6 +45,9 @@ const encodeLook = Schema.encodeEffect(
       height: Schema.Number,
       address: Schema.String,
       title: Schema.String,
+      imageWidth: Schema.optionalKey(Schema.Number),
+      imageHeight: Schema.optionalKey(Schema.Number),
+      origin: Schema.optionalKey(Schema.Struct({ x: Schema.Number, y: Schema.Number })),
     }),
   ),
 );
@@ -49,21 +57,71 @@ const send = Effect.fn("hands.send")(function* (dir: string, input: Input) {
     validate(input);
     return ask(await sessionPaths(dir), input);
   });
+  for (const message of reply.messages ?? []) yield* Console.log(message);
   if (reply.look) yield* encodeLook(reply.look).pipe(Effect.flatMap(Console.log));
   if (!reply.ok) return yield* new HandsError({ message: reply.message });
 });
+
+const optionalNumber = (name: string, max: number) =>
+  Flag.String(name).pipe(
+    Flag.withSchema(
+      Schema.FiniteFromString.check(
+        Schema.isInt(),
+        Schema.isGreaterThanOrEqualTo(0),
+        Schema.isLessThanOrEqualTo(max),
+      ),
+    ),
+    Flag.optional,
+  );
 
 const startCli = Command.make(
   "start",
   {
     session,
+    temperament: Flag.Literals("temperament", temperaments).pipe(Flag.withDefault("calm" as const)),
+    glance: Flag.Boolean("glance").pipe(Flag.withDefault(false)),
+    noGlance: Flag.Boolean("no-glance").pipe(Flag.withDefault(false)),
+    announceWaits: optionalNumber("announce-waits", 30_000),
+    jobClock: optionalNumber("job-clock", 86_400),
+    jobActions: optionalNumber("job-actions", 100_000),
+    recentScreens: optionalNumber("recent-screens", 10_000),
     instance: Flag.String("instance"),
+    hidePath: Flag.Boolean("hide-path").pipe(Flag.withDefault(false)),
+    showPath: Flag.Boolean("show-path").pipe(Flag.withDefault(false)),
+    surface: Flag.Literals("surface", ["web"]).pipe(Flag.withDefault("web" as const)),
     as: Flag.Literals("as", roles),
     width: Flag.String("width").pipe(Flag.withSchema(dimension), Flag.withDefault(1440)),
     height: Flag.String("height").pipe(Flag.withSchema(dimension), Flag.withDefault(900)),
     theme: Flag.Literals("theme", themes).pipe(Flag.withDefault("light" as const)),
   },
-  (config) => attempt(() => start(config)),
+  ({
+    temperament,
+    glance,
+    noGlance,
+    announceWaits,
+    jobClock,
+    jobActions,
+    recentScreens,
+    showPath,
+    hidePath,
+    ...config
+  }) =>
+    attempt(() => {
+      if (glance && noGlance) throw new Error("Choose either --glance or --no-glance");
+      if (hidePath && showPath) throw new Error("Choose either --hide-path or --show-path");
+      return start({
+        ...config,
+        hidePath: !showPath,
+        temperament: resolveTemperament({
+          temperament,
+          ...(glance || noGlance ? { glance } : {}),
+          ...(Option.isSome(announceWaits) ? { announceWaits: announceWaits.value } : {}),
+          ...(Option.isSome(jobClock) ? { jobClock: jobClock.value } : {}),
+          ...(Option.isSome(jobActions) ? { jobActions: jobActions.value } : {}),
+          ...(Option.isSome(recentScreens) ? { recentScreens: recentScreens.value } : {}),
+        }),
+      });
+    }),
 );
 const stopCli = Command.make("stop", { session }, ({ session }) =>
   attempt(async () => stop(await sessionPaths(session))),
@@ -71,6 +129,15 @@ const stopCli = Command.make("stop", { session }, ({ session }) =>
 const look = Command.make("look", { session }, ({ session }) =>
   send(session, { command: "look", args: [] }),
 );
+const closer = Command.make(
+  "look-closer",
+  { session, x: coordinate("x"), y: coordinate("y") },
+  ({ session, x, y }) => send(session, { command: "look-closer", args: [x, y] }),
+);
+const resumed = Command.make("resumed", { session }, ({ session }) =>
+  send(session, { command: "resumed", args: [] }),
+);
+
 const pointers = (["click", "double-click", "right-click", "hover"] as const).map((command) =>
   Command.make(
     command,
@@ -104,7 +171,7 @@ const textAction = (["type", "key", "wait"] as const).map((command) =>
     },
   ),
 );
-const history = (["back", "forward"] as const).map((command) =>
+const history = (["back", "forward", "reload", "open-app"] as const).map((command) =>
   Command.make(command, { session, expect }, ({ session, expect }) =>
     send(session, { command, expect, args: [] }),
   ),
@@ -117,6 +184,23 @@ const notebook = notes.map((command) =>
   ),
 );
 
+const note = Command.make("note").pipe(
+  Command.withSubcommands([
+    Command.make("add", { session, line: Argument.String("line") }, ({ session, line }) =>
+      send(session, { command: "note", args: ["add", line] }),
+    ),
+    Command.make("drop", { session, n: coordinate("n") }, ({ session, n }) =>
+      send(session, { command: "note", args: ["drop", n] }),
+    ),
+    Command.make("list", { session }, ({ session }) =>
+      send(session, { command: "note", args: ["list"] }),
+    ),
+  ]),
+);
+const shell = Command.make("shell", { session }, ({ session }) =>
+  attempt(async () => workerShell(await sessionPaths(session))),
+);
+
 export const hands = Command.make("hands").pipe(
   Command.withDescription(
     "Use a picture, pointer and keyboard on one isolated Avalon Flow web session.",
@@ -124,7 +208,11 @@ export const hands = Command.make("hands").pipe(
   Command.withSubcommands([
     startCli,
     stopCli,
+    shell,
+    note,
     look,
+    closer,
+    resumed,
     ...pointers,
     scroll,
     ...textAction,

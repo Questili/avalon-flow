@@ -9,6 +9,7 @@ import { webTimeout } from "../capture/web-actions.ts";
 import { sampleHitAreas } from "../kit/web/hit.ts";
 import type { SimState } from "../types.ts";
 import type { Rect, Target } from "./journal.ts";
+import type { SurfaceFactory } from "./surface.ts";
 import type { Input, Point, Start } from "./protocol.ts";
 
 function loopback(origin: string) {
@@ -22,11 +23,13 @@ function loopback(origin: string) {
     url.password ||
     url.origin !== origin
   )
-    throw new Error("Blind hands requires isolated simulator origins on explicit loopback ports");
+    throw new Error(
+      "First-time worker requires isolated simulator origins on explicit loopback ports",
+    );
   return url.origin;
 }
 
-export async function openBrowser(config: Start) {
+async function openBrowser(config: Start) {
   const endpoint = addresses(instanceOf(config.instance));
   const web = loopback(endpoint.web);
   const server = loopback(endpoint.server);
@@ -123,9 +126,15 @@ export async function openBrowser(config: Start) {
   }
 }
 
-export type OpenBrowser = Awaited<ReturnType<typeof openBrowser>>;
+type OpenBrowser = Awaited<ReturnType<typeof openBrowser>>;
 
-export async function act(page: Page, input: Input, point: Point | null) {
+async function act(
+  page: Page,
+  firstAddress: string,
+  input: Input,
+  point: Point | null,
+  timeout: number,
+) {
   const { command, args } = input;
   if (point) {
     const { x, y } = point;
@@ -153,17 +162,25 @@ export async function act(page: Page, input: Input, point: Point | null) {
       if (args[0] === "Alt+ArrowLeft" || args[0] === "Alt+ArrowRight") {
         await act(
           page,
+          firstAddress,
           { command: args[0] === "Alt+ArrowLeft" ? "back" : "forward", args: [] },
           null,
+          timeout,
         );
         return;
       }
       return page.keyboard.press(String(args[0]));
     case "back":
-      await page.goBack({ waitUntil: "commit", timeout: 10_000 });
+      await page.goBack({ waitUntil: "commit", timeout });
       return;
     case "forward":
-      await page.goForward({ waitUntil: "commit", timeout: 10_000 });
+      await page.goForward({ waitUntil: "commit", timeout });
+      return;
+    case "reload":
+      await page.reload({ waitUntil: "commit", timeout });
+      return;
+    case "open-app":
+      await page.goto(firstAddress, { waitUntil: "commit", timeout });
       return;
     case "wait":
       await NodeTimersPromises.setTimeout(Number(args[0]));
@@ -186,6 +203,7 @@ type Geometry = {
   readonly visibleSize: Target["visibleSize"];
   readonly tag: string;
   readonly testId: string | null;
+  readonly state: string;
 };
 
 async function geometry(this: Element): Promise<Geometry> {
@@ -215,10 +233,35 @@ async function geometry(this: Element): Promise<Geometry> {
     visibleSize,
     tag: this.tagName.toLowerCase(),
     testId: this.getAttribute("data-testid"),
+    state: JSON.stringify({
+      text: this.textContent?.trim(),
+      attrs: Array.from(this.attributes)
+        .filter(({ name }) =>
+          /^(aria-|data-state$|href$|disabled$|open$|checked$|readonly$)/.test(name),
+        )
+        .map(({ name, value }) => [name, value])
+        .sort(([a], [b]) => a!.localeCompare(b!)),
+      value:
+        this instanceof HTMLInputElement ||
+        this instanceof HTMLSelectElement ||
+        this instanceof HTMLTextAreaElement
+          ? this.value
+          : undefined,
+      checked: this instanceof HTMLInputElement ? this.checked : undefined,
+      editingFocus:
+        document.activeElement === this &&
+        (this instanceof HTMLTextAreaElement ||
+          (this instanceof HTMLElement && this.isContentEditable) ||
+          (this instanceof HTMLInputElement &&
+            /^(text|search|email|tel|url|password|number)$/.test(this.type))),
+    }),
   };
 }
 
-export async function targetAt({ page, cdp }: OpenBrowser, point: Point): Promise<Target | null> {
+async function targetAt(
+  { page, cdp }: Pick<OpenBrowser, "page" | "cdp">,
+  point: Point,
+): Promise<Target | null> {
   const evaluated = await cdp.send("Runtime.evaluate", {
     expression: `(${pointerElement.toString()})(${JSON.stringify(point)},${JSON.stringify(actionable)})`,
   });
@@ -236,13 +279,14 @@ export async function targetAt({ page, cdp }: OpenBrowser, point: Point): Promis
     ]);
     const measured = measure.result.value as Geometry | undefined;
     if (!measured) return null;
-    const { box, selector, visibleSize, tag, testId } = measured;
+    const { box, selector, visibleSize, tag, testId, state } = measured;
     const [hit] = await page.evaluate(sampleHitAreas, [{ selector, rect: box, text: "" }]);
     return {
       box,
       visibleSize,
       tag,
       testId,
+      state,
       role: ax.nodes[0]?.role?.value ?? null,
       name: ax.nodes[0]?.name?.value ?? null,
       hitRect: hit?.hitRect ?? null,
@@ -253,3 +297,60 @@ export async function targetAt({ page, cdp }: OpenBrowser, point: Point): Promis
     await cdp.send("Runtime.releaseObject", { objectId }).catch(() => undefined);
   }
 }
+
+// The pointer marker is drawn only on sheets; suppress focus decoration in recorded frames.
+const focusStyle = `:focus, :focus-visible {
+  outline-color: transparent !important;
+  --tw-ring-color: transparent !important;
+  --tw-ring-offset-color: transparent !important;
+  --tw-inset-ring-color: transparent !important;
+}`;
+
+export function pageSurface(
+  page: Page,
+  cdp: OpenBrowser["cdp"],
+  diagnostics: OpenBrowser["diagnostics"],
+) {
+  const firstAddress = page.url();
+  const view = page.viewportSize();
+  if (!view) throw new Error("A fixed viewport is required");
+  return {
+    look: async (timeout: number) => {
+      const started = performance.now();
+      const address = page.url();
+      const [title, focused] = await Promise.all([
+        page.title(),
+        page.evaluate(() => {
+          const element = document.activeElement;
+          if (!element || element === document.body || element === document.documentElement)
+            return false;
+          const style = getComputedStyle(element);
+          return style.outlineStyle !== "none" || style.boxShadow !== "none";
+        }),
+      ]);
+      const remaining = () => Math.max(1, Math.ceil(timeout - (performance.now() - started)));
+      const png = await page.screenshot({ scale: "css", caret: "hide", timeout: remaining() });
+      const comparisonPng = focused
+        ? await page.screenshot({
+            scale: "css",
+            caret: "hide",
+            timeout: remaining(),
+            style: focusStyle,
+          })
+        : undefined;
+      return { png, address, title, ...(comparisonPng ? { comparisonPng } : {}) };
+    },
+    act: (input: Input, point: Point | null, timeout: number) =>
+      act(page, firstAddress, input, point, timeout),
+    targetAt: (point: Point) => targetAt({ page, cdp }, point),
+    diagnostics,
+    view,
+  };
+}
+
+export const webSurface: SurfaceFactory = {
+  open: async (config) => {
+    const { page, cdp, browser, diagnostics } = await openBrowser(config);
+    return { ...pageSurface(page, cdp, diagnostics), close: () => browser.close() };
+  },
+};
