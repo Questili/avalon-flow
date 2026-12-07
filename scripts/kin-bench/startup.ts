@@ -86,6 +86,7 @@ const TAP: Record<string, { text: string; opened: string }> = {
   },
 };
 const tap = flag("tap");
+const TASK_TITLE = /^[A-Z][a-z]+ the .+ \(\d+\)$/;
 
 // With --e2e: tap the row the moment the list shows it; done when what it opens shows these texts.
 const OPENED_TEXTS: Record<string, ReadonlyArray<string>> = {
@@ -653,17 +654,20 @@ async function checks(
     await chatOpened(page);
     return `chat opened with its last message and message box at ${new URL(page.url()).pathname}`;
   });
+  // Each person's first task row: the seeded task 181 is not on every member's list.
+  const firstTask = (page: Page) => page.getByText(TASK_TITLE).first();
   await run("tasks-open-task", tasksPath, async (page) => {
-    await page.getByText(TAP.tasks!.text, { exact: true }).first().click({ timeout: 60_000 });
+    const title = (await firstTask(page).innerText({ timeout: 60_000 })).trim();
+    await firstTask(page).click({ timeout: 60_000 });
     await page.waitForFunction(
-      () =>
+      (title) =>
         location.search.includes("task=") &&
-        document.body.innerText.includes("has this") &&
-        document.body.innerText.includes("Update the onboarding screens (181)"),
-      undefined,
+        /\b(has|have) this\b/.test(document.body.innerText) &&
+        document.body.innerText.includes(title),
+      title,
       { timeout: 120_000 },
     );
-    return `task open at ${new URL(page.url()).search}`;
+    return `task "${title}" open at ${new URL(page.url()).search}`;
   });
   await run("chats-settings", "/kin", async (page) => {
     await page.getByText("Studio floor", { exact: true }).first().waitFor({ timeout: 60_000 });
@@ -672,7 +676,7 @@ async function checks(
     return "Settings open (Notifications listed)";
   });
   await run("tasks-team-tab", tasksPath, async (page) => {
-    await page.getByText(TAP.tasks!.text, { exact: true }).first().waitFor({ timeout: 60_000 });
+    await firstTask(page).waitFor({ timeout: 60_000 });
     await page
       .locator("button, [role='tab'], [role='radio']", { hasText: /^\s*Team/ })
       .first()
