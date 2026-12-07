@@ -1,31 +1,51 @@
 import { KinChatError } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
-import type { ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
 const { phone } = vi.hoisted(() => ({
-  phone: { grows: false, result: null as unknown },
+  phone: { grows: false, result: null as unknown, rereads: 0 },
 }));
 
 vi.mock("react-native", () => ({
   View: ({ children }: Props) => <div>{children}</div>,
-  ScrollView: ({ children }: Props) => <section data-sticky="null">{children}</section>,
+  ScrollView: ({ children }: Props) => <div data-scrolls="yes">{children}</div>,
+  Pressable: ({ children, onPress, accessibilityLabel, accessibilityState }: Props) => (
+    <button
+      type="button"
+      aria-label={accessibilityLabel as string}
+      aria-expanded={(accessibilityState as { expanded?: boolean } | undefined)?.expanded}
+      onClick={onPress as () => void}
+    >
+      {children as ReactNode}
+    </button>
+  ),
+  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 3.1 }),
 }));
+vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => phone.result }));
 vi.mock("../state/kinClient", () => ({ kinClient: { askCard: () => ({}) } }));
-vi.mock("../../../state/atom-registry", () => ({ appAtomRegistry: { refresh: () => {} } }));
+vi.mock("../../../state/atom-registry", () => ({
+  appAtomRegistry: { refresh: () => (phone.rereads += 1) },
+}));
 vi.mock("../../../components/ui/AppActivityIndicator", () => ({
   AppActivityIndicator: () => null,
 }));
 vi.mock("../../../components/ui/AppText", () => ({
-  AppText: ({ children }: Props) => <p>{children}</p>,
+  AppText: ({ children, numberOfLines }: Props) => (
+    <p data-lines={String(numberOfLines ?? "any")}>{children}</p>
+  ),
 }));
 vi.mock("../../../components/ui/Button", () => ({
-  Button: ({ label }: Props) => <button type="button">{String(label)}</button>,
+  Button: ({ label, onPress }: Props) => (
+    <button type="button" onClick={onPress as () => void}>
+      {String(label)}
+    </button>
+  ),
 }));
 vi.mock("../../../components/ui/EmptyState", () => ({ EmptyState: () => null }));
 vi.mock("../../../components/ui/ListActionRow", () => ({ ListActionRow: () => null }));
@@ -79,44 +99,101 @@ const ask = {
   updatedAt: "2026-11-30T08:00:00.000Z",
 };
 
-const sheet = () =>
-  renderToStaticMarkup(
-    <KinAskSheet
-      askId={"ask-1" as never}
-      environmentId={"env-1" as never}
-      viewerPersonId={null}
-      onOpenLink={() => {}}
-      onClose={() => {}}
-    />,
+async function sheet() {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <KinAskSheet
+        askId={"ask-1" as never}
+        environmentId={"env-1" as never}
+        viewerPersonId={null}
+        onOpenLink={() => {}}
+        onClose={() => {}}
+      />,
+    ),
   );
+  return {
+    host,
+    html: () => host.innerHTML,
+    press: (label: string) =>
+      act(async () =>
+        [...host.querySelectorAll("button")]
+          .find((each) => each.textContent === label || each.getAttribute("aria-label") === label)!
+          .click(),
+      ),
+    [Symbol.asyncDispose]: () => act(async () => root.unmount()),
+  };
+}
 
-it("set larger, pins the ask's question over its answers and Dismiss as they scroll", () => {
+const LONG =
+  "Correct the Juniper Cold Chain payment for the November pallets, the ones that arrived short at the north dock?";
+const blockAsk = {
+  ...ask,
+  widgetId: "choice:a2",
+  state: {
+    ...ask.state,
+    question: LONG,
+    blocks: {
+      v: 1,
+      show: [],
+      ask: [],
+      buttons: [{ id: "record", label: "Record correction", main: true, does: "answer" }],
+    },
+  },
+};
+
+it("set larger, pins the ask's question over its answers and Dismiss as they scroll", async () => {
   phone.result = AsyncResult.success({ kind: "card", ask: { widget: ask } });
   phone.grows = false;
-  expect(sheet()).toContain('data-sticky="null"');
-  expect(sheet()).not.toContain("Correct the Juniper Cold Chain payment?");
+  {
+    await using screen = await sheet();
+    expect(screen.html()).not.toContain("Correct the Juniper Cold Chain payment?");
+  }
   phone.grows = true;
-  const html = sheet();
+  await using screen = await sheet();
+  const html = screen.html();
   expect(html).toContain('data-sticky="[0]"');
   const pinned = html.indexOf("Correct the Juniper Cold Chain payment?");
   expect(pinned).toBeGreaterThan(-1);
   expect(pinned).toBeLessThan(html.indexOf("the card, its answers and Dismiss"));
 });
 
-it("a read that got no answer puts Try again right under its heading, before the reason", () => {
+it("the pinned question of a long ask shows whole on a tap, and a screen reader hears it all", async () => {
   phone.grows = true;
-  phone.result = AsyncResult.failure(Cause.fail(new Error("socket closed")));
-  const html = sheet();
-  const retry = html.indexOf(">Try again<");
-  expect(retry).toBeGreaterThan(html.indexOf("Couldn&#x27;t load this ask"));
-  expect(retry).toBeLessThan(html.indexOf("Check your connection"));
+  phone.result = AsyncResult.success({ kind: "card", ask: { widget: blockAsk } });
+  await using screen = await sheet();
+  const pin = screen.host.querySelector<HTMLButtonElement>(`button[aria-label="${LONG}"]`)!;
+  expect(pin).not.toBeNull();
+  expect(pin.getAttribute("aria-expanded")).toBe("false");
+  expect(pin.querySelector("p")!.dataset.lines).toBe("2");
+  await act(async () => pin.click());
+  const open = screen.host.querySelector<HTMLButtonElement>(`button[aria-label="${LONG}"]`)!;
+  expect(open.getAttribute("aria-expanded")).toBe("true");
+  expect(open.querySelector("p")!.dataset.lines).toBe("any");
+  // Whole, it scrolls inside its own bounded box rather than push the answers away.
+  expect(open.querySelector('[data-scrolls="yes"]')).not.toBeNull();
 });
 
-it("a refused read gives its reason and no Try again", () => {
+it("a read that got no answer puts Try again right under its heading, and it reads again", async () => {
+  phone.grows = true;
+  phone.rereads = 0;
+  phone.result = AsyncResult.failure(Cause.fail(new Error("socket closed")));
+  await using screen = await sheet();
+  const html = screen.html();
+  const retry = html.indexOf(">Try again<");
+  expect(retry).toBeGreaterThan(html.indexOf("Couldn't load this ask"));
+  expect(retry).toBeLessThan(html.indexOf("Check your connection"));
+  await screen.press("Try again");
+  expect(phone.rereads).toBe(1);
+});
+
+it("a refused read gives its reason and no Try again", async () => {
   phone.result = AsyncResult.failure(
     Cause.fail(new KinChatError({ reason: "not_allowed", message: "This ask isn't yours." })),
   );
-  const html = sheet();
-  expect(html).toContain("This ask isn&#x27;t yours.");
-  expect(html).not.toContain("Try again");
+  await using screen = await sheet();
+  expect(screen.html()).toContain("This ask isn't yours.");
+  expect(screen.html()).not.toContain("Try again");
 });

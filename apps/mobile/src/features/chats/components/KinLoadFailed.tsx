@@ -17,12 +17,13 @@ export function KinLoadFailed(props: {
   /** The failure: an error, a Cause or a failed AsyncResult; unknown reads as the connection. */
   readonly cause: unknown;
   readonly onRetry: () => void;
-  readonly variant?: "card" | "plain";
+  /** `sheet`: Try again right under the heading, for a half-height sheet's first view. */
+  readonly variant?: "card" | "plain" | "sheet";
 }) {
   const failure = kinFailure(props.cause, "");
   // In a half-height sheet the card keeps Try again right under its heading, so the first view
   // holds it whatever the reason's length and text size.
-  if (props.variant === "card")
+  if (props.variant === "sheet")
     return (
       <View className="gap-3 rounded-[22px] border border-border bg-card p-5">
         <Text textRole="headline" className="font-t3-bold text-foreground">
@@ -40,7 +41,7 @@ export function KinLoadFailed(props: {
     );
   return (
     <EmptyState
-      variant="plain"
+      variant={props.variant ?? "plain"}
       title={props.title}
       detail={failure.text.trim()}
       {...(failure.retry
