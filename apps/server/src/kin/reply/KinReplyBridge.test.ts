@@ -2934,17 +2934,66 @@ it.effect(
         reason: "invalid_state",
       });
 
-      // The original has aged out; even a current button must not create work.
+      // Old failed requests can still be retried without an arbitrary age cutoff.
       yield* TestClock.adjust("8 days");
-      const stale = yield* chats
-        .retryReply(owner, { ...retry, wakeupId: manualWakeup })
-        .pipe(Effect.flip);
-      assert.include(stale, { reason: "invalid_state" });
-      assert.deepStrictEqual(yield* events, [{ event_id: eventId, state: "failed" }]);
+      yield* chats.retryReply(owner, { ...retry, wakeupId: manualWakeup });
+      assert.deepStrictEqual(yield* events, [{ event_id: eventId, state: "queued" }]);
       assert.deepStrictEqual(
         yield* sql`SELECT COUNT(*) AS count FROM kin_messages
       WHERE org_id = ${orgId} AND chat_id = ${chatId} AND author_kind = 'human'`,
         [{ count: 1 }],
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "allows the owner to retry a failed request whose sender was later demoted or muted",
+  () =>
+    Effect.gen(function* () {
+      const { bridge, chats, owner, chatId, sql, services } = yield* setup({
+        lane: "shared-group",
+      });
+      const { orgId } = owner;
+      const mate = { _tag: "person", orgId, personId: KinPersonId.make("mate") } as const;
+      const queue = Context.get(services, KinEventQueue.KinEventQueue);
+      const lane = { chatId, leadName: "Lead", mode: "reply", voice: "text", owed: true } as const;
+      const asked = yield* chats.send(mate, {
+        chatId,
+        body: "Check the teammate ask",
+        clientMessageId: "mate-ask",
+      });
+      const wakeupId = KinWakeupId.make(
+        yield* startAgentWakeup({
+          orgId,
+          agentId,
+          threadId,
+          message: asked,
+        }),
+      );
+      const ending = yield* queue.finish({ orgId, wakeupId, status: "failed", final: true });
+      assert.lengthOf(ending.failedEventIds, 1);
+      const [eventId] = ending.failedEventIds;
+      yield* bridge.failed({ orgId, wakeupId, lane, outcome: "gave_up" });
+
+      const backlog = yield* chats
+        .subscribe(owner, { chatId })
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+      if (backlog._tag !== "backlog") return assert.fail("Expected chat backlog");
+      const notice = backlog.messages.find((m) => m.sourceWakeupId === wakeupId);
+      if (notice === undefined)
+        return assert.fail("The give-up line did not identify its failed wake");
+      const retry = { chatId, noticeId: notice.messageId, wakeupId };
+
+      // Demote and mute the original sender: they can no longer retry, but the owner still can.
+      yield* sql`UPDATE kin_chat_members SET role = 'guest', muted_until = '9999-12-31T00:00:00.000Z'
+        WHERE chat_id = ${chatId} AND person_id = ${mate.personId}`;
+      assert.include(yield* chats.retryReply(mate, retry).pipe(Effect.flip), {
+        reason: "not_allowed",
+      });
+      yield* chats.retryReply(owner, retry);
+      assert.deepStrictEqual(
+        yield* sql`SELECT event_id, state FROM kin_events WHERE org_id = ${orgId} AND event_id = ${eventId}`,
+        [{ event_id: eventId, state: "queued" }],
       );
     }).pipe(Effect.provide(layer)),
 );

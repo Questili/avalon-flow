@@ -181,7 +181,7 @@ import { isNotificationTimeNote } from "../push/personPost.ts";
 import { HELD_ID } from "../triggers/heldDelivery.ts";
 import { holdFor, relayWakeup } from "../triggers/quietHold.ts";
 /** Matches the choice card's window and the wake-up catch-up: older messages are not worth a wake. */
-import { DAY_MS as SOFT_REPLY_WINDOW_MS, WEEK_MS } from "../durations.ts";
+import { DAY_MS as SOFT_REPLY_WINDOW_MS } from "../durations.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { arrivalNoteId } from "./arrivalNotes.ts";
 import { isDismissedSystemLine } from "./messageView.ts";
@@ -4430,17 +4430,9 @@ const make = Effect.gen(function* () {
       if (
         request === undefined ||
         request.noticeId !== notice.messageId ||
-        request.receivedAt < (yield* Clock.currentTimeMillis) - WEEK_MS ||
         !(yield* readable(member, request.messageId))
       )
         return yield* retryUnavailable;
-      const author = { ...identity, personId: request.personId };
-      const writer = yield* memberFor(author, input.chatId).pipe(
-        Effect.catchIf(isKinChatError, () => Effect.fail(retryUnavailable)),
-      );
-      yield* canWrite(author, writer).pipe(
-        Effect.catchIf(isKinChatError, () => Effect.fail(retryUnavailable)),
-      );
       if (
         !(yield* queue.value.retryFailedChatRequest({
           ...input,

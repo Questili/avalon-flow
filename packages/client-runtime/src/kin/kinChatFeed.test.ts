@@ -735,6 +735,26 @@ describe("rows", () => {
     expect(systemRows([asked, withheld])).toMatchObject([
       { text: "The lead's reply didn't arrive.", retry: null },
     ]);
+    // Without a Retry button, a kin-no-reply notice keeps its resend instruction.
+    const stoppedNoReply = {
+      ...notice(6, "kin-no-reply:w2"),
+      body: "Tech lead's reply couldn't be posted: Tech lead was stopped before it finished. Send your message again.",
+    };
+    expect(systemRows([asked, stoppedNoReply])).toMatchObject([
+      {
+        text: "Tech lead's reply couldn't be posted: Tech lead was stopped before it finished. Send your message again.",
+        retry: null,
+      },
+    ]);
+    // When a Retry button is shown, the redundant resend sentence is stripped.
+    expect(
+      systemRows([
+        {
+          ...failure,
+          body: "Tech lead couldn't start. Send your message again.",
+        },
+      ]),
+    ).toMatchObject([{ text: "Tech lead couldn't start.", retry }]);
     // Once the host settles it as having worked, the line goes.
     const healed = {
       ...notice(6, "kin-retrying:w1"),

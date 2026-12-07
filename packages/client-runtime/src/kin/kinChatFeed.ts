@@ -441,8 +441,11 @@ const RETRY_HINT = /\s*Send your message again[^.]*\.\s*$/;
 // The host's reason for a reply it withheld unexpectedly says nothing the owner can act on but Retry.
 const WITHHELD_UNEXPECTED =
   /'s reply couldn't be posted: (?:Kin|Avalon Flow) couldn't post it for a reason it didn't expect[\s\S]*$/;
-const noticeText = (body: string) =>
-  body.replace(RETRY_HINT, "").replace(WITHHELD_UNEXPECTED, "'s reply didn't arrive.");
+const noticeText = (body: string, hasRetry: boolean) =>
+  (hasRetry ? body.replace(RETRY_HINT, "") : body).replace(
+    WITHHELD_UNEXPECTED,
+    "'s reply didn't arrive.",
+  );
 
 // A deleted message stays in its run, so deleting one doesn't split the fold in two.
 const foldRunId = (message: KinMessage) =>
@@ -917,15 +920,19 @@ export function buildKinFeedRows(
         retryingRows = hostRetrying(message) ? [rows.length] : [];
       }
       const noAgent = message.messageId.startsWith(NO_AGENT_NOTICE);
+      const retry = retryInput(message);
       rows.push({
         type: "system",
         key: message.messageId,
         message,
         ...(noAgent
           ? noticeHeading(message.body)
-          : { title: null, text: notice ? noticeText(message.body) : message.body }),
+          : {
+              title: null,
+              text: notice ? noticeText(message.body, retry !== null) : message.body,
+            }),
         openAgents: noAgent,
-        retry: retryInput(message),
+        retry,
         open: kinNoticeOpen(message),
         discussionId: message.discussionId ?? null,
       });
