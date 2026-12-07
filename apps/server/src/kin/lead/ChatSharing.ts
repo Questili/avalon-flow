@@ -117,6 +117,17 @@ export const onPersonJoined = Effect.fn("KinChatSharing.onPersonJoined")(functio
     UPDATE kin_events AS e SET state = 'expired'
     WHERE ${asked} AND (e.state = 'queued' OR (${heldByAborted}))
     RETURNING agent_id AS "agentId", event_id AS "eventId"`;
+  // When show-earlier kept the history floor unchanged, messages at or above the floor stay
+  // readable by the newcomer: abort old turns built for the old audience and requeue unanswered
+  // events so fresh turns answer for the new audience without dropping them or posting a notice.
+  const stillReadable = sql`e.org_id = ${input.orgId} AND e.tag IN ${sql.in(CHAT_EVENT_TAGS)}
+    AND json_extract(e.json, '$.chatId') = ${input.chatId}
+    AND EXISTS (SELECT 1 FROM kin_messages m WHERE m.org_id = e.org_id
+      AND m.message_id = json_extract(e.json, '$.messageId') AND m.seq >= ${chat.floor})`;
+  yield* sql`UPDATE kin_events AS e SET state = 'done'
+    WHERE ${stillReadable} AND ${heldByAborted} AND e.replied_at IS NOT NULL`;
+  yield* sql`UPDATE kin_events AS e SET state = 'queued', wakeup_id = NULL
+    WHERE ${stillReadable} AND ${heldByAborted} AND e.replied_at IS NULL`;
   return {
     turns,
     threads,

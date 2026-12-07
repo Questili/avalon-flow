@@ -29,6 +29,7 @@ import * as KinLevels from "../lead/KinLevels.ts";
 import * as KinStop from "../lead/KinStop.ts";
 import * as Reach from "../lead/Reach.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
+import { buildAddedAgentGroupDigest, GROUP_DIGEST_MAX_BYTES } from "../lead/groupDigest.ts";
 import { sessionAudience } from "../lead/sessionAudience.ts";
 import { setInChat } from "../lead/tracked.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
@@ -703,20 +704,115 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("adding an agent invalidates the stored session audience", () =>
-  Effect.gen(function* () {
-    const { groups, owner, orgId, tech, growth, priya } = yield* seed;
-    const { chatId } = yield* groups.create([owner], {
-      orgId,
-      title: "Sample group",
-      agentIds: [tech],
-      personIds: [priya.personId],
-    });
-    const before = yield* sessionAudience(orgId, chatId);
-    assert.isNotNull(before);
-    yield* groups.addMember([owner], { chatId, principal: { _tag: "agent", agentId: growth } });
-    assert.notStrictEqual(yield* sessionAudience(orgId, chatId), before);
-  }).pipe(Effect.provide(layer)),
+it.effect(
+  "adding an agent keeps other agents' session audience intact, sets its start at join, and builds a bounded catch-up digest",
+  () =>
+    Effect.gen(function* () {
+      const { groups, chats, owner, orgId, tech, growth, priya, say, wake, sql } = yield* seed;
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Launch crew",
+        agentIds: [tech],
+        personIds: [],
+      });
+      // Owner-only pre-share message stays hidden from shared digest and added members.
+      yield* say(owner, chatId, "Owner-only pre-share note");
+      yield* groups.addMember([owner], {
+        chatId,
+        principal: { _tag: "person", personId: priya.personId },
+      });
+      const sharedMsg = yield* say(priya, chatId, "We are targeting Friday for launch.");
+      const before = yield* sessionAudience(orgId, chatId);
+      assert.isNotNull(before);
+
+      const added = yield* groups.addMember([owner], {
+        chatId,
+        principal: { _tag: "agent", agentId: growth },
+      });
+      // Audience counts people only: adding an agent does not invalidate existing sessions.
+      assert.strictEqual(yield* sessionAudience(orgId, chatId), before);
+      const [row] = yield* sql<{ joinedSeq: number }>`SELECT joined_seq AS "joinedSeq"
+        FROM kin_chat_members WHERE org_id = ${orgId} AND member_id = ${added.memberId}`;
+      assert.strictEqual(row?.joinedSeq, sharedMsg.seq + 1);
+      // Agent's chat reads start at its join (does not see pre-join messages via kin_chat_read).
+      const afterMsg = yield* say(priya, chatId, "@Growth lead Welcome aboard!");
+      const growthTurn = yield* wake(growth);
+      const readByGrowth = yield* chats.read(growthTurn, { chatId });
+      assert.deepStrictEqual(
+        readByGrowth.map((m) => m.seq),
+        [afterMsg.seq],
+      );
+      // Plain catch-up digest is bounded under 2 KB, includes shared messages, and hides pre-share owner-only text.
+      const digest = yield* buildAddedAgentGroupDigest({
+        orgId,
+        chatId,
+        agentId: growth,
+        ownerOnly: false,
+      });
+      assert.isDefined(digest);
+      assert.isAtMost(Buffer.byteLength(digest!, "utf8"), GROUP_DIGEST_MAX_BYTES);
+      assert.include(digest!, "Launch crew");
+      assert.include(digest!, "We are targeting Friday for launch.");
+      assert.notInclude(digest!, "Owner-only pre-share note");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "adding a person with showEarlier reads from shared_from_seq, hides pre-share owner-only text, and requeues running turns without dropping messages",
+  () =>
+    Effect.gen(function* () {
+      const { groups, chats, owner, orgId, tech, priya, sam, say, wake, sql } = yield* seed;
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Product group",
+        agentIds: [tech],
+        personIds: [],
+      });
+      yield* say(owner, chatId, "Owner-only secret before sharing");
+      // First teammate joins (group becomes shared at secret.seq + 1).
+      yield* groups.addMember([owner], {
+        chatId,
+        principal: { _tag: "person", personId: priya.personId },
+        showEarlier: true,
+      });
+      // Group was not yet shared when Priya joined, so the join guard still hides secret.
+      const priyaHistory = yield* chats.history([priya], { chatId, beforeSeq: 100, limit: 50 });
+      assert.deepStrictEqual(priyaHistory.messages, []);
+
+      // Shared messages while Priya is in the group; Tech starts working on Priya's question.
+      const shared1 = yield* say(owner, chatId, "Kickoff notes for everyone");
+      const inFlight = yield* say(priya, chatId, "Can we ship tomorrow?");
+      const runningTech = yield* wake(tech);
+
+      // Sam joins with showEarlier: true -> reads from shared_from_seq (shared1), never sees secret,
+      // Tech's running turn is aborted for the new audience, and inFlight is requeued (not expired!) with no new private notice.
+      const noticesBefore = yield* sql`SELECT body FROM kin_messages
+        WHERE org_id = ${orgId} AND author_kind = 'system' AND body LIKE '%went unanswered%'`;
+      yield* groups.addMember([owner], {
+        chatId,
+        principal: { _tag: "person", personId: sam.personId },
+        showEarlier: true,
+      });
+      const samHistory = yield* chats.history([sam], { chatId, beforeSeq: 100, limit: 50 });
+      assert.deepStrictEqual(
+        samHistory.messages.map((m) => [m.seq, m.body]),
+        [
+          [shared1.seq, shared1.body],
+          [inFlight.seq, inFlight.body],
+        ],
+      );
+      const [abortedWakeup] = yield* sql<{ abortedAt: number | null }>`
+        SELECT aborted_at AS "abortedAt" FROM kin_wakeups WHERE wakeup_id = ${runningTech.wakeupId}`;
+      assert.isNotNull(abortedWakeup?.abortedAt);
+      const [requeuedEvent] = yield* sql<{ state: string; wakeupId: string | null }>`
+        SELECT state, wakeup_id AS "wakeupId" FROM kin_events
+        WHERE org_id = ${orgId} AND json_extract(json, '$.messageId') = ${inFlight.messageId}`;
+      assert.deepStrictEqual(requeuedEvent, { state: "queued", wakeupId: null });
+      // No new "went unanswered" private line sent when Sam joined with showEarlier.
+      const noticesAfter = yield* sql`SELECT body FROM kin_messages
+        WHERE org_id = ${orgId} AND author_kind = 'system' AND body LIKE '%went unanswered%'`;
+      assert.lengthOf(noticesAfter, noticesBefore.length);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("measures 200 sends with three people and three agents", () =>

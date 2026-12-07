@@ -486,6 +486,7 @@ const samples = {
   KinGroupAddMemberInput: [
     { chatId: "chat-1", principal: { _tag: "agent", agentId: "agent-2" } },
     { chatId: "chat-1", principal: { _tag: "person", personId: "person-2" } },
+    { chatId: "chat-1", principal: { _tag: "person", personId: "person-2" }, showEarlier: true },
   ],
   KinGroupRemoveMemberInput: [{ chatId: "chat-1", memberId: "member-2" }],
   KinGroupSetLeadInput: [

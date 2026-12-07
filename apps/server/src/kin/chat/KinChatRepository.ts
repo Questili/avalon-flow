@@ -792,7 +792,9 @@ export class KinChatRepository extends Context.Service<
     readonly insertAgent: (
       input: KinAgent & { readonly createdAt: IsoDateTime },
     ) => Effect.Effect<void, RepositoryError>;
-    readonly addMember: (input: KinChatMember) => Effect.Effect<KinChatMember, RepositoryError>;
+    readonly addMember: (
+      input: KinChatMember & { readonly showEarlier?: boolean | undefined },
+    ) => Effect.Effect<KinChatMember, RepositoryError>;
     /** Sets an active member's mute; `null` unmutes. None when the member isn't active. */
     readonly setMute: (
       input: MemberScope & { readonly mutedUntil: IsoDateTime | null },

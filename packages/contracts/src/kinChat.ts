@@ -1197,7 +1197,12 @@ export const KinChatWorkingResult = Schema.Struct({
   ),
 });
 export type KinChatWorkingResult = typeof KinChatWorkingResult.Type;
-export const KinGroupAddMemberInput = Schema.Struct({ chatId: KinChatId, principal: KinPrincipal });
+export const KinGroupAddMemberInput = Schema.Struct({
+  chatId: KinChatId,
+  principal: KinPrincipal,
+  /** When adding a person to an already-shared group, true shows history from `shared_from_seq`. */
+  showEarlier: Schema.optional(Schema.Boolean),
+});
 export type KinGroupAddMemberInput = typeof KinGroupAddMemberInput.Type;
 export const KinGroupRemoveMemberInput = Schema.Struct({
   chatId: KinChatId,

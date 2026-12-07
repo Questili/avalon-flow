@@ -2583,6 +2583,24 @@ it.effect("hands the turn the files on its messages and only names an older mess
       mimeType: "image/png",
       sizeBytes: 68,
     });
+    yield* repo.insertAgent({
+      orgId,
+      agentId,
+      displayName: "Fixture lead",
+      role: "lead",
+      ownerPersonId: personId,
+      createdAt: timestamp,
+    });
+    yield* repo.addMember({
+      orgId,
+      chatId,
+      memberId: KinMemberId.make("lead-member"),
+      principal: { _tag: "agent", agentId },
+      role: "member",
+      joinedAt: timestamp,
+      leftAt: null,
+      mutedUntil: null,
+    });
     const earlier = attachment("yesterday-sketch.png");
     const current = attachment("whiteboard.png");
     for (const [id, files] of [
@@ -2609,24 +2627,6 @@ it.effect("hands the turn the files on its messages and only names an older mess
         editedAt: null,
         clientMessageId: null,
       });
-    yield* repo.insertAgent({
-      orgId,
-      agentId,
-      displayName: "Fixture lead",
-      role: "lead",
-      ownerPersonId: personId,
-      createdAt: timestamp,
-    });
-    yield* repo.addMember({
-      orgId,
-      chatId,
-      memberId: KinMemberId.make("lead-member"),
-      principal: { _tag: "agent", agentId },
-      role: "member",
-      joinedAt: timestamp,
-      leftAt: null,
-      mutedUntil: null,
-    });
     // The lead's own chat, which only its owner reads: the turn quotes its history.
     yield* (yield* SqlClient.SqlClient)`INSERT INTO kin_leads (agent_id, org_id, name, level_since,
         models_json, worker_projects_json, owner_chat_id)

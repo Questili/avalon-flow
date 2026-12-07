@@ -243,6 +243,7 @@ const make = Effect.gen(function* () {
     principal: KinPrincipal,
     role: KinChatMember["role"],
     joinedAt: KinChatMember["joinedAt"],
+    showEarlier?: boolean,
   ) {
     return yield* repo.addMember({
       orgId: chat.orgId,
@@ -253,6 +254,7 @@ const make = Effect.gen(function* () {
       joinedAt,
       leftAt: null,
       mutedUntil: null,
+      ...(showEarlier === undefined ? {} : { showEarlier }),
     });
   });
 
@@ -339,7 +341,11 @@ const make = Effect.gen(function* () {
     hub.publish({ type: "member.updated", orgId: member.orgId, chatId: member.chatId, member });
 
   /** Puts a lead or person in a group, or back in it; one already there stays as they are. */
-  const admit = Effect.fn("KinGroups.admit")(function* (chat: KinChat, principal: KinPrincipal) {
+  const admit = Effect.fn("KinGroups.admit")(function* (
+    chat: KinChat,
+    principal: KinPrincipal,
+    showEarlier?: boolean,
+  ) {
     if (principal._tag === "agent") yield* ownersLead(chat.orgId, principal.agentId);
     else if (Option.isNone(yield* repo.getPerson({ orgId: chat.orgId, ...principal })))
       return yield* notFound;
@@ -355,9 +361,15 @@ const make = Effect.gen(function* () {
     const joinedAt = yield* now;
     const member =
       earlier === undefined
-        ? yield* join(chat, principal, "member", joinedAt)
+        ? yield* join(chat, principal, "member", joinedAt, showEarlier)
         : // Someone who was here before keeps their member id, so their old messages stay theirs.
-          yield* repo.addMember({ ...earlier, role: "member", joinedAt, leftAt: null });
+          yield* repo.addMember({
+            ...earlier,
+            role: "member",
+            joinedAt,
+            leftAt: null,
+            ...(showEarlier === undefined ? {} : { showEarlier }),
+          });
     if (principal._tag === "person") yield* shareWith(chat, principal.personId);
     if (
       principal._tag === "agent" &&
@@ -707,7 +719,7 @@ const make = Effect.gen(function* () {
           reason: "not_allowed",
           message: "The Team room is your agents' room; only you and co-owners read it.",
         });
-      return yield* admit(chat, input.principal);
+      return yield* admit(chat, input.principal, input.showEarlier);
     }, transaction),
 
     removeMember: Effect.fn("KinGroups.removeMember")(function* (caller, input) {
