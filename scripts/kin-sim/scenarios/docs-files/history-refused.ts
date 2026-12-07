@@ -1,0 +1,15 @@
+import { failure, scenario } from "./support.ts";
+
+const fault = "refused";
+
+export default scenario({
+  id: "docs-files.history-refused",
+  title: "History read: refused",
+  covers: ["web.doc-page.failed-kin-docs-historyfailed.refused"],
+  open: {
+    web: "docs?doc=D-10&history=true",
+    phone: "Docs → Lumen Grove booking app: brief → History",
+  },
+  rules: [failure("kin.docs.history", fault)],
+  settle: { text: "css=[role=dialog] [role=alert]" },
+});

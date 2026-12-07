@@ -1,0 +1,1352 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title><!--title--></title>
+    <style>
+      <!--css-->
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <h1>Simulator gallery</h1>
+      <span class="run num"><!--run--></span>
+      <nav class="tabs" id="tabs" aria-label="Views"></nav>
+      <span class="spacer"></span>
+      <button class="quiet" id="keys-open" title="Keyboard (?)">Keys</button>
+      <button class="quiet" id="theme" title="Page theme">Auto</button>
+    </header>
+    <div class="filters" id="filters" role="search"></div>
+    <main>
+      <div class="scroller" id="scroller"><div class="canvas" id="canvas"></div></div>
+      <div class="detail" id="detail" hidden>
+        <div class="stage">
+          <div class="stage-bar" id="stage-bar"></div>
+          <div class="view" id="stage-view"></div>
+        </div>
+        <aside class="side" id="side"></aside>
+      </div>
+      <div class="page" id="page" hidden></div>
+    </main>
+    <dialog class="keys" id="keys">
+      <form method="dialog">
+        <table>
+          <tr>
+            <td><kbd>&larr;</kbd> <kbd>&rarr;</kbd> <kbd>&uarr;</kbd> <kbd>&darr;</kbd></td>
+            <td>Move between captures in the grid</td>
+          </tr>
+          <tr>
+            <td><kbd>Enter</kbd></td>
+            <td>Open the focused capture</td>
+          </tr>
+          <tr>
+            <td><kbd>/</kbd></td>
+            <td>Search</td>
+          </tr>
+          <tr>
+            <td><kbd>x</kbd></td>
+            <td>Mark as looking wrong (with a note when open)</td>
+          </tr>
+          <tr>
+            <td><kbd>&larr;</kbd> <kbd>&rarr;</kbd></td>
+            <td>Open: previous or next capture</td>
+          </tr>
+          <tr>
+            <td><kbd>&uarr;</kbd> <kbd>&darr;</kbd></td>
+            <td>Open: same screen, other states</td>
+          </tr>
+          <tr>
+            <td><kbd>v</kbd> <kbd>V</kbd></td>
+            <td>Open: same state, other surfaces and themes</td>
+          </tr>
+          <tr>
+            <td><kbd>o</kbd></td>
+            <td>Open: overlays on or off</td>
+          </tr>
+          <tr>
+            <td><kbd>c</kbd></td>
+            <td>Open: next comparison (run, swipe, difference, other surface)</td>
+          </tr>
+          <tr>
+            <td><kbd>Esc</kbd></td>
+            <td>Back to the grid</td>
+          </tr>
+        </table>
+        <p><button class="quiet">Close</button></p>
+      </form>
+    </dialog>
+    <script type="application/json" id="gallery-data">
+      <!--data-->
+    </script>
+    <script>
+      (() => {
+        const DATA = JSON.parse(document.getElementById("gallery-data").textContent || "{}");
+        const ALL = DATA.captures;
+        const byWorst = (a, b) =>
+          Number(a.kitMissing || !!a.note) - Number(b.kitMissing || !!b.note) ||
+          b.counts.high - a.counts.high ||
+          b.counts.medium - a.counts.medium ||
+          b.counts.low - a.counts.low;
+        const WORST = [...ALL].sort(byWorst);
+        const PAGE_SIZE = 100;
+        const paged = (rows, key) => {
+          const page = Math.min(
+            Math.max(Number(route.params.get(key)) || 0, 0),
+            Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1),
+          );
+          const start = page * PAGE_SIZE;
+          const end = Math.min(start + PAGE_SIZE, rows.length);
+          const toolbar =
+            rows.length > PAGE_SIZE
+              ? `<div class="toolbar"><button class="quiet" data-page="${key}" data-next="${page - 1}" ${page === 0 ? "disabled" : ""}>Previous</button><span class="num">${start + 1}–${end} of ${rows.length}</span><button class="quiet" data-page="${key}" data-next="${page + 1}" ${end === rows.length ? "disabled" : ""}>Next</button></div>`
+              : "";
+          return { rows: rows.slice(start, end), toolbar };
+        };
+        const BY_KEY = new Map(ALL.map((c) => [c.key, c]));
+        const MARKS_KEY = `kin-sim-gallery:marks:${DATA.run.commit}`;
+        const THEME_KEY = "kin-sim-gallery:theme";
+        const OVERLAYS = [
+          ["findings", "Findings"],
+          ["rows", "Rows"],
+          ["feedback", "Feedback"],
+          ["typeScale", "Type scale"],
+          ["groups", "Groups"],
+          ["fills", "Fills"],
+          ["size", "Too small"],
+          ["targets", "Targets"],
+          ["layers", "Layers"],
+          ["type", "Type sizes"],
+          ["spacing", "Left edges"],
+          ["empty", "Empty areas"],
+        ];
+        const FILTERS = [
+          ["area", "Area"],
+          ["pose", "Pose"],
+          ["order", "Order"],
+          ["surface", "Surface"],
+          ["theme", "Theme"],
+          ["size", "Size"],
+          ["role", "Role"],
+          ["kind", "State"],
+          ["findings", "Findings"],
+        ];
+        const SIZE_ORDER = ["1440", "900", "390", "normal", "largest"];
+
+        /** @param {unknown} value */
+        const esc = (value) =>
+          String(value ?? "").replace(
+            /[&<>"']/g,
+            (ch) =>
+              ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch] || ch,
+          );
+        const $ = (sel) => /** @type {HTMLElement} */ (document.querySelector(sel));
+
+        const ui = {
+          overlay: "findings",
+          pinnedFinding: null,
+          hoverFinding: null,
+          scoreSort: { key: "worst", dir: -1 },
+          overlaysOn: true,
+          compare: "single",
+          focus: 0,
+          coverageSort: { key: "captures", dir: 1 },
+          screensSort: { key: "missing", dir: -1 },
+          swipe: 50,
+        };
+
+        /** @returns {Record<string, {note: string, at: string}>} */
+        const loadMarks = () => {
+          try {
+            return JSON.parse(localStorage.getItem(MARKS_KEY) || "{}");
+          } catch {
+            return {};
+          }
+        };
+        let marks = loadMarks();
+        const saveMarks = () => {
+          localStorage.setItem(MARKS_KEY, JSON.stringify(marks));
+          renderTabs();
+        };
+        const toggleMark = (key) => {
+          if (marks[key]) delete marks[key];
+          else marks[key] = { note: "", at: new Date().toISOString() };
+          saveMarks();
+        };
+
+        const parseHash = () => {
+          const raw = location.hash.replace(/^#/, "");
+          const [path, query = ""] = raw.split("?");
+          const params = new URLSearchParams(query);
+          const parts = (path || "/").split("/").filter(Boolean);
+          if (parts[0] === "s" && parts[1])
+            return { view: "detail", key: decodeURIComponent(parts.slice(1).join("/")), params };
+          if (parts[0] === "scores") return { view: "scores", params };
+          if (parts[0] === "coverage") return { view: "coverage", params };
+          if (parts[0] === "marks") return { view: "marks", params };
+          return { view: "grid", params };
+        };
+        let route = parseHash();
+        const filterQuery = () => {
+          const q = new URLSearchParams();
+          for (const [name] of FILTERS)
+            if (route.params.get(name)) q.set(name, route.params.get(name) || "");
+          if (route.params.get("q")) q.set("q", route.params.get("q") || "");
+          if (route.params.get("changed")) q.set("changed", "1");
+          const text = q.toString();
+          return text ? `?${text}` : "";
+        };
+        const go = (path, replace = false) => {
+          const next = `#${path}${filterQuery()}`;
+          if (replace) history.replaceState(null, "", next);
+          else location.hash = next;
+          if (replace) onRoute();
+        };
+        const setParam = (name, value) => {
+          if (value) route.params.set(name, value);
+          else route.params.delete(name);
+          const path = location.hash.replace(/^#/, "").split("?")[0] || "/";
+          history.replaceState(null, "", `#${path}${filterQuery()}`);
+        };
+
+        const valuesOf = (field) => {
+          const seen = [...new Set(ALL.map((c) => c[field]))];
+          if (field === "size")
+            return seen.sort((a, b) => SIZE_ORDER.indexOf(a) - SIZE_ORDER.indexOf(b));
+          return seen.sort();
+        };
+        const matches = (c) => {
+          const p = route.params;
+          for (const field of ["area", "surface", "theme", "size", "role", "kind"]) {
+            const want = p.get(field);
+            if (want && c[field] !== want) return false;
+          }
+          const pose = p.get("pose");
+          if (pose && `${c.surface} ${c.theme} ${c.size}` !== pose) return false;
+          const f = p.get("findings");
+          if (f === "any" && c.counts.high + c.counts.medium + c.counts.low === 0) return false;
+          if (f === "high" && c.counts.high === 0) return false;
+          if (f === "none" && c.counts.high + c.counts.medium + c.counts.low > 0) return false;
+          if (f === "marked" && !marks[c.key]) return false;
+          if (p.get("changed") && !(c.against && c.against.share > 0)) return false;
+          const q = (p.get("q") || "").trim().toLowerCase();
+          if (
+            q &&
+            !`${c.key} ${c.screen} ${c.title} ${c.state} ${c.covers.join(" ")}`
+              .toLowerCase()
+              .includes(q)
+          )
+            return false;
+          return true;
+        };
+        let list = ALL.filter(matches);
+        const refilter = () => {
+          list = (route.params.get("order") === "worst" ? WORST : ALL).filter(matches);
+          ui.focus = Math.min(ui.focus, Math.max(0, list.length - 1));
+        };
+
+        const renderTabs = () => {
+          const n = Object.keys(marks).length;
+          $("#tabs").innerHTML = [
+            ["grid", "/", `Captures <span class="num">${ALL.length}</span>`],
+            ["coverage", "/coverage", "Coverage"],
+            ["scores", "/scores", "Scorecards"],
+            ["marks", "/marks", `Marked <span class="num">${n}</span>`],
+          ]
+            .map(([view, path, label]) => {
+              const current = route.view === view || (view === "grid" && route.view === "detail");
+              return `<a href="#${path}${filterQuery()}" ${current ? 'aria-current="page"' : ""}>${label}</a>`;
+            })
+            .join("");
+        };
+
+        const renderFilters = () => {
+          const bar = $("#filters");
+          if (route.view !== "grid") {
+            bar.hidden = true;
+            return;
+          }
+          bar.hidden = false;
+          const p = route.params;
+          const pick = (name, label, options) => {
+            const value = p.get(name) || "";
+            return `<label class="pick">${label}<select data-filter="${name}" class="${value ? "set" : ""}"><option value="">${name === "order" ? "Grouped by screen" : "All"}</option>${options
+              .map(
+                ([v, text]) =>
+                  `<option value="${esc(v)}" ${v === value ? "selected" : ""}>${esc(text)}</option>`,
+              )
+              .join("")}</select></label>`;
+          };
+          const plain = (field) => valuesOf(field).map((v) => [v, v]);
+          bar.innerHTML = [
+            `<input type="search" id="q" placeholder="Search id or screen  ( / )" value="${esc(p.get("q") || "")}" aria-label="Search by id or screen name">`,
+            pick("area", "Area", plain("area")),
+            pick(
+              "pose",
+              "Pose",
+              [...new Set(ALL.map((c) => `${c.surface} ${c.theme} ${c.size}`))]
+                .sort()
+                .map((pose) => [pose, pose]),
+            ),
+            pick("surface", "Surface", plain("surface")),
+            pick("theme", "Theme", plain("theme")),
+            pick("size", "Width / text", plain("size")),
+            pick("role", "Role", plain("role")),
+            pick("kind", "State", plain("kind")),
+            pick("findings", "Findings", [
+              ["any", "Has findings"],
+              ["high", "Has high findings"],
+              ["none", "No findings"],
+              ["marked", "Marked as wrong"],
+            ]),
+            pick("order", "Order", [["worst", "Worst findings first"]]),
+            DATA.against
+              ? `<button class="quiet" id="changed" aria-pressed="${p.get("changed") ? "true" : "false"}">Changed since ${esc(DATA.against.commit)}</button>`
+              : "",
+            `<span class="count num">${list.length.toLocaleString()} of ${ALL.length.toLocaleString()}</span>`,
+          ].join("");
+        };
+
+        $("#filters").addEventListener("change", (event) => {
+          const el = /** @type {HTMLSelectElement} */ (event.target);
+          if (!el.dataset.filter) return;
+          setParam(el.dataset.filter, el.value);
+          refilter();
+          renderFilters();
+          renderGrid(true);
+          document.querySelector(`select[data-filter="${el.dataset.filter}"]`)?.focus();
+        });
+        $("#filters").addEventListener("input", (event) => {
+          const el = /** @type {HTMLInputElement} */ (event.target);
+          if (el.id !== "q") return;
+          setParam("q", el.value);
+          refilter();
+          $("#filters .count").textContent =
+            `${list.length.toLocaleString()} of ${ALL.length.toLocaleString()}`;
+          renderGrid(true);
+        });
+        $("#filters").addEventListener("click", (event) => {
+          const el = /** @type {HTMLElement} */ (event.target).closest("#changed");
+          if (!el) return;
+          setParam("changed", route.params.get("changed") ? "" : "1");
+          refilter();
+          renderFilters();
+          renderGrid(true);
+        });
+
+        const GAP = 10;
+        const MIN_CELL = 190;
+        const HEAD = 48;
+        let layout = { columns: 1, cellW: MIN_CELL, cellH: 200, items: [], heads: [], height: 0 };
+        const computeLayout = () => {
+          const width = $("#scroller").clientWidth - 32;
+          const columns = Math.max(1, Math.floor((width + GAP) / (MIN_CELL + GAP)));
+          const cellW = Math.floor((width - GAP * (columns - 1)) / columns);
+          const cellH = Math.round(cellW * 0.78) + 44;
+          const items = [];
+          const heads = [];
+          let y = 0;
+          let row = -1;
+          let at = 0;
+          const worst = route.params.get("order") === "worst";
+          while (at < list.length) {
+            const screen = worst ? "Worst findings first" : list[at].screen;
+            let end = at;
+            while (end < list.length && (worst || list[end].screen === screen)) end++;
+            const members = list.slice(at, end);
+            const high = members.filter((c) => c.counts.high > 0).length;
+            const marked = members.filter((c) => marks[c.key]).length;
+            heads.push({
+              y,
+              screen,
+              count: end - at,
+              high,
+              marked,
+              states: new Set(members.map((c) => c.scenario)).size,
+            });
+            y += HEAD + 10;
+            for (let i = at; i < end; i++) {
+              const col = (i - at) % columns;
+              if (col === 0) {
+                row++;
+                if (i !== at) y += cellH + GAP;
+              }
+              items.push({ index: i, row, col, x: col * (cellW + GAP), y });
+            }
+            y += cellH + GAP;
+            at = end;
+          }
+          layout = { columns, cellW, cellH, items, heads, height: y + 24 };
+        };
+
+        const sevBadges = (counts) =>
+          ["high", "medium", "low"]
+            .filter((s) => counts[s] > 0)
+            .map(
+              (s) =>
+                `<span class="sev ${s}" title="${counts[s]} ${s}"><i></i><span class="num">${counts[s]}</span></span>`,
+            )
+            .join("");
+
+        const brandLabel = (c) => {
+          if (!c.brand) return "Brand unknown";
+          const label = c.brand.variant === "avalon-flow" ? "Avalon Flow" : "Unbranded";
+          return c.brand.profile === "phone" ? label + " JS" : label;
+        };
+        const brandDetails = (c) =>
+          c.brand
+            ? [
+                c.brand.profile,
+                c.brand.scopes.join(" + ") || "no scopes",
+                ...Object.entries(c.brand.switches).map(([key, value]) => key + "=" + value),
+                c.brand.sourceCommit,
+              ].join(" · ")
+            : "Not recorded for this capture";
+
+        const cellHtml = (item) => {
+          const c = list[item.index];
+          const changed =
+            c.against && c.against.share > 0
+              ? `<span class="changed num" title="${pct(c.against.share)} of pixels changed since run ${esc(DATA.against.commit)}">Δ ${pct(c.against.share)}</span>`
+              : "";
+          const img = c.picture.thumb
+            ? `<img src="${esc(c.picture.thumb)}" alt="" loading="lazy" decoding="async">`
+            : `<span class="none">No picture</span>`;
+          return `<button class="cell${item.index === ui.focus ? " focus" : ""}" data-i="${item.index}" style="left:${item.x}px;top:${item.y}px;width:${layout.cellW}px;height:${layout.cellH}px" title="${esc(c.key)}">
+<div class="thumb">${img}</div>
+<div class="cap1"><span class="state">${esc(route.params.get("order") === "worst" ? c.screen + ": " + c.state : c.state)}</span>${sevBadges(c.counts)}</div>
+<div class="cap2"><span class="meta">${esc(c.surface)} ${esc(c.theme)} ${esc(c.size)} ${esc(c.role)}</span><span class="meta" title="${esc(brandDetails(c))}">${esc(brandLabel(c))}</span>${marks[c.key] ? '<span class="flag">Marked</span>' : ""}${changed}${c.shown ? '<span class="meta">Shown, not proven</span>' : ""}${c.note ? `<span class="meta" title="${esc(c.note)}">PDF not drawn</span>` : ""}</div></button>`;
+        };
+
+        let drawn = "";
+        const drawVisible = (force = false) => {
+          const scroller = $("#scroller");
+          const top = scroller.scrollTop - 400;
+          const bottom = scroller.scrollTop + scroller.clientHeight + 400;
+          const firstVisible = layout.items.findIndex((it) => it.y + layout.cellH >= top);
+          const sig = `${firstVisible}:${Math.floor(scroller.scrollTop / 200)}:${scroller.clientHeight}`;
+          if (!force && sig === drawn) return;
+          drawn = sig;
+          const parts = [];
+          for (const head of layout.heads)
+            if (head.y + HEAD >= top && head.y <= bottom)
+              parts.push(
+                `<div class="group-head" style="top:${head.y}px;height:${HEAD}px"><h2>${esc(head.screen)}</h2><span class="num">${head.count} ${head.count === 1 ? "capture" : "captures"} of ${head.states} ${head.states === 1 ? "state" : "states"}${head.high ? `, ${head.high} with high findings` : ""}${head.marked ? `, ${head.marked} marked` : ""}</span></div>`,
+              );
+          for (let i = Math.max(0, firstVisible); i < layout.items.length; i++) {
+            const item = layout.items[i];
+            if (item.y > bottom) break;
+            parts.push(cellHtml(item));
+          }
+          const canvas = $("#canvas");
+          canvas.style.height = `${layout.height}px`;
+          canvas.innerHTML = parts.join("");
+        };
+
+        const renderGrid = (reset = false) => {
+          if (route.view !== "grid" && route.view !== "detail") return;
+          computeLayout();
+          if (reset) {
+            $("#scroller").scrollTop = 0;
+            ui.focus = 0;
+          }
+          if (list.length === 0) {
+            $("#canvas").style.height = "auto";
+            $("#canvas").innerHTML =
+              `<p class="empty-note">No captures match these filters. Clear a filter above, or search for part of an id such as <span class="mono">chat</span>.</p>`;
+            drawn = "";
+            return;
+          }
+          drawVisible(true);
+        };
+
+        let ticking = false;
+        $("#scroller").addEventListener("scroll", () => {
+          if (ticking) return;
+          ticking = true;
+          requestAnimationFrame(() => {
+            ticking = false;
+            drawVisible();
+          });
+        });
+        new ResizeObserver(() => {
+          if (route.view === "grid") renderGrid();
+        }).observe($("#scroller"));
+        $("#canvas").addEventListener("click", (event) => {
+          const cell = /** @type {HTMLElement} */ (event.target).closest(".cell");
+          if (!cell) return;
+          ui.focus = Number(cell.dataset.i);
+          openDetail(list[ui.focus].key);
+        });
+
+        const moveFocus = (dir) => {
+          const items = layout.items;
+          if (items.length === 0) return;
+          const current = items[ui.focus] || items[0];
+          let next = current;
+          if (dir === "none") next = current;
+          else if (dir === "left") next = items[Math.max(0, ui.focus - 1)];
+          else if (dir === "right") next = items[Math.min(items.length - 1, ui.focus + 1)];
+          else {
+            const row = current.row + (dir === "down" ? 1 : -1);
+            const inRow = items.filter((it) => it.row === row);
+            if (inRow.length > 0)
+              next = inRow.reduce((best, it) =>
+                Math.abs(it.col - current.col) < Math.abs(best.col - current.col) ? it : best,
+              );
+          }
+          ui.focus = next.index;
+          const scroller = $("#scroller");
+          if (next.y < scroller.scrollTop + 8) scroller.scrollTop = next.y - HEAD - 16;
+          else if (next.y + layout.cellH > scroller.scrollTop + scroller.clientHeight - 8)
+            scroller.scrollTop = next.y + layout.cellH - scroller.clientHeight + 16;
+          drawVisible(true);
+        };
+
+        const pct = (share) =>
+          share >= 0.1
+            ? `${Math.round(share * 100)}%`
+            : share >= 0.001
+              ? `${(share * 100).toFixed(1)}%`
+              : "<0.1%";
+        const sameVariant = (a, b) =>
+          a.surface === b.surface && a.theme === b.theme && a.size === b.size;
+        const screenSiblings = (c) => {
+          const byScenario = new Map();
+          for (const o of ALL) {
+            if (o.screen !== c.screen) continue;
+            const best = byScenario.get(o.scenario);
+            const score = (x) =>
+              (x.surface === c.surface ? 4 : 0) +
+              (x.theme === c.theme ? 2 : 0) +
+              (x.size === c.size ? 1 : 0);
+            if (!best || score(o) > score(best)) byScenario.set(o.scenario, o);
+          }
+          return [...byScenario.values()];
+        };
+        const variantSiblings = (c) => ALL.filter((o) => o.scenario === c.scenario);
+        const otherSurface = (c) => {
+          const others = variantSiblings(c).filter((o) => o.surface !== c.surface);
+          return others.find((o) => o.theme === c.theme) || others[0] || null;
+        };
+        const compareModes = (c) => {
+          const modes = [["single", "Single"]];
+          if (c.against)
+            modes.push(["side", "Side by side"], ["swipe", "Swipe"], ["diff", "Difference"]);
+          if (otherSurface(c)) modes.push(["surface", "Other surface"]);
+          return modes;
+        };
+
+        const checks = Object.fromEntries(DATA.scores.checks.map((c) => [c.key, c.label]));
+        const findingOverlays = new Set([
+          "findings",
+          "rows",
+          "feedback",
+          "typeScale",
+          "groups",
+          "fills",
+          "size",
+        ]);
+        const boxesOf = (finding) => finding.boxes ?? (finding.box ? [finding.box] : []);
+        const numberedFindings = (c, layer = ui.overlay) =>
+          c.findings
+            .map((finding, index) => ({ finding, index }))
+            .filter(
+              ({ finding }) =>
+                !findingOverlays.has(layer) || layer === "findings" || finding.check === layer,
+            );
+        const rectSvg = (r, cls) =>
+          `<rect class="${cls}" x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}"></rect>`;
+
+        const overlaySvg = (c, displayWidth) => {
+          if (!ui.overlaysOn || !c.viewport) return "";
+          const ov = c.overlays;
+          const [w, h] = [c.viewport.width, c.viewport.height];
+          const parts = [];
+          const selected = c.key === current?.key ? (ui.hoverFinding ?? ui.pinnedFinding) : null;
+          const scale = w / Math.max(1, displayWidth);
+          const badgeW = 26 * scale,
+            badgeH = 20 * scale;
+          const occupied = [];
+          const badge = (r, index, severity) => {
+            const x0 = Math.max(badgeW / 2, Math.min(w - badgeW / 2, r[0] + badgeW / 2));
+            const y0 = Math.max(badgeH / 2, Math.min(h - badgeH / 2, r[1] - badgeH / 2));
+            for (let ring = 0; ring <= 5; ring++) {
+              for (let dy = -ring; dy <= ring; dy++)
+                for (let dx = -ring; dx <= ring; dx++) {
+                  if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
+                  const x = x0 + dx * badgeW,
+                    y = y0 + dy * badgeH;
+                  if (
+                    x < badgeW / 2 ||
+                    x > w - badgeW / 2 ||
+                    y < badgeH / 2 ||
+                    y > h - badgeH / 2 ||
+                    occupied.some(([u, v]) => Math.abs(u - x) < badgeW && Math.abs(v - y) < badgeH)
+                  )
+                    continue;
+                  occupied.push([x, y]);
+                  const leader =
+                    ring > 0
+                      ? `<line class="leader" x1="${x}" y1="${y}" x2="${x0}" y2="${r[1]}"/>`
+                      : "";
+                  return `<g class="marker ${severity}" data-marker="${index}">${leader}<rect x="${x - badgeW * 0.45}" y="${y - badgeH * 0.43}" width="${badgeW * 0.9}" height="${badgeH * 0.86}" rx="${4 * scale}"/><text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central">${index + 1}</text></g>`;
+                }
+            }
+            return "";
+          };
+          if (selected !== null) {
+            const finding = c.findings[selected];
+            if (finding && boxesOf(finding)[0]) {
+              const r = boxesOf(finding)[0];
+              parts.push(
+                rectSvg(r, `o-finding selected ${finding.severity}`),
+                badge(r, selected, finding.severity),
+              );
+            }
+          } else if (findingOverlays.has(ui.overlay)) {
+            const order = { high: 0, medium: 1, low: 2 };
+            const draw = numberedFindings(c).sort(
+              (a, b) => order[a.finding.severity] - order[b.finding.severity],
+            );
+            const seen = new Set();
+            const outlines = [],
+              markers = [];
+            for (const { finding, index } of draw) {
+              const r = boxesOf(finding)[0];
+              if (!r || markers.length >= (displayWidth < 400 ? 18 : 42)) continue;
+              const key = JSON.stringify(r.map(Math.round));
+              if (seen.has(key)) continue;
+              const label = badge(r, index, finding.severity);
+              if (!label) continue;
+              seen.add(key);
+              outlines.push(rectSvg(r, `o-finding ${finding.severity}`));
+              markers.push(label);
+            }
+            parts.push(...outlines, ...markers);
+          } else if (ui.overlay === "empty") {
+            for (const r of ov.empty) parts.push(rectSvg(r, "o-empty"));
+          } else if (ui.overlay === "layers") {
+            for (const l of ov.layers) parts.push(rectSvg(l.box, "o-layer"));
+          } else if (ui.overlay === "spacing") {
+            for (const x of ov.spacing)
+              parts.push(`<line class="o-edge" x1="${x}" x2="${x}" y1="0" y2="${h}"></line>`);
+          } else if (ui.overlay === "type") {
+            for (const t of ov.type) parts.push(rectSvg(t.box, "o-type"));
+          } else if (ui.overlay === "targets") {
+            for (const t of ov.targets) {
+              parts.push(rectSvg(t.box, t.bad ? "o-target bad" : "o-target"));
+              if (t.hit) parts.push(rectSvg(t.hit, "o-hit"));
+            }
+          }
+          return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><style>
+rect{fill:none;stroke-width:1;vector-effect:non-scaling-stroke}
+.marker rect{fill:#171c25;stroke:#fff;stroke-width:1.25}
+.marker.high rect{fill:#9c2533}.marker.medium rect{fill:#804b06}
+.marker text{font:700 ${11 * scale}px -apple-system,system-ui,sans-serif;fill:#fff}
+.leader{stroke:#171c25;stroke-width:1;vector-effect:non-scaling-stroke}
+.o-empty{fill:rgb(14 165 233 / 14%);stroke:rgb(14 165 233);stroke-dasharray:4 3}
+.o-layer{stroke:rgb(168 85 247)}
+.o-edge{stroke:rgb(236 0 140 / 70%);stroke-width:1;vector-effect:non-scaling-stroke}
+.o-type{stroke:rgb(20 184 166)}
+.o-target{stroke:rgb(34 197 94)}
+.o-target.bad{stroke:rgb(239 68 68);fill:rgb(239 68 68 / 14%)}
+.o-hit{stroke:rgb(250 204 21);stroke-dasharray:3 2}
+.o-finding{stroke-width:1.4}
+.o-finding.high{stroke:rgb(239 68 68)}.o-finding.medium{stroke:rgb(245 158 11)}.o-finding.low{stroke:rgb(115 120 140)}
+.o-finding.selected{stroke-width:3;fill:rgb(245 158 11 / 13%)}
+</style>${parts.join("")}</svg>`;
+        };
+
+        const stageHeight = () => Math.max(240, $("#stage-view").clientHeight - 48);
+        const compactStage = () => matchMedia("(max-width: 650px)").matches;
+        const frame = (c, src, withOverlay, maxW) => {
+          const h = stageHeight();
+          const ratio = c.picture.height ? c.picture.width / c.picture.height : 1.6;
+          const width = Math.max(1, Math.min(maxW, compactStage() ? c.picture.width : h * ratio));
+          return `<div class="frame" style="width:${Math.round(width)}px"><img src="${esc(src)}" alt="${esc(`${c.screen}, ${c.state}`)}">${withOverlay ? overlaySvg(c, width) : ""}</div>`;
+        };
+
+        const renderStage = (c) => {
+          const view = $("#stage-view");
+          const avail = view.clientWidth - (compactStage() ? 24 : 48);
+          const scrollTop = view.scrollTop;
+          const single = (label, cap, src, overlay, maxW) =>
+            `<div class="pane"><span class="label">${esc(label)}</span>${frame(cap, src, overlay, maxW)}</div>`;
+          if (!c.picture.shot) {
+            view.innerHTML = `<p class="empty-note">This capture has no picture. Check the capture log for ${esc(c.key)}.</p>`;
+            return;
+          }
+          const mode = compareModes(c).some(([m]) => m === ui.compare) ? ui.compare : "single";
+          if (mode === "single") view.innerHTML = single("", c, c.picture.shot, true, avail);
+          else if (mode === "side")
+            view.innerHTML =
+              single(`Run ${DATA.against.commit}`, c, c.against.shot, false, avail / 2) +
+              single(
+                `This run, ${pct(c.against.share)} changed`,
+                c,
+                c.picture.shot,
+                true,
+                avail / 2,
+              );
+          else if (mode === "diff")
+            view.innerHTML = c.against.diff
+              ? single(
+                  `Changed pixels in magenta, ${pct(c.against.share)}`,
+                  c,
+                  c.against.diff,
+                  false,
+                  avail,
+                )
+              : `<p class="empty-note">${c.against.share === 0 ? `No pixel changed since run ${esc(DATA.against.commit)}.` : "The two pictures differ in size, so every pixel counts as changed. Use side by side."}</p>`;
+          else if (mode === "swipe") {
+            const h = stageHeight();
+            const ratio = c.picture.height ? c.picture.width / c.picture.height : 1.6;
+            const width = Math.round(Math.min(avail, h * ratio));
+            view.innerHTML = `<div class="pane"><span class="label">Left of the line: run ${esc(DATA.against.commit)}. Right: this run. Drag or use the slider.</span>
+<div class="swipe" id="swipe" style="width:${width}px"><img src="${esc(c.picture.shot)}" alt="" style="width:${width}px"><div class="top" style="clip-path:inset(0 ${100 - ui.swipe}% 0 0)"><img src="${esc(c.against.shot)}" alt=""></div><div class="handle" style="left:${ui.swipe}%"></div></div>
+<input type="range" min="0" max="100" value="${ui.swipe}" id="swipe-range" aria-label="Swipe position" style="width:${width}px"></div>`;
+          } else if (mode === "surface") {
+            const other = otherSurface(c);
+            view.innerHTML =
+              single(`${c.surface} ${c.theme} ${c.size}`, c, c.picture.shot, true, avail / 2) +
+              single(
+                `${other.surface} ${other.theme} ${other.size}`,
+                other,
+                other.picture.shot || "",
+                true,
+                avail / 2,
+              );
+          }
+          if (compactStage()) {
+            const target = view.querySelector(".o-finding.selected");
+            if (target) {
+              const rect = target.getBoundingClientRect();
+              const viewport = view.getBoundingClientRect();
+              view.scrollTop =
+                scrollTop + (rect.top + rect.height / 2 - viewport.top - viewport.height / 2);
+            } else view.scrollTop = scrollTop;
+          }
+        };
+
+        const setSwipe = (value) => {
+          ui.swipe = Math.max(0, Math.min(100, value));
+          const box = document.getElementById("swipe");
+          if (!box) return;
+          /** @type {HTMLElement} */ (box.querySelector(".top")).style.clipPath =
+            `inset(0 ${100 - ui.swipe}% 0 0)`;
+          /** @type {HTMLElement} */ (box.querySelector(".handle")).style.left = `${ui.swipe}%`;
+          const range = /** @type {HTMLInputElement} */ (document.getElementById("swipe-range"));
+          if (range) range.value = String(ui.swipe);
+        };
+
+        const siblingLinks = (items, here) =>
+          `<div class="siblings">${items
+            .map(
+              (o) =>
+                `<a href="#/s/${encodeURIComponent(o.key)}${filterQuery()}" class="${o.key === here.key ? "here" : ""}" title="${esc(o.key)}"><div class="t">${o.picture.thumb ? `<img src="${esc(o.picture.thumb)}" alt="" loading="lazy">` : ""}</div><b>${esc(o.state)}</b><span>${esc(o.surface)} ${esc(o.theme)} ${esc(o.size)}</span></a>`,
+            )
+            .join("")}</div>`;
+
+        const renderSide = (c) => {
+          const entries = c.covers.map((id) => DATA.catalogueById[id] || { id, missing: true });
+          const mark = marks[c.key];
+          const items = numberedFindings(c);
+          const findings = items.length
+            ? `<p class="meta">Focus or hover a finding to locate it. Select it to keep the highlight. Overlapping markers are shown one at a time.</p><ol class="finding-list">${items.map(({ finding: f, index }) => `<li><button data-finding="${index}" aria-pressed="${ui.pinnedFinding === index}" ${boxesOf(f).length ? "" : "disabled"}><b class="finding-number ${f.severity}">${index + 1}</b><span>${esc(f.message)}</span></button></li>`).join("")}</ol>`
+            : `<p class="meta">${c.kitMissing ? "No kit.json was written for this capture." : "No findings in this layer."}</p>`;
+          const score = Object.entries(c.scorecard)
+            .map(
+              ([key, counts]) =>
+                `<dt>${esc(checks[key])}</dt><dd>${sevBadges(counts) || "None"}</dd>`,
+            )
+            .join("");
+          const motion = c.motion
+            ? `<section><h3>Motion</h3>${c.motion.video ? `<video src="${esc(c.motion.video)}" controls muted playsinline style="width:100%;border-radius:6px"></video>` : ""}${
+                c.motion.filmstrip.length
+                  ? `<div class="strip">${c.motion.filmstrip.map((f) => `<a href="${esc(f)}" target="_blank"><img src="${esc(f)}" alt="" loading="lazy"></a>`).join("")}</div>`
+                  : ""
+              }<ul>${c.motion.sentences.map((s) => `<li>${esc(s)}</li>`).join("")}</ul></section>`
+            : "";
+          const catalogue = entries.length
+            ? entries
+                .map((e) =>
+                  e.missing
+                    ? `<div class="entry"><span class="mono">${esc(e.id)}</span><p class="meta">Not in the catalogue.</p></div>`
+                    : `<div class="entry"><span class="mono">${esc(e.id)}</span><dl><dt>State</dt><dd>${esc(e.state)}</dd><dt>Cause</dt><dd>${esc(e.cause)}</dd><dt>Reach</dt><dd>${esc(e.reach)}</dd><dt>Source</dt><dd class="mono">${esc(e.source)}</dd><dt>Roles</dt><dd>${esc(e.roles.join(", "))}</dd></dl></div>`,
+                )
+                .join("")
+            : `<p class="meta">This scenario names no catalogue entry.</p>`;
+          $("#side").innerHTML = `<h2>${esc(c.screen)}</h2>
+<div class="state-line">${esc(c.state)}</div>
+${c.shown ? `<p class="meta">Shown, not proven. ${c.shown === "non-specific" ? "The witness also passed on the contrast." : "No contrast was declared."}</p>` : ""}
+<div class="meta">${esc(c.surface)} ${esc(c.theme)} ${esc(c.size)} ${esc(c.role)}</div>
+<div class="meta">${esc(brandLabel(c))} · ${esc(brandDetails(c))}</div>
+<div class="meta">${c.brandLeakCount === undefined ? "Brand leak check not recorded" : `${c.brandLeakCount} upstream brand signals (see kit.json)`}</div>
+${(c.brandFindings ?? []).map((finding) => `<p class="meta">${esc(finding)}</p>`).join("")}
+${c.against ? `<div class="meta">${c.against.share === 0 ? "No pixel changed" : `${pct(c.against.share)} of pixels changed`} since run ${esc(DATA.against.commit)}</div>` : DATA.against ? `<div class="meta">Not in run ${esc(DATA.against.commit)}</div>` : ""}
+<div class="key">${esc(c.key)}</div>
+<section><div class="markbox${mark ? " on" : ""}"><label><input type="checkbox" id="mark" ${mark ? "checked" : ""}> Looks wrong <kbd>x</kbd></label>
+<input type="text" id="mark-note" placeholder="One line: what is wrong" value="${esc(mark ? mark.note : "")}" ${mark ? "" : "hidden"} aria-label="What looks wrong"></div></section>
+<section><h3>${esc(findingOverlays.has(ui.overlay) && ui.overlay !== "findings" ? checks[ui.overlay] : "Findings")}</h3>${findings}</section>
+${c.note ? `<p class="lead">${esc(c.note)}</p>` : ""}
+${c.kitMissing || c.note ? "" : `<section><h3>Scorecard</h3><dl class="screen-score">${score}</dl></section>`}
+${c.sentences.length ? `<section><h3>Measurements</h3><ul>${c.sentences.map((s) => `<li>${esc(s)}</li>`).join("")}</ul></section>` : ""}
+${motion}
+<section><h3>Catalogue</h3>${catalogue}</section>
+<section><h3>Same screen, other states <kbd>↑</kbd> <kbd>↓</kbd></h3>${siblingLinks(screenSiblings(c), c)}</section>
+<section><h3>Same state, other surfaces and themes <kbd>v</kbd></h3>${siblingLinks(variantSiblings(c), c)}</section>`;
+        };
+
+        const renderStageBar = (c) => {
+          const modes = compareModes(c);
+          const has = (name) =>
+            findingOverlays.has(name)
+              ? numberedFindings(c, name).some(({ finding }) => boxesOf(finding).length)
+              : c.overlays[name].length;
+          const at = list.findIndex((o) => o.key === c.key);
+          $("#stage-bar").innerHTML = `<div class="row">${[
+            `<button class="quiet" data-act="close" title="Back to the grid (Esc)">Back</button>`,
+            `<button class="quiet" data-act="prev" title="Previous (←)" aria-label="Previous">‹</button><button class="quiet" data-act="next" title="Next (→)" aria-label="Next">›</button>`,
+            `<span class="num" style="color:var(--muted)">${at >= 0 ? `${at + 1} of ${list.length}` : "outside the filters"}</span>`,
+            `<span class="sep"></span>`,
+            ...modes.map(
+              ([m, label]) =>
+                `<button class="quiet" data-compare="${m}" aria-pressed="${ui.compare === m}">${label}</button>`,
+            ),
+            `<span class="hint"><kbd>c</kbd> compare <kbd>o</kbd> overlays <kbd>?</kbd> keys</span>`,
+          ].join("")}</div><div class="row">${[
+            `<button class="quiet" data-act="overlays" aria-pressed="${ui.overlaysOn && !!c.viewport}" title="Show the kit's marks (o)" ${c.viewport ? "" : "disabled"}>${c.viewport ? "Overlays" : "No kit overlays"}</button>`,
+            ...OVERLAYS.map(
+              ([name, label]) =>
+                `<button class="quiet small" data-overlay="${name}" aria-pressed="${ui.overlay === name && ui.overlaysOn}" ${c.viewport && has(name) && ui.overlaysOn ? "" : "disabled"}>${label}</button>`,
+            ),
+          ].join("")}</div>`;
+        };
+
+        const details = new Map();
+        const loadDetails = (capture) => {
+          if (details.has(capture.key)) return details.get(capture.key);
+          const load = new Promise((resolve, reject) => {
+            const script = document.createElement("script");
+            script.src = capture.detail;
+            script.onload = () => {
+              const data = script.captureDetails;
+              script.remove();
+              if (data) resolve(data);
+              else reject(new Error("Missing capture details"));
+            };
+            script.onerror = () => {
+              script.remove();
+              reject(new Error("Capture details could not be read"));
+            };
+            document.head.append(script);
+          });
+          details.set(capture.key, load);
+          if (details.size > 32) details.delete(details.keys().next().value);
+          load.catch(() => {
+            if (details.get(capture.key) === load) details.delete(capture.key);
+          });
+          return load;
+        };
+        let current = null;
+        let detailRequest = 0;
+        const openDetail = (key) => go(`/s/${encodeURIComponent(key)}`);
+        const renderDetail = async () => {
+          const request = ++detailRequest;
+          let c = BY_KEY.get(route.key);
+          if (!c) {
+            $("#detail").hidden = false;
+            $("#side").innerHTML =
+              `<p class="meta">No capture is called ${esc(route.key)} in this run.</p>`;
+            $("#stage-view").innerHTML = "";
+            $("#stage-bar").innerHTML = `<button class="quiet" data-act="close">Back</button>`;
+            return;
+          }
+          if (c.detail) {
+            $("#detail").hidden = false;
+            if (current?.key !== c.key) {
+              current = null;
+              $("#stage-bar").innerHTML = '<button class="quiet" data-act="close">Back</button>';
+              $("#side").innerHTML = '<p role="status">Loading measurements…</p>';
+              $("#stage-view").innerHTML = "";
+            }
+            try {
+              c = { ...c, ...(await loadDetails(c)) };
+            } catch {
+              if (route.view === "detail" && request === detailRequest)
+                $("#side").innerHTML =
+                  "<p>Could not load this capture’s measurements. Rebuild the gallery and try again.</p>";
+              return;
+            }
+            if (route.view !== "detail" || request !== detailRequest) return;
+          }
+          if (current?.key !== c.key) {
+            ui.pinnedFinding = ui.hoverFinding = null;
+            ui.overlay = "findings";
+          }
+          current = c;
+          const at = list.findIndex((o) => o.key === c.key);
+          if (at >= 0) ui.focus = at;
+          if (!compareModes(c).some(([m]) => m === ui.compare)) ui.compare = "single";
+          $("#detail").hidden = false;
+          renderStageBar(c);
+          renderSide(c);
+          requestAnimationFrame(() => renderStage(c));
+        };
+        const rerenderDetail = () => {
+          if (!current) return;
+          renderStageBar(current);
+          renderStage(current);
+        };
+
+        $("#stage-bar").addEventListener("click", (event) => {
+          const el = /** @type {HTMLElement} */ (event.target).closest("button");
+          if (!el) return;
+          if (el.dataset.act === "close") return closeDetail();
+          if (!current) return;
+          if (el.dataset.act === "prev") return step(-1);
+          if (el.dataset.act === "next") return step(1);
+          if (el.dataset.act === "overlays") ui.overlaysOn = !ui.overlaysOn;
+          if (el.dataset.overlay) {
+            ui.overlay = el.dataset.overlay;
+            ui.pinnedFinding = ui.hoverFinding = null;
+            renderSide(current);
+          }
+          if (el.dataset.compare) ui.compare = el.dataset.compare;
+          rerenderDetail();
+        });
+        $("#stage-view").addEventListener("input", (event) => {
+          const el = /** @type {HTMLInputElement} */ (event.target);
+          if (el.id === "swipe-range") setSwipe(Number(el.value));
+        });
+        $("#stage-view").addEventListener("pointermove", (event) => {
+          const box = /** @type {HTMLElement} */ (event.target).closest("#swipe");
+          if (!box || (event.buttons === 0 && event.pointerType !== "mouse")) return;
+          const rect = box.getBoundingClientRect();
+          setSwipe(((event.clientX - rect.left) / rect.width) * 100);
+        });
+        const findingButton = (event) => event.target.closest("[data-finding]:not(:disabled)");
+        for (const start of ["pointerover", "focusin"])
+          $("#side").addEventListener(start, (event) => {
+            const button = findingButton(event);
+            if (!button || !current) return;
+            ui.hoverFinding = Number(button.dataset.finding);
+            renderStage(current);
+          });
+        for (const end of ["pointerout", "focusout"])
+          $("#side").addEventListener(end, (event) => {
+            const button = findingButton(event);
+            if (!button || !current || button.contains(event.relatedTarget)) return;
+            ui.hoverFinding = null;
+            renderStage(current);
+          });
+        $("#side").addEventListener("click", (event) => {
+          const button = findingButton(event);
+          if (!button || !current) return;
+          const index = Number(button.dataset.finding);
+          ui.pinnedFinding = ui.pinnedFinding === index ? null : index;
+          ui.hoverFinding = null;
+          ui.overlaysOn = true;
+          if (ui.compare === "diff" || ui.compare === "swipe") ui.compare = "single";
+          for (const one of $("#side").querySelectorAll("[data-finding]"))
+            one.setAttribute(
+              "aria-pressed",
+              String(Number(one.dataset.finding) === ui.pinnedFinding),
+            );
+          renderStageBar(current);
+          renderStage(current);
+        });
+        $("#side").addEventListener("change", (event) => {
+          const el = /** @type {HTMLInputElement} */ (event.target);
+          if (el.id === "mark" && current) {
+            toggleMark(current.key);
+            renderSide(current);
+            if (marks[current.key])
+              /** @type {HTMLInputElement} */ (document.getElementById("mark-note")).focus();
+          }
+        });
+        $("#side").addEventListener("input", (event) => {
+          const el = /** @type {HTMLInputElement} */ (event.target);
+          if (el.id === "mark-note" && current && marks[current.key]) {
+            marks[current.key].note = el.value;
+            localStorage.setItem(MARKS_KEY, JSON.stringify(marks));
+          }
+        });
+
+        const closeDetail = () => go("/");
+        const step = (delta) => {
+          if (list.length === 0 || !current) return;
+          const at = list.findIndex((o) => o.key === current.key);
+          const next = list[(Math.max(0, at) + delta + list.length) % list.length];
+          go(`/s/${encodeURIComponent(next.key)}`, true);
+        };
+        const stepScreen = (delta) => {
+          if (!current) return;
+          const items = screenSiblings(current);
+          const at = items.findIndex((o) => o.scenario === current.scenario);
+          const target = items[(at + delta + items.length) % items.length];
+          const exact = ALL.find((o) => o.scenario === target.scenario && sameVariant(o, current));
+          go(`/s/${encodeURIComponent((exact || target).key)}`, true);
+        };
+        const stepVariant = (delta) => {
+          if (!current) return;
+          const items = variantSiblings(current);
+          const at = items.findIndex((o) => o.key === current.key);
+          go(
+            `/s/${encodeURIComponent(items[(at + delta + items.length) % items.length].key)}`,
+            true,
+          );
+        };
+
+        const sortRows = (rows, sort, get) =>
+          rows.slice().sort((a, b) => {
+            const x = get(a, sort.key);
+            const y = get(b, sort.key);
+            return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * sort.dir;
+          });
+        const th = (label, key, sort, table, numeric = false) =>
+          `<th class="${numeric ? "n" : ""}" ${sort.key === key ? `aria-sort="${sort.dir > 0 ? "ascending" : "descending"}"` : ""}><button data-sort="${key}" data-table="${table}">${label}${sort.key === key ? (sort.dir > 0 ? " ↑" : " ↓") : ""}</button></th>`;
+        const total = (counts) => counts.high + counts.medium + counts.low;
+        const renderScores = () => {
+          const scores = DATA.scores;
+          const check = route.params.get("check");
+          const checkKey = scores.checks.some((c) => c.key === check) ? check : null;
+          const sort = ui.scoreSort;
+          const findCounts = (c) => (checkKey ? c.scorecard[checkKey] : c.counts);
+          const score = (c, key) => {
+            if (key === "screen") return c.screen;
+            if (c.kitMissing || c.note) return -1;
+            const counts = findCounts(c);
+            return counts[key];
+          };
+          const ranked =
+            sort.key === "worst"
+              ? [...ALL].sort((a, b) => {
+                  const unscored =
+                    Number(a.kitMissing || !!a.note) - Number(b.kitMissing || !!b.note);
+                  if (unscored) return unscored;
+                  const x = findCounts(a),
+                    y = findCounts(b);
+                  return sort.dir * (x.high - y.high || x.medium - y.medium || x.low - y.low);
+                })
+              : sortRows(ALL, sort, score);
+          const page = paged(ranked, "scorePage");
+          $("#page").innerHTML = `<h2>Scorecards</h2>
+<p class="lead">${scores.measured} measured captures across ${scores.screens} screens. A screen counts once per surface in the run summary, even when several poses flag it.</p>
+<h3>Run summary</h3>
+<div class="score-table"><table class="data num"><thead><tr><th>Check</th><th class="n">Screens flagged</th><th class="n">Captures flagged</th><th>Findings by severity</th></tr></thead><tbody>
+${scores.checks.map((c) => `<tr><td><button class="quiet small" data-check="${esc(c.key)}" aria-pressed="${checkKey === c.key}">${esc(c.label)}</button></td><td class="n">${c.screens} / ${scores.screens}</td><td class="n">${c.captures}</td><td>${sevBadges(c.counts) || "None"}</td></tr>`).join("")}
+</tbody></table></div>
+<h3>Primary placement</h3>
+<p class="lead">Groups with one primary. Counts show occurrences and the number of distinct screens. Compare first and last to see whether placement is consistent.</p>
+<div class="score-table"><table class="data num"><thead><tr><th>Group direction</th><th class="n">First</th><th class="n">Middle</th><th class="n">Last</th></tr></thead><tbody>
+${scores.order.map((c) => `<tr><td>${esc(c.axis)}</td><td class="n">${c.first} <span class="meta">(${c.firstScreens} ${c.firstScreens === 1 ? "screen" : "screens"})</span></td><td class="n">${c.middle} <span class="meta">(${c.middleScreens} ${c.middleScreens === 1 ? "screen" : "screens"})</span></td><td class="n">${c.last} <span class="meta">(${c.lastScreens} ${c.lastScreens === 1 ? "screen" : "screens"})</span></td></tr>`).join("")}
+</tbody></table></div>
+${page.toolbar}
+<h3>${checkKey ? esc(checks[checkKey]) + " by capture" : "All findings by capture"}${checkKey ? ' <button class="quiet small" data-check="">Clear check</button>' : ""}</h3>
+<div class="score-table"><table class="data num"><thead><tr>${th("Screen", "screen", sort, "score")}<th>Pose</th>${th("Worst first", "worst", sort, "score", true)}${th("High", "high", sort, "score", true)}${th("Medium", "medium", sort, "score", true)}${th("Low", "low", sort, "score", true)}</tr></thead><tbody>
+${page.rows
+  .map((c) => {
+    const counts = findCounts(c);
+    return `<tr><td><a href="#/s/${encodeURIComponent(c.key)}">${esc(c.screen)}</a></td><td>${esc([c.surface, c.theme, c.size].join(" "))}</td>${c.note ? `<td colspan="4">${esc(c.note)}</td>` : c.kitMissing ? '<td colspan="4">Not measured</td>' : `<td class="n">${total(counts)}</td><td class="n">${counts.high}</td><td class="n">${counts.medium}</td><td class="n">${counts.low}</td>`}</tr>`;
+  })
+  .join("")}
+</tbody></table></div>`;
+        };
+        const renderCoverage = () => {
+          const rows = DATA.coverage.rows;
+          const missing = rows.filter((r) => r.captures === 0).length;
+          const totals = DATA.coverage.totals;
+          const onlyMissing = route.params.get("missing") === "1";
+          const screenGet = (s, k) => (k === "missing" ? s.entries - s.captured : s[k]);
+          const screens = sortRows(DATA.coverage.screens, ui.screensSort, screenGet);
+          const entryGet = (r, k) =>
+            k === "captures" ? r.captures : k === "roles" ? r.entry.roles.join(", ") : r.entry[k];
+          const shown = sortRows(
+            rows.filter((r) => !onlyMissing || r.captures === 0),
+            ui.coverageSort,
+            entryGet,
+          );
+          const failed = DATA.failed;
+          const failPage = paged(failed, "failurePage");
+          const entryPage = paged(shown, "entryPage");
+          $("#page").innerHTML = `<h2>Coverage</h2>
+<p class="lead num">${rows.length.toLocaleString()} catalogue entries. Proven counts refer only to ${esc(DATA.coverage.run ?? "this run")} and require four measured branded poses with the required controls. Shown means there is a measured ordinary-state picture, not proof. Authored and executable describe the current recipes, not pictures. ${failed.length ? `${failed.length} requested poses were not accepted.` : ""}${
+            DATA.coverage.unknownCovers.length
+              ? ` ${DATA.coverage.unknownCovers.length} catalogue ids named by scenarios do not exist: ${esc(DATA.coverage.unknownCovers.join(", "))}.`
+              : ""
+          }</p>
+${rows.length === 0 ? `<p class="lead">No catalogue was found. For a historical or custom inventory, pass <span class="mono">--catalogue &lt;dir&gt;</span> with its catalogue directory.</p>` : ""}
+<h2>By surface and role</h2>
+<div class="score-table"><table class="data num coverage-tiers"><thead><tr><th class="tier-wide">Product</th><th class="tier-wide">Surface</th><th class="tier-wide">Role</th><th class="tier-compact">Surface and role</th><th class="n" aria-label="Catalogued"><span class="tier-full-label">Catalogued</span><span class="tier-short-label" title="Catalogued">All</span></th><th class="n" aria-label="Authored"><span class="tier-full-label">Authored</span><span class="tier-short-label" title="Authored">Auth.</span></th><th class="n" aria-label="Executable"><span class="tier-full-label">Executable</span><span class="tier-short-label" title="Executable">Exec.</span></th><th class="n">Shown</th><th class="n">Proven</th></tr></thead><tbody>
+${totals.map((r) => `<tr><td class="tier-wide">${esc(r.product)}</td><td class="tier-wide">${esc(r.surface)}</td><td class="tier-wide">${esc(r.role)}</td><td class="tier-compact">${esc(r.surface)} · ${esc(r.role)}<small>${esc(r.product)}</small></td><td class="n">${r.catalogued}</td><td class="n">${r.authored}</td><td class="n">${r.executable}</td><td class="n">${r.shown}</td><td class="n">${r.proven}</td></tr>`).join("")}
+</tbody></table></div>
+<h2>Pictures by screen</h2>
+<p class="lead">${(rows.length - missing).toLocaleString()} entries have at least one picture. One picture is not proof.</p>
+<table class="data num"><thead><tr>${th("Screen", "screen", ui.screensSort, "screens")}${th("Surface", "surface", ui.screensSort, "screens")}${th("Entries", "entries", ui.screensSort, "screens", true)}${th("With pictures", "captured", ui.screensSort, "screens", true)}${th("Missing", "missing", ui.screensSort, "screens", true)}</tr></thead><tbody>
+${screens.map((s) => `<tr class="${s.captured < s.entries ? "missing" : ""}"><td>${esc(s.screen)}</td><td>${esc(s.surface)}</td><td class="n">${s.entries}</td><td class="n">${s.captured}</td><td class="n${s.captured < s.entries ? " miss" : ""}">${s.entries - s.captured}</td></tr>`).join("")}
+</tbody></table>
+${failed.length ? `<h2>Poses not accepted</h2>${failPage.toolbar}<table class="data"><thead><tr><th>Scenario</th><th>Variant</th><th>Status</th><th>Reason</th></tr></thead><tbody>${failPage.rows.map((f) => `<tr class="missing"><td class="mono">${esc(f.scenario)}</td><td>${esc([f.surface, f.theme, f.size].filter(Boolean).join(" "))}</td><td>${esc(f.status ?? "failed")}</td><td>${esc(f.error)}</td></tr>`).join("")}</tbody></table>` : ""}
+<h2>Entries</h2>${entryPage.toolbar}
+<div class="toolbar"><label><input type="checkbox" id="only-missing" ${onlyMissing ? "checked" : ""}> Only entries with no capture</label><span class="num" style="color:var(--muted)">${shown.length} shown</span></div>
+<table class="data"><thead><tr>${th("Entry", "id", ui.coverageSort, "entries")}${th("Surface", "surface", ui.coverageSort, "entries")}${th("Screen", "screen", ui.coverageSort, "entries")}${th("State", "state", ui.coverageSort, "entries")}${th("Roles", "roles", ui.coverageSort, "entries")}${th("Source", "source", ui.coverageSort, "entries")}${th("Pictures", "captures", ui.coverageSort, "entries", true)}</tr></thead><tbody>
+${entryPage.rows
+  .map(
+    (r) =>
+      `<tr class="${r.captures === 0 ? "missing" : ""}"><td class="mono">${r.captures ? `<a href="#/?q=${encodeURIComponent(r.entry.id)}">${esc(r.entry.id)}</a>` : esc(r.entry.id)}</td><td>${esc(r.entry.surface)}</td><td>${esc(r.entry.screen)}</td><td>${esc(r.entry.state)}</td><td>${esc(r.entry.roles.join(", "))}</td><td class="mono">${esc(r.entry.source)}</td><td class="n num${r.captures === 0 ? " miss" : ""}">${r.captures}</td></tr>`,
+  )
+  .join("")}
+</tbody></table>`;
+        };
+        $("#page").addEventListener("click", (event) => {
+          const pager = event.target.closest("[data-page]");
+          if (pager) {
+            setParam(pager.dataset.page, pager.dataset.next);
+            if (route.view === "scores") renderScores();
+            else renderCoverage();
+            document.querySelector(`[data-page="${pager.dataset.page}"]:not([disabled])`)?.focus();
+            return;
+          }
+          const filter = event.target.closest("[data-check]");
+          if (filter && route.view === "scores") {
+            const key = filter.dataset.check;
+            setParam("check", route.params.get("check") === key ? "" : key);
+            renderScores();
+            return;
+          }
+          const el = /** @type {HTMLElement} */ (event.target).closest("[data-sort]");
+          if (!el) return;
+          const score = el.dataset.table === "score";
+          const sort = score
+            ? ui.scoreSort
+            : el.dataset.table === "screens"
+              ? ui.screensSort
+              : ui.coverageSort;
+          if (sort.key === el.dataset.sort) sort.dir *= -1;
+          else {
+            sort.key = el.dataset.sort || "";
+            sort.dir = score && sort.key !== "screen" ? -1 : 1;
+          }
+          if (score) renderScores();
+          else renderCoverage();
+        });
+
+        const markedList = () =>
+          Object.entries(marks)
+            .map(([key, m]) => ({ key, note: m.note, at: m.at, c: BY_KEY.get(key) }))
+            .sort((a, b) => a.key.localeCompare(b.key));
+        const exportJson = () =>
+          JSON.stringify(
+            {
+              run: DATA.run.commit,
+              exportedAt: new Date().toISOString(),
+              marks: markedList().map(({ key, note, at, c }) => ({
+                key,
+                note,
+                markedAt: at,
+                ...(c
+                  ? {
+                      scenario: c.scenario,
+                      screen: c.screen,
+                      state: c.state,
+                      surface: c.surface,
+                      theme: c.theme,
+                      size: c.size,
+                      role: c.role,
+                      covers: c.covers,
+                      shot: c.picture.shot,
+                    }
+                  : {}),
+              })),
+            },
+            null,
+            2,
+          );
+        const exportMarkdown = () =>
+          [
+            `# Looks wrong: run ${DATA.run.commit}`,
+            "",
+            ...markedList().map(({ key, note, c }) =>
+              c
+                ? `- \`${key}\`: ${c.screen}, ${c.state} (${c.surface} ${c.theme} ${c.size}, ${c.role})${note ? `: ${note}` : ""}`
+                : `- \`${key}\`${note ? `: ${note}` : ""}`,
+            ),
+            "",
+          ].join("\n");
+        const download = (name, text, type) => {
+          const url = URL.createObjectURL(new Blob([text], { type }));
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = name;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        };
+        const renderMarks = () => {
+          const items = markedList();
+          $("#page").innerHTML = `<h2>Marked as looking wrong</h2>
+<p class="lead">Marks stay in this browser for run ${esc(DATA.run.commit)}. Export them to hand the verdicts back.</p>
+<div class="toolbar"><button class="quiet" data-act="json" ${items.length ? "" : "disabled"}>Download JSON</button><button class="quiet" data-act="md" ${items.length ? "" : "disabled"}>Download Markdown</button><button class="quiet" data-act="copy" ${items.length ? "" : "disabled"}>Copy Markdown</button><span class="spacer"></span><button class="quiet" data-act="clear" ${items.length ? "" : "disabled"}>Clear all marks</button></div>
+${items.length === 0 ? `<p class="lead">Nothing is marked yet. Open a capture and press <kbd>x</kbd>, or press <kbd>x</kbd> on a focused cell in the grid.</p>` : ""}
+<div class="marks">${items
+            .map(
+              ({ key, note, c }) =>
+                `<div class="mark-row"><a class="t" href="#/s/${encodeURIComponent(key)}">${c && c.picture.thumb ? `<img src="${esc(c.picture.thumb)}" alt="" loading="lazy">` : ""}</a><div><div><b>${esc(c ? `${c.screen}, ${c.state}` : key)}</b></div><div class="mono" style="color:var(--muted)">${esc(key)}</div><input type="text" data-note="${esc(key)}" value="${esc(note)}" placeholder="One line: what is wrong" aria-label="Note for ${esc(key)}"></div><button class="quiet" data-unmark="${esc(key)}">Unmark</button></div>`,
+            )
+            .join("")}</div>`;
+        };
+        $("#page").addEventListener("click", (event) => {
+          const el = /** @type {HTMLElement} */ (event.target).closest("button");
+          if (!el || route.view !== "marks") return;
+          if (el.dataset.act === "json")
+            download(`looks-wrong-${DATA.run.commit}.json`, exportJson(), "application/json");
+          if (el.dataset.act === "md")
+            download(`looks-wrong-${DATA.run.commit}.md`, exportMarkdown(), "text/markdown");
+          if (el.dataset.act === "copy")
+            navigator.clipboard.writeText(exportMarkdown()).then(() => (el.textContent = "Copied"));
+          if (
+            el.dataset.act === "clear" &&
+            confirm(
+              `Clear all ${Object.keys(marks).length} marks for this run? Export them first if you need them.`,
+            )
+          ) {
+            marks = {};
+            saveMarks();
+            renderMarks();
+          }
+          if (el.dataset.unmark) {
+            delete marks[el.dataset.unmark];
+            saveMarks();
+            renderMarks();
+          }
+        });
+        $("#page").addEventListener("input", (event) => {
+          const el = /** @type {HTMLInputElement} */ (event.target);
+          const key = el.dataset.note;
+          if (key && marks[key]) {
+            marks[key].note = el.value;
+            localStorage.setItem(MARKS_KEY, JSON.stringify(marks));
+          }
+        });
+        $("#page").addEventListener("change", (event) => {
+          const el = /** @type {HTMLInputElement} */ (event.target);
+          if (el.id === "only-missing") {
+            setParam("missing", el.checked ? "1" : "");
+            renderCoverage();
+          }
+        });
+
+        const applyTheme = (theme) => {
+          if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+          else delete document.documentElement.dataset.theme;
+          $("#theme").textContent =
+            theme === "light" ? "Light" : theme === "dark" ? "Dark" : "Auto";
+        };
+        applyTheme(localStorage.getItem(THEME_KEY) || "auto");
+        $("#theme").addEventListener("click", () => {
+          const order = ["auto", "light", "dark"];
+          const next = order[(order.indexOf(localStorage.getItem(THEME_KEY) || "auto") + 1) % 3];
+          localStorage.setItem(THEME_KEY, next);
+          applyTheme(next);
+        });
+        $("#keys-open").addEventListener("click", () =>
+          /** @type {HTMLDialogElement} */ ($("#keys")).showModal(),
+        );
+
+        document.addEventListener("keydown", (event) => {
+          const target = /** @type {HTMLElement} */ (event.target);
+          const typing = target.matches("input[type=text], input[type=search], textarea, select");
+          if (event.metaKey || event.ctrlKey || event.altKey) return;
+          if (typing) {
+            if (event.key === "Escape") target.blur();
+            if (event.key === "Enter" && target.id === "mark-note") target.blur();
+            return;
+          }
+          if ($("#keys").hasAttribute("open")) return;
+          const k = event.key;
+          if (k === "?") {
+            /** @type {HTMLDialogElement} */ ($("#keys")).showModal();
+            return;
+          }
+          if (route.view === "grid") {
+            const dirs = {
+              ArrowLeft: "left",
+              ArrowRight: "right",
+              ArrowUp: "up",
+              ArrowDown: "down",
+            };
+            if (dirs[k]) {
+              event.preventDefault();
+              moveFocus(dirs[k]);
+            } else if (k === "Enter" && list[ui.focus] && !target.closest(".cell, a, button")) {
+              event.preventDefault();
+              openDetail(list[ui.focus].key);
+            } else if (k === "/") {
+              event.preventDefault();
+              /** @type {HTMLInputElement} */ ($("#q")).focus();
+            } else if (k === "x" && list[ui.focus]) {
+              toggleMark(list[ui.focus].key);
+              drawVisible(true);
+            }
+            return;
+          }
+          if (route.view !== "detail" || !current) return;
+          if (k === "Escape") closeDetail();
+          else if (k === "ArrowLeft") step(-1);
+          else if (k === "ArrowRight") step(1);
+          else if (k === "ArrowUp") stepScreen(-1);
+          else if (k === "ArrowDown") stepScreen(1);
+          else if (k === "v") stepVariant(1);
+          else if (k === "V") stepVariant(-1);
+          else if (k === "o") {
+            ui.overlaysOn = !ui.overlaysOn;
+            rerenderDetail();
+          } else if (k === "c") {
+            const modes = compareModes(current).map(([m]) => m);
+            ui.compare = modes[(modes.indexOf(ui.compare) + 1) % modes.length];
+            rerenderDetail();
+          } else if (k === "x") {
+            toggleMark(current.key);
+            renderSide(current);
+            if (marks[current.key]) {
+              event.preventDefault();
+              /** @type {HTMLInputElement} */ (document.getElementById("mark-note")).focus();
+            }
+          } else return;
+          event.preventDefault();
+        });
+
+        const onRoute = () => {
+          const prev = route.view;
+          route = parseHash();
+          refilter();
+          renderTabs();
+          renderFilters();
+          $("#detail").hidden = route.view !== "detail";
+          $("#scroller").hidden = route.view !== "grid" && route.view !== "detail";
+          $("#page").hidden = !["coverage", "marks", "scores"].includes(route.view);
+          if (route.view === "detail") renderDetail();
+          else current = null;
+          if (route.view === "grid") {
+            renderGrid(false);
+            if (prev === "detail") moveFocus("none");
+          }
+          if (route.view === "coverage") renderCoverage();
+          if (route.view === "scores") renderScores();
+          if (route.view === "marks") renderMarks();
+        };
+        window.addEventListener("hashchange", onRoute);
+        window.addEventListener("resize", () => {
+          if (route.view === "detail" && current) renderStage(current);
+        });
+        window.addEventListener("storage", (event) => {
+          if (event.key === MARKS_KEY) {
+            marks = loadMarks();
+            onRoute();
+          }
+        });
+        onRoute();
+      })();
+    </script>
+  </body>
+</html>

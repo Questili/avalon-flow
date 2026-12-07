@@ -1,0 +1,3592 @@
+[
+  {
+    "method": "agentFeedback.answerRequest",
+    "stream": false,
+    "errors": ["AgentFeedbackRequestError", "EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "agentSessions.import",
+    "stream": false,
+    "errors": [
+      "AgentSessionImportProjectChangedError",
+      "AgentSessionImportProjectNotFoundError",
+      "AgentSessionScanError",
+      "EnvironmentAuthorizationError"
+    ]
+  },
+  {
+    "method": "agentSessions.scan",
+    "stream": false,
+    "errors": ["AgentSessionScanError", "EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "assets.createUrl",
+    "stream": false,
+    "errors": [
+      "AssetAttachmentNotFoundError",
+      "AssetGitHubMediaUrlValidationError",
+      "AssetPreviewTypeValidationError",
+      "AssetProjectFaviconInspectionError",
+      "AssetProjectFaviconNotFoundError",
+      "AssetProjectFaviconResolutionError",
+      "AssetSigningKeyLoadError",
+      "AssetWorkspaceAssetInspectionError",
+      "AssetWorkspaceAssetNotFoundError",
+      "AssetWorkspaceContextNotFoundError",
+      "AssetWorkspaceContextResolutionError",
+      "AssetWorkspacePathValidationError",
+      "AssetWorkspaceResolutionError",
+      "AssetWorkspaceRootNormalizationError",
+      "EnvironmentAuthorizationError"
+    ]
+  },
+  {
+    "method": "assets.persistChatAttachments",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "PersistChatAttachmentsError"]
+  },
+  {
+    "method": "attachments.createUploadUrl",
+    "stream": false,
+    "errors": ["AttachmentUploadSigningKeyError", "EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "attachments.delete",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "cloud.getRelayClientStatus",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "cloud.installRelayClient",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "RelayClientInstallFailedError"]
+  },
+  {
+    "method": "device.action",
+    "stream": false,
+    "errors": [
+      "DeviceActionUnavailableError",
+      "DeviceBootError",
+      "DeviceHostUnavailableError",
+      "DeviceNotFoundError",
+      "DeviceOperationError",
+      "DevicePlatformUnavailableError",
+      "EnvironmentAuthorizationError"
+    ]
+  },
+  {
+    "method": "device.close",
+    "stream": false,
+    "errors": [
+      "DeviceActionUnavailableError",
+      "DeviceBootError",
+      "DeviceHostUnavailableError",
+      "DeviceNotFoundError",
+      "DeviceOperationError",
+      "DevicePlatformUnavailableError",
+      "EnvironmentAuthorizationError"
+    ]
+  },
+  {
+    "method": "device.configure",
+    "stream": false,
+    "errors": [
+      "DeviceActionUnavailableError",
+      "DeviceBootError",
+      "DeviceHostUnavailableError",
+      "DeviceNotFoundError",
+      "DeviceOperationError",
+      "DevicePlatformUnavailableError",
+      "EnvironmentAuthorizationError"
+    ]
+  },
+  {
+    "method": "device.detail",
+    "stream": false,
+    "errors": [
+      "DeviceActionUnavailableError",
+      "DeviceBootError",
+      "DeviceHostUnavailableError",
+      "DeviceNotFoundError",
+      "DeviceOperationError",
+      "DevicePlatformUnavailableError",
+      "EnvironmentAuthorizationError"
+    ]
+  },
+  {
+    "method": "device.easAccount",
+    "stream": false,
+    "errors": ["DeviceEasAccountError", "EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "device.list",
+    "stream": false,
+    "errors": [
+      "DeviceActionUnavailableError",
+      "DeviceBootError",
+      "DeviceHostUnavailableError",
+      "DeviceNotFoundError",
+      "DeviceOperationError",
+      "DevicePlatformUnavailableError",
+      "EnvironmentAuthorizationError"
+    ]
+  },
+  {
+    "method": "device.open",
+    "stream": false,
+    "errors": [
+      "DeviceActionUnavailableError",
+      "DeviceBootError",
+      "DeviceHostUnavailableError",
+      "DeviceNotFoundError",
+      "DeviceOperationError",
+      "DevicePlatformUnavailableError",
+      "EnvironmentAuthorizationError"
+    ]
+  },
+  {
+    "method": "device.shutdown",
+    "stream": false,
+    "errors": [
+      "DeviceActionUnavailableError",
+      "DeviceBootError",
+      "DeviceHostUnavailableError",
+      "DeviceNotFoundError",
+      "DeviceOperationError",
+      "DevicePlatformUnavailableError",
+      "EnvironmentAuthorizationError"
+    ]
+  },
+  {
+    "method": "device.simlockIdentity",
+    "stream": false,
+    "errors": ["DeviceSimlockIdentityError", "EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "device.testHost",
+    "stream": false,
+    "errors": [
+      "DeviceActionUnavailableError",
+      "DeviceBootError",
+      "DeviceHostUnavailableError",
+      "DeviceNotFoundError",
+      "DeviceOperationError",
+      "DevicePlatformUnavailableError",
+      "EnvironmentAuthorizationError"
+    ]
+  },
+  {
+    "method": "filesystem.browse",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "FilesystemBrowseError"]
+  },
+  {
+    "method": "filesystem.getMetadata",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "git.preparePullRequestThread",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "GitCommandError",
+      "GitManagerError",
+      "GitPullRequestMaterializationError",
+      "SourceControlProviderError",
+      "TextGenerationError"
+    ]
+  },
+  {
+    "method": "git.resolvePullRequest",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "GitCommandError",
+      "GitManagerError",
+      "GitPullRequestMaterializationError",
+      "SourceControlProviderError",
+      "TextGenerationError"
+    ]
+  },
+  {
+    "method": "git.runStackedAction",
+    "stream": true,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "GitCommandError",
+      "GitManagerError",
+      "GitPullRequestMaterializationError",
+      "SourceControlProviderError",
+      "TextGenerationError"
+    ]
+  },
+  {
+    "method": "guestShare.create",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "GuestShareCreateError"]
+  },
+  {
+    "method": "issues.candidates",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "IssueOperationError", "IssueUnavailableError"]
+  },
+  {
+    "method": "issues.comment",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "IssueOperationError", "IssueUnavailableError"]
+  },
+  {
+    "method": "issues.comments",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "IssueOperationError", "IssueUnavailableError"]
+  },
+  {
+    "method": "issues.create",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "IssueOperationError", "IssueUnavailableError"]
+  },
+  {
+    "method": "issues.detail",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "IssueOperationError", "IssueUnavailableError"]
+  },
+  {
+    "method": "issues.linkedThreads",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "IssueOperationError", "IssueUnavailableError"]
+  },
+  {
+    "method": "issues.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "IssueOperationError", "IssueUnavailableError"]
+  },
+  {
+    "method": "issues.react",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "IssueOperationError", "IssueUnavailableError"]
+  },
+  {
+    "method": "issues.setState",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "IssueOperationError", "IssueUnavailableError"]
+  },
+  {
+    "method": "issues.templates",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "IssueOperationError", "IssueUnavailableError"]
+  },
+  {
+    "method": "issues.update",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "IssueOperationError", "IssueUnavailableError"]
+  },
+  {
+    "method": "issueTrackers.bindProject",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "IssueTrackerConnectionError"]
+  },
+  {
+    "method": "issueTrackers.connect",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "IssueTrackerConnectionError"]
+  },
+  {
+    "method": "issueTrackers.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "IssueTrackerConnectionError"]
+  },
+  {
+    "method": "kin.access.me",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.agents.defaults",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.agents.defaults.set",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.app.builds",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.app.requirement",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.approvals.challenge",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinApprovalError"]
+  },
+  {
+    "method": "kin.approvals.get",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinApprovalError"]
+  },
+  {
+    "method": "kin.approvals.keyChallenge",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinApprovalError"]
+  },
+  {
+    "method": "kin.approvals.list",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "KinApprovalError"]
+  },
+  {
+    "method": "kin.approvals.listKeys",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinApprovalError"]
+  },
+  {
+    "method": "kin.approvals.registerKey",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinApprovalError"]
+  },
+  {
+    "method": "kin.approvals.reject",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinApprovalError"]
+  },
+  {
+    "method": "kin.approvals.revokeKey",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinApprovalError"]
+  },
+  {
+    "method": "kin.approvals.submitGrant",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinApprovalError"]
+  },
+  {
+    "method": "kin.asks.dismissAll",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.asks.get",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.audit.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinApprovalError"]
+  },
+  {
+    "method": "kin.audit.verify",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinApprovalError"]
+  },
+  {
+    "method": "kin.bankSenders.add",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.bankSenders.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.bankSenders.remove",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.bills.add",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.bills.addAnyway",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.bills.dismiss",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.bills.keepEntered",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.bills.keepRead",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinBillsKeepReadChanged", "KinChatError"]
+  },
+  {
+    "method": "kin.bills.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.bills.readAgain",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.billSenders.add",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.billSenders.approve",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.billSenders.decline",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.billSenders.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.billSenders.readSince",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.billSenders.remove",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.blocks.recent",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.blocks.top",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.briefs.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.briefs.save",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.budget.get",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.budget.set",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.chat.history",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.chat.members",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.chat.pin",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.chat.pins",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.chat.subscribe",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.chat.unpin",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.chat.working",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.chats.clear",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.chats.createDirect",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.chats.mute",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.chats.pin",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.chats.subscribe",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.chats.withPerson",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.checkIns.act",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.checkIns.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.checkIns.save",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.companySettings.get",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.companySettings.set",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.acceptToolChanges",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.add",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.calls",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.get",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.mine",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.mineCalendar",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.mineRemove",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.mineSignInFinish",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.mineSignInStart",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.moveMailbox",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.refreshTools",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.remove",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.saveEdited",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.sendEdited",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.setKey",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.setReach",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.setSendFrom",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.setSignInClient",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.setToolModes",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.signInFinish",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.signInStart",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.connections.update",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.clearRecipeLabel",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.delete",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.diff",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.editSection",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.file",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.get",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.history",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.label",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.labelRecipe",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.readers",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.recipes",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.render",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.restore",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.sendUp",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.setDefaultRecipe",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.startWhatWeSell",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.subscribe",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.docs.undoRecipe",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.activity",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.check",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.chips",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.copy",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.emptyTrash",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.get",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.label",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.makeFolder",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.move",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.reach",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.rename",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.restore",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.search",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.setAudience",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.subscribe",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.trash",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.undo",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.files.upload",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.github.app.create",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.github.app.disconnect",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.github.app.hook.allow",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.github.app.look",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.github.app.repos.set",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.github.connect.cancel",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.github.connect.start",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.github.connect.status",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.github.disconnect",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.github.guard.set",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.github.repos",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.github.repos.set",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.goals.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.goals.save",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.groups.addMember",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.groups.create",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.groups.delete",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.groups.removeMember",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.groups.rename",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.groups.setCompany",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.groups.setLead",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.host.backUpNow",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.host.cacheDaily",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.host.freeSpace",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.host.restartHandled",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.host.retry",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.host.status",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.host.statusList",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.import.apply",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.import.check",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.import.runs",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.import.undo",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.lead.access.grant",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.lead.access.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.lead.access.revoke",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.lead.character.set",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.lead.create",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.lead.interrupt",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.lead.page",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.lead.pause",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.lead.restore",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.lead.resume",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.lead.retire",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.lead.undoChange",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.lead.update",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.leads.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.levels.get",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.levels.lower",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.levels.raise",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.mailRules.create",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.mailRules.history",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.mailRules.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.mailRules.pause",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.mailRules.preview",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.mailRules.remove",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.mailRules.resume",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.mailRules.runNow",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.mailRules.setLimit",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.memory.confirmSuggestions",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.memory.forget",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.memory.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.memory.readRules",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "KinChatError",
+      "KinMemoryRulesPairAgain",
+      "KinMemoryRulesTooLarge"
+    ]
+  },
+  {
+    "method": "kin.memory.restore",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.memory.saveRules",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "KinChatError",
+      "KinMemoryRulesChanged",
+      "KinMemoryRulesPairAgain",
+      "KinMemoryRulesTooLarge"
+    ]
+  },
+  {
+    "method": "kin.memory.setTeamMemory",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.memory.setVisibility",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.memory.undo",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.messages.markRead",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.messages.react",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.messages.retry",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.messages.send",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.money.subscribe",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.numbers.definitions",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.numbers.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.numbers.record",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.numbers.save",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.numbers.values",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.open.read",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.open.subscribe",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.org.get",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.org.pause",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.org.resume",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.org.setTeamAgent",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.orgs.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.people.createInvite",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.people.linkDevice",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.people.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.people.listDevices",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.people.listInvites",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.people.profiles",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.people.removeAccess",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.people.revokeDevice",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.people.revokeInvite",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.people.setAccess",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.people.setGithubLogin",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.people.setOwnerName",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.people.setPlaces",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.people.updateProfile",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.pictures.get",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.pictures.set",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.pulse.aside",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.pulse.handle",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.pulse.read",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.pulse.subscribe",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.push.desktopNotices",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "KinPushError"]
+  },
+  {
+    "method": "kin.push.reconcile",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinPushError"]
+  },
+  {
+    "method": "kin.push.registerDevice",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinPushError"]
+  },
+  {
+    "method": "kin.push.unregisterDevice",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinPushError"]
+  },
+  {
+    "method": "kin.push.watch",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "KinPushError"]
+  },
+  {
+    "method": "kin.reach.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.reach.set",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.recommendations.askAgain",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.recommendations.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.refreshes.announce",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.refreshes.subscribe",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.scheduled.delete",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.scheduled.edit",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.scheduled.get",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.scheduled.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.scheduled.pause",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.scheduled.resume",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.scheduled.runNow",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.search",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.shell.set",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.social.check",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.social.connect",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.social.link",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.social.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.social.refresh",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.social.remove",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.tasksKeys.issue",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.tasksKeys.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.tasksKeys.revoke",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.triggers.getTimeZone",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.triggers.setTimeZone",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.visuals.hosts.allow",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.visuals.hosts.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.visuals.hosts.remove",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.watches.again",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.watches.followUps",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.watches.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.watches.log",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.watches.look",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.watches.stop",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.watches.stopFollowUp",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.why.chat",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.why.health",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.why.held",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.why.push",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.why.triggers",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.why.turns",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.widgets.act",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.answerCountryCard",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.assign",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.budgets",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.cash",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.comment",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.commentRemove",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.comments",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.companyProfile",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.confirm",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.contactList",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.create",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.createContact",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.createDeal",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.createParty",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.createPartyWithDeal",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.createProject",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.dates",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.deal",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.deals",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.dealStages",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.dealStep",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.decline",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.draftCreditNote",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.entryLines",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.exportContacts",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.exportLink",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.files",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.get",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.handBack",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.handOver",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.history",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.invoiceFromQuote",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.issue",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.linkAdd",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.linkRemove",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.lists",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.logTouch",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.looked",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.makeReceipt",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.marketing",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.matchPartner",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.money",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.moveDeal",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.newExpense",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.newInvoice",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.nextNumber",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.nudge",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.outlook",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.parties",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.party",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.project",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.projectNote",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.projectPeople",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.projects",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.receipts",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.recordPayment",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.removeTouch",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.setBudget",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.setCompanyProfile",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.setDealQuietDays",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.setDealStages",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.share",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.statementApply",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.statementForgetAccount",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.statementForgetPassword",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.statementPasswords",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.statementReread",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.statementRows",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.statementSelect",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.statementUndo",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.statementUnlock",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.subscribe",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.summary",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.tickStep",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.unapplyCredit",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.undoCreditPayment",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.unvoid",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.update",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.updateContact",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.updateDeal",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.updateList",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.updateParty",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.updateProject",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.void",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "kin.work.voidPayment",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KinChatError"]
+  },
+  {
+    "method": "mcpApps.callTool",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "McpAppRequestError"]
+  },
+  {
+    "method": "mcpApps.readResource",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "McpAppRequestError"]
+  },
+  {
+    "method": "mcpApps.toolInfo",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "McpAppRequestError"]
+  },
+  {
+    "method": "mcpApps.updateModelContext",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "McpAppRequestError"]
+  },
+  {
+    "method": "orchestration.dispatchCommand",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2DispatchCommandError"]
+  },
+  {
+    "method": "orchestration.forceStopThread",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2ForceStopThreadError"]
+  },
+  {
+    "method": "orchestration.getArchivedShellSnapshot",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2GetShellSnapshotError"]
+  },
+  {
+    "method": "orchestration.getFullThreadDiff",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationGetFullThreadDiffError"]
+  },
+  {
+    "method": "orchestration.getNativeChildWork",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2GetNativeChildWorkError"]
+  },
+  {
+    "method": "orchestration.getOlderSettledThreads",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2GetShellSnapshotError"]
+  },
+  {
+    "method": "orchestration.getThreadFamily",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2GetShellSnapshotError"]
+  },
+  {
+    "method": "orchestration.getThreadLinkMetadata",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2GetShellSnapshotError"]
+  },
+  {
+    "method": "orchestration.getThreadProjection",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2GetThreadProjectionError"]
+  },
+  {
+    "method": "orchestration.getThreadTitles",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2GetShellSnapshotError"]
+  },
+  {
+    "method": "orchestration.getTurnDiff",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationGetTurnDiffError"]
+  },
+  {
+    "method": "orchestration.getTurnItem",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2GetThreadProjectionError"]
+  },
+  {
+    "method": "orchestration.getWorkflowScript",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationGetWorkflowScriptError"]
+  },
+  {
+    "method": "orchestration.getWorktreeThreadIds",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2GetShellSnapshotError"]
+  },
+  {
+    "method": "orchestration.launchThread",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2ThreadLaunchError"]
+  },
+  {
+    "method": "orchestration.searchThread",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2SearchThreadError"]
+  },
+  {
+    "method": "orchestration.searchThreads",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationSearchThreadsError"]
+  },
+  {
+    "method": "orchestration.searchThreadStream",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2SearchThreadError"]
+  },
+  {
+    "method": "orchestration.stopWorkflow",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2StopWorkflowError"]
+  },
+  {
+    "method": "orchestration.subscribeCommandOutput",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2CommandOutputError"]
+  },
+  {
+    "method": "orchestration.subscribePromptSuggestion",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "orchestration.subscribeShell",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2GetShellSnapshotError"]
+  },
+  {
+    "method": "orchestration.subscribeThread",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationV2GetThreadProjectionError"]
+  },
+  {
+    "method": "peerLinks.answerRequest",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "PeerLinkRequestError"]
+  },
+  {
+    "method": "peerLinks.link",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "PeerLinkError"]
+  },
+  {
+    "method": "peerLinks.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "PeerLinkError"]
+  },
+  {
+    "method": "peerLinks.names",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "PeerLinkError"]
+  },
+  {
+    "method": "peerLinks.pairClient",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "PeerLinkError"]
+  },
+  {
+    "method": "peerLinks.pairLink",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "PeerLinkError"]
+  },
+  {
+    "method": "peerLinks.subscribeThread",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "PeerLinkThreadReadError"]
+  },
+  {
+    "method": "peerLinks.threadHistoryPage",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "PeerLinkThreadReadError"]
+  },
+  {
+    "method": "peerLinks.threadItem",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "PeerLinkThreadReadError"]
+  },
+  {
+    "method": "peerLinks.unlink",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "PeerLinkError"]
+  },
+  {
+    "method": "preview.adjust",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PreviewControlRequiredError",
+      "PreviewInvalidUrlError",
+      "PreviewSessionLookupError"
+    ]
+  },
+  {
+    "method": "preview.clearProfile",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "PreviewClearProfileError"]
+  },
+  {
+    "method": "preview.close",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PreviewControlRequiredError",
+      "PreviewInvalidUrlError",
+      "PreviewSessionLookupError"
+    ]
+  },
+  {
+    "method": "preview.list",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "preview.open",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PreviewControlRequiredError",
+      "PreviewInvalidUrlError",
+      "PreviewSessionLookupError"
+    ]
+  },
+  {
+    "method": "preview.reportProfiles",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "preview.reportStatus",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PreviewControlRequiredError",
+      "PreviewInvalidUrlError",
+      "PreviewSessionLookupError"
+    ]
+  },
+  {
+    "method": "preview.resize",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PreviewControlRequiredError",
+      "PreviewInvalidUrlError",
+      "PreviewSessionLookupError"
+    ]
+  },
+  {
+    "method": "preview.stopLocalServer",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "PreviewStopLocalServerError"]
+  },
+  {
+    "method": "projectClone.cancel",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "projectClone.retry",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "SourceControlRepositoryError"]
+  },
+  {
+    "method": "projectClone.start",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "OrchestrationDispatchCommandError",
+      "SourceControlRepositoryError"
+    ]
+  },
+  {
+    "method": "projects.createFromThread",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationDispatchCommandError"]
+  },
+  {
+    "method": "projects.createNew",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationDispatchCommandError"]
+  },
+  {
+    "method": "projects.ensureScratch",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationDispatchCommandError"]
+  },
+  {
+    "method": "projects.listEntries",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProjectListEntriesError"]
+  },
+  {
+    "method": "projects.listIgnoredFiles",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProjectListEntriesError"]
+  },
+  {
+    "method": "projects.mutate",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProjectMutationError"]
+  },
+  {
+    "method": "projects.readFile",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProjectReadFileError"]
+  },
+  {
+    "method": "projects.searchContents",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProjectSearchContentsError"]
+  },
+  {
+    "method": "projects.searchEntries",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProjectSearchEntriesError"]
+  },
+  {
+    "method": "projects.writeFile",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProjectWriteFileError"]
+  },
+  {
+    "method": "provider.auth.cancel",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProviderSetupError"]
+  },
+  {
+    "method": "provider.auth.complete",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProviderSetupError"]
+  },
+  {
+    "method": "provider.auth.logout",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProviderSetupError"]
+  },
+  {
+    "method": "provider.auth.removeMethod",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProviderSetupError"]
+  },
+  {
+    "method": "provider.auth.respond",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProviderSetupError"]
+  },
+  {
+    "method": "provider.auth.start",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProviderSetupError"]
+  },
+  {
+    "method": "provider.auth.subscribe",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "ProviderSetupError"]
+  },
+  {
+    "method": "provider.chatgpt.handoff.subscribe",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "ProviderSetupError"]
+  },
+  {
+    "method": "provider.chatgpt.import-profile",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProviderSetupError"]
+  },
+  {
+    "method": "provider.chatgpt.reconnect-profile",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProviderSetupError"]
+  },
+  {
+    "method": "provider.consumeResetCredit",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProviderSetupError", "UsageLimitSourceError"]
+  },
+  {
+    "method": "provider.install.cancel",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProviderSetupError"]
+  },
+  {
+    "method": "provider.install.remove",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProviderSetupError"]
+  },
+  {
+    "method": "provider.install.start",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProviderSetupError"]
+  },
+  {
+    "method": "provider.install.subscribe",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "ProviderSetupError"]
+  },
+  {
+    "method": "provider.mcpSignIn.complete",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProviderMcpSignInError"]
+  },
+  {
+    "method": "provider.mcpSignIn.start",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProviderMcpSignInError"]
+  },
+  {
+    "method": "provider.uploadFeedback",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProviderUploadFeedbackError"]
+  },
+  {
+    "method": "pullRequests.activity",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.changeBreakdown",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.checks",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.comment",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.detail",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.diffFileContents",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.filesViewed",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.filterOptions",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.generateReviewGuide",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.invalidate",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.labelCandidates",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.linkedThreads",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.list",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.listStats",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.preview",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.replyToThread",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.reportState",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.requestReviewers",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.reviewerCandidates",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.reviewGuide",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.routing",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.routingIdentity",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.runAction",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.setFilesViewed",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.setLabels",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.setReaction",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.setThreadResolution",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.stack",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.submitReview",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.subscribeLinkedThreadRefreshes",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "pullRequests.subscribeRefreshes",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "pullRequests.summary",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.threadComments",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.update",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "pullRequests.updateComment",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "PullRequestOperationError",
+      "PullRequestUnavailableError"
+    ]
+  },
+  {
+    "method": "review.getBranchCommits",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "GitCommandError",
+      "VcsCheckpointStorageError",
+      "VcsProcessExitError",
+      "VcsProcessMissingExitCodeError",
+      "VcsProcessOutputLimitError",
+      "VcsProcessOutputReadError",
+      "VcsProcessSpawnError",
+      "VcsProcessStdinWriteError",
+      "VcsProcessTimeoutError",
+      "VcsRepositoryDetectionError",
+      "VcsUnsupportedOperationError"
+    ]
+  },
+  {
+    "method": "review.getDiffFileContents",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "GitCommandError",
+      "VcsCheckpointStorageError",
+      "VcsProcessExitError",
+      "VcsProcessMissingExitCodeError",
+      "VcsProcessOutputLimitError",
+      "VcsProcessOutputReadError",
+      "VcsProcessSpawnError",
+      "VcsProcessStdinWriteError",
+      "VcsProcessTimeoutError",
+      "VcsRepositoryDetectionError",
+      "VcsUnsupportedOperationError"
+    ]
+  },
+  {
+    "method": "review.getDiffPreview",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "GitCommandError",
+      "VcsCheckpointStorageError",
+      "VcsProcessExitError",
+      "VcsProcessMissingExitCodeError",
+      "VcsProcessOutputLimitError",
+      "VcsProcessOutputReadError",
+      "VcsProcessSpawnError",
+      "VcsProcessStdinWriteError",
+      "VcsProcessTimeoutError",
+      "VcsRepositoryDetectionError",
+      "VcsUnsupportedOperationError"
+    ]
+  },
+  {
+    "method": "scheduledTasks.delete",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ScheduledTaskError"]
+  },
+  {
+    "method": "scheduledTasks.getWebhookDelivery",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ScheduledTaskError"]
+  },
+  {
+    "method": "scheduledTasks.listWebhookDeliveries",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ScheduledTaskError"]
+  },
+  {
+    "method": "scheduledTasks.rotateWebhookToken",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ScheduledTaskError"]
+  },
+  {
+    "method": "scheduledTasks.runNow",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ScheduledTaskError"]
+  },
+  {
+    "method": "scheduledTasks.setEnabled",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ScheduledTaskError"]
+  },
+  {
+    "method": "scheduledTasks.subscribe",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "ScheduledTaskError"]
+  },
+  {
+    "method": "scheduledTasks.upsert",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ScheduledTaskError"]
+  },
+  {
+    "method": "secrets.answerRequest",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "SecretRequestError"]
+  },
+  {
+    "method": "server.acceptAcpRegistryUrlAuth",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.checkOtlpEndpoint",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.checkSecretSource",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.commitDesktopUpdate",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ServerSelfUpdateError"]
+  },
+  {
+    "method": "server.deleteAcpRegistrySession",
+    "stream": false,
+    "errors": ["AcpRegistryOperationError", "EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.disableAcpRegistryProvider",
+    "stream": false,
+    "errors": ["AcpRegistryOperationError", "EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.discoverSourceControl",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.getConfig",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "KeybindingsConfigParseError",
+      "ServerSettingsError"
+    ]
+  },
+  {
+    "method": "server.getDatabaseStorage",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.getHostResources",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.getNpmRelease",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ServerNpmReleaseError"]
+  },
+  {
+    "method": "server.getProcessDiagnostics",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.getProcessResourceHistory",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.getProviderRuntimeModeLimits",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.getResourceTelemetryHistory",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.getSettings",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ServerSettingsError"]
+  },
+  {
+    "method": "server.getStorageCleanupReport",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.getTraceDiagnostics",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.getUsageSummary",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "UsageReadError"]
+  },
+  {
+    "method": "server.importAcpRegistrySession",
+    "stream": false,
+    "errors": ["AcpRegistryOperationError", "EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.listAcpRegistryProviders",
+    "stream": false,
+    "errors": ["AcpRegistryOperationError", "EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.listAcpRegistrySessions",
+    "stream": false,
+    "errors": ["AcpRegistryOperationError", "EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.listTextGeneratorModels",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "TextGeneratorError"]
+  },
+  {
+    "method": "server.logoutAcpRegistry",
+    "stream": false,
+    "errors": ["AcpRegistryOperationError", "EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.prepareAcpRegistryAgent",
+    "stream": false,
+    "errors": ["AcpRegistryOperationError", "EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.prepareTriage",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ServerPrepareTriageError"]
+  },
+  {
+    "method": "server.probe",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.reclaimDatabaseSpace",
+    "stream": false,
+    "errors": ["DatabaseReclaimError", "EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.refreshProviders",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ProviderSetupError"]
+  },
+  {
+    "method": "server.refreshUsageRates",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.removeKeybinding",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KeybindingsConfigParseError"]
+  },
+  {
+    "method": "server.reportClientActivity",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.retryResourceTelemetry",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.runStorageCleanup",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ServerSettingsError"]
+  },
+  {
+    "method": "server.searchAcpRegistry",
+    "stream": false,
+    "errors": ["AcpRegistryOperationError", "EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.setAcpRegistryProvider",
+    "stream": false,
+    "errors": ["AcpRegistryOperationError", "EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.signalProcess",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.uninstallAcpRegistryManagedBinary",
+    "stream": false,
+    "errors": ["AcpRegistryOperationError", "EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "server.updateProvider",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ServerProviderUpdateError"]
+  },
+  {
+    "method": "server.updateServer",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ServerSelfUpdateError"]
+  },
+  {
+    "method": "server.updateServerWithProgress",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError", "ServerSelfUpdateError"]
+  },
+  {
+    "method": "server.updateSettings",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ServerSettingsError"]
+  },
+  {
+    "method": "server.upsertKeybinding",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "KeybindingsConfigParseError"]
+  },
+  {
+    "method": "shell.openInEditor",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "ExternalLauncherBrowserSpawnError",
+      "ExternalLauncherCommandNotFoundError",
+      "ExternalLauncherEditorSpawnError",
+      "ExternalLauncherRevealTargetMissingError",
+      "ExternalLauncherUnknownEditorError",
+      "ExternalLauncherUnsupportedEditorError",
+      "ExternalLauncherUnsupportedTargetError"
+    ]
+  },
+  {
+    "method": "sourceControl.appAccess",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "sourceControl.cloneRepository",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "SourceControlRepositoryError"]
+  },
+  {
+    "method": "sourceControl.lookupRepository",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "SourceControlRepositoryError"]
+  },
+  {
+    "method": "sourceControl.publishRepository",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "SourceControlRepositoryError"]
+  },
+  {
+    "method": "sourceControl.signInCancel",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "SourceControlSignInError"]
+  },
+  {
+    "method": "sourceControl.signInStart",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "SourceControlSignInError"]
+  },
+  {
+    "method": "sourceControl.signInWait",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "SourceControlSignInError"]
+  },
+  {
+    "method": "sourceControl.star",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "sourceControl.starred",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "subscribeAuthAccess",
+    "stream": true,
+    "errors": ["AuthAccessStreamError", "EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "subscribeDeviceState",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "subscribeDiscoveredLocalServers",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "subscribeHtmlPreviewTheme",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "subscribePreviewEvents",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "subscribeProjectClones",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "subscribeResourceTelemetry",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "subscribeServerConfig",
+    "stream": true,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "KeybindingsConfigParseError",
+      "ServerSettingsError"
+    ]
+  },
+  {
+    "method": "subscribeServerLifecycle",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "subscribeTerminalMetadata",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "subscribeVcsBranch",
+    "stream": true,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "GitCommandError",
+      "GitManagerError",
+      "GitPullRequestMaterializationError",
+      "SourceControlProviderError",
+      "TextGenerationError"
+    ]
+  },
+  {
+    "method": "subscribeVcsStatus",
+    "stream": true,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "GitCommandError",
+      "GitManagerError",
+      "GitPullRequestMaterializationError",
+      "SourceControlProviderError",
+      "TextGenerationError"
+    ]
+  },
+  {
+    "method": "subscribeWorktreeSetup",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "terminal.attach",
+    "stream": true,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "TerminalCwdNotDirectoryError",
+      "TerminalCwdNotFoundError",
+      "TerminalCwdStatError",
+      "TerminalHistoryError",
+      "TerminalNotRunningError",
+      "TerminalProcessChangedError",
+      "TerminalProviderEnvironmentError",
+      "TerminalProviderInstanceNotFoundError",
+      "TerminalResizeError",
+      "TerminalSessionLookupError",
+      "TerminalWriteError"
+    ]
+  },
+  {
+    "method": "terminal.clear",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "TerminalCwdNotDirectoryError",
+      "TerminalCwdNotFoundError",
+      "TerminalCwdStatError",
+      "TerminalHistoryError",
+      "TerminalNotRunningError",
+      "TerminalProcessChangedError",
+      "TerminalProviderEnvironmentError",
+      "TerminalProviderInstanceNotFoundError",
+      "TerminalResizeError",
+      "TerminalSessionLookupError",
+      "TerminalWriteError"
+    ]
+  },
+  {
+    "method": "terminal.close",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "TerminalCwdNotDirectoryError",
+      "TerminalCwdNotFoundError",
+      "TerminalCwdStatError",
+      "TerminalHistoryError",
+      "TerminalNotRunningError",
+      "TerminalProcessChangedError",
+      "TerminalProviderEnvironmentError",
+      "TerminalProviderInstanceNotFoundError",
+      "TerminalResizeError",
+      "TerminalSessionLookupError",
+      "TerminalWriteError"
+    ]
+  },
+  {
+    "method": "terminal.observe",
+    "stream": true,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "TerminalCwdNotDirectoryError",
+      "TerminalCwdNotFoundError",
+      "TerminalCwdStatError",
+      "TerminalHistoryError",
+      "TerminalNotRunningError",
+      "TerminalProcessChangedError",
+      "TerminalProviderEnvironmentError",
+      "TerminalProviderInstanceNotFoundError",
+      "TerminalResizeError",
+      "TerminalSessionLookupError",
+      "TerminalWriteError"
+    ]
+  },
+  {
+    "method": "terminal.open",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "TerminalCwdNotDirectoryError",
+      "TerminalCwdNotFoundError",
+      "TerminalCwdStatError",
+      "TerminalHistoryError",
+      "TerminalNotRunningError",
+      "TerminalProcessChangedError",
+      "TerminalProviderEnvironmentError",
+      "TerminalProviderInstanceNotFoundError",
+      "TerminalResizeError",
+      "TerminalSessionLookupError",
+      "TerminalWriteError"
+    ]
+  },
+  {
+    "method": "terminal.resize",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "TerminalCwdNotDirectoryError",
+      "TerminalCwdNotFoundError",
+      "TerminalCwdStatError",
+      "TerminalHistoryError",
+      "TerminalNotRunningError",
+      "TerminalProcessChangedError",
+      "TerminalProviderEnvironmentError",
+      "TerminalProviderInstanceNotFoundError",
+      "TerminalResizeError",
+      "TerminalSessionLookupError",
+      "TerminalWriteError"
+    ]
+  },
+  {
+    "method": "terminal.write",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "TerminalCwdNotDirectoryError",
+      "TerminalCwdNotFoundError",
+      "TerminalCwdStatError",
+      "TerminalHistoryError",
+      "TerminalNotRunningError",
+      "TerminalProcessChangedError",
+      "TerminalProviderEnvironmentError",
+      "TerminalProviderInstanceNotFoundError",
+      "TerminalResizeError",
+      "TerminalSessionLookupError",
+      "TerminalWriteError"
+    ]
+  },
+  {
+    "method": "threadHandoff.adopt",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ThreadHandoffError"]
+  },
+  {
+    "method": "threadHandoff.cancel",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ThreadHandoffError"]
+  },
+  {
+    "method": "threadHandoff.options",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ThreadHandoffError"]
+  },
+  {
+    "method": "threadHandoff.start",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "ThreadHandoffError"]
+  },
+  {
+    "method": "threads.moveWorkspace",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "OrchestrationDispatchCommandError"]
+  },
+  {
+    "method": "tools.list",
+    "stream": false,
+    "errors": ["AgentToolsListError", "EnvironmentAuthorizationError", "ServerSettingsError"]
+  },
+  {
+    "method": "vcs.createRef",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "GitCommandError"]
+  },
+  {
+    "method": "vcs.createWorktree",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "GitCommandError"]
+  },
+  {
+    "method": "vcs.init",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "VcsCheckpointStorageError",
+      "VcsProcessExitError",
+      "VcsProcessMissingExitCodeError",
+      "VcsProcessOutputLimitError",
+      "VcsProcessOutputReadError",
+      "VcsProcessSpawnError",
+      "VcsProcessStdinWriteError",
+      "VcsProcessTimeoutError",
+      "VcsRepositoryDetectionError",
+      "VcsUnsupportedOperationError"
+    ]
+  },
+  {
+    "method": "vcs.listRefs",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "GitCommandError"]
+  },
+  {
+    "method": "vcs.pull",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "GitCommandError"]
+  },
+  {
+    "method": "vcs.refreshBranch",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "GitCommandError",
+      "GitManagerError",
+      "GitPullRequestMaterializationError",
+      "SourceControlProviderError",
+      "TextGenerationError"
+    ]
+  },
+  {
+    "method": "vcs.refreshStatus",
+    "stream": false,
+    "errors": [
+      "EnvironmentAuthorizationError",
+      "GitCommandError",
+      "GitManagerError",
+      "GitPullRequestMaterializationError",
+      "SourceControlProviderError",
+      "TextGenerationError"
+    ]
+  },
+  {
+    "method": "vcs.removeWorktree",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "GitCommandError"]
+  },
+  {
+    "method": "vcs.switchRef",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "GitCommandError"]
+  },
+  {
+    "method": "workflows.about",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "WorkflowRequestError"]
+  },
+  {
+    "method": "workflows.answer",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "WorkflowRequestError"]
+  },
+  {
+    "method": "workflows.cancel",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "WorkflowRequestError"]
+  },
+  {
+    "method": "workflows.counts",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "workflows.deleteDefinition",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "workflows.get",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "WorkflowRequestError"]
+  },
+  {
+    "method": "workflows.getDefinition",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "workflows.resume",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "WorkflowRequestError"]
+  },
+  {
+    "method": "workflows.saveDefinition",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "workflows.subscribe",
+    "stream": true,
+    "errors": ["EnvironmentAuthorizationError"]
+  },
+  {
+    "method": "workspace.addTaskFolderRepository",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "TaskFolderError"]
+  },
+  {
+    "method": "workspace.approveLayoutCommands",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "TaskFolderError"]
+  },
+  {
+    "method": "workspace.layoutCommands",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "TaskFolderError"]
+  },
+  {
+    "method": "workspace.listFolders",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "WorkspaceFoldersError"]
+  },
+  {
+    "method": "workspace.scanFolders",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "WorkspaceFoldersError"]
+  },
+  {
+    "method": "workspace.taskFolder",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError", "TaskFolderError"]
+  },
+  {
+    "method": "worktreeSetup.cancel",
+    "stream": false,
+    "errors": ["EnvironmentAuthorizationError"]
+  }
+]
