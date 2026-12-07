@@ -74,8 +74,13 @@ async function scan() {
   }
 }
 
-process.on("SIGTERM", () => process.exit(0));
-for (;;) {
+let running = true;
+const isRunning = () => running;
+process.on("SIGTERM", () => {
+  running = false;
+  process.exit(0);
+});
+while (isRunning()) {
   await scan().catch(() => undefined);
   await sleep(250);
 }

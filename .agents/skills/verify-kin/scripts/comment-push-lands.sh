@@ -14,10 +14,10 @@ for _ in $(seq 1 30); do contains "$(kv push sent --json)" "$cid" && break; slee
 tap="$(keep push-tap.json kv push tap last --to zoya)"
 expect_in "$tap" "\"$cid\"" "Zoya's push doesn't carry the comment"
 expect_in "$tap" '"recordKind": "task"' "the push doesn't land on a task"
-expect_in "$tap" '/work/W-1"' "a tap on the phone doesn't open W-1"
+opens="$(node -e 'console.log(JSON.stringify(JSON.parse(process.argv[1]).opens))' "$tap")"
+expect_in "$opens" '/work/W-1"' "a tap on the phone doesn't open W-1 (opens: $opens)"
 [[ "$(kv push sent --json | grep -c "\"$cid\"")" == 1 ]] || fail "Zoya's phone rang more than once for one comment"
 # The phone opens the task by the push's subject and doesn't read `landing`, so no client scrolls
 # to the comment yet (apps/mobile/.../kinPushPayload.ts).
-opens="$(node -e 'console.log(JSON.stringify(JSON.parse(process.argv[1]).opens))' "$tap")"
 contains "$opens" "$cid" || known "the phone's tap opens W-1, not comment $cid: no client reads the push's landing"
 pass "one push to Zoya's phone carries comment $cid, and the phone's tap opens W-1"

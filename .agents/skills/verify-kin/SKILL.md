@@ -18,7 +18,7 @@ node scripts/kin-verify.ts verify edited-mail-reaches-agent comment-push-lands  
 ```
 
 It runs `up`, restarts the people's browsers under a wire recorder, runs each scenario script and
-prints `PASS`/`FAIL <name> <seconds>: <line>` per scenario, any `known` product bug, and the
+prints `PASS`/`FAIL <name> <seconds>: <line>` per scenario, any `KNOWN GAP` line, and the
 evidence folder: `.t3/kin-verify/evidence/<instance>/<time>/` (kept across `--fresh`) with each scenario's log and kept
 outputs, `wire.jsonl` (every WebSocket frame and HTTP response of every person's browser and RPC
 connection, with bytes and the RPC it belongs to), `wire-summary.md` (bytes per person per kind),

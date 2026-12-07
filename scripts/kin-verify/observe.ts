@@ -115,7 +115,7 @@ export async function promptWait(instance: Instance, text: string, timeoutMs: nu
   if (!NodeFS.existsSync(capturePromptsFlag(instance)))
     throw new VerifyError("prompt capture is off for this instance; run `up` again to turn it on");
   const started = Date.now();
-  for (;;) {
+  while (Date.now() - started <= timeoutMs) {
     const dir = promptsDir(instance);
     const files = NodeFS.existsSync(dir) ? NodeFS.readdirSync(dir).toSorted().toReversed() : [];
     for (const file of files) {
@@ -126,10 +126,9 @@ export async function promptWait(instance: Instance, text: string, timeoutMs: nu
       const lines = prompt.split("\n").filter((line) => line.includes(text));
       return { file: NodePath.join(dir, file), lines };
     }
-    if (Date.now() - started > timeoutMs)
-      throw new VerifyError(
-        `no agent prompt held "${text}" after ${timeoutMs / 1000}s; the turn may not have started (\`db "select state, tag from kin_events order by queued_at desc limit 5"\`)`,
-      );
     await sleep(250);
   }
+  throw new VerifyError(
+    `no agent prompt held "${text}" after ${timeoutMs / 1000}s; the turn may not have started (\`db "select state, tag from kin_events order by queued_at desc limit 5"\`)`,
+  );
 }
