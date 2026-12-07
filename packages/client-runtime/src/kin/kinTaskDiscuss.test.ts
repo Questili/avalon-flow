@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off - Fixtures read times against a fixed clock.
 import { describe, expect, it } from "@effect/vitest";
 import {
   KinAgentId,

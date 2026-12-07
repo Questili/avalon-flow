@@ -71,6 +71,7 @@ export function kinTaskDiscussCard(input: {
         : {
             author: last.authorName,
             avatar: last.author._tag === "system" ? null : kinWorkAvatar(last.author),
+            // @effect-diagnostics-next-line globalDate:off -- the shared clock label takes a Date.
             when: formatKinTime(new Date(last.at), input.now),
             body: last.body.replace(/\s+/g, " ").trim(),
             attachment: last.attachmentName ?? null,
