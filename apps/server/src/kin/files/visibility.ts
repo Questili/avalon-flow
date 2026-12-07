@@ -42,6 +42,7 @@ export type FilesActor =
       readonly _tag: "agent";
       readonly agentId: string;
       readonly people: ReadonlyArray<KinPersonId>;
+      readonly forPerson?: KinPersonId;
       readonly wakeupId: string;
       readonly chatId?: string | undefined;
     }
