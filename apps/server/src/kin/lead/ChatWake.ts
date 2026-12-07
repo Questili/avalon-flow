@@ -1,11 +1,10 @@
 import * as KinBlocks from "../blocks/KinBlocks.ts";
 import {
   KinAgentId,
-  KinChatId,
+  type KinChatId,
   KinEventId,
   KinChoiceCardState,
   KinMessageId,
-  KinMemberId,
   KinOrgId,
   TrimmedNonEmptyString,
   type KinEvent,
@@ -161,52 +160,12 @@ const noticeChat = Effect.fn("KinChatWake.noticeChat")(function* (input: {
     WHERE recipient.org_id = ${orgId} AND recipient.person_id = ${personId}
       AND recipient.principal_kind = 'person' AND recipient.left_at IS NULL
       AND ${privateDirectChatSql(sql, sql`candidate.org_id`, sql`candidate.chat_id`, sql`${personId}`, sql`candidate.agent_id`)}
-    ORDER BY EXISTS (SELECT 1 FROM kin_chat_members room
-      WHERE room.org_id = candidate.org_id AND room.chat_id = ${chatId}
-        AND room.agent_id = candidate.agent_id AND room.left_at IS NULL) DESC, candidate.chat_id
+      AND EXISTS (SELECT 1 FROM kin_chat_members room
+        WHERE room.org_id = candidate.org_id AND room.chat_id = ${chatId}
+          AND room.agent_id = candidate.agent_id AND room.left_at IS NULL)
+    ORDER BY candidate.chat_id
     LIMIT 1`;
-  if (direct !== undefined) return direct.chatId;
-  const [recipient] = yield* sql`SELECT 1 FROM kin_people
-    WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;
-  if (recipient === undefined) return undefined;
-  const repo = yield* KinChatRepository;
-  const hub = yield* KinChatHub;
-  const hash = shortHash(`${orgId.length}:${orgId}${personId}`, 32);
-  const inboxId = KinChatId.make(`kin-notices-${hash}`);
-  const inbox = yield* repo.createChat({
-    orgId,
-    chatId: inboxId,
-    kind: "direct",
-    directKey: inboxId,
-    title: "Avalon Flow notices",
-    teamId: null,
-    lastMessageAt: null,
-    createdAt: DateTime.formatIso(yield* DateTime.now),
-    archivedAt: null,
-  });
-  if (inbox.chatId !== inboxId) return undefined;
-  const members = yield* repo.listMembers(inbox);
-  if (members.length > 0) {
-    const [member] = members;
-    return members.length === 1 &&
-      member?.principal._tag === "person" &&
-      member.principal.personId === personId &&
-      member.leftAt === null
-      ? inboxId
-      : undefined;
-  }
-  yield* repo.addMember({
-    orgId,
-    chatId: inboxId,
-    memberId: KinMemberId.make(`kin-notices-member-${hash}`),
-    principal: { _tag: "person", personId },
-    role: "guest",
-    joinedAt: inbox.createdAt,
-    leftAt: null,
-    mutedUntil: null,
-  });
-  yield* sql.afterCommit(hub.publish({ type: "chat.created", orgId, chat: inbox }));
-  return inboxId;
+  return direct?.chatId ?? chatId;
 });
 
 const unansweredNotice = Effect.fn("KinChatWake.unansweredNotice")(function* (
@@ -234,7 +193,6 @@ const unansweredNotice = Effect.fn("KinChatWake.unansweredNotice")(function* (
           AND m.author_person_id = ${personId} AND m.status = 'posted'`;
       if (source === undefined) return;
       const chatId = source.kind === "direct" ? message.chatId : yield* noticeChat(message);
-      if (chatId === undefined) return;
       const notice = yield* repo.insertMessage({
         orgId: message.orgId,
         chatId,
