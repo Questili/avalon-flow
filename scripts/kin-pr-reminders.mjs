@@ -358,7 +358,18 @@ const lessonChecks = [
         code,
       ),
   },
-
+  {
+    label: "shared-primitive-unchecked",
+    evidence: "Component reuse",
+    why: "A local copy of a shared primitive drifts from the platform's behavior and accessibility.",
+    fix: "Use the existing web or phone primitive, or say what behavior it cannot provide.",
+    matches: ({ file, code }) =>
+      !nonProduct.test(file) &&
+      /\.tsx$/.test(file) &&
+      /\b(?:function|const|class)\s+Kin(?:Button|Dialog|Sheet|Tooltip|Badge|ScrollView|Spinner|Alert|Input|Select|Drawer|Tabs|Toast)\b/.test(
+        code,
+      ),
+  },
 ];
 
 export function lessonFindings(file, { before, after, removed, added }) {

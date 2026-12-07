@@ -716,6 +716,15 @@ it.each([
     "return <KinLoading />;",
     "safe next action",
   ],
+  [
+    "shared-primitive-unchecked",
+    "Component reuse",
+    "apps/web/src/kin/Task.tsx",
+    "",
+    "function KinDialog() { return null; }",
+    "function TaskDialog() { return <Dialog />; }",
+    "existing web or phone primitive",
+  ],
 ])(
   "requires evidence for %s without blocking unrelated changes",
   (label, evidence, file, before, after, safeAfter, message) => {
