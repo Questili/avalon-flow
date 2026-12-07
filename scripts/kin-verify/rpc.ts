@@ -8,6 +8,8 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
 } from "@t3tools/contracts";
 
+import { evidenceDir, wireLogger } from "./evidence.ts";
+
 /** A failure the CLI prints as one line: what happened and what to do next. */
 export class VerifyError extends Error {}
 
@@ -39,17 +41,23 @@ export class RpcConnection {
   private readonly socket: WebSocket;
   private readonly waiters = new Map<string, Waiter>();
   private next = 1;
+  private readonly log: ((dir: "in" | "out", raw: string) => void) | undefined;
 
-  private constructor(socket: WebSocket) {
+  private constructor(socket: WebSocket, who: string | undefined) {
     this.socket = socket;
-    socket.addEventListener("message", (event) => this.receive(String(event.data)));
+    this.log = who !== undefined && evidenceDir() !== undefined ? wireLogger(who) : undefined;
+    socket.addEventListener("message", (event) => {
+      this.log?.("in", String(event.data));
+      this.receive(String(event.data));
+    });
     socket.addEventListener("close", () => {
       for (const waiter of this.waiters.values()) waiter.reject(new VerifyError("socket closed"));
       this.waiters.clear();
     });
   }
 
-  static async open(origin: string, accessToken: string): Promise<RpcConnection> {
+  /** `who` names the connection in a `verify` run's wire log. */
+  static async open(origin: string, accessToken: string, who?: string): Promise<RpcConnection> {
     const ticket = await fetch(new URL("/api/auth/websocket-ticket/rpc", origin), {
       method: "POST",
       headers: {
@@ -71,11 +79,13 @@ export class RpcConnection {
         once: true,
       });
     });
-    return new RpcConnection(socket);
+    return new RpcConnection(socket, who);
   }
 
   private send(message: unknown) {
-    this.socket.send(JSON.stringify(message));
+    const raw = JSON.stringify(message);
+    this.log?.("out", raw);
+    this.socket.send(raw);
   }
 
   private receive(raw: string) {

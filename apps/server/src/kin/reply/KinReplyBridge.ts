@@ -7,6 +7,7 @@ import {
   KIN_DOC_CARD,
   KIN_MESSAGE_BODY_MAX_LENGTH,
   KIN_REPLY_BUBBLES_MAX,
+  KIN_REPLY_FAILURE_KIND,
   KinAgentMessageBody,
   KinChatId,
   KIN_TEAM_ROOM_TEAM_ID,
@@ -63,7 +64,7 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { systemNoticeId } from "../chat/systemNotice.ts";
+import { failedReplyRequest, systemNoticeId } from "../chat/systemNotice.ts";
 import { ownerPrivateChat } from "../chat/ownerPrivateChat.ts";
 import {
   isContinuation,
@@ -255,12 +256,12 @@ const failedNotices: Record<
     body: (lead, cause) => `${couldnt(lead, cause)}. ${RETRY_LATER}`,
   },
   gave_up: {
-    prefix: "kin-failed",
+    prefix: KIN_REPLY_FAILURE_KIND,
     body: (lead, cause) => `${couldnt(lead, cause)}. ${GAVE_UP}`,
   },
-  // A run that ignored Stop, ended for certain (`WakeupRunner`); clients offer Retry by this prefix.
+  // A run that ignored Stop ended for certain; repeating its work needs a new request.
   stopped: {
-    prefix: "kin-failed",
+    prefix: KIN_REPLY_FAILURE_KIND,
     body: (lead) =>
       `${lead} took too long and was stopped. Nothing it hadn't finished was sent. Ask again to start fresh.`,
   },
@@ -2490,16 +2491,18 @@ const make = Effect.gen(function* () {
           ? KinMessageId.make(`${notice.prefix}:${wakeupId}`)
           : systemNoticeId(chatId, notice.prefix, subject);
       const body = notice.body(leadName, input.cause);
-      const post = chat.notice({
-        messageId,
-        orgId,
-        chatId,
-        audience: "chat",
-        body,
-        ...(quiet ? { silent: true as const } : {}),
-      });
+      const post = (sourceWakeupId?: KinWakeupId) =>
+        chat.notice({
+          ...(sourceWakeupId === undefined ? {} : { sourceWakeupId }),
+          messageId,
+          orgId,
+          chatId,
+          audience: "chat",
+          body,
+          ...(quiet ? { silent: true as const } : {}),
+        });
       if (subject === undefined) {
-        yield* post;
+        yield* post();
         return;
       }
       return yield* sql.withTransaction(
@@ -2531,9 +2534,25 @@ const make = Effect.gen(function* () {
               at: iso(yield* Clock.currentTimeMillis),
               dismiss: true,
             });
-          const [exists] = yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId}
-            AND message_id = ${messageId}`;
-          if (exists === undefined) yield* post;
+          const request =
+            input.outcome === "gave_up"
+              ? yield* failedReplyRequest({ orgId, chatId, wakeupId }).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                )
+              : undefined;
+          const retryFrom = request?.noticeId === messageId ? wakeupId : undefined;
+          const [exists] = yield* sql<{ body: string; status: string }>`SELECT body, status
+            FROM kin_messages WHERE org_id = ${orgId} AND message_id = ${messageId}`;
+          if (exists === undefined) yield* post(retryFrom);
+          else if (exists.status === "dismissed" && retryFrom !== undefined)
+            yield* chat.replaceSystemNotice({
+              orgId,
+              messageId,
+              before: exists.body,
+              body,
+              at: iso(yield* Clock.currentTimeMillis),
+              retryFrom,
+            });
         }),
       );
     },

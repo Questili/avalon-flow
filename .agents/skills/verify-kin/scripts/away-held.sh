@@ -8,7 +8,7 @@ BACK="$(TZ=Asia/Kolkata node -e 'const d=new Date(Date.now()+3*864e5);process.st
 kv clock advance 11m >/dev/null
 
 refused="$(kv as arjun rpc kin.people.updateProfile "{\"personId\":\"$ZOYA\",\"awayUntil\":\"$BACK\"}" 2>&1 || true)"
-expect_not_in "$(q "select coalesce(away_until, '') from kin_people where person_id = '$ZOYA'")" "$BACK" \
+expect_not_in --allow-empty "$(q "select coalesce(away_until, '') from kin_people where person_id = '$ZOYA'")" "$BACK" \
   "Arjun marked Zoya away: $refused"
 kv as owner rpc kin.people.updateProfile "{\"personId\":\"$ZOYA\",\"timeZone\":\"Asia/Kolkata\",\"awayUntil\":\"$BACK\"}" >/dev/null
 [[ "$(q "select away_until from kin_people where person_id = '$ZOYA'")" == "$BACK" ]] ||

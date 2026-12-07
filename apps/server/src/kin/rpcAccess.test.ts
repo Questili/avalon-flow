@@ -141,6 +141,7 @@ const MEMBER = [
   "kin.leads.list",
   "kin.messages.markRead",
   "kin.messages.react",
+  "kin.messages.retry",
   "kin.messages.send",
   "kin.numbers.list",
   "kin.numbers.record",
@@ -402,7 +403,12 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           assert.strictEqual(kinRpcAccess(method), "owner_level");
           assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthKinChatScope);
         }
-        for (const method of ["kin.chat.pins", "kin.chat.pin", "kin.chat.unpin"] as const) {
+        for (const method of [
+          "kin.chat.pins",
+          "kin.chat.pin",
+          "kin.chat.unpin",
+          "kin.messages.retry",
+        ] as const) {
           assert.strictEqual(kinRpcAccess(method), "person");
           assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthKinChatScope);
         }

@@ -29,11 +29,12 @@ import { useAssetUrl } from "../../../state/assets";
 import { makeKinSocialHooks } from "@t3tools/client-runtime/kin/react/kinSocialHooks";
 import { kinHookApp } from "../state/kinHookApp";
 import { useKinSectionNamed, useKinShell } from "../state/useKinShell";
+import { kinMainButtonTone } from "./kinRefusal";
 
 const TONE_CLASSES: Record<KinSocialPostTone, string> = {
   waiting: "text-foreground-muted",
   active: "text-foreground",
-  done: "text-success-foreground",
+  done: "text-adaptive-emerald-700-300",
   error: "text-danger-foreground",
   muted: "text-foreground-muted",
 };
@@ -290,7 +291,7 @@ export function KinSocialWeekCard(props: {
         {week.confirm === null || !canAct ? null : (
           <Button
             label={week.confirm.label}
-            tone="primary"
+            tone={kinMainButtonTone(notice)}
             fullWidth
             disabled={pending !== null || !week.confirm.ready}
             loading={pending === "confirm"}
@@ -350,7 +351,10 @@ export function KinSocialPackCard(props: {
           />
         )}
         {pack.posted ? (
-          <Text textRole="footnote" className="self-center font-t3-medium text-success-foreground">
+          <Text
+            textRole="footnote"
+            className="self-center font-t3-medium text-adaptive-emerald-700-300"
+          >
             Posted
           </Text>
         ) : canAct ? (

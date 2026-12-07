@@ -23,6 +23,7 @@ import { cn } from "../lib/utils";
 import { KinEmbedView } from "./KinEmbedView";
 import { openKinProfile } from "./KinProfileSheet";
 import { kinRecordPlace } from "./kinPlaces";
+import { useKinChatOpen } from "./KinSidePanel";
 import { openKinSettings } from "./kinSettingsAddress";
 import { kinProfileRequestAtom } from "./kinTeamForm";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -39,6 +40,7 @@ function KinInAppLink(props: Where & { readonly link: KinMessageLink; readonly l
   const title = kinLinkTitle(link);
   const to = link.to;
   const router = useRouter();
+  const open = useKinChatOpen(props);
   switch (to._tag) {
     case "chat":
       return (
@@ -84,7 +86,13 @@ function KinInAppLink(props: Where & { readonly link: KinMessageLink; readonly l
     case "record": {
       const place = kinRecordPlace(to);
       return (
-        <Link to={place.to} params={params} search={place.search} title={title}>
+        <Link
+          to={place.to}
+          params={params}
+          search={place.search}
+          title={title}
+          onClick={(event) => open(to, label, event)}
+        >
           {label}
         </Link>
       );
