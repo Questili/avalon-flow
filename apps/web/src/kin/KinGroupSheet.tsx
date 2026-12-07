@@ -285,8 +285,10 @@ export function KinGroupSheet(props: {
                     <span className="truncate text-sm text-foreground">{lead.name}</span>
                   </label>
                 ))}
-                <label className="flex min-h-7 cursor-pointer items-center gap-3">
+                <label className="flex cursor-pointer items-center gap-3">
                   <Radio value={ONLY_WHEN_NAMED} />
+                  {/* Where the agents show their face, so the names line up. */}
+                  <span aria-hidden className="size-6 shrink-0" />
                   <span className="truncate text-sm text-foreground">{gt`Only when named`}</span>
                 </label>
               </RadioGroup>

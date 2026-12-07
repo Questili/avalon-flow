@@ -286,7 +286,8 @@ export function kinMentionTargets(
       insert: first.displayName,
       handle: null,
       names: sharing.length,
-      avatar: avatarOf(first.principal, first.displayName),
+      // Several members: a group's face, never one of theirs.
+      avatar: { kind: "group", seed: `mention:${key}` },
     });
     for (const member of others) {
       if (member.principal._tag !== "person") continue;

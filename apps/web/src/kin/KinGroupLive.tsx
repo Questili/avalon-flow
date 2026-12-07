@@ -89,7 +89,8 @@ export function KinSeenByLine(props: {
   const text = kinSeenByText(view, m);
   if (text === "") return null;
   const line = "px-1 text-xs text-muted-foreground";
-  if (view.kind === "names" && names.length === 1) return <p className={line}>{text}</p>;
+  // One or two names say it all; a count keeps the names a hover or tap away.
+  if (view.kind !== "count") return <p className={line}>{text}</p>;
   return (
     <Popover>
       <PopoverTrigger
