@@ -9853,6 +9853,9 @@
   "94a54b6af4ff09a7": "Nie udało się cofnąć dokończenia",
   "d87195520fdeccd9": "Usunąć wątek \\\"ten wątek\\\"?",
   "e56184b482c4f5d6": "Wklej link z zaproszeniem do zespołu w polu Host i zostaw pole kodu parowania puste.",
+  "2949644fa6eb2a14": "Couldn't load your briefs.",
+  "09dee39aab1ced47": "Loading your briefs…",
+  "c494fde8b0e73a6c": "You can't see your briefs here.",
   "b3b87fb870e58948": "Odepnij",
   "107ff5d9c23c6c12": "Przypnij",
   "83eb2ec6e6b70faa": "Get a banner when a message arrives while this tab is in the background.",
@@ -9876,6 +9879,7 @@
       "v": "v"
     }
   ],
+  "437d935b2b76f284": "Couldn't load this question.",
   "e91952ce5869d80c": "teraz",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",

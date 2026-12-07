@@ -11,8 +11,10 @@ import {
   kinBriefProblem,
   kinBriefSave,
 } from "@t3tools/client-runtime/kin/kinCheckIns";
+import { kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { EnvironmentId, KinBrief, KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
+import { useGT } from "gt-react";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 
@@ -21,6 +23,7 @@ import { Switch } from "../components/ui/switch";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useAtomCommand } from "../state/use-atom-command";
 import { kinClient, refreshKinBriefs } from "./kinClient";
+import { KinReadProblem } from "./KinReadProblem";
 import {
   KinSettingsField,
   KinSettingsFormDialog,
@@ -48,8 +51,11 @@ export function KinBriefsSetting(props: {
   const save = useAtomCommand(kinClient.briefSave, { reportFailure: false });
   const saving = useKinSettingsSave();
   const [editing, setEditing] = useState<KinBrief | null>(null);
+  const gt = useGT();
   const value = Option.getOrNull(AsyncResult.value(result));
-  if (value === null ? AsyncResult.isFailure(result) : value.briefs.length === 0) return null;
+  const read = kinWorkReadState(result);
+  // Who receives none has no section; a read that failed or was refused says so.
+  if (read._tag === "gone" || value?.briefs.length === 0) return null;
 
   const change = async (opened: KinBrief, next: KinBrief) => {
     const ok = await saving.run(next.kind, KIN_BRIEFS.failed, () =>
@@ -69,10 +75,21 @@ export function KinBriefsSetting(props: {
       }
       problem={editing === null ? saving.problem : null}
     >
-      {value === null ? (
-        <KinSettingsLoading rows={2} />
-      ) : (
-        value.briefs.map((brief) => (
+      {/* One frame from failure to rows, so focus Try again leaves there lands on the rows. */}
+      <KinReadProblem
+        environmentId={props.environmentId}
+        state={value === null ? read : { _tag: "ready" }}
+        words={{
+          what: gt`Couldn't load your briefs.`,
+          loading: gt`Loading your briefs…`,
+          refused: gt`You can't see your briefs here.`,
+          help: null,
+        }}
+        onRetry={() => refreshKinBriefs(props.environmentId, props.orgId)}
+        placeholder={<KinSettingsLoading rows={2} />}
+        className="gap-0"
+      >
+        {value?.briefs.map((brief) => (
           <KinSettingsRow
             key={brief.kind}
             title={kinBriefTitle(brief)}
@@ -98,8 +115,8 @@ export function KinBriefsSetting(props: {
               ) : null
             }
           />
-        ))
-      )}
+        ))}
+      </KinReadProblem>
       {editing === null || value === null ? null : (
         <BriefDialog
           brief={editing}

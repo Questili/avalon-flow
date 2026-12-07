@@ -51,25 +51,41 @@ const fixture = vi.hoisted(() => {
       },
     ],
     askReads: [] as Array<string>,
+    /** The next reads of an ask's card fail with no answer while this is above zero. */
+    askFailures: 0,
   };
 });
 vi.mock(import("./kinClient"), async (importOriginal) => {
   const actual = await importOriginal();
   const { Atom, AsyncResult } = await import("effect/reactivity");
+  const { fail } = await import("effect/Cause");
+  const askCards = new Map<string, import("effect/reactivity").Atom.Atom<unknown>>();
   return {
     ...actual,
     kinClient: {
       ...actual.kinClient,
+      // One atom per ask, as the real family keeps, so a refresh reads the same one again.
       askCard: (target: { readonly input: { readonly askId: string } }) =>
-        Atom.make(() => {
-          fixture.askReads.push(target.input.askId);
-          return AsyncResult.success({ kind: "line" });
-        }),
+        askCards.get(target.input.askId) ??
+        askCards
+          .set(
+            target.input.askId,
+            Atom.make(() => {
+              fixture.askReads.push(target.input.askId);
+              if (fixture.askFailures > 0) {
+                fixture.askFailures -= 1;
+                return AsyncResult.failure(fail(new Error("socket closed")));
+              }
+              return AsyncResult.success({ kind: "line" });
+            }),
+          )
+          .get(target.input.askId)!,
     },
   } as never;
 });
 vi.mock(import("./useKinHost"), async (importOriginal) => ({
   ...(await importOriginal()),
+  useKinHostAt: () => fixture.host as never,
   useKinInbox: () =>
     ({
       host: fixture.host,
@@ -101,6 +117,7 @@ vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => ({
 
 import "~/index.css";
 import { render } from "../../test/render";
+import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinNeedsYou } from "./KinNeedsYou";
 
 const needsYou = () => (
@@ -144,5 +161,26 @@ describe("Needs you on the web", () => {
         "/kin/env-ambermill/org-ambermill/chat-chief?message=msg-post",
       ),
     );
+  });
+
+  it("an ask that didn't load says so in the dialog, and Try again reads it again", async () => {
+    fixture.askReads.length = 0;
+    fixture.askFailures = 1;
+    // The dialog's Try again refreshes the app's registry, so the screen reads from it too.
+    await using _screen = await render(
+      <AppAtomRegistryProvider>{needsYou()}</AppAtomRegistryProvider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: /Record the Nimbus Hosting bill\?/ }));
+    const alert = page.getByRole("dialog").getByRole("alert");
+    await expect.element(alert).toBeVisible();
+    expect(alert.element().textContent).toBe(
+      "Couldn't load this question. Check your connection to the server and try again.",
+    );
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    await expect.element(page.getByText("This question is already settled.")).toBeVisible();
+    // Focus stays on the frame that now holds the answer, inside the dialog.
+    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement?.textContent).toBe("This question is already settled.");
+    expect(fixture.askReads.filter((id) => id === "ask-bill")).toHaveLength(2);
   });
 });
