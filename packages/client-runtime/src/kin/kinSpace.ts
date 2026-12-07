@@ -211,7 +211,7 @@ export function kinSpaceScreen(
             all: recent.all,
             nothing: null,
             rows: recent.rows.map((one) =>
-              row(one.key, {
+              row(one.id, {
                 label: one.title,
                 line: one.line,
                 look: one.look,

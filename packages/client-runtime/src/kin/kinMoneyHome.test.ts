@@ -401,6 +401,29 @@ describe("kinRecentView", () => {
     expect(view).toMatchObject({ title: "Recorded in Avalon Flow", all: null });
     expect(kinRecentView(base, now)).toBeNull();
   });
+
+  it("keeps two payments on one invoice as two lines, each with its own id", () => {
+    const paid = {
+      key: "INV-0405",
+      title: "Brightwater Foods",
+      line: "Invoices",
+      day: "2026-12-01",
+      state: "recorded",
+    } as const;
+    const view = kinRecentView(
+      {
+        ...base,
+        recent: [
+          { ...paid, money: inr(1_000_000) },
+          { ...paid, money: inr(500_000) },
+        ],
+      },
+      now,
+    );
+    const ids = view?.rows.map((one) => one.id) ?? [];
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+  });
 });
 
 describe("kinPartnerRows", () => {
