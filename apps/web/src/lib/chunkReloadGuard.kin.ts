@@ -11,10 +11,10 @@ export function onReachableChunkLoadFailure(
   reload: () => boolean,
   state: { reloadScheduled: boolean },
 ): void {
-  async function probeOrigin() {
+  async function probeOrigin(url: URL) {
     try {
       // This app has no service worker; any future one must pass this probe through to the origin.
-      const response = await fetch("/favicon-16x16.png", {
+      const response = await fetch(url, {
         cache: "no-store",
         mode: "same-origin",
         redirect: "error",
@@ -27,9 +27,18 @@ export function onReachableChunkLoadFailure(
     }
   }
 
-  window.addEventListener("vite:preloadError", () => {
-    if (pendingProbe || navigator.onLine === false) return;
-    pendingProbe = probeOrigin().finally(() => {
+  window.addEventListener("vite:preloadError", (event) => {
+    if (pendingProbe || globalThis.navigator?.onLine === false) return;
+    const url = URL.parse("/favicon-16x16.png", window.location.href);
+    if (!url || typeof globalThis.fetch !== "function") {
+      // No probe can be sent; this is not evidence that the origin is unreachable.
+      if (reload()) {
+        state.reloadScheduled = true;
+        event.preventDefault();
+      }
+      return;
+    }
+    pendingProbe = probeOrigin(url).finally(() => {
       pendingProbe = undefined;
     });
   });

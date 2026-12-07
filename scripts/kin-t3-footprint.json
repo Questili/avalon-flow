@@ -432,7 +432,6 @@
     "apps/server/src/ws.ts",
     "apps/web/package.json",
     "apps/web/src/appInit.tsx",
-    "apps/web/src/bootstrap.test.ts",
     "apps/web/src/bootstrap.ts",
     "apps/web/src/bundledDev.test.ts",
     "apps/web/src/components/AppRouteModal.tsx",
