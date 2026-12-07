@@ -768,6 +768,7 @@ const TaskNews = Schema.Struct({
   name: Schema.String,
   codingAgent: Schema.optional(Schema.Boolean),
   commentId: Schema.optional(Schema.String),
+  noticeId: Schema.optional(KinMessageId),
   kind: Schema.Literals(NOTICE_KINDS),
   recordId: Schema.String,
   key: Schema.String,
@@ -861,6 +862,15 @@ export const tellOnTasks = Effect.fn("KinAssignNotices.tellOnTasks")(function* (
         WHERE org_id = ${orgId} AND person_id = ${person} AND kind = ${kind} LIMIT 1`;
           if (already !== undefined) continue;
           const to = notice.to;
+          const show =
+            chats !== undefined &&
+            chatId !== undefined &&
+            notice.row.registerId === "work" &&
+            (held?.why !== "away" || notice.row.urgent === 1);
+          const urgent = show && notice.row.urgent === 1;
+          const noticeId = show
+            ? taskMoveMessageId(orgId, person, mover.change, urgent)
+            : undefined;
           const commentPrefix = "screen:comment:";
           const commentId =
             notice.kind === "commented" && mover.change.startsWith(commentPrefix)
@@ -871,6 +881,7 @@ export const tellOnTasks = Effect.fn("KinAssignNotices.tellOnTasks")(function* (
             name: participantKind(notice.kind) && !coding ? firstName(name) : name,
             ...(coding ? { codingAgent: true } : {}),
             ...(commentId ? { commentId } : {}),
+            ...(noticeId === undefined ? {} : { noticeId }),
             kind: notice.kind,
             recordId: notice.row.recordId,
             key: notice.row.key,
@@ -882,12 +893,6 @@ export const tellOnTasks = Effect.fn("KinAssignNotices.tellOnTasks")(function* (
                 : yield* nameOf(to.kind, to.id),
           };
           const body = yield* encodeNews(news).pipe(Effect.orDie);
-          const show =
-            chats !== undefined &&
-            chatId !== undefined &&
-            news.register === "work" &&
-            (held?.why !== "away" || notice.row.urgent === 1);
-          const urgent = show && notice.row.urgent === 1;
           yield* sql`INSERT INTO kin_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
           audience, held_at, deliver_at, delivered_at)
         VALUES (${SecureRandom.uuidV4Unsafe()}, ${orgId}, ${chatId ?? ""}, ${person}, ${kind},
@@ -1004,6 +1009,7 @@ export const taskNewsBanner = Effect.fn("KinAssignNotices.taskNewsBanner")(funct
   const person = rows[0]?.personId;
   if (person === undefined) return undefined;
   const told: Array<TaskNews> = [];
+  let notice: { chatId: KinChatId; messageId: KinMessageId } | undefined;
   const seen = new Set<string>();
   const visible = new Map<string, boolean>();
   const records = new Map<
@@ -1036,6 +1042,8 @@ export const taskNewsBanner = Effect.fn("KinAssignNotices.taskNewsBanner")(funct
     if (!seen.has(id)) {
       seen.add(id);
       told.push(news);
+      if (notice === undefined && news.noticeId !== undefined && row.chatId !== "")
+        notice = { chatId: KinChatId.make(row.chatId), messageId: news.noticeId };
     }
     if (canOpen) {
       const target = records.get(news.recordId) ?? {
@@ -1064,6 +1072,8 @@ export const taskNewsBanner = Effect.fn("KinAssignNotices.taskNewsBanner")(funct
   return {
     personId: person,
     count,
+    taken: count === 1 && told.some((news) => news.kind === "taken"),
+    notice,
     records: [...records.values()],
     body: [
       told.filter((one) => one.codingAgent !== true),
@@ -1082,6 +1092,21 @@ export const taskNewsBanner = Effect.fn("KinAssignNotices.taskNewsBanner")(funct
         ? undefined
         : { key: only.key, project: only.register === "projects" },
   };
+});
+
+export const taskMoveNews = Effect.fn("KinAssignNotices.taskMoveNews")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  messageId: KinMessageId,
+) {
+  if (!messageId.startsWith("kin-task-move-")) return [];
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ body: string }>`SELECT body FROM kin_held_posts
+    WHERE org_id = ${orgId} AND person_id = ${personId}
+      AND substr(kind, 1, ${TASK_NEWS.length}) = ${TASK_NEWS}
+      AND json_extract(body, '$.noticeId') = ${messageId}
+    ORDER BY held_at, rowid`;
+  return rows.flatMap(({ body }) => Option.toArray(decodeNews(body)));
 });
 
 /** Today's nudges of `recordIds` to `personId`, who holds them: who asked, latest first. */

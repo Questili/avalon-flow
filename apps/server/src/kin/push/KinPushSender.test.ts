@@ -27,6 +27,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -39,6 +40,7 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import { layerKinAuthTest, repairProofKey } from "../auth/ProofKeySessions.testkit.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { KinApnsTransport, type KinApnsPush, type KinApnsResult } from "./Apns.ts";
@@ -2024,6 +2026,72 @@ describe("KinPushSender", () => {
       }).pipe(Effect.provide(build(apns)));
     },
   );
+
+  it.effect("opens the takeover notice for a former holder who lost the task", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sender, sql } = yield* seed;
+      const chats = yield* Repository.KinChatRepository;
+      const chatId = KinChatId.make("chat_member");
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES (${chatId}, 'org_01', 'direct', 'h_member:lead_fin', 0, ${T})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+          role, joined_at)
+        VALUES ('m_member_dm', 'org_01', ${chatId}, 'person', ${member}, 'member', ${T})`;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        VALUES ('org_01', 'work', 'Work', 'W', 1, 0)`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES ('org_01', 'private-task', 'work', 'W-9', 'Invented notes', 'person',
+          ${owner}, 1, 'person', 'private-task', 0, 0)`;
+      const mockChat = Layer.mock(KinChatService)({
+        notice: (input) =>
+          postMessage(sql, "system", "posted", {
+            chatId: input.chatId,
+            body: input.body,
+            messageId: input.messageId,
+            silent: input.silent === true,
+          }).pipe(
+            Effect.flatMap((messageId) => chats.getMessage({ orgId, messageId })),
+            Effect.map((message) => ({ message: Option.getOrThrow(message), waiting: null })),
+            Effect.orDie,
+          ),
+      });
+      yield* tellOnTasks(
+        { orgId, personId: owner, agentId: KinAgentId.make("lead_fin"), change: "screen:take" },
+        [
+          {
+            personId: member,
+            kind: "taken",
+            row: (yield* byId(orgId, "private-task"))!,
+            why: null,
+          },
+        ],
+      ).pipe(Effect.provide(mockChat));
+      const [notice] = yield* sql<{ messageId: string }>`SELECT message_id AS "messageId"
+        FROM kin_messages WHERE chat_id = ${chatId} AND body LIKE '%took over W-9%'`;
+      assert.isDefined(notice);
+      yield* TestClock.adjust(Duration.minutes(2));
+      yield* deliverHeld(
+        orgId,
+        {
+          notice: () => Effect.die("the receipt is already posted"),
+          dismissArrival: () => Effect.die("no arrival note"),
+        },
+        { notify: (notification) => sender.notify(notification).pipe(Effect.tap(Fiber.join)) },
+      );
+      assert.deepStrictEqual(
+        apns.sent.map((push) => push.token),
+        [memberPhone],
+      );
+      const payload = apns.sent[0]!.payload as { body: unknown };
+      assert.deepStrictEqual(decodePushData(payload.body).landing, {
+        _tag: "notice",
+        chatId,
+        messageId: KinMessageId.make(notice!.messageId),
+      });
+    }).pipe(Effect.provide(build(apns)));
+  });
 
   it.effect("lands comment and mixed task news on every record counted in the banner", () => {
     const apns = makeApns();

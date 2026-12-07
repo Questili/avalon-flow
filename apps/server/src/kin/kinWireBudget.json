@@ -158,6 +158,7 @@
   "money.owner.taskChange.before.bytes": 5759,
   "money.owner.taskChange.before.reads": 3,
   "notification.sixComments.bytes": 900,
+  "notification.takeover.bytes": 310,
   "owner.accessMe.bytes": 1279,
   "owner.accessMe.rows": 1,
   "owner.accessMeClientsRenamed.bytes": 1310,

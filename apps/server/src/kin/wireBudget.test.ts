@@ -12,6 +12,8 @@ import {
   KinWorkRpcs,
   KinChatPinsResult,
   KinChatHistoryResult,
+  KinChatId,
+  KinMessageId,
   KinChatListEvent,
   KinChatSummary,
   KinChatStreamEvent,
@@ -796,6 +798,26 @@ withLayer(Layer.merge(layer, connections))("Kin wire budget", (it) => {
                 key: `W-${index + 1}`,
                 commentIds: [`comment-${String(index).padStart(36, "0")}`],
               })),
+            },
+          },
+        }),
+      );
+
+      measured["notification.takeover.bytes"] = wireBytes(
+        KinDesktopNotice,
+        KinDesktopNotice.make({
+          title: "Tasks",
+          body: "A teammate took over W-9 Notes",
+          ring: true,
+          data: {
+            kin: 1,
+            orgId,
+            subject: { _tag: "tasks" },
+            deepLink: `/kin/env_example/${orgId}/work`,
+            landing: {
+              _tag: "notice",
+              chatId: KinChatId.make("chat_example"),
+              messageId: KinMessageId.make(`kin-task-move-${"0".repeat(32)}`),
             },
           },
         }),

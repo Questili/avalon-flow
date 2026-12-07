@@ -60,7 +60,7 @@ import { DM_NEWS, HELD_ID } from "../triggers/heldDelivery.ts";
 import { answerRings, personHoldNow, personQuietUntil } from "../triggers/quietHold.ts";
 import { canHearRecord } from "../work/recordComments.ts";
 import { aboutOf } from "./pushAbout.ts";
-import { taskNewsBanner } from "../work/assignNotices.ts";
+import { taskMoveNews, taskNewsBanner } from "../work/assignNotices.ts";
 import { KinApnsTransport } from "./Apns.ts";
 import { KinFcmTransport } from "./Fcm.ts";
 import { KinPushDevices, kinPushDeviceId, type KinPushDevice } from "./KinPushDevices.ts";
@@ -595,6 +595,16 @@ const make = Effect.gen(function* () {
       const message = yield* chats.getMessage({ orgId, messageId });
       if (Option.isNone(message)) return undefined;
       const reader = { _tag: "person", personId } as const;
+      if (message.value.author._tag === "system") {
+        const moves = yield* taskMoveNews(orgId, personId, messageId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        if (moves.length === 1 && moves[0]?.kind === "taken")
+          return {
+            subject: undefined,
+            landing: { _tag: "notice", chatId: message.value.chatId, messageId } as const,
+          };
+      }
       // Kin's notice of someone's late or due work names only their tasks: it opens them.
       if (
         message.value.author._tag === "system" &&
@@ -1824,8 +1834,15 @@ const make = Effect.gen(function* () {
         ? { _tag: "tasks" }
         : { _tag: "record", key: news.opens.key, kind: news.opens.project ? "project" : "task" };
     const base = `/kin/${host}/${segment(orgId)}`;
-    const landing =
+    const set =
       news.records.length === news.count ? setLanding(news.records, news.body) : undefined;
+    const landing: KinPushLanding | undefined =
+      set ??
+      ((news.taken || news.count > 1) &&
+      news.notice !== undefined &&
+      (yield* stillReads(orgId, news.personId, news.notice.chatId, news.notice.messageId))
+        ? { _tag: "notice", ...news.notice }
+        : undefined);
     return {
       category: "kin.message",
       channel: "kin.messages",
