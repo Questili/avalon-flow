@@ -1554,6 +1554,7 @@ const make = Effect.gen(function* () {
         yield* journal(wake, [`Note: ${cutLabel(segment.text)}`]);
         return;
       case "empty":
+      case "dropped":
         segment.outcome = decision;
     }
   });
