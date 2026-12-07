@@ -168,7 +168,13 @@ import { KinTeam } from "../team/KinTeam.ts";
 import { KinHandoff } from "./Handoff.ts";
 import * as WorkFor from "./workFor.ts";
 import { noticeRecords, runsFrom, turnRecords } from "./wakeupRuns.ts";
-import { RUN_SILENCE_MS, activityAt, waitAsking } from "./runSilence.ts";
+import {
+  MAX_RUN_MS,
+  MAX_RUN_STEERS,
+  RUN_SILENCE_MS,
+  activityAt,
+  waitAsking,
+} from "./runSilence.ts";
 import { KinAgentSessions } from "../mcp/KinAgentSessions.ts";
 import {
   captureChatCursor,
@@ -1384,6 +1390,8 @@ const make = Effect.gen(function* () {
         framed: steered.some((message) => message.text.includes(STEER_CLOSING)),
         lock: yield* Semaphore.make(1),
       };
+      const deadline = row.startedAt + MAX_RUN_MS;
+      const steerLimit = yield* Deferred.make<void>();
       const waitingSince = yield* Clock.currentTimeMillis;
       lastWork.set(threadId, waitingSince);
       const lastActivity = () => lastWork.get(threadId) ?? waitingSince;
@@ -1412,7 +1420,7 @@ const make = Effect.gen(function* () {
           ),
         );
       const steer = Effect.fn("WakeupRunner.steer")(function* () {
-        if (!steering.open) return;
+        if (!steering.open || (yield* Clock.currentTimeMillis) >= deadline) return;
         let events = yield* queue.steer({ orgId, agentId, wakeupId });
         for (const group of (yield* admitEvents(orgId, agentId, events)).held) {
           const ids = new Set(group.events.map((event) => event.eventId));
@@ -1424,7 +1432,10 @@ const make = Effect.gen(function* () {
         // An owner-only turn takes no message that would let someone else read its reply, and a
         // turn a join or clear aborted after the claim takes none: those wait for the next
         // wake-up, and this one stops taking more.
+        const overflow = steering.steers >= MAX_RUN_STEERS;
         if (
+          overflow ||
+          (yield* Clock.currentTimeMillis) >= deadline ||
           (yield* isAborted(row)) ||
           (yield* audienceChanged({ orgId, agentId, wakeupId }).pipe(provideSql)) ||
           ((threadId.startsWith(OWNER_CHAT_THREAD_PREFIX) ||
@@ -1446,6 +1457,7 @@ const make = Effect.gen(function* () {
             notBefore: yield* Clock.currentTimeMillis,
             countAttempt: false,
           });
+          if (overflow) yield* Deferred.succeed(steerLimit, undefined);
           return;
         }
         steering.steers++;
@@ -1585,22 +1597,35 @@ const make = Effect.gen(function* () {
       });
       const result = yield* Effect.gen(function* () {
         while (true) {
-          const result = yield* waitAsking(
-            threads,
-            { projectId, threadId, runId: current },
-            lastActivity,
-            eachQuietWindow,
-            (ask, since) => onQuiet(ask, since, current),
-            asked,
+          const input = { projectId, threadId, runId: current };
+          const result = yield* Effect.raceFirst(
+            waitAsking(
+              threads,
+              input,
+              lastActivity,
+              eachQuietWindow,
+              (ask, since) => onQuiet(ask, since, input.runId),
+              deadline,
+              asked,
+            ),
+            Deferred.await(steerLimit).pipe(
+              Effect.andThen(
+                Effect.suspend(() => threads.waitForThread({ ...input, timeoutMs: 0 })),
+              ),
+            ),
           );
+          if (result.timedOut) {
+            steering.open = false;
+            return result;
+          }
           // Under the steer lock, so no steer lands once the wake-up stops waiting.
           const next = yield* steering.lock.withPermits(1)(
             Effect.gen(function* () {
-              if (!result.timedOut && result.run?.status === "completed")
+              if (result.run?.status === "completed")
                 yield* clearStopRequest(orgId, wakeupId, result.run.id).pipe(provideSql);
               const personStopped = yield* wasStopped(row);
               // A Stop may reach an adopted run before this waiter has followed it.
-              if (personStopped && !result.timedOut) {
+              if (personStopped) {
                 const target = yield* requestedStopRun(orgId, wakeupId).pipe(provideSql);
                 if (target !== undefined && target !== current) return target;
               }
@@ -1608,7 +1633,7 @@ const make = Effect.gen(function* () {
                 (yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [current] })).runs[0]
                   ?.ordinal ?? 0;
               const adopted =
-                result.timedOut || (yield* isAborted(row)) || personStopped
+                (yield* isAborted(row)) || personStopped
                   ? undefined
                   : (yield* threads.getThreadRecords(threadId, ["runs"], {
                       runStatuses: ["queued", ...ThreadManagementService.ACTIVE_RUN_STATUSES],
@@ -1678,7 +1703,9 @@ const make = Effect.gen(function* () {
       // Someone besides the owner joined while it worked: it says nothing more, and a fresh
       // wake-up answers its events (`KinEventQueue.finish`).
       let abandoned = yield* isAborted(row);
-      let forced = false;
+      let forced =
+        result.timedOut &&
+        ((yield* Clock.currentTimeMillis) >= deadline || (yield* Deferred.isDone(steerLimit)));
       yield* Effect.gen(function* () {
         if (result.timedOut) {
           yield* threads.interruptThread({
