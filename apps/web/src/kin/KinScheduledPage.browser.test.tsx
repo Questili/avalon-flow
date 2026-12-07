@@ -180,19 +180,18 @@ describe("Scheduled, list", () => {
 
 describe("Scheduled, an item", () => {
   it("shows only the actions its can allows, pauses with a note and deletes after asking", async () => {
-    const item = row("s-1", { can: { ...can, edit: false } });
+    const lastRun = {
+      at: "2026-12-04T09:00:00.000Z",
+      outcome: "could_not_run",
+      reason: "The agent couldn't finish this run.",
+    } as const;
+    const item = row("s-1", { can: { ...can, edit: false }, lastRun });
     setup({
       list: { items: [item], canListEveryone: false, allowance },
       detail: {
         item,
         words: "Sum up what came in and what went out last week.",
-        runs: [
-          {
-            at: "2026-12-04T09:00:00.000Z",
-            outcome: "could_not_run",
-            reason: "The agent couldn't finish this run.",
-          },
-        ],
+        runs: [lastRun],
       },
     });
     await using _screen = await render(scheduledPage({ item: "s-1" }));
@@ -203,6 +202,7 @@ describe("Scheduled, an item", () => {
     await expect
       .element(sheet.getByText("Couldn't run: The agent couldn't finish this run."))
       .toBeVisible();
+    await expect.element(sheet.getByText(lastRun.reason, { exact: true })).not.toBeInTheDocument();
     await expect.element(sheet.getByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     await expect.element(sheet.getByRole("button", { name: "Resume" })).not.toBeInTheDocument();
 
