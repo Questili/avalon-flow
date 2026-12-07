@@ -681,6 +681,14 @@ export class KinChatRepository extends Context.Service<
         readonly caller: McpThreadCaller;
       },
     ) => Effect.Effect<boolean, RepositoryError>;
+    /** The running wake-up that owns the caller's active run: the turn a tool call belongs to. */
+    readonly runningWakeupOf: (
+      input: Scope & {
+        readonly agentId: KinAgentId;
+        readonly threadId: ThreadId;
+        readonly caller: McpThreadCaller;
+      },
+    ) => Effect.Effect<Option.Option<KinWakeupId>, RepositoryError>;
     /** Whether this exact wake-up is still running for the agent's thread. */
     readonly wakeupRunning: (
       input: Scope & {
@@ -1322,7 +1330,7 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(toRepositoryError("KinChatRepository.getAgentThread")),
   );
-  const hasRunningWakeup = Effect.fn("KinChatRepository.hasRunningWakeup")(
+  const runningWakeupOf = Effect.fn("KinChatRepository.runningWakeupOf")(
     function* (
       input: Scope & {
         readonly agentId: KinAgentId;
@@ -1330,7 +1338,8 @@ const make = Effect.gen(function* () {
         readonly caller: McpThreadCaller;
       },
     ) {
-      if (input.caller.subagent === true || input.caller.threadId !== input.threadId) return false;
+      if (input.caller.subagent === true || input.caller.threadId !== input.threadId)
+        return Option.none<KinWakeupId>();
       const rows = yield* wakeupOfRuns(
         sql,
         sql`SELECT run_id, thread_id, ordinal, payload_json
@@ -1339,10 +1348,15 @@ const make = Effect.gen(function* () {
         sql`w.org_id = ${input.orgId} AND w.agent_id = ${input.agentId}
           AND w.thread_id = ${input.threadId} AND w.status = 'running'`,
       );
-      return rows.length > 0;
+      const row = rows[0];
+      return row === undefined
+        ? Option.none<KinWakeupId>()
+        : Option.some(KinWakeupId.make(row.wakeupId));
     },
-    Effect.mapError(toRepositoryError("KinChatRepository.hasRunningWakeup")),
+    Effect.mapError(toRepositoryError("KinChatRepository.runningWakeupOf")),
   );
+  const hasRunningWakeup = (input: Parameters<typeof runningWakeupOf>[0]) =>
+    runningWakeupOf(input).pipe(Effect.map(Option.isSome));
   const wakeupPosts = Effect.fn("KinChatRepository.wakeupPosts")(
     function* (input: ChatScope & { readonly agentId: KinAgentId; readonly threadId: ThreadId }) {
       const rows = yield* sql<{ messages: number; chars: number }>`
@@ -1778,6 +1792,7 @@ const make = Effect.gen(function* () {
   );
   return KinChatRepository.of({
     hasRunningWakeup,
+    runningWakeupOf,
     wakeupRunning,
     wakeupPosts,
     getOrg: orgOne,

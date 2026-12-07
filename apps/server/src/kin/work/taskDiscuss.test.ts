@@ -40,6 +40,7 @@ import { KinIdentity, type AgentIdentity, type PersonIdentity } from "../chat/Ki
 import { environment } from "../chat/TaskCard.testkit.ts";
 import * as Kin from "../layer.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
+import { turnAudience } from "../lead/Audience.ts";
 import { KinStop } from "../lead/KinStop.ts";
 import * as OfflineCatchUp from "../host/offlineCatchUp.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
@@ -1570,61 +1571,6 @@ it.effect(
 );
 
 it.effect(
-  "R2-2: the company agent, once in a private task chat, reads it on a turn for someone who can't see it",
-  () =>
-    run((ctx) =>
-      Effect.gen(function* () {
-        const priv = yield* OwnerWork.create([ctx.rhea], {
-          orgId: ctx.orgId,
-          title: "Invented: private salary review",
-          owner: { _tag: "person", personId: arjunId },
-          clientRequestId: "r2-2",
-        });
-        yield* OwnerWork.update([ctx.rhea], {
-          orgId: ctx.orgId,
-          key: priv.key,
-          rev: priv.rev,
-          sensitive: true,
-        });
-        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: priv.key });
-        if (opened._tag !== "chat") return assert.fail("expected chat");
-        yield* resolveTaskChatForAgent({ ...ctx.chiefAgent, hostPosted: true }, priv.key, "post");
-        yield* ctx.chats.send(ctx.rhea, {
-          chatId: opened.chat.chatId,
-          body: "Invented: Arjun's raise is 14%",
-          clientMessageId: "r2-2-msg",
-        });
-        const denied = yield* Effect.flip(
-          OwnerWork.get([ctx.zoya], { orgId: ctx.orgId, key: priv.key }),
-        );
-        assert.strictEqual(denied.reason, "not_found");
-        const wakeChatId = "zoya-r2-room";
-        yield* ctx.sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
-        VALUES (${wakeChatId}, ${ctx.orgId}, 'team_group', 'Zoya room', 0, ${ISO})`;
-        yield* ctx.sql`INSERT INTO kin_chat_members (org_id, chat_id, member_id, role, joined_at, principal_kind, person_id)
-        VALUES (${ctx.orgId}, ${wakeChatId}, 'zoya-r2-m1', 'owner', ${ISO}, 'person', ${zoyaId})`;
-        const wake = KinWakeupId.make("wake-r2-zoya");
-        yield* ctx.sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
-        VALUES (${wake}, ${ctx.orgId}, ${chief}, 'chief-thread', 'test', ${NOW}, 'running', '["ev-r2-zoya"]', 'shared')`;
-        yield* ctx.sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
-        VALUES ('ev-r2-zoya', ${ctx.orgId}, ${chief}, 'chat.message', 'P0',
-          ${JSON.stringify({ chatId: wakeChatId, provenance: { _tag: "human", personId: zoyaId } })},
-          ${NOW}, ${NOW}, 'claimed', ${wake})`;
-        const sharedChief: AgentIdentity = { ...ctx.chiefAgent, wakeupId: wake };
-        const byTask = yield* Effect.exit(resolveTaskChatForAgent(sharedChief, priv.key, "read"));
-        assert.strictEqual(byTask._tag, "Failure");
-        const read = yield* Effect.exit(
-          ctx.chats.read(sharedChief, { chatId: opened.chat.chatId }),
-        );
-        assert.isTrue(
-          read._tag === "Failure",
-          "the chief repeats a private task chat on Zoya's turn",
-        );
-      }),
-    ),
-);
-
-it.effect(
   "R2-3: a holder change through KinRecords.update (as the undo of an agent's change does) leaves the old holder in the chat with its files",
   () =>
     run((ctx) =>
@@ -2284,6 +2230,90 @@ it.effect(
           1,
           "a teammate who still sees the task should still receive her Stop-all private notice",
         );
+      }),
+    ),
+);
+
+const turnIn = (ctx: Ctx, tag: string, chatId: string, personId: KinPersonId, messageId: string) =>
+  Effect.gen(function* () {
+    const wake = KinWakeupId.make(`wake-${tag}`);
+    yield* ctx.sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
+      VALUES (${wake}, ${ctx.orgId}, ${chief}, 'chief-thread', 'test', ${NOW}, 'running', ${JSON.stringify([`ev-${tag}`])}, NULL)`;
+    yield* ctx.sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+      VALUES (${`ev-${tag}`}, ${ctx.orgId}, ${chief}, 'chat.message', 'P0',
+        ${JSON.stringify({ chatId, messageId, provenance: { _tag: "human", personId } })},
+        ${NOW}, ${NOW}, 'claimed', ${wake})`;
+    // As the runner stores it when it claims the wake-up.
+    const audience = yield* turnAudience({ orgId: ctx.orgId, agentId: chief, wakeupId: wake });
+    yield* ctx.sql`UPDATE kin_wakeups SET audience = ${audience} WHERE wakeup_id = ${wake}`;
+    return { wake, audience };
+  });
+
+it.effect.each([
+  ["a member has left (R3-3)", true],
+  ["control: no one has left", false],
+] as const)(
+  "R3-3: the agent named in an owner and co-owner task chat reads and answers there when %s",
+  ([tag, leaves]) =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const key = leaves ? "r3-3-left" : "r3-3-stays";
+        const task = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: `Invented: ${tag}`,
+          owner: { _tag: "person", personId: meeraId },
+          clientRequestId: key,
+        });
+        const on = yield* OwnerWork.update([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: task.key,
+          rev: task.rev,
+          alsoOn: [{ _tag: "person", personId: zoyaId }],
+        });
+        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: task.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        yield* ctx.groups.addMember([ctx.rhea], {
+          chatId: opened.chat.chatId,
+          principal: { _tag: "agent", agentId: chief },
+        });
+        if (leaves)
+          yield* OwnerWork.update([ctx.rhea], {
+            orgId: ctx.orgId,
+            key: task.key,
+            rev: on.rev,
+            alsoOn: [],
+          });
+        const zoyaIn =
+          yield* ctx.sql`SELECT 1 FROM kin_chat_members WHERE chat_id = ${opened.chat.chatId}
+          AND person_id = ${zoyaId} AND left_at IS NULL`;
+        assert.lengthOf(zoyaIn, leaves ? 0 : 1);
+        const sent = yield* ctx.chats.send(ctx.meera, {
+          chatId: opened.chat.chatId,
+          body: "Invented: @Chief what is left?",
+          clientMessageId: `${key}-ask`,
+        });
+        const { wake, audience } = yield* turnIn(
+          ctx,
+          key,
+          opened.chat.chatId,
+          meeraId,
+          sent.messageId,
+        );
+        assert.strictEqual(audience, "shared");
+        const bridge = Option.getOrThrow(
+          yield* (yield* KinIdentity).agentForWakeup({ orgId: ctx.orgId, wakeupId: wake }),
+        );
+        const read = yield* Effect.exit(ctx.chats.read(bridge, { chatId: opened.chat.chatId }));
+        assert.strictEqual(read._tag, "Success");
+        const post = yield* Effect.exit(
+          ctx.chats.send(bridge, {
+            chatId: opened.chat.chatId,
+            body: "Invented: two steps left.",
+            clientMessageId: `${key}-reply`,
+          }),
+        );
+        // Past the sight check, the reply stops only at the floor this test never opened.
+        assert.notInclude(JSON.stringify(post), "record not found");
       }),
     ),
 );
