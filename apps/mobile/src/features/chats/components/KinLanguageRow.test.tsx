@@ -17,6 +17,7 @@ vi.mock("../../settings/components/SettingsRow", () => ({
 vi.mock("../../../i18n/I18nProvider", () => ({ useLanguagePreference: () => "de" }));
 vi.mock("../../../i18n/locales", () => ({ SUPPORTED_LOCALES: ["en", "de"] }));
 
+import { KIN_ONLY_SHARED_ROUTES } from "../../../lib/kinOnlyRoutes";
 import { KinLanguageRow } from "./KinLanguageRow";
 
 it("opens the phone's language picker from the company's Settings", () => {
@@ -24,4 +25,6 @@ it("opens the phone's language picker from the company's Settings", () => {
   expect(rows).toEqual([
     expect.objectContaining({ label: "Language", value: "Deutsch", target: "SettingsLanguage" }),
   ]);
+  // The company-only app registers only the shared pages it lists; a row to any other goes nowhere.
+  expect(KIN_ONLY_SHARED_ROUTES).toContain(rows[0]?.target);
 });
