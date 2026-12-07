@@ -20,6 +20,7 @@ import * as WatchReads from "./readRpcs.ts";
 
 const group = RpcGroup.make(...KinWatchRpcs);
 const isKinError = Schema.is(KinChatError);
+const isAuthError = Schema.is(EnvironmentAuthorizationError);
 const unavailable = new KinChatError({
   reason: "unavailable",
   message: "Avalon Flow is unavailable.",
@@ -44,7 +45,11 @@ export const makeKinWatchHandlers = Effect.fn("makeKinWatchHandlers")(function* 
       );
     },
     Effect.mapError((error) =>
-      isKinError(error) || error instanceof EnvironmentAuthorizationError ? error : unavailable,
+      isKinError(error)
+        ? error
+        : isAuthError(error)
+          ? new KinChatError({ reason: "not_allowed", message: error.message })
+          : unavailable,
     ),
   );
   return group.of({

@@ -1152,12 +1152,12 @@ it.effect(
           "none of the tools on Zoho Books is switched on, which resuming wouldn't fix";
         for (const off of [
           sql`UPDATE kin_connection_tools SET mode = 'off' WHERE org_id = ${orgId}`,
-          sql`UPDATE kin_connection_tools SET mode = 'read', accepted_digest = NULL WHERE org_id = ${orgId}`,
+          sql`UPDATE kin_connection_tools SET mode = 'read', removed_at = 1 WHERE org_id = ${orgId}`,
         ]) {
           yield* off;
           assert.strictEqual(yield* reason, noTools);
         }
-        yield* sql`UPDATE kin_connection_tools SET accepted_digest = 'pin' WHERE org_id = ${orgId}`;
+        yield* sql`UPDATE kin_connection_tools SET removed_at = NULL WHERE org_id = ${orgId}`;
         assert.strictEqual(yield* reason, "fires");
         // Resuming wouldn't help one that needs signing in, and a removed one isn't there.
         yield* sql`UPDATE kin_connections SET state = 'needs_sign_in' WHERE org_id = ${orgId}`;

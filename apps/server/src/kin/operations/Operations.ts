@@ -1,4 +1,3 @@
-import * as NodeCrypto from "node:crypto";
 import {
   AuthKinChatScope,
   EnvironmentAuthorizationError,
@@ -9,14 +8,17 @@ import {
   type KinChatId,
   type KinOrgId,
   type KinPersonId,
+  type KinRpcs,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { isSqlError, type SqlError } from "effect/sql/SqlError";
 
 import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { CONNECTION_LIMITS } from "../connections/limits.ts";
@@ -55,7 +57,7 @@ export interface OperationCaller {
   readonly tappedBy?: KinPersonId | undefined;
   readonly privateTo?: string | null | undefined;
   readonly opId?: string | undefined;
-  readonly rpcTag?: string | undefined;
+  readonly rpcTag?: (typeof KinRpcs)[number]["_tag"] | undefined;
 }
 
 export type OperationRunOutcome<A, H = never> =
@@ -78,7 +80,7 @@ export interface OperationRunOptions<A, E, R, H = never> {
     R
   >;
   /** Extra writes committed in the same SQLite transaction as the non-transactional operations row. */
-  readonly afterExecuteInTx?: (result: A) => Effect.Effect<void, E, R>;
+  readonly afterExecuteInTx?: (result: A) => Effect.Effect<void, E | SqlError, R>;
   readonly resultBytes?: (result: A) => number | null;
   readonly statusOf?: (result: A) => "ok" | "error";
   readonly errorOf?: (result: A) => string | null;
@@ -118,6 +120,7 @@ export interface RecordOperationInput {
 }
 
 const isChatError = Schema.is(KinChatError);
+const isAuthError = Schema.is(EnvironmentAuthorizationError);
 const Json = Schema.fromJsonString(Schema.Unknown);
 const toJson = Schema.encodeSync(Json);
 
@@ -162,10 +165,9 @@ const errorTextOf = (error: unknown): string => {
 };
 
 const isRefusalError = (error: unknown): boolean =>
-  (isChatError(error) && error.reason === "not_allowed") ||
-  error instanceof EnvironmentAuthorizationError;
+  (isChatError(error) && error.reason === "not_allowed") || isAuthError(error);
 
-const newOpId = () => `op_${NodeCrypto.randomUUID()}`;
+const newOpId = () => `op_${SecureRandom.uuidV4Unsafe()}`;
 
 export class Operations extends Context.Service<
   Operations,
@@ -420,45 +422,47 @@ const make = Effect.gen(function* () {
 
     if (entry.transactional) {
       const started = yield* Clock.currentTimeMillis;
-      const value = yield* sql.withTransaction(
-        Effect.gen(function* () {
-          const out = yield* options.execute();
-          if (options.writeRow !== false) {
-            const at = yield* Clock.currentTimeMillis;
-            const ms = Math.max(0, at - started);
-            const resultBytes = options.resultBytes?.(out) ?? null;
-            const status = options.statusOf?.(out) ?? "ok";
-            const error = options.errorOf?.(out) ?? null;
-            if (caller.opId !== undefined) {
-              const updated = yield* sql<{ opId: string }>`UPDATE kin_operations
-                SET status = ${status}, at = ${at}, tapped_by = COALESCE(${tappedBy}, tapped_by),
-                  result_bytes = COALESCE(${resultBytes}, result_bytes), ms = ${ms}, error = ${error}
-                WHERE org_id = ${caller.orgId} AND op_id = ${opId}
-                RETURNING op_id AS "opId"`;
-              if (updated.length > 0) return out;
+      const value = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const out = yield* options.execute();
+            if (options.writeRow !== false) {
+              const at = yield* Clock.currentTimeMillis;
+              const ms = Math.max(0, at - started);
+              const resultBytes = options.resultBytes?.(out) ?? null;
+              const status = options.statusOf?.(out) ?? "ok";
+              const error = options.errorOf?.(out) ?? null;
+              if (caller.opId !== undefined) {
+                const updated = yield* sql<{ opId: string }>`UPDATE kin_operations
+                  SET status = ${status}, at = ${at}, tapped_by = COALESCE(${tappedBy}, tapped_by),
+                    result_bytes = COALESCE(${resultBytes}, result_bytes), ms = ${ms}, error = ${error}
+                  WHERE org_id = ${caller.orgId} AND op_id = ${opId}
+                  RETURNING op_id AS "opId"`.pipe(Effect.orDie);
+                if (updated.length > 0) return out;
+              }
+              yield* insertRow({
+                orgId: caller.orgId,
+                opId,
+                at,
+                operation,
+                mark,
+                actorKind: caller.actor.kind,
+                actorId: actorIdOf(caller.actor),
+                via: caller.via,
+                target,
+                status,
+                tappedBy,
+                privateTo: caller.privateTo ?? null,
+                argsJson: keptOperationArgs(options.args),
+                resultBytes,
+                ms,
+                error,
+              }).pipe(Effect.orDie);
             }
-            yield* insertRow({
-              orgId: caller.orgId,
-              opId,
-              at,
-              operation,
-              mark,
-              actorKind: caller.actor.kind,
-              actorId: actorIdOf(caller.actor),
-              via: caller.via,
-              target,
-              status,
-              tappedBy,
-              privateTo: caller.privateTo ?? null,
-              argsJson: keptOperationArgs(options.args),
-              resultBytes,
-              ms,
-              error,
-            });
-          }
-          return out;
-        }),
-      );
+            return out;
+          }),
+        )
+        .pipe(Effect.catchIf(isSqlError, Effect.die));
       return { _tag: "done", opId, value };
     }
 
@@ -488,7 +492,7 @@ const make = Effect.gen(function* () {
               : errorTextOf(outcome.failure),
         });
       }
-      return yield* outcome.failure;
+      return yield* Effect.fail(outcome.failure);
     }
     const heldResult = options.heldOf?.(outcome.success);
     if (heldResult !== undefined) {
@@ -512,31 +516,33 @@ const make = Effect.gen(function* () {
     }
     if (options.afterExecuteInTx !== undefined) {
       const afterExecuteInTx = options.afterExecuteInTx;
-      yield* sql.withTransaction(
-        Effect.gen(function* () {
-          if (options.writeRow !== false) {
-            yield* insertRow({
-              orgId: caller.orgId,
-              opId,
-              at: finished,
-              operation,
-              mark,
-              actorKind: caller.actor.kind,
-              actorId: actorIdOf(caller.actor),
-              via: caller.via,
-              target,
-              status: options.statusOf?.(outcome.success) ?? "ok",
-              tappedBy,
-              privateTo: caller.privateTo ?? null,
-              argsJson: keptOperationArgs(options.args),
-              resultBytes: options.resultBytes?.(outcome.success) ?? null,
-              ms,
-              error: options.errorOf?.(outcome.success) ?? null,
-            }).pipe(Effect.orDie);
-          }
-          yield* afterExecuteInTx(outcome.success);
-        }),
-      );
+      yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            if (options.writeRow !== false) {
+              yield* insertRow({
+                orgId: caller.orgId,
+                opId,
+                at: finished,
+                operation,
+                mark,
+                actorKind: caller.actor.kind,
+                actorId: actorIdOf(caller.actor),
+                via: caller.via,
+                target,
+                status: options.statusOf?.(outcome.success) ?? "ok",
+                tappedBy,
+                privateTo: caller.privateTo ?? null,
+                argsJson: keptOperationArgs(options.args),
+                resultBytes: options.resultBytes?.(outcome.success) ?? null,
+                ms,
+                error: options.errorOf?.(outcome.success) ?? null,
+              }).pipe(Effect.orDie);
+            }
+            yield* afterExecuteInTx(outcome.success);
+          }),
+        )
+        .pipe(Effect.catchIf(isSqlError, Effect.die));
     } else if (options.writeRow !== false) {
       yield* record({
         orgId: caller.orgId,

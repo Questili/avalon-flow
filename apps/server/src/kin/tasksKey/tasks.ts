@@ -463,25 +463,27 @@ export const updateTask = Effect.fn("KinTasksKey.updateTask")(function* (
       Effect.andThen(
         Effect.gen(function* () {
           const ops = yield* Operations.resolve();
-          yield* ops.run(
-            "work.update",
-            {
-              orgId: holder.orgId,
-              actor: { kind: "person", personId: holder.personId },
-              via: `key:${holder.sessionId}`,
-            },
-            {
-              target: input.key,
-              args: input,
-              execute: () =>
-                updateAndGive(
-                  people,
-                  { orgId: holder.orgId, key: input.key, ...patch },
-                  to,
-                  connection,
-                ),
-            },
-          );
+          yield* ops
+            .run(
+              "work.update",
+              {
+                orgId: holder.orgId,
+                actor: { kind: "person", personId: holder.personId },
+                via: `key:${holder.sessionId}`,
+              },
+              {
+                target: input.key,
+                args: input,
+                execute: () =>
+                  updateAndGive(
+                    people,
+                    { orgId: holder.orgId, key: input.key, ...patch },
+                    to,
+                    connection,
+                  ),
+              },
+            )
+            .pipe(workFailure);
         }),
       ),
     ),

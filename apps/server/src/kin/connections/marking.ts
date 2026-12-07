@@ -40,7 +40,7 @@ export class KinDecisionModel extends Context.Service<
       request: KinDecisionRequest,
     ) => Effect.Effect<KinDecisionResponse, DecisionModelError>;
   }
->()("t3/kin/connections/KinDecisionModel") {}
+>()("t3/kin/connections/marking/KinDecisionModel") {}
 
 const SmallModelReply = Schema.Struct({
   answers: Schema.Record(Schema.String, KinDecisionVerdict),

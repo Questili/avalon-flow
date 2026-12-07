@@ -7,6 +7,7 @@ import {
   KinAgentId,
   KinChatError,
   KinChatId,
+  KinMemberId,
   KinOrgId,
   KinPersonId,
   KinRecordKey,
@@ -33,6 +34,7 @@ import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import * as KinChatLayer from "../chat/layer.ts";
 import { KinServer, type Services } from "../KinServer.ts";
+import { KinConnections } from "../connections/ConnectionsService.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { makeKinWorkHandlers } from "../work/rpcHandlers.ts";
 import * as Work from "../work/ownerWork.ts";
@@ -242,7 +244,15 @@ describe("Operations runner", () => {
         // 4. Card tap: task.done
         const latest = yield* Work.get(owner, { orgId, key: task.key });
         const prepared = yield* ActionCatalogue.prepareForCall(
-          { orgId, agentId, wakeupId: "wake-1" },
+          {
+            _tag: "agent",
+            orgId,
+            agentId,
+            ownerPersonId: ownerId,
+            threadId: ThreadId.make("chief-thread"),
+            wakeupId: "wake-1",
+            startedAt: 0,
+          },
           KinChatId.make("owner-chat"),
           "task.done",
           { target: task.key },
@@ -251,7 +261,7 @@ describe("Operations runner", () => {
           {
             orgId,
             personId: ownerId,
-            via: "tap",
+            memberId: KinMemberId.make("cm-owner"),
             now: 1_000,
             widget: {
               widgetId: KinWidgetId.make("wid-task-done"),
@@ -260,12 +270,11 @@ describe("Operations runner", () => {
               type: "choice",
               state: { question: "Mark done?", options: [], answer: null },
             } as never,
-            option: { optionId: "yes", label: "Done", kind: "yes" },
           },
           prepared.plan,
           { records: yield* KinRecords, chat: yield* KinChatService },
-        );
-        assert.strictEqual(cardRes.title, "Done");
+        ).pipe(Effect.provide(Layer.mock(KinConnections)({})));
+        assert.strictEqual(cardRes?.title, "Done");
         assert.strictEqual((yield* Work.get(owner, { orgId, key: task.key })).state, "done");
         assert.isAbove(latest.rev, 0);
 

@@ -92,7 +92,6 @@ type FakeToolSpec = {
 
 const makeFakeMcp = Effect.fnUntraced(function* (initial: ReadonlyArray<FakeToolSpec>) {
   let tools = initial;
-  let current: ReturnType<typeof HttpRouter.toWebHandler> | undefined;
   const calls: Array<{ readonly tool: string; readonly args: unknown }> = [];
   const build = () => {
     const reg = Layer.effectDiscard(
@@ -133,6 +132,7 @@ const makeFakeMcp = Effect.fnUntraced(function* (initial: ReadonlyArray<FakeTool
       { disableLogger: true },
     );
   };
+  let current: ReturnType<typeof build> | undefined;
   yield* Effect.addFinalizer(() => Effect.promise(async () => current?.dispose()));
   const fetch: typeof globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
@@ -199,12 +199,11 @@ const makeLayer = (fetch: typeof globalThis.fetch, decisionModel?: KinDecisionMo
     Layer.provide(http),
     Layer.provide(Layer.mock(KinLevelGate)({})),
     Layer.provideMerge(KinAsks.layer),
-    ...(decisionModel === undefined
-      ? []
-      : [Layer.provide(Layer.succeed(KinDecisionModel, decisionModel))]),
     Layer.provideMerge(core),
   );
-  return conn;
+  return decisionModel === undefined
+    ? conn
+    : conn.pipe(Layer.provide(Layer.succeed(KinDecisionModel, decisionModel)));
 };
 
 const seedOrgAndLead = Effect.fnUntraced(function* () {
@@ -424,7 +423,12 @@ describe("Spaces Backbone Step 1 proofs", () => {
           const memberAct = yield* chat
             .act(
               { _tag: "person", orgId, personId: memberId },
-              { orgId, widgetId: KinWidgetId.make(ask!.widgetId), optionId: "yes" },
+              {
+                widgetId: KinWidgetId.make(ask!.widgetId),
+                revision: 1,
+                actionId: "yes",
+                clientActionId: "member-tap-1",
+              },
             )
             .pipe(Effect.exit);
           assert.isTrue(Exit.isFailure(memberAct));
@@ -449,10 +453,13 @@ describe("Spaces Backbone Step 1 proofs", () => {
           );
           const sendEditedRefused = yield* memberConnRpc["kin.connections.sendEdited"]({
             orgId,
-            widgetId: KinWidgetId.make(ask!.widgetId),
+            widgetId: ask!.widgetId,
             revision: 1,
-            clientRequestId: "member-edit-try",
-            edit: { body: "Hi" },
+            clientActionId: "member-edit-try",
+            to: ["ravi@lumen.example"],
+            cc: [],
+            subject: "Hi",
+            body: "Hi",
           }).pipe(Effect.flip);
           assert.instanceOf(sendEditedRefused, EnvironmentAuthorizationError);
 

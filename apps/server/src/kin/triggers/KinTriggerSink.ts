@@ -140,6 +140,7 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const inbox = yield* KinTriggerInbox.KinTriggerInbox;
   const threads = yield* ThreadManagementService.ThreadManagementService;
+  const ops = yield* Operations.resolve();
 
   const refuse = (taskId: string, reason: "no_source" | "not_kin_shape") =>
     Effect.logWarning(`Kin scheduled task refused: ${reason}`).pipe(
@@ -191,7 +192,6 @@ const make = Effect.gen(function* () {
         const lane = yield* nativeLane(sql, current);
         if (lane === "missing" || lane === "closed") return yield* refuse(taskId, "no_source");
         const fire = yield* nativeFire(schedule, `${run[1]}:${run[2]}`, startedAt, now);
-        const ops = yield* Operations.resolve();
         yield* ops.run(
           "schedule.fire",
           {
