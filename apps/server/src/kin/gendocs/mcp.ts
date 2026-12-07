@@ -14,6 +14,8 @@ import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
+import { KinChatHub } from "../chat/KinChatHub.ts";
+import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import * as Lead from "../lead/LeadMemory.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { KinRecords } from "../work/KinRecords.ts";
@@ -46,6 +48,8 @@ const shared = {
     KinIdentity,
     KinDocRenderer,
     KinLevelGate,
+    KinChatRepository,
+    KinChatHub,
     SqlClient.SqlClient,
     FileSystem.FileSystem,
     Path.Path,

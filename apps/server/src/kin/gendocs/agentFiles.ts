@@ -385,6 +385,16 @@ export const writeRecipe = leadTool("KinAgentFiles.writeRecipe", (lead, input: D
     yield* sql`UPDATE kin_doc_jobs SET collected_at = ${now}, removed_at = ${now}
       WHERE org_id = ${lead.orgId} AND worker_id = ${jobId}`;
     yield* workspace.discard(lead.orgId, jobId);
+    // The draft is the invoice preview; a recipe edit must not add sample cards beside it.
+    if (accepted?.recipe.list === "invoices")
+      return answer({
+        recipe: name,
+        number: null,
+        draft: false,
+        documents: [],
+        ...(sensitive ? { sensitive: true as const } : {}),
+        next: `Avalon Flow checked and saved the ${name} recipe. Make the invoice again with kin_document to show its updated draft in the chat.`,
+      });
     // The owner sees the new look: the sample as Kin renders it, PDF and first page.
     const sample =
       accepted === undefined
