@@ -671,6 +671,15 @@ it.each([
     "const fixture = {};",
     "real entry point",
   ],
+  [
+    "missed-entry-points",
+    "Entry points",
+    "packages/contracts/src/kinChat.ts",
+    "",
+    "export const KinPushData = Schema.Struct({});",
+    "export const KinReadState = Schema.Struct({});",
+    "web and phone callers",
+  ],
 ])(
   "requires evidence for %s without blocking unrelated changes",
   (label, evidence, file, before, after, safeAfter, message) => {

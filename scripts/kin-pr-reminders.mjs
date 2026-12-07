@@ -281,6 +281,19 @@ const lessonChecks = [
         after,
       ),
   },
+  {
+    label: "missed-entry-points",
+    evidence: "Entry points",
+    why: "Changing a shared route or action can leave a second entry point on the old behavior.",
+    fix: "Trace the web and phone callers, including palette, keybinding, notification and deep-link paths that reach it.",
+    matches: ({ file, code, before }) =>
+      !nonProduct.test(file) &&
+      (/\b(?:KinRpcs|KinPushData|parseKinDeepLink|registerKinCommand|KIN_\w+_LANDING)\b/.test(
+        code + before,
+      ) ||
+        (/\/(?:notifications|routes|keybindings|palette)\//.test(file) &&
+          /\b(?:navigate|router\.push|deepLink|landing)\b/.test(code + before))),
+  },
 
 ];
 
