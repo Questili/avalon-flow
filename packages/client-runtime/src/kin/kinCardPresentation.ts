@@ -25,6 +25,7 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { mFallback, msg, type M } from "gt-i18n";
 
 import { kinHeldLine } from "./kinAgentRetire.ts";
 import { kinBillBatchCardView, type KinBillBatchCardView } from "./kinBills.ts";
@@ -36,6 +37,7 @@ import { kinLinkLabel, kinSafeWebUrl } from "./kinLinks.ts";
 import { kinMailRuleCardView } from "./kinMailRules.ts";
 import { kinMoneyInCheckView, type KinMoneyInCheckView } from "./kinMoneyInCheck.ts";
 import { kinSentences } from "./kinScreenState.ts";
+import { scheduledText } from "./scheduledText.ts";
 import { kinZoneLabel } from "./kinTimeZone.ts";
 import {
   kinSocialPackView,
@@ -412,7 +414,11 @@ function scheduleLine(
   return `${when} ${around ? "around" : "at"} ${Number(hour)}:${minute}${zone}.`;
 }
 
-function lastRunLine(run: NonNullable<KinScheduledTaskCard["lastRun"]>, timeZone?: string) {
+function lastRunLine(
+  run: NonNullable<KinScheduledTaskCard["lastRun"]>,
+  timeZone: string | undefined,
+  resolve: M,
+) {
   const at = formatKinDeferralTime(Date.parse(run.at), timeZone);
   const note = run.note === undefined ? "" : clamp(run.note, 280);
   switch (run.status) {
@@ -424,6 +430,8 @@ function lastRunLine(run: NonNullable<KinScheduledTaskCard["lastRun"]>, timeZone
     case "failed":
       return `The run at ${at} didn't finish.`;
     case "skipped":
+      if (note === scheduledText.nothingNew || note === "nothing to report.")
+        return resolve(msg`Nothing new to report at ${{ at }}.`);
       return note === "" ? `Skipped ${at}.` : `Skipped ${at}: ${note}`;
   }
 }
@@ -432,6 +440,7 @@ function lastRunLine(run: NonNullable<KinScheduledTaskCard["lastRun"]>, timeZone
 export function kinScheduledTaskCardView(
   widget: KinWidget,
   timeZone?: string,
+  resolve: M = mFallback,
 ): KinDeferralCardView | null {
   const decoded = decodeScheduledTask(widget.state);
   if (Option.isNone(decoded)) return null;
@@ -449,7 +458,7 @@ export function kinScheduledTaskCardView(
         ...(card.status === "active" && nextMs !== null
           ? [`Next run ${formatKinDeferralTime(nextMs, timeZone)}.`]
           : []),
-        ...(card.lastRun === null ? [] : [lastRunLine(card.lastRun, timeZone)]),
+        ...(card.lastRun === null ? [] : [lastRunLine(card.lastRun, timeZone, resolve)]),
         ...((card.overlapSkipped ?? 0) > 1
           ? [`Skipped ${card.overlapSkipped} runs in a row.`]
           : []),
@@ -549,6 +558,7 @@ export function kinCardView(
   modelName: KinModelName = () => null,
   /** The signed-in person, so a card they asked for doesn't tell them so. */
   viewer: KinPersonId | null = null,
+  resolve: M = mFallback,
 ): KinCardView {
   const view = kinLiveCardView(
     widget,
@@ -557,6 +567,7 @@ export function kinCardView(
     ownerLevel,
     modelName,
     viewer,
+    resolve,
   );
   if (heldFor === null || view.kind !== "deferral" || !HELD_TYPES.has(widget?.type ?? ""))
     return view;
@@ -588,6 +599,7 @@ function kinLiveCardView(
   ownerLevel: boolean | undefined,
   modelName: KinModelName,
   viewer: KinPersonId | null,
+  resolve: M,
 ): KinCardView {
   if (widget === undefined) return { kind: "missing" };
   if (widget.widgetClass !== "native") return unknown(widget);
@@ -610,7 +622,7 @@ function kinLiveCardView(
       return deferral === null ? unknown(widget) : { kind: "deferral", deferral };
     }
     case "scheduled_task": {
-      const deferral = kinScheduledTaskCardView(widget);
+      const deferral = kinScheduledTaskCardView(widget, undefined, resolve);
       return deferral === null ? unknown(widget) : { kind: "deferral", deferral };
     }
     case "choice": {
