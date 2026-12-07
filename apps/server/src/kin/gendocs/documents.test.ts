@@ -10,6 +10,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { demoteBeforeSave } from "../work/ownerWork.testkit.ts";
 import {
   EnvironmentId,
+  KIN_CHOICE_DISMISS_ACTION,
   KinAgentId,
   KinChatError,
   KinNewInvoiceInput,
@@ -1091,6 +1092,34 @@ describe("recipe documents", () => {
       assert.lengthOf(cards, 1);
       assert.isEmpty(rendered);
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each([KIN_CHOICE_DISMISS_ACTION, null])(
+    "drafts without changing company details after the setup card closes (answer: %s)",
+    (optionId) =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* clearInvoiceDetails;
+        const profile = yield* readProfile(orgId);
+        const draft = invoice({ inputs: { billTo: "42 Invented Road" } });
+        assert.isEmpty((yield* LeadDocuments.make(scope, draft)).documents);
+
+        const sql = yield* SqlClient.SqlClient;
+        const closedAt = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+        const answer =
+          optionId === null
+            ? null
+            : { optionId, personId: ownerId, via: "tap", emoji: null, answeredAt: closedAt };
+        const closed = yield* sql`UPDATE kin_widgets
+          SET closed_at = ${closedAt}, awaiting_json = '[]', revision = revision + 1,
+            state_json = json_set(state_json, '$.answer', json(${JSON.stringify(answer)}))
+          WHERE org_id = ${orgId} AND json_extract(state_json, '$.question') = 'Add details for your invoices?'
+            AND closed_at IS NULL AND json_extract(state_json, '$.answer') IS NULL
+          RETURNING widget_id`;
+        assert.lengthOf(closed, 1);
+        assert.lengthOf((yield* LeadDocuments.make(scope, draft)).documents, 1);
+        assert.deepStrictEqual(yield* readProfile(orgId), profile);
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("offers details from the prior issued invoice and saves them only on Confirm", () =>
