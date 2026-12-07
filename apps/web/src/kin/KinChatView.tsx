@@ -235,7 +235,7 @@ import { kinStopNotice } from "@t3tools/client-runtime/kin/kinStop";
 import { useKinStopLine } from "./useKinStop";
 import { openKinSettings } from "./kinSettingsAddress";
 import { useKinProfiles } from "./kinPictures";
-import { kinDraftAtom, kinDraftKey, restoreDraft } from "./kinDraft";
+import { clearKinDraft, kinDraftAtom, kinDraftKey, restoreDraft } from "./kinDraft";
 import { kinWaiting } from "./kinWaiting";
 import { kinWaitingWatcher } from "./kinWaitingWatcher";
 import { KinSendChoiceMenu, KinWaitingRows } from "./KinWaitingRows";
@@ -598,7 +598,11 @@ export function KinChatView(props: {
           )}
         />
       ) : (
-        <KinChatStateView state={state} onRetry={retry} />
+        <KinChatStateView
+          state={state}
+          onRetry={retry}
+          draftKey={chatId === null ? null : kinDraftKey(props.environmentId, props.orgId, chatId)}
+        />
       )}
     </div>
   );
@@ -680,6 +684,8 @@ const OFFLINE_COPY = {
 function KinChatStateView(props: {
   readonly state: Exclude<KinChatScreenState, { readonly _tag: "ready" }>;
   readonly onRetry: () => void;
+  /** The chat's box, whose unsent words a chat that is gone hands back. */
+  readonly draftKey: string | null;
 }) {
   const { state } = props;
   if (state._tag === "loading") {
@@ -719,7 +725,40 @@ function KinChatStateView(props: {
           <KinConnectServerButton />
         </EmptyContent>
       ) : null}
+      {state._tag === "gone" && props.draftKey !== null ? (
+        <KinGoneDraft draftKey={props.draftKey} />
+      ) : null}
     </Empty>
+  );
+}
+
+/** What was typed in a chat that is gone: shown, so it can be copied out, and let go. */
+function KinGoneDraft(props: { readonly draftKey: string }) {
+  const gt = useGT();
+  const text = useAtomValue(kinDraftAtom(props.draftKey));
+  const [copied, setCopied] = useState(false);
+  if (text.trim() === "") return null;
+  return (
+    <EmptyContent>
+      <div className="flex w-full max-w-md flex-col gap-2 text-start">
+        <p className="text-xs text-muted-foreground">{gt`What you hadn't sent yet:`}</p>
+        <p className="line-clamp-6 rounded-lg border border-border bg-card px-3 py-2 text-sm whitespace-pre-wrap text-foreground">
+          {text}
+        </p>
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}
+          >
+            {copied ? gt`Copied` : gt({ context: "button: copy unsent text" })`Copy`}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => clearKinDraft(props.draftKey)}>
+            {gt({ context: "button: throw away unsent text" })`Discard`}
+          </Button>
+        </div>
+      </div>
+    </EmptyContent>
   );
 }
 

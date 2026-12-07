@@ -267,6 +267,15 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     synced({ ...emptyKinChat, messages: taskMessages, task: liveTask("doing") }),
   );
   chats.set("task-live", taskChat);
+  // A task's chat the reader can no longer see: the host answers not found.
+  chats.set(
+    "task-lost",
+    Atom.make(
+      AsyncResult.failure(
+        Cause.fail(new Refused({ reason: "not_found", message: "Chat not found." })),
+      ),
+    ) as never,
+  );
   host.moveTask = (registry, state) =>
     registry.set(
       taskChat as never,
@@ -362,6 +371,7 @@ import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { KinChatCovered } from "./kinChatCovered";
 import { kinOutbox } from "./kinOutbox";
 import { KinChatView } from "./KinChatView";
+import { kinDraftAtom, kinDraftKey } from "./kinDraft";
 
 function setup(refuse: string | null, stopFails = false) {
   // Unsent messages survive a reload in the app; a run here starts with none.
@@ -483,6 +493,19 @@ describe("a task's chat", () => {
       .element(page.getByRole("link", { name: "Invented: bake the trial cakes · Dropped" }))
       .toBeVisible();
     await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("one the reader lost sight of ends as gone, with no retry, and hands back what they hadn't sent", async () => {
+    setup(null);
+    const key = kinDraftKey(EnvironmentId.make("env-1"), "org-1", "task-lost");
+    appAtomRegistry.set(kinDraftAtom(key), "Invented: half a reply");
+    await using _lost = await screen("task-lost");
+    await expect.element(page.getByText("This chat isn't available")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    await expect.element(page.getByText("Invented: half a reply")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Discard" }));
+    await expect.element(page.getByText("Invented: half a reply")).not.toBeInTheDocument();
+    expect(appAtomRegistry.get(kinDraftAtom(key))).toBe("");
   });
 
   it("moves its pinned task live without drawing its messages again", async () => {

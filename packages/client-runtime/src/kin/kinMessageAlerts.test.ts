@@ -7,6 +7,7 @@ import {
   kinAlertNoticeShows,
   kinAlertSettingsNotice,
   kinDefaultNotificationMode,
+  kinDesktopNoticeDestination,
   kinDesktopNoticeShows,
   kinNoticeAction,
   kinSettledAlertChats,
@@ -197,5 +198,39 @@ describe("kinAlertNoticeShows", () => {
     expect(shows("default", "notifications-and-sound", { desktop: true })).toBe(false);
     expect(shows("default", "notifications-and-sound", { heardMessage: false })).toBe(false);
     expect(shows("default", "notifications-and-sound", { dismissed: true })).toBe(false);
+  });
+});
+
+describe("kinDesktopNoticeDestination", () => {
+  const notice = (data: Record<string, unknown>) =>
+    ({ title: "Priya", body: "Invented line", ring: true, data }) as never;
+  it("opens a task chat's alert at its message, which it names only in the landing", () => {
+    expect(
+      kinDesktopNoticeDestination(
+        notice({
+          orgId: "org-1",
+          chatId: "chat-task",
+          landing: { _tag: "chat", chatId: "chat-task", messageId: "m-7" },
+        }),
+      ),
+    ).toEqual({ _tag: "chat", chatId: "chat-task", messageId: "m-7" });
+  });
+
+  it("keeps a subject's message, and a chat alert with neither opens the chat", () => {
+    expect(
+      kinDesktopNoticeDestination(
+        notice({
+          orgId: "org-1",
+          chatId: "chat-a",
+          subject: { _tag: "message", messageId: "m-1" },
+          landing: { _tag: "chat", chatId: "chat-a", messageId: "m-2" },
+        }),
+      ),
+    ).toEqual({ _tag: "chat", chatId: "chat-a", messageId: "m-1" });
+    expect(kinDesktopNoticeDestination(notice({ orgId: "org-1", chatId: "chat-a" }))).toEqual({
+      _tag: "chat",
+      chatId: "chat-a",
+      messageId: null,
+    });
   });
 });
