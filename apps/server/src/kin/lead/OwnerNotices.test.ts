@@ -1,12 +1,13 @@
 import { TestClock } from "effect/testing";
 import { assert, it } from "@effect/vitest";
-import { KinChatId, KinMemberId, KinOrgId } from "@t3tools/contracts";
+import { KinAgentId, KinChatId, KinMemberId, KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
+import * as Status from "../host/statusRows.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as OwnerNotices from "./OwnerNotices.ts";
@@ -15,9 +16,9 @@ const orgId = KinOrgId.make("org");
 const at = "2026-11-11T03:00:00.000Z";
 const database = KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
 
-it.effect(
-  "only the first actionable memory notice reaches chat; the host row reflects the later closure",
-  () =>
+it.effect.each(["burst", "restart", "loss"] as const)(
+  "keeps host and chat notices truthful after memory %s",
+  (scenario) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const repo = yield* KinChatRepository.KinChatRepository;
@@ -52,6 +53,67 @@ it.effect(
         sql<{
           body: string;
         }>`SELECT body FROM kin_messages WHERE chat_id = ${`chat-${agent}`} ORDER BY seq`;
+
+      if (scenario === "restart") {
+        for (const [agent, name, waker] of [
+          ["chief", "Ione Calder", "relay-a"],
+          ["tech", "Tari Moss", "relay-b"],
+        ] as const) {
+          yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+            VALUES (${waker}, ${orgId}, ${waker}, ${name}, ${at})`;
+          yield* sql`INSERT INTO kin_wakeups
+            (org_id, agent_id, wakeup_id, model, started_at, status, event_ids)
+            VALUES (${orgId}, ${agent}, ${waker}, 'fixture', 0, 'failed', json_array(${waker}))`;
+          yield* sql`INSERT INTO kin_events
+            (org_id, event_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+            VALUES (${orgId}, ${waker}, ${agent}, 'chat.message', 'P1',
+              json_object('provenance',json_object('_tag','human','personId',${waker})), 0, 0, 'done', ${waker})`;
+          yield* hooks.notify({
+            orgId,
+            branch: `wakeup:${waker}`,
+            reason: "The staged memory update did not finish",
+            owner: "A memory update did not finish.",
+            restartOf: KinAgentId.make(agent),
+            restartWakeupId: waker,
+          });
+          yield* TestClock.adjust("1 second");
+        }
+        const lines = yield* rows("chief");
+        assert.lengthOf(lines, 1);
+        const status = (yield* Status.list(orgId, 0, [])).find(
+          (row) => row.area === "memory_writes",
+        );
+        for (const name of ["chief", "tech", "Ione Calder", "Tari Moss"]) {
+          assert.include(lines[0]?.body, name);
+          assert.include(status?.sentence, name);
+        }
+        yield* TestClock.adjust("25 hours");
+        assert.include(
+          (yield* Status.list(orgId, 0, [])).find((row) => row.area === "memory_writes")?.action,
+          "Tell",
+        );
+        return;
+      }
+
+      if (scenario === "loss") {
+        for (const owner of ["The saved bench notes were lost.", "The packing list was lost."])
+          yield* hooks.notify({
+            orgId,
+            branch: "fixture",
+            reason: "Unrestored data loss",
+            owner,
+            dataLost: true,
+          });
+        yield* TestClock.adjust("25 hours");
+        const status = (yield* Status.list(orgId, 0, [])).find(
+          (row) => row.area === "memory_online",
+        );
+        assert.notStrictEqual(status?.state, "ok");
+        assert.include(status?.sentence, "The saved bench notes were lost.");
+        assert.include(status?.sentence, "The packing list was lost.");
+        assert.deepStrictEqual(yield* rows("chief"), []);
+        return;
+      }
 
       // QA Q1: operator reasons reached the owner's chat and its preview word for word.
       yield* hooks.notify({ orgId, branch: "main", reason: "Recovered from remote head" });

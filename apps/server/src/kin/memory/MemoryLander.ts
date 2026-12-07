@@ -665,6 +665,7 @@ const make = Effect.gen(function* () {
           orgId,
           branch: pull.branch,
           reason: `Avalon Flow closed ${pull.url}, an old memory review PR whose commit this server doesn't have`,
+          dataLost: true,
           owner: `Avalon Flow closed an old memory review, ${pull.url}, without keeping its changes: this server no longer has them.`,
         });
     }
