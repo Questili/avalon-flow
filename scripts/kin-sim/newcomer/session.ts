@@ -12,8 +12,18 @@ import { type SessionPaths, sessionPaths } from "./journal.ts";
 import type { Input, Look, Start } from "./protocol.ts";
 
 export type Reply =
-  | { readonly ok: true; readonly pid?: number; readonly look?: Look }
-  | { readonly ok: false; readonly message: string; readonly look?: Look };
+  | {
+      readonly ok: true;
+      readonly pid?: number;
+      readonly messages?: readonly string[];
+      readonly look?: Look;
+    }
+  | {
+      readonly ok: false;
+      readonly message: string;
+      readonly messages?: readonly string[];
+      readonly look?: Look;
+    };
 
 export const socketRequest = (socketPath: string, input: Input | null): Promise<Reply> =>
   new Promise((resolve, reject) => {

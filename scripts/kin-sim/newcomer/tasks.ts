@@ -13,10 +13,17 @@ type TaskBegin = {
   readonly id: string;
   readonly goal: string;
   readonly best?: number;
+  readonly attempt?: number;
 };
 type TaskEnd = { readonly kind: "end"; readonly id: string; readonly result: Result };
 type Hint = { readonly kind: "hint"; readonly level: Level; readonly text: string };
-type EventInput = TaskBegin | TaskEnd | Hint;
+type Premise = {
+  readonly kind: "premise";
+  readonly id: string;
+  readonly check: string;
+  readonly ok: boolean;
+};
+type EventInput = TaskBegin | TaskEnd | Hint | Premise;
 export type TaskEvent = EventInput & { readonly time: string };
 
 export function taskRanges(events: readonly TaskEvent[]) {
@@ -26,11 +33,17 @@ export function taskRanges(events: readonly TaskEvent[]) {
     hints: Array<Hint & { readonly time: string }>;
   }> = [];
   for (const event of events) {
+    if (event.kind === "premise") continue;
     const current = tasks.at(-1);
     if (event.kind === "begin") {
       if (current && !current.end) throw new Error(`Finish task ${current.begin.id} first`);
-      if (tasks.some((task) => task.begin.id === event.id))
-        throw new Error(`Task ${event.id} already exists`);
+      if (
+        tasks.some(
+          (task) =>
+            task.begin.id === event.id && (task.begin.attempt ?? 1) === (event.attempt ?? 1),
+        )
+      )
+        throw new Error(`Task ${event.id} attempt ${event.attempt ?? 1} already exists`);
       tasks.push({ begin: event, hints: [] });
     } else {
       if (!current || current.end) throw new Error("No task is active");
@@ -62,12 +75,18 @@ export async function markTask(paths: SessionPaths, input: EventInput) {
     throw new Error("Use 1 to 64 letters, digits, underscores or dashes for the task ID");
   if (
     (input.kind === "begin" && !input.goal.trim()) ||
-    (input.kind === "hint" && !input.text.trim())
+    (input.kind === "hint" && !input.text.trim()) ||
+    (input.kind === "premise" && !input.check.trim())
   )
     throw new Error("Write a non-empty goal or hint");
   const event: TaskEvent = { ...input, time: new Date().toISOString() };
-  taskRanges([...(await taskEvents(paths)), event]);
+  const events = await taskEvents(paths);
+  taskRanges([...events, event]);
   await writeLine(paths.timeline, event);
+  return input.kind === "begin" &&
+    !events.some((prior) => prior.kind === "premise" && prior.id === input.id)
+    ? `Warning: no starting premise recorded for ${input.id}.`
+    : undefined;
 }
 
 export const rowsFor = (rows: readonly Truth[], range: TaskRange) =>
@@ -78,14 +97,17 @@ export function summarize(rows: readonly Truth[], range: TaskRange, now: string)
   const actions = taskRows.filter((row) => isAction(row.command));
   const seenAddresses = new Set<string>();
   let reversals = 0;
+  let hintedBacks = 0;
   for (const row of actions) {
     if (row.before) seenAddresses.add(row.before.address);
     const revisit =
       row.after &&
       row.before?.address !== row.after.address &&
       seenAddresses.has(row.after.address);
-    if (row.command === "back" || (row.command === "key" && row.args[0] === "Escape") || revisit)
-      reversals++;
+    const back =
+      row.command === "back" || (row.command === "key" && row.args[0] === "Alt+ArrowLeft");
+    if (back && range.hints.some((hint) => hint.level >= 2 && hint.time <= row.time)) hintedBacks++;
+    else if (back || (row.command === "key" && row.args[0] === "Escape") || revisit) reversals++;
     if (row.after) seenAddresses.add(row.after.address);
   }
   const best = range.begin.best ?? null;
@@ -95,12 +117,17 @@ export function summarize(rows: readonly Truth[], range: TaskRange, now: string)
   );
   return {
     id: range.begin.id,
+    attempt: range.begin.attempt ?? 1,
     goal: range.begin.goal,
     result: range.end?.result ?? null,
     actions: actions.length,
     typingActions: actions.filter((row) => row.command === "type").length,
     deadActions: actions.filter((row) => row.changed === false).length,
     reversals,
+    hintedBacks,
+    swallowedClicks: actions.filter((row) => row.swallowedClick).length,
+    restarts: actions.filter((row) => row.command === "reload" || row.command === "open-app")
+      .length,
     best,
     actionsOverBest: best === null ? null : Math.max(0, actions.length - best),
     ratioToBest: best === null ? null : actions.length / best,
@@ -133,33 +160,43 @@ export async function writeSummary(paths: SessionPaths) {
   const truth = await readLines<Truth>(paths.truth);
   const at = new Date().toISOString();
   const summary = ranges.map((range) => summarize(truth, range, at));
+  const jobs = Map.groupBy(summary, (task) => task.id);
   const count = (task: (typeof summary)[number], level: Level) => task.hintsByLevel[level];
   const markdown = [
     "# First-time worker summary",
     "",
-    ...summary.flatMap((task) => [
-      `## ${task.id}`,
+    ...Array.from(jobs).flatMap(([id, attempts]) => [
+      `## ${id}`,
       "",
-      plain(task.goal),
+      `Attempts: ${attempts.length} · Actions: ${attempts.reduce((n, task) => n + task.actions, 0)}`,
       "",
-      `Result: ${task.result ?? "in progress"}`,
-      `Actions: ${task.actions} · Typing: ${task.typingActions} · Dead: ${task.deadActions} · Reversals: ${task.reversals}`,
-      `Best: ${task.best ?? "not supplied"} · Over best: ${task.actionsOverBest ?? "n/a"} · Ratio: ${task.ratioToBest?.toFixed(2) ?? "n/a"}`,
-      `Total: ${task.totalMs} ms · Waiting for screen: ${task.screenWaitMs} ms · Longest wait: ${task.longestScreenWaitMs} ms`,
-      `Hints: level 1: ${count(task, 1)} · level 2: ${count(task, 2)} · level 3: ${count(task, 3)}`,
-      "",
-      "| # | Action | Expected | Observed |",
-      "| ---: | --- | --- | --- |",
-      ...task.expectations.map(
-        (row) =>
-          `| ${row.seq} | ${row.command} | ${plain(tableText(row.expect))} | ${row.outcome} |`,
-      ),
-      "",
-      `Console errors: ${task.consoleErrors.length}`,
-      ...task.consoleErrors.map(
-        ({ seq, message }) => `- #${seq}: ${plain(message).replaceAll("\n", " ")}`,
-      ),
-      "",
+      ...attempts.flatMap((task) => [
+        `### Attempt ${task.attempt}`,
+        "",
+        plain(task.goal),
+        "",
+        `Result: ${task.result ?? "in progress"}`,
+        `Actions: ${task.actions} · Typing: ${task.typingActions} · Dead: ${task.deadActions} · Reversals: ${task.reversals}`,
+        "| Restarts | Swallowed clicks | Hinted backs |",
+        "| ---: | ---: | ---: |",
+        `| ${task.restarts} | ${task.swallowedClicks} | ${task.hintedBacks} |`,
+        `Best: ${task.best ?? "not supplied"} · Over best: ${task.actionsOverBest ?? "n/a"} · Ratio: ${task.ratioToBest?.toFixed(2) ?? "n/a"}`,
+        `Total: ${task.totalMs} ms · Waiting for screen: ${task.screenWaitMs} ms · Longest wait: ${task.longestScreenWaitMs} ms`,
+        `Hints: level 1: ${count(task, 1)} · level 2: ${count(task, 2)} · level 3: ${count(task, 3)}`,
+        "",
+        "| # | Action | Expected | Observed |",
+        "| ---: | --- | --- | --- |",
+        ...task.expectations.map(
+          (row) =>
+            `| ${row.seq} | ${row.command} | ${plain(tableText(row.expect))} | ${row.outcome} |`,
+        ),
+        "",
+        `Console errors: ${task.consoleErrors.length}`,
+        ...task.consoleErrors.map(
+          ({ seq, message }) => `- #${seq}: ${plain(message).replaceAll("\n", " ")}`,
+        ),
+        "",
+      ]),
     ]),
   ].join("\n");
   await NodeFSP.writeFile(
@@ -171,8 +208,13 @@ export async function writeSummary(paths: SessionPaths) {
 }
 
 export async function taskPictures(paths: SessionPaths, id: string) {
-  const range = taskRanges(await taskEvents(paths)).find(({ begin }) => begin.id === id);
-  if (!range) throw new Error(`Unknown task: ${id}`);
-  const rows = rowsFor(await readLines<Truth>(paths.truth), range);
-  return rows.flatMap((row) => (row.after ? [{ ...row, after: row.after }] : []));
+  const ranges = taskRanges(await taskEvents(paths)).filter(({ begin }) => begin.id === id);
+  if (!ranges.length) throw new Error(`Unknown task: ${id}`);
+  const truth = await readLines<Truth>(paths.truth);
+  return ranges.map((range) => ({
+    attempt: range.begin.attempt ?? 1,
+    entries: rowsFor(truth, range).flatMap((row) =>
+      row.after ? [{ ...row, after: row.after }] : [],
+    ),
+  }));
 }

@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
+import { auditWorker } from "./audit.ts";
 import { sessionPaths } from "./journal.ts";
 import { writeSheet } from "./sheet.ts";
 import { markTask, results, writeSummary, type Level } from "./tasks.ts";
@@ -23,12 +24,15 @@ const attempt = <A>(try_: () => Promise<A>) =>
       new BossError({ message: error instanceof Error ? error.message : "Boss command failed" }),
   });
 
+const positiveInt = Schema.FiniteFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1));
+
 const begin = Command.make(
   "task-begin",
   {
     session,
     id,
     goal: Flag.String("goal"),
+    attempt: Flag.String("attempt").pipe(Flag.withSchema(positiveInt), Flag.withDefault(1)),
     best: Flag.String("best").pipe(
       Flag.withSchema(
         Schema.FiniteFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)),
@@ -36,15 +40,16 @@ const begin = Command.make(
       Flag.optional,
     ),
   },
-  ({ session, id, goal, best }) =>
+  ({ session, id, goal, best, attempt: n }) =>
     attempt(async () =>
       markTask(await sessionPaths(session), {
         kind: "begin",
         id,
         goal,
+        attempt: n,
         ...(Option.isSome(best) ? { best: best.value } : {}),
       }),
-    ),
+    ).pipe(Effect.flatMap((warning) => (warning ? Console.warn(warning) : Effect.void))),
 );
 
 const end = Command.make(
@@ -70,13 +75,32 @@ const summary = Command.make("summary", { session }, ({ session }) =>
 );
 const sheet = Command.make("sheet", { session, task: Flag.String("task") }, ({ session, task }) =>
   attempt(async () => writeSheet(await sessionPaths(session), task)).pipe(
-    Effect.flatMap(Console.log),
+    Effect.flatMap((files) => Console.log(files.join("\n"))),
   ),
+);
+
+const premise = Command.make(
+  "premise",
+  { session, id, check: Flag.String("check"), ok: Flag.Boolean("ok"), bad: Flag.Boolean("bad") },
+  ({ session, id, check, ok, bad }) =>
+    attempt(async () => {
+      if (ok === bad) throw new Error("Choose exactly one of --ok and --bad");
+      await markTask(await sessionPaths(session), { kind: "premise", id, check, ok });
+    }),
+);
+
+const audit = Command.make(
+  "audit-worker",
+  { session, transcript: Flag.String("transcript") },
+  ({ session, transcript }) =>
+    attempt(async () => auditWorker(await sessionPaths(session), transcript)).pipe(
+      Effect.flatMap((report) => Console.log(JSON.stringify(report, null, 2))),
+    ),
 );
 
 export const boss = Command.make("boss").pipe(
   Command.withDescription("Mark tasks and read private first-time worker evidence."),
-  Command.withSubcommands([begin, end, hint, summary, sheet]),
+  Command.withSubcommands([begin, end, hint, premise, audit, summary, sheet]),
 );
 
 if (import.meta.main)

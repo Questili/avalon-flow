@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import { webSurface } from "./browser.ts";
 import type { SessionPaths } from "./journal.ts";
 import { isAction, validate, type Input, type Start } from "./protocol.ts";
+import { editNotes } from "./notes.ts";
 import { recorder } from "./record.ts";
 import type { Reply } from "./session.ts";
 
@@ -17,7 +18,7 @@ export interface BootRequest {
 
 async function serve({ config, paths, socket }: BootRequest) {
   const surface = await { web: webSurface }[config.surface].open(config);
-  const capture = recorder(paths, surface);
+  const capture = recorder(paths, surface, undefined, config.hidePath);
   let tail: Promise<unknown> = Promise.resolve();
   let stopping = false;
   const server = NodeHttp.createServer(async (req, res) => {
@@ -35,16 +36,20 @@ async function serve({ config, paths, socket }: BootRequest) {
       } else {
         validate(input);
         if (stopping) throw new Error("First-time worker is stopping");
-        const result = tail.then(() => capture(input));
-        tail = result.catch(() => undefined);
-        const { after, actionError } = await result.catch(() => {
-          throw new Error("Could not capture or journal the command");
+        const result = tail.then(async () => {
+          const messages = input.command === "note" ? await editNotes(paths.dir, input.args) : [];
+          const captured = await capture(input).catch(() => {
+            throw new Error("Could not capture or journal the command");
+          });
+          return { ...captured, messages };
         });
+        tail = result.catch(() => undefined);
+        const { after, actionError, messages } = await result;
         const look =
           after && (isAction(input.command) || input.command === "look") ? { look: after } : {};
         reply = actionError
-          ? { ok: false, message: "The browser could not complete this command", ...look }
-          : { ok: true, ...look };
+          ? { ok: false, message: "The browser could not complete this command", ...look, messages }
+          : { ok: true, ...look, messages };
       }
     } catch (error) {
       reply = { ok: false, message: error instanceof Error ? error.message : "Command failed" };
@@ -75,6 +80,8 @@ async function serve({ config, paths, socket }: BootRequest) {
     const opened = await capture({
       command: "start",
       args: [
+        "--hide-path",
+        String(config.hidePath),
         "--surface",
         config.surface,
         "--instance",

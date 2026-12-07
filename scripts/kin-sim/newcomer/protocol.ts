@@ -2,17 +2,27 @@ import type { Role } from "../types.ts";
 
 export const roles = ["owner", "co-owner", "lead", "teammate"] as const satisfies readonly Role[];
 export const pointerActions = ["click", "double-click", "right-click", "hover", "scroll"] as const;
-export const actions = [...pointerActions, "type", "key", "back", "forward", "wait"] as const;
+export const actions = [
+  ...pointerActions,
+  "type",
+  "key",
+  "back",
+  "forward",
+  "reload",
+  "open-app",
+  "wait",
+] as const;
 export const notes = ["say", "give-up", "done"] as const;
 export const themes = ["light", "dark"] as const;
 export type Action = (typeof actions)[number];
-export type Command = Action | (typeof notes)[number] | "look";
+export type Command = Action | (typeof notes)[number] | "look" | "note";
 export type Args = readonly (string | number)[];
 export type Point = { readonly x: number; readonly y: number };
 
 export interface Start {
   readonly session: string;
   readonly surface: "web";
+  readonly hidePath: boolean;
   readonly instance: string;
   readonly as: Role;
   readonly width: number;
@@ -86,6 +96,22 @@ export function validate(input: Input) {
       if (command === "type")
         ok = args.length === 1 && typeof args[0] === "string" && args[0].length <= 32_000;
       break;
+    case "note":
+      ok =
+        (args[0] === "list" && args.length === 1) ||
+        (args[0] === "drop" &&
+          args.length === 2 &&
+          Number.isInteger(args[1]) &&
+          Number(args[1]) > 0) ||
+        (args[0] === "add" &&
+          args.length === 2 &&
+          typeof args[1] === "string" &&
+          args[1].trim().length > 0 &&
+          [...args[1]].length <= 160 &&
+          !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(args[1]));
+      break;
+    case "reload":
+    case "open-app":
     case "look":
     case "back":
     case "forward":

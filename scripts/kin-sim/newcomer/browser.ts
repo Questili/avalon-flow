@@ -128,7 +128,7 @@ async function openBrowser(config: Start) {
 
 type OpenBrowser = Awaited<ReturnType<typeof openBrowser>>;
 
-async function act(page: Page, input: Input, point: Point | null) {
+async function act(page: Page, firstAddress: string, input: Input, point: Point | null) {
   const { command, args } = input;
   if (point) {
     const { x, y } = point;
@@ -156,6 +156,7 @@ async function act(page: Page, input: Input, point: Point | null) {
       if (args[0] === "Alt+ArrowLeft" || args[0] === "Alt+ArrowRight") {
         await act(
           page,
+          firstAddress,
           { command: args[0] === "Alt+ArrowLeft" ? "back" : "forward", args: [] },
           null,
         );
@@ -167,6 +168,12 @@ async function act(page: Page, input: Input, point: Point | null) {
       return;
     case "forward":
       await page.goForward({ waitUntil: "commit", timeout: 10_000 });
+      return;
+    case "reload":
+      await page.reload({ waitUntil: "commit", timeout: 10_000 });
+      return;
+    case "open-app":
+      await page.goto(firstAddress, { waitUntil: "commit", timeout: 10_000 });
       return;
     case "wait":
       await NodeTimersPromises.setTimeout(Number(args[0]));
@@ -189,6 +196,7 @@ type Geometry = {
   readonly visibleSize: Target["visibleSize"];
   readonly tag: string;
   readonly testId: string | null;
+  readonly state: string;
 };
 
 async function geometry(this: Element): Promise<Geometry> {
@@ -218,10 +226,29 @@ async function geometry(this: Element): Promise<Geometry> {
     visibleSize,
     tag: this.tagName.toLowerCase(),
     testId: this.getAttribute("data-testid"),
+    state: JSON.stringify({
+      text: this.textContent?.trim(),
+      attrs: Array.from(this.attributes)
+        .filter(({ name }) =>
+          /^(aria-|data-state$|href$|disabled$|open$|checked$|readonly$)/.test(name),
+        )
+        .map(({ name, value }) => [name, value])
+        .sort(([a], [b]) => a!.localeCompare(b!)),
+      value:
+        this instanceof HTMLInputElement ||
+        this instanceof HTMLSelectElement ||
+        this instanceof HTMLTextAreaElement
+          ? this.value
+          : undefined,
+      checked: this instanceof HTMLInputElement ? this.checked : undefined,
+    }),
   };
 }
 
-async function targetAt({ page, cdp }: OpenBrowser, point: Point): Promise<Target | null> {
+async function targetAt(
+  { page, cdp }: Pick<OpenBrowser, "page" | "cdp">,
+  point: Point,
+): Promise<Target | null> {
   const evaluated = await cdp.send("Runtime.evaluate", {
     expression: `(${pointerElement.toString()})(${JSON.stringify(point)},${JSON.stringify(actionable)})`,
   });
@@ -239,13 +266,14 @@ async function targetAt({ page, cdp }: OpenBrowser, point: Point): Promise<Targe
     ]);
     const measured = measure.result.value as Geometry | undefined;
     if (!measured) return null;
-    const { box, selector, visibleSize, tag, testId } = measured;
+    const { box, selector, visibleSize, tag, testId, state } = measured;
     const [hit] = await page.evaluate(sampleHitAreas, [{ selector, rect: box, text: "" }]);
     return {
       box,
       visibleSize,
       tag,
       testId,
+      state,
       role: ax.nodes[0]?.role?.value ?? null,
       name: ax.nodes[0]?.name?.value ?? null,
       hitRect: hit?.hitRect ?? null,
@@ -257,21 +285,38 @@ async function targetAt({ page, cdp }: OpenBrowser, point: Point): Promise<Targe
   }
 }
 
+// The pointer marker is drawn only on sheets; suppress focus decoration in recorded frames.
+const focusStyle = `:focus, :focus-visible {
+  outline-color: transparent !important;
+  --tw-ring-color: transparent !important;
+  --tw-ring-offset-color: transparent !important;
+  --tw-inset-ring-color: transparent !important;
+}`;
+
+export function pageSurface(
+  page: Page,
+  cdp: OpenBrowser["cdp"],
+  diagnostics: OpenBrowser["diagnostics"],
+) {
+  const firstAddress = page.url();
+  const view = page.viewportSize();
+  if (!view) throw new Error("A fixed viewport is required");
+  return {
+    look: async (timeout: number) => ({
+      png: await page.screenshot({ scale: "css", caret: "hide", timeout, style: focusStyle }),
+      address: page.url(),
+      title: await page.title(),
+    }),
+    act: (input: Input, point: Point | null) => act(page, firstAddress, input, point),
+    targetAt: (point: Point) => targetAt({ page, cdp }, point),
+    diagnostics,
+    view,
+  };
+}
+
 export const webSurface: SurfaceFactory = {
   open: async (config) => {
-    const connection = await openBrowser(config);
-    const { page, browser } = connection;
-    return {
-      look: async (timeout) => ({
-        png: await page.screenshot({ scale: "css", caret: "hide", timeout }),
-        address: page.url(),
-        title: await page.title(),
-      }),
-      act: (input, point) => act(page, input, point),
-      targetAt: (point) => targetAt(connection, point),
-      diagnostics: connection.diagnostics,
-      view: { width: config.width, height: config.height },
-      close: () => browser.close(),
-    };
+    const { page, cdp, browser, diagnostics } = await openBrowser(config);
+    return { ...pageSurface(page, cdp, diagnostics), close: () => browser.close() };
   },
 };

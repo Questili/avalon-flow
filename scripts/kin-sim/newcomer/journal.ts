@@ -22,6 +22,7 @@ export interface Rect extends Point {
 export interface Target {
   readonly role: string | null;
   readonly name: string | null;
+  readonly state?: string;
   readonly testId: string | null;
   readonly tag: string;
   readonly box: Rect;
@@ -35,6 +36,8 @@ export interface Truth extends Entry {
   readonly pointer: Point | null;
   readonly target: Target | null;
   readonly changed: boolean | null;
+  readonly swallowedClick: boolean;
+  readonly outsidePointerChangeShare: number | null;
   readonly pixelChangeShare: number | null;
   readonly firstChangeMs: number | null;
   readonly settledMs: number | null;
@@ -50,6 +53,8 @@ export const blankTruth = {
   pointer: null,
   target: null,
   changed: null,
+  swallowedClick: false,
+  outsidePointerChangeShare: null,
   pixelChangeShare: null,
   firstChangeMs: null,
   settledMs: null,
@@ -111,7 +116,7 @@ export async function readLines<A>(file: string): Promise<A[]> {
 export async function record(
   paths: Pick<SessionPaths, "journal" | "truth">,
   entry: Entry,
-  truth: Omit<Truth, keyof Entry>,
+  truth: Omit<Truth, keyof Entry> & Partial<Pick<Entry, "before" | "after">>,
 ) {
   await writeLine(paths.truth, { ...entry, ...truth });
   await writeLine(paths.journal, entry);

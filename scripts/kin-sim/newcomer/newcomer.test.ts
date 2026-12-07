@@ -85,6 +85,7 @@ it("journals a click, with the same sequence and extra evidence only in truth", 
         now += ms;
       },
     },
+    false,
   );
   const input = { command: "click", args: [1, 0], expect: "It opens" } as const;
   await capture(input);
@@ -111,7 +112,11 @@ it("journals a click, with the same sequence and extra evidence only in truth", 
     },
   });
   expect(truth).toMatchObject({
-    ...journal,
+    seq: journal?.seq,
+    after: {
+      address: "http://localhost/after",
+      picture: NodePath.join(paths.truthDir, "session-00001-after.png"),
+    },
     target,
     pointer: { x: 1, y: 0 },
     changed: true,
@@ -167,7 +172,7 @@ it("counts an unchanged action once and deduplicates back and Escape address rev
     task!,
     time(999),
   );
-  expect(output).toMatchObject({ actions: 6, deadActions: 1, reversals: 3 });
+  expect(output).toMatchObject({ actions: 6, deadActions: 1, reversals: 2, hintedBacks: 1 });
   expect(output.expectations.map(({ outcome }) => outcome)).toEqual([
     "did not change",
     "changed",

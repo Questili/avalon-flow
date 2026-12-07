@@ -2,8 +2,15 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
-import sharp from "sharp";
-import { blankTruth, record, type Entry, type SessionPaths, type Truth } from "./journal.ts";
+import { frameChange, isControl, sameControlState } from "./frame-change.ts";
+import {
+  blankTruth,
+  record,
+  type Entry,
+  type SessionPaths,
+  type Target,
+  type Truth,
+} from "./journal.ts";
 import {
   commandPoint,
   isAction,
@@ -17,20 +24,15 @@ import type { Frame, Surface } from "./surface.ts";
 
 type Observation = Pick<
   Truth,
-  "changed" | "pixelChangeShare" | "firstChangeMs" | "settledMs" | "screenWaitMs" | "settleCapped"
+  | "changed"
+  | "swallowedClick"
+  | "outsidePointerChangeShare"
+  | "pixelChangeShare"
+  | "firstChangeMs"
+  | "settledMs"
+  | "screenWaitMs"
+  | "settleCapped"
 >;
-
-async function changedShare(a: Buffer, b: Buffer) {
-  if (a.equals(b)) return 0;
-  const [first, second] = await Promise.all(
-    [a, b].map((png) => sharp(png).ensureAlpha().raw().toBuffer()),
-  );
-  if (first!.length !== second!.length) return 1;
-  let pixels = 0;
-  for (let index = 0; index < first!.length; index += 4)
-    if (first!.readUInt32LE(index) !== second!.readUInt32LE(index)) pixels++;
-  return pixels / (first!.length / 4);
-}
 
 const realClock = {
   now: () => performance.now(),
@@ -43,6 +45,9 @@ async function observe(
   dispatch: () => Promise<void>,
   deliberateWait: boolean,
   clock: typeof realClock,
+  point: Point | null,
+  target: Target | null,
+  command: Input["command"],
 ) {
   let frame = before;
   let firstChangeMs: number | null = null;
@@ -66,7 +71,13 @@ async function observe(
     if (next) {
       observed = true;
       const now = clock.now();
-      if (firstChangeMs === null && !before.png.equals(next.png))
+      if (
+        firstChangeMs === null &&
+        (before.address !== next.address ||
+          (command === "hover"
+            ? (await frameChange(before.png, next.png, point)).outside > 0.005
+            : !before.png.equals(next.png)))
+      )
         firstChangeMs = Math.round(now - started);
       if (equalSince === null || !frame.png.equals(next.png)) equalSince = now;
       frame = next;
@@ -86,10 +97,36 @@ async function observe(
       frame = final;
     }
   }
-  const pixelChangeShare = observed ? await changedShare(before.png, frame.png) : null;
+  const change = observed ? await frameChange(before.png, frame.png, point) : null;
+  const clicking = command === "click" || command === "double-click" || command === "right-click";
+  const afterTarget =
+    observed && clicking && target && point
+      ? await driver.targetAt(point).catch(() => undefined)
+      : undefined;
+  const stateChanged =
+    target !== null && afterTarget !== undefined && !sameControlState(target, afterTarget);
+  const routeChanged = before.address !== frame.address;
+  const swallowedClick =
+    !actionError &&
+    target !== null &&
+    isControl(target) &&
+    afterTarget !== undefined &&
+    !stateChanged &&
+    !routeChanged &&
+    change !== null &&
+    change.outside <= 0.005;
   const observation: Observation = {
-    changed: pixelChangeShare === null ? null : firstChangeMs !== null || pixelChangeShare > 0,
-    pixelChangeShare,
+    changed:
+      change === null
+        ? null
+        : !swallowedClick &&
+          (stateChanged ||
+            routeChanged ||
+            firstChangeMs !== null ||
+            (command === "hover" ? change.outside > 0.005 : change.all > 0)),
+    swallowedClick,
+    pixelChangeShare: change?.all ?? null,
+    outsidePointerChangeShare: change?.outside ?? null,
     firstChangeMs,
     settledMs,
     screenWaitMs: Math.max(settledMs ?? 10_000, deliberateWait ? Math.round(doneAt! - started) : 0),
@@ -102,10 +139,12 @@ async function observe(
   };
 }
 
-export function recorder(paths: SessionPaths, driver: Surface, clock = realClock) {
+export function recorder(paths: SessionPaths, driver: Surface, clock = realClock, hidePath = true) {
   let seq = 0;
   let previous: { photo: Frame; look: Look } | undefined;
   let pointer: Point | null = null;
+  const privatePicture = (picture: string) =>
+    NodePath.join(paths.truthDir, `${NodePath.basename(paths.dir)}-${NodePath.basename(picture)}`);
   const photo = async (name: string, shot: Frame): Promise<Look> => {
     if (
       previous?.photo.png.equals(shot.png) &&
@@ -114,6 +153,7 @@ export function recorder(paths: SessionPaths, driver: Surface, clock = realClock
     )
       return previous.look;
     const picture = NodePath.join(paths.dir, `${String(seq).padStart(5, "0")}-${name}.png`);
+    await NodeFSP.writeFile(privatePicture(picture), shot.png, { flag: "wx", mode: 0o600 });
     await NodeFSP.writeFile(picture, shot.png, { flag: "wx", mode: 0o600 });
     return { picture, ...driver.view, address: shot.address, title: shot.title };
   };
@@ -144,6 +184,9 @@ export function recorder(paths: SessionPaths, driver: Surface, clock = realClock
           () => driver.act({ command: action, args: input.args }, point),
           action === "wait",
           clock,
+          point,
+          target,
+          action,
         );
         ({ frame: afterPhoto, observation, actionError } = result);
       } else {
@@ -163,7 +206,17 @@ export function recorder(paths: SessionPaths, driver: Surface, clock = realClock
       before,
       after,
     };
-    await record(paths, entry, {
+    const truthLook = (look: Look | null) =>
+      look && { ...look, picture: privatePicture(look.picture) };
+    const workerLook = (look: Look | null) =>
+      look && {
+        ...look,
+        address: hidePath ? URL.parse(look.address)?.host || "(app)" : look.address,
+      };
+    const worker = { ...entry, before: workerLook(before), after: workerLook(after) };
+    await record(paths, worker, {
+      before: truthLook(before),
+      after: truthLook(after),
       ...observation,
       pointer,
       target,
@@ -171,6 +224,6 @@ export function recorder(paths: SessionPaths, driver: Surface, clock = realClock
       ...(await driver.diagnostics()),
     });
     if (afterPhoto && after) previous = { photo: afterPhoto, look: after };
-    return { after, actionError: actionError !== null };
+    return { after: worker.after, actionError: actionError !== null };
   };
 }

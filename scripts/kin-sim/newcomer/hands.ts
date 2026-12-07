@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import { Argument, Command, Flag } from "effect/cli";
 import { sessionPaths } from "./journal.ts";
 import { notes, roles, themes, validate, type Args, type Input } from "./protocol.ts";
+import { workerShell } from "./shell.ts";
 import { ask, start, stop } from "./session.ts";
 
 const session = Flag.String("session");
@@ -51,6 +52,7 @@ const send = Effect.fn("hands.send")(function* (dir: string, input: Input) {
     validate(input);
     return ask(await sessionPaths(dir), input);
   });
+  for (const message of reply.messages ?? []) yield* Console.log(message);
   if (reply.look) yield* encodeLook(reply.look).pipe(Effect.flatMap(Console.log));
   if (!reply.ok) return yield* new HandsError({ message: reply.message });
 });
@@ -60,6 +62,7 @@ const startCli = Command.make(
   {
     session,
     instance: Flag.String("instance"),
+    hidePath: Flag.Boolean("hide-path").pipe(Flag.withDefault(true)),
     surface: Flag.Literals("surface", ["web"]).pipe(Flag.withDefault("web" as const)),
     as: Flag.Literals("as", roles),
     width: Flag.String("width").pipe(Flag.withSchema(dimension), Flag.withDefault(1440)),
@@ -107,7 +110,7 @@ const textAction = (["type", "key", "wait"] as const).map((command) =>
     },
   ),
 );
-const history = (["back", "forward"] as const).map((command) =>
+const history = (["back", "forward", "reload", "open-app"] as const).map((command) =>
   Command.make(command, { session, expect }, ({ session, expect }) =>
     send(session, { command, expect, args: [] }),
   ),
@@ -120,6 +123,23 @@ const notebook = notes.map((command) =>
   ),
 );
 
+const note = Command.make("note").pipe(
+  Command.withSubcommands([
+    Command.make("add", { session, line: Argument.String("line") }, ({ session, line }) =>
+      send(session, { command: "note", args: ["add", line] }),
+    ),
+    Command.make("drop", { session, n: coordinate("n") }, ({ session, n }) =>
+      send(session, { command: "note", args: ["drop", n] }),
+    ),
+    Command.make("list", { session }, ({ session }) =>
+      send(session, { command: "note", args: ["list"] }),
+    ),
+  ]),
+);
+const shell = Command.make("shell", { session }, ({ session }) =>
+  attempt(async () => workerShell(await sessionPaths(session))),
+);
+
 export const hands = Command.make("hands").pipe(
   Command.withDescription(
     "Use a picture, pointer and keyboard on one isolated Avalon Flow web session.",
@@ -127,6 +147,8 @@ export const hands = Command.make("hands").pipe(
   Command.withSubcommands([
     startCli,
     stopCli,
+    shell,
+    note,
     look,
     ...pointers,
     scroll,
