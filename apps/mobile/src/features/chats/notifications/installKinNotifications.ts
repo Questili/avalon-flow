@@ -25,7 +25,16 @@ import { resolveApsEnvironment } from "../../agent-awareness/registrationPayload
 import { kinCachedOrgsAtom, kinClient } from "../state/kinClient";
 import { kinHostAtom } from "../state/useKinHost";
 import { KIN_ANDROID_CHANNELS, KIN_NOTIFICATION_CATEGORIES } from "./kinCategories";
-import { kinActionDelivery, kinNotificationRoute, kinRefusedActionAlert } from "./kinPushPayload";
+import {
+  kinActionDelivery,
+  kinHomeTabOf,
+  kinNotificationRoute,
+  kinRefusedActionAlert,
+} from "./kinPushPayload";
+import { CommonActions } from "@react-navigation/native";
+import { rootNavigationRef, whenRootNavigationReady } from "../../../lib/rootNavigation";
+import { readKinIsHome } from "../state/kinHome";
+import { kinHomeTabAtom } from "../state/kinHomeTab";
 import {
   createKinPushFence,
   createKinPushRefusals,
@@ -342,6 +351,26 @@ function createTokenRegistration() {
   };
 }
 
+/**
+ * Where Kin is home, a tap opens inside the home as a person would get there: the place's tab lit
+ * (Tasks for work, Chats for a chat), every page above it closed, then what the push is about
+ * pushed over it, so Back walks to that tab rather than out of the app or into old pages.
+ */
+function openInPlace(paths: ReadonlyArray<string>, navigate: (href: string) => void) {
+  const [first, ...rest] = paths;
+  const tab = first === undefined ? null : kinHomeTabOf(first);
+  if (tab === null || !readKinIsHome()) {
+    for (const path of paths) navigate(path);
+    return;
+  }
+  appAtomRegistry.set(kinHomeTabAtom, { tab: tab.tab });
+  whenRootNavigationReady(() => {
+    rootNavigationRef.dispatch(CommonActions.reset({ index: 0, routes: [{ name: "Home" }] }));
+    // A bare Tasks is the tab itself; anything more (a chat, a set) is a page over it.
+    for (const path of tab.bare ? rest : paths) navigate(path);
+  });
+}
+
 /** Kin's buttons, channels, taps and push token. Installed before the agent router, which clears the cold-start response. */
 export function installKinNotifications(navigate: (href: string) => void): () => void {
   createChannels();
@@ -352,7 +381,7 @@ export function installKinNotifications(navigate: (href: string) => void): () =>
     const route = kinNotificationRoute(response);
     if (route === null || handled.has(route.responseKey)) return;
     handled.add(route.responseKey);
-    for (const path of route.paths) navigate(path);
+    openInPlace(route.paths, navigate);
     if (route.act !== null) delivery.post(route.environmentId, route.act);
   };
   const subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);

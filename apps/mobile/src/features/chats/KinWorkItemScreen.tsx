@@ -96,7 +96,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { Pressable, TextInput, View } from "react-native";
+import { Pressable, TextInput, View, type LayoutChangeEvent } from "react-native";
 
 import { useState, type ReactNode, useRef, type ComponentRef } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -184,6 +184,8 @@ export type KinWorkItemParams = {
   readonly orgId: string;
   /** The task's short handle, such as `W-12`. */
   readonly task: string;
+  /** A comment to open at, marked new: a notification's. */
+  readonly comment?: string;
 };
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
@@ -268,10 +270,21 @@ export function KinWorkItemScreen({ route }: StaticScreenProps<KinWorkItemParams
     );
   }
   // A fresh screen per task, so one task's changes never show on the next one opened from it.
-  return <KinWorkItemGate key={key} environmentId={environmentId} orgId={orgId} itemKey={key} />;
+  return (
+    <KinWorkItemGate
+      key={key}
+      environmentId={environmentId}
+      orgId={orgId}
+      itemKey={key}
+      fresh={route.params.comment ?? null}
+    />
+  );
 }
 
-type ItemTarget = KinWorkTarget & { readonly itemKey: KinRecordKey };
+type ItemTarget = KinWorkTarget & {
+  readonly itemKey: KinRecordKey;
+  readonly fresh?: string | null;
+};
 
 function KinWorkItemGate(props: ItemTarget) {
   const navigation = useNavigation();
@@ -363,6 +376,17 @@ function KinWorkItemBody(props: ItemTarget) {
       : kinEntrySinceLooked(readyItem, pinnedLookedAt, directory.names, now);
   const scrollRef = useRef<ComponentRef<typeof ScreenScrollView>>(null);
   const historyY = useRef<number | null>(null);
+  const freshAt = useRef<{ line: number | null; done: boolean }>({ line: null, done: false });
+  // The notification's comment in view once, clear of the bar above and the note box below.
+  const toFresh = () => {
+    const at = freshAt.current;
+    if (at.done || at.line === null || historyY.current === null) return;
+    at.done = true;
+    scrollRef.current?.scrollTo({
+      y: Math.max(0, historyY.current + at.line - 96),
+      animated: false,
+    });
+  };
   const jumpToHistory = () => {
     if (historyY.current !== null) {
       scrollRef.current?.scrollTo({ y: Math.max(0, historyY.current - 12), animated: true });
@@ -796,7 +820,8 @@ function KinWorkItemBody(props: ItemTarget) {
   return (
     <KinWorkFrame
       // The page's own title says which task; the bar names the kind, as Client and Project do.
-      title={view.heading}
+      // Opened at a notification's comment, the title is scrolled away, so the bar says which.
+      title={props.fresh == null ? view.heading : item.title}
       onBack={back}
       actions={asker.actions}
       menus={[...asker.menus, ...menus]}
@@ -1199,9 +1224,15 @@ function KinWorkItemBody(props: ItemTarget) {
       <View
         onLayout={(event) => {
           historyY.current = event.nativeEvent.layout.y;
+          toFresh();
         }}
       >
         <KinActivity
+          fresh={props.fresh ?? null}
+          onFreshLayout={(y) => {
+            freshAt.current.line = y;
+            toFresh();
+          }}
           lines={notesFold.lines}
           note={view.historyNote}
           environmentId={environmentId}
@@ -1436,6 +1467,9 @@ function KinRecordChip(props: { readonly tone: KinRecordChipTone; readonly label
 /** Who did what to the task and when, oldest first: its changes and its notes in one thread. */
 function KinActivity(props: {
   readonly lines: ReadonlyArray<KinActivityLine>;
+  /** The comment a notification opened, marked new. */
+  readonly fresh: string | null;
+  readonly onFreshLayout: (y: number) => void;
   readonly note: string | null;
   readonly environmentId: EnvironmentId;
   readonly onPressPreview: (source: FilePreviewSource) => void;
@@ -1522,41 +1556,57 @@ function KinActivity(props: {
           </Text>
         )
       ) : (
-        props.lines.map((line) => (
-          <View key={line.key} className="flex-row gap-2.5 px-1">
-            <View className="w-7 items-center pt-0.5">
-              <SymbolView
-                name={ACTIVITY_SYMBOL[line.icon]}
-                size={15}
-                tintColorClassName="accent-icon-muted"
-              />
-            </View>
-            <View className="min-w-0 flex-1">
-              <Text textRole="footnote" className="text-foreground-muted">
-                {line.who === null ? null : (
-                  <Text className="font-t3-medium text-foreground">{line.who} </Text>
-                )}
-                {kinActivityTail(line)}
-              </Text>
-              {line.comment === null || line.comment.removed ? null : (
-                <KinCommentBody
-                  comment={line.comment}
-                  environmentId={props.environmentId}
-                  onPressPreview={props.onPressPreview}
-                  onRemove={() => props.onRemove(line.comment?.commentId ?? "")}
+        props.lines.map((line) => {
+          const fresh = props.fresh !== null && line.comment?.commentId === props.fresh;
+          return (
+            <View
+              key={line.key}
+              className={cn(
+                "flex-row gap-2.5 px-1",
+                fresh && "-mx-1 rounded-xl bg-primary/10 px-2 py-2",
+              )}
+              {...(fresh
+                ? {
+                    onLayout: (event: LayoutChangeEvent) =>
+                      props.onFreshLayout(event.nativeEvent.layout.y),
+                  }
+                : {})}
+            >
+              <View className="w-7 items-center pt-0.5">
+                <SymbolView
+                  name={ACTIVITY_SYMBOL[line.icon]}
+                  size={15}
+                  tintColorClassName="accent-icon-muted"
                 />
-              )}
-              {line.quote === null ? null : (
-                <Text textRole="footnote" selectable className="mt-1 text-foreground">
-                  “{line.quote}”
+              </View>
+              <View className="min-w-0 flex-1">
+                <Text textRole="footnote" className="text-foreground-muted">
+                  {fresh ? <Text className="font-t3-medium text-primary">New · </Text> : null}
+                  {line.who === null ? null : (
+                    <Text className="font-t3-medium text-foreground">{line.who} </Text>
+                  )}
+                  {kinActivityTail(line)}
                 </Text>
-              )}
-              {line.before === null && line.after === null ? null : (
-                <KinBeforeAfter before={line.before} after={line.after} />
-              )}
+                {line.comment === null || line.comment.removed ? null : (
+                  <KinCommentBody
+                    comment={line.comment}
+                    environmentId={props.environmentId}
+                    onPressPreview={props.onPressPreview}
+                    onRemove={() => props.onRemove(line.comment?.commentId ?? "")}
+                  />
+                )}
+                {line.quote === null ? null : (
+                  <Text textRole="footnote" selectable className="mt-1 text-foreground">
+                    “{line.quote}”
+                  </Text>
+                )}
+                {line.before === null && line.after === null ? null : (
+                  <KinBeforeAfter before={line.before} after={line.after} />
+                )}
+              </View>
             </View>
-          </View>
-        ))
+          );
+        })
       )}
     </View>
   );

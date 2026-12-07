@@ -139,7 +139,11 @@ function landing(
       return [at("people", place.personId, "devices")];
     case "record": {
       const screen = RECORD_SCREEN[place.kind];
-      const record = at(screen, place.key);
+      const comment = place.commentIds?.at(-1);
+      const record =
+        screen === "work" && comment !== undefined
+          ? `${at(screen, place.key)}?${kinQuery({ comment })}`
+          : at(screen, place.key);
       if (under.length > 0) return [...under, record];
       return screen === "work" ? [at("work"), record] : [record];
     }
@@ -465,4 +469,19 @@ export function kinActionDelivery(input: {
   // Any host holding this phone's token can send a push; only the Kin host's own buttons act.
   if (input.hostEnvironmentId !== input.targetEnvironmentId) return "drop";
   return input.inFlight || !input.connected ? "wait" : "post";
+}
+
+/**
+ * The home tab a landing's first page belongs to: Tasks for the Tasks list (`bare` when it is the
+ * list itself, which the tab replaces), Chats for a chat. Null for a page with no tab.
+ */
+export function kinHomeTabOf(
+  path: string,
+): { readonly tab: "tasks" | "chats"; readonly bare: boolean } | null {
+  const [pathname = "", query] = path.split("?");
+  const parts = pathname.split("/");
+  if (parts[1] !== "kin" || parts.length < 5) return null;
+  if (parts.length === 5 && parts[4] === "work") return { tab: "tasks", bare: query === undefined };
+  if (parts.length === 6 && parts[4] === "chats") return { tab: "chats", bare: false };
+  return null;
 }
