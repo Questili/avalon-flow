@@ -1102,6 +1102,43 @@ text:
     from: https://github.com/pingdotgg/t3code/issues/new
     to: https://github.com/Questili/avalon-flow/issues/new
     exact: true
+  - files: [apps/web/src/lib/bootError.ts]
+    from: Download and reinstall T3 Code
+    to: Open Avalon Flow's source
+    exact: true
+  - files:
+      - apps/web/src/lib/bootError.ts
+      - apps/web/src/connection/clientMetadata.ts
+      - apps/web/src/components/settings/ChatGptWelcomeCoordinator.tsx
+      - apps/web/src/components/settings/KeybindingsSettings.tsx
+      - apps/web/src/components/settings/MultipleAccountsNote.tsx
+      - apps/web/src/components/settings/providerStatus.ts
+      - packages/client-runtime/src/connection/diagnosis.ts
+      - apps/server/src/provider/CodexAuthCallbackPage.ts
+      - apps/mobile/src/features/diagnostics/crash-log-model.ts
+      - apps/mobile/src/lib/authClientMetadata.ts
+      - apps/mobile/src/lib/mobileTheme.ts
+      - apps/mobile/modules/t3-composer-editor/android/src/main/java/expo/modules/t3composereditor/T3ComposerEditorModule.kt
+      - apps/mobile/modules/t3-native-controls/android/src/main/java/expo/modules/t3nativecontrols/T3NativeControlsModule.kt
+      - apps/mobile/modules/t3-native-controls/ios/T3NativeControlsModule.swift
+      - apps/mobile/modules/t3-native-controls/ios/T3NativeImageViewer.swift
+    from: T3 Code
+    to: Avalon Flow
+  - files: [apps/web/src/components/settings/ThemeImportDialog.tsx]
+    from: Drop T3 Code or VS Code .json files
+    to: Drop an Avalon Flow or VS Code theme file (.json)
+    exact: true
+  - files: [packages/shared/src/themePalettes.ts]
+    from: T3 Chat
+    to: Rose
+    exact: true
+  - files: [apps/server/src/provider/CodexAuthCallbackPage.ts]
+    from: <strong>T3</strong> Code
+    to: <strong>Avalon</strong> Flow
+  - files: [apps/web/src/components/CommandPalette.tsx]
+    from: Use T3 Code in another app (MCP)
+    to: Use Avalon Flow in another app (MCP)
+    exact: true
   # Shared client and provider diagnostics.
   - files: [packages/client-runtime/src/contractLabels.ts]
     from: "manages T3 Code updates"
@@ -1281,6 +1318,16 @@ scopes:
       - apps/web/src/branding.ts
       - apps/web/src/routes/__root.tsx
       - apps/web/src/lib/bootError.ts
+      - apps/web/src/connection/clientMetadata.ts
+      - apps/web/src/components/CommandPalette.tsx
+      - apps/web/src/components/sidebar/SidebarHostPressureWarning.tsx
+      - apps/web/src/components/settings/ChatGptWelcomeCoordinator.tsx
+      - apps/web/src/components/settings/CodexSetupSection.tsx
+      - apps/web/src/components/settings/KeybindingsSettings.tsx
+      - apps/web/src/components/settings/MultipleAccountsNote.tsx
+      - apps/web/src/components/settings/providerStatus.ts
+      - apps/web/src/components/settings/ThemeImportDialog.tsx
+      - apps/web/src/components/settings/ThemePreviewCircles.tsx
       - apps/web/src/components/settings/AboutVersionTitle.tsx
       - apps/web/src/components/settings/ConnectionDiagnosisDetails.tsx
       - apps/web/src/components/settings/EnvironmentsMapDetails.tsx
@@ -1296,6 +1343,7 @@ scopes:
       - apps/web/src/components/settings/SecretsSettings.tsx
       - apps/web/src/components/settings/LinkedEnvironmentsSettings.tsx
       - apps/web/src/kin/kinWebOnly.ts
+      - packages/shared/src/themePalettes.ts
       # The server build copies these over the client's icons (applyDevelopmentIconOverrides).
       - assets/dev/blueprint-web-*
 
@@ -1311,6 +1359,7 @@ scopes:
       - apps/server/src/cloud/servicePreflight.ts
       - apps/server/src/kin/work/exportBundle.ts
       - apps/server/src/persistence/DatabaseMaintenance.ts
+      - apps/server/src/provider/CodexAuthCallbackPage.ts
       - apps/server/src/serverOwnership.ts
       - apps/server/src/startupAccess.ts
       - apps/server/src/telemetry/AnalyticsService.ts
