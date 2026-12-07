@@ -1,7 +1,7 @@
 import { unlessSealed } from "../replay/sealed.ts";
 import { nativeLane, LOST_SETUP } from "../scheduled/personal.ts";
 import { pausedCard, projectSchedulePause } from "../scheduled/cardState.ts";
-import { rememberSchedule } from "../scheduled/rows.ts";
+import { activeCheckIns, rememberSchedule } from "../scheduled/rows.ts";
 import { scheduledMoved } from "../scheduled/wait.ts";
 import {
   KinAgentId,
@@ -26,6 +26,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
+import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import * as KinHandler from "../handler/KinHandler.ts";
 import { scheduleLead, sourceOf } from "../handler/kinds/nativeTask.ts";
 import { armed, cardState, isScheduledTask, scheduledTaskWidgetId } from "../handler/kinds/task.ts";
@@ -40,6 +41,7 @@ import {
   scheduleOf,
   scheduledTaskTriggerId,
 } from "../widgets/scheduledTaskCard.ts";
+import { ownerZone } from "../work/recordRows.ts";
 import { missedCheckIns } from "../pulse/checkInCatchUp.ts";
 import { followOwnerZone, seedCheckIns } from "../pulse/checkInSeeds.ts";
 import { askerOf, cardChatFor, sharedChatOf, wordsReadable } from "./deferralOrigin.ts";
@@ -254,6 +256,7 @@ export class KinScheduledTasks extends Context.Service<
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const inbox = yield* KinTriggerInbox.KinTriggerInbox;
+  const refresh = yield* KinRefreshObserver;
   const memory = yield* Memory.Memory;
   const repo = yield* Repository.KinChatRepository;
   const ticks = yield* Scheduler.Scheduler;
@@ -368,6 +371,10 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const lastCheckInActivity = new Map<
+    KinOrgId,
+    Effect.Success<ReturnType<typeof activeCheckIns>>
+  >();
   const reconcile = Effect.fn("KinScheduledTasks.drain")(
     function* (orgId: KinOrgId) {
       // A feed the owner confirmed on a numbers card gets its schedule here, once.
@@ -382,7 +389,27 @@ const make = Effect.gen(function* () {
           Effect.catch((cause) => Effect.logWarning("Kin schedule taps failed", { orgId, cause })),
         );
       yield* stageManualFires(orgId);
+      const pending = yield* KinTriggerInbox.listPendingHandlerRows(
+        sql,
+        orgId,
+        yield* Clock.currentTimeMillis,
+        1,
+        undefined,
+        true,
+      );
       yield* handler.drainNative(orgId);
+      const activity = yield* activeCheckIns(sql, orgId);
+      const prior = lastCheckInActivity.get(orgId) ?? [];
+      if (
+        pending.length > 0 ||
+        activity.length !== prior.length ||
+        activity.some(
+          ({ itemId, runState }, index) =>
+            itemId !== prior[index]?.itemId || runState !== prior[index]?.runState,
+        )
+      )
+        yield* refresh.touch(orgId, "scheduled");
+      lastCheckInActivity.set(orgId, activity);
       yield* syncNative(orgId);
     },
     (effect, orgId) =>
@@ -448,6 +475,7 @@ const make = Effect.gen(function* () {
   yield* unlessSealed(KinSchedules.watchStrayTasks().pipe(Effect.forkScoped));
   const seeded = new Set<string>();
   const lastMinutely = new Map<string, number>();
+  const lastScheduleZone = new Map<string, string>();
   yield* ticks.register(
     "kin-scheduled-tasks",
     Effect.gen(function* () {
@@ -477,8 +505,14 @@ const make = Effect.gen(function* () {
               Effect.logWarning("Kin default check-ins not written", { orgId, cause }),
             ),
           );
-        else if (minutely)
-          yield* followOwnerZone(KinOrgId.make(orgId), schedules).pipe(
+        if (seeded.has(orgId))
+          yield* Effect.gen(function* () {
+            const id = KinOrgId.make(orgId);
+            const scheduleZone = yield* ownerZone(id);
+            if (!minutely && lastScheduleZone.get(orgId) === scheduleZone) return;
+            yield* followOwnerZone(id, schedules);
+            lastScheduleZone.set(orgId, scheduleZone);
+          }).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.catch((cause) =>
               Effect.logWarning("Kin default check-ins not moved to the owner's zone", {

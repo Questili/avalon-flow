@@ -88,6 +88,23 @@ export const modelLabel = (
     selection.model,
   )?.name ?? selection.model;
 
+export const providerModelProblem = (
+  settings: ServerSettings,
+  provider: ServerProvider | undefined,
+  slug: string,
+): string | undefined => {
+  if (provider === undefined || !provider.enabled || !provider.installed) return undefined;
+  const model = findProviderModel(provider.models, slug);
+  if (provider.models.length > 0 && model === undefined)
+    return `${slug} isn't offered by ${provider.displayName ?? provider.instanceId} on this server any more.`;
+  if (
+    model?.isCustom !== true &&
+    settings.providerModelPreferences?.[provider.instanceId]?.refusedAt?.[model?.slug ?? slug] !==
+      undefined
+  )
+    return "The provider previously refused this model.";
+};
+
 /**
  * Why a turn can't run on this model: not Claude, or (when the host's providers are known) its
  * instance is off or not installed, or it no longer lists the model. Undefined when it can.
@@ -106,12 +123,7 @@ export const leadModelProblem = (
   const provider = providers.find((entry) => entry.instanceId === selection.instanceId);
   if (provider === undefined || !provider.enabled || !provider.installed)
     return `${modelLabel(providers, selection)} isn't available on this server right now.`;
-  const listed =
-    provider.models.length === 0 ||
-    findProviderModel(provider.models, selection.model) !== undefined;
-  if (!listed)
-    return `${selection.model} isn't offered by ${provider.displayName ?? "Claude"} on this server any more.`;
-  return undefined;
+  return providerModelProblem(settings, provider, selection.model);
 };
 
 /** The provider turned the request away (400 or 404) naming `model`: it doesn't serve it here. */

@@ -8974,6 +8974,11 @@
   "f61766fb193b1c87": "Loslösen konnte nicht rückgängig gemacht werden",
   "94a54b6af4ff09a7": "Erledigen konnte nicht rückgängig gemacht werden",
   "d87195520fdeccd9": "Thread „dieser Thread“ löschen?",
+  "460b1dfdbad016eb": "Du hast dieses Team verlassen",
+  "5291116150ebdb1c": ["Dein Zugriff auf ", ["company"], " ist beendet"],
+  "4a9b1e892207d76d": "Dieser Browser ist von Avalon Flow für dein Team abgemeldet. Bitte die Person, die es verwaltet, um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
+  "a99a18b3c434a921": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder diesen Browser abgemeldet. Bitte sie um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
+  "de0b308528c96ecf": "Stattdessen mit einem Token koppeln",
   "e56184b482c4f5d6": "Füge den Einladungslink deines Teams in das Feld „Host“ ein und lass den Kopplungscode leer.",
   "b3b87fb870e58948": "Loslösen",
   "107ff5d9c23c6c12": "Anheften",
@@ -22626,5 +22631,6 @@
   "824e89445defc8f5": "Failing",
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
-  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]]
+  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
+  "3467c1409ffeabf9": "Zurück zu den Chats"
 }

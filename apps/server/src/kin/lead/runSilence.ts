@@ -8,6 +8,10 @@ import type * as ThreadManagementService from "../../orchestration-v2/ThreadMana
 /** A run that shows no activity for this long is stuck and ended. It measures silence, never work. */
 export const RUN_SILENCE_MS = 900_000;
 
+// Leave room for observed eight-minute turns while bounding the time one wake-up owns the agent.
+export const MAX_RUN_MS = 20 * 60_000;
+export const MAX_RUN_STEERS = 10;
+
 const PROVIDER_EVENTS: ReadonlySet<OrchestrationV2DomainEvent["type"]> = new Set([
   "turn-item.updated",
   "message.updated",
@@ -65,6 +69,7 @@ export const waitAsking = Effect.fn("KinRunSilence.waitAsking")(function* <
   lastActivity: () => number,
   eachWindow: (quietSince: number | null) => Effect.Effect<void, E, R>,
   onQuiet: (ask: 1 | 2, since: number) => Effect.Effect<void, QuietError, QuietServices>,
+  deadline: number,
   alreadyAsked = 0,
 ) {
   let asked = alreadyAsked;
@@ -76,11 +81,15 @@ export const waitAsking = Effect.fn("KinRunSilence.waitAsking")(function* <
     yield* eachWindow(stillQuiet ? since : null);
     const result = yield* threads.waitForThread({
       ...input,
-      timeoutMs: stillQuiet
-        ? RUN_SILENCE_MS
-        : Math.min(RUN_SILENCE_MS, Math.max(0, quietAt - (yield* Clock.currentTimeMillis))),
+      timeoutMs: Math.max(
+        0,
+        Math.min(
+          RUN_SILENCE_MS,
+          Math.min(deadline, stillQuiet ? Infinity : quietAt) - (yield* Clock.currentTimeMillis),
+        ),
+      ),
     });
-    if (!result.timedOut) return result;
+    if (!result.timedOut || (yield* Clock.currentTimeMillis) >= deadline) return result;
     const latest = lastActivity();
     if (threshold !== undefined && (yield* Clock.currentTimeMillis) - latest >= threshold) {
       yield* onQuiet(asked === 0 ? 1 : 2, latest);
