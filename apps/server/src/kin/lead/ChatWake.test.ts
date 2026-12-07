@@ -143,15 +143,20 @@ const storeMessage = Effect.fn("test.storeMessage")(function* (row: KinMessage) 
 
 // Records every enqueue attempt and result. `settle` publishes a post the bridge ignores and waits
 // until the bridge pulls it: catch-up and every earlier hub event are handled by then.
-const start = Effect.fn("test.start")(function* (discussed: ReadonlyArray<string> = []) {
+const start = Effect.fn("test.start")(function* (
+  discussed: ReadonlyArray<string> = [],
+  noMemory = false,
+) {
   const attempts: Array<KinEvent> = [];
   const results: Array<{ readonly event: KinEvent; readonly duplicate: boolean }> = [];
   const pulled = yield* Queue.unbounded<string>();
   const queue = yield* KinEventQueue.KinEventQueue;
   const hub = yield* Hub.KinChatHub;
   yield* Layer.build(
-    ChatWake.layer.pipe(
-      Layer.provide(OfflineCatchUp.layer),
+    (noMemory
+      ? ChatWake.unconfiguredLayer.pipe(Layer.provide(OfflineCatchUp.withoutMemoryLayer))
+      : ChatWake.layer.pipe(Layer.provide(OfflineCatchUp.layer))
+    ).pipe(
       Layer.provide(
         Layer.mergeAll(
           Layer.succeed(KinEventQueue.KinEventQueue, {
@@ -557,6 +562,7 @@ describe("ChatWake", () => {
       const { attempts, settle } = yield* start();
       yield* post("a", "reply", { agent: true });
       // The bridge itself skips retired leads; the queue's own refusal is a second line.
+      yield* storeMessage(message("b", "to-retired", { seq: 2 }));
       yield* post("b", "to-retired", { seq: 2 });
       yield* post("a", "wake", { seq: 2 });
       yield* settle;
@@ -1146,77 +1152,106 @@ describe("ChatWake", () => {
   );
 
   it.effect.each([
-    ["retired agent", "Your message wasn't answered because this chat's agents have been retired."],
-    [
-      "daily limit",
-      "Your message wasn't answered because you've reached your daily limit for agent turns.",
-    ],
-  ] as const)("tells only the author when a group message was skipped (%s)", ([reason, body]) =>
-    Effect.gen(function* () {
-      yield* seed("a", "team_group");
-      yield* lastAliveAt(0);
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+    ["retired", true, "The group's agents have been retired."],
+    ["retired", false, "The group's agents have been retired."],
+    ["restricted", true, "Lead can no longer receive messages from you in that group."],
+    ["limit", true, "You had reached your daily limit for agent turns."],
+    ["recovery", true, "Avalon Flow couldn't recover it after restarting."],
+    ["no memory", true, "This server has no memory repository set up for its agents."],
+  ] as const)(
+    "explains a skipped group message privately (%s, direct chat: %s)",
+    ([reason, hasDirect, body]) =>
+      Effect.gen(function* () {
+        yield* seed("a", "team_group");
+        yield* lastAliveAt(0);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
         VALUES ('mate', 'a', 'mate', 'Teammate', ${createdAt})`;
-      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
         VALUES ('mate-in-group', 'a', 'chat-a', 'person', 'mate', 'member', ${createdAt})`;
-      if (reason === "retired agent") {
-        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        if (hasDirect) {
+          yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
           VALUES ('chat-mate', 'a', 'direct', 'mate:lead-a', 0, ${createdAt})`;
-        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+          yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
           VALUES ('mate-in-direct', 'a', 'chat-mate', 'person', 'mate', NULL, 'member', ${createdAt}),
             ('lead-in-direct', 'a', 'chat-mate', 'agent', NULL, 'lead-a', 'member', ${createdAt})`;
-        yield* sql`UPDATE kin_agents SET retired_at = ${createdAt} WHERE agent_id = 'lead-a'`;
-      } else {
-        yield* sql`INSERT INTO kin_team_agents (org_id, agent_id, set_by, set_at)
-          VALUES ('a', 'lead-a', 'owner-a', 0)`;
-        yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json) VALUES ('a', ${limited})`;
-      }
-      const question = {
-        ...message("a", "group-ask"),
-        author: {
-          _tag: "human" as const,
-          personId: KinPersonId.make("mate"),
-          memberId: KinMemberId.make("mate-in-group"),
-        },
-        authorRole: "member" as const,
-      };
-      yield* storeMessage(question);
-      yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE chat_id = 'chat-a'`;
-      yield* TestClock.setTime(HOUR_MS);
-      for (const _ of [1, 2])
-        yield* Effect.scoped(Effect.flatMap(start(), ({ settle }) => settle)).pipe(
-          Effect.provide(
-            ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 0 })),
-          ),
-        );
+        }
+        if (reason === "retired")
+          yield* sql`UPDATE kin_agents SET retired_at = ${createdAt} WHERE agent_id = 'lead-a'`;
+        if (reason === "restricted")
+          yield* sql`INSERT INTO kin_reach_limits
+          (limit_id, org_id, one_kind, one_id, other_kind, other_id, set_by_person_id, set_at)
+          VALUES ('limit-group', 'a', 'agent', 'lead-a', 'person', 'mate', 'owner-a', 0)`;
+        if (reason === "limit")
+          yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json) VALUES ('a', ${limited})`;
+        if (reason === "recovery")
+          yield* sql`CREATE TEMP TRIGGER reject_group_wake BEFORE INSERT ON kin_events
+          WHEN NEW.dedupe_key = 'chat-message:group-ask:lead-a'
+          BEGIN SELECT RAISE(ABORT, 'fixture enqueue failure'); END`;
+        const question = {
+          ...message("a", "group-ask"),
+          body: "Can you check\n  the release?",
+          author: {
+            _tag: "human" as const,
+            personId: KinPersonId.make("mate"),
+            memberId: KinMemberId.make("mate-in-group"),
+          },
+          authorRole: "member" as const,
+        };
+        yield* storeMessage(question);
+        yield* sql`UPDATE kin_chats SET last_seq = 1, title = 'Studio planning' WHERE chat_id = 'chat-a'`;
+        yield* TestClock.setTime(HOUR_MS);
+        for (const _ of [1, 2])
+          yield* Effect.scoped(
+            Effect.flatMap(start([], reason === "no memory"), ({ settle }) => settle),
+          ).pipe(
+            Effect.provide(
+              ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 0 })),
+            ),
+          );
 
-      const orgId = KinOrgId.make("a");
-      const chat = yield* ChatService.KinChatService;
-      const history = (personId: string, chatId: string) =>
-        chat.history(
-          { _tag: "person", orgId, personId: KinPersonId.make(personId) },
-          { chatId: KinChatId.make(chatId), beforeSeq: 10, limit: 10 },
+        const orgId = KinOrgId.make("a");
+        const chat = yield* ChatService.KinChatService;
+        const history = (personId: string, chatId: string) =>
+          chat.history(
+            { _tag: "person", orgId, personId: KinPersonId.make(personId) },
+            { chatId: KinChatId.make(chatId), beforeSeq: 10, limit: 10 },
+          );
+        const ownerHistory = yield* history("owner-a", "chat-a");
+        const [notice] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId"
+        FROM kin_messages WHERE org_id = ${orgId} AND author_kind = 'system'`;
+        assert.isDefined(notice);
+        const mateHistory = yield* history("mate", notice!.chatId);
+        const ownerPrivate = yield* Effect.result(history("owner-a", notice!.chatId));
+        assert.deepStrictEqual(
+          {
+            group: ownerHistory.messages.map(({ messageId }) => messageId),
+            private: mateHistory.messages.map(({ body }) => body),
+            ownerCanReadPrivate: ownerPrivate._tag === "Success",
+          },
+          {
+            group: ["group-ask"],
+            private: [
+              `Your message “Can you check the release?” in Studio planning went unanswered. ${body}`,
+            ],
+            ownerCanReadPrivate: false,
+          },
         );
-      const ownerHistory = yield* history("owner-a", "chat-a");
-      const [privateChat] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId"
-        FROM kin_chats WHERE org_id = ${orgId} AND direct_key = 'mate:lead-a'`;
-      assert.isDefined(privateChat);
-      const mateHistory = yield* history("mate", privateChat!.chatId);
-      const ownerPrivate = yield* Effect.result(history("owner-a", privateChat!.chatId));
-      assert.deepStrictEqual(
-        {
-          group: ownerHistory.messages.map(({ messageId }) => messageId),
-          private: mateHistory.messages.map(({ body }) => body),
-          ownerCanReadPrivate: ownerPrivate._tag === "Success",
-        },
-        {
-          group: ["group-ask"],
-          private: [body],
-          ownerCanReadPrivate: false,
-        },
-      );
-    }).pipe(Effect.provide(ChatService.layer.pipe(Layer.provideMerge(services)))),
+        if (!hasDirect) {
+          const list = yield* chat
+            .subscribeChats([{ _tag: "person", orgId, personId: KinPersonId.make("mate") }], {})
+            .pipe(Stream.runHead);
+          assert.strictEqual(list._tag, "Some");
+          if (list._tag === "Some" && list.value._tag === "snapshot") {
+            const notices = list.value.chats.find(({ chatId }) => chatId === notice!.chatId);
+            assert.strictEqual(notices?.title, "Avalon Flow notices");
+            assert.deepStrictEqual(
+              notices?.members.map(({ principal, role }) => [principal._tag, role]),
+              [["person", "guest"]],
+            );
+          }
+        }
+      }).pipe(Effect.provide(ChatService.layer.pipe(Layer.provideMerge(services)))),
   );
 
   it.effect("tells a teammate once for each message beyond their budget after restart", () =>
