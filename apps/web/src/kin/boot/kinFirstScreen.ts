@@ -124,8 +124,9 @@ function prefetchApp() {
  */
 export function startKinFirstScreen(): Promise<void> | null {
   const route = firstScreenRoute();
+  if (route === null) return null;
   const root = document.getElementById("root");
-  if (route === null || root === null) return null;
+  if (root === null) return null;
   return appCached().then((cached) => (cached ? undefined : showFirstScreen(route, root)));
 }
 
