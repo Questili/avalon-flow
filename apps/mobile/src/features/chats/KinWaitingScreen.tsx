@@ -23,6 +23,7 @@ import { useKinInboxShown } from "./state/useKinAttention";
 import { useKinInbox } from "./state/useKinInbox";
 import { kinWaitingAskView } from "@t3tools/client-runtime/kin/kinWaitingAsk";
 import { useNowMinuteMs } from "../../lib/clock";
+import { KinDismissAllQuestions } from "./components/KinDismissAllQuestions";
 import { KinWaitingAsk } from "./components/KinWaitingAsk";
 import { KinFoldSection } from "./components/KinWorkPieces";
 import { KinWaitsForRow } from "./components/KinWaitsForRow";
@@ -70,9 +71,30 @@ export function KinWaitingScreen() {
             })}
           </KinFoldSection>
         ));
+        // What Dismiss all takes: the viewer's own questions, never what waits on someone else.
+        const questions =
+          orgId === null
+            ? 0
+            : view.waiting.filter(
+                (item) =>
+                  item.orgId === orgId &&
+                  item.reason === "question" &&
+                  item.personId === kinMeIn(host, orgId),
+              ).length;
+        // First in both layouts, so what it said stays once the last question has gone.
+        const dismissAll =
+          orgId === null ? null : (
+            <KinDismissAllQuestions
+              environmentId={ready.environmentId}
+              orgId={orgId}
+              count={questions}
+              onDone={reread}
+            />
+          );
         if (view.waiting.length === 0) {
           return (
             <>
+              {dismissAll}
               <EmptyState
                 variant="plain"
                 title="Nothing is waiting on you."
@@ -108,6 +130,7 @@ export function KinWaitingScreen() {
         const plain = rows.filter(({ row, ask }) => row.asking === null && ask === null);
         return (
           <>
+            {dismissAll}
             {approvals.map(({ item }) => (
               <View key={item.waitingId} className="gap-1">
                 <KinApprovalCard />
