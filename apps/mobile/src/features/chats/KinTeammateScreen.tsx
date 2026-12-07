@@ -62,7 +62,7 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { KinAvatar } from "./components/KinAvatar";
 import { KinAwaySection, KinHandOverRow } from "./components/KinAway";
 import { KinPersonTasks } from "./components/KinPersonTasks";
@@ -116,13 +116,13 @@ function Frame(props: {
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={props.title} onClose={props.onClose} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
           {props.children}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

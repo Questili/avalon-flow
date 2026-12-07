@@ -12,12 +12,14 @@ import {
   type KinPhoneSettingsRow,
 } from "@t3tools/client-runtime/kin/kinNavigation";
 import { Atom } from "effect/reactivity";
+import { Fragment } from "react";
 import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
+import { KinLanguageRow } from "./components/KinLanguageRow";
 import { useEnvironments } from "../../state/environments";
 import { environmentSession } from "../../state/session";
 import { SettingsRow } from "../settings/components/SettingsRow";
@@ -150,7 +152,7 @@ export function KinSettings(props: {
             : {})}
       />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{
@@ -208,13 +210,15 @@ export function KinSettings(props: {
                   );
                 case "appearance":
                   return inCodingApp ? null : (
-                    <SettingsRow
-                      labelWholeWords
-                      key={page}
-                      icon="paintbrush"
-                      label={KIN_SETTINGS_PAGE_TITLES.appearance}
-                      onPress={() => navigation.navigate("KinAppearance")}
-                    />
+                    <Fragment key={page}>
+                      <SettingsRow
+                        labelWholeWords
+                        icon="paintbrush"
+                        label={KIN_SETTINGS_PAGE_TITLES.appearance}
+                        onPress={() => navigation.navigate("KinAppearance")}
+                      />
+                      <KinLanguageRow />
+                    </Fragment>
                   );
                 default:
                   return null;
@@ -289,7 +293,7 @@ export function KinSettings(props: {
               onPress={() => navigation.navigate("KinThisPhone")}
             />
           </SettingsSection>
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

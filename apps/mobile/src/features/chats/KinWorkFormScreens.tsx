@@ -1414,7 +1414,7 @@ function ProjectForm(
                 onChangeText={(audience) => form.edit({ audience })}
               />
               {marketing.tags.length === 0 ? null : (
-                <View className="flex-row flex-wrap gap-2 px-4 pb-3">
+                <View className="flex-row flex-wrap gap-x-2 gap-y-5.5 px-4 pb-3">
                   {marketing.tags.slice(0, 12).map((tag) => (
                     <Chip
                       key={tag}

@@ -36,7 +36,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { cn } from "../../lib/cn";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinDayField } from "./components/KinDayField";
@@ -112,7 +112,7 @@ function Frame(props: { readonly onClose: () => void; readonly children: React.R
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={KIN_CURRENCY.rates} onClose={props.onClose} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
@@ -121,7 +121,7 @@ function Frame(props: { readonly onClose: () => void; readonly children: React.R
           automaticallyAdjustKeyboardInsets
         >
           {props.children}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

@@ -155,6 +155,7 @@ vi.mock("../../../components/ui/ListSection", () => ({
 }));
 vi.mock("../../../components/ui/ScreenContent", () => ({ ScreenContent: plain }));
 vi.mock("../../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: plain }));
+vi.mock("../components/KinScrollView", () => ({ KinScrollView: plain }));
 vi.mock("../../settings/components/SettingsRow", () => ({ SettingsRow: () => null }));
 vi.mock("../components/KinWorkPieces", () => ({
   KinFoldSection: plain,

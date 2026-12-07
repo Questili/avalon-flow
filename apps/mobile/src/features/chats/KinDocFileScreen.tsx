@@ -34,7 +34,7 @@ import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { kinClient } from "./state/kinClient";
 import { kinHostConnected } from "./state/useKinHost";
@@ -63,7 +63,7 @@ function Frame(props: {
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={KIN_DOC_HOMES.fileTitle} onClose={props.onClose} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
@@ -78,7 +78,7 @@ function Frame(props: {
               onPress={props.onSave}
             />
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

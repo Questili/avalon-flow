@@ -97,6 +97,7 @@ import { KinSinceLookedLine, useKinScreenVisible } from "./components/KinSinceLo
 import { useKinWorkLink } from "./state/kinWorkLink";
 import { useKinOpenPlace } from "./state/kinHomeTab";
 import { useKinIsOwnerLevel } from "./state/kinChatOnly";
+import { useUnadjustedBottomInset } from "../../components/ui/useBarInset";
 
 export type KinProjectParams = {
   readonly environmentId: string;
@@ -345,7 +346,14 @@ function KinProjectBody(
         : []),
       ...(addTask === null
         ? []
-        : [{ accessibilityLabel: KIN_PROJECTS.addATask, icon: "plus" as const, onPress: addTask }]),
+        : [
+            {
+              accessibilityLabel: KIN_PROJECTS.addATask,
+              icon: "plus" as const,
+              primary: true,
+              onPress: addTask,
+            },
+          ]),
     ],
     menus: [
       ...asker.menus,
@@ -577,12 +585,13 @@ function KinProjectHistorySheet(
     readonly onClose: () => void;
   },
 ) {
+  const bottomInset = useUnadjustedBottomInset();
   const history = useKinWorkHistory(props, props.projectKey, props.seq);
   return (
     <Sheet title={KIN_CLIENTS.history} onClose={props.onClose}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={{ padding: 16, gap: 12 }}
+        contentContainerStyle={{ padding: 16, paddingBottom: 16 + bottomInset, gap: 12 }}
       >
         {history.state.loading ? (
           <KinWorkLoading label={KIN_CLIENTS.history} />
