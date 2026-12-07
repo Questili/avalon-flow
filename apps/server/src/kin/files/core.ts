@@ -21,6 +21,7 @@ import {
   type KinOrgId,
   type KinPersonId,
 } from "@t3tools/contracts";
+import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Duration from "effect/Duration";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -45,6 +46,8 @@ import { DAY_MS } from "../durations.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { iso } from "../work/recordRows.ts";
+import { turnSensitive } from "../work/sensitiveReads.ts";
+import { type AgentSaveTarget, saveMimeType } from "./saveTarget.ts";
 import {
   checkName,
   fileNameOf,
@@ -57,6 +60,7 @@ import {
   TEMP_PREFIX,
 } from "./names.ts";
 import { probeNames } from "./diskNames.ts";
+import { readContents } from "./readContents.ts";
 import * as V from "./visibility.ts";
 import {
   audienceOf,
@@ -73,6 +77,7 @@ import {
   peopleOf,
   reachIn,
   released,
+  roleRecord,
   type Row,
   sees,
   trashedIn,
@@ -143,7 +148,7 @@ const actorColumns = (
       return {
         kind: "agent",
         id: actor.agentId,
-        forPerson: actor.people.length === 1 ? actor.people[0]! : null,
+        forPerson: actor.forPerson ?? (actor.people.length === 1 ? actor.people[0]! : null),
         wakeup: actor.wakeupId,
         chat: actor.chatId ?? null,
         key: null,
@@ -914,7 +919,10 @@ export function build(
         }),
     };
   };
-  const run = Effect.fn("KinFiles.run")(function* (steps: ReadonlyArray<Step>) {
+  const runGuarded = Effect.fn("KinFiles.run")(function* <E, R>(
+    steps: ReadonlyArray<Step>,
+    beforeCommit: Effect.Effect<void, E, R>,
+  ) {
     let committed = false;
     // A late child can land inside a folder this same rollback put back. Follow only our moves.
     const restored: Array<{ from: string; to: string }> = [];
@@ -973,13 +981,17 @@ export function build(
       yield* sql.withTransaction(
         sql
           .afterCommit(Effect.sync(fence))
-          .pipe(Effect.andThen(Effect.forEach(steps, (step) => step.index, { discard: true }))),
+          .pipe(
+            Effect.andThen(beforeCommit),
+            Effect.andThen(Effect.forEach(steps, (step) => step.index, { discard: true })),
+          ),
       );
     }).pipe(
       Effect.onError(() => Effect.suspend(() => (committed ? Effect.void : putBack))),
       Effect.ensuring(settle),
     );
   });
+  const run = (steps: ReadonlyArray<Step>) => runGuarded(steps, Effect.void);
   /** Whether the turn behind this change read text from outside the company. */
   const readOutside = Effect.fn("KinFiles.readOutside")(function* (
     orgId: KinOrgId,
@@ -1525,6 +1537,7 @@ export function build(
     fields: Omit<NewRow, "parentId" | "diskName" | "fileId" | "sha256" | "bytes" | "identity">,
     op: "make" | "copy" | "upload",
     source?: Source,
+    numberedName = false,
   ) {
     const { orgId } = draft;
     const parentId = parent.at(-1)!.fileId;
@@ -1558,7 +1571,7 @@ export function build(
         ? "found"
         : fields.role != null
           ? "role"
-          : op === "make"
+          : op === "make" && !numberedName
             ? "change"
             : "numbered",
     );
@@ -1980,6 +1993,35 @@ export function build(
     const copy = yield* copyOf(orgId, row.sha256);
     if (copy !== undefined) return { _tag: "bytes" as const, path: copy.path, name: row.name };
     return (row.bytes ?? 0) > COPY_MAX_BYTES ? { _tag: "tooLarge" as const } : undefined;
+  });
+  const readForAgent = Effect.fn("KinFiles.readForAgent")(function* (
+    orgId: KinOrgId,
+    actor: Extract<FilesActor, { readonly _tag: "agent" }>,
+    ref: { readonly id: string } | { readonly path: string },
+    offset: number,
+  ) {
+    const viewer = yield* viewerOf(orgId, actor);
+    const chain =
+      "id" in ref
+        ? yield* seen(orgId, viewer, ref.id)
+        : yield* resolvePath(orgId, viewer, ref.path);
+    const row = chain.at(-1)!;
+    if (row.kind !== "file") return yield* notFound;
+    const copy = yield* copyOf(orgId, row.sha256);
+    if (copy === undefined || row.sha256 === null)
+      return yield* invalid("Avalon Flow doesn't have readable bytes for that file.");
+    const body = yield* readContents({ ...copy, mimeType: row.mimeType }, offset);
+    const reach = reachOf(chain);
+    return {
+      id: row.fileId,
+      name: row.name,
+      revision: row.sha256,
+      ...body,
+      ...(reach.owners || reach.gates.some((gate) => gate.includes("@"))
+        ? { sensitive: true as const }
+        : {}),
+      ...(row.untrusted === 1 ? { untrusted: true as const } : {}),
+    };
   });
   const search = Effect.fn("KinFiles.search")(function* (
     orgId: KinOrgId,
@@ -3605,6 +3647,176 @@ export function build(
     yield* run(draft.steps);
   });
 
+  type Agent = Extract<FilesActor, { readonly _tag: "agent" }>;
+
+  const savePlace = Effect.fn("KinFiles.agentSavePlace")(function* (
+    orgId: KinOrgId,
+    actor: Agent,
+    target: AgentSaveTarget,
+  ) {
+    yield* guardChange(orgId, actor);
+    const viewer = yield* viewerOf(orgId, actor);
+    const chain =
+      "id" in target
+        ? yield* seen(orgId, viewer, target.id)
+        : yield* liveFolder(orgId, viewer, target.parentId);
+    const row = chain.at(-1)!;
+    if ("id" in target && (row.kind !== "file" || row.recordId !== null || row.sourceKey !== null))
+      return yield* refused("Change the source document instead of replacing this file.");
+    if (!chain.some((node) => roleRecord(node.role) !== undefined))
+      return yield* refused("Save this file in a client or project folder.");
+    if (!reachOf(chain).owners && (yield* turnSensitive(orgId, actor.wakeupId)))
+      return yield* refused("This turn saw private information and can't save a file here.");
+    const namesFile = "id" in target;
+    const originalName = namesFile ? row.name : yield* nameOrFail(target.name);
+    const mimeType = saveMimeType(originalName);
+    if (mimeType === undefined) return yield* invalid("Choose a .txt, .md or .pdf file.");
+    // Last change is not provenance: people can rename and label files after they're created.
+    const [first] = namesFile
+      ? yield* sql<{
+          op: string;
+          kind: string;
+          forPerson: string | null;
+        }>`SELECT op, actor_kind AS kind,
+          for_person_id AS "forPerson" FROM kin_file_changes
+        WHERE org_id = ${orgId} AND file_id = ${row.fileId} ORDER BY seq LIMIT 1`
+      : [];
+    const replace =
+      first?.op === "make" &&
+      first.kind === "agent" &&
+      actor.forPerson !== undefined &&
+      first.forPerson === actor.forPerson;
+    if (replace && row.mimeType !== mimeType)
+      return yield* invalid("Choose a .txt, .md or .pdf file.");
+    const separate = namesFile && !replace;
+    const name = separate
+      ? suffixed(
+          originalName.lastIndexOf(".") === 0 ? `Untitled${originalName}` : originalName,
+          "agent draft",
+        )
+      : originalName;
+    return { chain, row, viewer, name, mimeType, replace, separate };
+  });
+
+  const saveForAgent = Effect.fn("KinFiles.saveForAgent")(function* <E, R, E2, R2>(
+    orgId: KinOrgId,
+    authorize: Effect.Effect<Agent, E, R>,
+    target: AgentSaveTarget,
+    request: string,
+    prepare: (
+      mimeType: NonNullable<ReturnType<typeof saveMimeType>>,
+    ) => Effect.Effect<Uint8Array, E2, R2>,
+  ) {
+    const actor = yield* authorize;
+    yield* rootOf(orgId);
+    const batchId = `fb-agent-${shortHash(stableStringify([actor.agentId, actor.wakeupId, actor.forPerson ?? null, target, request]), 32)}`;
+    const changedRevision = new KinChatError({
+      reason: "conflict",
+      message: "That file changed. Read the latest version before saving it again.",
+    });
+    const saved = (id: string, name: string, revision: string) => ({
+      id,
+      name,
+      revision,
+      ...("id" in target && id !== target.id
+        ? { message: "Saved a separate agent draft. The original file was not changed." }
+        : {}),
+    });
+    const replay = Effect.fn("KinFiles.replayedSave")(function* (current: Agent) {
+      const [entry] = yield* sql<{
+        id: string;
+        revision: string;
+      }>`SELECT file_id AS id, after_sha AS revision
+        FROM kin_file_changes WHERE org_id = ${orgId} AND batch_id = ${batchId} AND after_sha IS NOT NULL
+        LIMIT 1`;
+      if (entry === undefined) return undefined;
+      const visible = yield* seen(orgId, yield* viewerOf(orgId, current), entry.id);
+      return saved(entry.id, visible.at(-1)!.name, entry.revision);
+    });
+    const already = yield* replay(actor);
+    if (already !== undefined) return already;
+    const first = yield* savePlace(orgId, actor, target);
+    if ("id" in target && first.row.sha256 !== target.revision) return yield* changedRevision;
+    const data = yield* prepare(first.mimeType);
+    if (data.byteLength > COPY_MAX_BYTES) return yield* invalid("That file is too large to save.");
+    const staged = NodePath.join(yield* stagingDir(orgId), NodeCrypto.randomUUID());
+    const contents = NodeCrypto.createHash("sha256").update(data).digest("hex");
+    const remove = () =>
+      disk("discardAgentFile", () => NodeFS.promises.rm(staged, { force: true }), true).pipe(
+        Effect.ignore,
+      );
+    return yield* Effect.acquireUseRelease(
+      disk(
+        "stageAgentFile",
+        () => NodeFS.promises.writeFile(staged, data, { flag: "wx", mode: 0o600 }),
+        true,
+      ).pipe(Effect.mapError(asChatError), Effect.onError(remove)),
+      () =>
+        lockedChange(
+          Effect.gen(function* () {
+            const current = yield* authorize;
+            const again = yield* replay(current);
+            if (again !== undefined) return again;
+            const place = yield* savePlace(orgId, current, target);
+            if (
+              place.mimeType !== first.mimeType ||
+              ("id" in target && place.row.sha256 !== target.revision)
+            )
+              return yield* changedRevision;
+            const recheck = Effect.gen(function* () {
+              const final = yield* authorize;
+              const landed = yield* savePlace(orgId, final, target);
+              if (
+                final.forPerson !== current.forPerson ||
+                final.people.length !== current.people.length ||
+                !final.people.every((person) => current.people.includes(person)) ||
+                landed.row.sha256 !== place.row.sha256 ||
+                landed.row.parentId !== place.row.parentId ||
+                landed.row.audience !== place.row.audience ||
+                landed.row.ownersOnly !== place.row.ownersOnly ||
+                landed.row.untrusted !== place.row.untrusted ||
+                landed.replace !== place.replace ||
+                landed.name !== place.name ||
+                landed.mimeType !== place.mimeType ||
+                exceeds(reachOf(place.chain), reachOf(landed.chain))
+              )
+                return yield* changedRevision;
+            });
+            const draft = draftOf(orgId, place.viewer);
+            if (place.replace) {
+              yield* planWrite(draft, current, batchId, place.chain, staged);
+              yield* runGuarded(draft.steps, recheck);
+              return saved(place.row.fileId, place.name, contents);
+            }
+            const made = yield* planNew(
+              draft,
+              current,
+              batchId,
+              place.separate ? place.chain.slice(0, -1) : place.chain,
+              {
+                kind: "file",
+                name: place.name,
+                mimeType: place.mimeType,
+                ...(place.separate
+                  ? {
+                      audience: place.row.audience,
+                      ownersOnly: place.row.ownersOnly === 1,
+                      untrusted: place.row.untrusted === 1,
+                    }
+                  : {}),
+              },
+              "make",
+              { path: staged, name: place.name, linkable: false },
+              place.separate,
+            );
+            yield* runGuarded(draft.steps, recheck);
+            return saved(made.fileId, made.name, contents);
+          }),
+        ),
+      remove,
+    );
+  });
+
   type ActivityRow = StoredChange & {
     readonly batchId: string;
     readonly at: number;
@@ -3979,6 +4191,8 @@ export function build(
     chips,
     reach,
     bytesFor,
+    readForAgent,
+    saveForAgent,
     check,
     /** Kin's own filing, for the Docs mirror and the backfill (`upkeep.ts`): no viewer, no refusals. */
     own: {
