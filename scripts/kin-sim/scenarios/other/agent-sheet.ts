@@ -42,7 +42,7 @@ export const agentSheetMutePending = {
 } satisfies SimScenario;
 
 export const agentSheetMuteRefused = {
-  ...agentSheetMutePending,
+  ...agentSheetReady,
   id: "other.agent-sheet.mute-refused",
   title: "Agent chat details: the mute change is refused",
   covers: [
@@ -51,6 +51,7 @@ export const agentSheetMuteRefused = {
     "web.agent-sheet.failed-mutestate-failed",
   ],
   rules: [readFault(mute, "busy")],
+  steps: muteSteps,
   settle: { text: problem },
 } satisfies SimScenario;
 

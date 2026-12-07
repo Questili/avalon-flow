@@ -82,6 +82,9 @@ describe("web proof", () => {
     const step = { do: "scroll", target: "css:.busy" } as const;
     const anchor = { target: step.target, scroll: true };
     expect(isWitnessScroll(step, [anchor])).toBe(true);
+    expect(
+      isWitnessScroll({ do: "scroll", target: "Load earlier" }, [{ target: "text:Load earlier" }]),
+    ).toBe(true);
     expect(isWitnessScroll({ ...step, value: "end" }, [anchor])).toBe(false);
     expect(isWitnessScroll(step, [{ ...anchor, within: "role:dialog" }])).toBe(false);
     expect(isWitnessScroll(step, [{ ...anchor, hidden: true }])).toBe(false);
@@ -314,6 +317,32 @@ describe("web proof", () => {
       expect(await page.locator("#file").inputValue()).toContain("paper.txt");
       await webAction(page, sim, { do: "tap", target: "Save draft" });
       await checkAnchor(page, { target: "role:button:Save draft", disabled: true });
+
+      // Comma-delimited accessible names (chat rows like "Chief of staff, agent") and modal-scoped taps.
+      await page.setContent(`
+        <main>
+          <a href="#chief" aria-label="Chief of staff, agent" onclick="event.preventDefault(); this.dataset.opened='yes'">Chief of staff</a>
+          <button type="button" id="bg-add">Add address</button>
+          <div style="position:fixed;inset:0;background:rgba(0,0,0,0.4)"></div>
+          <div role="dialog" aria-label="Add bank sender" style="position:fixed;inset:40px;background:white">
+            <button type="button" id="dlg-add" onclick="this.dataset.clicked='yes'">Add address</button>
+          </div>
+        </main>`);
+      await webAction(page, sim, { do: "tap", target: "Add address" });
+      expect(await page.locator("#dlg-add").getAttribute("data-clicked")).toBe("yes");
+      await page.setContent(`
+        <main>
+          <a href="#chief" aria-label="Chief of staff, agent" onclick="event.preventDefault(); this.dataset.opened='yes'">Chief of staff</a>
+        </main>`);
+      await webAction(page, sim, { do: "tap", target: "Chief of staff" });
+      expect(await page.locator("a").getAttribute("data-opened")).toBe("yes");
+
+      // A closed page / broken control error must NEVER be mistaken for WitnessMismatch (false proof).
+      const brokenPage = await browser.newPage();
+      await brokenPage.close();
+      await expect(
+        rulesOffWitnessPresent(brokenPage, [{ target: "text:Never there" }]),
+      ).rejects.toThrow();
     } finally {
       await browser.close();
     }

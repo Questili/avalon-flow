@@ -1,5 +1,39 @@
 import type { Page } from "playwright-core";
 
+const pendingButtons: Readonly<Record<string, ReadonlyArray<string>>> = {
+  "other.subscriptions.notice-undo-held": ["Undo"],
+  "other.agent-page.model-pending": ["Medium", "Model"],
+  "other.agent-page.pause-pending": ["Pause Finance"],
+  "other.goals.mark-reached-pending": ["Mark reached", "Remove goal"],
+  "other.company-time-zone.pending": ["Use UTC"],
+  "other.company-brand.remove-logo-pending": ["Remove logo"],
+  "other.templates.default-pending": ["Use for invoices"],
+  "other.templates.undo-pending": ["Undo last change"],
+  "other.company-brand.saving": ["Saving…"],
+  "other.devices.link-pending": ["Link a device"],
+  "other.waiting.answer-pending": ["Keep the date", "Move it one week"],
+  "other.new-agent.pending": ["Create agent", "Cancel"],
+  "other.group-sheet.rename-pending": ["Save name", "Cancel"],
+  "other.credit-note.issue-pending": ["Issue", "Make its PDF"],
+  "other.credit-note.void-pending": ["Void", "Make its PDF"],
+  "other.credit-note.save-pending": ["Save draft", "Cancel"],
+  "other.watch-line.look-pending": ["Look now", "Stop watching"],
+};
+
+function pendingWitness(id: string): ReadonlyArray<import("../../types.ts").WebAnchor> | undefined {
+  if (id === "other.new-group.pending")
+    return [{ target: "busy:Create group" }, { target: "button:Cancel", disabled: true }];
+  if (id === "other.agent-sheet.mute-pending")
+    return [{ target: "role:switch:Mute notifications", disabled: true, scroll: true }];
+  if (id === "other.goals.edit-pin-pending")
+    return [{ target: "Edit goal › button:Pin to a chat", disabled: true, scroll: true }];
+  if (id === "other.confirm.restore-notes-pending")
+    return [{ target: "button:Restore", disabled: true, scroll: true }];
+  const buttons = pendingButtons[id];
+  if (buttons?.length)
+    return buttons.map((label) => ({ target: `button:${label}`, disabled: true, scroll: true }));
+}
+
 export async function assertWebState(page: Page, id: string) {
   if (id.startsWith("other.agent-page.")) {
     const dialog = page.getByRole("dialog", {
@@ -100,25 +134,6 @@ export async function assertWebState(page: Page, id: string) {
       .and(page.locator("p"))
       .waitFor();
   }
-  const pendingButtons: Readonly<Record<string, ReadonlyArray<string>>> = {
-    "other.subscriptions.notice-undo-held": ["Undo"],
-    "other.agent-page.model-pending": ["Medium", "Model"],
-    "other.agent-page.pause-pending": ["Pause Finance"],
-    "other.goals.mark-reached-pending": ["Mark reached", "Remove goal"],
-    "other.company-time-zone.pending": ["Use UTC"],
-    "other.company-brand.remove-logo-pending": ["Remove logo"],
-    "other.templates.default-pending": ["Use for invoices"],
-    "other.templates.undo-pending": ["Undo last change"],
-    "other.company-brand.saving": ["Saving…"],
-    "other.devices.link-pending": ["Link a device"],
-    "other.waiting.answer-pending": ["Keep the date", "Move it one week"],
-    "other.new-agent.pending": ["Create agent", "Cancel"],
-    "other.group-sheet.rename-pending": ["Save name", "Cancel"],
-    "other.credit-note.issue-pending": ["Issue", "Make its PDF"],
-    "other.credit-note.void-pending": ["Void", "Make its PDF"],
-    "other.credit-note.save-pending": ["Save draft", "Cancel"],
-    "other.watch-line.look-pending": ["Look now", "Stop watching"],
-  };
   for (const label of pendingButtons[id] ?? []) {
     if (!(await page.getByRole("button", { name: label, exact: true }).isDisabled())) {
       throw new Error(`${label} should be disabled while its write is in flight`);
@@ -133,6 +148,7 @@ export async function assertWebState(page: Page, id: string) {
 }
 
 export function otherWebProof(id: string): import("../../types.ts").WebProof {
+  const witness = pendingWitness(id);
   return {
     ...(id.startsWith("other.nav.")
       ? {
@@ -147,6 +163,7 @@ export function otherWebProof(id: string): import("../../types.ts").WebProof {
         }
       : {}),
     check: (page) => assertWebState(page, id),
+    ...(witness ? { witness } : {}),
     ...(id === "other.kin-frame.no-chat"
       ? {
           witness: [{ target: "text:No chat open" }],

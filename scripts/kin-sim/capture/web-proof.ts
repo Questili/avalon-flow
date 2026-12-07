@@ -1,4 +1,11 @@
-import type { SimHandle, SimScenario, WebAction, WebWitnessReceipt } from "../types.ts";
+import type {
+  SimHandle,
+  SimRule,
+  SimScenario,
+  SimState,
+  WebAction,
+  WebWitnessReceipt,
+} from "../types.ts";
 
 export const webActions = ({ steps, webProof }: SimScenario) => [
   ...(webProof?.steps ?? steps ?? []),
@@ -9,6 +16,40 @@ export const webActions = ({ steps, webProof }: SimScenario) => [
 
 const controlTarget = (action: WebAction) =>
   "target" in action && /^(?:sim[:=]|rule:|browser:fast-forward$)/.test(action.target ?? "");
+
+const fixtureActionKinds = new Set<SimRule["action"]["kind"]>(["replace", "synth", "tape"]);
+
+export const isFixtureDataRule = (rule: SimRule) => fixtureActionKinds.has(rule.action.kind);
+
+export const fixtureDataRules = (rules: ReadonlyArray<SimRule>): ReadonlyArray<SimRule> =>
+  rules.filter(isFixtureDataRule);
+
+export const hasFaultRules = (rules: ReadonlyArray<SimRule>) =>
+  rules.some((rule) => !isFixtureDataRule(rule));
+
+export const hasInteractiveShaping = (
+  scenario: SimScenario,
+  setupState?: Pick<SimState, "clock" | "offlineUntil" | "clientNetwork"> & {
+    readonly httpRules?: ReadonlyArray<unknown>;
+  },
+) => {
+  const proof = scenario.webProof;
+  return (
+    (setupState?.httpRules?.length ?? 0) > 0 ||
+    setupState?.clientNetwork?.offline === true ||
+    (setupState?.offlineUntil !== null && setupState?.offlineUntil !== undefined) ||
+    (setupState?.clock.scale !== undefined && setupState.clock.scale !== 1) ||
+    scenario.tape !== undefined ||
+    (scenario.clock !== undefined && scenario.clock !== 1) ||
+    proof?.setupAfter !== undefined ||
+    proof?.afterPaint !== undefined ||
+    proof?.afterSteps !== undefined ||
+    proof?.offlineReload !== undefined ||
+    proof?.beforeNavigation !== undefined ||
+    proof?.preparePage !== undefined ||
+    webActions(scenario).some(controlTarget)
+  );
+};
 
 export const hasDeclaredShaping = (scenario: SimScenario) => {
   const proof = scenario.webProof;
@@ -102,9 +143,11 @@ export function webReceiptStatus(
       if (contrast === "not-applicable" && !!receipt.contrastReason) return "shown";
       return;
     case "differential":
-      return base === "rejected" && (rulesOff === "rejected" || rulesOff === "same-as-base")
-        ? "accepted"
-        : undefined;
+      if (base !== "rejected") return;
+      if (rulesOff === "rejected" || rulesOff === "same-as-base") return "accepted";
+      if (rulesOff === "not-applicable" && !!rulesOffReason && beforeSteps === "rejected")
+        return "accepted";
+      return;
     case undefined:
       // Before proof kinds, acceptance already went through the runner's legacy control gate.
       return base === "rejected" && rulesOff !== "accepted" && rulesOff !== "inconclusive"

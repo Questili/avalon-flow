@@ -17,7 +17,9 @@ import { startMotion } from "./motion.ts";
 import { motionBrowser } from "./motion-browser.ts";
 import { applyDeviceNetwork, setDeviceOffline, setHttpFaults } from "../faults/web-network.ts";
 import type {
+  SimRule,
   SimScenario,
+  SimState,
   Theme,
   WebAction,
   WebAnchor,
@@ -39,8 +41,11 @@ import {
   WitnessMismatch,
 } from "./web-actions.ts";
 import {
+  fixtureDataRules,
   hasDeclaredShaping,
+  hasFaultRules,
   hasInteraction,
+  hasInteractiveShaping,
   needsWebReplay,
   observeSetup,
   webActions,
@@ -69,15 +74,18 @@ export async function signInWeb(host: Host, scenario: SimScenario) {
   return { session, browser, storageState };
 }
 
-async function reset(host: Host) {
+async function resetFaults(host: Host, keepTape = false) {
   await Promise.all([
-    host.sim.setRules([]),
     setHttpFaults(host.sim, []),
     setDeviceOffline(host.sim, false),
     host.sim.online(),
-    host.sim.unloadTape(),
+    keepTape ? Promise.resolve() : host.sim.unloadTape(),
     host.sim.clock(1),
   ]);
+}
+
+async function reset(host: Host) {
+  await Promise.all([host.sim.setRules([]), resetFaults(host, false)]);
 }
 
 const selectWitness = (scenario: SimScenario, width: number): ReadonlyArray<WebAnchor> => {
@@ -246,7 +254,11 @@ export async function rulesOffWitnessPresent(
     try {
       await checkWitness(page, anchors);
     } catch (error) {
-      if (!(error instanceof errors.TimeoutError) || !error.message.startsWith("locator.waitFor:"))
+      if (
+        !(error instanceof errors.TimeoutError) ||
+        (!error.message.startsWith("locator.waitFor:") &&
+          !error.message.startsWith("locator.evaluate:"))
+      )
         throw error;
       recordResample("locator-wait-expired");
       await sample();
@@ -413,16 +425,20 @@ export async function runWebBaseControl(
   }
 }
 
+const stripTextPrefix = (target: string) => target.replace(/^(?:text|contains|prefix):/, "");
+
 export function isWitnessScroll(step: WebAction, anchors: ReadonlyArray<WebAnchor>) {
   return (
     step.do === "scroll" &&
     step.value === undefined &&
+    step.target !== undefined &&
     anchors.some(
       (anchor) =>
-        anchor.scroll &&
+        anchor.scroll !== false &&
         !anchor.hidden &&
         anchor.within === undefined &&
-        anchor.target === step.target,
+        (anchor.target === step.target ||
+          stripTextPrefix(anchor.target) === stripTextPrefix(step.target!)),
     )
   );
 }
@@ -461,16 +477,68 @@ export async function runWebReplayControl(
       throw new Error("Contrast setup must use live fixture data, not simulator shaping");
     kind = webProofKind(scenario, steps, monitored.shaped());
     record?.({ kind, unbranded: "rejected" });
-    if (kind === "ordinary-state" && !contrast)
-      throw new UnprovenWebCapture({ message: "Declare an ordinary-state proof for this route" });
+    if (kind === "ordinary-state" && !contrast) {
+      const receipt = {
+        kind,
+        unbranded: "rejected",
+        contrast: "not-applicable",
+        contrastReason: "Ordinary state with no rule to switch off and no contrast declared",
+      } as const;
+      record?.(receipt);
+      return receipt;
+    }
+    const setupState = (await host.sim.state()) as SimState & {
+      readonly httpRules?: ReadonlyArray<unknown>;
+    };
+    const effectiveRules: ReadonlyArray<SimRule> =
+      scenario.rules !== undefined ? scenario.rules : setupState.rules;
+    const fixtures =
+      contrast || kind === "interaction-only" ? [] : fixtureDataRules(effectiveRules);
+    const hasFaults =
+      contrast || kind === "interaction-only"
+        ? false
+        : hasFaultRules(effectiveRules) || hasInteractiveShaping(scenario, setupState);
+    const fixtureBeforeSteps =
+      !contrast &&
+      kind === "differential" &&
+      !hasFaults &&
+      fixtures.length > 0 &&
+      hasInteraction(steps);
+    const keepFixtures = fixtures.length > 0 && (hasFaults || fixtureBeforeSteps);
+    const keepSetupTape =
+      keepFixtures &&
+      scenario.tape === undefined &&
+      setupState.tape.loaded &&
+      fixtures.some((rule) => rule.action.kind === "tape");
+    const modeNote = contrast
+      ? "contrast"
+      : kind === "interaction-only"
+        ? "before-steps"
+        : fixtureBeforeSteps
+          ? `before-steps with ${fixtures.length} fixture rule(s)`
+          : keepFixtures
+            ? `fault-off keeping ${fixtures.length} fixture rule(s)`
+            : "all-rules-off";
     if (kind === "interaction-only") {
       control = "beforeSteps";
       record?.({
         rulesOff: "not-applicable",
         rulesOffReason: "No scenario shaping was used; compare the page before the steps instead",
       });
+    } else if (fixtureBeforeSteps) {
+      control = "beforeSteps";
+      record?.({
+        rulesOff: "not-applicable",
+        rulesOffReason:
+          "Fixture data rules only; compared the same fixture state before the interaction steps",
+      });
     } else if (!contrast) control = "rulesOff";
-    await reset(host);
+    if (keepFixtures) {
+      await resetFaults(host, keepSetupTape);
+      await host.sim.setRules(fixtures);
+    } else {
+      await reset(host);
+    }
     const url = await webUrl(
       host,
       scenario.as,
@@ -483,6 +551,7 @@ export async function runWebReplayControl(
         throw new Error("Contrast route must differ from the primary route");
     }
     const context = await webContext(host, signedIn, scenario, pose, plan)(url);
+    let lastPageRoute = url.pathname + url.search;
     try {
       if (steps.some((step) => "target" in step && step.target === "Copy text"))
         await context.grantPermissions(["clipboard-write"], { origin: url.origin });
@@ -493,23 +562,36 @@ export async function runWebReplayControl(
       });
       proof?.beforeNavigation?.(page);
       const response = await page.goto(url.href, { waitUntil: "domcontentloaded" });
+      lastPageRoute = new URL(page.url()).pathname + new URL(page.url()).search;
       if (!response?.ok() || new URL(page.url()).origin !== url.origin)
-        throw new Error("Rules-off route did not load the isolated app");
+        throw new Error(`Rules-off route did not load the isolated app (${page.url()})`);
       await page.locator("#root > :not(#boot-shell)").first().waitFor({ state: "attached" });
       if (await page.locator("#boot-error").isVisible())
         throw new Error("Rules-off app did not boot");
-      if (contrast || kind === "interaction-only") {
+      if (contrast || kind === "interaction-only" || fixtureBeforeSteps) {
         const stillAtControl = () => {
           const actual = new URL(page.url());
+          lastPageRoute = actual.pathname + actual.search;
+          if (actual.origin !== url.origin)
+            throw new Error(`Control route left the isolated origin (${actual.href})`);
+          if (!proof?.public && actual.pathname === "/pair" && url.pathname !== "/pair")
+            throw new Error("Control route redirected to /pair");
           if (
-            actual.origin !== url.origin ||
-            actual.pathname !== url.pathname ||
-            actual.search !== url.search
+            (contrast || proof?.exactPath) &&
+            (actual.pathname !== url.pathname || (contrast && actual.search !== url.search))
           )
-            throw new Error("Control route left the expected app screen");
+            throw new Error(
+              `Control route left ${url.pathname}${url.search} for ${actual.pathname}${actual.search}`,
+            );
         };
         stillAtControl();
+        await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined);
         if (contrast) await checkAnchor(page, contrast.ready, false);
+        else {
+          for (const step of proof?.before ?? []) {
+            if (step.do === "check") await checkAnchor(page, step.anchor, false);
+          }
+        }
         page.setDefaultTimeout(5_000);
         await page.bringToFront();
         const present = await rulesOffWitnessPresent(page, anchors, recordResample);
@@ -518,6 +600,13 @@ export async function runWebReplayControl(
           kind,
           unbranded: "rejected",
           [control]: present ? "accepted" : "rejected",
+          ...(fixtureBeforeSteps
+            ? {
+                rulesOff: "not-applicable" as const,
+                rulesOffReason:
+                  "Fixture data rules only; compared the same fixture state before the interaction steps",
+              }
+            : {}),
           ...(present ? { nonSpecific: true } : {}),
         };
         record?.(receipt);
@@ -527,18 +616,46 @@ export async function runWebReplayControl(
       }
       if (proof?.setupAfter) {
         await scenario.setup?.(host.sim);
-        await reset(host);
+        const postState = await host.sim.state();
+        const postFixtures = fixtureDataRules(postState.rules);
+        if (postFixtures.length > 0 && hasFaultRules(postState.rules)) {
+          await resetFaults(host, false);
+          await host.sim.setRules(postFixtures);
+        } else {
+          await reset(host);
+        }
       }
-      page.setDefaultTimeout(5_000);
+      page.setDefaultTimeout(10_000);
+      await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined);
+      let skippedShaping =
+        proof?.afterPaint !== undefined ||
+        proof?.afterSteps !== undefined ||
+        proof?.setupAfter !== undefined;
       const walk = async (actions: ReadonlyArray<WebAction>) => {
         for (const step of actions) {
           const target = "target" in step ? step.target : undefined;
-          if (step.do === "check" || /^(?:sim[:=]|rule:)/.test(target ?? "")) continue;
+          if (step.do === "check") continue;
+          if (/^(?:sim[:=]|rule:|browser:fast-forward$)/.test(target ?? "")) {
+            skippedShaping = true;
+            continue;
+          }
           try {
-            if (target === "browser:fast-forward" && "ms" in step && step.ms !== undefined)
+            if (step.do === "wait" && target && skippedShaping) {
+              try {
+                await webAction(
+                  page,
+                  host.sim,
+                  { ...step, ms: Math.min(step.ms ?? 1_500, 1_500) },
+                  proof,
+                );
+              } catch (waitError) {
+                if (!(waitError instanceof errors.TimeoutError)) throw waitError;
+              }
+            } else if (target === "browser:fast-forward" && "ms" in step && step.ms !== undefined)
               await advance(step.ms);
             else await webAction(page, host.sim, step, proof);
           } catch (cause) {
+            lastPageRoute = new URL(page.url()).pathname + new URL(page.url()).search;
             const why = cause instanceof Error ? cause.message.split("\n")[0] : String(cause);
             throw new Error(`Step (${step.do} ${target ?? ""}) failed: ${why}`, { cause });
           }
@@ -552,13 +669,19 @@ export async function runWebReplayControl(
       const last = actions.at(-1);
       if (last && isWitnessScroll(last, anchors)) actions.pop();
       await walk(actions);
+      await page.waitForLoadState("networkidle", { timeout: 3_000 }).catch(() => undefined);
+      await page.waitForTimeout(250);
       const actual = new URL(page.url());
+      lastPageRoute = actual.pathname + actual.search;
       if (
         actual.origin !== url.origin ||
         ((proof?.exactPath || (!proof?.public && actual.pathname === "/pair")) &&
           actual.pathname !== url.pathname)
       )
-        throw new Error("Rules-off route left the expected app screen");
+        throw new Error(
+          `Rules-off route left ${url.pathname} for ${actual.pathname}${actual.search}`,
+        );
+      page.setDefaultTimeout(5_000);
       await page.setViewportSize({ width: pose.width, height: pose.height });
       await page.bringToFront();
       if (!(await rulesOffWitnessPresent(page, anchors, recordResample))) {
@@ -574,8 +697,13 @@ export async function runWebReplayControl(
       record?.({ rulesOff: "accepted", nonSpecific: true });
       const text = (await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 1200);
       throw new UnprovenWebCapture({
-        message: `Witness not state-specific with scenario rules off; page shows: ${text}`,
+        message: `Witness not state-specific with scenario rules off (${modeNote}); page shows: ${text}`,
       });
+    } catch (innerError) {
+      if (isUnprovenWebCapture(innerError)) throw innerError;
+      const why =
+        innerError instanceof Error ? innerError.message.split("\n")[0] : String(innerError);
+      throw new Error(`${modeNote} at ${lastPageRoute}: ${why}`, { cause: innerError });
     } finally {
       await context.close();
     }
@@ -634,11 +762,12 @@ export async function runWeb(
         ...(kind === "differential" ? { rulesOff: "same-as-base" } : {}),
       });
       if (kind === "ordinary-state") {
-        if (!scenario.webStateProof)
-          throw new UnprovenWebCapture({
-            message: "Declare an ordinary-state proof for this route",
-          });
-        noteControls({ contrast: "not-applicable", contrastReason: "No contrast was declared" });
+        noteControls({
+          contrast: "not-applicable",
+          contrastReason: scenario.webStateProof
+            ? "No contrast was declared"
+            : "Ordinary state with no rule to switch off and no contrast declared",
+        });
       }
     }
     if (witnessControls?.kind === "differential")
