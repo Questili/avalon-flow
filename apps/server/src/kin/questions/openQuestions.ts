@@ -50,6 +50,7 @@ import { holdOverAbout, refusalText } from "../pulse/holds.ts";
 import { choiceCardState } from "../widgets/choiceCard.ts";
 import type { KinRecords } from "../work/KinRecords.ts";
 import { ownerZone } from "../work/recordRows.ts";
+import { readableBy } from "../chat/sharing.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { allLists } from "../work/registers.ts";
 import { leadNamer } from "../work/toolNames.ts";
@@ -2261,33 +2262,6 @@ export const undoneTurnText = Effect.fn("KinQuestions.undoneTurnText")(function*
 });
 
 /**
- * What the asker's turn is told when its person dismissed its question without choosing, or
- * (`reopened`) undid that after the turn that heard it. Undefined when there is nothing to say.
- */
-export const dismissedTurnText = Effect.fn("KinQuestions.dismissedTurnText")(function* (
-  orgId: KinOrgId,
-  subject: { readonly questionId: string; readonly reopened?: true | undefined },
-) {
-  const row = yield* readQuestion(orgId, subject.questionId);
-  if (row === undefined) return undefined;
-  const who = yield* personName(orgId, row.personId);
-  const data = {
-    question: row.question,
-    options: row.options.map((option) => option.label),
-    ...(row.about.length === 0 ? {} : { about: row.about }),
-  };
-  if (subject.reopened === true)
-    return {
-      text: `${who} undid dismissing your question “${row.question}”: it is open again on its card, waiting for their answer. Don't ask it again; wait for their answer. Send nothing in chat.`,
-      data,
-    };
-  return {
-    text: `${who} dismissed your question “${row.question}” without choosing. That is not a choice and not approval of your pick: do not ask it again. If the work can go on without that answer, do that work now, in this turn. If it cannot, leave the task open with you: change neither its state nor its notes, and add one comment of one line on it saying what it needs. Send nothing in chat, but sending nothing is not stopping: do the work first.`,
-    data,
-  };
-});
-
-/**
  * What the asker's turn is told when a question it asked for a chat was answered, in that chat's
  * lane; undefined when there is nothing to carry on.
  */
@@ -2336,6 +2310,39 @@ export const lapsedTurnText = Effect.fn("KinQuestions.lapsedTurnText")(function*
   };
 });
 
+const QUESTION_LINES = 8;
+
+export const recentDismissals = Effect.fn("KinQuestions.recentDismissals")(function* (input: {
+  readonly orgId: KinOrgId;
+  readonly agentId: KinAgentId;
+  readonly chatId: string;
+  readonly now: number;
+  readonly ownerOnly: boolean;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const { orgId, agentId, chatId, now, ownerOnly } = input;
+  const personId = yield* personOfChat(orgId, chatId);
+  if (personId === undefined) return [];
+  return yield* sql<{ question: string }>`WITH closed AS (
+    SELECT q.question, q.closed_at AS at, COALESCE(w.message_id, q.message_id) AS message_id
+      FROM kin_questions q LEFT JOIN kin_widgets w ON w.org_id = q.org_id
+        AND w.widget_id = COALESCE(q.raise_widget_id, q.widget_id)
+      WHERE q.org_id = ${orgId} AND q.agent_id = ${agentId} AND q.chat_id = ${chatId}
+        AND q.person_id = ${personId} AND q.state = 'dismissed'
+    UNION ALL
+    SELECT a.question, a.ended_at AS at, w.message_id FROM kin_asks a
+      JOIN kin_widgets w ON w.org_id = a.org_id AND w.widget_id = a.widget_id
+      WHERE a.org_id = ${orgId} AND a.agent_id = ${agentId} AND a.chat_id = ${chatId}
+        AND a.person_id = ${personId} AND json_extract(a.answer_json, '$.dismissed') = 1
+  )
+  SELECT closed.question FROM closed JOIN kin_messages ON kin_messages.org_id = ${orgId}
+    AND kin_messages.chat_id = ${chatId} AND kin_messages.message_id = closed.message_id
+    AND kin_messages.status = 'posted'
+  WHERE closed.at BETWEEN ${now - DISMISSAL_WINDOW_MS} AND ${now}
+    AND ${readableBy(sql, orgId, undefined, ownerOnly ? undefined : chatId)}
+  ORDER BY closed.at DESC, closed.message_id LIMIT ${QUESTION_LINES}`;
+});
+
 /**
  * Every open question to the person this chat is with, whoever asked: listed in each agent's turn
  * like facts already told, so no agent asks one again. Record keys only in owner-only turns.
@@ -2363,7 +2370,7 @@ export const openQuestionsSection = Effect.fn("KinQuestions.section")(function* 
     }
   const lapsing = open.some((row) => row.forChatId !== null && row.draft === null);
   const signed = lapsing && (yield* signedIn(input.orgId, personId));
-  const lines = open.slice(-8).map((row) => {
+  const lines = open.slice(-QUESTION_LINES).map((row) => {
     const tail =
       row.kind === "text"
         ? "asked in text: their next message in that chat answers it"

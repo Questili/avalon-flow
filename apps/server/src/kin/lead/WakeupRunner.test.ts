@@ -1559,10 +1559,7 @@ describe("WakeupRunner", () => {
     ["answered default", "question", true],
     ["default still to take", "question", false],
     ["unreadable default", "unreadable", true],
-    ["dismissal that lost its question", "missing-dismissal", true],
     ["unavailable answer batched with work", "mixed", false],
-    ["reopened question", "reopened", true],
-    ["dismissed question with work to do", "dismissed", false],
     ["missing approved draft", "approved", true],
     ["missing lapsed question", "lapsed", true],
     ["missing chat answer", "answered", true],
@@ -1579,12 +1576,6 @@ describe("WakeupRunner", () => {
     const itemId = kind === "feed" ? "feed-invented" : "item";
     const shared = kind.startsWith("withheld-");
     const hash = "a".repeat(64);
-    const questionState =
-      kind === "reopened"
-        ? "open"
-        : kind === "dismissed" || kind === "missing-dismissal"
-          ? "dismissed"
-          : "default_taken";
     return Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
@@ -1617,27 +1608,15 @@ describe("WakeupRunner", () => {
         change = Effect.sync(() => {
           memoryPresent = false;
         });
-      if (
-        kind === "question" ||
-        kind === "dismissed" ||
-        kind === "reopened" ||
-        kind === "unreadable" ||
-        kind === "missing-dismissal"
-      ) {
+      if (kind === "question" || kind === "unreadable") {
         yield* sql`INSERT INTO kin_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
             question, options_json, default_label, safe, asked_at, due_at, act_at, state, closed_at)
           VALUES ('question', ${orgId}, ${agentId}, 'owner', 'owner-chat', 'card',
-            'Which draft?', '[]', 'First', 1, 0, 0, 0, ${questionState}, ${questionState === "dismissed" ? 1 : null})`;
+            'Which draft?', '[]', 'First', 1, 0, 0, 0, 'default_taken', NULL)`;
         if (kind === "question" && silent)
           change = sql`UPDATE kin_questions SET state = 'answered', answer = 'Second'
           WHERE org_id = ${orgId} AND question_id = 'question'`.pipe(Effect.orDie, Effect.asVoid);
       }
-      if (kind === "missing-dismissal")
-        change =
-          sql`DELETE FROM kin_questions WHERE org_id = ${orgId} AND question_id = 'question'`.pipe(
-            Effect.orDie,
-            Effect.asVoid,
-          );
       if (kind === "bill") {
         yield* sql`INSERT INTO kin_bill_reads (org_id, sha256, attachment_id, chat_id, message_id,
             name, file_type, mime_type, size_bytes, batch_id, position, agent_id, card_chat_id,
@@ -1720,11 +1699,7 @@ describe("WakeupRunner", () => {
                             questionId: "question",
                             ...(kind === "question" || kind === "unreadable"
                               ? {}
-                              : kind === "reopened"
-                                ? { dismissed: true, reopened: true }
-                                : questionState === "dismissed"
-                                  ? { dismissed: true, at: 1 }
-                                  : { [kind === "mixed" ? "lapsed" : kind]: true }),
+                              : { [kind === "mixed" ? "lapsed" : kind]: true }),
                           },
                   lateByMs: 0,
                 },
@@ -1790,13 +1765,13 @@ describe("WakeupRunner", () => {
           WHERE org_id = ${orgId} ORDER BY sha256`,
           [{ state: "read", read_at: 1, reads: 1 }],
         );
-      if (kind === "question" || kind === "dismissed" || kind === "reopened")
+      if (kind === "question")
         assert.deepEqual(
           yield* sql`SELECT state, answer FROM kin_questions WHERE org_id = ${orgId} ORDER BY question_id`,
           [
             kind === "question" && silent
               ? { state: "answered", answer: "Second" }
-              : { state: questionState, answer: null },
+              : { state: "default_taken", answer: null },
           ],
         );
     }).pipe(
@@ -2108,7 +2083,13 @@ describe("WakeupRunner", () => {
           orgId,
           limits: { leadUnits: 0, workerUnits: 0 },
         });
-        yield* queue.enqueue(yield* ownerSays("urgent"));
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+          VALUES ('owner-chat-agent', ${orgId}, 'owner-chat', 'agent', ${agentId}, 'member', '2026-11-08T00:00:00.000Z')`;
+        const asked = yield* ownerSays("urgent");
+        yield* sql`UPDATE kin_chats SET last_seq = (SELECT MAX(seq) FROM kin_messages
+          WHERE org_id = ${orgId} AND chat_id = 'owner-chat')
+          WHERE org_id = ${orgId} AND chat_id = 'owner-chat'`;
+        yield* queue.enqueue(asked);
         yield* queue.enqueue(event("routine"));
         yield* Fiber.join(yield* run());
         assert.deepStrictEqual(
@@ -2191,10 +2172,13 @@ describe("WakeupRunner", () => {
           });
         const pending = watchdog("deferred");
         yield* queue.enqueue(pending);
-        yield* queue.enqueue({
-          ...(yield* ownerSays("urgent")),
-          receivedAt: DateTime.makeUnsafe(0),
-        });
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+          VALUES ('owner-chat-agent', ${orgId}, 'owner-chat', 'agent', ${agentId}, 'member', '2026-11-08T00:00:00.000Z')`;
+        const asked = yield* ownerSays("urgent");
+        yield* sql`UPDATE kin_chats SET last_seq = (SELECT MAX(seq) FROM kin_messages
+          WHERE org_id = ${orgId} AND chat_id = 'owner-chat')
+          WHERE org_id = ${orgId} AND chat_id = 'owner-chat'`;
+        yield* queue.enqueue({ ...asked, receivedAt: DateTime.makeUnsafe(0) });
         yield* Fiber.join(yield* run());
         assert.deepStrictEqual(
           yield* sql`SELECT state, not_before, attempts FROM kin_events WHERE org_id = ${orgId} AND event_id = 'deferred' ORDER BY event_id`,

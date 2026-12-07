@@ -4525,8 +4525,9 @@ it.effect("carries live feedback in its own chat since the last finished wake-up
     yield* insertLeadMessage("missed", "Here is the plan for today.");
     yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
         VALUES (${agentId}, ${orgId}, 'Lead', 0, '{}', '[]', ${chatId})`;
-    yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids, run_id, launched_at)
-        VALUES ('earlier', ${orgId}, ${agentId}, 'model', 100, 'completed', '[]', 'earlier-run', 100)`;
+    yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids, run_id, launched_at, why_chat_id)
+        VALUES ('earlier', ${orgId}, ${agentId}, 'model', 100, 'completed', '[]', 'earlier-run', 100, ${chatId}),
+          ('another-turn', ${orgId}, ${agentId}, 'model', 800, 'completed', '[]', 'other-run', 800, 'fixture-direct')`;
     // Maintenance after the reaction is not a turn the lead saw it in.
     yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids, kind, carry_json)
         VALUES ('kin-upkeep:fixture', ${orgId}, ${agentId}, 'model', 540, 'completed', '[]', 'upkeep', NULL),
@@ -4578,7 +4579,7 @@ it.effect("carries live feedback in its own chat since the last finished wake-up
       ].join("\n"),
     );
     expect(built).not.toContain("Invented private plan");
-    yield* sql`UPDATE kin_wakeups SET status = 'completed', started_at = 900, prepared_at = 1000,
+    yield* sql`UPDATE kin_wakeups SET why_chat_id = ${chatId}, status = 'completed', started_at = 900, prepared_at = 1000,
           launched_at = 1000, run_id = 'real-run'
         WHERE org_id = ${orgId} AND wakeup_id = ${input.wakeupId}`;
     expect(

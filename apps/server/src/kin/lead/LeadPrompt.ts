@@ -135,7 +135,7 @@ import { HEAD_START_GONE, isPrepareWake, prepareWakeText } from "../pulse/prepar
 import {
   answeredTurnText,
   askedForSection,
-  dismissedTurnText,
+  recentDismissals,
   dueTurnText,
   lapsedTurnText,
   OPEN_QUESTION_HEADINGS,
@@ -293,7 +293,6 @@ export const QUOTE_LABELS = {
   approvedDraft: "approved draft (data)",
   answeredQuestion: "answered question (data)",
   dismissedQuestion: "dismissed question (data)",
-  reopenedQuestion: "reopened question (data)",
   lapsedQuestion: "lapsed question (data)",
   openQuestion: "open question (data)",
   followUp: "follow-up (data)",
@@ -949,31 +948,6 @@ export class KinLeadPrompt extends Context.Service<
             );
             if (Option.isSome(item) && item.value.runUnreadable)
               events.push(RUN_DETAILS_UNREADABLE);
-            continue;
-          }
-          if (
-            event._tag === "deferral.due" &&
-            event.subject.type === "question" &&
-            event.subject.dismissed === true
-          ) {
-            fromOwner = false;
-            const told = yield* dismissedTurnText(orgId, event.subject).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.catch((cause) =>
-                Effect.logWarning("Kin open question unreadable", cause).pipe(Effect.as(undefined)),
-              ),
-            );
-            const eventQuote = quote("event data", { event: event.eventId });
-            if (told === undefined)
-              skip(
-                `${eventQuote}\n\nAvalon Flow couldn't read that question just now. End with kin_skip.`,
-              );
-            else {
-              const reopened = event.subject.reopened === true;
-              const text = `${eventQuote}\n\n${told.text} End your turn with kin_skip.\n\n${quote(reopened ? QUOTE_LABELS.reopenedQuestion : QUOTE_LABELS.dismissedQuestion, told.data, true)}`;
-              if (reopened) skip(text);
-              else events.push(text);
-            }
             continue;
           }
           if (
@@ -1653,8 +1627,7 @@ export class KinLeadPrompt extends Context.Service<
           STEER_CLOSING,
         ].join("\n\n");
       });
-      // People's reactions in the chat being answered since the lead's last finished
-      // wake-up was prompted. Server-written lines; the lead's own words are quoted data.
+      // Feedback belongs to the chat where the reaction happened, not a turn in another chat.
       const reactionFeedback = Effect.fnUntraced(function* (
         input: Pick<KinLeadPromptInput, "orgId" | "agentId" | "wakeupId">,
         chatId: KinChatId,
@@ -1665,7 +1638,7 @@ export class KinLeadPrompt extends Context.Service<
           SELECT MAX(COALESCE(prepared_at, started_at)) AS at FROM kin_wakeups
           WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId}
             AND status = 'completed' AND kind = 'turn' AND launched_at IS NOT NULL
-            AND wakeup_id != ${input.wakeupId}`;
+            AND why_chat_id = ${chatId} AND wakeup_id != ${input.wakeupId}`;
         const since = last?.at ?? now - FEEDBACK_FIRST_WINDOW_MS;
         const rows = yield* sql<{ emoji: string; body: string; role: string }>`
           SELECT r.emoji, kin_messages.body, o.role FROM kin_reactions r
@@ -2452,6 +2425,13 @@ export class KinLeadPrompt extends Context.Service<
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.catch(readFailed("Kin open questions unavailable")),
               );
+        const dismissed =
+          lane === undefined
+            ? []
+            : yield* recentDismissals({ orgId, agentId, chatId: lane.chatId, now, ownerOnly }).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.orElseSucceed(() => []),
+              );
         const askLines =
           input.lane === undefined
             ? []
@@ -2879,6 +2859,14 @@ export class KinLeadPrompt extends Context.Service<
                   sharedPart(questionSectionPlaces.openQuestions, asked.heading),
                   sharedPart(questionSectionPlaces.openQuestions, asked.body),
                 ]),
+          ...(dismissed.length === 0
+            ? []
+            : [
+                sharedPart(
+                  questionSectionPlaces.openQuestions,
+                  `These questions were dismissed without a choice. Do not treat that as approval or ask them again.\n\n${quote(QUOTE_LABELS.dismissedQuestion, dismissed, true)}`,
+                ),
+              ]),
           ...(askedFor === null
             ? [
                 sharedPart(questionSectionPlaces.askedHere, OPEN_QUESTION_HEADINGS.askedHere),

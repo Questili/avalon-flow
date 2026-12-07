@@ -78,7 +78,6 @@ import { draftWakeGone, isDraftWake } from "../pulse/draftWake.ts";
 import { feedOf } from "../numbers/numberRows.ts";
 import { askTurnText } from "../questions/KinAsks.ts";
 import { dueTurnText } from "../questions/openQuestions.ts";
-import { dismissalGone } from "../questions/dismissed.ts";
 import { writeQueuedApproval } from "../questions/sentUpDraft.ts";
 import * as Bills from "../work/bills.ts";
 import { KinRecords } from "../work/KinRecords.ts";
@@ -847,7 +846,6 @@ const make = Effect.gen(function* () {
         subject.lapsed === true
       )
         return false;
-      if (subject.dismissed === true) return yield* dismissalGone(orgId, subject);
       const due = yield* dueTurnText(orgId, subject.questionId, yield* Clock.currentTimeMillis);
       return due === undefined;
     },

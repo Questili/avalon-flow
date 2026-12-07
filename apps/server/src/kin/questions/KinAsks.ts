@@ -522,7 +522,7 @@ const make = Effect.gen(function* () {
       readonly replacedBy?: KinWidgetId;
       /** Ends it with no agent told: a retired agent's, or the host's own close. */
       readonly retiring?: true;
-      /** A mail edited by its person reports the settled send, not the Confirm that starts it. */
+      /** Report the settled send, not the Confirm that starts it. */
       readonly awaitSend?: true;
       /** Its event wakes no agent (`passiveAsk`): a Pulse pass offers what comes next. */
       readonly passive?: true;
@@ -591,7 +591,7 @@ const make = Effect.gen(function* () {
           hub.publish({ type: "waiting.updated", orgId: row.orgId, item: resolved }),
         );
     }
-    if (!extra?.retiring && !extra?.awaitSend)
+    if (!extra?.retiring && !extra?.awaitSend && !answer?.saved.dismissed)
       yield* outbox(row, ending, now, extra?.passive ? "passive" : "normal");
   });
 

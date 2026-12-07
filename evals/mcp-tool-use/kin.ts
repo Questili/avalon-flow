@@ -1038,9 +1038,6 @@ const startedEvents = (prompt: string, world?: McpToolUseCase["setup"]["world"])
   if (labels.includes("approved draft (data)")) question({ approved: true });
   else if (labels.includes("answered question (data)")) question({ answered: true });
   else if (labels.includes("lapsed question (data)")) question({ lapsed: true });
-  else if (labels.includes("reopened question (data)"))
-    question({ dismissed: true, reopened: true });
-  else if (labels.includes("dismissed question (data)")) question({ dismissed: true });
   else if (prompt.includes("{{UNDONE_TOLD}}")) question({ undone: true });
   else if (labels.includes("open question (data)") || ids.some((id) => id.startsWith("question_")))
     question();

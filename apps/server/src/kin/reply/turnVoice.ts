@@ -59,8 +59,6 @@ type StartedBy = {
         readonly type: string;
         readonly approved?: true | undefined;
         readonly answered?: true | undefined;
-        readonly dismissed?: true | undefined;
-        readonly reopened?: true | undefined;
         readonly lapsed?: true | undefined;
         readonly undone?: true | undefined;
       }
@@ -87,13 +85,9 @@ const questionWords = (subject: NonNullable<StartedBy["subject"]>) =>
       ? "an answer to a question you asked"
       : subject.lapsed === true
         ? "a question lapsing unanswered"
-        : subject.dismissed === true
-          ? subject.reopened === true
-            ? "a dismissed question reopened"
-            : "a question card dismissed"
-          : subject.undone === true
-            ? "an answer put back"
-            : "an open question reaching its day";
+        : subject.undone === true
+          ? "an answer put back"
+          : "an open question reaching its day";
 const startedWords = (event: StartedBy): string | undefined => {
   switch (event._tag) {
     case "github":

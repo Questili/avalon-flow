@@ -544,6 +544,14 @@ it.effect("the pulse tick does not wake a review of unread chat", () =>
   ),
 );
 
+const cardOn = (orgId: string, chatId: string, message: string, widget: string, type: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class,
+        type, revision, state_json, awaiting_json, updated_at)
+      VALUES (${widget}, ${orgId}, ${chatId}, ${message}, 'native', ${type}, 1, '{}', '[]', ${at})`,
+  );
+
 it.effect("an agent changes only a plain message of its own that no one has read", () =>
   Effect.andThen(
     TestClock.setTime(IST_MON_0930),

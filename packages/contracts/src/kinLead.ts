@@ -914,10 +914,6 @@ export const KinEvent = Schema.Union([
         words: Schema.optional(Schema.Literal(true)),
         answered: Schema.optional(Schema.Literal(true)),
         approved: Schema.optional(Schema.Literal(true)),
-        // The person dismissed it without choosing, at `at`; with `reopened`, they undid that.
-        dismissed: Schema.optional(Schema.Literal(true)),
-        reopened: Schema.optional(Schema.Literal(true)),
-        at: Schema.optional(NonNegativeInt),
         // Asked for another chat, it lapsed unanswered: the turn there carries on without it.
         lapsed: Schema.optional(Schema.Literal(true)),
       }),
