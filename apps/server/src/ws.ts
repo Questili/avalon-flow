@@ -1,3 +1,4 @@
+import { kinSimWebSocketProtocol } from "./kin/simProtocol.ts";
 import { makeKinHandlerContext, servedWsRpcGroup, withoutKinRpcs } from "./kin/rpcHandlers.ts";
 import { guardWorkflowDefinitions } from "./kin/workflowDefinitions.ts";
 import { authorizeAttachmentReadOnHost } from "./kin/chat/attachmentAccess.ts";
@@ -4796,7 +4797,7 @@ export const layer = Layer.unwrap(
           url.value.searchParams.get(SOCKET_ACK_WINDOW_QUERY_PARAM),
         );
         const rpcWebSocketHttpEffect = yield* Effect.gen(function* () {
-          const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
+          const { protocol, httpEffect } = yield* kinSimWebSocketProtocol(session.sessionId);
           yield* RpcServer.make(rpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
             Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol, { ackWindow })),
             Effect.provide(

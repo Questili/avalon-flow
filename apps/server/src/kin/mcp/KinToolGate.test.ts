@@ -25,7 +25,7 @@ import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvo
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { advertisedJsonSchema } from "../../mcp/advertisedJsonSchema.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 
@@ -222,7 +222,7 @@ it.effect(
             }),
           ),
           Layer.provideMerge(KinPersistence.layer),
-          Layer.provideMerge(Sqlite.layerMemory),
+          Layer.provideMerge(makeMigratedSqliteLayer()),
         ),
       ),
     );

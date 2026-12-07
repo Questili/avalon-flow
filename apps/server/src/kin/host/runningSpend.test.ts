@@ -9,7 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../config.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as Chat from "../chat/KinChatService.ts";
@@ -20,19 +20,25 @@ import * as RunningSpend from "./runningSpend.ts";
 const MINUTE = 60_000;
 const NOW = 1794009600000;
 const orgId = KinOrgId.make("org-ambermill");
-const services = Chat.layer.pipe(
-  Layer.provideMerge(KinEventQueue.layer),
-  Layer.provideMerge(Hub.layer),
-  Layer.provideMerge(Repository.layer),
-  Layer.provideMerge(
-    KinPersistence.layer.pipe(
-      Layer.provideMerge(Sqlite.layerMemory),
-      Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
+const servicesWith = (limitsOn: boolean) =>
+  Chat.layer.pipe(
+    Layer.provideMerge(KinEventQueue.layer),
+    Layer.provideMerge(Hub.layer),
+    Layer.provideMerge(Repository.layer),
+    Layer.provideMerge(
+      KinPersistence.layer.pipe(
+        Layer.provideMerge(makeMigratedSqliteLayer()),
+        Layer.provideMerge(
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({ KIN_ENABLED: true, KIN_AGENT_WORK_LIMITS: limitsOn }),
+          ),
+        ),
+      ),
     ),
-  ),
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-running-spend-" })),
-  Layer.provideMerge(NodeServices.layer),
-);
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-running-spend-" })),
+    Layer.provideMerge(NodeServices.layer),
+  );
+const services = servicesWith(true);
 
 const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -205,4 +211,33 @@ it.effect(
         "An earlier notice put it at 400k units; that count was too high.",
       );
     }).pipe(Effect.provide(services)),
+);
+
+it.effect(
+  "while the host switches limits off, measures against a usual day and names no limit, even one still stored",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      let used = 0;
+      const read: RunningSpend.ReadUsage = () =>
+        Effect.succeed(used === 0 ? [] : [{ providerTurnId: "turn-1", usedTokens: used }]);
+      yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, thread_id, run_id, model,
+          started_at, status, event_ids)
+        VALUES (${orgId}, 'w-1', 'finance', 'kin:lead-1', 'run-1', 'cheap', ${NOW}, 'running', '[]')`;
+      yield* TestClock.adjust("40 minutes");
+      // Past a quarter of the stored 1M limit, which holds nothing while limits are off.
+      used = 300_000;
+      yield* RunningSpend.check(read);
+      assert.deepStrictEqual(yield* notices, []);
+      used = 2_000_000;
+      yield* RunningSpend.check(read);
+      assert.deepStrictEqual(yield* notices, [
+        {
+          body: "Finance has used a quarter of a usual day's units in one go\n\nFinance's turn has been running 40 minutes and has used at least 2M units so far, past a quarter of a usual day's units for your agents. It is still running; Avalon Flow hasn't stopped or slowed it. To watch it or stop it, open Finance's chat.",
+          open: 1,
+        },
+      ]);
+    }).pipe(Effect.provide(servicesWith(false))),
 );

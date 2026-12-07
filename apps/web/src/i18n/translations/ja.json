@@ -2873,6 +2873,8 @@
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "68e6cd40ceef9501": "このリンクは http:// で始まるため、安全にサインインできません。送信者に https:// で始まるリンクを送ってもらってください。",
   "3ba70ed9c790993c": "このリンクは途中で切れているか、変更されています。チームから届いたリンクを最後まで開くか、新しいリンクを依頼してください。",
+  "7b7b7987fa461b91": "Avalon Flow のコンピューターで上限はオフになっています。",
+  "71ee2239a2ea8eb0": "そのコンピューターの設定ファイルでオンにできます。",
   "03ed2b35c6f2a73f": "New rule",
   "704e88fecc681776": "No rules yet. Make one with New rule, or ask an agent in chat.",
   "0d807e081af1d435": "No rules yet. A rule needs a company mailbox that's on; then ask an agent in chat for one.",
@@ -22489,5 +22491,11 @@
   "8a7fde7c3ead39fc": "レビューガイドの準備ができました",
   "6d7f7e9d1c304fbf": "レビューガイドの作成に失敗しました",
   "3c0251c48f1b09b1": "ガイドを開く",
-  "f105ebba00bd4f07": "レビューガイドを開始できませんでした"
+  "f105ebba00bd4f07": "レビューガイドを開始できませんでした",
+  "a51910a198939c9e": "チャットから開く場所",
+  "59e07f30e19227d2": "チャットから開いた記録やファイルを表示する場所です。すべてのデバイスで共通です。",
+  "e91808ffe30aa3d4": "開く場所を保存できませんでした。",
+  "e57c6bcaf24ddcb8": "Avalon Flow の見た目と、チャットから開いたものを表示する場所。",
+  "ca0ca8ef76cb6e40": "このブラウザーのみ。ほかのデバイスはそれぞれの設定を保ちます。",
+  "fab5426401966a29": "チャットに戻る"
 }

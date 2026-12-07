@@ -1,4 +1,5 @@
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
 import { assert, it, vi } from "@effect/vitest";
 import {
@@ -596,7 +597,7 @@ it.effect.each(["messages", "characters"] as const)(
         (yield* posted).map((row) => row.body),
         [...earlier, ...reply],
       );
-    }).pipe(Effect.provide(layer)),
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
 it.effect("drops only exact repeated paragraphs across held segments", () =>
@@ -2400,63 +2401,80 @@ it.effect.each([
     access: "member",
     before: "a tool call",
     then: "completed",
-    expected: [
-      "system:A reply was interrupted when someone joined. Work already done stays. Send it again for an answer.",
+    expected: [],
+    privateExpected: [
+      "system:A reply in Launch was interrupted when someone joined. Work already done stays. Send it again for an answer.",
     ],
   },
   {
     access: "member",
     before: "a tool call",
     then: "failed",
-    expected: [
-      "system:A reply was interrupted when someone joined. Work already done stays. Send it again for an answer.",
+    expected: [],
+    privateExpected: [
+      "system:A reply in Launch was interrupted when someone joined. Work already done stays. Send it again for an answer.",
     ],
   },
   {
     access: "member",
     before: "a tool call",
     then: "restart",
-    expected: [
-      "system:A reply was interrupted when someone joined. Work already done stays. Send it again for an answer.",
+    expected: [],
+    privateExpected: [
+      "system:A reply in Launch was interrupted when someone joined. Work already done stays. Send it again for an answer.",
     ],
   },
   {
     access: "member",
     before: "a join already",
     then: "completed",
-    expected: ["system:What was sent just before someone joined went unanswered. Send it again."],
+    expected: [],
+    privateExpected: [
+      "system:Your message in Launch went unanswered because someone joined. Send it again.",
+    ],
   },
   {
     access: "member",
     before: "a join already",
     then: "failed",
-    expected: ["system:What was sent just before someone joined went unanswered. Send it again."],
+    expected: [],
+    privateExpected: [
+      "system:Your message in Launch went unanswered because someone joined. Send it again.",
+    ],
   },
   {
     access: "member",
     before: "a join during refusal",
     then: "completed",
-    expected: [
-      "system:A reply was interrupted when someone joined. Work already done stays. Send it again for an answer.",
+    expected: [],
+    privateExpected: [
+      "system:A reply in Launch was interrupted when someone joined. Work already done stays. Send it again for an answer.",
     ],
   },
-  // The join through Add says it, and the turn it aborted says nothing more.
+  // The join through Add says it privately, and the turn it aborted says nothing more.
   {
     access: "member",
     before: "a join through Add",
     then: "completed",
-    expected: ["system:What was sent just before someone joined went unanswered. Send it again."],
+    expected: [],
+    privateExpected: [
+      "system:Your message in Launch went unanswered because someone joined. Send it again.",
+    ],
   },
   {
     access: "member",
     before: "a join through Add",
     then: "timed_out",
-    expected: ["system:What was sent just before someone joined went unanswered. Send it again."],
+    expected: [],
+    privateExpected: [
+      "system:Your message in Launch went unanswered because someone joined. Send it again.",
+    ],
   },
 ] as const)(
   "an owner-only reply posts where everyone reading is owner-level, never silently held ($access, $before, $then)",
-  ({ access, before, then, expected }) =>
+  ({ access, before, then, expected, ...rest }) =>
     Effect.gen(function* () {
+      const privateExpected = "privateExpected" in rest ? rest.privateExpected : [];
       const { fake, runId, complete, posted, sql, wakeupId, owner, services, chatId } =
         yield* setup({
           lane: "shared-group",
@@ -2492,6 +2510,17 @@ it.effect.each([
         (yield* posted).map((row) => `${row.authorKind}:${row.body}`),
         [...expected],
       );
+      if (privateExpected.length > 0) {
+        const privatePosted = yield* sql<{ authorKind: string; body: string }>`
+          SELECT m.author_kind AS "authorKind", m.body FROM kin_messages m
+          JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+          WHERE m.org_id = ${owner.orgId} AND c.kind = 'direct' AND m.author_kind = 'system'
+          ORDER BY m.seq`;
+        assert.deepStrictEqual(
+          privatePosted.map((row) => `${row.authorKind}:${row.body}`),
+          [...privateExpected],
+        );
+      }
       const requeued = access === "member" && before === "none";
       const queue = Context.get(services, KinEventQueue.KinEventQueue);
       if (then === "restart")
@@ -3414,7 +3443,7 @@ it.effect(
         });
       for (const n of [1, 2, 3, 4, 5, 6, 7]) yield* send(n);
       assert.include(yield* send(8).pipe(Effect.flip), { reason: "limit" });
-    }).pipe(Effect.provide(layer)),
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
 it.effect.each([
@@ -4246,7 +4275,7 @@ it.effect.each(["hand-over", "record.changed", "task.finished", "github"] as con
         wake.owed ? [`agent:${reply}`] : [],
       );
       assert.strictEqual(fake.rescues, 0);
-    }).pipe(Effect.provide(layer)),
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
 it.effect("a reply Kin refused is not an answer: the owner sees that none came", () =>
@@ -4418,7 +4447,7 @@ it.effect.each([
       yield* complete;
       assert.strictEqual((yield* posted).at(-1)?.body, reply);
     }
-  }).pipe(Effect.provide(layer)),
+  }).pipe(withWorkLimitsForTest(scenario === "limit"), Effect.provide(layer)),
 );
 
 it.effect("an update refused for a reason Kin didn't give reads the agent's own fallback", () =>

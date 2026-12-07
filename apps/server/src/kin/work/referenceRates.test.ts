@@ -12,7 +12,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import * as EgressGuard from "../connections/EgressGuard.ts";
@@ -33,7 +33,7 @@ const orgId = KinOrgId.make("org");
 const otherOrg = KinOrgId.make("other");
 const owner = { _tag: "person" as const, orgId, personId: KinPersonId.make("owner") };
 const layer = Layer.mergeAll(
-  KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory)),
+  KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
   Layer.mock(KinIdentity)({ owner, isAgentThread: () => false, isLeadThread: () => false }),
   // Saving a profile wakes agents only once a new company's country is chosen; none waits here.
   Layer.mock(KinEventQueue)({}),

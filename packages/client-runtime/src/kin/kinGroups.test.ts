@@ -19,7 +19,6 @@ import {
   kinGroupNameCheck,
   kinMentionCandidates,
   kinMentionQuery,
-  kinMentionsIn,
   type KinMentionCandidate,
 } from "./kinGroups.ts";
 
@@ -58,20 +57,6 @@ describe("kin group mentions", () => {
       cursor: 15,
     });
     expect(kinApplyMention("@", 0, 1, "Growth")).toEqual({ text: "@Growth ", cursor: 8 });
-  });
-
-  it("reads who a message names from its text alone", () => {
-    const named = (text: string) => kinMentionsIn(text, leads);
-    expect(named("@Tech lead can you look?")).toEqual([tech.memberId]);
-    expect(named("@tech LEAD, and @Growth lead: thoughts")).toEqual([
-      growthLead.memberId,
-      tech.memberId,
-    ]);
-    // The longer name wins its own text; the shorter one still counts where it stands alone.
-    expect(named("@Growth lead")).toEqual([growthLead.memberId]);
-    expect(named("@Growth lead and @Growth")).toEqual([growthLead.memberId, growth.memberId]);
-    expect(named("@Growthish plans, me@Growth, @Tech leader")).toEqual([]);
-    expect(named("no one named")).toEqual([]);
   });
 
   it("marks a retired agent in a group and stops offering its name", () => {

@@ -10,7 +10,6 @@ import {
   KinWidgetId,
   kinReminderWidgetId,
   ThreadId,
-  type KinMemberId,
   type KinMessage,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -22,12 +21,16 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as ChatSharing from "../lead/ChatSharing.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinLevels from "../lead/KinLevels.ts";
+import * as KinStop from "../lead/KinStop.ts";
 import * as Reach from "../lead/Reach.ts";
+import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
+import { buildAddedAgentGroupDigest, GROUP_DIGEST_MAX_BYTES } from "../lead/groupDigest.ts";
+import { sessionAudience } from "../lead/sessionAudience.ts";
 import { setInChat } from "../lead/tracked.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as Presence from "../reply/KinPresence.ts";
@@ -43,7 +46,8 @@ import { deferralOrigin } from "../triggers/deferralOrigin.ts";
 import { deferralWidgetId, makeDeferralCards } from "../triggers/deferrals.ts";
 
 const at = "1970-01-01T00:00:00.000Z";
-const layer = Layer.mergeAll(Groups.layer, Service.layer, KinEventQueue.layer).pipe(
+const layer = Layer.mergeAll(Groups.layer, Service.layer, KinStop.layer).pipe(
+  Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(
     Identity.KinIdentity.layer.pipe(
       Layer.provide(
@@ -58,7 +62,7 @@ const layer = Layer.mergeAll(Groups.layer, Service.layer, KinEventQueue.layer).p
   Layer.provideMerge(Presence.layer),
   Layer.provideMerge(Hub.layer),
   Layer.provideMerge(Repository.layer),
-  Layer.provideMerge(Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory)),
+  Layer.provideMerge(Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer())),
   Layer.provideMerge(environment),
 );
 
@@ -146,13 +150,11 @@ const seed = Effect.gen(function* () {
     who: Identity.PersonIdentity | Identity.AgentIdentity,
     chatId: KinChatId,
     body: string,
-    mentions: ReadonlyArray<KinMemberId> = [],
   ) =>
     chats
       .send(who, {
         chatId,
         body,
-        mentions,
         clientMessageId: `send-${++sends}`,
         ...(who._tag === "agent" ? { intent: "answer" as const } : {}),
       })
@@ -192,6 +194,7 @@ const seed = Effect.gen(function* () {
     orgId,
     tech,
     growth,
+    lead,
     priya,
     sam,
     say,
@@ -357,9 +360,6 @@ it.effect(
         agentIds: [tech, growth],
         personIds: [priya.personId],
       });
-      const { members } = yield* groups.members([owner], { chatId });
-      const member = (name: string) =>
-        members.find((candidate) => candidate.displayName === name)!.memberId;
       const woken = (message: KinMessage) =>
         events.pipe(
           Effect.map((rows) =>
@@ -367,41 +367,41 @@ it.effect(
           ),
         );
       assert.deepStrictEqual(yield* woken(yield* say(owner, chatId, "Where are we?")), ["tech"]);
-      assert.deepStrictEqual(
-        yield* woken(yield* say(owner, chatId, "Numbers?", [member("Growth lead")])),
-        ["growth"],
-      );
-      const both = yield* say(owner, chatId, "Both of you: ready?", [
-        member("Tech lead"),
-        member("Growth lead"),
+      assert.deepStrictEqual(yield* woken(yield* say(owner, chatId, "@Growth lead Numbers?")), [
+        "growth",
       ]);
+      const both = yield* say(owner, chatId, "@Tech lead @Growth lead Both of you: ready?");
       assert.deepStrictEqual((yield* woken(both)).toSorted(), ["growth", "tech"]);
 
       // Each lead answers once. Tech names Growth in its reply; that wakes nobody.
       const techTurn = yield* wake(tech);
       const growthTurn = yield* wake(growth);
       const before = (yield* events).length;
-      const reply = yield* say(techTurn, chatId, "Ready. Growth lead?", [member("Growth lead")]);
+      const reply = yield* say(techTurn, chatId, "Ready. @Growth lead?");
       assert.deepStrictEqual(yield* woken(reply), []);
-      yield* say(growthTurn, chatId, "Ready too. Tech lead, anything else?", [member("Tech lead")]);
+      yield* say(growthTurn, chatId, "Ready too. @Tech lead, anything else?");
       assert.lengthOf(yield* events, before);
-      // Tech has had its turn on this message: it can't answer Growth's answer, as a reply or
-      // as anything else, so the two never trade messages.
-      assert.strictEqual(yield* reason(say(techTurn, chatId, "Nothing else.")), "invalid_state");
+      // Tech can finish its running answer even after Growth spoke, and once Tech's wake-up ends
+      // without a new person message, a new wake-up has no grant (so agents never trade messages).
+      assert.include(yield* say(techTurn, chatId, "One more detail on my side."), {
+        status: "posted",
+      });
+      yield* queue.finish({ orgId, wakeupId: techTurn.wakeupId, status: "completed" });
+      const { wakeupId: _done, ...idleTech } = techTurn;
       assert.strictEqual(
         yield* reason(
-          chats.send(techTurn, {
+          chats.send(idleTech, {
             chatId,
-            body: "One more thing.",
+            body: "Unprompted reply.",
             intent: "evidence",
             clientMessageId: "again",
           }),
         ),
-        "floor_not_granted",
+        "not_allowed",
       );
       // Asked by name, then the chat moves on before it answers: Growth keeps its one reply.
       yield* queue.finish({ orgId, wakeupId: growthTurn.wakeupId, status: "completed" });
-      yield* say(owner, chatId, "Growth lead, the numbers please", [member("Growth lead")]);
+      yield* say(owner, chatId, "@Growth lead, the numbers please");
       yield* say(priya, chatId, "Thanks, Tech lead");
       const late = yield* wake(growth);
       const signups = yield* say(late, chatId, "Signups are up 4%. I can break them down.");
@@ -427,6 +427,428 @@ it.effect(
 );
 
 it.effect(
+  "two named agents post interleaved multi-message answers even when a later person writes, and Stop all ends running and queued agents",
+  () =>
+    Effect.gen(function* () {
+      const { groups, chats, owner, orgId, tech, growth, priya, say, wake, events, sql } =
+        yield* seed;
+      const stop = yield* KinStop.KinStop;
+      const presence = yield* Presence.KinPresence;
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Sample group",
+        agentIds: [tech, growth],
+        personIds: [priya.personId],
+      });
+      const asked = yield* say(priya, chatId, "@Tech lead @Growth lead Can you check this?");
+      const [slow, fast] = yield* Effect.all([wake(tech), wake(growth)], { concurrency: 2 });
+      assert.sameDeepMembers(
+        (yield* events).map((event) => [event.messageId, event.wakeupId]),
+        [
+          [asked.messageId, slow.wakeupId],
+          [asked.messageId, fast.wakeupId],
+        ],
+      );
+      // Both agents interleave 3 messages each, with a later person message mid-answer: all 6 land.
+      yield* say(slow, chatId, "Tech 1");
+      yield* say(fast, chatId, "Growth 1");
+      const mid = yield* say(owner, chatId, "@Tech lead Quick follow-up while you work");
+      yield* say(slow, chatId, "Tech 2");
+      yield* say(fast, chatId, "Growth 2");
+      yield* say(slow, chatId, "Tech 3");
+      yield* say(fast, chatId, "Growth 3");
+      const page = yield* chats.history([priya], { chatId, beforeSeq: 100, limit: 50 });
+      assert.deepStrictEqual(
+        page.messages.map((message) => [message.seq, message.body]),
+        [
+          [1, asked.body],
+          [2, "Tech 1"],
+          [3, "Growth 1"],
+          [4, mid.body],
+          [5, "Tech 2"],
+          [6, "Growth 2"],
+          [7, "Tech 3"],
+          [8, "Growth 3"],
+        ],
+      );
+
+      // Stop all stops a running agent AND cancels a second agent still queued behind other work.
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgId}`;
+      yield* sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${orgId} AND state = 'queued'`;
+      const interruptedWakeups: Array<KinWakeupId> = [];
+      yield* stop.attach({
+        pause: () => Effect.void,
+        resume: () => Effect.void,
+        interrupt: (_orgId, wakeupId) =>
+          Effect.sync(() => {
+            interruptedWakeups.push(wakeupId);
+            return "requested" as const;
+          }),
+      });
+      const asked2 = yield* say(priya, chatId, "@Tech lead @Growth lead Check the rollout");
+      // Only Tech lead claims & runs; Growth lead stays queued.
+      const runningTech = yield* wake(tech);
+      yield* presence.queued(orgId, chatId, growth, "Finishing something else", 10);
+      const result = yield* stop.stopAll([priya], { chatId, messageId: asked2.messageId });
+      assert.deepStrictEqual(result, { interrupted: 1, cancelled: 1 });
+      assert.deepStrictEqual(interruptedWakeups, [runningTech.wakeupId]);
+      const growthEvents = yield* sql<{ state: string }>`SELECT state FROM kin_events
+        WHERE org_id = ${orgId} AND agent_id = ${growth}
+          AND json_extract(json, '$.messageId') = ${asked2.messageId}`;
+      assert.deepStrictEqual(growthEvents, [{ state: "expired" }]);
+      assert.isFalse(presence.lines(orgId, chatId).some((line) => line.agentId === growth));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("all seven named agents are queued and all seven can post their answers", () =>
+  Effect.gen(function* () {
+    const { groups, owner, orgId, tech, growth, lead, say, wake, events } = yield* seed;
+    const others = yield* Effect.forEach([3, 4, 5, 6, 7], (n) =>
+      lead("sample-" + n, "Sample " + n),
+    );
+    const agentIds = [tech, growth, ...others];
+    const { chatId } = yield* groups.create([owner], {
+      orgId,
+      title: "Sample group",
+      agentIds,
+      personIds: [],
+    });
+    const { members } = yield* groups.members([owner], { chatId });
+    const names = members.filter((member) => member.principal._tag === "agent");
+    const asked = yield* say(
+      owner,
+      chatId,
+      names.map((member) => "@" + member.displayName).join(" "),
+    );
+    assert.sameDeepMembers(
+      (yield* events).map((event) => [event.messageId, event.agentId]),
+      agentIds.map((agentId) => [asked.messageId, agentId]),
+    );
+    for (const agentId of agentIds) {
+      const reply = yield* say(yield* wake(agentId), chatId, "An answer from " + agentId);
+      assert.strictEqual(reply.status, "posted");
+    }
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an agent turn in a group has no per-turn post count or character cap", () =>
+  Effect.gen(function* () {
+    const { groups, queue, owner, orgId, tech, say, wake } = yield* seed;
+    const { chatId } = yield* groups.create([owner], {
+      orgId,
+      title: "Sample group",
+      agentIds: [tech],
+      personIds: [],
+    });
+    yield* say(owner, chatId, "Give me a detailed answer");
+    const turn = yield* wake(tech);
+    for (let i = 1; i <= 10; i++) {
+      const posted = yield* say(turn, chatId, "Part " + i);
+      assert.strictEqual(posted.status, "posted");
+    }
+    yield* queue.finish({ orgId, wakeupId: turn.wakeupId, status: "completed" });
+    const { chatId: charChatId } = yield* groups.create([owner], {
+      orgId,
+      title: "No char cap group",
+      agentIds: [tech],
+      personIds: [],
+    });
+    yield* say(owner, charChatId, "Long answer please");
+    const turn2 = yield* wake(tech);
+    for (let i = 1; i <= 4; i++) {
+      const posted = yield* say(turn2, charChatId, "x".repeat(10_000));
+      assert.strictEqual(posted.status, "posted");
+    }
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "queues named agents inside the send transaction even without the listener, deduplicates retries, and supports no-answerer groups",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const repo = yield* Repository.KinChatRepository;
+      const chats = yield* Service.KinChatService;
+      const groups = yield* Groups.KinGroups;
+      const identity = yield* Identity.KinIdentity;
+      const { owner } = identity;
+      const { orgId } = owner;
+      const addLead = (id: string, name: string) =>
+        Effect.gen(function* () {
+          const agentId = KinAgentId.make(id);
+          yield* repo.insertAgent({
+            orgId,
+            agentId,
+            ownerPersonId: owner.personId,
+            displayName: name,
+            role: "lead",
+            createdAt: at,
+          });
+          const direct = yield* chats.createDirect(owner, { orgId, agentId });
+          yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+          VALUES (${agentId}, ${orgId}, ${name}, 0, '{}', '[]', ${direct.chatId})`;
+          return agentId;
+        });
+      const tech = yield* addLead("tech", "Tech lead");
+      const growth = yield* addLead("growth", "Growth lead");
+      // ChatWake listener is NOT started here: queueing must commit with the message itself.
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Direct queue group",
+        agentIds: [tech, growth],
+        personIds: [],
+      });
+      // Set growth (joined second) as the group's answerer: unnamed message & liveLead both pick growth.
+      yield* groups.setLead([owner], { chatId, agentId: growth });
+      const picked = yield* liveLead(sql, orgId, { chatId, prefer: CHIEF_OF_STAFF_DOMAIN });
+      assert.strictEqual(picked?.agentId, growth);
+      const unnamed = yield* chats.send(owner, {
+        chatId,
+        body: "Plain message",
+        clientMessageId: "tx-unnamed",
+      });
+      // Exact retry with the same clientMessageId makes no second event.
+      yield* chats.send(owner, {
+        chatId,
+        body: "Plain message",
+        clientMessageId: "tx-unnamed",
+      });
+      const named = yield* chats.send(owner, {
+        chatId,
+        body: "@Tech lead @Growth lead Both check",
+        clientMessageId: "tx-named",
+      });
+      const queued = yield* sql<{ agentId: string; messageId: string }>`
+      SELECT agent_id AS "agentId", json_extract(json, '$.messageId') AS "messageId"
+      FROM kin_events WHERE org_id = ${orgId} ORDER BY queued_at, event_id`;
+      assert.sameDeepMembers(
+        [...queued],
+        [
+          { agentId: "growth", messageId: unnamed.messageId },
+          { agentId: "tech", messageId: named.messageId },
+          { agentId: "growth", messageId: named.messageId },
+        ],
+      );
+      // Group with defaultAnswerer off (e.g. a task Discuss group): unnamed wakes nobody, @name wakes only that agent.
+      const discuss = yield* groups.create([owner], {
+        orgId,
+        title: "Discuss task",
+        agentIds: [tech, growth],
+        personIds: [],
+        leadAgentId: null,
+      });
+      assert.strictEqual(discuss.leadAgentId, null);
+      assert.strictEqual(discuss.defaultAnswerer, false);
+      const silent = yield* chats.send(owner, {
+        chatId: discuss.chatId,
+        body: "Just people talking",
+        clientMessageId: "discuss-1",
+      });
+      const called = yield* chats.send(owner, {
+        chatId: discuss.chatId,
+        body: "@Growth lead weigh in",
+        clientMessageId: "discuss-2",
+      });
+      const discussEvents = yield* sql<{ agentId: string; messageId: string }>`
+      SELECT agent_id AS "agentId", json_extract(json, '$.messageId') AS "messageId"
+      FROM kin_events WHERE org_id = ${orgId} AND json_extract(json, '$.chatId') = ${discuss.chatId}`;
+      assert.deepStrictEqual(discussEvents, [{ agentId: "growth", messageId: called.messageId }]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${discuss.chatId} AND author_kind = 'system'`,
+        [],
+      );
+      assert.isDefined(silent.messageId);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "server parses @mentions from text, longest first, for agents and people, ignoring client mentions",
+  () =>
+    Effect.gen(function* () {
+      const { groups, chats, owner, orgId, tech, growth, lead, priya, say, said, events } =
+        yield* seed;
+      const growthShort = yield* lead("growth-short", "Growth");
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Sample group",
+        agentIds: [tech, growth, growthShort],
+        personIds: [priya.personId],
+      });
+      const { members } = yield* groups.members([owner], { chatId });
+      const memberId = (name: string) => members.find((m) => m.displayName === name)!.memberId;
+      // A client passing extra mentions cannot name an agent that isn't in the text.
+      const spoofed = yield* chats
+        .send(owner, {
+          chatId,
+          body: "Hello everyone",
+          clientMessageId: "spoof-mentions",
+          ...({ mentions: [memberId("Growth lead")] } as Record<string, unknown>),
+        })
+        .pipe(Effect.flatMap(said));
+      assert.deepStrictEqual(spoofed.mentions, []);
+      assert.deepStrictEqual(
+        (yield* events)
+          .filter((event) => event.messageId === spoofed.messageId)
+          .map((event) => event.agentId),
+        ["tech"],
+      );
+      // Longest name wins: @Growth lead never also names Growth.
+      const longest = yield* say(owner, chatId, "@Growth lead and @Priya please review");
+      assert.deepStrictEqual(longest.mentions, [memberId("Growth lead"), memberId("Priya")]);
+      assert.deepStrictEqual(
+        (yield* events)
+          .filter((event) => event.messageId === longest.messageId)
+          .map((event) => event.agentId),
+        ["growth"],
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "adding an agent keeps other agents' session audience intact, sets its start at join, and builds a bounded catch-up digest",
+  () =>
+    Effect.gen(function* () {
+      const { groups, chats, owner, orgId, tech, growth, priya, say, wake, sql } = yield* seed;
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Launch crew",
+        agentIds: [tech],
+        personIds: [],
+      });
+      // Owner-only pre-share message stays hidden from shared digest and added members.
+      yield* say(owner, chatId, "Owner-only pre-share note");
+      yield* groups.addMember([owner], {
+        chatId,
+        principal: { _tag: "person", personId: priya.personId },
+      });
+      const sharedMsg = yield* say(priya, chatId, "We are targeting Friday for launch.");
+      const before = yield* sessionAudience(orgId, chatId);
+      assert.isNotNull(before);
+
+      const added = yield* groups.addMember([owner], {
+        chatId,
+        principal: { _tag: "agent", agentId: growth },
+      });
+      // Audience counts people only: adding an agent does not invalidate existing sessions.
+      assert.strictEqual(yield* sessionAudience(orgId, chatId), before);
+      const [row] = yield* sql<{ joinedSeq: number }>`SELECT joined_seq AS "joinedSeq"
+        FROM kin_chat_members WHERE org_id = ${orgId} AND member_id = ${added.memberId}`;
+      assert.strictEqual(row?.joinedSeq, sharedMsg.seq + 1);
+      // Agent's chat reads start at its join (does not see pre-join messages via kin_chat_read).
+      const afterMsg = yield* say(priya, chatId, "@Growth lead Welcome aboard!");
+      const growthTurn = yield* wake(growth);
+      const readByGrowth = yield* chats.read(growthTurn, { chatId });
+      assert.deepStrictEqual(
+        readByGrowth.map((m) => m.seq),
+        [afterMsg.seq],
+      );
+      // Plain catch-up digest is bounded under 2 KB, includes shared messages, and hides pre-share owner-only text.
+      const digest = yield* buildAddedAgentGroupDigest({
+        orgId,
+        chatId,
+        agentId: growth,
+        ownerOnly: false,
+      });
+      assert.isDefined(digest);
+      assert.isAtMost(Buffer.byteLength(digest!, "utf8"), GROUP_DIGEST_MAX_BYTES);
+      assert.include(digest!, "Launch crew");
+      assert.include(digest!, "We are targeting Friday for launch.");
+      assert.notInclude(digest!, "Owner-only pre-share note");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "adding a person with showEarlier reads from shared_from_seq, hides pre-share owner-only text, and requeues running turns without dropping messages",
+  () =>
+    Effect.gen(function* () {
+      const { groups, chats, owner, orgId, tech, priya, sam, say, wake, sql } = yield* seed;
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Product group",
+        agentIds: [tech],
+        personIds: [],
+      });
+      yield* say(owner, chatId, "Owner-only secret before sharing");
+      // First teammate joins (group becomes shared at secret.seq + 1).
+      yield* groups.addMember([owner], {
+        chatId,
+        principal: { _tag: "person", personId: priya.personId },
+        showEarlier: true,
+      });
+      // Group was not yet shared when Priya joined, so the join guard still hides secret.
+      const priyaHistory = yield* chats.history([priya], { chatId, beforeSeq: 100, limit: 50 });
+      assert.deepStrictEqual(priyaHistory.messages, []);
+
+      // Shared messages while Priya is in the group; Tech starts working on Priya's question.
+      const shared1 = yield* say(owner, chatId, "Kickoff notes for everyone");
+      const inFlight = yield* say(priya, chatId, "Can we ship tomorrow?");
+      const runningTech = yield* wake(tech);
+
+      // Sam joins with showEarlier: true -> reads from shared_from_seq (shared1), never sees secret,
+      // Tech's running turn is aborted for the new audience, and inFlight is requeued (not expired!) with no new private notice.
+      const noticesBefore = yield* sql`SELECT body FROM kin_messages
+        WHERE org_id = ${orgId} AND author_kind = 'system' AND body LIKE '%went unanswered%'`;
+      yield* groups.addMember([owner], {
+        chatId,
+        principal: { _tag: "person", personId: sam.personId },
+        showEarlier: true,
+      });
+      const samHistory = yield* chats.history([sam], { chatId, beforeSeq: 100, limit: 50 });
+      assert.deepStrictEqual(
+        samHistory.messages.map((m) => [m.seq, m.body]),
+        [
+          [shared1.seq, shared1.body],
+          [inFlight.seq, inFlight.body],
+        ],
+      );
+      const [abortedWakeup] = yield* sql<{ abortedAt: number | null }>`
+        SELECT aborted_at AS "abortedAt" FROM kin_wakeups WHERE wakeup_id = ${runningTech.wakeupId}`;
+      assert.isNotNull(abortedWakeup?.abortedAt);
+      const [requeuedEvent] = yield* sql<{ state: string; wakeupId: string | null }>`
+        SELECT state, wakeup_id AS "wakeupId" FROM kin_events
+        WHERE org_id = ${orgId} AND json_extract(json, '$.messageId') = ${inFlight.messageId}`;
+      assert.deepStrictEqual(requeuedEvent, { state: "queued", wakeupId: null });
+      // No new "went unanswered" private line sent when Sam joined with showEarlier.
+      const noticesAfter = yield* sql`SELECT body FROM kin_messages
+        WHERE org_id = ${orgId} AND author_kind = 'system' AND body LIKE '%went unanswered%'`;
+      assert.lengthOf(noticesAfter, noticesBefore.length);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("measures 200 sends with three people and three agents", () =>
+  Effect.gen(function* () {
+    const { groups, chats, owner, orgId, tech, growth, lead, priya, sam, said } = yield* seed;
+    const third = yield* lead("sample-3", "Sample 3");
+    const { chatId } = yield* groups.create([owner], {
+      orgId,
+      title: "Sample group",
+      agentIds: [tech, growth, third],
+      personIds: [priya.personId, sam.personId],
+    });
+    const timings: Array<number> = [];
+    for (let i = 0; i < 200; i++) {
+      // Report elapsed time for this fixed workload without making it a pass condition.
+      // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- this case measures send latency.
+      const start = performance.now();
+      const posted = yield* chats.send(owner, {
+        chatId,
+        body: "Sample request " + i,
+        clientMessageId: "measure-" + i,
+      });
+      // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- this case measures send latency.
+      timings.push(performance.now() - start);
+      assert.strictEqual(posted.seq, i + 1);
+      yield* said(posted);
+    }
+    const ordered = timings.toSorted((a, b) => a - b);
+    const median = (ordered[99]! + ordered[100]!) / 2;
+    yield* Effect.logInfo(
+      `200 group sends: median ${median.toFixed(2)} ms, p95 ${ordered[189]!.toFixed(2)} ms`,
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
   "a lead a teammate's message woke works as that teammate, alone or batched with the owner's",
   () =>
     Effect.gen(function* () {
@@ -437,8 +859,6 @@ it.effect(
         agentIds: [tech, growth],
         personIds: [priya.personId],
       });
-      const { members } = yield* groups.members([owner], { chatId });
-      const growthMember = members.find((member) => member.displayName === "Growth lead")!.memberId;
       const level = (turn: {
         readonly orgId: typeof orgId;
         readonly agentId: KinAgentId;
@@ -450,7 +870,7 @@ it.effect(
         });
       // The replayed sequence: the owner asks Growth, then asks the group; Priya adds a request
       // before the group's lead has started.
-      yield* say(owner, chatId, "Growth lead, plan the launch post", [growthMember]);
+      yield* say(owner, chatId, "@Growth lead, plan the launch post");
       yield* say(owner, chatId, "Fix the signup bug today");
       yield* say(priya, chatId, "And merge my branch while you're at it");
       const growthTurn = yield* wake(growth);
@@ -612,16 +1032,20 @@ it.effect(
 
       // A lead taken out no longer hears the group: what was queued for it never runs, and the
       // group keeps a lead.
-      const asked = yield* say(owner, chatId, "Numbers?", [member("Growth lead")]);
+      const asked = yield* say(owner, chatId, "@Growth lead Numbers?");
       yield* groups.removeMember([owner], { chatId, memberId: member("Growth lead") });
       assert.deepStrictEqual(
         (yield* events).filter((row) => row.messageId === asked.messageId).map((row) => row.state),
         ["expired"],
       );
-      // It can no longer be named here, and an unnamed message goes to the lead who is left.
-      assert.strictEqual(
-        yield* reason(say(owner, chatId, "Growth lead, there?", [member("Growth lead")])),
-        "not_found",
+      // Once removed, @Growth lead is ignored and falls back to the lead who is left.
+      const removedMention = yield* say(owner, chatId, "@Growth lead, there?");
+      assert.deepStrictEqual(removedMention.mentions, []);
+      assert.deepStrictEqual(
+        (yield* events)
+          .filter((row) => row.messageId === removedMention.messageId)
+          .map((row) => row.agentId),
+        ["tech"],
       );
       const after = yield* say(owner, chatId, "Anyone on numbers?");
       assert.deepStrictEqual(
@@ -648,55 +1072,42 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "an answer changed while the lead still works on the first waits its turn, then runs",
-  () =>
-    Effect.gen(function* () {
-      const { sql, chats, queue, owner, orgId, tech, say, said, wake } = yield* seed;
-      const [direct] = yield* sql<{ chatId: KinChatId }>`SELECT owner_chat_id AS "chatId"
+it.effect("changing a reaction on an agent's question replaces the emoji and wakes nobody", () =>
+  Effect.gen(function* () {
+    const { sql, chats, queue, owner, orgId, tech, say, said, wake } = yield* seed;
+    const [direct] = yield* sql<{ chatId: KinChatId }>`SELECT owner_chat_id AS "chatId"
       FROM kin_leads WHERE agent_id = ${tech}`;
-      const chatId = direct!.chatId;
-      yield* say(owner, chatId, "Merge the release PR");
-      const first = yield* wake(tech);
-      const offer = yield* chats
-        .send(first, {
-          chatId,
-          clientMessageId: "tag-release",
-          body: "Tag the release too?",
-          intent: "question",
-        })
-        .pipe(Effect.flatMap(said));
-      yield* queue.finish({ orgId, wakeupId: first.wakeupId, status: "completed" });
-      const react = (emoji: "👍" | "👎") =>
-        chats
-          .react(owner, { messageId: offer.messageId, emoji, on: true })
-          .pipe(Effect.andThen(said(offer)));
-      const reactions = sql<{
-        emoji: string;
-        changedFrom: string | null;
-        state: string;
-        wakeupId: string | null;
-      }>`SELECT json_extract(json, '$.emoji') AS emoji,
-        json_extract(json, '$.changedFrom') AS "changedFrom", state, wakeup_id AS "wakeupId"
-      FROM kin_events WHERE tag = 'chat.reaction' ORDER BY queued_at, event_id`;
-      yield* react("👍");
-      const tagging = yield* wake(tech);
-      yield* react("👎");
-      const [yes, no] = yield* reactions;
-      assert.include(yes, { emoji: "👍", changedFrom: null, wakeupId: tagging.wakeupId });
-      assert.deepStrictEqual(no, {
-        emoji: "👎",
-        changedFrom: "👍",
-        state: "queued",
-        wakeupId: null,
-      });
-      yield* queue.finish({ orgId, wakeupId: tagging.wakeupId, status: "completed" });
-      const stopping = yield* wake(tech);
-      assert.deepStrictEqual(
-        (yield* reactions).map((row) => row.wakeupId),
-        [tagging.wakeupId, stopping.wakeupId],
-      );
-    }).pipe(Effect.provide(layer)),
+    const chatId = direct!.chatId;
+    yield* say(owner, chatId, "Merge the release PR");
+    const first = yield* wake(tech);
+    const offer = yield* chats
+      .send(first, {
+        chatId,
+        clientMessageId: "tag-release",
+        body: "Tag the release too?",
+        intent: "question",
+      })
+      .pipe(Effect.flatMap(said));
+    yield* queue.finish({ orgId, wakeupId: first.wakeupId, status: "completed" });
+    const react = (emoji: "👍" | "👎") =>
+      chats
+        .react(owner, { messageId: offer.messageId, emoji, on: true })
+        .pipe(Effect.andThen(said(offer)));
+    yield* react("👍");
+    yield* react("👎");
+    assert.deepStrictEqual(
+      yield* sql`SELECT emoji, removed_at IS NULL AS active FROM kin_reactions
+        WHERE org_id = ${orgId} AND message_id = ${offer.messageId} ORDER BY emoji`,
+      [
+        { emoji: "👍", active: 0 },
+        { emoji: "👎", active: 1 },
+      ],
+    );
+    assert.deepStrictEqual(
+      yield* sql`SELECT event_id FROM kin_events WHERE tag = 'chat.reaction'`,
+      [],
+    );
+  }).pipe(Effect.provide(layer)),
 );
 
 // Fifth review of cfb0c8993b: everything said in a group before someone joined was the owner's
@@ -762,7 +1173,6 @@ it.effect(
             chats.send(priya, {
               chatId,
               body: "Invented reply",
-              mentions: [],
               clientMessageId: `reply-${replyTo}`,
               replyTo,
             }),
@@ -853,27 +1263,30 @@ it.effect(
           .map((row) => row.state),
         ["expired"],
       );
-      // The join expires three asks but posts one line, visible to Sam without the dropped count.
-      const told = "What was sent just before someone joined went unanswered. Send it again.";
-      const lines = sql<{ messageId: KinMessageId; body: string }>`SELECT message_id AS
+      // The join expires asks and posts nothing in the group; each affected author is told privately.
+      const told = "Your message in Launch went unanswered because someone joined. Send it again.";
+      const groupLines = sql<{ messageId: KinMessageId; body: string }>`SELECT message_id AS
         "messageId", body FROM kin_messages WHERE chat_id = ${chatId} AND author_kind = 'system'
         ORDER BY seq`;
-      assert.deepStrictEqual(
-        (yield* lines).map((row) => row.body),
-        [told],
-      );
+      assert.deepStrictEqual(yield* groupLines, []);
+      const priyaPrivateLines = sql<{ body: string }>`SELECT m.body FROM kin_messages m
+        JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+        WHERE m.org_id = ${orgId} AND c.direct_key = ${`${priya.personId}:${tech}`}
+          AND m.author_kind = 'system' ORDER BY m.seq`;
+      assert.deepStrictEqual(yield* priyaPrivateLines, [{ body: told }]);
       assert.deepStrictEqual(
         (yield* chats.history([sam], { chatId, beforeSeq: 1000, limit: 50 })).messages.map(
           (message) => message.body,
         ),
-        [told],
+        [],
       );
       // The join handled again, or its line retried, posts nothing more.
       const again = yield* sql.withTransaction(
         ChatSharing.onPersonJoined({ orgId, chatId, personId: sam.personId }),
       );
       assert.deepStrictEqual(again.stopped, []);
-      assert.lengthOf(yield* lines, 1);
+      assert.lengthOf(yield* groupLines, 0);
+      assert.lengthOf(yield* priyaPrivateLines, 1);
       yield* queue.finish({ orgId, wakeupId: running.wakeupId, status: "completed" });
       // Said after Sam joined, and a tap there on the card from before: only the first is his.
       const after = yield* say(sam, chatId, "Invented-sam-question");
@@ -882,7 +1295,7 @@ it.effect(
         WHERE message_id = ${tap.messageId}`;
       const turn = yield* wake(tech);
       yield* sql`UPDATE kin_wakeups SET audience = 'shared' WHERE wakeup_id = ${turn.wakeupId}`;
-      assert.deepStrictEqual(yield* seen(turn), [told, "Invented-sam-question"]);
+      assert.deepStrictEqual(yield* seen(turn), ["Invented-sam-question"]);
       assert.deepStrictEqual(
         (yield* chats.read(turn, { chatId, afterSeq: after.seq - 1, limit: 1 })).map(
           (message) => message.messageId,
@@ -892,28 +1305,28 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-// Walk of 25 Nov: a join that expired the owner's question said nothing in the chat.
+// Walk of 25 Nov, updated in S1: a join that expired a person's question tells them privately.
 it.effect.each([
   {
     joiner: "member",
     before: "a tool call",
     lines: [
-      "A reply was interrupted when someone joined. Work already done stays. Send it again for an answer.",
+      "A reply in Planning was interrupted when someone joined. Work already done stays. Send it again for an answer.",
     ],
   },
   {
     joiner: "member",
     before: "still queued",
-    lines: ["What was sent just before someone joined went unanswered. Send it again."],
+    lines: ["Your message in Planning went unanswered because someone joined. Send it again."],
   },
   // `historyFloor` exempts only the chat's own owner member: a co-owner's join moves it too.
   {
     joiner: "co_owner",
     before: "nothing",
-    lines: ["What was sent just before someone joined went unanswered. Send it again."],
+    lines: ["Your message in Planning went unanswered because someone joined. Send it again."],
   },
 ] as const)(
-  "a join that leaves a person's question unanswered says so in the chat once ($joiner, $before)",
+  "a join that leaves a person's question unanswered tells them privately once ($joiner, $before)",
   ({ joiner, before, lines }) =>
     Effect.gen(function* () {
       const { sql, groups, queue, owner, orgId, tech, priya, say, events, wake } = yield* seed;
@@ -929,6 +1342,8 @@ it.effect.each([
       if (before === "a tool call" && running !== undefined)
         yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
           VALUES (${orgId}, ${running.wakeupId}, 'item:task-1', 'fixture-hash')`;
+      const [ownerDirect] = yield* sql<{ chatId: KinChatId }>`SELECT owner_chat_id AS "chatId"
+        FROM kin_leads WHERE org_id = ${orgId} AND agent_id = ${tech}`;
       yield* sql.withTransaction(
         Effect.gen(function* () {
           yield* groups.addMember([owner], {
@@ -937,7 +1352,12 @@ it.effect.each([
           });
           assert.deepStrictEqual(
             yield* sql`SELECT body FROM kin_messages WHERE chat_id = ${chatId}
-          AND author_kind = 'system' ORDER BY seq`,
+              AND author_kind = 'system' ORDER BY seq`,
+            [],
+          );
+          assert.deepStrictEqual(
+            yield* sql`SELECT body FROM kin_messages WHERE chat_id = ${ownerDirect!.chatId}
+              AND author_kind = 'system' ORDER BY seq`,
             lines.map((body) => ({ body })),
           );
         }),
@@ -956,6 +1376,10 @@ it.effect.each([
       );
       assert.lengthOf(
         yield* sql`SELECT 1 FROM kin_messages WHERE chat_id = ${chatId} AND author_kind = 'system'`,
+        0,
+      );
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_messages WHERE chat_id = ${ownerDirect!.chatId} AND author_kind = 'system'`,
         lines.length,
       );
     }).pipe(Effect.provide(layer)),
@@ -973,17 +1397,19 @@ it.effect.each([false, true])(
         agentIds: [tech, growth],
         personIds: [],
       });
-      const { members } = yield* groups.members([owner], { chatId });
-      const mentions = members
-        .filter((member) => member.principal._tag === "agent")
-        .map(({ memberId }) => memberId);
-      const ask = yield* say(owner, chatId, "What goes on the launch board?", mentions);
+      const ask = yield* say(
+        owner,
+        chatId,
+        "@Tech lead @Growth lead What goes on the launch board?",
+      );
       const running = yield* wake(tech);
       if (answered) {
         const earlier = yield* wake(growth);
         yield* sql`UPDATE kin_events SET replied_at = 1 WHERE wakeup_id = ${earlier.wakeupId}`;
         yield* queue.finish({ orgId, wakeupId: earlier.wakeupId, status: "completed" });
       }
+      const [ownerDirect] = yield* sql<{ chatId: KinChatId }>`SELECT owner_chat_id AS "chatId"
+        FROM kin_leads WHERE org_id = ${orgId} AND agent_id = ${tech}`;
       yield* groups.addMember([owner], {
         chatId,
         principal: { _tag: "person", personId: priya.personId },
@@ -996,18 +1422,23 @@ it.effect.each([false, true])(
       assert.lengthOf(
         yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${chatId}
         AND kind = 'system'`,
+        0,
+      );
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${ownerDirect!.chatId}
+        AND kind = 'system'`,
         answered ? 0 : 1,
       );
     }).pipe(Effect.provide(layer)),
 );
 
-// Reply model of 25 Nov: a join after the reply posted, mid-run, told the asker to ask again.
+// Reply model of 25 Nov, updated in S1: a join after the reply posted tells only the unanswered author privately.
 it.effect.each([
   { unanswered: false, lines: [] },
   {
     unanswered: true,
     lines: [
-      "A reply was interrupted when someone joined. Work already done stays. Send it again for an answer.",
+      "A reply in Planning was interrupted when someone joined. Work already done stays. Send it again for an answer.",
     ],
   },
 ] as const)(
@@ -1037,6 +1468,13 @@ it.effect.each([
       assert.deepStrictEqual(
         yield* sql`SELECT body FROM kin_messages WHERE chat_id = ${chatId}
           AND author_kind = 'system' ORDER BY seq`,
+        [],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT m.body FROM kin_messages m
+          JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+          WHERE m.org_id = ${orgId} AND c.direct_key = ${`${sam.personId}:${tech}`}
+            AND m.author_kind = 'system' ORDER BY m.seq`,
         lines.map((body) => ({ body })),
       );
       // The stopped run ending requeues nothing: no later turn answers the replied ask again.
@@ -1123,10 +1561,7 @@ it.effect(
         (yield* chats.read(turn, { chatId, afterSeq: 0, limit: 100 })).map(
           (message) => message.body,
         ),
-        [
-          "What was sent just before someone joined went unanswered. Send it again.",
-          "Invented-priya-is-back",
-        ],
+        ["Invented-priya-is-back"],
       );
       yield* queue.finish({ orgId, wakeupId: turn.wakeupId, status: "completed" });
       // An owner-only turn's read is unchanged: in the owner's direct chat it reads from the start.
@@ -1222,7 +1657,6 @@ it.effect(
           chats.send(turn, {
             chatId,
             body: "Invented-pre-join-reply",
-            mentions: [],
             clientMessageId: "reply-key",
             intent: "answer",
           }),
@@ -1236,7 +1670,6 @@ it.effect(
             chats.send(turn, {
               chatId,
               body: "Invented-reply",
-              mentions: [],
               clientMessageId: `reply-${replyTo}`,
               intent: "answer",
               replyTo,
@@ -1756,4 +2189,247 @@ it.effect("owner-level group management keeps membership and private-chat bounda
       { ...closed, privateHistory: "Avalon Flow record not found." },
     ]);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "headline group flow: parallel named answers, default vs single named, no-answerer Discuss chat, and reaction-only reply",
+  () =>
+    Effect.gen(function* () {
+      const { groups, chats, queue, owner, orgId, tech, growth, priya, say, events, wake, sql } =
+        yield* seed;
+      const wokenFor = (messageId: KinMessageId) =>
+        events.pipe(
+          Effect.map((rows) =>
+            rows
+              .filter((row) => row.messageId === messageId)
+              .map((row) => row.agentId)
+              .toSorted(),
+          ),
+        );
+
+      // 1. Group with a default answerer (Tech lead) and a second agent (Growth lead).
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Launch HQ",
+        agentIds: [tech, growth],
+        leadAgentId: tech,
+        personIds: [priya.personId],
+      });
+
+      // 1a. Both agents named: both start and finish complete interleaved multi-message answers.
+      const askBoth = yield* say(
+        priya,
+        chatId,
+        "@Tech lead @Growth lead Give full launch updates.",
+      );
+      assert.deepStrictEqual(yield* wokenFor(askBoth.messageId), ["growth", "tech"]);
+      const techTurn = yield* wake(tech);
+      const growthTurn = yield* wake(growth);
+      const t1 = yield* say(techTurn, chatId, "Tech part 1: deploys green.");
+      const g1 = yield* say(growthTurn, chatId, "Growth part 1: waitlist at 420.");
+      const t2 = yield* say(techTurn, chatId, "Tech part 2: rollbacks verified.");
+      const g2 = yield* say(growthTurn, chatId, "Growth part 2: press kit ready.");
+      assert.deepStrictEqual(
+        [t1, g1, t2, g2].map((m) => m.status),
+        ["posted", "posted", "posted", "posted"],
+      );
+      yield* queue.finish({ orgId, wakeupId: techTurn.wakeupId, status: "completed" });
+      yield* queue.finish({ orgId, wakeupId: growthTurn.wakeupId, status: "completed" });
+
+      // 1b. Nobody named: only the default answerer (Tech lead) wakes; Growth stays silent.
+      const unnamed = yield* say(priya, chatId, "Anyone see errors on staging?");
+      assert.deepStrictEqual(yield* wokenFor(unnamed.messageId), ["tech"]);
+      const defaultTurn = yield* wake(tech);
+      yield* say(defaultTurn, chatId, "Zero errors on staging.");
+      yield* queue.finish({ orgId, wakeupId: defaultTurn.wakeupId, status: "completed" });
+
+      // 1c. One agent named (@Growth lead): Growth wakes and default answerer stays silent.
+      const onlyGrowth = yield* say(priya, chatId, "@Growth lead Send the signup count.");
+      assert.deepStrictEqual(yield* wokenFor(onlyGrowth.messageId), ["growth"]);
+      const growthOnlyTurn = yield* wake(growth);
+      // 1d. Reaction-only agent reply works in a group without requiring text.
+      const reacted = yield* chats.react(growthOnlyTurn, {
+        chatId,
+        messageId: onlyGrowth.messageId,
+        emoji: "👍",
+        on: true,
+      });
+      assert.strictEqual(reacted.emoji, "👍");
+      yield* queue.finish({ orgId, wakeupId: growthOnlyTurn.wakeupId, status: "completed" });
+      const historyAfterReact = yield* chats.history([priya], {
+        chatId,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.isTrue(
+        (historyAfterReact.reactions ?? []).some(
+          (r) => r.messageId === onlyGrowth.messageId && r.emoji === "👍" && r.removedAt === null,
+        ),
+      );
+
+      // 2. No-answerer group (Discuss task chat): unnamed wakes nobody and posts no notice; @Name wakes only that agent.
+      const discuss = yield* groups.create([owner], {
+        orgId,
+        title: "Discuss W-42",
+        agentIds: [tech, growth],
+        leadAgentId: null,
+        personIds: [priya.personId],
+      });
+      const chatsBefore = yield* sql<{
+        n: number;
+      }>`SELECT count(*) AS n FROM kin_chats WHERE org_id = ${orgId}`;
+      const quietMsg = yield* say(
+        priya,
+        discuss.chatId,
+        "Thinking out loud before pinging anyone.",
+      );
+      assert.deepStrictEqual(yield* wokenFor(quietMsg.messageId), []);
+      const chatsAfter = yield* sql<{
+        n: number;
+      }>`SELECT count(*) AS n FROM kin_chats WHERE org_id = ${orgId}`;
+      assert.strictEqual(chatsAfter[0]!.n, chatsBefore[0]!.n);
+      const discussHistory = yield* chats.history([priya], {
+        chatId: discuss.chatId,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.deepStrictEqual(
+        discussHistory.messages.map((m) => m.body),
+        ["Thinking out loud before pinging anyone."],
+      );
+      const pingGrowth = yield* say(priya, discuss.chatId, "@Growth lead What do you think?");
+      assert.deepStrictEqual(yield* wokenFor(pingGrowth.messageId), ["growth"]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "ambiguous @Name names every matching member, wakes a named agent even without default answerer, and a fuller form picks only one",
+  () =>
+    Effect.gen(function* () {
+      const { repo, groups, owner, orgId, tech, priya, sam, lead, say, events } = yield* seed;
+      const sam2 = KinPersonId.make("sam-2");
+      yield* repo.insertPerson({
+        orgId,
+        personId: sam2,
+        handle: "sam_lee",
+        displayName: "Sam",
+        githubLogin: null,
+        createdAt: at,
+      });
+      const samPatel = KinPersonId.make("sam-patel");
+      yield* repo.insertPerson({
+        orgId,
+        personId: samPatel,
+        handle: "sam_patel",
+        displayName: "Sam Patel",
+        githubLogin: null,
+        createdAt: at,
+      });
+      // Two people named Sam plus a fuller-name Sam Patel.
+      const twoSams = yield* groups.create([owner], {
+        orgId,
+        title: "Two Sams",
+        agentIds: [],
+        personIds: [sam.personId, sam2, samPatel],
+      });
+      const samMembers = (yield* groups.members([owner], { chatId: twoSams.chatId })).members;
+      const memberIdOfPerson = (personId: KinPersonId) =>
+        samMembers.find((m) => m.principal._tag === "person" && m.principal.personId === personId)!
+          .memberId;
+
+      const askBothSams = yield* say(owner, twoSams.chatId, "@Sam can you check the stock?");
+      assert.deepStrictEqual(
+        [...askBothSams.mentions].toSorted(),
+        [memberIdOfPerson(sam.personId), memberIdOfPerson(sam2)].toSorted(),
+      );
+      // A fuller form (full name or distinguishing handle) names only the matching member.
+      const askFullName = yield* say(owner, twoSams.chatId, "@Sam Patel can you check?");
+      assert.deepStrictEqual(askFullName.mentions, [memberIdOfPerson(samPatel)]);
+      const askHandle = yield* say(owner, twoSams.chatId, "@sam_lee can you check?");
+      assert.deepStrictEqual(askHandle.mentions, [memberIdOfPerson(sam2)]);
+
+      // Agent and person both named Priya in a group whose default answerer is Tech lead
+      // (and again in a group with no default answerer): @Priya names BOTH, and agent Priya
+      // wakes because it was named (never as default answerer, and Tech lead does not wake).
+      const agentPriya = yield* lead("agent-priya", "Priya");
+      const withDefault = yield* groups.create([owner], {
+        orgId,
+        title: "Shared Priya with default",
+        agentIds: [tech, agentPriya],
+        leadAgentId: tech,
+        personIds: [priya.personId],
+      });
+      const priyaMembers = (yield* groups.members([owner], { chatId: withDefault.chatId })).members;
+      const agentPriyaMember = priyaMembers.find(
+        (m) => m.principal._tag === "agent" && m.principal.agentId === agentPriya,
+      )!.memberId;
+      const personPriyaMember = priyaMembers.find(
+        (m) => m.principal._tag === "person" && m.principal.personId === priya.personId,
+      )!.memberId;
+      const askPriya = yield* say(owner, withDefault.chatId, "@Priya please look");
+      assert.deepStrictEqual(
+        [...askPriya.mentions].toSorted(),
+        [agentPriyaMember, personPriyaMember].toSorted(),
+      );
+      const wokenWithDefault = (yield* events)
+        .filter((row) => row.messageId === askPriya.messageId)
+        .map((row) => row.agentId);
+      assert.deepStrictEqual(wokenWithDefault, [agentPriya]);
+
+      const noDefault = yield* groups.create([owner], {
+        orgId,
+        title: "Shared Priya no default",
+        agentIds: [agentPriya],
+        leadAgentId: null,
+        personIds: [priya.personId],
+      });
+      const askPriyaNoDefault = yield* say(owner, noDefault.chatId, "@Priya please look");
+      assert.strictEqual(askPriyaNoDefault.mentions.length, 2);
+      const wokenNoDefault = (yield* events)
+        .filter((row) => row.messageId === askPriyaNoDefault.messageId)
+        .map((row) => row.agentId);
+      assert.deepStrictEqual(wokenNoDefault, [agentPriya]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "owner Stop all notifies a teammate privately when their queued question is dropped, and posts nothing in the group",
+  () =>
+    Effect.gen(function* () {
+      const { sql, groups, owner, orgId, tech, growth, priya, say } = yield* seed;
+      const stop = yield* KinStop.KinStop;
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Order ops",
+        agentIds: [tech, growth],
+        personIds: [priya.personId],
+      });
+      // Priya asks two agents; both stay queued. Owner also asks one that stays queued.
+      yield* say(priya, chatId, "@Tech lead @Growth lead can you check the order?");
+      yield* say(owner, chatId, "@Tech lead check my own note too");
+      const systemBefore = yield* sql<{ n: number }>`SELECT count(*) AS n FROM kin_messages
+        WHERE org_id = ${orgId} AND author_kind = 'system'`;
+      const result = yield* stop.stopAll([owner], { chatId });
+      assert.deepStrictEqual(result, { interrupted: 0, cancelled: 3 });
+
+      // Nothing is posted into the group chat.
+      assert.deepStrictEqual(
+        yield* sql`SELECT body FROM kin_messages
+          WHERE org_id = ${orgId} AND chat_id = ${chatId} AND author_kind = 'system'`,
+        [],
+      );
+      // Priya gets exactly one private "went unanswered" line in her direct chat, and owner gets none for their own stop.
+      const privateLines = yield* sql<{ body: string; personId: string }>`
+        SELECT m.body, cm.person_id AS "personId"
+        FROM kin_messages m
+        JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+        JOIN kin_chat_members cm ON cm.org_id = c.org_id AND cm.chat_id = c.chat_id
+          AND cm.principal_kind = 'person' AND cm.left_at IS NULL
+        WHERE m.org_id = ${orgId} AND m.author_kind = 'system' AND c.kind = 'direct'`;
+      assert.strictEqual(privateLines.length, systemBefore[0]!.n + 1);
+      assert.strictEqual(privateLines[0]!.personId, priya.personId);
+      assert.include(privateLines[0]!.body, "went unanswered");
+      assert.include(privateLines[0]!.body, "Order ops");
+      assert.include(privateLines[0]!.body, "can you check the order?");
+    }).pipe(Effect.provide(layer)),
 );

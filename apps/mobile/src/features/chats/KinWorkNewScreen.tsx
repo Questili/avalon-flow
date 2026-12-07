@@ -57,7 +57,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { uuidv4 } from "../../lib/uuid";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinAvatar } from "./components/KinAvatar";
@@ -101,7 +101,7 @@ export function KinWorkNewScreen({ route }: StaticScreenProps<KinWorkParams>) {
       <View collapsable={false} className="flex-1 bg-screen">
         <AppBar title={KIN_WORK_NEW_COPY.title} onClose={() => navigation.goBack()} />
         <ScreenContent surface="screen">
-          <ScreenScrollView
+          <KinScrollView
             className="flex-1"
             contentInsetAdjustmentBehavior="automatic"
             contentContainerStyle={{ padding: 16 }}
@@ -111,7 +111,7 @@ export function KinWorkNewScreen({ route }: StaticScreenProps<KinWorkParams>) {
               title="This link doesn't open anything"
               detail="Add a task from Work in your Avalon Flow chats."
             />
-          </ScreenScrollView>
+          </KinScrollView>
         </ScreenContent>
       </View>
     );
@@ -140,7 +140,7 @@ function KinWorkNewForm(props: KinWorkTarget & { readonly start: KinWorkDraft })
   const allowed = gate === null;
   const { orgs, people, joined, invited, names } = useKinWorkDirectory(target, allowed);
   const create = useAtomCommand(kinClient.workCreate, { reportFailure: false });
-  const scroll = useRef<ComponentRef<typeof ScreenScrollView>>(null);
+  const scroll = useRef<ComponentRef<typeof KinScrollView>>(null);
   // Without React Native's keyboard inset (see the scroll view) the fields under the keyboard
   // need this room to scroll up into view.
   const keyboardHeight = useKeyboardState((state) => (state.isVisible ? state.height : 0));
@@ -504,7 +504,7 @@ function KinWorkNewForm(props: KinWorkTarget & { readonly start: KinWorkDraft })
         }}
       />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           ref={scroll}
           className="flex-1"
           keyboardShouldPersistTaps="handled"
@@ -527,7 +527,7 @@ function KinWorkNewForm(props: KinWorkTarget & { readonly start: KinWorkDraft })
               )}
             </>
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

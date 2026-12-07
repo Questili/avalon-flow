@@ -3167,6 +3167,8 @@
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "68e6cd40ceef9501": "Este enlace empieza por http:// y no es seguro para iniciar sesión. Pide a quien te lo envió un enlace que empiece por https://.",
   "3ba70ed9c790993c": "Este enlace está incompleto o se ha modificado. Abre el enlace completo que te envió tu equipo o pídeles uno nuevo.",
+  "7b7b7987fa461b91": "Los límites están desactivados en el ordenador de Avalon Flow.",
+  "71ee2239a2ea8eb0": "Actívalos en el archivo de configuración de ese ordenador.",
   "03ed2b35c6f2a73f": "New rule",
   "704e88fecc681776": "No rules yet. Make one with New rule, or ask an agent in chat.",
   "0d807e081af1d435": "No rules yet. A rule needs a company mailbox that's on; then ask an agent in chat for one.",
@@ -23499,5 +23501,11 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "a51910a198939c9e": "Abrir desde un chat en",
+  "59e07f30e19227d2": "Dónde se muestra un registro o archivo que abres desde un chat. Te sigue en todos tus dispositivos.",
+  "e91808ffe30aa3d4": "No se pudo guardar dónde se abren las cosas.",
+  "e57c6bcaf24ddcb8": "Cómo se ve Avalon Flow y dónde se muestra lo que abres desde un chat.",
+  "ca0ca8ef76cb6e40": "Solo en este navegador. Tus otros dispositivos mantienen la suya.",
+  "fab5426401966a29": "Volver al chat"
 }

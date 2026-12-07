@@ -398,14 +398,7 @@ export function KinProfileBody(props: KinProfileTarget & { readonly afterProfile
   );
 }
 
-/** The viewer's own person here, once the host has said who they are. */
-export function useKinMe(environmentId: EnvironmentId, orgId: KinOrgId): KinPersonId | null {
-  const host = useKinHostAt(environmentId);
-  return kinFeedViewer(
-    host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null,
-    orgId,
-  ).personId;
-}
+export { useKinMe } from "./useKinMe";
 
 function Field(props: { readonly label: string; readonly children: React.ReactNode }) {
   return (

@@ -3185,6 +3185,8 @@
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "68e6cd40ceef9501": "Dieser Link beginnt mit http:// und ist deshalb nicht sicher für die Anmeldung. Bitte die Person, die ihn geschickt hat, um einen Link, der mit https:// beginnt.",
   "3ba70ed9c790993c": "Dieser Link ist abgeschnitten oder wurde verändert. Öffne den vollständigen Link, den dein Team dir geschickt hat, oder bitte um einen neuen.",
+  "7b7b7987fa461b91": "Limits sind auf dem Computer von Avalon Flow ausgeschaltet.",
+  "71ee2239a2ea8eb0": "Schalte sie in der Einstellungsdatei dieses Computers ein.",
   "03ed2b35c6f2a73f": "New rule",
   "704e88fecc681776": "No rules yet. Make one with New rule, or ask an agent in chat.",
   "0d807e081af1d435": "No rules yet. A rule needs a company mailbox that's on; then ask an agent in chat for one.",
@@ -23574,5 +23576,11 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "a51910a198939c9e": "Aus einem Chat öffnen in",
+  "59e07f30e19227d2": "Wo ein Eintrag oder eine Datei erscheint, die du aus einem Chat öffnest. Gilt auf all deinen Geräten.",
+  "e91808ffe30aa3d4": "Konnte nicht speichern, wo Dinge geöffnet werden.",
+  "e57c6bcaf24ddcb8": "Wie Avalon Flow aussieht und wo erscheint, was du aus einem Chat öffnest.",
+  "ca0ca8ef76cb6e40": "Nur in diesem Browser. Deine anderen Geräte behalten ihre eigene Einstellung.",
+  "fab5426401966a29": "Zurück zum Chat"
 }

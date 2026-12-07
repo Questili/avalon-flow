@@ -371,7 +371,7 @@ function CloudChoices({ environment, active, onClose }: Props & { onClose: () =>
                 />
               )}
               {sources.length > 0 && (
-                <View className="flex-row flex-wrap gap-2">
+                <View className="flex-row flex-wrap gap-x-2 gap-y-5.5">
                   <Chip
                     label={gt({ context: "enter the secret value directly" })`Value`}
                     size="small"

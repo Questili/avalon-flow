@@ -68,7 +68,6 @@ import {
 import {
   kinApplyMention,
   kinMentionQuery,
-  kinMentionsIn,
   type KinMentionCandidate,
 } from "@t3tools/client-runtime/kin/kinGroups";
 import {
@@ -441,7 +440,6 @@ export function KinComposer({
           chatId: props.chatId,
           body,
           attachments,
-          mentions: kinMentionsIn(body, mentionable),
           ...(held === null ? {} : { refs: [held.ref] }),
         }),
       kinOutbox.discard,

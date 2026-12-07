@@ -7,14 +7,14 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { KinDeferralGithubReader } from "../triggers/deferralGithub.ts";
 import { readNowState } from "./nowState.ts";
 
 const orgId = KinOrgId.make("tidewater");
 const owner = KinPersonId.make("rhea");
-const layer = KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+const layer = KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
 
 it.effect("live state limits eligible connections to 30 and counts the rest", () =>
   Effect.gen(function* () {

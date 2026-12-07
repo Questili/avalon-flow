@@ -3105,6 +3105,8 @@
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "68e6cd40ceef9501": "That link starts with http://, so it isn't safe to sign in with. Ask whoever sent it for a link that starts with https://.",
   "3ba70ed9c790993c": "This link is cut short or has been changed. Open the whole link your team sent you, or ask them for a new one.",
+  "7b7b7987fa461b91": "Limits are switched off on Avalon Flow's computer.",
+  "71ee2239a2ea8eb0": "Turn them on in that computer's settings file.",
   "03ed2b35c6f2a73f": "New rule",
   "704e88fecc681776": "No rules yet. Make one with New rule, or ask an agent in chat.",
   "0d807e081af1d435": "No rules yet. A rule needs a company mailbox that's on; then ask an agent in chat for one.",
@@ -23213,5 +23215,11 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "a51910a198939c9e": "Open from a chat in",
+  "59e07f30e19227d2": "Where a record or file you open from a chat shows. Follows you on every device.",
+  "e91808ffe30aa3d4": "Couldn't save where things open.",
+  "e57c6bcaf24ddcb8": "How Avalon Flow looks, and where what you open from a chat shows.",
+  "ca0ca8ef76cb6e40": "On this browser only. Your other devices keep their own.",
+  "fab5426401966a29": "Back to the chat"
 }

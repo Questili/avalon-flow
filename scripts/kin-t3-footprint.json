@@ -22,6 +22,7 @@
     "branding/**",
     "infra/kin-sign-in/**",
     ".agents/skills/verify-kin*/**",
+    ".agents/skills/kin-sim/**",
     ".github/workflows/kin.yml",
     ".github/workflows/kin-pr-reminders.yml",
     "KIN.md",
@@ -63,7 +64,8 @@
     "evals/mcp-tool-use/margin.ts",
     "evals/mcp-tool-use/margin.test.ts",
     "evals/mcp-tool-use/rubric.ts",
-    "apps/desktop/src/kin/**"
+    "apps/desktop/src/kin/**",
+    "apps/mobile/src/components/ui/headerFit.ts"
   ],
   "neutralReminders": {
     "neutralCodeExempt": [
@@ -76,7 +78,8 @@
       "**/testUtils/**",
       "**/testing/**",
       "**/translations/**",
-      "**/verification/**"
+      "**/verification/**",
+      "scripts/kin-sim/**"
     ],
     "vendorExempt": [
       "apps/server/src/kin/connections/Google.ts",
@@ -264,6 +267,8 @@
     "apps/mobile/src/Stack.tsx",
     "apps/mobile/src/components/CompactBrandTitle.tsx",
     "apps/mobile/src/components/ComposerEditor.tsx",
+    "apps/mobile/src/components/ui/AndroidScreenHeader.android.tsx",
+    "apps/mobile/src/components/ui/AppBar.android.tsx",
     "apps/mobile/src/components/ui/AppBar.tsx",
     "apps/mobile/src/components/ui/AppBar.types.ts",
     "apps/mobile/src/components/ui/AppSymbol.android.tsx",
@@ -277,8 +282,10 @@
     "apps/mobile/src/components/ui/ListRowLayout.tsx",
     "apps/mobile/src/components/ui/ListToggleRow.tsx",
     "apps/mobile/src/components/ui/Notice.tsx",
+    "apps/mobile/src/components/ui/SegmentedControl.shared.tsx",
     "apps/mobile/src/components/ui/ThemedSwitch.tsx",
     "apps/mobile/src/components/ui/Toast.tsx",
+    "apps/mobile/src/components/ui/headerMenu.android.ts",
     "apps/mobile/src/connection/environment-owned-data-cleanup.ts",
     "apps/mobile/src/features/agent-awareness/foregroundNotificationBehavior.ts",
     "apps/mobile/src/features/agent-awareness/notificationNavigation.test.ts",
@@ -288,6 +295,7 @@
     "apps/mobile/src/features/connection/pairing.ts",
     "apps/mobile/src/features/connection/useConnectionController.ts",
     "apps/mobile/src/features/development/ComponentCatalogScreen.tsx",
+    "apps/mobile/src/features/issues/IssueRouteScreen.tsx",
     "apps/mobile/src/features/keyboard/HardwareKeyboardCommandProvider.tsx",
     "apps/mobile/src/features/layout/createWorkspaceStackNavigator.ios.tsx",
     "apps/mobile/src/features/layout/workspace/AndroidWorkspaceNavigation.android.tsx",
@@ -295,6 +303,7 @@
     "apps/mobile/src/features/layout/workspace/WorkspaceBrandTitle.tsx",
     "apps/mobile/src/features/layout/workspace/WorkspaceRootScreen.tsx",
     "apps/mobile/src/features/observability/observe.ts",
+    "apps/mobile/src/features/settings/CloudVoiceSection.tsx",
     "apps/mobile/src/features/settings/SettingsAboutRouteScreen.tsx",
     "apps/mobile/src/features/settings/SettingsRouteScreen.tsx",
     "apps/mobile/src/features/settings/appearance/useScaledTextRole.ts",
@@ -303,6 +312,7 @@
     "apps/mobile/src/features/settings/settings-environment-filter.tsx",
     "apps/mobile/src/features/settings/settings-search.ts",
     "apps/mobile/src/features/shortcuts/appShortcutsRuntime.ts",
+    "apps/mobile/src/features/threads/SecretRequestCard.tsx",
     "apps/mobile/src/features/threads/ThreadComposer.tsx",
     "apps/mobile/src/features/threads/ThreadFeed.tsx",
     "apps/mobile/src/features/threads/floating-working-control.tsx",

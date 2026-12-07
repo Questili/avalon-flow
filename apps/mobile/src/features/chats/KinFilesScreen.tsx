@@ -76,6 +76,7 @@ import {
 } from "./state/useKinFiles";
 import { useKinHostAt } from "./state/useKinHost";
 import { useKinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
+import { useKinBottomInset } from "./components/KinScrollView";
 
 export type KinFilesParams = {
   readonly environmentId: string;
@@ -161,6 +162,7 @@ export function KinFilesScreen({ route }: StaticScreenProps<KinFilesParams>) {
 function KinFilesPage(
   props: KinWorkTarget & { readonly folderId: KinFileId | null; readonly trash: boolean },
 ) {
+  const bottomInset = useKinBottomInset();
   const { environmentId, orgId, trash } = props;
   const navigation = useNavigation();
   const m = useMessages();
@@ -441,6 +443,7 @@ function KinFilesPage(
                 {
                   title: m(KIN_FILES.add),
                   icon: "plus",
+                  primary: true,
                   items: [
                     {
                       id: "file",
@@ -491,7 +494,7 @@ function KinFilesPage(
           contentInsetAdjustmentBehavior="automatic"
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingBottom: 96 }}
+          contentContainerStyle={{ paddingBottom: 96 + bottomInset }}
           data={rows}
           keyExtractor={(row) => row.item.id}
           extraData={[names, canChange, busy, now.getTime()]}

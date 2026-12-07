@@ -2804,6 +2804,8 @@
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "68e6cd40ceef9501": "이 링크는 http://로 시작하므로 안전하게 로그인할 수 없습니다. 링크를 보낸 사람에게 https://로 시작하는 링크를 요청하세요.",
   "3ba70ed9c790993c": "이 링크는 잘렸거나 변경되었습니다. 팀이 보낸 전체 링크를 열거나 새 링크를 요청하세요.",
+  "7b7b7987fa461b91": "Avalon Flow 컴퓨터에서 한도가 꺼져 있습니다.",
+  "71ee2239a2ea8eb0": "그 컴퓨터의 설정 파일에서 켤 수 있습니다.",
   "03ed2b35c6f2a73f": "New rule",
   "704e88fecc681776": "No rules yet. Make one with New rule, or ask an agent in chat.",
   "0d807e081af1d435": "No rules yet. A rule needs a company mailbox that's on; then ask an agent in chat for one.",
@@ -22322,5 +22324,11 @@
   "8a7fde7c3ead39fc": "검토 가이드 준비됨",
   "6d7f7e9d1c304fbf": "검토 가이드 실패",
   "3c0251c48f1b09b1": "가이드 열기",
-  "f105ebba00bd4f07": "검토 가이드를 시작할 수 없습니다"
+  "f105ebba00bd4f07": "검토 가이드를 시작할 수 없습니다",
+  "a51910a198939c9e": "채팅에서 열 위치",
+  "59e07f30e19227d2": "채팅에서 연 기록이나 파일이 표시되는 위치입니다. 모든 기기에 적용됩니다.",
+  "e91808ffe30aa3d4": "열리는 위치를 저장하지 못했습니다.",
+  "e57c6bcaf24ddcb8": "Avalon Flow의 모양과 채팅에서 연 항목이 표시되는 위치입니다.",
+  "ca0ca8ef76cb6e40": "이 브라우저에만 적용됩니다. 다른 기기는 각자의 설정을 유지합니다.",
+  "fab5426401966a29": "채팅으로 돌아가기"
 }

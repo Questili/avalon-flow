@@ -407,7 +407,7 @@ function KinSettingsPageBody(props: {
     case "notifications":
       return <KinSettingsNotifications {...target} />;
     case "appearance":
-      return <KinAppearancePage />;
+      return <KinAppearancePage {...target} />;
     case "team":
       return <KinTeamView key={target.orgId} {...target} />;
     case "agents":

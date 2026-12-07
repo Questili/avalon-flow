@@ -77,6 +77,7 @@ import {
 } from "./state/useKinBills";
 import { useKinOpenBillsChat } from "./state/useKinOpenChat";
 import type { KinWorkTarget } from "./state/useKinWork";
+import { useKinBottomInset } from "./components/KinScrollView";
 
 export type KinBillsAddParams = {
   readonly environmentId: string;
@@ -265,6 +266,7 @@ function ScanBills(props: KinWorkTarget) {
 }
 
 function Batches(props: KinWorkTarget) {
+  const bottomInset = useKinBottomInset();
   const navigation = useNavigation();
   const { allowed, state, list } = useKinBillBatchesList(props);
   const now = new Date(useNowMinuteMs());
@@ -300,7 +302,7 @@ function Batches(props: KinWorkTarget) {
           renderScrollComponent={NativeScrollView}
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={{ paddingBottom: 48 }}
+          contentContainerStyle={{ paddingBottom: 48 + bottomInset }}
           data={kinBillBatchItems(state.records)}
           keyExtractor={(item) => item.id}
           getItemType={(item) => item.kind}
@@ -375,6 +377,7 @@ function BatchLine(props: {
 }
 
 function Review(props: KinWorkTarget & { readonly batchId: string }) {
+  const bottomInset = useKinBottomInset();
   const navigation = useNavigation();
   const { environmentId, orgId } = props;
   const { state, rows, batch, refresh } = useKinBillBatch(props, props.batchId);
@@ -456,7 +459,7 @@ function Review(props: KinWorkTarget & { readonly batchId: string }) {
         renderScrollComponent={NativeScrollView}
         className="flex-1"
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={{ paddingBottom: 48 }}
+        contentContainerStyle={{ paddingBottom: 48 + bottomInset }}
         data={views}
         keyExtractor={(view) => view.key}
         extraData={actions}

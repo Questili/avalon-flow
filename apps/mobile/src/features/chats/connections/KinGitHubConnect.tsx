@@ -51,7 +51,7 @@ import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
+import { KinScrollView } from "../components/KinScrollView";
 import { SearchField } from "../../../components/ui/SearchField";
 import { SecretTextInput } from "../../../components/ui/SecretTextInput";
 import { useNowMinuteMs } from "../../../lib/clock";
@@ -741,7 +741,7 @@ function ConnectSheet(props: { readonly target: KinConnectionsTarget }) {
             : {})}
       />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
@@ -832,7 +832,7 @@ function ConnectSheet(props: { readonly target: KinConnectionsTarget }) {
               )}
             </>
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

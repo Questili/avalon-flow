@@ -27,7 +27,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 import * as Status from "../host/statusRows.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import * as Persistence from "../persistence/KinPersistence.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
@@ -39,7 +39,7 @@ import * as Budget from "./KinBudget.ts";
 import { workLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { seed, orgId, agentId } from "./WakeupRunner.testkit.ts";
 
-const database = Persistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+const database = Persistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
 const budgetLayer = Budget.layer.pipe(
   Layer.provideMerge(
     Layer.mergeAll(Queue.layer, Cache.layer, Hub.layer).pipe(Layer.provideMerge(Chat.layer)),
@@ -88,11 +88,20 @@ describe("KinBudget", () => {
         leadUnits: 55.5,
         workerUnits: 55.5,
         inputTokens: 20,
+        limitsOn: limited,
       });
       yield* budget.notifyOwner(orgId, "org");
       const [row] = yield* sql<{ notified: number | null }>`SELECT exhausted_notified_at AS notified
         FROM kin_budget WHERE org_id = ${orgId}`;
       assert.strictEqual(row?.notified !== null, limited);
+      // The developer panel's allowances show a limit only while one holds work.
+      const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
+      const health = (yield* diagnostics.health({ orgId })).entries;
+      for (const kind of ["agent_units", "teammate_units", "delegated_units"])
+        assert.include(
+          health.find((entry) => entry.kind === kind),
+          { code: "allowance", limit: limited ? 0 : null },
+        );
     }).pipe(Effect.provide(budgetLayer.pipe(Layer.provideMerge(workLimitsForTest(limited))))),
   );
   it.effect(
