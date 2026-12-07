@@ -88,27 +88,36 @@ export const opened = (input: {
  * A person's message named the agents: the first-named holds the first turn, in the opener's seat,
  * and up to two more are asked after it. Nobody has said anything yet.
  */
-export const askedByPerson = (input: {
-  readonly first: string;
-  readonly asked: ReadonlyArray<string>;
-  readonly decider: string;
-  readonly chair: string;
-}): Discussion => ({
-  ...opened({ openedBy: input.first, decider: input.decider, chair: input.chair }),
-  pending: [...new Set(input.asked)]
-    .filter((agentId) => agentId !== input.first)
-    .slice(0, TEAM_MAX_NAMED)
-    .map((agentId) => ({ agentId, kind: "named" })),
-});
+export const askedByPerson = (
+  input: {
+    readonly first: string;
+    readonly asked: ReadonlyArray<string>;
+    readonly decider: string;
+    readonly chair: string;
+  },
+  limited = true,
+): Discussion => {
+  const others = [...new Set(input.asked)].filter((agentId) => agentId !== input.first);
+  return {
+    ...opened({ openedBy: input.first, decider: input.decider, chair: input.chair }),
+    pending: (limited ? others.slice(0, TEAM_MAX_NAMED) : others).map((agentId) => ({
+      agentId,
+      kind: "named",
+    })),
+  };
+};
 
 /** Whether another discussion may open: agents start at most 6 a day and 2 at once. */
-export const openRefusal = (input: {
-  readonly byOwner: boolean;
-  readonly agentStartedToday: number;
-  readonly openNow: number;
-  readonly overShare: boolean;
-}) => {
-  if (input.byOwner) return null;
+export const openRefusal = (
+  input: {
+    readonly byOwner: boolean;
+    readonly agentStartedToday: number;
+    readonly openNow: number;
+    readonly overShare: boolean;
+  },
+  limited = true,
+) => {
+  if (input.byOwner || !limited) return null;
   if (input.overShare)
     return "Team-room talk has used its share of today's budget; only discussions the owner asks for open until tomorrow.";
   if (input.agentStartedToday >= TEAM_AGENT_STARTED_PER_DAY)
@@ -164,10 +173,9 @@ const answerer = (d: Discussion, speaker: string) => {
 };
 
 /** The next turns after a message, the first of them now. */
-const nextTurns = (d: Discussion, said: Said): Discussion => {
-  const named = [...new Set(said.to)]
-    .filter((agentId) => agentId !== said.agentId)
-    .slice(0, TEAM_MAX_NAMED);
+const nextTurns = (d: Discussion, said: Said, limited = true): Discussion => {
+  const unique = [...new Set(said.to)].filter((agentId) => agentId !== said.agentId);
+  const named = limited ? unique.slice(0, TEAM_MAX_NAMED) : unique;
   const asked = named.length > 0 ? named : [answerer(d, said.agentId)].filter((id) => id !== null);
   const base: Array<Turn> = asked.map((agentId) => ({
     agentId,
@@ -181,7 +189,7 @@ const nextTurns = (d: Discussion, said: Said): Discussion => {
       agentId !== d.chair &&
       !base.some((turn) => turn.agentId === agentId) &&
       !recent.has(agentId) &&
-      (offers[agentId] ?? 0) < TEAM_PITCH_OFFERS,
+      (!limited || (offers[agentId] ?? 0) < TEAM_PITCH_OFFERS),
   );
   if (pitch !== undefined) offers[pitch] = (offers[pitch] ?? 0) + 1;
   // The uninvited agent speaks right after the message it reacts to; turns still owed from
@@ -200,7 +208,7 @@ const nextTurns = (d: Discussion, said: Said): Discussion => {
 };
 
 /** The discussion after a message `sayRefusal` let through. */
-export const afterSay = (d: Discussion, said: Said): Discussion => {
+export const afterSay = (d: Discussion, said: Said, limited = true): Discussion => {
   const wasClosing = d.turn?.kind === "closing";
   const base: Discussion = {
     ...d,
@@ -214,7 +222,7 @@ export const afterSay = (d: Discussion, said: Said): Discussion => {
     // The one objection: offered to someone the matter touches who isn't the decider.
     const objector =
       // At the message limit a decision stands: an objection would run past it.
-      wasClosing || d.objectionUsed || base.messages >= TEAM_MAX_MESSAGES
+      wasClosing || d.objectionUsed || (limited && base.messages >= TEAM_MAX_MESSAGES)
         ? undefined
         : [...said.stakes, ...base.speakers.toReversed()].find(
             (agentId) => agentId !== said.agentId && agentId !== d.chair,
@@ -227,21 +235,21 @@ export const afterSay = (d: Discussion, said: Said): Discussion => {
       ...base,
       state: "open",
       objectionUsed: true,
-      afterObjection: TEAM_AFTER_OBJECTION,
+      afterObjection: limited ? TEAM_AFTER_OBJECTION : null,
     };
-    return reopened.messages >= TEAM_MAX_MESSAGES
+    return limited && reopened.messages >= TEAM_MAX_MESSAGES
       ? closing(reopened)
-      : nextTurns(reopened, { ...said, to: said.to.length > 0 ? said.to : [d.decider] });
+      : nextTurns(reopened, { ...said, to: said.to.length > 0 ? said.to : [d.decider] }, limited);
   }
   const afterObjection = base.afterObjection === null ? null : base.afterObjection - 1;
   const counted = { ...base, afterObjection };
   if (
-    (afterObjection !== null && afterObjection <= 0) ||
-    counted.messages >= TEAM_MAX_MESSAGES ||
-    counted.units >= TEAM_UNITS_CAP
+    (limited && afterObjection !== null && afterObjection <= 0) ||
+    (limited && counted.messages >= TEAM_MAX_MESSAGES) ||
+    (limited && counted.units >= TEAM_UNITS_CAP)
   )
     return closing(counted);
-  return nextTurns(counted, said);
+  return nextTurns(counted, said, limited);
 };
 
 /**
@@ -258,9 +266,11 @@ export const afterPass = (d: Discussion, agentId: string): Discussion => {
 };
 
 /** Units a turn of this discussion spent: past the cap, only the closing turn is left. */
-export const afterUnits = (d: Discussion, units: number): Discussion => {
+export const afterUnits = (d: Discussion, units: number, limited = true): Discussion => {
   const next = { ...d, units: d.units + units };
-  return !d.final && d.state === "open" && next.units >= TEAM_UNITS_CAP ? closing(next) : next;
+  return limited && !d.final && d.state === "open" && next.units >= TEAM_UNITS_CAP
+    ? closing(next)
+    : next;
 };
 
 /** A day with no message: the Chief of staff closes it, and an unanswered close parks it. */

@@ -1,5 +1,6 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
@@ -34,6 +35,7 @@ import {
   SharedHead,
   SharedItem,
   authorise,
+  contentOf,
   fingerprint,
   reaching,
   setTeamMemory,
@@ -486,13 +488,29 @@ it.effect(
 
 // Review of 9de4e8d197: the cap is per person but the lock per lead, so two leads both took
 // the twentieth place.
-it.effect("two leads can't both take a teammate's last write of the day", () =>
+it.effect.each([
+  { limit: "writes", limited: true },
+  { limit: "writes", limited: false },
+  { limit: "bytes", limited: true },
+  { limit: "bytes", limited: false },
+])("shared memory $limit quota enabled = $limited", ({ limit, limited }) =>
   Effect.gen(function* () {
     yield* setup;
     const sql = yield* SqlClient.SqlClient;
-    for (let index = 0; index < 19; index++)
+    const earlier = limit === "writes" ? 19 : 1;
+    const firstWords = contentOf({
+      head: {
+        id: KinMemoryItemId.make("a-claim"),
+        kind: "claim",
+        title: "Invented a-claim",
+        links: [],
+      },
+      body: "Invented: the launch moved a week",
+    });
+    const bytes = limit === "writes" ? 10 : 20_000 - Buffer.byteLength(firstWords);
+    for (let index = 0; index < earlier; index++)
       yield* sql`INSERT INTO kin_memory_shared_writes (org_id, wakeup_id, item_id, person_id, bytes, written_at)
-        VALUES (${orgId}, 'earlier-wakeup', ${`earlier-${index}`}, 'fixture-member', 10, 0)`;
+        VALUES (${orgId}, 'earlier-wakeup', ${`earlier-${index}`}, 'fixture-member', ${bytes}, 0)`;
     const staging = yield* Deferred.make<void>();
     const release = yield* Deferred.make<void>();
     state.stage = (wakeupId) =>
@@ -501,13 +519,22 @@ it.effect("two leads can't both take a teammate's last write of the day", () =>
         : Effect.void;
     // Lead a has admitted its write and is staging it when lead b's arrives.
     const first = yield* Effect.forkChild(write(leads.a, "a-claim"));
-    yield* Deferred.await(staging);
-    const second = yield* write(leads.b, "b-claim").pipe(Effect.flip);
+    yield* Effect.raceFirst(
+      Deferred.await(staging),
+      Fiber.join(first).pipe(Effect.andThen(Effect.die("First write did not reach staging."))),
+    );
+    const second = yield* write(leads.b, "b-claim").pipe(Effect.result);
     yield* Deferred.succeed(release, undefined);
     assert.deepStrictEqual(yield* Fiber.join(first), { itemId: "a-claim" });
-    assert.include(second.message, "as much as can be saved from one person's messages today");
-    assert.strictEqual(yield* teammateWrites, 20);
-  }).pipe(Effect.provide(layer)),
+    assert.strictEqual(second._tag, limited ? "Failure" : "Success");
+    if (second._tag === "Failure")
+      assert.include(
+        second.failure.message,
+        "as much as can be saved from one person's messages today",
+      );
+    else assert.deepStrictEqual(second.success, { itemId: "b-claim" });
+    assert.strictEqual(yield* teammateWrites, earlier + (limited ? 1 : 2));
+  }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
 );
 
 // Review of 8c8ee76d04: commit time can't tell when this host adopted a rewording, so the owner's

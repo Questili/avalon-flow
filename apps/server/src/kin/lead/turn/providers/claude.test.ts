@@ -75,7 +75,7 @@ const optionsAt = (cwd: string, environment: NodeJS.ProcessEnv = { PATH: "/usr/b
     cwd,
     attachmentsDir: "/attachments",
     environment,
-    mcpServers: { kin: { type: "http", url: "http://127.0.0.1/kin" } },
+    mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1/kin" } },
   });
 
 const hookBase = {
@@ -766,9 +766,9 @@ it.effect.each([
           ...builtinTools.filter((tool) => tool !== "WebSearch"),
         ],
         strictMcpConfig: true,
-        // Kin's core loads up front by its own marks; every other tool waits for ToolSearch.
-        tools: ["ToolSearch", "WebSearch"],
-        mcpServers: { kin: { type: "http", url: "http://127.0.0.1/kin" } },
+        // Kin’s MCP endpoint provides its own fixed proxy toolbox.
+        tools: ["WebSearch"],
+        mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1/kin" } },
         // Only the owner's model credentials come from their settings.
         settings: {
           apiKeyHelper: "gateway-token",
@@ -776,14 +776,14 @@ it.effect.each([
           // G07: auto-memory's folder, under the host's home, named the account to a teammate.
           autoMemoryEnabled: false,
           autoDreamEnabled: false,
-          env: { ANTHROPIC_BASE_URL: "https://gateway.test", ENABLE_TOOL_SEARCH: "true" },
+          env: { ANTHROPIC_BASE_URL: "https://gateway.test", ENABLE_TOOL_SEARCH: "false" },
         },
         env: {
           PATH: "/usr/bin",
           HOME: "/home/kin",
           ANTHROPIC_BASE_URL: "https://gateway.test",
           CLAUDE_CONFIG_DIR: configDir,
-          ENABLE_TOOL_SEARCH: "true",
+          ENABLE_TOOL_SEARCH: "false",
           CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
           MCP_CONNECTION_NONBLOCKING: "0",
         },
@@ -803,7 +803,7 @@ it.effect.each([
         assert.deepStrictEqual(rest, {
           ...confinedBaseline,
           systemPrompt: { type: "custom", prompt: expectedPrompt },
-          tools: ["ToolSearch"],
+          tools: [],
           disallowedTools: [...(lead.disallowedTools ?? []), ...builtinTools],
         });
         assert.deepStrictEqual(Object.keys(hooks ?? {}), ["PreToolUse"]);
@@ -872,9 +872,9 @@ it.effect.each([
       assert.deepStrictEqual(dreamOpened?.tools, DreamIsolation.dreamTools);
       assertNoDietSettings(dreamOpened);
       assert.isFalse((dreamOpened?.disallowedTools ?? []).includes("Edit"));
-      assert.isDefined(leadOpened?.mcpServers?.kin);
+      assert.isDefined(leadOpened?.mcpServers?.["t3-code"]);
       // A turn someone besides the owner reads can't open the memory checkout it runs in.
-      assert.deepStrictEqual(sharedOpened?.tools, ["ToolSearch", "WebSearch"]);
+      assert.deepStrictEqual(sharedOpened?.tools, ["WebSearch"]);
       assert.isTrue(
         yield* Effect.promise(() => hookAllows(sharedOpened, "ToolSearch", { query: "chart" })),
       );
@@ -885,13 +885,13 @@ it.effect.each([
         yield* Effect.promise(() => hookDenial(sharedOpened, "WebSearch", { query: "tiles" })),
         SESSION_REFUSAL.none,
       );
-      assert.isDefined(sharedOpened?.mcpServers?.kin);
+      assert.isDefined(sharedOpened?.mcpServers?.["t3-code"]);
       // An outsider's pull request's review: its own short system prompt, and no web search.
       assert.deepStrictEqual(reviewOpened?.systemPrompt, {
         type: "custom",
         prompt: REVIEW_SEAT_INSTRUCTIONS,
       });
-      assert.deepStrictEqual(reviewOpened?.tools, ["ToolSearch"]);
+      assert.deepStrictEqual(reviewOpened?.tools, []);
       for (const tool of builtinTools) assert.include(reviewOpened?.disallowedTools ?? [], tool);
       assert.strictEqual(
         yield* Effect.promise(() => hookDenial(reviewOpened, "WebSearch", { query: "tiles" })),
@@ -902,7 +902,7 @@ it.effect.each([
         type: "custom",
         prompt: BILLS_SEAT_INSTRUCTIONS,
       });
-      assert.deepStrictEqual(billsOpened?.tools, ["ToolSearch"]);
+      assert.deepStrictEqual(billsOpened?.tools, []);
       for (const tool of builtinTools) assert.include(billsOpened?.disallowedTools ?? [], tool);
       assert.strictEqual(
         yield* Effect.promise(() => hookDenial(billsOpened, "WebSearch", { query: "tiles" })),
@@ -1042,7 +1042,7 @@ it.effect(
           prompt: "",
         },
         settingSources: [],
-        tools: [...OWNER_SEAT_NATIVE_TOOLS, "ToolSearch"],
+        tools: [...OWNER_SEAT_NATIVE_TOOLS],
         disallowedTools: [
           ...new Set([
             ...(lead.disallowedTools ?? []),
@@ -1056,7 +1056,7 @@ it.effect(
         PATH: `${stateDir}/kin/gh-sign:/kin-home/kin-tools/gh-pinned:/usr/bin`,
         HOME: "/home/kin",
         KIN_AGENT_NAME: "Tech lead",
-        ENABLE_TOOL_SEARCH: "true",
+        ENABLE_TOOL_SEARCH: "false",
         CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
         MCP_CONNECTION_NONBLOCKING: "0",
         CLAUDE_CODE_PROMPT_CACHE_TTL: "1h",
@@ -1067,7 +1067,7 @@ it.effect(
         includeCoAuthoredBy: false,
         autoMemoryEnabled: false,
         autoDreamEnabled: false,
-        env: { ENABLE_TOOL_SEARCH: "true" },
+        env: { ENABLE_TOOL_SEARCH: "false" },
         idleCompaction: false,
         ...dietSettings,
       });
@@ -1114,7 +1114,7 @@ it.effect(
       const signing = `${stateDir}/kin/gh-sign`;
       assert.strictEqual(full?.env?.PATH, `${signing}:/kin-home/kin-tools/gh-pinned:/usr/bin`);
       assert.strictEqual(full?.env?.KIN_AGENT_NAME, "Tech lead");
-      assert.strictEqual(full?.env?.ENABLE_TOOL_SEARCH, "true");
+      assert.strictEqual(full?.env?.ENABLE_TOOL_SEARCH, "false");
       assert.include(
         yield* fs.readFileString(`${signing}/gh-policy.mjs`),
         'const REAL = "/kin-home/kin-tools/gh-pinned/gh";',
@@ -1413,7 +1413,7 @@ it.effect(
         "PreCompact",
         "PostCompact",
       ]);
-      assert.deepStrictEqual(shared?.tools, ["ToolSearch", "WebSearch"]);
+      assert.deepStrictEqual(shared?.tools, ["WebSearch"]);
       // Its web search runs at Anthropic; the turn reads as outside-read before results arrive.
       yield* sql`UPDATE kin_wakeups SET thread_id = 'kin-shared:tech' WHERE wakeup_id = 'wake-full'`;
       const sharedAllows = (tool: string, input: unknown) =>

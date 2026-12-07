@@ -1,4 +1,5 @@
 import * as NodeURL from "node:url";
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
@@ -604,9 +605,9 @@ it.effect("every tool call passes the gate, which holds a turn a teammate reads 
   }).pipe(Effect.provide(gatedLayer)),
 );
 
-it.effect(
-  "a task delegated past the owner's daily limit for tasks is refused before it starts",
-  () =>
+it.effect.each([false, true])(
+  "a task delegated past the owner's daily limit for tasks is refused before it starts (limits = %s)",
+  (limited) =>
     Effect.gen(function* () {
       const { chat: direct, person, chatService, sql } = yield* seed();
       const kin = yield* Kin.KinServer;
@@ -624,19 +625,22 @@ it.effect(
       WHERE agent_id = ${agentId} AND status = 'running' ORDER BY wakeup_id`;
       const turn = { orgId: person.orgId, agentId, wakeupId: wake!.wakeupId };
       const admitted = (tool: string) =>
-        taskAdmitted(turn, tool, {}).pipe(Effect.provideContext(services));
+        taskAdmitted(turn, tool, {}).pipe(
+          withWorkLimitsForTest(limited),
+          Effect.provideContext(services),
+        );
       yield* budget.set([person], {
         orgId: person.orgId,
         limits: { leadUnits: null, workerUnits: 0 },
       });
-      assert.isFalse(yield* admitted("delegate_task"));
+      assert.strictEqual(yield* admitted("delegate_task"), !limited);
       assert.isTrue(yield* admitted("kin_chat_post"));
       yield* budget.set([person], {
         orgId: person.orgId,
         limits: { leadUnits: null, workerUnits: null },
       });
       assert.isTrue(yield* admitted("delegate_task"));
-    }).pipe(Effect.provide(gatedLayer)),
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(gatedLayer)),
 );
 
 // A turn built with the owner's notes in mind can't go on once a teammate can read its chat.
@@ -1374,9 +1378,9 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "limits agent notices to ten per rolling hour without charging retries or server notices",
-  () =>
+it.effect.each([false, true])(
+  "limits agent notices to ten per rolling hour without charging retries or server notices (limits = %s)",
+  (limited) =>
     Effect.gen(function* () {
       const { chat, person, chatService, sql } = yield* seed(true);
       const post = {
@@ -1395,9 +1399,12 @@ it.effect(
         );
       }
       assert.deepStrictEqual(yield* sendFloor(post), first);
-      assert.include(failureOf(yield* sendFloor({ ...post, clientMessageId: "limited" })), {
-        reason: "limit",
-      });
+      const eleventh = yield* sendFloor({ ...post, clientMessageId: "limited" });
+      if (limited) {
+        assert.include(failureOf(eleventh), { reason: "limit" });
+      } else {
+        assert.isTrue(Result.isSuccess(eleventh));
+      }
       yield* chatService.notice({
         audience: "chat",
         orgId: person.orgId,
@@ -1407,13 +1414,13 @@ it.effect(
       });
       assert.deepStrictEqual(
         yield* sql`SELECT COUNT(*) AS count FROM kin_floor_notices WHERE org_id = ${person.orgId} AND chat_id = ${chat.chatId} ORDER BY message_id`,
-        [{ count: 10 }],
+        [{ count: limited ? 10 : 11 }],
       );
       yield* TestClock.adjust(3_600_000);
       assert.isFalse(
         (yield* sendFloor({ ...post, clientMessageId: "new-hour" }))._tag === "Failure",
       );
-    }).pipe(Effect.provide(layer)),
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
 );
 
 it.effect(
@@ -1502,3 +1509,46 @@ it.effect(
       );
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect.each([false, true])(
+  "group-run six-turn cap closes the floor only when limits are enabled = %s",
+  (limited) =>
+    Effect.gen(function* () {
+      const { chat, person, chatService, sql } = yield* seed();
+      yield* sql`DELETE FROM kin_floor_grants WHERE org_id = ${person.orgId}`;
+      yield* sql`DELETE FROM kin_floor_runs WHERE org_id = ${person.orgId}`;
+      yield* sql`UPDATE kin_chats SET kind = 'team_group', direct_key = NULL WHERE org_id = ${person.orgId} AND chat_id = ${chat.chatId}`;
+      const [member] = yield* sql<{
+        member_id: string;
+      }>`SELECT member_id FROM kin_chat_members WHERE org_id = ${person.orgId} AND chat_id = ${chat.chatId} AND agent_id = ${agentId} ORDER BY member_id`;
+      yield* chatService.send(person, {
+        chatId: chat.chatId,
+        body: "Please answer",
+        mentions: [KinMemberId.make(member!.member_id)],
+        clientMessageId: "floor-turn-human",
+      });
+      const [grant] = yield* sql<{
+        token: string;
+        run_id: string;
+      }>`SELECT token, run_id FROM kin_floor_grants WHERE org_id = ${person.orgId} AND chat_id = ${chat.chatId} AND agent_id = ${agentId} ORDER BY token`;
+      yield* sql`UPDATE kin_floor_runs SET agent_turns = 5, state = 'open' WHERE org_id = ${person.orgId} AND run_id = ${grant!.run_id}`;
+      const sixth = yield* sendFloor({
+        chatId: chat.chatId,
+        body: "Sixth turn",
+        intent: "evidence",
+        clientMessageId: "sixth-turn",
+        floorGrant: grant!.token,
+      });
+      assert.isTrue(Result.isSuccess(sixth));
+      assert.deepStrictEqual(
+        yield* sql`SELECT agent_turns, state FROM kin_floor_runs WHERE org_id = ${person.orgId} AND run_id = ${grant!.run_id}`,
+        [{ agent_turns: 6, state: limited ? "closed" : "open" }],
+      );
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
+);
+
+it("kin_chat_post description does not advertise unenforced notice or wake-up caps", () => {
+  const description = KinChatToolkit.tools.kin_chat_post.description ?? "";
+  assert.notMatch(description, /at most 10 per chat per hour/i);
+  assert.notMatch(description, /at most 8 messages per chat/i);
+});

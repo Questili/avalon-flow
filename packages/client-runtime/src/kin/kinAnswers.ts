@@ -1,6 +1,7 @@
 import { EnvironmentAuthorizationError, KinChatError } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
+import { mFallback, msg, type M } from "gt-i18n";
 
 /**
  * The one mapping from a host's answer to what a person reads on any Kin screen, web and phone
@@ -40,6 +41,8 @@ export const KIN_OFFLINE_PAGE = {
 };
 /** Said before sending at all while the device is offline. */
 export const KIN_OFFLINE_NOT_SENT = "You're offline. Try again when you're back.";
+
+const KIN_REFUSED_PLAIN = "You can't do that here.";
 
 const isChatError = Schema.is(KinChatError);
 const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
@@ -96,7 +99,7 @@ export function kinFailure(cause: unknown, what: string, words: KinFailureWords 
     case "not_allowed":
       return {
         kind: "refused",
-        text: words.refused ?? own ?? "You can't do that here.",
+        text: words.refused ?? own ?? KIN_REFUSED_PLAIN,
         retry: false,
       };
     case "not_found":
@@ -121,3 +124,177 @@ export const kinRetryText = (what: string) => `${what} ${KIN_RETRY}.`;
 /** After a connected service's own failure the host passes on: the service, not this device. */
 export const KIN_SERVICE_UNREACHED = "Check the address, or try again in a minute.";
 export const KIN_SERVICE_SLOW = "Try again in a minute.";
+
+// Reading: one answer for every screen while a read is on its way, failed or refused
+
+/** Placeholders alone this long, so a quick read never flashes words. */
+export const KIN_READ_WORDS_MS = 1_500;
+/** Then it says it is slow and offers Try again, as the phone's loads do (`KIN_SLOW_LOAD_MS`). */
+export const KIN_READ_SLOW_MS = 10_000;
+
+/** Every sentence a read can show, whole, so each translates as one. */
+export const KIN_READ_COPY = {
+  retry: msg({ context: "button: read it again" })`Try again`,
+  loading: msg("Loading…"),
+  slow: msg("This is taking longer than usual."),
+  /** No answer came: `what` is the screen's sentence, "Couldn't load your briefs." */
+  unanswered: (what: string) => msg`${{ what }} Check your connection to the server and try again.`,
+  busy: (what: string) =>
+    msg`${{ what }} Avalon Flow isn't answering right now. Try again in a moment.`,
+  again: (what: string) => msg`${{ what }} Try again.`,
+  refused: msg("You don't have access to this."),
+  refusedHelp: msg("The owner or a co-owner can change what you see."),
+  /** This device's sign-in may not read it, whoever uses it; the person's access isn't the reason. */
+  device: msg("This device isn't allowed to see this."),
+  gone: msg("This isn't here any more."),
+  offlineTitle: msg("You're offline"),
+  offlineDetail: msg("This comes back when the connection does."),
+};
+
+/** A read as a screen holds it; `failed` carries the cause where the screen has one. */
+export type KinReadState =
+  | { readonly _tag: "loading" }
+  | { readonly _tag: "ready" }
+  /** `device`: the sign-in on this device may not, not the person (`EnvironmentAuthorizationError`). */
+  | { readonly _tag: "refused"; readonly device?: true }
+  | { readonly _tag: "gone" }
+  | { readonly _tag: "offline" }
+  | { readonly _tag: "failed"; readonly cause?: unknown };
+
+/**
+ * Where a screen built from several reads stands: the first that can't show, the worst first.
+ * A refusal or nothing there outranks a failure, which outranks offline, then loading.
+ */
+export function kinReadFirst(states: ReadonlyArray<KinReadState>): KinReadState {
+  for (const tag of ["refused", "gone", "failed", "offline", "loading"] as const) {
+    const found = states.find((state) => state._tag === tag);
+    if (found !== undefined) return found;
+  }
+  return { _tag: "ready" };
+}
+
+/** How long a read has been loading, as what it says: nothing yet, its words, or slow. */
+export type KinReadPhase = "quiet" | "words" | "slow";
+
+export const kinReadPhase = (elapsedMs: number): KinReadPhase =>
+  elapsedMs >= KIN_READ_SLOW_MS ? "slow" : elapsedMs >= KIN_READ_WORDS_MS ? "words" : "quiet";
+
+/** What a screen shows in place of what it couldn't read yet; null once it is read. */
+export type KinReadView =
+  /** Placeholders, then `text` once it has taken a moment; slow: words and Try again, no placeholders. */
+  | {
+      readonly kind: "loading";
+      readonly text: string | null;
+      readonly slow: boolean;
+      readonly retry: boolean;
+    }
+  /** No answer, or the host couldn't answer now: what didn't load, and Try again. */
+  | { readonly kind: "failed"; readonly text: string; readonly retry: true }
+  /** Not this person's to see: said plainly, with who can change it. */
+  | {
+      readonly kind: "refused";
+      readonly text: string;
+      readonly help: string | null;
+      readonly retry: false;
+    }
+  /** Nothing there: the screen's own empty words. */
+  | { readonly kind: "gone"; readonly text: string; readonly retry: false }
+  /** This device is offline: it comes back with the connection, nothing to press. */
+  | {
+      readonly kind: "offline";
+      readonly title: string;
+      readonly text: string;
+      readonly retry: false;
+    };
+
+export interface KinReadWords {
+  /** What didn't happen, as a sentence: "Couldn't load what needs attention." */
+  readonly what: string;
+  /** While it loads, once it has taken a moment: "Loading what needs attention…". */
+  readonly loading?: string;
+  /** Where the host's own refusal isn't meant for a person. */
+  readonly refused?: string;
+  /** Who can change a refusal; null where nobody can. */
+  readonly help?: string | null;
+  /** For nothing there, in this screen's terms. */
+  readonly gone?: string;
+}
+
+/**
+ * The one reading of a read for any screen, web and phone. A read never says it changed while
+ * the person looked (that follows a write), so whatever the host answered that isn't a refusal or
+ * nothing there is a failure to load, with Try again. Words are resolved here, whole.
+ */
+export function kinReadView(
+  state: KinReadState,
+  input: {
+    readonly words: KinReadWords;
+    /** How long it has been loading (`kinReadPhase`). */
+    readonly phase: KinReadPhase;
+    /** This device has no connection to the host. */
+    readonly offline: boolean;
+  },
+  resolve: M = mFallback,
+): KinReadView | null {
+  const { words } = input;
+  const refused = (text: string | null): KinReadView => ({
+    kind: "refused",
+    text: text ?? words.refused ?? resolve(KIN_READ_COPY.refused),
+    help: words.help === undefined ? resolve(KIN_READ_COPY.refusedHelp) : words.help,
+    retry: false,
+  });
+  const offline: KinReadView = {
+    kind: "offline",
+    title: resolve(KIN_READ_COPY.offlineTitle),
+    text: resolve(KIN_READ_COPY.offlineDetail),
+    retry: false,
+  };
+  const device: KinReadView = {
+    kind: "refused",
+    text: resolve(KIN_READ_COPY.device),
+    help: null,
+    retry: false,
+  };
+  switch (state._tag) {
+    case "ready":
+      return null;
+    case "refused":
+      return state.device ? device : refused(null);
+    case "gone":
+      return { kind: "gone", text: words.gone ?? resolve(KIN_READ_COPY.gone), retry: false };
+    case "offline":
+      return offline;
+    case "loading":
+      if (input.offline) return offline;
+      if (input.phase === "quiet")
+        return { kind: "loading", text: null, slow: false, retry: false };
+      return input.phase === "words"
+        ? {
+            kind: "loading",
+            text: words.loading ?? resolve(KIN_READ_COPY.loading),
+            slow: false,
+            retry: false,
+          }
+        : { kind: "loading", text: resolve(KIN_READ_COPY.slow), slow: true, retry: true };
+    case "failed": {
+      if (input.offline) return offline;
+      if (isAuthorizationError(errorOf(state.cause ?? null))) return device;
+      const failure = kinFailure(state.cause ?? null, words.what);
+      if (failure.kind === "refused")
+        return refused(failure.text === KIN_REFUSED_PLAIN ? null : failure.text);
+      if (failure.kind === "gone")
+        return { kind: "gone", text: words.gone ?? resolve(KIN_READ_COPY.gone), retry: false };
+      // The host's own reason is the real cause; a read never says it changed meanwhile.
+      const own = failure.kind === "invalid" && failure.text !== `${words.what} Check the details.`;
+      const text =
+        failure.kind === "offline"
+          ? resolve(KIN_READ_COPY.unanswered(words.what))
+          : failure.kind === "busy"
+            ? resolve(KIN_READ_COPY.busy(words.what))
+            : own
+              ? `${words.what} ${failure.text}`
+              : resolve(KIN_READ_COPY.again(words.what));
+      return { kind: "failed", text, retry: true };
+    }
+  }
+}

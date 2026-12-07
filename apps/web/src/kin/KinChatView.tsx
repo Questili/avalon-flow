@@ -2,7 +2,6 @@ import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { KinComposerNotice } from "./KinComposerNotice";
 import { openKinProfile } from "./KinProfileSheet";
-import { kinLinkedInWords } from "./kinLinkedInWords";
 import { KIN_HOST_OFFLINE } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinOwnsDirectChat } from "@t3tools/client-runtime/kin/kinClearChat";
 import { useAtomValue } from "@effect/atom-react";
@@ -163,6 +162,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip"
 import { Spinner } from "../components/ui/spinner";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { cn } from "../lib/utils";
+import { useKinChatCovered } from "./kinChatCovered";
 import { useKinPageVisible } from "./KinSinceLookedLine";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useKinReplyRetry } from "@t3tools/client-runtime/kin/react/kinReplyRetryHooks";
@@ -773,6 +773,14 @@ function KinChatFeed(props: {
   dayStart.setHours(0, 0, 0, 0);
   const viewerMemberId = kinViewerMemberId(props.members, props.viewer.personId);
   const [heldLine, setHeldLine] = useState<KinNewLineHold | null>(null);
+  const covered = useKinChatCovered();
+  const [wasCovered, setWasCovered] = useState(covered);
+  if (covered !== wasCovered) {
+    setWasCovered(covered);
+    // Back from the main view, what came while it covered the chat is new, as on opening it.
+    const latest = kinLatestReadableSeq(live.messages, live.presence);
+    if (!covered && heldLine !== null && latest > heldLine.upTo) setHeldLine(null);
+  }
   const newLine = kinNextNewLineHold(
     heldLine,
     props.chatId,
@@ -804,7 +812,6 @@ function KinChatFeed(props: {
     readOnly: props.readOnly !== null,
     newLine,
     waiting: props.waiting,
-    linkedInWords: kinLinkedInWords,
     recentSince: allHeld ? null : (recentCut?.since ?? null),
     recentUpTo: recentCut?.upTo ?? null,
   });
@@ -814,6 +821,28 @@ function KinChatFeed(props: {
   useEffect(() => {
     if (echoedKey !== "") kinOutbox.forgetEchoed(new Set(echoedKey.split("\n")));
   }, [echoedKey]);
+  const hasWaitingRefusal = outbox.some(
+    (entry) => entry.state === "waiting" && entry.refusal !== undefined,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settles a refused send once a later live stream read doesn't carry it
+  useEffect(() => {
+    if (!props.chat.live || !hasWaitingRefusal || props.chat.savedAt === null) return;
+    const readAt = new Date(props.chat.savedAt);
+    if (Number.isNaN(readAt.getTime())) return;
+    const ids = new Set<string>();
+    for (const message of streamed.messages) {
+      if (message.clientMessageId !== undefined && message.clientMessageId !== null)
+        ids.add(message.clientMessageId);
+    }
+    void kinOutbox.settleUnseen(props.environmentId, props.chatId, ids, readAt);
+  }, [
+    props.environmentId,
+    props.chatId,
+    props.chat.live,
+    props.chat.savedAt,
+    hasWaitingRefusal,
+    streamed.messages,
+  ]);
   const replyRetry = useKinReplyRetry(
     kinClient.retryReply,
     appAtomRegistry,
@@ -884,7 +913,8 @@ function KinChatFeed(props: {
   };
 
   const { connected, unread } = props;
-  const focused = useKinPageVisible();
+  // Under the main view the chat is mounted but unseen, so nothing in it is read.
+  const focused = useKinPageVisible() && !covered;
   const markRead = (seq: number) =>
     runKinCommand(appAtomRegistry, kinClient.markRead, {
       environmentId: props.environmentId,
@@ -1176,7 +1206,6 @@ function KinChatFeed(props: {
           <KinReplyFooter
             standalone
             message={item.message}
-            buttons={item.buttons}
             environmentId={props.environmentId}
             orgId={props.orgId}
             connected={props.connected}

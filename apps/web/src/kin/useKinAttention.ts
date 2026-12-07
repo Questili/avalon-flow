@@ -7,7 +7,9 @@ import { kinWorkLiveAtom } from "./useKinWork";
 
 export const {
   useKinAttention,
+  useKinAttentionRead,
   useKinOpen,
+  useKinOpenRead,
   useKinInboxShown,
   useKinTasksNeedsYou,
   useKinAttentionHandle,

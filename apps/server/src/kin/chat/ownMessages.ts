@@ -37,7 +37,7 @@ const everAnswered = (sql: SqlClient.SqlClient) => sql`EXISTS (SELECT 1 FROM kin
       AND r.answered_seq >= m.seq)`;
 
 /** Someone is in `m`'s chat now to read it. */
-export const someoneThere = (sql: SqlClient.SqlClient) => sql`EXISTS (SELECT 1
+const someoneThere = (sql: SqlClient.SqlClient) => sql`EXISTS (SELECT 1
     FROM kin_chat_members p WHERE p.org_id = m.org_id AND p.chat_id = m.chat_id
       AND p.principal_kind = 'person' AND p.left_at IS NULL)`;
 
@@ -56,10 +56,9 @@ const onlyOwnOpenQuestion = (sql: SqlClient.SqlClient) => sql`NOT EXISTS (SELECT
 
 /**
  * Message `m` is one its agent may still take back: its own posted words, with no card but its
- * own open question, that no person has ever answered. The turn's list, the review sweep and both
- * tools read this one rule; replace further takes no card at all.
+ * own open question, that no person has ever answered. The turn's list and both tools read this rule. Replacing takes no card.
  */
-export const amendable = (sql: SqlClient.SqlClient) => sql`m.author_kind = 'agent'
+const amendable = (sql: SqlClient.SqlClient) => sql`m.author_kind = 'agent'
   AND m.status = 'posted' AND m.silent = 0 AND m.kind = 'text' AND ${wordsOnly(sql)}
   AND ${onlyOwnOpenQuestion(sql)} AND NOT ${everAnswered(sql)}`;
 

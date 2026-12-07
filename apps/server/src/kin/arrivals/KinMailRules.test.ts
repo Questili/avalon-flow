@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- the source-level boundary guard scans this checkout.
+import { withWorkLimitsForTest, workLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -30,6 +31,8 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as EventQueue from "../lead/KinEventQueue.ts";
+import { mailLine } from "../pulse/outside.ts";
+import { wakePlaybookMail } from "./rulePlaybook.ts";
 import { turnAudience, turnChat } from "../lead/Audience.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { DAY_MS, MINUTE_MS } from "../durations.ts";
@@ -123,6 +126,7 @@ const sqlLayer = makeMigratedSqliteLayer();
 const chats = ChatHub.layer.pipe(Layer.provideMerge(ChatRepository.layer));
 const rulesWithQueue = MailRules.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(verifiedHeaders, EventQueue.layer, chats)),
+  Layer.provideMerge(workLimitsForTest(true)),
 );
 const fixture = rulesWithQueue.pipe(Layer.provideMerge(sqlLayer));
 
@@ -154,6 +158,41 @@ const seed = Effect.fn("KinMailRulesTest.seed")(function* () {
       ('org', 'own', 'google', 'Own', 'builtin', 'gmail.googleapis.com', 'oauth', 'closed', 'active', 1, 1, 'meera')`;
   return sql;
 });
+
+it.effect.each([false, true])("per-poll playbook mail limits enabled = %s", (limited) =>
+  Effect.gen(function* () {
+    yield* seed();
+    const at = 1_000;
+    const matches = ["unknown_person", "automated_notice"].flatMap((mailClass) =>
+      Array.from({ length: 4 }, (_, index) => {
+        const threadId = `${mailClass}-${index}`;
+        return {
+          mailClass,
+          arrivalId: threadId,
+          domain: "finance" as const,
+          line: {
+            ...mailLine("Mail", null, {
+              receivedBy: null,
+              threadId,
+              date: iso(at),
+              from: `sender-${index}@mail.example`,
+              subject: "A fixture update",
+            }),
+            matched: "fixture",
+          },
+        };
+      }),
+    );
+    const woke = yield* wakePlaybookMail(orgId, at, matches);
+    const expected = limited ? 3 : 4;
+    for (const mailClass of ["unknown_person", "automated_notice"])
+      assert.lengthOf(
+        woke.filter((entry) => entry.lineId.startsWith(mailClass)),
+        expected,
+      );
+    assert.deepStrictEqual(yield* wakePlaybookMail(orgId, at, matches), []);
+  }).pipe(withWorkLimitsForTest(limited), Effect.provide(fixture)),
+);
 
 it.effect(
   "checks owner level inside every call and refuses to act on changed words or filters",
@@ -297,7 +336,7 @@ it.effect("lists only recently removed rules and reads history after mailbox rem
   }).pipe(Effect.provide(fixture)),
 );
 
-it.effect("applies a changed cap to the next matching mail and keeps held mail held", () =>
+it.effect.each([true, false])("mail rule cap enabled = %s", (limited) =>
   Effect.gen(function* () {
     const sql = yield* seed();
     const rules = yield* MailRules.KinMailRules;
@@ -335,11 +374,23 @@ it.effect("applies a changed cap to the next matching mail and keeps held mail h
       yield* sql`SELECT content_sha256, said_by, source_event, activation FROM kin_mail_rules`;
     yield* feed("first");
     const lower = yield* rules.setLimit(owners, { ...ref, monthlyCap: 1 });
-    assert.include(lower, { ...ref, monthlyCap: 1, fired: 1, atLimit: true, setterName: "Meera" });
+    assert.include(lower, {
+      ...ref,
+      monthlyCap: 1,
+      fired: 1,
+      atLimit: limited,
+      setterName: "Meera",
+    });
     yield* claim(KinWakeupId.make("01KA4Y3GD3FC3FR2A9G7K80JD4"));
     const firstRanAt = iso(yield* Clock.currentTimeMillis);
     assert.strictEqual((yield* rules.list(owners, { orgId })).rules[0]?.lastRanAt, firstRanAt);
     yield* feed("held");
+    if (!limited) {
+      const event = yield* claim(KinWakeupId.make("01KA4Y3GD3FC3FR2A9G7K80JD5"));
+      assert.strictEqual(event?._tag, "pulse");
+      assert.include((yield* rules.list(owners, { orgId })).rules[0], { fired: 2, atLimit: false });
+      return;
+    }
     assert.deepStrictEqual(
       yield* sql`SELECT rule, attempted, agent_id FROM kin_gate_hits
       WHERE org_id = ${orgId} ORDER BY rowid`,
@@ -389,7 +440,10 @@ it.effect("applies a changed cap to the next matching mail and keeps held mail h
       yield* sql`SELECT content_sha256, said_by, source_event, activation FROM kin_mail_rules`,
       before,
     );
-  }).pipe(Effect.provide(rulesWithQueue.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
+  }).pipe(
+    withWorkLimitsForTest(limited),
+    Effect.provide(rulesWithQueue.pipe(Layer.provideMerge(makeMigratedSqliteLayer()))),
+  ),
 );
 
 const withChats = rulesWithQueue.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
@@ -1012,7 +1066,7 @@ it.effect(
         FROM kin_events`,
         [{ agent_id: agentId, tag: "pulse", chat_id: chatId, rule_id: rule.ruleId, manual: 1 }],
       );
-    }).pipe(Effect.provide(sqlLayer)),
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(sqlLayer)),
 );
 
 it.effect.each([

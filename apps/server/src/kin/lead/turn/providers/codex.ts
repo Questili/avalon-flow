@@ -2,7 +2,6 @@ import { ThreadId } from "@t3tools/contracts";
 import type * as CodexClient from "effect-codex-app-server/client";
 import * as CodexRpc from "effect-codex-app-server/rpc";
 import * as CodexErrors from "effect-codex-app-server/errors";
-import type * as CodexSchema from "effect-codex-app-server/schema";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -20,10 +19,8 @@ type Json = Schema.Json;
 type Params = Readonly<Record<string, unknown>>;
 type Client = CodexClient.CodexAppServerClient["Service"];
 
-/** Kin's tools beyond its core, mounted apart so Codex defers them as Claude Code's ToolSearch does. */
-export const KIN_RARE_SERVER = "t3-code-rare";
-/** The MCP servers T3 mounts on a Codex thread; Kin's endpoint arrives as the first. */
-const T3_SERVERS = ["t3-code", "t3-code-direct", KIN_RARE_SERVER];
+/** The ordinary T3 mount carries Kin’s endpoint in a company-agent session. */
+const KIN_SERVER = "t3-code";
 
 /**
  * Codex's own tools and the user's Codex extensions that a Kin session never gets (codex-cli 0.169).
@@ -75,79 +72,21 @@ type Server = Readonly<Record<string, Json>>;
 const isServer = (value: Json | undefined): value is Server =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** Codex's up-front partition for models with search is independent of Claude's MCP markers. */
-export const CODEX_ALWAYS_LOADED = [
-  "kin_ask",
-  "kin_defer",
-  "kin_cancel",
-  "kin_react",
-  "kin_hand_off",
-  "kin_relay",
-  "memory_search",
-  "memory_read",
-  "memory_write",
-  "records_query",
-  "record_get",
-  "record_create",
-  "record_update",
-  "client_read",
-  "pulse_handle",
-  "docs_search",
-  "doc_read",
-  "doc_edit",
-  "doc_create",
-  "pulse_read",
-  "people_read",
-  "kin_leads",
-  "dates_query",
-  "touch_log",
-  "kin_recipes",
-  "kin_connection_tools",
-  "kin_connection_call",
-  "web_page",
-  "record_assign",
-  "deal_stages",
-  "money_summary",
-  "money_query",
-  "pipeline_read",
-  "kin_document",
-  "kin_issue",
-] as const;
-
-/**
- * A model with tool search (gpt-6.1) defers every MCP tool
- * unless its server says otherwise: Kin's endpoint shows only its core up front, and a second mount
- * of it, left deferred, serves everything else. Without search there is one mount, all up front.
- */
-const kinToolLoading = (config: Record<string, Json>, toolSearch: boolean) => {
-  const kin = config["mcp_servers.t3-code"];
-  if (!isServer(kin)) return;
-  if (!toolSearch) {
-    config["mcp_servers.t3-code"] = { ...kin, omit_tools_from: ["deferred"] };
-    return;
-  }
-  const core = [...CODEX_ALWAYS_LOADED];
-  const disabled = Array.isArray(kin.disabled_tools) ? kin.disabled_tools : [];
-  config["mcp_servers.t3-code"] = { ...kin, enabled_tools: core, omit_tools_from: ["deferred"] };
-  config[`mcp_servers.${KIN_RARE_SERVER}`] = { ...kin, disabled_tools: [...disabled, ...core] };
-};
-
 /** T3's MCP servers, calls approved (Kin's gate checks each); the user's own servers off by name. */
-const kinServersOnly = (
-  params: Params,
-  userServers: ReadonlyArray<string>,
-  toolSearch: boolean,
-) => {
+const kinServersOnly = (params: Params, userServers: ReadonlyArray<string>) => {
   const config = { ...(params.config as Readonly<Record<string, Json>> | null | undefined) };
-  kinToolLoading(config, toolSearch);
-  for (const name of T3_SERVERS) {
-    const server = config[`mcp_servers.${name}`];
-    // Codex asks before an MCP call outside full access; nobody answers on a Kin thread.
-    if (isServer(server))
-      config[`mcp_servers.${name}`] = { ...server, default_tools_approval_mode: "approve" };
-  }
-  const disabled = userServers
-    .filter((name) => !T3_SERVERS.includes(name))
+  // Codex defers per mount. Keep the MCP endpoint's fixed proxy toolbox available as direct calls,
+  // even on a model with its own tool search; no second mount widens or churns that toolbox.
+  const kin = config[`mcp_servers.${KIN_SERVER}`];
+  if (isServer(kin))
+    config[`mcp_servers.${KIN_SERVER}`] = {
+      ...kin,
+      omit_tools_from: ["code_mode", "deferred"],
+      default_tools_approval_mode: "approve",
+    };
+  delete config["mcp_servers.t3-code-direct"];
+  const disabled = [...new Set([...userServers, "t3-code-direct"])]
+    .filter((name) => name !== KIN_SERVER)
     .map((name) => [`mcp_servers.${name}.enabled`, false] as const);
   return { ...config, ...Object.fromEntries(disabled) };
 };
@@ -165,24 +104,6 @@ const searchThrough = (provider: string | undefined): Readonly<Record<string, Js
   provider === undefined || provider === "openai"
     ? {}
     : { [`model_providers.${provider}.supports_standalone_web_search`]: true };
-
-/**
- * A model Codex's catalog lacks gets Codex's fallback metadata, which has no tool search
- * (codex-cli 0.169), so a deferred tool would be out of its reach.
- */
-const listCatalog = Effect.fn("KinCodex.catalog")(function* (client: Client) {
-  const models = new Set<string>();
-  let cursor: string | null | undefined;
-  do {
-    const page: CodexSchema.V2ModelListResponse = yield* client.request("model/list", {
-      includeHidden: true,
-      ...(cursor ? { cursor } : {}),
-    });
-    for (const model of page.data) models.add(model.model);
-    cursor = page.nextCursor;
-  } while (cursor);
-  return models;
-});
 
 /** The env a Claude agent's session gets (`sessionEnvironment`), the signing `gh` first on PATH. */
 const shellEnvironment = (shell: KinShell) => ({
@@ -235,7 +156,7 @@ const threadParams = (params: Params, plan: KinSessionPlan, user: UserConfig) =>
       approvalPolicy: "never",
       sandbox: "read-only",
       config: {
-        ...kinServersOnly(params, user.servers, plan.toolSearch),
+        ...kinServersOnly(params, user.servers),
         ...CONFINED_CONFIG,
       },
     };
@@ -244,7 +165,7 @@ const threadParams = (params: Params, plan: KinSessionPlan, user: UserConfig) =>
     ...ASKING,
     sandbox: "danger-full-access",
     config: {
-      ...kinServersOnly(params, user.servers, plan.toolSearch),
+      ...kinServersOnly(params, user.servers),
       ...FULL_SESSION_CONFIG,
       ...searchThrough(user.provider),
       ...(plan.shell === undefined ? {} : shellEnvironment(plan.shell)),
@@ -476,10 +397,6 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
             userConfigs.set(cwd, found);
             return found;
           });
-          // A catalog that can't be read knows no model: every tool goes up front.
-          const catalog = yield* Effect.cached(
-            listCatalog(client).pipe(Effect.orElseSucceed(() => new Set<string>())),
-          );
           const seats = new Map<string, KinSessionPlan>();
           const starting = new Map<ThreadId, KinSessionPlan>();
           yield* client.handleServerNotification("thread/started", ({ thread }) =>
@@ -525,7 +442,6 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
                 cwd: cwd ?? undefined,
                 driver: DRIVER,
                 path: input.environment.PATH,
-                toolLookup: typeof params.model === "string" && (yield* catalog).has(params.model),
               })
               .pipe(
                 Effect.mapError(
@@ -583,7 +499,7 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
 /** Codex's built-ins by what they do (codex-cli 0.169); it has no page fetch or open sessions. */
 export const codex = {
   driver: DRIVER,
-  lookup: "provider",
+  lookup: "kin",
   turnContextBeside: false,
   instructionPlacement: "system",
   capabilities: {

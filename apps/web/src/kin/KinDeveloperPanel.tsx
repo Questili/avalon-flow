@@ -101,11 +101,16 @@ export function KinDeveloperSheet(props: {
         {panel === null ? null : (
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-4">
             <ServerChoice current={target.environmentId} />
+            {/* Controls first; the eight sections stay one row that scrolls sideways. */}
             <div className="flex items-start gap-2">
+              <Button size="xs" variant="outline" onClick={props.onRefresh}>
+                <RefreshCwIcon />
+                {PANEL.refresh}
+              </Button>
               <ToggleGroup
                 aria-label={PANEL.section}
                 variant="default"
-                className="min-w-0 flex-1 flex-wrap max-sm:hidden"
+                className="min-w-0 flex-1 flex-nowrap overflow-x-auto [scrollbar-width:thin] max-sm:hidden"
                 value={[panel.section]}
                 onValueChange={(values) => {
                   const section = kinDeveloperSection(values[0] ?? null);
@@ -113,7 +118,7 @@ export function KinDeveloperSheet(props: {
                 }}
               >
                 {KIN_DEVELOPER_SECTIONS.map((section) => (
-                  <Toggle key={section} value={section} size="sm">
+                  <Toggle key={section} value={section} size="sm" className="shrink-0">
                     {KIN_DEVELOPER_SECTION_COPY[section].label}
                   </Toggle>
                 ))}
@@ -140,10 +145,6 @@ export function KinDeveloperSheet(props: {
                   ))}
                 </SelectPopup>
               </Select>
-              <Button size="xs" variant="outline" onClick={props.onRefresh}>
-                <RefreshCwIcon />
-                {PANEL.refresh}
-              </Button>
             </div>
             {target.connected ? null : (
               <p role="status" className="rounded-md bg-muted px-3 py-2 text-xs text-foreground">

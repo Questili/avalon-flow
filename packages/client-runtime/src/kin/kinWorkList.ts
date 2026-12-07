@@ -17,6 +17,7 @@ import {
   type KinWorkRowMove,
   type KinWorkRows,
 } from "@t3tools/contracts";
+import type * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult, type Atom, type AtomRegistry } from "effect/reactivity";
 
@@ -664,21 +665,34 @@ export function createKinWorkFollowedRead(options: {
     input: KinWorkListInput,
   ) => Promise<AtomCommandResult<KinWorkListResult, unknown>>;
   readonly rows: () => KinWorkRows | null;
-  /** The rows to show for `input`; an empty list when the first read failed. */
-  readonly onChange: (records: ReadonlyArray<KinRecord>, input: KinWorkListInput) => void;
+  /**
+   * The rows to show for `input`; an empty list when the first read failed, with that failure's
+   * cause as `failed` (null once any read came back).
+   */
+  readonly onChange: (
+    records: ReadonlyArray<KinRecord>,
+    input: KinWorkListInput,
+    failed: Cause.Cause<unknown> | null,
+  ) => void;
 }) {
   const follow = kinWorkPageFollower(options.rows);
   let asked: KinWorkListInput | null = null;
   let shown: ReadonlyArray<KinRecord> | null = null;
+  let failed: Cause.Cause<unknown> | null = null;
   let generation = 0;
   const read = async (input: KinWorkListInput) => {
     const mine = ++generation;
     const result = await follow.read(input, options.read);
     if (mine !== generation) return;
     // A failed reread keeps what was shown; the stale notice says the page is behind.
-    if (AsyncResult.isSuccess(result)) shown = result.value.records;
-    else shown ??= [];
-    options.onChange(shown, input);
+    if (AsyncResult.isSuccess(result)) {
+      shown = result.value.records;
+      failed = null;
+    } else if (shown === null) {
+      shown = [];
+      failed = AsyncResult.isFailure(result) ? result.cause : null;
+    }
+    options.onChange(shown, input, failed);
   };
   return {
     /** Wants `input` as of a change to Work; reads only what the stream couldn't bring. */
@@ -694,8 +708,14 @@ export function createKinWorkFollowedRead(options: {
         caught.records.some((record, index) => record !== before[index])
       ) {
         shown = caught.records;
-        options.onChange(shown, input);
+        options.onChange(shown, input, failed);
       }
+    },
+    /** Reads `input` again after its first read failed (Try again). */
+    retry: () => {
+      if (asked === null) return;
+      shown = null;
+      void read(asked);
     },
     /** Stops caring about a read in flight; the next `update` reads afresh. */
     dispose: () => {

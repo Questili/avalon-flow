@@ -328,7 +328,7 @@ export const replayKinWakes = (
         .join("\n\n");
       pushContext(environment);
     } else {
-      // A seat with its own system prompt still hears which tools wait behind ToolSearch.
+      // A seat with its own system prompt still receives any deferred tool announcement.
       const deferredHere =
         firstWake && kinSeatOf(testCase) !== undefined ? base.deferredAnnouncement : undefined;
       const perTurn = [deferredHere, context, restoration].filter(Boolean).join("\n\n");

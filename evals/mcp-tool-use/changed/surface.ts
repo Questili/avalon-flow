@@ -52,7 +52,7 @@ const hashJson = (value: unknown) => hash(JSON.stringify(value) ?? "undefined");
 export const runnerHash = () => hash(graderSourcesForRun().join("\0"));
 
 /** The runner this file's part list was checked against. */
-export const REVIEWED_RUNNER = "ffcfc4cb4e7e7fc2";
+export const REVIEWED_RUNNER = "f4fd323323a906cf";
 
 export const CaseSurface = Schema.Struct({
   /** The case as run.json hashes it, and its first request as run.json hashes it. */
@@ -141,6 +141,7 @@ const PLACE_SOURCES = sources([
   "apps/server/src/kin/featureMap/placeTool.ts",
   "apps/server/src/kin/featureMap/places.ts",
 ]);
+const TOOL_EXPOSURE_SOURCE = sources(["apps/server/src/mcp/McpToolExposure.ts"]);
 const QUOTED_MESSAGE = /BEGIN QUOTE: (?:owner|co-owner|member human|guest human) message/;
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -186,6 +187,7 @@ export const laterParts = (testCase: McpToolUseCase, tools: ReadonlySet<string>)
     later["kin/connections/callArguments.ts"] = hash(CALL_ARGUMENTS_SOURCE + KIN_CALL_REFUSAL);
   // kin_place runs the matcher over the generated map, whether or not the case has mocks.
   if (tools.has("kin_place")) later["kin/featureMap/placeTool.ts"] = PLACE_SOURCES;
+  if (tools.has("tool_search")) later["mcp/McpToolExposure.ts"] = TOOL_EXPOSURE_SOURCE;
   if (tools.has("t3_theme_read")) later.THEME_GUIDE = hash(THEME_GUIDE);
   if (tools.has("request_secret")) later.SECRET_REQUEST_UNSAVED_NOTE = hashJson(unsavedSecretNote);
   if (tools.has("delegate_task") || tools.has("task_status"))

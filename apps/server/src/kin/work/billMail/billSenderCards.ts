@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../../agentWorkLimits.ts";
 import { formatKinWhen, KIN_TEXT_LOCALE, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -29,10 +30,13 @@ export const offer = Effect.fn("KinBillSenders.offerCards")(function* (
     Effect.gen(function* () {
       const zone = yield* ownerZone(orgId);
       const day = dayIn(now, zone);
-      const [posted] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_bill_senders
-      WHERE org_id = ${orgId} AND card_day = ${day}`;
-      const room = DAILY_CARDS - (posted?.count ?? 0);
-      if (room <= 0) return;
+      const limited = yield* agentWorkLimits;
+      const [posted] = limited
+        ? yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_bill_senders
+      WHERE org_id = ${orgId} AND card_day = ${day}`
+        : [];
+      const room = limited ? DAILY_CARDS - (posted?.count ?? 0) : -1;
+      if (limited && room <= 0) return;
       const candidates = yield* sql<{
         address: string;
         seenCount: number;

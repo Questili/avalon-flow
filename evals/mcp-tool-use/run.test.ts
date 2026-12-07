@@ -2117,7 +2117,7 @@ it.effect("answers kin_place without a mock in both layouts", () =>
       setup: { role: "top", world: { kinAgent: true, kinLead: true } },
       prompt: "Where do I do this?",
     };
-    const name = "mcp__t3-code__kin_place";
+    const name = "kin_place";
     for (const kinLayout of ["legacy", "session"] as const) {
       for (const [role, prompt] of [
         ["owner", testCase.prompt],
@@ -2128,8 +2128,8 @@ it.effect("answers kin_place without a mock in both layouts", () =>
         yield* answerToolCall(sample, runConfig, {
           type: "tool_use",
           id: "search",
-          name: "ToolSearch",
-          input: { query: `select:${name}` },
+          name: "mcp__t3-code__tool_search",
+          input: { query: name },
         });
         for (const [about, expectedIds] of [
           ["add an agent", ["agent-create"]],
@@ -2138,8 +2138,8 @@ it.effect("answers kin_place without a mock in both layouts", () =>
           const answer = yield* answerToolCall(sample, runConfig, {
             type: "tool_use",
             id: "place",
-            name,
-            input: { about },
+            name: "mcp__t3-code__tool_call",
+            input: { name, arguments: { about } },
           });
           const expected = findPlaces(about, role);
           assert.deepEqual(

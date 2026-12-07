@@ -1,4 +1,5 @@
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
 import { assert, it, vi } from "@effect/vitest";
 import {
@@ -76,7 +77,6 @@ import {
 import * as Kin from "../layer.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as LeadDocs from "../work/leadDocs.ts";
-import * as ChatWake from "../lead/ChatWake.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as LeadDelivery from "../lead/LeadDelivery.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -231,11 +231,12 @@ const tool = (
   ordinal: number,
   name: string,
   runId: RunId,
+  input: unknown = {},
 ): OrchestrationV2TurnItem => ({
   ...base(id, ordinal, runId),
   type: "dynamic_tool",
   toolName: name,
-  input: {},
+  input,
 });
 const failure = (
   id: string,
@@ -596,7 +597,7 @@ it.effect.each(["messages", "characters"] as const)(
         (yield* posted).map((row) => row.body),
         [...earlier, ...reply],
       );
-    }).pipe(Effect.provide(layer)),
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
 it.effect("drops only exact repeated paragraphs across held segments", () =>
@@ -623,11 +624,7 @@ it.effect.each(["person asks", "person asks live", "person reads", "trigger asks
   (scenario) =>
     Effect.gen(function* () {
       const { fake, runId, complete, posted, chats, identity, owner, wakeupId, chatId, services } =
-        yield* setup(
-          scenario === "trigger asks"
-            ? { event: WAKE_KINDS.resume.event! }
-            : { ask: "Are we ready to ship?" },
-        );
+        yield* setup(scenario === "trigger asks" ? {} : { ask: "Are we ready to ship?" });
       const lead = Option.getOrThrow(
         yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
       );
@@ -686,6 +683,82 @@ it.effect.each(["person asks", "person asks live", "person reads", "trigger asks
           ],
         );
       }
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "keeps text before a proxied kin_ask visible and shows each proxied tool's own presence line",
+  () =>
+    Effect.gen(function* () {
+      const { fake, runId, complete, posted, owner, wakeupId, services, direct } = yield* setup({
+        ask: "Ship it or wait?",
+      });
+      const chats = Context.get(services, KinChatService);
+      const identity = Context.get(services, KinIdentity);
+      const presence = Context.get(services, KinPresence);
+      const lead = Option.getOrThrow(
+        yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+      );
+      yield* chats.ask(lead, {
+        chatId: direct.chatId,
+        clientMessageId: "proxied-route-question",
+        question: "Which route should we choose?",
+        options: [{ label: "North" }, { label: "South" }],
+      });
+      const answer = "The inventory is ready. We can ship the first batch today.";
+      const last = "Pick one below.";
+      const proxiedDoc = tool("doc", 1, "mcp__t3-code__tool_call", runId, {
+        name: "doc_create",
+        arguments: { title: "Batch plan" },
+      });
+      const proxiedMail = tool("mail", 2, "mcp__t3-code__tool_call", runId, {
+        name: "kin_connection_call",
+        arguments: { connection: "google", tool: "mail_send" },
+      });
+      const proxiedAsk = tool("ask", 4, "mcp__t3-code__tool_call", runId, {
+        name: "kin_ask",
+        arguments: { question: "Which route should we choose?" },
+      });
+      fake.items = [
+        proxiedDoc,
+        proxiedMail,
+        text("a", 3, answer, runId),
+        proxiedAsk,
+        text("b", 5, last, runId),
+      ];
+      const all = yield* Context.get(services, KinChatHub).subscribeAll;
+      const waitLabel = (expected: string) =>
+        all.pipe(
+          Stream.filter(
+            (event) => event.type === "presence.updated" && event.presence?.label === expected,
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped,
+        );
+      const docLine = yield* waitLabel("Making a doc");
+      yield* Queue.offer(fake.live, itemEvent({ ...proxiedDoc, status: "running" }));
+      yield* Fiber.join(docLine);
+      assert.deepStrictEqual(
+        presence.lines(owner.orgId, direct.chatId).map((line) => line.label),
+        ["Making a doc"],
+      );
+      const mailLine = yield* waitLabel("Writing an email");
+      yield* Queue.offer(fake.live, itemEvent({ ...proxiedMail, status: "running" }));
+      yield* Fiber.join(mailLine);
+      assert.deepStrictEqual(
+        presence.lines(owner.orgId, direct.chatId).map((line) => line.label),
+        ["Writing an email"],
+      );
+      const askLine = yield* waitLabel("Writing a question");
+      yield* Queue.offer(fake.live, itemEvent(text("a", 3, answer, runId)));
+      yield* Queue.offer(fake.live, itemEvent({ ...proxiedAsk, status: "running" }));
+      yield* Fiber.join(askLine);
+      yield* complete;
+      assert.deepStrictEqual((yield* posted).map((row) => row.body).filter(Boolean), [
+        answer,
+        last,
+      ]);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -2542,56 +2615,6 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "leaves no presence after an owner's reaction is queued during the wake-up and withdrawn",
-  () =>
-    Effect.gen(function* () {
-      const { fake, runId, complete, owner, services, chats, direct, posted, sql } = yield* setup({
-        ask: "What can you do?",
-      });
-      const all = yield* Context.get(services, KinChatHub).subscribeAll;
-      const presence = Context.get(services, KinPresence);
-      const lines = () => presence.lines(owner.orgId, direct.chatId);
-      // Mid-run, the lead is working; then its answer posts and the run ends.
-      yield* Queue.offer(fake.live, itemEvent(tool("t", 1, "mcp__kin__kin_journal", runId)));
-      fake.items = [
-        text("a", 2, "I keep track of your repos, start tasks and remind you of things.", runId),
-        tool("t2", 3, "Write", runId),
-      ];
-      yield* complete;
-      // Started once the ask is answered: the fixture's wake-up event lacks the dedupe key a real
-      // one has, so an earlier catch-up would queue the ask a second time.
-      yield* Layer.build(ChatWake.layer.pipe(Layer.provide(Layer.succeedContext(services))));
-      assert.deepStrictEqual(lines(), []);
-      assert.lengthOf(yield* posted, 1);
-      const [reply] = yield* sql<{ messageId: KinMessageId }>`SELECT message_id AS "messageId"
-        FROM kin_messages WHERE chat_id = ${direct.chatId} AND author_kind = 'agent' ORDER BY seq`;
-      const seen = (label: "Finishing something else" | null) =>
-        all.pipe(
-          Stream.filter(
-            (event) =>
-              event.type === "presence.updated" &&
-              (label === null ? event.presence === null : event.presence?.label === label),
-          ),
-          Stream.take(1),
-          Stream.runCollect,
-          Effect.forkScoped,
-        );
-      // While the wake-up still runs (its memory commit), the owner 👎s and withdraws it.
-      // The wake-up still runs, so the reaction waits behind it.
-      const shown = yield* seen("Finishing something else");
-      yield* chats.react(owner, { messageId: reply!.messageId, emoji: "👎", on: true });
-      assert.lengthOf(yield* Fiber.join(shown), 1);
-      const gone = yield* seen(null);
-      yield* chats.react(owner, { messageId: reply!.messageId, emoji: "👎", on: false });
-      assert.lengthOf(yield* Fiber.join(gone), 1);
-      assert.deepStrictEqual(lines(), []);
-      // Feedback such as ❤️ wakes nothing and shows nothing.
-      yield* chats.react(owner, { messageId: reply!.messageId, emoji: "❤️", on: true });
-      assert.deepStrictEqual(lines(), []);
-    }).pipe(Effect.provide(layer)),
-);
-
 it.effect("keeps a run that couldn't sign in out of the chat, and says so once per burst", () =>
   Effect.gen(function* () {
     const { fake, runId, bridge, owner, wakeupId, posted, chats, chatId, projectId, sql } =
@@ -3392,7 +3415,7 @@ it.effect(
         });
       for (const n of [1, 2, 3, 4, 5, 6, 7]) yield* send(n);
       assert.include(yield* send(8).pipe(Effect.flip), { reason: "limit" });
-    }).pipe(Effect.provide(layer)),
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
 it.effect.each([
@@ -3540,31 +3563,139 @@ it.effect.each([
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each([
-  { ask: "Thanks, that's all for today.", rescues: 0, expected: [] },
-  {
-    ask: "Did the deploy finish?",
-    rescues: 1,
-    expected: ["system:Ada didn't reply."],
-  },
-])(
-  "a lead's 👍 is its reply only when the owner asked nothing (%#)",
-  ({ ask, rescues, expected }) =>
+it.effect.each(["source", "another message"] as const)(
+  "a reaction-only reply to the %s ends the turn",
+  (target) =>
     Effect.gen(function* () {
-      const { identity, chats, owner, wakeupId, message, complete, fake, posted } = yield* setup({
-        ask,
-      });
+      const {
+        identity,
+        services,
+        chats,
+        owner,
+        wakeupId,
+        chatId,
+        message,
+        complete,
+        fake,
+        posted,
+        sql,
+      } = yield* setup({ ask: "Did the shipment arrive?" });
       const lead = Option.getOrThrow(
         yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
       );
-      yield* chats.react(lead, { messageId: message!.messageId, emoji: "👍", on: true });
+      const reactedTo =
+        target === "source"
+          ? message!
+          : (yield* chats.notice({
+              orgId: owner.orgId,
+              chatId,
+              audience: "chat",
+              messageId: KinMessageId.make("shipment-update"),
+              body: "The delivery arrived.",
+            })).message;
+      const before = yield* posted;
+      const reaction = yield* Context.get(services, KinLevelGate).react(lead, {
+        chatId,
+        messageId: reactedTo.messageId,
+        emoji: "👍",
+      });
       yield* complete;
-      assert.strictEqual(fake.rescues, rescues);
-      assert.deepStrictEqual(
-        (yield* posted).map((row) => `${row.authorKind}:${row.body}`),
-        expected,
+      assert.strictEqual(fake.rescues, 0);
+      assert.deepStrictEqual(yield* posted, before);
+      assert.deepStrictEqual(Context.get(services, KinPresence).lines(owner.orgId, chatId), []);
+      assert.strictEqual(yield* endingOf(sql, wakeupId), "reacted");
+      assert.deepInclude(
+        (yield* chats.history(owner, {
+          chatId,
+          beforeSeq: reactedTo.seq + 1,
+          limit: 5,
+        })).reactions ?? [],
+        reaction,
       );
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a reaction-only ending leaves a question steered mid-turn for the next claim", () =>
+  Effect.gen(function* () {
+    const {
+      identity,
+      services,
+      chats,
+      owner,
+      wakeupId,
+      chatId,
+      message,
+      complete,
+      fake,
+      runId,
+      bridge,
+      sql,
+      posted,
+    } = yield* setup({ ask: "Did the shipment arrive?" });
+    const lead = Option.getOrThrow(
+      yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+    );
+    yield* Context.get(services, KinLevelGate).react(lead, {
+      chatId,
+      messageId: message!.messageId,
+      emoji: "👍",
+    });
+
+    const later = yield* chats.send(owner, {
+      chatId,
+      body: "Which dock did it arrive at?",
+      clientMessageId: "later-question",
+    });
+    assert.strictEqual(later.author._tag, "human");
+    const queue = Context.get(services, KinEventQueue.KinEventQueue);
+    const eventId = KinEventId.make("later-question");
+    yield* queue.enqueue({
+      _tag: "chat.message",
+      orgId: owner.orgId,
+      agentId,
+      eventId,
+      dedupeKey: eventId,
+      receivedAt: DateTime.makeUnsafe(later.createdAt),
+      provenance: later.author,
+      chatId,
+      messageId: later.messageId,
+    });
+    const events = yield* queue.steer({ orgId: owner.orgId, agentId, wakeupId });
+    assert.deepStrictEqual(
+      events.map((one) => one.eventId),
+      [eventId],
+    );
+    yield* bridge.steered(owner.orgId, wakeupId, { n: 1, eventIds: [eventId] });
+    fake.items = [steered("later", 1, wakeupId, runId)];
+
+    yield* complete;
+    yield* queue.finish({ orgId: owner.orgId, wakeupId, status: "completed" });
+    assert.strictEqual(yield* endingOf(sql, wakeupId), "reacted");
+    assert.strictEqual(fake.rescues, 0);
+    assert.deepStrictEqual(yield* posted, []);
+    assert.deepStrictEqual(
+      yield* sql`SELECT state, replied_at IS NOT NULL AS replied
+        FROM kin_events WHERE org_id = ${owner.orgId} ORDER BY event_id`,
+      [
+        { state: "done", replied: 1 },
+        { state: "queued", replied: 0 },
+      ],
+    );
+
+    const next = yield* Effect.scoped(
+      queue.claim({
+        orgId: owner.orgId,
+        agentId,
+        wakeupId: KinWakeupId.make("follow-up-turn"),
+        model: "test-model",
+      }),
+    ).pipe(Effect.forkChild);
+    yield* TestClock.adjust("20 seconds");
+    assert.deepStrictEqual(
+      (yield* Fiber.join(next)).map((one) => one.eventId),
+      [eventId],
+    );
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each([
@@ -3798,17 +3929,6 @@ const WAKE_KINDS: Record<KinEvent["_tag"] | "hand-over", WakeCase> = {
         chatId: direct,
         batchId: "b-1",
         bills: ["a".repeat(64)],
-      })),
-  },
-  resume: {
-    owed: false,
-    event: () =>
-      Effect.succeed((base) => ({
-        ...base,
-        _tag: "resume",
-        provenance: { _tag: "system" },
-        pausedAt: base.receivedAt,
-        expired: { count: 0, events: [] },
       })),
   },
 };
@@ -4127,7 +4247,7 @@ it.effect.each(["hand-over", "record.changed", "task.finished", "github"] as con
         wake.owed ? [`agent:${reply}`] : [],
       );
       assert.strictEqual(fake.rescues, 0);
-    }).pipe(Effect.provide(layer)),
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
 it.effect("a reply Kin refused is not an answer: the owner sees that none came", () =>
@@ -4299,7 +4419,7 @@ it.effect.each([
       yield* complete;
       assert.strictEqual((yield* posted).at(-1)?.body, reply);
     }
-  }).pipe(Effect.provide(layer)),
+  }).pipe(withWorkLimitsForTest(scenario === "limit"), Effect.provide(layer)),
 );
 
 it.effect("an update refused for a reason Kin didn't give reads the agent's own fallback", () =>

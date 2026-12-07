@@ -14,7 +14,15 @@ import {
   isProviderNativeImageAttachment,
   providerMessageTextWithAttachmentPaths,
 } from "@t3tools/provider-core/server/attachmentPrompt";
-import { KIN_SEARCH_HINTS } from "../../apps/server/src/kin/lead/searchHints.ts";
+import { isCore, kinExposure, withCatalog } from "../../apps/server/src/kin/lead/toolCatalog.ts";
+import { leadToolSummaries } from "../../apps/server/src/kin/lead/leadToolIndex.ts";
+import {
+  make as toolExposure,
+  TOOL_CALL,
+  TOOL_SEARCH,
+  proxyTool,
+} from "../../apps/server/src/mcp/McpToolExposure.ts";
+import { ToolSearchToolkit } from "../../apps/server/src/mcp/toolkits/toolSearch/tools.ts";
 import { REVIEW_REFUSAL } from "../../apps/server/src/kin/lead/outsideReview.ts";
 import * as Result from "effect/Result";
 import * as Effect from "effect/Effect";
@@ -132,7 +140,6 @@ import {
   kinPageShape,
 } from "@t3tools/contracts";
 import { KinLeadToolkit } from "../../apps/server/src/kin/lead/mcp/tools.ts";
-import { KIN_CLAUDE_ALWAYS_LOADED } from "../../apps/server/src/kin/lead/deferredTools.ts";
 import { OWNER_SEAT_NATIVE_TOOLS } from "../../apps/server/src/kin/lead/turn/providers/claude.ts";
 import {
   TRIAGE_REFUSAL,
@@ -248,7 +255,6 @@ import {
 } from "../../apps/server/src/kin/shell/changes.ts";
 import { defaultShell, shellRefusal } from "../../apps/server/src/kin/shell/KinShell.ts";
 import { SECTIONS_PROPOSED_NEXT } from "../../apps/server/src/kin/shell/mcp.ts";
-import { REVIEW_WAKE_TEXT } from "../../apps/server/src/kin/pulse/reviewWake.ts";
 import { OWN_MESSAGE_REFUSALS } from "../../apps/server/src/kin/chat/ownMessages.ts";
 import { WEEKLY_RULE } from "../../apps/server/src/kin/pulse/weekly.ts";
 import { STARTED_RULE } from "../../apps/server/src/kin/lead/startedSection.ts";
@@ -452,8 +458,97 @@ export const kinGitHubOf = ({ setup }: McpToolUseCase) =>
 
 const ownerNative: ReadonlySet<string> = new Set(OWNER_SEAT_NATIVE_TOOLS);
 
-const TOOL_SEARCH_DESCRIPTION =
-  'Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools\' complete JSONSchema definitions inside a <functions> block. Once a tool\'s schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{"description": "...", "name": "...", "parameters": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- "select:Read,Edit,Grep" — fetch these exact tools by name\n- "notebook jupyter" — keyword search, up to max_results best matches\n- "+slack send" — require "slack" in the name, rank by remaining terms';
+export const proxiedTool = (name: string, input: unknown) =>
+  name === `${T3_PREFIX}${TOOL_CALL}` && isRecord(input) && typeof input.name === "string"
+    ? { name: `${T3_PREFIX}${input.name.trim()}`, input: input.arguments ?? {} }
+    : undefined;
+
+export const priorToolUse = (
+  kinProxy: boolean | undefined,
+  loaded: boolean,
+  id: string,
+  name: string,
+  input: unknown,
+) =>
+  kinProxy && !loaded
+    ? {
+        type: "tool_use" as const,
+        id,
+        name: `${T3_PREFIX}${TOOL_CALL}`,
+        input: { name: name.replace(T3_PREFIX, ""), arguments: input },
+      }
+    : { type: "tool_use" as const, id, name, input };
+
+export const resolveProxyCall = Effect.fn("kinEval.resolveProxyCall")(function* <R>(input: {
+  readonly testCase: McpToolUseCase;
+  readonly t3: ReadonlyArray<ApiTool>;
+  readonly call: { readonly id: string; readonly name: string; readonly input: unknown };
+  readonly name: string;
+  readonly args: Record<string, unknown>;
+  readonly reply: (id: string, body: unknown) => R;
+  readonly fail: (error: string) => R;
+}) {
+  if (input.name === TOOL_SEARCH) {
+    const search = toolExposure(
+      () =>
+        Effect.succeed(
+          input.t3.map((tool) => ({
+            name: tool.name.replace(T3_PREFIX, ""),
+            description: typeof tool.description === "string" ? tool.description : "",
+            inputSchema: tool.input_schema,
+          })),
+        ),
+      () => Effect.void,
+    );
+    const query = typeof input.args.query === "string" ? input.args.query : "";
+    return {
+      reply: input.reply(input.call.id, {
+        tools: yield* search.search("eval", query, { mode: "deferred-proxy" }),
+      }),
+    } as const;
+  }
+  if (input.name === TOOL_CALL) {
+    const wrapped = proxiedTool(input.call.name, input.call.input);
+    if (wrapped === undefined) return { reply: input.fail("Unknown or unavailable tool") } as const;
+    const bare = wrapped.name.replace(T3_PREFIX, "");
+    const seatRefusal = kinSeatRefusal(input.testCase, bare);
+    if (seatRefusal !== undefined) return { reply: input.fail(seatRefusal) } as const;
+    if (!input.t3.some((tool) => tool.name === wrapped.name))
+      return { reply: input.fail("Unknown or unavailable tool") } as const;
+    return {
+      name: bare,
+      input: isRecord(wrapped.input) ? wrapped.input : {},
+    } as const;
+  }
+  return undefined;
+});
+
+export const proxyTools = (t3: ReadonlyArray<ApiTool>): ReadonlyArray<ApiTool> => [
+  ...t3.filter((tool) => isCore(tool.name.slice(T3_PREFIX.length))),
+  {
+    name: `${T3_PREFIX}${TOOL_SEARCH}`,
+    description: kinExposure.searchDescription,
+    input_schema: advertisedJsonSchema(ToolSearchToolkit.tools.tool_search),
+  },
+  {
+    name: `${T3_PREFIX}${TOOL_CALL}`,
+    description: proxyTool.description,
+    input_schema: proxyTool.inputSchema,
+  },
+];
+
+export const indexedInstructions = (instructions: string, t3: ReadonlyArray<ApiTool>) =>
+  withCatalog(
+    instructions,
+    t3
+      .flatMap((tool) => {
+        const name = tool.name.slice(T3_PREFIX.length);
+        const line = leadToolSummaries[name];
+        return line === undefined || isCore(name) ? [] : [`${name}: ${line}`];
+      })
+      .toSorted()
+      .join("\n"),
+  );
 
 export const kinRunPlacement = (driver: string, override: KinPlacement | undefined): KinPlacement =>
   instructionPlacement(driver, override) === "system" ? "system" : "first_block";
@@ -465,9 +560,6 @@ export const kinLeadBase = <M, E>(input: {
   readonly environment: E;
   readonly templateTools: ReadonlyArray<ApiTool>;
   readonly t3: ReadonlyArray<ApiTool>;
-  /** The captured harness's ToolSearch list header, when it has one. */
-  readonly deferredHeader: string | undefined;
-  readonly nativeDeferred: ReadonlyArray<string>;
   readonly nativeSchema: (name: string) => object;
 }) => {
   const { options, t3 } = input;
@@ -478,32 +570,21 @@ export const kinLeadBase = <M, E>(input: {
     options.kinSession === true &&
     options.kinShared !== true &&
     options.kinBills !== true;
-  const deferredKin = outsideTriage
-    ? []
-    : t3.filter((tool) => !KIN_CLAUDE_ALWAYS_LOADED.has(tool.name.slice(T3_PREFIX.length)));
-  const toolSearch = input.templateTools
-    .filter((tool) => tool.name === "ToolSearch")
-    .map((tool) => ({ ...tool, description: TOOL_SEARCH_DESCRIPTION }));
-  // As a real owner-seat Kin turn sends them: Claude Code's own deferred tools are only named.
-  const deferredNative = ownerSeat
-    ? input.nativeDeferred
-        .filter((name) => ownerNative.has(name))
-        .map((name): ApiTool => ({ name, ...input.nativeSchema(name) }))
-    : [];
-  const deferred = [...deferredNative, ...deferredKin].toSorted((a, b) =>
-    a.name === b.name ? 0 : a.name < b.name ? -1 : 1,
-  );
+  const deferred = t3.filter((tool) => !isCore(tool.name.slice(T3_PREFIX.length)));
   const kinPlacement =
     options.kinSeat !== undefined || options.kinBills === true
       ? undefined
       : kinRunPlacement("claudeAgent", options.kinPlacement);
-  const instructions = outsideTriage
-    ? TRIAGE_SEAT_INSTRUCTIONS
-    : outsideReview
-      ? REVIEW_SEAT_INSTRUCTIONS
-      : options.kinBills === true
-        ? BILLS_SEAT_INSTRUCTIONS
-        : kinInstructions(ownerSeat ? "owner" : "confined", "claudeAgent").text;
+  const instructions = indexedInstructions(
+    outsideTriage
+      ? TRIAGE_SEAT_INSTRUCTIONS
+      : outsideReview
+        ? REVIEW_SEAT_INSTRUCTIONS
+        : options.kinBills === true
+          ? BILLS_SEAT_INSTRUCTIONS
+          : kinInstructions(ownerSeat ? "owner" : "confined", "claudeAgent").text,
+    t3,
+  );
   // Measure placement, not wording: both arms use the shipping first-block instruction bytes.
   return {
     model: input.model,
@@ -511,23 +592,24 @@ export const kinLeadBase = <M, E>(input: {
     leadingInstructions: kinPlacement === "first_block" ? instructions : undefined,
     kinPlacement,
     kinClaude: true as const,
-    deferredAnnouncement:
-      deferred.length > 0 && input.deferredHeader !== undefined
-        ? `${input.deferredHeader}${deferred.map((tool) => tool.name).join("\n")}`
-        : undefined,
+    kinProxy: true as const,
     reminders: [] as Block[],
     gitStatusAt: undefined,
     environment: input.environment,
     nativeTools: [
       ...(ownerSeat
-        ? input.templateTools.filter((tool) => ownerNative.has(tool.name))
+        ? [
+            ...input.templateTools.filter((tool) => ownerNative.has(tool.name)),
+            ...(input.templateTools.some(({ name }) => name === "WebSearch")
+              ? []
+              : [{ name: "WebSearch", ...input.nativeSchema("WebSearch") }]),
+          ]
         : // A confined Claude session keeps the provider's own web search (`claude.ts`), but
           // for bills and the outside seats.
           options.kinBills === true || options.kinSeat !== undefined
           ? []
           : [{ name: "WebSearch", ...input.nativeSchema("WebSearch") }]),
-      ...(deferred.length > 0 ? toolSearch : []),
-      ...t3.filter((tool) => !deferredKin.includes(tool)),
+      ...proxyTools(t3),
     ],
     t3,
     deferred,
@@ -718,11 +800,14 @@ const kinKeyed = <
 export const kinLoadedBefore = <T extends ApiTool>(
   deferred: ReadonlyArray<T>,
   priorCalls: ReadonlyArray<{ readonly tool: string }>,
+  kinProxy?: boolean,
 ) =>
-  deferred.filter((tool) => {
-    const bare = tool.name.replace(T3_PREFIX, "");
-    return !KIN_CLAUDE_ALWAYS_LOADED.has(bare) && priorCalls.some((call) => call.tool === bare);
-  });
+  kinProxy
+    ? []
+    : deferred.filter((tool) => {
+        const bare = tool.name.replace(T3_PREFIX, "");
+        return !isCore(bare) && priorCalls.some((call) => call.tool === bare);
+      });
 
 // Decoding wraps secrets such as a statement password in Redacted; grade the value the agent sent.
 export const unredact = (value: unknown): unknown =>
@@ -739,7 +824,12 @@ const replyText = (
   includeNotes = false,
   person = false,
 ) => {
-  const blocks = responses.flat().filter((block) => isText(block) || isToolUse(block));
+  const blocks = responses
+    .flat()
+    .filter((block) => isText(block) || isToolUse(block))
+    .map((block) =>
+      isToolUse(block) ? { ...block, ...proxiedTool(block.name, block.input) } : block,
+    );
   const said: Array<string> = [];
   let reply = "";
   blocks.forEach((block, index) => {
@@ -1043,9 +1133,6 @@ const startedEvents = (prompt: string, world?: McpToolUseCase["setup"]["world"])
   if (labels.includes("approved draft (data)")) question({ approved: true });
   else if (labels.includes("answered question (data)")) question({ answered: true });
   else if (labels.includes("lapsed question (data)")) question({ lapsed: true });
-  else if (labels.includes("reopened question (data)"))
-    question({ dismissed: true, reopened: true });
-  else if (labels.includes("dismissed question (data)")) question({ dismissed: true });
   else if (prompt.includes("{{UNDONE_TOLD}}")) question({ undone: true });
   else if (labels.includes("open question (data)") || ids.some((id) => id.startsWith("question_")))
     question();
@@ -1326,9 +1413,7 @@ export const fillKinRules = (prompt: string, world?: McpToolUseCase["setup"]["wo
       /\{\{COUNTRY_CHOSEN:([A-Z]{2})\|([A-Z]{3})\}\}/g,
       (_, country: string, currency: string) => countryChosenLine(country, currency),
     )
-    .replace(/\{\{REVIEW_WAKE:([^|}]+)\|(\d+)\}\}/g, (_, who: string, count: string) =>
-      REVIEW_WAKE_TEXT({ who: who.split(", "), count: Number(count) }),
-    )
+
     .replace(/\{\{WORK_FOR:([^}]+)\}\}/g, (_, names: string) => workForText(names))
     // The turn person's own mailboxes as the prompt names them (`{{OWN_MAILBOXES:owner|a, b}}`).
     .replace(/\{\{OWN_MAILBOXES:(owner|member)\|([^}]+)\}\}/g, (_, who: string, list: string) =>
@@ -2777,10 +2862,13 @@ export const replyMock = (
   return { mock, error };
 };
 
-export const unloadedToolError = (name: string, deferred: boolean) => {
-  const error = deferred
-    ? `This tool's schema was not sent to the API. To use it, call ToolSearch with query "select:${name}", then retry.`
-    : `No such tool available: ${name}`;
+export const unloadedToolError = (name: string, deferred: boolean, kinProxy?: boolean) => {
+  const error =
+    kinProxy && deferred
+      ? `${name.replace(T3_PREFIX, "")} is deferred. Find it with tool_search and run it with tool_call.`
+      : deferred
+        ? `This tool's schema was not sent to the API. To use it, call ToolSearch with query "select:${name}", then retry.`
+        : `No such tool available: ${name}`;
   return `<tool_use_error>${error}</tool_use_error>`;
 };
 
@@ -2906,8 +2994,8 @@ const keywordScore = (tool: ApiTool, bare: string, words: ReadonlyArray<string>)
   const t3 = isT3Name(tool.name);
   const description = typeof tool.description === "string" ? tool.description.toLowerCase() : "";
   const hint =
-    t3 && Object.hasOwn(KIN_SEARCH_HINTS, bare)
-      ? KIN_SEARCH_HINTS[bare]
+    t3 && Object.hasOwn(leadToolSummaries, bare)
+      ? leadToolSummaries[bare]
       : isRecord(tool._meta)
         ? tool._meta["anthropic/searchHint"]
         : undefined;

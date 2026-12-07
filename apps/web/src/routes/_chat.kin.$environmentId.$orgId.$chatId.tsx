@@ -2,14 +2,14 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { KinChatView } from "../kin/KinChatView";
-import { KinSidePanel } from "../kin/KinSidePanel";
+import { KinChatWithPanel } from "../kin/KinSidePanel";
 import { validatedSearch } from "../kin/kinPlaces";
 
 function KinChatRoute() {
   const { environmentId, orgId, chatId } = Route.useParams();
   const { message } = Route.useSearch();
   return (
-    <div className="flex min-h-0 min-w-0 flex-1">
+    <KinChatWithPanel environmentId={environmentId as EnvironmentId} orgId={orgId}>
       <KinChatView
         // One mounted view per chat, so its feed state never carries over.
         key={`${environmentId}:${chatId}`}
@@ -18,8 +18,7 @@ function KinChatRoute() {
         chatId={chatId}
         message={message}
       />
-      <KinSidePanel environmentId={environmentId as EnvironmentId} orgId={orgId} />
-    </div>
+    </KinChatWithPanel>
   );
 }
 

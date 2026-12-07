@@ -13,11 +13,6 @@ import {
 } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinMessageSummary } from "@t3tools/client-runtime/kin/kinAttachments";
 import { kinTurnReceiptLine } from "@t3tools/client-runtime/kin/kinTurnReceipt";
-import {
-  KIN_REPLY_BUTTONS,
-  kinReplyFooterButtons,
-  type KinReplyButton,
-} from "@t3tools/client-runtime/kin/kinReplyButtons";
 import { kinCardDraws, KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { kinAskInPlace, kinAskRefStatus } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import {
@@ -48,9 +43,6 @@ import type { kinDeveloperHint } from "@t3tools/client-runtime/kin/kinDeveloper"
 import { KinDeveloperRowHint } from "./KinDeveloper";
 import { kinOutbox } from "./kinOutbox";
 import { openKinProfile } from "./KinProfileSheet";
-import { kinLinkedInWords } from "./kinLinkedInWords";
-import { useKinChatOpen } from "./KinSidePanel";
-import { kinRecordPlace } from "./kinPlaces";
 import {
   kinPageShape,
   KIN_REACTION_EMOJI,
@@ -68,6 +60,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react";
 import { FileTextIcon, MessagesSquareIcon, ReplyIcon, SmilePlusIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -463,10 +456,9 @@ function KinAskInPlaceCard(props: {
   );
 }
 
-/** Up to three buttons under an agent's reply, each opening what it named. */
+/** What an agent's turn changed, as one line under its reply. Names it opens are links in its words. */
 export function KinReplyFooter(props: {
   readonly message: KinMessage;
-  readonly buttons?: ReadonlyArray<KinReplyButton> | undefined;
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
   readonly connected: boolean;
@@ -474,108 +466,21 @@ export function KinReplyFooter(props: {
 }) {
   const { message } = props;
   const receipt = message.status === "deleted" ? null : kinTurnReceiptLine(message.turnChanges);
-  const buttons = props.buttons ?? kinReplyFooterButtons(message, [message], kinLinkedInWords);
-  if (buttons.length === 0 && receipt === null) return null;
+  if (receipt === null) return null;
   const content = (
-    <>
-      {buttons.length === 0 ? null : (
-        <KinReplyButtons
-          buttons={buttons}
-          environmentId={props.environmentId}
-          orgId={props.orgId}
-        />
-      )}
-      {receipt === null ? null : (
-        <KinTurnReceipt
-          line={receipt}
-          turnChanges={message.turnChanges}
-          links={message.links}
-          environmentId={props.environmentId}
-          orgId={props.orgId}
-          connected={props.connected}
-        />
-      )}
-    </>
+    <KinTurnReceipt
+      line={receipt}
+      turnChanges={message.turnChanges}
+      links={message.links}
+      environmentId={props.environmentId}
+      orgId={props.orgId}
+      connected={props.connected}
+    />
   );
   return props.standalone ? (
     <div className={cn(ROW, "items-start", rowSpacing(true))}>{content}</div>
   ) : (
     content
-  );
-}
-
-function KinReplyButtons(props: {
-  readonly buttons: ReadonlyArray<KinReplyButton>;
-  readonly environmentId: EnvironmentId;
-  readonly orgId: string;
-}) {
-  const params = { environmentId: props.environmentId, orgId: props.orgId };
-  const open = useKinChatOpen(props);
-  return (
-    <div role="group" aria-label={KIN_REPLY_BUTTONS.label} className="flex flex-wrap gap-1 px-1">
-      {props.buttons.map((button) => {
-        const { to } = button;
-        const common = {
-          size: "sm-multiline" as const,
-          variant: "outline" as const,
-          title: button.note ?? undefined,
-        };
-        switch (to._tag) {
-          case "chat":
-            return (
-              <Button
-                key={button.id}
-                {...common}
-                render={
-                  <Link
-                    to="/kin/$environmentId/$orgId/$chatId"
-                    params={{ ...params, chatId: to.chatId }}
-                  />
-                }
-              >
-                {button.label}
-              </Button>
-            );
-          case "record": {
-            const place = kinRecordPlace(to);
-            return (
-              <Button
-                key={button.id}
-                {...common}
-                render={
-                  <Link
-                    to={place.to}
-                    params={params}
-                    search={place.search}
-                    onClick={(event) => open(to, button.label, event)}
-                  />
-                }
-              >
-                {button.label}
-              </Button>
-            );
-          }
-          case "person":
-            return (
-              <Button
-                key={button.id}
-                {...common}
-                onClick={() =>
-                  openKinProfile({
-                    environmentId: props.environmentId,
-                    orgId: KinOrgId.make(props.orgId),
-                    personId: KinPersonId.make(to.personId),
-                  })
-                }
-              >
-                {button.label}
-              </Button>
-            );
-          case "settings":
-            return null;
-        }
-      })}
-    </div>
   );
 }
 
@@ -957,10 +862,11 @@ export function KinPendingRow(props: {
   readonly onDiscard: () => void;
 }) {
   const { entry } = props;
+  const m = useMessages();
   const failed = entry.state === "failed";
   const [now, setNow] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
-  const pending = kinPendingStatus(entry, props.connected, now);
+  const pending = kinPendingStatus(entry, props.connected, now, m);
   const status = pending.text;
   const stuck = pending.kind === "stuck";
   const turnsIn = pending.kind === "failed" || stuck ? null : (pending.stuckInMs ?? null);
@@ -1023,7 +929,7 @@ export function KinPendingRow(props: {
                   void navigator.clipboard.writeText(entry.body).then(() => setCopied(true))
                 }
               >
-                {copied ? KIN_OUTBOX_STATUS.copied : KIN_OUTBOX_STATUS.copy}
+                {m(copied ? KIN_OUTBOX_STATUS.copied : KIN_OUTBOX_STATUS.copy)}
               </Button>
             ) : null}
             <Button
