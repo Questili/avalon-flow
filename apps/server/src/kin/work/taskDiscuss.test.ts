@@ -580,18 +580,20 @@ it.effect(
         // Company agent posts to task chat via resolveTaskChatForAgent + KinChatService.send.
         const wakeupId = KinWakeupId.make("agent-task-wake-1");
         yield* ctx.sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
-          VALUES (${wakeupId}, ${ctx.orgId}, ${chief}, ${ctx.chiefAgent.threadId}, 'test', ${NOW}, 'running', '[]', 'owner_only')`;
-        const agentChatId = yield* resolveTaskChatForAgent(ctx.chiefAgent, task.key, "post");
+          VALUES (${wakeupId}, ${ctx.orgId}, ${chief}, ${ctx.chiefAgent.threadId}, 'test', ${NOW}, 'running', '["ev-task-wake-1"]', 'shared')`;
+        yield* ctx.sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+          VALUES ('ev-task-wake-1', ${ctx.orgId}, ${chief}, 'chat.message', 'P1',
+            ${JSON.stringify({ chatId: sent.chat, messageId: sent.message })},
+            ${NOW}, ${NOW}, 'claimed', ${wakeupId})`;
+        const agentOnTurn = { ...ctx.chiefAgent, wakeupId };
+        const agentChatId = yield* resolveTaskChatForAgent(agentOnTurn, task.key, "post");
         assert.strictEqual(agentChatId, sent.chat);
-        const agentMsg = yield* ctx.chats.send(
-          { ...ctx.chiefAgent, wakeupId },
-          {
-            chatId: agentChatId!,
-            body: "CI checks passed on the patch.",
-            intent: "evidence",
-            clientMessageId: "agent-task-post-1",
-          },
-        );
+        const agentMsg = yield* ctx.chats.send(agentOnTurn, {
+          chatId: agentChatId!,
+          body: "CI checks passed on the patch.",
+          intent: "evidence",
+          clientMessageId: "agent-task-post-1",
+        });
         assert.strictEqual(agentMsg.status, "posted");
         const afterAgent = yield* ctx.chats.history(ctx.rhea, {
           chatId: sent.chat,
@@ -1734,6 +1736,83 @@ it.effect(
           added._tag === "Failure",
           "a person who can't see the private task was added to its chat",
         );
+      }),
+    ),
+);
+
+it.effect(
+  "R2-5 (Fix 3): direct KinRecords.update syncs task chat members, title, and live chat.updated",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const task = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: undo holder swap",
+          owner: { _tag: "person", personId: arjunId },
+          clientRequestId: "r2-5",
+        });
+        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: task.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        const chatId = opened.chat.chatId;
+
+        yield* ctx.chats.send(ctx.rhea, {
+          chatId,
+          body: "Invented: earlier note before undo",
+          clientMessageId: "r2-5-msg",
+        });
+
+        const liveFiber = yield* ctx.chats.subscribe(ctx.rhea, { chatId }).pipe(
+          Stream.filter(
+            (ev): ev is Extract<typeof ev, { readonly _tag: "task" }> => ev._tag === "task",
+          ),
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        yield* Effect.yieldNow;
+
+        // Direct KinRecords.update (same path as questions/defaultTaken.ts undo of an agent change).
+        yield* ctx.records.update(
+          ctx.orgId,
+          { actor: { _tag: "person", personId: ctx.rhea.personId }, via: "owner" },
+          task.key,
+          {
+            title: "Invented: undo holder swap (renamed)",
+            owner: { _tag: "person", personId: zoyaId },
+          },
+        );
+
+        const members = yield* ctx.repo.listMembers({ orgId: ctx.orgId, chatId });
+        const arjunRow = members.find(
+          (m) => m.principal._tag === "person" && m.principal.personId === arjunId,
+        );
+        const zoyaRow = members.find(
+          (m) => m.principal._tag === "person" && m.principal.personId === zoyaId,
+        );
+        assert.isDefined(arjunRow);
+        assert.isNotNull(arjunRow!.leftAt, "Arjun should be removed when direct update hides task");
+        assert.isDefined(zoyaRow);
+        assert.isNull(zoyaRow!.leftAt, "Zoya should be auto-joined by direct KinRecords.update");
+
+        const zoyaHistory = yield* ctx.chats.history(ctx.zoya, {
+          chatId,
+          beforeSeq: Number.MAX_SAFE_INTEGER,
+          limit: 20,
+        });
+        assert.isTrue(
+          zoyaHistory.messages.some((m) => m.body.includes("earlier note before undo")),
+          "Zoya sees earlier messages after direct KinRecords.update joined her",
+        );
+
+        const updatedChat = yield* ctx.repo.getChat({ orgId: ctx.orgId, chatId });
+        assert.strictEqual(
+          Option.getOrThrow(updatedChat).title,
+          "Invented: undo holder swap (renamed)",
+        );
+
+        const events = yield* Fiber.join(liveFiber);
+        assert.strictEqual(events.length, 1);
+        assert.strictEqual(events[0]!.task?.title, "Invented: undo holder swap (renamed)");
       }),
     ),
 );

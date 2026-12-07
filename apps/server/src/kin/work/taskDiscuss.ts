@@ -615,22 +615,28 @@ export const syncTaskChatAfterRecordChange = Effect.fn("KinTaskDiscuss.syncAfter
     );
 
     for (const member of addedMembers) {
-      yield* hub.publish({ type: "member.updated", orgId, chatId: chat.chatId, member });
+      yield* sql.afterCommit(
+        hub.publish({ type: "member.updated", orgId, chatId: chat.chatId, member }),
+      );
     }
     for (const item of resolvedWaiting) {
-      yield* hub.publish({ type: "waiting.updated", orgId, item });
+      yield* sql.afterCommit(hub.publish({ type: "waiting.updated", orgId, item }));
     }
     for (const removed of removedMembers) {
       if (Option.isSome(removed)) {
-        yield* hub.publish({ type: "member.removed", orgId, member: removed.value });
+        yield* sql.afterCommit(
+          hub.publish({ type: "member.removed", orgId, member: removed.value }),
+        );
       }
     }
-    yield* hub.publish({
-      type: "chat.updated",
-      orgId,
-      chatId: updatedChat.chatId,
-      ...(updatedChat.task === undefined ? {} : { task: updatedChat.task }),
-    });
+    yield* sql.afterCommit(
+      hub.publish({
+        type: "chat.updated",
+        orgId,
+        chatId: updatedChat.chatId,
+        ...(updatedChat.task === undefined ? {} : { task: updatedChat.task }),
+      }),
+    );
   },
   Effect.catchCause((cause) =>
     Effect.logWarning("Kin couldn't sync task chat after task change", cause),
@@ -688,11 +694,13 @@ export const pruneTaskChatsForLostAccess = Effect.fn("KinTaskDiscuss.pruneLostAc
       const memberId = KinMemberId.make(row.memberId);
       const items = yield* repo.leaveChat({ orgId, chatId, memberId, leftAt: nowIso });
       for (const item of items) {
-        yield* hub.publish({ type: "waiting.updated", orgId, item });
+        yield* sql.afterCommit(hub.publish({ type: "waiting.updated", orgId, item }));
       }
       const removed = yield* repo.getMember({ orgId, memberId });
       if (Option.isSome(removed)) {
-        yield* hub.publish({ type: "member.removed", orgId, member: removed.value });
+        yield* sql.afterCommit(
+          hub.publish({ type: "member.removed", orgId, member: removed.value }),
+        );
       }
     }
   },

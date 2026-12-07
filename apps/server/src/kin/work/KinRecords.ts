@@ -39,6 +39,8 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError, type SqlError } from "effect/sql/SqlError";
 
+import { KinChatHub } from "../chat/KinChatHub.ts";
+import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinRefreshObserver, KinWorkRefresh } from "../chat/KinRefreshHub.ts";
 import { sha256Hex, shortHash } from "../shortHash.ts";
 import type { ClosedSubject } from "../open/closeSubject.ts";
@@ -1058,6 +1060,8 @@ const make = Effect.gen(function* () {
   const dailyTurns = yield* LeadAccess.dailyTurns;
   const ticks = yield* PubSub.unbounded<Tick & { readonly orgId: KinOrgId }>();
   const refreshes = yield* KinRefreshObserver;
+  const chatRepoOpt = yield* Effect.serviceOption(KinChatRepository);
+  const chatHubOpt = yield* Effect.serviceOption(KinChatHub);
   let closing: Closing | undefined;
   const recordReadsMoved = Effect.fn("KinRecords.recordReadsMoved")(function* (
     orgId: KinOrgId,
@@ -3603,6 +3607,28 @@ const make = Effect.gen(function* () {
           // Bills uses KinRecords to settle and keep; don't load the chat stack during module init.
           const { refreshForExpense } = yield* Effect.promise(() => import("./bills.ts"));
           yield* refreshForExpense(orgId, row.recordId).pipe(provideSql);
+        }
+        if (Option.isSome(chatRepoOpt) && Option.isSome(chatHubOpt)) {
+          const provideChat = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+            effect.pipe(
+              provideSql,
+              Effect.provideService(KinChatRepository, chatRepoOpt.value),
+              Effect.provideService(KinChatHub, chatHubOpt.value),
+            );
+          if (list === "work") {
+            const { syncTaskChatAfterRecordChange } = yield* Effect.promise(
+              () => import("./taskDiscuss.ts"),
+            );
+            yield* syncTaskChatAfterRecordChange(orgId, row, updated).pipe(provideChat);
+          } else if (
+            directoryChanged ||
+            (list === "deals" && changes.some((field) => field.field === "sensitive"))
+          ) {
+            const { pruneTaskChatsForLostAccess } = yield* Effect.promise(
+              () => import("./taskDiscuss.ts"),
+            );
+            yield* pruneTaskChatsForLostAccess(orgId).pipe(provideChat);
+          }
         }
         return updated;
       }),
