@@ -648,55 +648,42 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "an answer changed while the lead still works on the first waits its turn, then runs",
-  () =>
-    Effect.gen(function* () {
-      const { sql, chats, queue, owner, orgId, tech, say, said, wake } = yield* seed;
-      const [direct] = yield* sql<{ chatId: KinChatId }>`SELECT owner_chat_id AS "chatId"
+it.effect("changing a reaction on an agent's question replaces the emoji and wakes nobody", () =>
+  Effect.gen(function* () {
+    const { sql, chats, queue, owner, orgId, tech, say, said, wake } = yield* seed;
+    const [direct] = yield* sql<{ chatId: KinChatId }>`SELECT owner_chat_id AS "chatId"
       FROM kin_leads WHERE agent_id = ${tech}`;
-      const chatId = direct!.chatId;
-      yield* say(owner, chatId, "Merge the release PR");
-      const first = yield* wake(tech);
-      const offer = yield* chats
-        .send(first, {
-          chatId,
-          clientMessageId: "tag-release",
-          body: "Tag the release too?",
-          intent: "question",
-        })
-        .pipe(Effect.flatMap(said));
-      yield* queue.finish({ orgId, wakeupId: first.wakeupId, status: "completed" });
-      const react = (emoji: "👍" | "👎") =>
-        chats
-          .react(owner, { messageId: offer.messageId, emoji, on: true })
-          .pipe(Effect.andThen(said(offer)));
-      const reactions = sql<{
-        emoji: string;
-        changedFrom: string | null;
-        state: string;
-        wakeupId: string | null;
-      }>`SELECT json_extract(json, '$.emoji') AS emoji,
-        json_extract(json, '$.changedFrom') AS "changedFrom", state, wakeup_id AS "wakeupId"
-      FROM kin_events WHERE tag = 'chat.reaction' ORDER BY queued_at, event_id`;
-      yield* react("👍");
-      const tagging = yield* wake(tech);
-      yield* react("👎");
-      const [yes, no] = yield* reactions;
-      assert.include(yes, { emoji: "👍", changedFrom: null, wakeupId: tagging.wakeupId });
-      assert.deepStrictEqual(no, {
-        emoji: "👎",
-        changedFrom: "👍",
-        state: "queued",
-        wakeupId: null,
-      });
-      yield* queue.finish({ orgId, wakeupId: tagging.wakeupId, status: "completed" });
-      const stopping = yield* wake(tech);
-      assert.deepStrictEqual(
-        (yield* reactions).map((row) => row.wakeupId),
-        [tagging.wakeupId, stopping.wakeupId],
-      );
-    }).pipe(Effect.provide(layer)),
+    const chatId = direct!.chatId;
+    yield* say(owner, chatId, "Merge the release PR");
+    const first = yield* wake(tech);
+    const offer = yield* chats
+      .send(first, {
+        chatId,
+        clientMessageId: "tag-release",
+        body: "Tag the release too?",
+        intent: "question",
+      })
+      .pipe(Effect.flatMap(said));
+    yield* queue.finish({ orgId, wakeupId: first.wakeupId, status: "completed" });
+    const react = (emoji: "👍" | "👎") =>
+      chats
+        .react(owner, { messageId: offer.messageId, emoji, on: true })
+        .pipe(Effect.andThen(said(offer)));
+    yield* react("👍");
+    yield* react("👎");
+    assert.deepStrictEqual(
+      yield* sql`SELECT emoji, removed_at IS NULL AS active FROM kin_reactions
+        WHERE org_id = ${orgId} AND message_id = ${offer.messageId} ORDER BY emoji`,
+      [
+        { emoji: "👍", active: 0 },
+        { emoji: "👎", active: 1 },
+      ],
+    );
+    assert.deepStrictEqual(
+      yield* sql`SELECT event_id FROM kin_events WHERE tag = 'chat.reaction'`,
+      [],
+    );
+  }).pipe(Effect.provide(layer)),
 );
 
 // Fifth review of cfb0c8993b: everything said in a group before someone joined was the owner's
