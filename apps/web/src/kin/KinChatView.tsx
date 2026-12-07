@@ -604,6 +604,16 @@ function KinChatHeader(props: {
       >
         <ArrowLeftIcon />
       </Button>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label={KIN_CHAT_COPY.backHome}
+        title={KIN_CHAT_COPY.backHome}
+        className="hidden [-webkit-app-region:no-drag] md:inline-flex"
+        render={<Link to="/kin" />}
+      >
+        <ArrowLeftIcon />
+      </Button>
       {props.onOpenProfile === null ? (
         identity
       ) : (
