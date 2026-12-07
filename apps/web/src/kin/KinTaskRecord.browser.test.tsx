@@ -5,7 +5,6 @@ import {
   KinRecordId,
   KinRecordKey,
   type KinProjectNote,
-  type KinRecordComment,
 } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -25,7 +24,8 @@ vi.mock(import("~/state/use-atom-command"), async () => {
     useAtomCommand: ((command: { readonly label: string }) =>
       async (value: {
         readonly input: {
-          readonly clientRequestId: string;
+          readonly clientRequestId?: string;
+          readonly clientMessageId?: string;
           readonly body: string;
           readonly url: string;
           readonly name?: string;
@@ -42,20 +42,21 @@ vi.mock(import("~/state/use-atom-command"), async () => {
           state.notes.push(value.input.body);
           return AsyncResult.success({ note: null });
         }
-        if (command.label !== "kin:work:comment") return AsyncResult.failure(Cause.fail("unused"));
-        state.posts.push({ clientRequestId: value.input.clientRequestId, body: value.input.body });
+        if (command.label === "kin:work:discuss") {
+          return AsyncResult.success({
+            _tag: "chat",
+            chat: { chatId: "chat-task-1" },
+            created: false,
+          });
+        }
+        if (command.label !== "kin:send") return AsyncResult.failure(Cause.fail("unused"));
+        state.posts.push({
+          clientRequestId: value.input.clientMessageId ?? value.input.clientRequestId ?? "",
+          body: value.input.body,
+        });
         if (state.answers.shift() === false)
           return AsyncResult.failure(Cause.fail(new Error("socket closed")));
-        const comment: KinRecordComment = {
-          commentId: `comment-${state.posts.length}`,
-          seq: 1,
-          at: "2026-11-19T09:40:00.000Z",
-          by: { _tag: "person", personId: KinPersonId.make("rhea") },
-          body: value.input.body,
-          files: [],
-          canRemove: true,
-        };
-        return AsyncResult.success({ comment });
+        return AsyncResult.success({ messageId: `msg-${state.posts.length}` });
       }) as never,
   };
 });
@@ -161,8 +162,6 @@ describe("a note on a task", () => {
     await userEvent.click(page.getByRole("button", { name: "Retry" }));
 
     await expect.element(page.getByRole("button", { name: "Retry" })).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Remove this note" })).toBeVisible();
-    await expect.element(page.getByText("Invented: call the printer")).toBeVisible();
     expect(state.posts).toHaveLength(2);
     expect(state.posts[1]).toEqual(state.posts[0]);
   });

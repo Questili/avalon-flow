@@ -1183,10 +1183,10 @@ const keptForPerson = [
       // Blank words write nothing, and say nothing was noted.
       const blank = yield* scene.write(given!.eventId, { notes: "  " });
       assert.include(blank, { notesKept: LeadWork.NOTES_KEPT_BLANK });
-      // New words at a revision since changed are refused, and noted nowhere.
+      // A stale revision on a real field change is refused; notes stay the person's.
       assert.include(
         yield* Effect.flip(
-          scene.write(given!.eventId, { notes: "Invented: stale", expectedRev: seen }),
+          scene.write(given!.eventId, { title: "Invented: stale", expectedRev: seen }),
         ),
         { reason: "conflict" },
       );
@@ -1915,7 +1915,7 @@ it.effect(
         ...Object.values(KIN_WORK_WS_METHODS),
         ...KinFinanceRpcs.map((rpc) => rpc._tag),
       ];
-      assert.lengthOf(methods, 58);
+      assert.lengthOf(methods, 56);
       for (const method of methods)
         assert.strictEqual(kinRpcAccess(method) === "person", teammate.has(method), method);
     }).pipe(Effect.provide(layer)),

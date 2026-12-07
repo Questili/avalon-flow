@@ -3294,16 +3294,12 @@ const make = Effect.gen(function* () {
         }
         if (patch.notes !== undefined && patch.notes !== row.notes) {
           // A person's notes on a task stay theirs: an agent never overwrites them.
-          if (
+          const keepPersonNotes =
             writer.actor._tag === "agent" &&
             list === "work" &&
             row.notes !== "" &&
-            (yield* notesByPerson(orgId, row.recordId))
-          ) {
-            if (patch.notes.trim() !== "" && expectedRev !== undefined && expectedRev !== row.rev) {
-              return yield* conflict(row.key, row.rev);
-            }
-          } else {
+            (yield* notesByPerson(orgId, row.recordId));
+          if (!keepPersonNotes) {
             changes.push({ field: "notes", from: row.notes, to: patch.notes });
             set("notes", patch.notes);
             set("notes_by", patch.notes === "" ? null : (author ?? row.notesBy));
