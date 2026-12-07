@@ -328,6 +328,10 @@ export function remindersFor({
   const noVisualChange =
     labels.has("no-visual-change") ||
     /^No visual change:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
+  const latestPeopleChange = commits[0]?.[1]
+    ?.match(/^People-change:[^\S\r\n]*(\S[^\r\n]*)$/im)?.[1]
+    ?.trim()
+    .toLowerCase();
   const vendorNamed = /^Vendor name:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
   const regionNamed = /^Region:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
   const evalCompared = /^Eval comparison:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
@@ -413,6 +417,15 @@ export function remindersFor({
       why: "Tool descriptions, required lists, or agent instructions need eval evidence.",
       fix: "Run the comparison in evals/README.md and summarize the result.",
       bypass: "Write Eval comparison: <result or why not needed> in the pull request description.",
+    },
+    {
+      label: "people-change-none",
+      files: pr && /^none\b/.test(latestPeopleChange ?? "") ? visual : [],
+      bypassed: acknowledged || noVisualChange,
+      why: "The last commit says People-change: none but this branch edits screens, copy or other things people may see.",
+      fix: "Put what people can see or do differently in the last commit's People-change trailer.",
+      bypass:
+        "For a refactor that leaves rendering and interaction unchanged, write No visual change: <why>.",
     },
   ].filter(({ files }) => files.length > 0);
   const info = [];

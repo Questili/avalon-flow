@@ -659,3 +659,25 @@ it("checks actual revisions, writes JSON and rebases a marked upstream sync", ()
     NodeFS.rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+it("rejects a People-change none trailer for a screen diff unless it explains why", () => {
+  const options = {
+    changes: [change(screen)],
+    config: { ...config, knownT3Files: [...config.knownT3Files, screen] },
+    pr: { body: "![Proof](example.png)" },
+  };
+  const none = [["abcdef", "fix: visible screen\n\nPeople-change: none"]];
+  const rejected = run({ ...options, commits: none });
+  expect(rejected.reminders).toEqual([{ label: "people-change-none", bypassed: false }]);
+  expect(rejected.output).toContain("what people can see or do differently");
+  expect(
+    run({ ...options, commits: [["abcdef", "People-change: the active tab stays visible"]] }).ok,
+  ).toBe(true);
+  expect(
+    run({
+      ...options,
+      commits: none,
+      pr: { body: "No visual change: moved existing CSS verbatim" },
+    }).ok,
+  ).toBe(true);
+});
