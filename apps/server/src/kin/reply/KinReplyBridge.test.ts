@@ -2735,7 +2735,7 @@ it.effect("settles only the failure notices whose request ran again", () =>
     });
     assert.deepStrictEqual(
       (yield* posted).map((row) => row.body),
-      [...snapshot, `${original} Trying once more in about 15 minutes.`],
+      [`${original} Trying once more in about 15 minutes.`],
     );
     yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, model, started_at, status,
       event_ids) SELECT org_id, ${recovered}, agent_id, model, started_at + 3, 'completed', event_ids
@@ -2745,7 +2745,48 @@ it.effect("settles only the failure notices whose request ran again", () =>
     yield* bridge.end({ orgId, agentId, wakeupId: recovered });
     assert.deepStrictEqual(
       (yield* posted).map((row) => row.body),
-      [`${original} Tried again and it worked.`, `${original} Tried again and it worked.`],
+      [`${original} Tried again and it worked.`],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps one posted failure line when the same request exhausts retries", () =>
+  Effect.gen(function* () {
+    const { bridge, owner, chatId, wakeupId, sql } = yield* setup({
+      ask: "Is the delivery booked?",
+    });
+    const { orgId } = owner;
+    const lane = { chatId, mode: "reply", voice: "text", owed: true, leadName: "Ada" } as const;
+    const attempt = (label: string) =>
+      sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids)
+          SELECT org_id, ${label}, agent_id, model, started_at + 1, 'failed', event_ids
+          FROM kin_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
+    yield* attempt("later");
+    yield* attempt("terminal");
+    yield* attempt("terminal-replay");
+    for (const [id, outcome, advance] of [
+      [wakeupId, "retrying", "0 seconds"],
+      ["later", "retrying_later", "3 minutes"],
+      ["terminal", "gave_up", "15 minutes"],
+      ["terminal-replay", "gave_up", "0 seconds"],
+    ] as const) {
+      yield* TestClock.adjust(advance);
+      yield* bridge.failed({
+        orgId,
+        lane,
+        wakeupId: KinWakeupId.make(id),
+        outcome,
+        cause: "unreachable",
+      });
+    }
+    assert.deepStrictEqual(
+      yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${chatId}
+        AND author_kind = 'system' AND status = 'posted' ORDER BY seq`,
+      [
+        {
+          body: "Ada couldn't start: Avalon Flow couldn't reach the AI provider. It won't try again on its own.",
+        },
+      ],
     );
   }).pipe(Effect.provide(layer)),
 );
