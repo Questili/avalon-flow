@@ -149,8 +149,11 @@ export class KinWorkspace extends Context.Service<
   {
     /** The workspace's folder, made from the starter recipes on first use. */
     readonly root: (orgId: KinOrgId) => Effect.Effect<string, KinChatError>;
-    /** Every readable recipe on `main`; a broken one is left out and logged. */
-    readonly recipes: (orgId: KinOrgId) => Effect.Effect<ReadonlyArray<StoredRecipe>, KinChatError>;
+    /** Readable recipes on main or a saved revision; a broken one is left out and logged. */
+    readonly recipes: (
+      orgId: KinOrgId,
+      revision?: string,
+    ) => Effect.Effect<ReadonlyArray<StoredRecipe>, KinChatError>;
     /** A fresh worktree for the job, holding `files` as Kin wrote them. */
     readonly prepare: (
       orgId: KinOrgId,
@@ -459,27 +462,32 @@ export const layer = Layer.effect(
       return parsed;
     });
 
-    const recipes = Effect.fn("KinWorkspace.recipes")(function* (orgId: KinOrgId) {
+    const recipes = Effect.fn("KinWorkspace.recipes")(function* (
+      orgId: KinOrgId,
+      revision?: string,
+    ) {
+      if (revision !== undefined && !/^[0-9a-f]{40}$/.test(revision))
+        return yield* new KinChatError({
+          reason: "invalid_state",
+          message: "The saved recipe revision is invalid.",
+        });
+      const ref = revision ?? DEFAULT_BRANCH;
       const root = yield* lock.withPermits(1)(ensureLocked(orgId));
-      const listed = yield* git(
-        root,
-        ["ls-tree", "-z", "-d", "--name-only", `${DEFAULT_BRANCH}:recipes`],
-        {
-          raw: true,
-        },
-      );
+      const listed = yield* git(root, ["ls-tree", "-z", "-d", "--name-only", `${ref}:recipes`], {
+        raw: true,
+      });
       const found: Array<StoredRecipe> = [];
       for (const name of listed
         .split("\0")
         .filter((name) => recipeName.test(name))
         .slice(0, MAX_RECIPES)) {
-        const parsed = yield* readRecipe(root, DEFAULT_BRANCH, name);
+        const parsed = yield* readRecipe(root, ref, name);
         if (parsed !== undefined) {
-          const { workerId: _workerId, ...last } = yield* lastChange(root, name);
+          const { workerId: _workerId, ...last } = yield* lastChange(root, name, ref);
           const folder = `recipes/${name}/`;
           const files = (yield* git(
             root,
-            ["ls-tree", "-r", "-z", "--name-only", DEFAULT_BRANCH, "--", folder],
+            ["ls-tree", "-r", "-z", "--name-only", ref, "--", folder],
             { raw: true },
           ))
             .split("\0")
