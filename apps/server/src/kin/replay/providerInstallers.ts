@@ -1,4 +1,4 @@
-import type { ProviderDriverKind, ProviderInstallState } from "@t3tools/contracts";
+import { ProviderDriverKind, type ProviderInstallState } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -10,6 +10,10 @@ import {
 import { CodexInstallation, CodexInstallationError } from "../../provider/CodexInstallation.ts";
 import { AntigravityDriver } from "../../provider/Drivers/AntigravityDriver.ts";
 import { CodexDriver } from "../../provider/Drivers/CodexDriver.ts";
+import {
+  VendorCliInstallation,
+  VendorCliInstallationError,
+} from "../../provider/VendorCliInstallation.ts";
 import { isSealed } from "./sealed.ts";
 
 const message = "Provider installation is off in a sealed copy.";
@@ -39,7 +43,7 @@ const noAntigravity = Effect.fail(
   new AntigravityInstallationError({ operation: "sealed", detail: message }),
 );
 
-const sealedInstallers = Layer.merge(
+const sealedInstallers = Layer.mergeAll(
   Layer.succeed(CodexInstallation, {
     ...idle(CodexDriver.driverKind),
     resolve: Effect.fn("CodexInstallation.resolve")(() => noCodex),
@@ -57,8 +61,14 @@ const sealedInstallers = Layer.merge(
     remove: Effect.fn("AntigravityInstallation.remove")(() => noAntigravity),
     invalidateUpdateCheck: Effect.void,
   }),
+  Layer.succeed(VendorCliInstallation, {
+    start: () => Effect.fail(new VendorCliInstallationError({ detail: message })),
+    cancel: () => Effect.fail(new VendorCliInstallationError({ detail: message })),
+    state: (driver) => idle(ProviderDriverKind.make(driver)).state,
+    changes: (driver) => idle(ProviderDriverKind.make(driver)).changes,
+  }),
 );
 
 export const offlineInstallers = <E, R>(
-  live: Layer.Layer<CodexInstallation | AntigravityInstallation, E, R>,
+  live: Layer.Layer<CodexInstallation | AntigravityInstallation | VendorCliInstallation, E, R>,
 ) => Layer.unwrap(Effect.map(isSealed, (sealed) => (sealed ? sealedInstallers : live)));

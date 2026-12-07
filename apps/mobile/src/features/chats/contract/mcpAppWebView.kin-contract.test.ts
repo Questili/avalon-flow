@@ -35,6 +35,7 @@ vi.mock("../../../state/thread-outbox", () => ({}));
 vi.mock("../../settings/appearance/AppearancePreferencesProvider", () => ({}));
 
 const SECRET = "kin-secret";
+const PROOF = "kin-document-proof";
 
 const app = {
   attachmentId: "a",
@@ -83,7 +84,7 @@ function syncChannel(): [PortEnd, PortEnd] {
  * message is alive, and receives host messages over that port.
  */
 function mountOuterDocument(toReactNative: (data: string) => void = () => {}) {
-  const html = mcpAppRelayDocument("https://app.test/widget.html", "", SECRET);
+  const html = mcpAppRelayDocument("https://app.test/widget.html", "", SECRET, PROOF);
   const script = html.match(/<script>([\s\S]*)<\/script>/)?.[1];
   if (script === undefined) throw new Error("outer document has no script");
 
@@ -126,7 +127,7 @@ function mountOuterDocument(toReactNative: (data: string) => void = () => {}) {
     else resolve(data.message);
   };
   for (const listener of listeners)
-    listener({ source: contentWindow, data: { t3: MCP_APP_DOCUMENT_MESSAGE }, ports: [relay] });
+    listener({ source: contentWindow, data: { t3: MCP_APP_DOCUMENT_MESSAGE, proof: PROOF }, ports: [relay] });
 
   return {
     html,

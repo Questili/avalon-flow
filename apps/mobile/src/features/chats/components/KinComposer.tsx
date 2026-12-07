@@ -288,7 +288,7 @@ export function KinComposer({
   useEffect(() => {
     if (!pickPhotos || !canAttach) return;
     appAtomRegistry.set(kinPickPhotosAtom(draftKey), false);
-    void attach.onPickDraftMedia();
+    void attach.onPickDraftMedia("library");
   }, [pickPhotos, canAttach, draftKey, attach]);
   const uploading =
     hasAttachments &&

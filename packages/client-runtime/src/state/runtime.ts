@@ -134,7 +134,7 @@ export type QueryAnswerHandler<Input, A> = (
 interface EnvironmentSubscriptionAtomOptions<Input, A, E, R> {
   readonly sensitiveInput?: boolean;
   readonly label: string;
-  readonly subscribe: (input: Input) => Stream.Stream<A, E, R>;
+  readonly subscribe: (input: Input, environmentId: EnvironmentIdType) => Stream.Stream<A, E, R>;
   readonly completeWhen?: (value: A) => boolean;
   readonly idleTtlMs?: number;
   /** Keeps a completed value this long after its last reader leaves, so reopening skips a resubscribe. */
@@ -596,9 +596,13 @@ const refreshOnSignalWhileRead =
       self,
       (get) => {
         const current = get(signal);
+        const cacheAtom = self.initialValueTarget ?? self;
+        const wasLive = get.registry.getNodes().has(cacheAtom);
         get.subscribe(self, (value) => get.setSelf(value));
         const changed =
-          readUnder.has(get.registry) && !Object.is(readUnder.get(get.registry), current);
+          wasLive &&
+          readUnder.has(get.registry) &&
+          !signal.equals(readUnder.get(get.registry), current);
         readUnder.set(get.registry, current);
         if (changed && !isFinal(get.once(self))) {
           owe(get.registry);
@@ -1005,22 +1009,38 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
     ).pipe(Atom.setIdleTTL(idleTtlMs));
   });
   type QueryAtom = ReturnType<typeof cacheFamily>;
-  const membersByCache = new WeakMap<QueryAtom, Map<string | undefined, QueryAtom>>();
+  const entriesByCache = new WeakMap<
+    QueryAtom,
+    { readonly active: QueryAtom; readonly members: Map<string | undefined, QueryAtom> }
+  >();
   return (target, mountScope) => {
     const key = environmentRpcKey(target);
     const cache = cacheFamily(key);
-    let members = membersByCache.get(cache);
-    if (members === undefined) {
-      members = new Map();
-      membersByCache.set(cache, members);
+    let entry = entriesByCache.get(cache);
+    if (entry === undefined) {
+      const isFinal = (result: AsyncResult.AsyncResult<A, unknown>) =>
+        options.isFinal !== undefined && Option.exists(AsyncResult.value(result), options.isFinal);
+      // Interval and trigger wrappers stay outside the cache TTL so unmounted queries stop
+      // polling and drop their subscription to `cache` immediately while `cache` stays warm.
+      const intervalQuery =
+        options.refreshIntervalMs === undefined
+          ? cache
+          : cache.pipe(refreshEveryUntilFinal(options.refreshIntervalMs, isFinal));
+      const refreshTrigger = options.refreshTrigger?.(target, cache);
+      const active =
+        refreshTrigger === undefined
+          ? intervalQuery
+          : intervalQuery.pipe(refreshOnSignalWhileRead(refreshTrigger, isFinal));
+      entry = { active, members: new Map() };
+      entriesByCache.set(cache, entry);
     }
-    const existing = members.get(mountScope);
+    const existing = entry.members.get(mountScope);
     if (existing !== undefined) return existing;
-    const member = cache.pipe(
+    const member = entry.active.pipe(
       revalidateOnMount(options.staleTimeMs ?? 30_000),
       Atom.withLabel(`${options.label}:${key}${mountScope === undefined ? "" : `:${mountScope}`}`),
     );
-    members.set(mountScope, member);
+    entry.members.set(mountScope, member);
     return member;
   };
 }
@@ -1055,7 +1075,7 @@ export function createEnvironmentSubscriptionAtomFamily<R, ER, Input, A, E>(
           get.refreshSelf();
         });
         return Stream.suspend(() =>
-          followStreamInEnvironment(target.environmentId, options.subscribe(target.input)),
+          followStreamInEnvironment(target.environmentId, options.subscribe(target.input, target.environmentId)),
         ).pipe(options.completeWhen ? Stream.takeUntil(options.completeWhen) : (stream) => stream);
       })
       .pipe(Atom.setIdleTTL(idleTtlMs), Atom.withLabel(label(key)));

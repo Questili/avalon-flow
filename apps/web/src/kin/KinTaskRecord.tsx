@@ -51,7 +51,7 @@ import {
 import { type ClipboardEvent, type KeyboardEvent, useId, useRef, useState } from "react";
 
 import { shouldHandleComposerAttachmentPaste } from "../components/chat/composerAttachmentFiles";
-import { ComposerSurface } from "../components/chat/ComposerSurface";
+import { ComposerSurface, composerMainSurfaceClassName } from "../components/chat/ComposerSurface";
 import { ExpandedImageDialogHost } from "../components/chat/ExpandedImageDialog";
 import {
   AlertDialog,
@@ -793,7 +793,7 @@ export function KinTaskNoteComposer(props: TaskTarget) {
       <KinComposerNotice notice={notice} />
       <ComposerSurface.Shell>
         <ComposerSurface.Host>
-          <ComposerSurface.Main>
+          <div data-chat-composer-main-surface="true" className={composerMainSurfaceClassName()}>
             <form
               onSubmit={(event) => {
                 event.preventDefault();
@@ -835,7 +835,7 @@ export function KinTaskNoteComposer(props: TaskTarget) {
                 </Button>
               </div>
             </form>
-          </ComposerSurface.Main>
+          </div>
         </ComposerSurface.Host>
       </ComposerSurface.Shell>
     </div>

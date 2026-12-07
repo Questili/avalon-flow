@@ -3320,9 +3320,9 @@ const make = Effect.gen(function* () {
               );
             if (parentThread !== undefined)
               sessionContext?.registerDisposable(threadId, send.forkSource);
-            const sent =
+            const run =
               taken !== undefined
-                ? undefined
+                ? taken
                 : existingThreadId === null
                   ? (yield* launch.launch({
                       commandId,
@@ -3336,7 +3336,7 @@ const make = Effect.gen(function* () {
                       initialMessage: { messageId, text, attachments },
                       createdBy: "system",
                       creationSource: "server",
-                    })).projection
+                    })).projection.runs.findLast((run) => run.userMessageId === messageId)
                   : (yield* threads.sendToThread({
                       commandId,
                       projectId: project.id,
@@ -3349,8 +3349,7 @@ const make = Effect.gen(function* () {
                       modelSelection,
                       createdBy: "system",
                       creationSource: "server",
-                    })).projection;
-            const run = taken ?? sent?.runs.findLast((run) => run.userMessageId === messageId);
+                    })).run;
             if (run === undefined)
               return yield* new KinWakeupError({ orgId, agentId, cause: "missing_run" });
             // Anything else this wake-up answers goes into that run as its first steer, and so

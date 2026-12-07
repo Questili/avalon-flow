@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { SETTINGS_SEARCH_ITEMS, settingsNavGroups } from "../components/settings/settingsSearch";
+import { filterAvailableSettingsSearchItems, settingsNavGroups } from "../components/settings/settingsSearch";
 import {
   KIN_CODING_SETTINGS,
   KIN_CODING_SETTING_ROWS,
@@ -13,6 +13,23 @@ import {
 } from "./kinNoCode";
 import { KIN_SETTINGS_SEARCH_ITEMS } from "./kinSettingsSearch";
 import { kinSettingsNavGroups } from "./useKinSettingsNavGroups";
+
+const SETTINGS_SEARCH_ITEMS = filterAvailableSettingsSearchItems({
+  hasCloudPublicConfig: true,
+  hasEnvironment: true,
+  hasPrimaryEnvironment: true,
+  hasProviderSettingsEnvironment: true,
+  canManageLocalBackend: true,
+  isWslSettingsRowVisible: true,
+  hasThreadAutoSettlement: true,
+  managedTunnelActive: true,
+  hasPeerLinkHost: true,
+  hasFastWorktreeCheckoutEnvironment: true,
+  hasAgentFeedbackEnvironment: true,
+  hasTextGeneratorsEnvironment: true,
+  hasSecretProvidersEnvironment: true,
+  hasMcpGatewayEnvironment: true,
+});
 
 const HELPER = "thread:delegated-task:command%3Amcp%3Aa1%3Adelegate-task%3Ab2";
 
@@ -44,7 +61,7 @@ describe("kinCodingLanding", () => {
 });
 
 describe("the Kin web app's settings", () => {
-  const groups = settingsNavGroups(true);
+  const groups = settingsNavGroups(true, true);
   const paths = (shown: typeof groups) => shown.flatMap((group) => group.paths);
 
   it("lists and finds no coding settings page, and keeps the rest", () => {

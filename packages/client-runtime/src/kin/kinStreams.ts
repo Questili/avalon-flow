@@ -1,6 +1,7 @@
 // @effect-diagnostics globalDate:off - Cache records stamp their save time as ISO text.
 import { EnvironmentSupervisor } from "../connection/index.ts";
-import { subscribe, subscribeDynamic, subscriptionRetryDelay } from "../rpc/index.ts";
+import { subscribeKinDynamic } from "./kinSubscription.ts";
+import { subscribe, subscriptionRetryDelay } from "../rpc/index.ts";
 import { persistQuery } from "../state/queryPersistence.ts";
 import { queryPersistenceKey } from "../state/runtime.ts";
 import {
@@ -513,7 +514,7 @@ export function makeKinChatStream<E, R>(
           savedAt: nowIso(),
         });
         const subscription = retryWhileKinUnavailable(
-          subscribeDynamic(KIN_CHAT_WS_METHODS.chatSubscribe, () =>
+          subscribeKinDynamic(KIN_CHAT_WS_METHODS.chatSubscribe, () =>
             Effect.sync(() =>
               state.contiguousSeq > 0 || state.messages.length > 0
                 ? {
