@@ -1,17 +1,20 @@
+import { useAtomSet } from "@effect/atom-react";
 import {
+  KIN_MESSAGE_ALERTS,
   kinDesktopNoticeDestination,
-  kinDesktopNoticeShows,
+  kinNoticeAction,
 } from "@t3tools/client-runtime/kin/kinMessageAlerts";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentId, type KinOrgId, type KinDesktopNotice } from "@t3tools/contracts";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useEffectEvent } from "react";
 
+import { toastManager } from "../components/ui/toast";
 import { useClientSettings } from "../hooks/useSettings";
 import { playNotificationSound } from "../threadNotifications";
 import { kinClient } from "./kinClient";
-import { revealKinDesktopWindow } from "./kinDesktopWindow";
-import { lookingAtKin, openDestination } from "./KinNotifications";
+import { hasDesktopWindowChrome, revealKinDesktopWindow } from "./kinDesktopWindow";
+import { kinMessageHeardAtom, lookingAtKin, openDestination } from "./KinNotifications";
 import { keepKinAlert, kinAlertTag } from "./kinSystemAlerts";
 import { useKinHost, useKinHostAt } from "./useKinHost";
 
@@ -29,7 +32,7 @@ export function KinDesktopAlerts() {
   return <HostDesktopNotices key={environmentId} environmentId={environmentId} mode={mode} />;
 }
 
-type NoticeMode = Parameters<typeof kinDesktopNoticeShows>[1]["mode"];
+type NoticeMode = Parameters<typeof kinNoticeAction>[1]["mode"];
 
 function HostDesktopNotices({
   environmentId,
@@ -55,11 +58,13 @@ function OrgDesktopNotices({
   readonly mode: NoticeMode;
 }) {
   const navigate = useNavigate();
+  const onScreenChatId = useParams({ strict: false }).chatId ?? null;
+  const setHeard = useAtomSet(kinMessageHeardAtom);
   const onNotice = useEffectEvent((notice: KinDesktopNotice) =>
-    show(notice, environmentId, mode, navigate),
+    show(notice, environmentId, mode, onScreenChatId, navigate, setHeard),
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens to the host socket and raises OS notifications
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens to the host notice stream and raises OS/in-app notifications
   useEffect(
     () => kinClient.subscribeDesktopNotices(environmentId, { orgId }, (notice) => onNotice(notice)),
     [environmentId, orgId],
@@ -71,13 +76,37 @@ function show(
   notice: KinDesktopNotice,
   environmentId: EnvironmentId,
   mode: NoticeMode,
+  onScreenChatId: string | null,
   navigate: ReturnType<typeof useNavigate>,
+  setHeard: (heard: boolean) => void,
 ): void {
-  const options = kinDesktopNoticeShows(notice, { looking: lookingAtKin(), mode });
-  if (options === null) return;
-  if (options.sound) void playNotificationSound("input", () => !lookingAtKin());
+  const action = kinNoticeAction(notice, { looking: lookingAtKin(), mode, onScreenChatId });
+  if (action.kind === "none") return;
+  setHeard(true);
+  const open = () => {
+    const destination = kinDesktopNoticeDestination(notice);
+    if (destination !== null)
+      void openDestination(navigate, { environmentId, orgId: notice.data.orgId }, destination);
+  };
+  if (action.kind === "inApp") {
+    const id = toastManager.add({
+      type: "info",
+      title: notice.title,
+      // Four lines, as a phone's banner shows the same message.
+      description: <span className="line-clamp-4">{notice.body}</span>,
+      actionProps: {
+        children: KIN_MESSAGE_ALERTS.open,
+        onClick: () => {
+          toastManager.close(id);
+          open();
+        },
+      },
+    });
+    return;
+  }
+  if (action.sound) void playNotificationSound("input", () => !lookingAtKin());
   if (
-    !options.banner ||
+    !action.banner ||
     typeof Notification === "undefined" ||
     Notification.permission !== "granted"
   )
@@ -92,7 +121,8 @@ function show(
   alert.onclick = () => {
     alert.close();
     void settlePromise(async () => {
-      await revealKinDesktopWindow();
+      if (hasDesktopWindowChrome) await revealKinDesktopWindow();
+      else window.focus();
       const destination = kinDesktopNoticeDestination(notice);
       if (destination !== null)
         await openDestination(navigate, { environmentId, orgId: notice.data.orgId }, destination);

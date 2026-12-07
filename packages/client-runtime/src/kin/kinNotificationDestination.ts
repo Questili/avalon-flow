@@ -1,10 +1,4 @@
-import {
-  KinPushSubject,
-  kinMessageSubject,
-  type KinChatId,
-  type KinChatSummary,
-  type KinMessageId,
-} from "@t3tools/contracts";
+import { KinPushSubject, type KinChatId, type KinMessageId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -49,10 +43,3 @@ export function kinNotificationDestination(input: {
     messageId: subject?._tag === "message" ? subject.messageId : null,
   };
 }
-
-/** The landing for a chat's newest message, as its push would carry it to this reader. */
-export const kinChatArrivalDestination = (chat: KinChatSummary): KinNotificationDestination =>
-  kinNotificationDestination({
-    chatId: chat.chatId,
-    subject: chat.lastMessage === null ? undefined : kinMessageSubject(chat.lastMessage),
-  }) ?? { _tag: "chat", chatId: chat.chatId, messageId: null };
