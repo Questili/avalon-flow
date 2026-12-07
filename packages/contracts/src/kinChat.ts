@@ -966,13 +966,28 @@ export const KinChatSummary = Schema.Struct({
 });
 export type KinChatSummary = typeof KinChatSummary.Type;
 
+const KinInboxCursor = Schema.String.check(Schema.isMaxLength(64));
+
 export const KinChatListEvent = Schema.Union([
   Schema.TaggedStruct("snapshot", {
     chats: Schema.Array(KinChatSummary),
     waiting: Schema.Array(KinWaitingItem),
+    cursor: Schema.optional(Schema.NullOr(KinInboxCursor)),
   }),
-  Schema.TaggedStruct("chat", { chat: KinChatSummary }),
-  Schema.TaggedStruct("waiting", { item: KinWaitingItem }),
+  Schema.TaggedStruct("resumed", {
+    chats: Schema.Array(KinChatSummary),
+    waiting: Schema.Array(KinWaitingItem),
+    removedWaiting: Schema.Array(KinWaitingId),
+    cursor: KinInboxCursor,
+  }),
+  Schema.TaggedStruct("chat", {
+    chat: KinChatSummary,
+    cursor: Schema.optional(Schema.NullOr(KinInboxCursor)),
+  }),
+  Schema.TaggedStruct("waiting", {
+    item: KinWaitingItem,
+    cursor: Schema.optional(Schema.NullOr(KinInboxCursor)),
+  }),
 ]);
 export type KinChatListEvent = typeof KinChatListEvent.Type;
 
@@ -1071,6 +1086,8 @@ export const KinChatsSubscribeInput = Schema.Struct({
   acceptPreview: Schema.optional(Schema.Boolean),
   /** The client shows `waitsFor` rows read-only; others get none of them. */
   acceptWaitsFor: Schema.optional(Schema.Boolean),
+  /** Null asks for a checkpoint. Only send a cursor from the inbox this stream still holds. */
+  resumeFrom: Schema.optional(Schema.NullOr(KinInboxCursor)),
 });
 export type KinChatsSubscribeInput = typeof KinChatsSubscribeInput.Type;
 export const KinChatsCreateDirectInput = Schema.Struct({ orgId: KinOrgId, agentId: KinAgentId });
