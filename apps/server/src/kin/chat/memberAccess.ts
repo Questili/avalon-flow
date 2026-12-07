@@ -39,7 +39,6 @@ export const actingPeopleForAgent = Effect.fn("KinChatMembers.actingPeopleForAge
       const everyone = new Set([...behind.readers, ...behind.askers]);
       if (everyone.size === 0) return null;
       for (const pid of everyone) if (!behind.level.has(pid)) people.add(pid);
-      if (people.size === 0) return null;
     }
   } else if (people.size === 0 && agent.hostPosted !== true) return null;
   const [ownerRow] = yield* sql<{ owner: string }>`SELECT owner_person_id AS owner
