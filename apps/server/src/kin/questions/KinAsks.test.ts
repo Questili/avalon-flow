@@ -1430,6 +1430,32 @@ it.effect("an ordinary card shows every answer as typed, in its own chat, never 
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a two-field card names its fields even when the optional one is left blank", () =>
+  Effect.gen(function* () {
+    const { answer } = yield* fieldCards();
+    const { line, tap } = yield* answer(
+      "optional",
+      [field("value-1", "Account"), field("value-2", "Notes")],
+      { "value-1": "NW-2231", "value-2": "" },
+    );
+    assert.strictEqual(line, "Account: NW-2231");
+    assert.strictEqual(tap.answer, "Account: NW-2231");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a card submitted with every field blank reads as its button, not a stray comma", () =>
+  Effect.gen(function* () {
+    const { answer } = yield* fieldCards();
+    const { line, tap } = yield* answer(
+      "blank",
+      [field("value-1", "Account"), field("value-2", "Notes")],
+      { "value-1": " ", "value-2": "" },
+    );
+    assert.isUndefined(line);
+    assert.strictEqual(tap.answer, "Send");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "an already sealed legacy Start closes without starting while deferrals are stopped",
   () =>

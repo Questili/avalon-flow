@@ -1175,9 +1175,39 @@ describe("an ended ask card", () => {
       .element(page.getByRole("button", { name: /You answered/ }))
       .not.toBeInTheDocument();
 
-    // A card whose only field was a secret settles with no line from the server: who, not what.
+    // A card answered by its button alone has no line from the server: who chose what.
     await screen.rerender(view(tapped(undefined)));
     await expect.element(screen.getByText("You chose “Record correction”.")).toBeVisible();
+  });
+
+  it("a long unbroken answer wraps inside the card, short or opened", async () => {
+    setup();
+    await page.viewport(390, 700);
+    const line = (words: string) =>
+      closed({
+        answer: {
+          optionId: "record",
+          personId: "rhea",
+          via: "tap",
+          emoji: null,
+          answeredAt: "2026-11-19T09:30:00.000Z",
+        },
+        decidedBy: { personId: "rhea", name: "Rhea Kapoor" },
+        answerWords: words,
+        outcome: { title: "Answered", text: "Record correction" },
+      });
+    const fits = (element: HTMLElement) =>
+      expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth + 1);
+    const short = "INV-" + "7".repeat(80);
+    await using screen = await render(view(line(short)));
+    fits(screen.getByText(`You answered: “${short}”`).element() as HTMLElement);
+
+    const long = "https://invented.example/" + "a".repeat(140);
+    await screen.rerender(view(line(long)));
+    const button = page.getByRole("button", { name: `You answered: “${long}”` });
+    await userEvent.click(button);
+    await expect.element(button).toHaveAttribute("aria-expanded", "true");
+    fits(button.element() as HTMLElement);
   });
 });
 

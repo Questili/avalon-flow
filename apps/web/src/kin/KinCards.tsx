@@ -1291,14 +1291,16 @@ function KinAskEndedQuestion(props: { readonly text: string }) {
 function KinAskEndedOutcome(props: { readonly text: string }) {
   const [whole, setWhole] = useState(false);
   if (!kinAskEndedLong(props.text))
-    return <p className="min-w-0 text-xs text-muted-foreground">{props.text}</p>;
+    return (
+      <p className="min-w-0 max-w-full text-xs wrap-anywhere text-muted-foreground">{props.text}</p>
+    );
   return (
     <button
       type="button"
       aria-expanded={whole}
       onClick={() => setWhole((current) => !current)}
       className={cn(
-        "min-w-0 rounded-sm text-start text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "min-w-0 max-w-full rounded-sm text-start text-xs wrap-anywhere text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         whole ? "whitespace-pre-wrap" : "line-clamp-2",
       )}
     >

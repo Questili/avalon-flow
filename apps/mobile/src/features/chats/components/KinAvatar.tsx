@@ -56,8 +56,8 @@ function KinPersonAvatar(props: { readonly avatar: KinAvatarView; readonly size:
       ? null
       : { _tag: "attachment", attachmentId: pictureId, fileName: "picture" },
   );
-  // The circle clips the picture: an Image's own borderRadius doesn't reliably clip a
-  // non-square photo on every platform, so it spilled past its frame.
+  // The circle clips the picture, and the picture is rounded too: an Image's own borderRadius
+  // didn't clip a non-square photo on iOS, and a parent's clip alone may not on Android.
   if (url !== null)
     return (
       <View
@@ -66,8 +66,9 @@ function KinPersonAvatar(props: { readonly avatar: KinAvatarView; readonly size:
       >
         <Image
           source={{ uri: url }}
-          style={{ width: size, height: size }}
+          style={{ width: size, height: size, borderRadius: size / 2 }}
           contentFit="cover"
+          recyclingKey={url}
           cachePolicy="memory-disk"
         />
       </View>

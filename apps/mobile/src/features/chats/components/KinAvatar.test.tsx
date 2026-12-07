@@ -49,9 +49,11 @@ it("a person's picture is clipped by its round frame at every size", async () =>
       borderRadius: px / 2,
       overflow: "hidden",
     });
+    // Rounded itself too: on Android a parent's clip alone may not clip the image layer.
     expect(JSON.parse(frame?.querySelector("img")?.dataset.style ?? "{}")).toEqual({
       width: px,
       height: px,
+      borderRadius: px / 2,
     });
   }
   await act(async () => root.unmount());

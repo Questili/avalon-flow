@@ -234,10 +234,16 @@ const StoredAnswer = Schema.Struct({
 const answerTyped = (answer: {
   readonly words?: string | undefined;
   readonly values?: Readonly<Record<string, string>> | undefined;
-}) => answer.words?.trim() || Object.values(answer.values ?? {}).join(", ");
+}) =>
+  answer.words?.trim() ||
+  Object.values(answer.values ?? {})
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .join(", ");
 /**
- * The settled card's answered line: the person's words, else the card's
- * fields in order, as "Label: value" when there are several (an amount's own commas stay clear).
+ * The settled card's answered line, shown to whoever reads the card: the person's words, else
+ * the filled-in fields in the card's order, as "Label: value" when the card has several (an
+ * amount's own commas stay clear). Private values never come here: they go through request_secret.
  */
 const answerLine = (
   answer: {
@@ -248,14 +254,16 @@ const answerLine = (
 ) => {
   const words = answer.words?.trim();
   if (words) return words;
-  const fields = (blocks?.ask ?? []).flatMap((block) => {
-    if (block.type !== "value" || !("label" in block)) return [];
-    const value = answer.values?.[block.id]?.trim();
-    return value ? [{ label: block.label, value }] : [];
+  const fields = (blocks?.ask ?? []).flatMap((block) =>
+    block.type === "value" && "label" in block ? [block] : [],
+  );
+  const filled = fields.flatMap(({ id, label }) => {
+    const value = answer.values?.[id]?.trim();
+    return value ? [{ label, value }] : [];
   });
   return fields.length === 1
-    ? (fields[0]?.value ?? "")
-    : fields.map(({ label, value }) => `${label}: ${value}`).join(" · ");
+    ? (filled[0]?.value ?? "")
+    : filled.map(({ label, value }) => `${label}: ${value}`).join(" · ");
 };
 const encodePlan = Schema.encodeEffect(CardPlan);
 const AnswerJson = Schema.fromJsonString(StoredAnswer);
