@@ -13368,6 +13368,7 @@
   "4a5656545d7afcc7": "Все типы",
   "4ac409f8bf70ce6e": "Другое",
   "1a67d1023f29a70d": "Uploading the file. You can answer once it's done.",
+  "839011bf45b41ac6": ["The file didn't upload: ", ["reason"], " Answering tries it again."],
   "1cddd78588e82fc5": "Чаты",
   "e680f3baa388d993": "Поиск issue",
   "f86e230035fbc5eb": "Фильтр issue",

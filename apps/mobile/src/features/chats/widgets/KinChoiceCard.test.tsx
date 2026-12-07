@@ -7,8 +7,9 @@ import { expect, it, vi } from "vite-plus/test";
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
 const harness = vi.hoisted(() => ({
-  /** A file picked for the card is still uploading. */
-  uploading: false,
+  /** Files picked for cards, by draft key, and where each upload stands, by upload key. */
+  drafts: {} as Record<string, { readonly attachments: ReadonlyArray<unknown> }>,
+  uploads: {} as Record<string, unknown>,
   atoms: {
     drafts: { atom: "drafts" },
     uploads: { atom: "uploads" },
@@ -78,7 +79,8 @@ vi.mock("@effect/atom-react", async () => {
       if (atom === atoms.access) return "owner";
       if (atom === atoms.providers) return [];
       if (atom === atoms.allowed) return true;
-      if (atom === atoms.drafts || atom === atoms.uploads) return {};
+      if (atom === atoms.drafts) return harness.drafts;
+      if (atom === atoms.uploads) return harness.uploads;
       if (atom === atoms.people)
         return AsyncResult.success({
           people: [
@@ -95,6 +97,15 @@ vi.mock("@effect/atom-react", async () => {
             : { kind: "card", ask: { askId, chatId: widget.chatId, widget } },
         );
       }
+      // A derived atom of the card's own (an ask's files) reads the atoms above.
+      if ("read" in atom && typeof atom.read === "function")
+        return (atom.read as (get: (inner: object) => unknown) => unknown)((inner) =>
+          inner === atoms.drafts
+            ? harness.drafts
+            : inner === atoms.uploads
+              ? harness.uploads
+              : undefined,
+        );
       throw new Error("An atom this test doesn't know");
     },
   };
@@ -142,7 +153,12 @@ vi.mock("../../../connection/runtime", () => ({ connectionAtomRuntime: {} }));
 vi.mock("../../../state/server", () => ({
   serverEnvironment: { providersValueAtom: () => harness.atoms.providers },
 }));
-vi.mock("../../../state/atom-registry", () => ({ appAtomRegistry: { refresh: () => {} } }));
+vi.mock("../../../state/atom-registry", () => ({
+  appAtomRegistry: {
+    refresh: () => {},
+    get: (atom: unknown) => (atom === harness.atoms.uploads ? harness.uploads : undefined),
+  },
+}));
 vi.mock("../../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
 }));
@@ -177,7 +193,6 @@ vi.mock("../../../components/ComposerAttachmentStrip", () => ({
 vi.mock("../../threads/ComposerAttachmentButton", () => ({ ComposerAttachmentButton: () => null }));
 vi.mock("../../../lib/attachmentUpload", () => ({ prepareTurnAttachments: () => null }));
 vi.mock("../../../state/composer-attachment-uploads", () => ({
-  composerAttachmentsStillUploading: () => harness.uploading,
   composerAttachmentUploadsAtom: harness.atoms.uploads,
   uploadComposerAttachmentShared: () => null,
 }));
@@ -188,7 +203,7 @@ vi.mock("../../../state/use-composer-attachment-actions", () => ({
 vi.mock("../../../state/use-composer-drafts", () => ({
   composerDraftsAtom: harness.atoms.drafts,
   useComposerDraft: () => ({ attachments: [] }),
-  getComposerDraftSnapshot: () => ({ attachments: [] }),
+  getComposerDraftSnapshot: (key: string) => harness.drafts[key] ?? { attachments: [] },
   clearComposerDraftContent: () => {},
   removeComposerDraftAttachment: () => {},
   scheduleUnusedComposerAttachmentCleanup: () => {},
@@ -266,6 +281,9 @@ import { KIN_CARD_REREAD_COPY } from "@t3tools/client-runtime/kin/kinChoicePrese
 import { KinFeedReveal } from "../components/kinFeedReveal";
 import { KinAttachments, KinMessageBubble } from "../components/KinMessageBubble";
 import { KinWidgetView } from "./KinWidgetView";
+import { kinAskFiles, uploadKinAskFiles } from "./KinAskBlocks";
+import { kinDraftKey } from "../state/kinDraftKey";
+import { composerAttachmentUploadKey } from "../../../lib/composerAttachmentUploadQueue";
 
 const ENV = "env-1" as EnvironmentId;
 const PAYMENT_LINE =
@@ -438,26 +456,87 @@ it("a fill ask's amount field opens the number pad and submits the typed value",
   ]);
 });
 
-it("an ask waits for its file: its answers can't be used while the upload runs", () => {
+const proof = {
+  v: 1,
+  show: [],
+  ask: [{ type: "attach", id: "proof", label: "Approved cover proof", fallback: "A file" }],
+  buttons: [{ id: "use", label: "Use this proof", does: "submit", main: true }],
+};
+const proofKey = kinDraftKey(ENV, "org-1", "ask-choice:a1-proof");
+const picked = (id: string) => ({ id, type: "image", name: `${id}.png` });
+
+it("an ask's file holds its answers only while it is really uploading", () => {
   using screen = setup();
-  const proof = {
-    v: 1,
-    show: [],
-    ask: [{ type: "attach", id: "proof", label: "Approved cover proof", fallback: "A file" }],
-    buttons: [{ id: "use", label: "Use this proof", does: "submit", main: true }],
-  };
   const asked = oneAsk(proof, { addressedTo: { kind: "person", personId: "rhea" } });
-  harness.uploading = true;
+  const show = (revision: number) => screen.render(card({ ...asked, revision } as never, "rhea"));
+  const said = (text: string) => screen.container.textContent?.includes(text) ?? false;
+  harness.drafts = { [proofKey]: { attachments: [picked("cover")] } };
   try {
-    screen.render(card(asked, "rhea"));
+    // At 0%: the answer waits, and says why.
+    harness.uploads = {
+      [composerAttachmentUploadKey(ENV, "cover")]: { status: "uploading", progress: 0 },
+    };
+    show(2);
     expect(screen.button("Use this proof").disabled).toBe(true);
-    expect(screen.text("Uploading the file. You can answer once it's done.")).not.toBeNull();
+    expect(said("Uploading the file. You can answer once it's done.")).toBe(true);
+    // Uploaded: nothing to wait for.
+    harness.uploads = { [composerAttachmentUploadKey(ENV, "cover")]: { status: "ready" } };
+    show(3);
+    expect(screen.button("Use this proof").disabled).toBe(false);
+    expect(said("Uploading the file")).toBe(false);
+    // Failed: says why; answering uploads it again.
+    harness.uploads = {
+      [composerAttachmentUploadKey(ENV, "cover")]: {
+        status: "failed",
+        reason: "The file is too big.",
+      },
+    };
+    show(4);
+    expect(screen.button("Use this proof").disabled).toBe(false);
+    expect(said("The file didn't upload: The file is too big. Answering tries it again.")).toBe(
+      true,
+    );
+    // Never queued ahead (a chat-only session can't upload early): not "uploading" for ever.
+    harness.uploads = {};
+    show(5);
+    expect(screen.button("Use this proof").disabled).toBe(false);
+    expect(said("Uploading the file")).toBe(false);
   } finally {
-    harness.uploading = false;
+    harness.drafts = {};
+    harness.uploads = {};
   }
-  screen.render(card({ ...asked, revision: 2 } as never, "rhea"));
-  expect(screen.button("Use this proof").disabled).toBe(false);
-  expect(screen.text("Uploading the file. You can answer once it's done.")).toBeNull();
+});
+
+it("with two files, one still uploading holds the answer even when the other is done", () => {
+  expect(
+    kinAskFiles({
+      environmentId: ENV,
+      attachments: [picked("a"), picked("b")] as never,
+      states: {
+        [composerAttachmentUploadKey(ENV, "a")]: { status: "ready" },
+        [composerAttachmentUploadKey(ENV, "b")]: { status: "uploading", progress: 40 },
+      },
+    }),
+  ).toBe("uploading");
+});
+
+it("where the answer goes, a file still uploading holds it whatever the card drew", async () => {
+  harness.drafts = { [proofKey]: { attachments: [picked("cover")] } };
+  harness.uploads = {
+    [composerAttachmentUploadKey(ENV, "cover")]: { status: "uploading", progress: 10 },
+  };
+  try {
+    const sent = await uploadKinAskFiles({
+      ask: [{ kind: "attach", id: "proof", label: "Approved cover proof" }] as never,
+      environmentId: ENV,
+      orgId: "org-1" as never,
+      widgetId: "choice:a1" as never,
+    });
+    expect(sent).toEqual({ ok: false, text: "Uploading the file. You can answer once it's done." });
+  } finally {
+    harness.drafts = {};
+    harness.uploads = {};
+  }
 });
 
 it("a photo not sent yet shows its name, not a blank box with a spinner", () => {

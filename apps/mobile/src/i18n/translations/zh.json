@@ -11495,6 +11495,7 @@
   "4a5656545d7afcc7": "所有类型",
   "4ac409f8bf70ce6e": "其他",
   "1a67d1023f29a70d": "Uploading the file. You can answer once it's done.",
+  "839011bf45b41ac6": ["The file didn't upload: ", ["reason"], " Answering tries it again."],
   "1cddd78588e82fc5": "聊天",
   "e680f3baa388d993": "搜索 issue",
   "f86e230035fbc5eb": "筛选 issue",
