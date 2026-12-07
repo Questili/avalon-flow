@@ -36,6 +36,8 @@ import * as KinAsks from "../questions/KinAsks.ts";
 import * as KinAttachmentStore from "../chat/KinAttachmentStore.ts";
 import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
 import * as KinChatLayer from "../chat/layer.ts";
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { staleAsksOn } from "../connections/ConnectionRows.ts";
 import * as ConnectionSecrets from "../connections/ConnectionSecrets.ts";
 import { KinConnections, layer as connectionsLayer } from "../connections/ConnectionsService.ts";
 import { guarded } from "../connections/EgressGuard.ts";
@@ -634,6 +636,230 @@ describe("Review probes: spaces backbone step 1", () => {
             .pipe(Effect.exit);
           assert.strictEqual(fakeMcp.calls.length, 0);
         }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "P4a: a restart mid-send settles both kin_connection_asks and kin_operations together, and mailbox removal settles open held rows",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp([
+          { name: "refund_payment", description: "Refund a customer payment back to their card." },
+        ]);
+        const model = verdictMapResponse(verdicts, []);
+        yield* Effect.gen(function* () {
+          const { orgId, ownerId, leadScope } = yield* seedOrgAndLead();
+          const identity = yield* KinIdentity;
+          const connections = yield* KinConnections;
+          const sql = yield* SqlClient.SqlClient;
+          const owner = [identity.owner];
+          const added = yield* connections.add(owner, {
+            orgId,
+            service: "posthog",
+            key: Redacted.make(KEY),
+          });
+          const id = added.connection.connectionId;
+
+          // Draft refund_payment (held) and tap Confirm so it enters state='sending'.
+          yield* connections.call(leadScope, {
+            connection: id,
+            tool: "refund_payment",
+            arguments: { amount: 250 },
+          });
+          const [ask] = yield* sql<{ askId: string; widgetId: string }>`SELECT ask_id AS "askId",
+              widget_id AS "widgetId" FROM kin_connection_asks
+            WHERE org_id = ${orgId} AND tool_name = 'refund_payment'`;
+          assert.isDefined(ask);
+          yield* connections.answerAsk({
+            orgId,
+            widgetId: ask!.widgetId,
+            personId: ownerId,
+            confirmed: true,
+            via: "tap",
+            now: 100,
+          });
+          // Simulate crash right after dispatch started (dispatched_at set, never finished).
+          yield* sql`UPDATE kin_connection_asks SET dispatched_at = 105
+            WHERE org_id = ${orgId} AND ask_id = ${ask!.askId}`;
+
+          const outcomes = yield* connections.interruptedSends(orgId, 200);
+          assert.strictEqual(outcomes.length, 1);
+          const [askAfter] = yield* sql<{ state: string; reason: string | null }>`SELECT state,
+              reason FROM kin_connection_asks WHERE org_id = ${orgId} AND ask_id = ${ask!.askId}`;
+          const [opAfter] = yield* sql<{ status: string; error: string | null }>`SELECT status,
+              error FROM kin_operations WHERE org_id = ${orgId} AND op_id = ${ask!.askId}`;
+          assert.strictEqual(askAfter!.state, "failed");
+          assert.strictEqual(opAfter!.status, "error");
+          assert.strictEqual(opAfter!.error, askAfter!.reason);
+
+          // Second held ask closed by mailbox/connection removal settles kin_operations atomically.
+          yield* connections.call(leadScope, {
+            connection: id,
+            tool: "refund_payment",
+            arguments: { amount: 777 },
+          });
+          const [openAsk] = yield* sql<{ askId: string }>`SELECT ask_id AS "askId"
+            FROM kin_connection_asks WHERE org_id = ${orgId} AND state = 'open'`;
+          assert.isDefined(openAsk);
+          yield* sql.withTransaction(staleAsksOn(orgId, [id], "Connection removed.", 300));
+          const [removedOp] = yield* sql<{ status: string; error: string | null }>`SELECT status,
+              error FROM kin_operations WHERE org_id = ${orgId} AND op_id = ${openAsk!.askId}`;
+          assert.deepStrictEqual(removedOp, { status: "refused", error: "Connection removed." });
+        }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "P4b: edited send from a person's own mailbox creates a kin_operations row for the new ask and settles both old and new rows",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp([]);
+        yield* Effect.gen(function* () {
+          const { orgId, ownerId, agentId } = yield* seedOrgAndLead();
+          const identity = yield* KinIdentity;
+          const connections = yield* KinConnections;
+          const chat = yield* KinChatService;
+          const sql = yield* SqlClient.SqlClient;
+          const owner = [identity.owner];
+
+          // Seed a personal mailbox (person_id = ownerId) and an open mail ask + widget + held op.
+          const connId = "conn_own_mail_1";
+          yield* sql`INSERT INTO kin_connections (org_id, connection_id, kind, preset, label,
+              url_host, account_label, auth, state, reach, person_id, created_at, updated_at, sign_in_gen)
+            VALUES (${orgId}, ${connId}, 'builtin', 'google', 'Rhea Gmail', 'gmail.googleapis.com',
+              'rhea@example.com', 'oauth', 'active', 'open', ${ownerId}, 0, 0, 1)`;
+          yield* sql`INSERT INTO kin_connection_tools (org_id, connection_id, tool_name,
+              definition_json, pin_digest, mode, suggested_mode, open_world, first_seen_at,
+              accepted_json, accepted_digest, accepted_at)
+            VALUES (${orgId}, ${connId}, 'mail_send', '{"name":"mail_send"}', 'dig1', 'ask', 'ask',
+              1, 0, '{"name":"mail_send"}', 'dig1', 0)`;
+          const oldAskId = "ask_own_mail_old";
+          const payload = JSON.stringify({
+            _tag: "email",
+            from: { address: "rhea@example.com", name: null },
+            to: ["client@example.com"],
+            cc: [],
+            subject: "Original subject",
+            body: "Original draft body",
+            threadId: null,
+            inReplyTo: null,
+            references: null,
+            attachments: [],
+          });
+          const posted = yield* chat.ask(
+            {
+              _tag: "agent",
+              hostPosted: true,
+              orgId,
+              agentId,
+              ownerPersonId: ownerId,
+              threadId: ThreadId.make("chief-thread"),
+            },
+            {
+              chatId: "owner-chat" as never,
+              clientMessageId: "kin-connection-ask:own-old",
+              question: "Send this email?",
+              options: [
+                { label: "Confirm", kind: "yes" },
+                { label: "Cancel", kind: "no" },
+              ],
+              send: {
+                service: "Rhea Gmail",
+                account: "rhea@example.com",
+                action: "email",
+                from: "rhea@example.com",
+                to: ["client@example.com"],
+                cc: [],
+                subject: "Original subject",
+                body: "Original draft body",
+                attachments: [],
+                outcome: null,
+              },
+            },
+          );
+          yield* sql`INSERT INTO kin_connection_asks (org_id, ask_id, connection_id, tool_name,
+              pin_digest, payload_json, agent_id, wakeup_id, chat_id, widget_id, state,
+              proposed_at, account, sign_in_gen)
+            VALUES (${orgId}, ${oldAskId}, ${connId}, 'mail_send', 'dig1', ${payload}, ${agentId},
+              'wake-1', 'owner-chat', ${posted.widgetId}, 'open', 10, 'rhea@example.com', 1)`;
+          yield* sql`INSERT INTO kin_operations (org_id, op_id, at, operation, mark, actor_kind,
+              actor_id, via, target, status, private_to)
+            VALUES (${orgId}, ${oldAskId}, 10, 'mail.send', 'sendsMail', 'agent', ${agentId},
+              'turn:wake-1', ${connId}, 'held', ${ownerId})`;
+
+          let tappedWidgetId: string | undefined;
+          const edited = yield* connections.sendEdited(
+            owner,
+            {
+              orgId,
+              widgetId: posted.widgetId,
+              revision: posted.revision,
+              clientActionId: "press-edit-own-1",
+              to: ["client@example.com"],
+              cc: [],
+              subject: "Edited subject",
+              body: "Edited body sent by owner",
+            },
+            {
+              close: (widgetId) =>
+                chat.closeReplaced({ orgId, widgetId: widgetId as never }).pipe(Effect.orDie),
+              post: (agent, card) =>
+                chat
+                  .ask(agent, {
+                    ...card,
+                    options: [
+                      { label: "Confirm", kind: "yes" },
+                      { label: "Cancel", kind: "no" },
+                    ],
+                  })
+                  .pipe(Effect.orDie),
+              canTap: () => Effect.succeed(true),
+              act: (_person, act) =>
+                Effect.gen(function* () {
+                  tappedWidgetId = act.widgetId;
+                  yield* connections.answerAsk({
+                    orgId,
+                    widgetId: act.widgetId,
+                    personId: ownerId,
+                    confirmed: true,
+                    via: "tap",
+                    now: 50,
+                  });
+                }),
+              rewrite: () => Effect.die("unused"),
+            },
+          );
+
+          assert.strictEqual(edited.widgetId, tappedWidgetId);
+          assert.notStrictEqual(edited.widgetId, posted.widgetId);
+          const [newAsk] = yield* sql<{ askId: string; state: string }>`SELECT ask_id AS "askId",
+              state FROM kin_connection_asks
+            WHERE org_id = ${orgId} AND widget_id = ${edited.widgetId}`;
+          assert.isDefined(newAsk);
+          assert.notStrictEqual(newAsk!.askId, oldAskId);
+          assert.strictEqual(newAsk!.state, "sending");
+
+          // Old ask's operation row is settled to refused (replaced), new ask has its own row with tapped_by=ownerId.
+          const [oldOp] = yield* sql<{ status: string; error: string | null }>`SELECT status,
+              error FROM kin_operations WHERE org_id = ${orgId} AND op_id = ${oldAskId}`;
+          const [newOp] = yield* sql<{
+            status: string;
+            tappedBy: string | null;
+            privateTo: string | null;
+            operation: string;
+          }>`SELECT status, tapped_by AS "tappedBy", private_to AS "privateTo", operation
+            FROM kin_operations WHERE org_id = ${orgId} AND op_id = ${newAsk!.askId}`;
+          assert.deepStrictEqual(oldOp, {
+            status: "refused",
+            error: "Replaced by an edited copy.",
+          });
+          assert.deepStrictEqual(newOp, {
+            status: "held",
+            tappedBy: ownerId,
+            privateTo: ownerId,
+            operation: "mail.send",
+          });
+        }).pipe(Effect.provide(makeLayer(fakeMcp.fetch)));
       }).pipe(Effect.scoped),
   );
 });

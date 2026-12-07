@@ -1,4 +1,5 @@
 import {
+  AuthKinChatScope,
   EnvironmentAuthorizationError,
   KinChatError,
   KinAsksDismissAllRpc,
@@ -6,6 +7,7 @@ import {
   type KinGitHubStatus,
   type KinOrgId,
   KinWidgetId,
+  authScopeRequiredResponse,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -33,6 +35,7 @@ import { ghApiLayer, KinGitHubApi } from "../github/GitHubWatch.ts";
 import { agentsView, KinGitHubApp } from "../github/KinGitHubApp.ts";
 import { KinGitHubLogin } from "./GitHubLogin.ts";
 import { KinRecords } from "../work/KinRecords.ts";
+import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { Operations } from "../operations/Operations.ts";
 
 const group = RpcGroup.make(...KinConnectionRpcs, KinAsksDismissAllRpc);
@@ -342,14 +345,17 @@ export const makeKinConnectionHandlers = Effect.fn("makeKinConnectionHandlers")(
       call((c, people, chat, records, operations) =>
         Effect.gen(function* () {
           const caller = people.find((person) => person.orgId === input.orgId);
+          if (caller === undefined) {
+            return yield* new EnvironmentAuthorizationError({
+              message: REFUSAL_WORDS.ownerOnly,
+              ...authScopeRequiredResponse(AuthKinChatScope),
+            });
+          }
           yield* operations.checkAccess(
             "mail.send",
             {
               orgId: input.orgId,
-              actor:
-                caller !== undefined
-                  ? { kind: "person", personId: caller.personId }
-                  : { kind: "system" },
+              actor: { kind: "person", personId: caller.personId },
               via: "rpc",
               rpcTag: "kin.connections.sendEdited",
             },

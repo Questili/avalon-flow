@@ -574,3 +574,107 @@ export const resolve = Effect.fn("Operations.resolve")(function* () {
   const existing = yield* Effect.serviceOption(Operations);
   return Option.isSome(existing) ? existing.value : yield* make;
 });
+
+/**
+ * Settles held `kin_operations` rows in the caller's active SQLite transaction so ask state and
+ * operation state move together atomically.
+ */
+export const syncAskOperations = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  orgId: KinOrgId,
+  askIds: ReadonlyArray<string>,
+  status: "refused" | "error",
+  error: string | null,
+  at: number,
+) {
+  if (askIds.length === 0) return;
+  yield* sql`UPDATE kin_operations
+    SET status = ${status}, at = ${at}, error = ${error}
+    WHERE org_id = ${orgId} AND op_id IN ${sql.in(askIds)} AND status = 'held'`.pipe(Effect.orDie);
+});
+
+/**
+ * Copies a held `kin_operations` row onto a derived ask (edited send or retry card) inside the
+ * same SQLite transaction as `INSERT INTO kin_connection_asks`, falling back to the ask row itself
+ * for pre-K270 asks.
+ */
+export const copyAskOperation = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  orgId: KinOrgId,
+  fromAskId: string,
+  toAskId: string,
+  overrides: {
+    readonly at: number;
+    readonly actorKind?: OperationActor["kind"] | undefined;
+    readonly actorId?: string | null | undefined;
+    readonly via?: string | undefined;
+    readonly tappedBy?: string | null | undefined;
+  },
+) {
+  const [inserted] = yield* sql<{ opId: string }>`INSERT INTO kin_operations (org_id, op_id, at,
+      operation, mark, actor_kind, actor_id, via, target, status, tapped_by, private_to, args_json)
+    SELECT org_id, ${toAskId}, ${overrides.at}, operation, mark,
+      COALESCE(${overrides.actorKind ?? null}, actor_kind),
+      COALESCE(${overrides.actorId ?? null}, actor_id),
+      COALESCE(${overrides.via ?? null}, via),
+      target, 'held',
+      ${overrides.tappedBy ?? null},
+      private_to, args_json
+    FROM kin_operations
+    WHERE org_id = ${orgId} AND op_id = ${fromAskId}
+    ON CONFLICT (org_id, op_id) DO NOTHING
+    RETURNING op_id AS "opId"`.pipe(Effect.orDie);
+  if (inserted !== undefined) return;
+  yield* sql`INSERT INTO kin_operations (org_id, op_id, at, operation, mark, actor_kind, actor_id,
+      via, target, status, tapped_by, private_to, args_json)
+    SELECT k.org_id, ${toAskId}, ${overrides.at},
+      CASE WHEN c.kind = 'builtin' AND k.tool_name IN ('mail_send', 'mail_reply', 'mail_forward')
+        THEN 'mail.send' ELSE 'mcp:' || k.connection_id || '/' || k.tool_name END,
+      CASE WHEN c.kind = 'builtin' AND k.tool_name IN ('mail_send', 'mail_reply', 'mail_forward')
+        THEN 'sendsMail' ELSE 'sendsMoney' END,
+      COALESCE(${overrides.actorKind ?? null}, 'agent'),
+      COALESCE(${overrides.actorId ?? null}, k.agent_id),
+      COALESCE(${overrides.via ?? null}, 'turn:' || k.wakeup_id),
+      k.connection_id, 'held',
+      ${overrides.tappedBy ?? null},
+      c.person_id, NULL
+    FROM kin_connection_asks k
+    LEFT JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
+    WHERE k.org_id = ${orgId} AND k.ask_id = ${toAskId}
+    ON CONFLICT (org_id, op_id) DO NOTHING`.pipe(Effect.orDie);
+});
+
+/**
+ * Atomically settles an ask's `kin_operations` row when sending finishes; inserts the settled row
+ * from `kin_connection_asks` if the ask predated K270 so no send ever completes unrecorded.
+ */
+export const settleOrInsertAskOperation = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly orgId: KinOrgId;
+    readonly askId: string;
+    readonly status: "ok" | "error";
+    readonly at: number;
+    readonly ms: number;
+    readonly error: string | null;
+  },
+) {
+  const updated = yield* sql<{ opId: string }>`UPDATE kin_operations
+    SET status = ${input.status}, at = ${input.at}, ms = ${input.ms}, error = ${input.error}
+    WHERE org_id = ${input.orgId} AND op_id = ${input.askId}
+    RETURNING op_id AS "opId"`.pipe(Effect.orDie);
+  if (updated.length > 0) return;
+  yield* sql`INSERT INTO kin_operations (org_id, op_id, at, operation, mark, actor_kind, actor_id,
+      via, target, status, tapped_by, private_to, args_json, ms, error)
+    SELECT k.org_id, k.ask_id, ${input.at},
+      CASE WHEN c.kind = 'builtin' AND k.tool_name IN ('mail_send', 'mail_reply', 'mail_forward')
+        THEN 'mail.send' ELSE 'mcp:' || k.connection_id || '/' || k.tool_name END,
+      CASE WHEN c.kind = 'builtin' AND k.tool_name IN ('mail_send', 'mail_reply', 'mail_forward')
+        THEN 'sendsMail' ELSE 'sendsMoney' END,
+      'agent', k.agent_id, 'turn:' || k.wakeup_id, k.connection_id, ${input.status},
+      k.decided_by, c.person_id, NULL, ${input.ms}, ${input.error}
+    FROM kin_connection_asks k
+    LEFT JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
+    WHERE k.org_id = ${input.orgId} AND k.ask_id = ${input.askId}
+    ON CONFLICT (org_id, op_id) DO NOTHING`.pipe(Effect.orDie);
+});

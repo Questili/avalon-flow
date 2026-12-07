@@ -17,6 +17,7 @@ import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { toolMarksView } from "./marking.ts";
+import * as Operations from "../operations/Operations.ts";
 
 export type ConnectionRow = {
   readonly connectionId: KinConnectionId;
@@ -370,13 +371,21 @@ export const staleAsksAbout = Effect.fn("KinConnectionRows.staleAsksAbout")(func
   now: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ widgetId: string | null }>`UPDATE kin_connection_asks
+  const rows = yield* sql<{ askId: string; widgetId: string | null }>`UPDATE kin_connection_asks
     SET state = 'stale', reason = ${reason}, decided_at = ${now}
     WHERE org_id = ${orgId} AND state = 'open'
       AND ((entry_record_id = ${recordId} AND ${carriesEntry(sql, "kin_connection_asks")})
         OR EXISTS (SELECT 1 FROM json_each(payload_json, '$.attachments') f
           WHERE json_extract(f.value, '$.recordId') = ${recordId}))
-    RETURNING widget_id AS "widgetId"`;
+    RETURNING ask_id AS "askId", widget_id AS "widgetId"`;
+  yield* Operations.syncAskOperations(
+    sql,
+    orgId,
+    rows.map((row) => row.askId),
+    "refused",
+    reason,
+    now,
+  );
   return rows.flatMap((row) => (row.widgetId === null ? [] : [row.widgetId])).toSorted();
 });
 
@@ -392,11 +401,19 @@ export const staleAsksOn = Effect.fn("KinConnectionRows.staleAsksOn")(function* 
 ) {
   if (connectionIds.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ widgetId: string | null }>`UPDATE kin_connection_asks
+  const rows = yield* sql<{ askId: string; widgetId: string | null }>`UPDATE kin_connection_asks
     SET state = 'stale', reason = ${reason}, decided_at = ${now}
     WHERE org_id = ${orgId} AND connection_id IN ${sql.in(connectionIds)}
       AND (state = 'open' OR (state = 'sending' AND left_at IS NULL))
-    RETURNING widget_id AS "widgetId"`;
+    RETURNING ask_id AS "askId", widget_id AS "widgetId"`;
+  yield* Operations.syncAskOperations(
+    sql,
+    orgId,
+    rows.map((row) => row.askId),
+    "refused",
+    reason,
+    now,
+  );
   return rows.flatMap((row) => (row.widgetId === null ? [] : [row.widgetId])).toSorted();
 });
 

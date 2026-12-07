@@ -2535,13 +2535,14 @@ const make = Effect.gen(function* () {
             const own = to === null ? 0 : 1;
             yield* sql`INSERT INTO kin_connection_tools (org_id, connection_id, tool_name,
                 definition_json, accepted_json, pin_digest, accepted_digest, mode, suggested_mode,
-                open_world, first_seen_at, changed_at, accepted_at, removed_at)
+                open_world, first_seen_at, changed_at, accepted_at, removed_at,
+                marks_json, owner_marks_json)
               SELECT org_id, ${connectionId}, tool_name, definition_json,
                 CASE WHEN ${own} = 1 THEN definition_json ELSE accepted_json END, pin_digest,
                 CASE WHEN ${own} = 1 THEN pin_digest ELSE accepted_digest END,
                 CASE WHEN ${own} = 1 THEN suggested_mode ELSE mode END, suggested_mode, open_world,
                 first_seen_at, changed_at, CASE WHEN ${own} = 1 THEN ${now} ELSE accepted_at END,
-                removed_at
+                removed_at, marks_json, owner_marks_json
               FROM kin_connection_tools WHERE org_id = ${orgId}
                 AND connection_id = ${row.connectionId}`;
             // The company's watch starts from now: nothing that came while it was someone's own
@@ -4662,10 +4663,19 @@ const make = Effect.gen(function* () {
             }),
           });
       }
+      const replacedAskIds = asks.map((one) => one.askId);
       yield* sql`UPDATE kin_connection_asks SET state = 'stale',
           reason = 'Replaced by a newer card.', decided_at = ${now}
         WHERE org_id = ${turn.orgId} AND state = 'open'
-          AND ask_id IN ${sql.in(asks.map((one) => one.askId))}`;
+          AND ask_id IN ${sql.in(replacedAskIds)}`;
+      yield* Operations.syncAskOperations(
+        sql,
+        turn.orgId,
+        replacedAskIds,
+        "refused",
+        "Replaced by a newer card.",
+        now,
+      );
       replaced.push(...asks.flatMap((one) => (one.widgetId === null ? [] : [one.widgetId])));
     });
     // The proposal and its card are one transaction: a card refused leaves no proposal behind.
@@ -4768,6 +4778,14 @@ const make = Effect.gen(function* () {
               yield* sql`UPDATE kin_connection_asks SET state = 'stale', reason = ${KEPT_FOR_OUTSIDE},
                 decided_at = ${now}
               WHERE org_id = ${turn.orgId} AND ask_id = ${askId} AND state = 'open'`;
+              yield* Operations.syncAskOperations(
+                sql,
+                turn.orgId,
+                [askId],
+                "refused",
+                KEPT_FOR_OUTSIDE,
+                now,
+              );
               return "kept" as const;
             }
             if (row.personId != null) {
@@ -5373,6 +5391,21 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${input.orgId} AND ask_id = ${row.askId} AND state = 'open'
           RETURNING ask_id AS "askId"`;
         if (made === undefined || replaced === undefined) return yield* cardChanged(ALREADY);
+        yield* Operations.copyAskOperation(sql, input.orgId, row.askId, askId, {
+          at: now,
+          actorKind: "person",
+          actorId: person.personId,
+          via: "rpc",
+          tappedBy: person.personId,
+        });
+        yield* Operations.syncAskOperations(
+          sql,
+          input.orgId,
+          [row.askId],
+          "refused",
+          "Replaced by an edited copy.",
+          now,
+        );
         yield* cards.close(input.widgetId);
         const connection = yield* connectionEverById(input.orgId, row.connectionId).pipe(
           provideSql,
@@ -5642,6 +5675,7 @@ const make = Effect.gen(function* () {
       JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
       WHERE k.org_id = ${orgId} AND k.ask_id = ${stale.row.askId}
       ON CONFLICT (org_id, ask_id) DO NOTHING`;
+    yield* Operations.copyAskOperation(sql, orgId, stale.row.askId, askId, { at: now });
     const named =
       connection ?? (yield* connectionEverById(orgId, stale.row.connectionId).pipe(provideSql));
     const mail = named === undefined ? undefined : mailProviderOf(named);
@@ -5719,8 +5753,20 @@ const make = Effect.gen(function* () {
               sql.withTransaction,
               // A card that can't open takes its fresh proposal with it.
               Effect.tapError(() =>
-                sql`DELETE FROM kin_connection_asks WHERE org_id = ${orgId} AND ask_id = ${askId}
-                    AND widget_id IS NULL AND state = 'open'`.pipe(Effect.orDie),
+                sql
+                  .withTransaction(
+                    Effect.gen(function* () {
+                      const removed = yield* sql<{ askId: string }>`DELETE FROM kin_connection_asks
+                        WHERE org_id = ${orgId} AND ask_id = ${askId}
+                          AND widget_id IS NULL AND state = 'open'
+                        RETURNING ask_id AS "askId"`;
+                      if (removed.length > 0) {
+                        yield* sql`DELETE FROM kin_operations
+                          WHERE org_id = ${orgId} AND op_id = ${askId} AND status = 'held'`;
+                      }
+                    }),
+                  )
+                  .pipe(Effect.orDie),
               ),
               settle,
             ),
@@ -5755,21 +5801,29 @@ const make = Effect.gen(function* () {
       settled: Effect.Effect<void> = Effect.void,
     ) {
       const now = yield* Clock.currentTimeMillis;
-      const wrote = yield* sql<{ widgetId: string | null; kind: string }>`UPDATE
-          kin_connection_asks SET state = ${state}, reason = ${reason}, result_json = ${result === null ? null : toJson(result)}, done_at = ${now},
-          owes_card = ${owes ? 1 : 0}
-        WHERE org_id = ${orgId} AND ask_id = ${askId} AND state = 'sending'
-          AND (dispatched_at IS NOT NULL) = ${claimed ? 1 : 0}
-        RETURNING widget_id AS "widgetId", json_extract(payload_json, '$._tag') AS kind`;
+      const wrote = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const updated = yield* sql<{ widgetId: string | null; kind: string }>`UPDATE
+              kin_connection_asks SET state = ${state}, reason = ${reason}, result_json = ${result === null ? null : toJson(result)}, done_at = ${now},
+              owes_card = ${owes ? 1 : 0}
+            WHERE org_id = ${orgId} AND ask_id = ${askId} AND state = 'sending'
+              AND (dispatched_at IS NOT NULL) = ${claimed ? 1 : 0}
+            RETURNING widget_id AS "widgetId", json_extract(payload_json, '$._tag') AS kind`;
+          if (updated.length > 0) {
+            yield* Operations.settleOrInsertAskOperation(sql, {
+              orgId,
+              askId,
+              status: state === "sent" ? "ok" : "error",
+              at: now,
+              ms: Math.max(0, now - sendStarted),
+              error: state === "sent" ? null : reason,
+            });
+            yield* settled;
+          }
+          return updated;
+        }),
+      );
       if (wrote.length > 0) {
-        yield* ops.settleHeld({
-          orgId,
-          opId: askId,
-          status: state === "sent" ? "ok" : "error",
-          ms: Math.max(0, now - sendStarted),
-          error: state === "sent" ? null : reason,
-        });
-        yield* settled;
         const [row] = wrote;
         if (row?.kind === "email" && row.widgetId !== null)
           yield* tellSend(orgId, row.widgetId, now);
@@ -6295,9 +6349,15 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${orgId} AND ask_id = ${row.askId} AND state = 'sending'
           RETURNING ask_id`.pipe(
             Effect.tap(([moved]) =>
-              moved !== undefined && prepared?._tag === "email" && row.widgetId !== null
-                ? tellSend(orgId, row.widgetId, now)
-                : Effect.void,
+              moved === undefined
+                ? Effect.void
+                : Operations.syncAskOperations(sql, orgId, [row.askId], "error", reason, now).pipe(
+                    Effect.andThen(
+                      prepared?._tag === "email" && row.widgetId !== null
+                        ? tellSend(orgId, row.widgetId, now)
+                        : Effect.void,
+                    ),
+                  ),
             ),
           ),
         );
