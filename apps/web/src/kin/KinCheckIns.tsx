@@ -1,4 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
+import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   KIN_CHECK_INS,
   KIN_WEEKDAYS,
@@ -15,6 +18,7 @@ import type { KinCheckIn, KinCheckInActInput, KinCheckInsResult } from "@t3tools
 import { EllipsisIcon, PlusIcon } from "lucide-react";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useGT, useMessages } from "gt-react";
 import { useId, useState } from "react";
 
 import { useSearchableSetting } from "../components/settings/settingsSearch";
@@ -65,6 +69,14 @@ export function KinCheckInsPage(props: KinWorkTarget) {
   // The row whose ⋯ menu is open, by its button or a right-click on the row.
   const [menuFor, setMenuFor] = useState<KinCheckIn["scheduleId"] | null>(null);
   const [removing, setRemoving] = useState<KinCheckIn | null>(null);
+  // Run now from the press until the host answers, then what the check-in read says.
+  const [starting, setStarting] = useState<KinCheckIn["scheduleId"] | null>(null);
+  const [refused, setRefused] = useState<{
+    readonly scheduleId: KinCheckIn["scheduleId"];
+    readonly text: string;
+  } | null>(null);
+  const m = useMessages();
+  const gt = useGT();
   const value = Option.getOrNull(AsyncResult.value(result));
   // A teammate's read is refused, so there is nothing to show them.
   if (!canRead) return null;
@@ -78,6 +90,22 @@ export function KinCheckInsPage(props: KinWorkTarget) {
     );
     refresh();
     return ok;
+  };
+  const runNow = async (checkIn: KinCheckIn) => {
+    if (!checkIn.on || checkIn.runNowPending || starting !== null) return;
+    setStarting(checkIn.scheduleId);
+    setRefused(null);
+    const outcome = await act({
+      ...query,
+      input: { orgId: props.orgId, scheduleId: checkIn.scheduleId, action: "run_now" },
+    });
+    setStarting(null);
+    if (!AsyncResult.isSuccess(outcome))
+      setRefused({
+        scheduleId: checkIn.scheduleId,
+        text: kinFailureText(squashAtomCommandFailure(outcome), KIN_CHECK_INS.failed),
+      });
+    refresh();
   };
   const canAdd = value !== null && value.agents.length > 0;
 
@@ -116,12 +144,20 @@ export function KinCheckInsPage(props: KinWorkTarget) {
             <KinSettingsRow
               key={checkIn.scheduleId}
               title={checkIn.title}
-              detail={kinCheckInLine(checkIn, kinCheckInsNameAgents(value.checkIns))}
+              detail={
+                refused?.scheduleId === checkIn.scheduleId ? (
+                  <span role="alert" className="text-destructive-foreground">
+                    {refused.text}
+                  </span>
+                ) : (
+                  kinCheckInLine(checkIn, kinCheckInsNameAgents(value.checkIns))
+                )
+              }
               openLabel={`${KIN_CHECK_INS.edit}: ${checkIn.title}`}
               onOpen={() => setEditing(checkIn)}
               status={
-                checkIn.runNowPending ? (
-                  <KinSettingsStatus tone="quiet">{KIN_CHECK_INS.runNowPending}</KinSettingsStatus>
+                checkIn.runNowPending || starting === checkIn.scheduleId ? (
+                  <KinSettingsStatus tone="quiet">{m(KIN_SCHEDULED.starting)}</KinSettingsStatus>
                 ) : checkIn.on && kinCoveredLine(checkIn) !== null ? (
                   <KinSettingsStatus tone="quiet">{KIN_CHECK_INS.coveredToday}</KinSettingsStatus>
                 ) : null
@@ -149,12 +185,18 @@ export function KinCheckInsPage(props: KinWorkTarget) {
                     </MenuTrigger>
                     <MenuPopup align="end">
                       {/* Runs the saved check-in: nothing typed elsewhere can be the one that runs. */}
-                      <MenuItem
-                        disabled={checkIn.runNowPending || saving.busy !== null}
-                        onClick={() => void run(checkIn.scheduleId, "run_now")}
-                      >
-                        {checkIn.runNowPending ? KIN_CHECK_INS.runNowPending : KIN_CHECK_INS.runNow}
-                      </MenuItem>
+                      {checkIn.on ? (
+                        <MenuItem
+                          disabled={checkIn.runNowPending || starting !== null}
+                          onClick={() => void runNow(checkIn)}
+                        >
+                          {checkIn.runNowPending || starting === checkIn.scheduleId
+                            ? m(KIN_SCHEDULED.starting)
+                            : KIN_CHECK_INS.runNow}
+                        </MenuItem>
+                      ) : (
+                        <MenuItem disabled>{gt`Turn it on to run it now`}</MenuItem>
+                      )}
                       <MenuItem onClick={() => setEditing(checkIn)}>
                         {KIN_CHECK_INS.editMenu}
                       </MenuItem>

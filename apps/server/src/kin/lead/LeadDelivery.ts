@@ -1,6 +1,7 @@
 import { readSchedule } from "../triggers/kinSchedules.ts";
 import { nativeLane, LOST_SETUP } from "../scheduled/personal.ts";
 import { scheduledTaskIdOf } from "../scheduled/wait.ts";
+import { markFrom } from "../scheduled/runMark.ts";
 import { NOTHING_TO_REPORT, recordRun } from "../scheduled/runs.ts";
 import {
   type KinAgentId,
@@ -599,12 +600,13 @@ const make = Effect.gen(function* () {
               scheduledTaskIdOf(event.triggerId, event.itemId),
               runId,
               now,
-              status === "fallback"
-                ? "The agent couldn't finish this run."
-                : messageId === null
-                  ? NOTHING_TO_REPORT
-                  : null,
-              status === "fallback",
+              markFrom(
+                status === "fallback"
+                  ? { outcome: "failed", reason: "The agent couldn't finish this run." }
+                  : messageId === null
+                    ? { outcome: "skipped", reason: NOTHING_TO_REPORT }
+                    : { outcome: "posted" },
+              ),
             );
           }
           if (status !== "delivered" || row.kind !== "card_tap" || Option.isNone(chat)) return;

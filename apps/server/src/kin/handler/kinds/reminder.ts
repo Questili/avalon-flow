@@ -504,7 +504,11 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
     )
       return Effect.gen(function* () {
         if (yield* currentRun)
-          return { outcome: "skipped", reason: "the reminder is no longer due." } as const;
+          return {
+            outcome: "skipped",
+            reason: "the reminder is no longer due.",
+            countsAsFailure: true,
+          } as const;
       });
 
     const item = committed?.head;
@@ -551,7 +555,11 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
         return { outcome: "skipped", code: "section_off", chatId: item?.chat, hold: true } as const;
       if (skippedRecord !== undefined) {
         yield* skipSetAside(orgId, itemId, run, snapshot, skippedRecord, now);
-        return { outcome: "skipped", reason: "its record is set aside" } as const;
+        return {
+          outcome: "skipped",
+          reason: "its record is set aside",
+          countsAsFailure: true,
+        } as const;
       }
       const [scheduled] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
       const personal = yield* personalSetter(sql, orgId, itemId, "deferral", item?.source_event);
@@ -575,6 +583,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
         return {
           outcome: "skipped",
           reason: "The reminder can't reach its original chat.",
+          countsAsFailure: true,
         } as const;
 
       const stillForPerson = item !== undefined && (yield* reminderPerson(sql, item)) !== undefined;
@@ -644,7 +653,11 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
       yield* cards.close({ orgId, itemId, now, closed: undefined, fired: true });
       if (selfLead !== undefined) return { outcome: "queued", settledOnHandoff: "agent" } as const;
       return delivered === false
-        ? ({ outcome: "skipped", reason: "there is no chat to remind in." } as const)
+        ? ({
+            outcome: "skipped",
+            reason: "there is no chat to remind in.",
+            countsAsFailure: true,
+          } as const)
         : ({ outcome: lead === undefined ? "posted" : "queued" } as const);
     });
   });
