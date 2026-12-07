@@ -9,7 +9,7 @@ import { webTimeout } from "../capture/web-actions.ts";
 import { sampleHitAreas } from "../kit/web/hit.ts";
 import type { SimState } from "../types.ts";
 import type { Rect, Target } from "./journal.ts";
-import { isolatedOrigin, type SurfaceFactory } from "./surface.ts";
+import { isolatedOrigin, type LookOptions, type SurfaceFactory } from "./surface.ts";
 import type { Input, Point, Start } from "./protocol.ts";
 
 async function openBrowser(config: Start) {
@@ -285,13 +285,72 @@ async function targetAt(
   }
 }
 
-// The pointer marker is drawn only on sheets; suppress focus decoration in recorded frames.
+// The pointer marker is drawn only on sheets; suppress focus decoration in comparison frames.
 const focusStyle = `:focus, :focus-visible {
+  outline: none !important;
   outline-color: transparent !important;
   --tw-ring-color: transparent !important;
   --tw-ring-offset-color: transparent !important;
   --tw-inset-ring-color: transparent !important;
 }`;
+
+function readPageStructure(controlsSelector: string) {
+  const visible = (element: Element) => {
+    const rect = element.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    const style = getComputedStyle(element);
+    return style.visibility !== "hidden" && style.display !== "none" && style.opacity !== "0";
+  };
+  const controls = Array.from(document.querySelectorAll(controlsSelector))
+    .filter(visible)
+    .map((el) => {
+      const attrs = Array.from(el.attributes)
+        .filter(({ name }) =>
+          /^(role$|aria-expanded$|aria-selected$|aria-checked$|aria-pressed$|aria-current$|aria-invalid$|aria-disabled$|data-state$|href$|disabled$|open$|checked$|readonly$)/.test(
+            name,
+          ),
+        )
+        .map(({ name, value }) => [name, value])
+        .sort(([a], [b]) => a!.localeCompare(b!));
+      const editingFocus =
+        document.activeElement === el &&
+        (el instanceof HTMLTextAreaElement ||
+          (el instanceof HTMLElement && el.isContentEditable) ||
+          (el instanceof HTMLInputElement &&
+            /^(text|search|email|tel|url|password|number)$/.test(el.type)));
+      return {
+        tag: el.tagName.toLowerCase(),
+        text: (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 120),
+        attrs,
+        value:
+          el instanceof HTMLInputElement ||
+          el instanceof HTMLSelectElement ||
+          el instanceof HTMLTextAreaElement
+            ? el.value
+            : undefined,
+        checked: el instanceof HTMLInputElement ? el.checked : undefined,
+        editingFocus: editingFocus || undefined,
+      };
+    });
+  const overlays = Array.from(
+    document.querySelectorAll(
+      '[role="dialog"],[role="alertdialog"],[role="alert"],[role="status"],[role="tooltip"],[role="menu"],[role="listbox"],dialog[open],[aria-live]',
+    ),
+  )
+    .filter(visible)
+    .map((el) => ({
+      role: el.getAttribute("role") ?? el.tagName.toLowerCase(),
+      text: (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 200),
+    }));
+  const bodyText = (document.body?.innerText ?? "").replace(/\s+/g, " ").trim().slice(0, 4000);
+  return JSON.stringify({
+    scrollX: Math.round(window.scrollX),
+    scrollY: Math.round(window.scrollY),
+    bodyText,
+    overlays,
+    controls,
+  });
+}
 
 export function pageSurface(
   page: Page,
@@ -302,11 +361,12 @@ export function pageSurface(
   const view = page.viewportSize();
   if (!view) throw new Error("A fixed viewport is required");
   return {
-    look: async (timeout: number) => {
+    look: async (timeout: number, options?: LookOptions) => {
       const started = performance.now();
       const address = page.url();
-      const [title, focused] = await Promise.all([
+      const [title, structure, focused] = await Promise.all([
         page.title(),
+        page.evaluate(readPageStructure, actionable),
         page.evaluate(() => {
           const element = document.activeElement;
           if (!element || element === document.body || element === document.documentElement)
@@ -317,15 +377,23 @@ export function pageSurface(
       ]);
       const remaining = () => Math.max(1, Math.ceil(timeout - (performance.now() - started)));
       const png = await page.screenshot({ scale: "css", caret: "hide", timeout: remaining() });
-      const comparisonPng = focused
-        ? await page.screenshot({
+      let comparisonPng: Buffer | undefined;
+      if (options?.parkPointer || focused) {
+        if (options?.parkPointer) await page.mouse.move(-1, -1);
+        try {
+          comparisonPng = await page.screenshot({
             scale: "css",
             caret: "hide",
             timeout: remaining(),
             style: focusStyle,
-          })
-        : undefined;
-      return { png, address, title, ...(comparisonPng ? { comparisonPng } : {}) };
+          });
+        } finally {
+          if (options?.restorePointer) {
+            await page.mouse.move(options.restorePointer.x, options.restorePointer.y);
+          }
+        }
+      }
+      return { png, address, title, structure, ...(comparisonPng ? { comparisonPng } : {}) };
     },
     act: (input: Input, point: Point | null, timeout: number) =>
       act(page, firstAddress, input, point, timeout),

@@ -46,10 +46,13 @@ export interface Target {
   readonly below44?: boolean;
 }
 
+export type ActionOutcome = "responded" | "decoration-only" | "nothing";
+
 export interface Truth extends Entry {
   readonly finishedAt?: string;
   readonly pointer: Point | null;
   readonly target: Target | null;
+  readonly outcome: ActionOutcome | null;
   readonly changed: boolean | null;
   readonly swallowedClick: boolean;
   readonly outsidePointerChangeShare: number | null;
@@ -69,6 +72,7 @@ export interface Truth extends Entry {
 export const blankTruth = {
   pointer: null,
   target: null,
+  outcome: null,
   changed: null,
   swallowedClick: false,
   outsidePointerChangeShare: null,

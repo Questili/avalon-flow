@@ -4,16 +4,24 @@ import * as NodePath from "node:path";
 import { sleepBounded } from "../core/delay.ts";
 import { closerPicture, glancePicture, workerPictures } from "./pictures.ts";
 import { resolveTemperament, type Temperament } from "./temperament.ts";
-import { frameChange, isControl, sameControlState } from "./frame-change.ts";
+import {
+  changedOutsideBox,
+  classifyActionOutcome,
+  frameChange,
+  isControl,
+  sameControlState,
+} from "./frame-change.ts";
 import {
   blankTruth,
   record,
   type Entry,
+  type Rect,
   type SessionPaths,
   type Target,
   type Truth,
 } from "./journal.ts";
 import {
+  closerRegion,
   commandPoint,
   isAction,
   type Args,
@@ -26,6 +34,7 @@ import type { Frame, Surface } from "./surface.ts";
 
 type Observation = Pick<
   Truth,
+  | "outcome"
   | "changed"
   | "swallowedClick"
   | "outsidePointerChangeShare"
@@ -54,6 +63,7 @@ async function observe(
   target: Target | null,
   command: Entry["command"],
   announceWaits: number,
+  focusBox: Rect | null,
 ) {
   let frame = before;
   let firstChangeMs: number | null = null;
@@ -75,19 +85,27 @@ async function observe(
     deliberateWait ? clock.now() + (driver.captureTimeout ?? 1_000) : 0,
   );
   const announceAt = started + announceWaits;
+  const responseGraceMs =
+    deliberateWait || command === "hover" ? 0 : (driver.responseGraceMs ?? 1_200);
   let waitAnnouncementMs: number | undefined;
   const clicking = ["click", "tap", "double-click", "right-click"].includes(command);
+  const hasStructure = before.structure !== undefined;
   const samples: number[] = [];
   let lastSample: number | undefined;
-  async function hasChanged(next: Frame) {
-    if (before.address !== next.address) return true;
+  async function hasSubstantiveChange(next: Frame) {
+    if (before.address !== next.address || before.title !== next.title) return true;
+    if (hasStructure && next.structure !== undefined && before.structure !== next.structure)
+      return true;
     if (clicking && target && point && isControl(target)) {
-      if ((await frameChange(pixels(before), pixels(next), point)).outside > 0.005) return true;
       const afterTarget = await driver.targetAt(point).catch(() => undefined);
-      return afterTarget !== undefined && !sameControlState(target, afterTarget);
+      if (afterTarget !== undefined && !sameControlState(target, afterTarget)) return true;
+      if (await changedOutsideBox(pixels(before), pixels(next), target.box)) return true;
+      return !hasStructure && !pixels(before).equals(pixels(next));
     }
-    if (point && (command === "hover" || clicking))
-      return (await frameChange(pixels(before), pixels(next), point)).outside > 0.005;
+    if (point && command === "hover") {
+      if (target) return changedOutsideBox(pixels(before), pixels(next), target.box);
+      return !hasStructure && !pixels(before).equals(pixels(next));
+    }
     return !pixels(before).equals(pixels(next));
   }
   let observed = false;
@@ -100,20 +118,31 @@ async function observe(
     }
     const timeout = Math.max(1, Math.ceil(deadline - clock.now()));
     const next = await driver
-      .look(Math.min(timeout, driver.captureTimeout ?? timeout))
+      .look(Math.min(timeout, driver.captureTimeout ?? timeout), { maskFocusBox: focusBox })
       .catch(() => null);
     if (next) {
       observed = true;
       const now = clock.now();
       if (lastSample !== undefined) samples.push(Math.round(now - lastSample));
       lastSample = now;
-      if (firstChangeMs === null && (await hasChanged(next)))
+      if (firstChangeMs === null && (await hasSubstantiveChange(next)))
         firstChangeMs = Math.round(now - started);
-      if (equalSince === null || !pixels(frame).equals(pixels(next))) equalSince = now;
+      if (
+        equalSince === null ||
+        !pixels(frame).equals(pixels(next)) ||
+        frame.structure !== next.structure
+      )
+        equalSince = now;
       frame = next;
+      const quietEnough =
+        firstChangeMs !== null ||
+        actionError !== null ||
+        deliberateWait ||
+        now - started >= responseGraceMs;
       if (
         (doneAt !== null || deliberateWait) &&
         now - equalSince >= 300 &&
+        quietEnough &&
         (!announceWaits || firstChangeMs !== null || actionError)
       ) {
         settledMs = Math.round(now - started);
@@ -137,13 +166,17 @@ async function observe(
   )
     waitAnnouncementMs = announceWaits;
   await action;
-  // A deliberate wait can outlast the settling window; always show the actual post-wait screen.
-  if (deliberateWait || (settledMs === null && waitAnnouncementMs === undefined)) {
-    const final = await driver.look(driver.captureTimeout ?? 1_000).catch(() => null);
-    if (final) {
-      observed = true;
-      frame = final;
-    }
+  // Always capture a settled comparison frame with pointer parked away and focus decoration masked.
+  const final = await driver
+    .look(driver.captureTimeout ?? 1_000, {
+      parkPointer: true,
+      restorePointer: command === "hover" ? point : null,
+      maskFocusBox: focusBox,
+    })
+    .catch(() => null);
+  if (final) {
+    observed = true;
+    frame = final;
   }
   const change = observed ? await frameChange(pixels(before), pixels(frame), point) : null;
   const afterTarget =
@@ -152,29 +185,38 @@ async function observe(
       : undefined;
   const stateChanged =
     target !== null && afterTarget !== undefined && !sameControlState(target, afterTarget);
-  const routeChanged = before.address !== frame.address;
+  const comparisonChanged = observed ? !pixels(before).equals(pixels(frame)) : false;
+  const rawChanged = observed ? !before.png.equals(frame.png) : false;
+  const outcome = observed
+    ? classifyActionOutcome({
+        beforeAddress: before.address,
+        afterAddress: frame.address,
+        beforeTitle: before.title,
+        afterTitle: frame.title,
+        beforeStructure: before.structure,
+        afterStructure: frame.structure,
+        stateChanged,
+        comparisonChanged,
+        rawChanged,
+      })
+    : null;
   const swallowedClick =
     !actionError &&
+    clicking &&
     target !== null &&
     isControl(target) &&
     afterTarget !== undefined &&
-    !stateChanged &&
-    !routeChanged &&
-    change !== null &&
-    change.outside <= 0.005;
+    outcome !== null &&
+    outcome !== "responded";
   const observation: Observation = {
-    changed:
-      change === null
-        ? null
-        : !swallowedClick &&
-          (stateChanged ||
-            routeChanged ||
-            firstChangeMs !== null ||
-            (command === "hover" || clicking ? change.outside > 0.005 : change.all > 0)),
+    outcome,
+    changed: outcome === null ? null : outcome === "responded",
     swallowedClick,
     pixelChangeShare: change?.all ?? null,
     outsidePointerChangeShare: change?.outside ?? null,
-    firstChangeMs,
+    firstChangeMs:
+      firstChangeMs ??
+      (outcome === "responded" ? (settledMs ?? Math.round(clock.now() - started)) : null),
     settledMs,
     screenWaitMs: Math.max(
       settledMs ?? waitAnnouncementMs ?? Math.round(until - started),
@@ -267,9 +309,16 @@ export function recorder(
     const point = commandPoint(input);
     if (point && !closer && !context.refused) pointer = point;
     const acting = (notification !== undefined || isAction(command)) && !closer && !context.refused;
-    const baseline = acting ? await driver.look(captureTimeout).catch(() => undefined) : undefined;
-    const before = baseline ? await save("before", baseline) : previous;
+    const clicking = ["click", "tap", "double-click", "right-click"].includes(command);
     const target = point && acting ? await driver.targetAt(point).catch(() => null) : null;
+    const focusBox =
+      clicking && target && target.role !== "textbox" ? (target.hitRect ?? target.box) : null;
+    const baseline = acting
+      ? await driver
+          .look(captureTimeout, { parkPointer: true, maskFocusBox: focusBox })
+          .catch(() => undefined)
+      : undefined;
+    const before = baseline ? await save("before", baseline) : previous;
     let actionError: string | null = null;
     let observation: Observation = blankTruth;
     let waitAnnouncementMs: number | undefined;
@@ -294,6 +343,7 @@ export function recorder(
           target,
           command,
           announce,
+          focusBox,
         );
         ({ frame: afterFrame, observation, actionError, waitAnnouncementMs } = result);
       } else {
@@ -305,8 +355,9 @@ export function recorder(
     }
     const after = afterFrame ? await save("after", afterFrame) : previous;
     let workerAfter: Look | null = after?.worker ?? null;
-    if (!context.refused && closer && afterFrame && after && point) {
-      const cropped = await closerPicture(afterFrame.png, driver.view, point).catch(() => null);
+    const region = closerRegion(input);
+    if (!context.refused && closer && afterFrame && after && region) {
+      const cropped = await closerPicture(afterFrame.png, driver.view, region).catch(() => null);
       if (cropped) {
         const { png, ...image } = cropped;
         const picture = NodePath.join(paths.dir, `${String(seq).padStart(5, "0")}-closer.png`);

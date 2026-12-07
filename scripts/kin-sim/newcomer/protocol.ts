@@ -86,6 +86,25 @@ export function commandPoint(input: {
     : null;
 }
 
+export function closerRegion(input: {
+  readonly command: string;
+  readonly args: Args;
+}):
+  | Point
+  | { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+  | null {
+  if (input.command !== "look-closer") return null;
+  if (input.args.length === 4) {
+    return {
+      x: Number(input.args[0]),
+      y: Number(input.args[1]),
+      width: Number(input.args[2]),
+      height: Number(input.args[3]),
+    };
+  }
+  return { x: Number(input.args[0]), y: Number(input.args[1]) };
+}
+
 export function validate(input: Input) {
   const { command, args, expect } = input;
   if (!Array.isArray(args)) throw new Error("Invalid command arguments");
@@ -102,10 +121,15 @@ export function validate(input: Input) {
     case "right-click":
     case "hover":
     case "scroll":
-    case "look-closer":
       ok =
         args.length === coordinateCount(command) &&
         args.every((value) => typeof value === "number" && Number.isFinite(value));
+      break;
+    case "look-closer":
+      ok =
+        (args.length === 2 || args.length === 4) &&
+        args.every((value) => typeof value === "number" && Number.isFinite(value)) &&
+        (args.length === 2 || (Number(args[2]) > 0 && Number(args[3]) > 0));
       break;
     case "wait":
       ok =

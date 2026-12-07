@@ -9,6 +9,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { sessionPaths } from "./journal.ts";
 import { notes, roles, surfaces, themes, validate, type Args, type Input } from "./protocol.ts";
 import { resolveTemperament, temperaments } from "./temperament.ts";
+import { runSandboxedHandsShell } from "./sandbox.ts";
 import { workerShell } from "./shell.ts";
 import { ask, start, stop } from "./session.ts";
 
@@ -151,8 +152,23 @@ const look = Command.make("look", { session }, ({ session }) =>
 );
 const closer = Command.make(
   "look-closer",
-  { session, x: coordinate("x"), y: coordinate("y") },
-  ({ session, x, y }) => send(session, { command: "look-closer", args: [x, y] }),
+  {
+    session,
+    x: coordinate("x"),
+    y: coordinate("y"),
+    width: Argument.optional(coordinate("width")),
+    height: Argument.optional(coordinate("height")),
+  },
+  ({ session, x, y, width, height }) =>
+    send(session, {
+      command: "look-closer",
+      args:
+        Option.isSome(width) && Option.isSome(height)
+          ? [x, y, width.value, height.value]
+          : Option.isNone(width) && Option.isNone(height)
+            ? [x, y]
+            : [x, y, Number.NaN],
+    }),
 );
 const resumed = Command.make("resumed", { session }, ({ session }) =>
   send(session, { command: "resumed", args: [] }),
@@ -236,6 +252,14 @@ const note = Command.make("note").pipe(
 const shell = Command.make("shell", { session }, ({ session }) =>
   attempt(async () => workerShell(await sessionPaths(session))),
 );
+const box = Command.make("box", { session }, ({ session }) =>
+  attempt(async () => {
+    const result = await runSandboxedHandsShell(await sessionPaths(session));
+    if (result.stdout) process.stdout.write(result.stdout);
+    if (result.stderr) process.stderr.write(result.stderr);
+    if (result.code !== 0) throw new Error(`Sandboxed worker exited with code ${result.code}`);
+  }),
+);
 
 export const hands = Command.make("hands").pipe(
   Command.withDescription(
@@ -245,6 +269,7 @@ export const hands = Command.make("hands").pipe(
     startCli,
     stopCli,
     shell,
+    box,
     note,
     look,
     closer,

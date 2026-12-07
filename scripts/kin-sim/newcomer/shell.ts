@@ -88,7 +88,7 @@ export async function workerShell(paths: SessionPaths) {
       if (tokens.length === 1 && tokens[0] === "exit") break;
       if (tokens.length === 1 && tokens[0] === "help") {
         print(
-          "look; look-closer x y; resumed; " +
+          "look; look-closer x y [width height]; resumed; " +
             (phone
               ? "click/tap/long-press x y; swipe x1 y1 x2 y2; scroll x y deltaY; key Enter/Return/Delete; back; home-and-return; "
               : "click/double-click/right-click/hover x y; scroll x y deltaY; key combo; back; forward; reload; ") +
