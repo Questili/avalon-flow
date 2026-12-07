@@ -1,10 +1,8 @@
 import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { useNavigation } from "@react-navigation/native";
-import { kinApprovalActionIdOf } from "@t3tools/contracts";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
@@ -26,10 +24,9 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { KinWaitingAsk } from "./components/KinWaitingAsk";
 import { KinFoldSection } from "./components/KinWorkPieces";
 import { KinWaitsForRow } from "./components/KinWaitsForRow";
-import { KinApprovalCard } from "./widgets/KinApprovalCard";
 
 /**
- * Waiting on you, oldest first: approvals as their full cards, an agent's open question with its
+ * Waiting on you, oldest first: an agent's open question with its
  * default, day and answers, everything else as a row. Then, folded, what waits on someone else
  * that the viewer may see, to look at only.
  */
@@ -89,17 +86,7 @@ export function KinWaitingScreen() {
             chatId: item.chatId,
             ...(item.messageId === null ? {} : { message: item.messageId }),
           });
-        const approvals = view.waiting.flatMap((item) => {
-          const actionId =
-            item.reason === "approval" && item.widgetId !== null
-              ? kinApprovalActionIdOf(item.widgetId)
-              : null;
-          return actionId === null ? [] : [{ item, actionId }];
-        });
-        const rest = view.waiting.filter(
-          (item) => !approvals.some((approval) => approval.item.waitingId === item.waitingId),
-        );
-        const rows = rest.map((item) => {
+        const rows = view.waiting.map((item) => {
           const row = kinWaitingRowView(item, ready.inbox.value.chats, agentNames);
           const ask = row.asking === null ? kinWaitingAskView(item, nowMs) : null;
           return { item, row, ask };
@@ -108,19 +95,6 @@ export function KinWaitingScreen() {
         const plain = rows.filter(({ row, ask }) => row.asking === null && ask === null);
         return (
           <>
-            {approvals.map(({ item }) => (
-              <View key={item.waitingId} className="gap-1">
-                <KinApprovalCard />
-                <View className="flex-row">
-                  <Button
-                    tone="text"
-                    size="compact"
-                    label="Open in chat"
-                    onPress={() => openChat(item)}
-                  />
-                </View>
-              </View>
-            ))}
             {asks.map(({ item, row, ask }) => (
               <ListSection key={item.waitingId}>
                 {row.opensChat ? (

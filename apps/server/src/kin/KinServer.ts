@@ -20,7 +20,6 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import type { KinEventQueue } from "./lead/KinEventQueue.ts";
 import type { KinStop } from "./lead/KinStop.ts";
 import type { KinLevelGate } from "./lead/LevelGate.ts";
-import type { KinLevelControl } from "./levels/LevelControl.ts";
 import type { MemoryRecoveryHooks } from "./memory/Memory.ts";
 import type { KinMemoryChanges } from "./memory/MemoryChanges.ts";
 import type { KinOwnerTimeZone } from "./triggers/ownerTimeZone.ts";
@@ -79,7 +78,6 @@ export type Services =
   | KinOwnerTimeZone
   | KinVisualHosts
   | KinLevelGate
-  | KinLevelControl
   | KinMemoryChanges
   | MemoryRecoveryHooks
   | KinPushDevices

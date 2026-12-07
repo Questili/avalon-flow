@@ -19,7 +19,6 @@ import {
   kinCardView,
 } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { useKinModelName } from "../state/useKinModelName";
-import { KinApprovalCard } from "./KinApprovalCard";
 import { KinBillBatchCard } from "./KinBillBatchCard";
 import { KinChart } from "./KinChart";
 import { KinChoiceCard } from "./KinChoiceCard";
@@ -112,8 +111,6 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
       return <KinDigestCard digest={view.digest} onOpenLink={props.onOpenLink} />;
     case "memory_changes":
       return <KinMemoryChangesCard changes={view.changes} environmentId={props.environmentId} />;
-    case "approval":
-      return <KinApprovalCard />;
     case "doc":
       return props.widget === undefined ? null : (
         <KinDocCard

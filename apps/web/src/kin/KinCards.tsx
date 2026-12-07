@@ -94,11 +94,6 @@ import {
   type KinDeferralCardView,
 } from "@t3tools/client-runtime/kin/kinDeferralPresentation";
 import {
-  KIN_APPROVAL_STATE_TEXT,
-  KIN_RETIRED_APPROVAL_NOTICE,
-  type KinApprovalWidgetView,
-} from "@t3tools/client-runtime/kin/kinApprovalPresentation";
-import {
   kinMemoryUndoFailureText,
   type KinMemoryChangeItemView,
   type KinMemoryChangesCardView,
@@ -163,7 +158,6 @@ import {
   useKinAskViewer,
 } from "./KinAskBlocks";
 import { KinConfirm } from "./KinConfirm";
-import { ApproveOnPhone } from "./ApproveOnPhone";
 import { useKinOwnerLevelKnown } from "./useKinOwnerLevel";
 import { useKinBillCardKeep } from "./useKinBills";
 import { useNowMinuteMs } from "./useKinClock";
@@ -304,8 +298,6 @@ export const KinCard = memo(function KinCard(props: {
       return <KinDigestCard digest={view.digest} />;
     case "memory_changes":
       return <KinMemoryChangesCard changes={view.changes} environmentId={props.environmentId} />;
-    case "approval":
-      return <KinApprovalCard approval={view.approval} />;
     case "doc":
       return (
         <KinDocCard
@@ -1995,20 +1987,6 @@ function KinMemoryChangesCard(props: {
       {changes.more === null ? null : (
         <p className="text-xs text-muted-foreground">{changes.more}</p>
       )}
-    </CardFrame>
-  );
-}
-
-function KinApprovalCard(props: { readonly approval: KinApprovalWidgetView }) {
-  const { approval } = props;
-  const open = !approval.closed;
-  const status = approval.state === null ? null : KIN_APPROVAL_STATE_TEXT[approval.state];
-  return (
-    <CardFrame
-      eyebrow="Approval"
-      label={open ? `Approval. ${KIN_RETIRED_APPROVAL_NOTICE}` : `Approval. ${status ?? ""}`}
-    >
-      {open ? <ApproveOnPhone /> : <p className="text-xs text-muted-foreground">{status}</p>}
     </CardFrame>
   );
 }

@@ -12,7 +12,6 @@ export * from "./kinHostCare.ts";
 export * from "./kinTriggers.ts";
 export * from "./kinScheduled.ts";
 export * from "./kinApprovals.ts";
-export * from "./kinLevels.ts";
 export * from "./kinMemory.ts";
 export * from "./kinWork.ts";
 export * from "./kinDeals.ts";

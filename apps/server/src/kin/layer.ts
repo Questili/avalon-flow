@@ -33,7 +33,6 @@ import * as KinAttachmentStore from "./chat/KinAttachmentStore.ts";
 import * as KinPush from "./push/layer.ts";
 import * as KinPushDispatch from "./push/KinPushDispatch.ts";
 import * as KinHostCare from "./host/KinHostCare.ts";
-import * as LevelControl from "./levels/LevelControl.ts";
 import * as MemoryChanges from "./memory/MemoryChanges.ts";
 import * as KinImport from "./work/KinImport.ts";
 import * as Bills from "./work/bills.ts";
@@ -211,7 +210,6 @@ const enabled = Layer.effect(
       KinPush.layer,
       KinHostCare.layer,
       KinRefusedModels.layer,
-      LevelControl.layer,
       MemoryChanges.layer,
       KinImport.layer,
       Render.layer.pipe(

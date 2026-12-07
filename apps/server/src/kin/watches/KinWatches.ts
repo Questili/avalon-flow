@@ -1,6 +1,5 @@
 import { capText } from "../text.ts";
 import {
-  AuthSessionId,
   type KinAgentId,
   KinChatError,
   type KinOrgId,
@@ -14,7 +13,6 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Audit from "../audit/Audit.ts";
 import { shortHash } from "../shortHash.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { DAY_MS, MINUTE_MS } from "../durations.ts";
@@ -430,19 +428,6 @@ export const again = Effect.fn("KinWatches.again")(function* (
           interval_ms = ${FIRST_INTERVAL_MS}, next_look_at = ${at}, asked_look_at = ${at},
           updated_at = ${at}
         WHERE org_id = ${orgId} AND watch_id = ${watchId} AND state <> 'open'`;
-      const key = yield* CodingAgentCall;
-      if (key !== undefined) {
-        const [person] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
-          WHERE org_id = ${orgId} AND person_id = ${reader.personId}`;
-        yield* Audit.KinAudit.use((audit) =>
-          audit.append({
-            orgId,
-            event: "watch_restarted",
-            sessionId: AuthSessionId.make(key),
-            result: `${person?.name ?? "Someone"} (coding agent) restarted ${watchId}.`,
-          }),
-        ).pipe(Effect.provide(Audit.layer));
-      }
       yield* (yield* KinRefreshObserver).touch(orgId, "watches");
     }),
   );

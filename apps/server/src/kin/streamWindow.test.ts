@@ -49,7 +49,6 @@ it.effect.each([
 // A new stream must be placed on purpose: a heartbeat here would never see a real client ack.
 it("windows exactly the streams nothing paces by acks", () => {
   assert.deepEqual([...KIN_STREAM_METHODS].sort(), [
-    "kin.approvals.list",
     "kin.chat.subscribe",
     "kin.chats.subscribe",
     "kin.docs.subscribe",

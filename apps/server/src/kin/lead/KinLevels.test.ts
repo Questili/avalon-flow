@@ -207,10 +207,7 @@ it.effect("only KinLevels writes levels, and no agent path reaches its writers",
         .toSorted();
     assert.deepStrictEqual(using(writes), ["lead/KinLevels.ts"]);
     assert.deepStrictEqual(using(/\b(?:raiseByGrant|checkRaise)\b/), []);
-    assert.deepStrictEqual(using(/\bKinLevels\.lower\b/), [
-      "lead/KinLevels.ts",
-      "levels/LevelControl.ts",
-    ]);
+    assert.deepStrictEqual(using(/\bKinLevels\.lower\b/), ["lead/KinLevels.ts"]);
     // Tool handlers and the lead's MCP surface never import the level services.
     const agentFacing = [...sources.keys()].filter(
       (file) => file.startsWith("mcp/") || file.startsWith("lead/mcp/"),

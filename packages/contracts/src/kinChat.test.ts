@@ -4,7 +4,6 @@ import * as Struct from "effect/Struct";
 
 import * as Kin from "./kinChat.ts";
 import { KIN_FIGURE_SCHEME, KIN_MESSAGE_PAGES_MAX } from "./kinEmbed.ts";
-import { KinCheckRun } from "./kinApprovals.ts";
 import { KinListUpdateInput } from "./kinFinance.ts";
 import { KinPushRegisterDeviceInput } from "./kinPush.ts";
 import { AuthKinChatScope, AuthKinTasksScope, sessionGrantsScope } from "./auth.ts";
@@ -695,7 +694,6 @@ describe("Kin chat contracts", () => {
       schema: Kin.KinTaskCardState,
       value: { ...task, [field]: "a\u0000b" },
     })),
-    { schema: KinCheckRun, value: { name: "a\u0000b", required: true, status: "passed" } },
     {
       schema: KinPushRegisterDeviceInput,
       value: {

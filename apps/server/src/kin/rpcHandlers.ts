@@ -45,7 +45,6 @@ import { filesSwitch } from "./files/switch.ts";
 import { accessOf } from "./people/KinAccess.ts";
 import { makeKinPushHandlers } from "./push/rpcHandlers.ts";
 import { KIN_READ_RPCS, readOnlyStream } from "./readRpcs.ts";
-import { makeKinRetiredApprovalHandlers } from "./retiredApprovals.ts";
 import { BankAlertReader } from "./work/statements/BankAlertReader.ts";
 import { makeKinBillSenderHandlers } from "./work/billMail/rpcHandlers.ts";
 import { makeKinBankSenderHandlers } from "./work/statements/bankSenderRpcHandlers.ts";
@@ -209,7 +208,6 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     ...(yield* makeKinNumbersHandlers(session)),
     ...(yield* makeKinTasksKeyHandlers(session)),
     ...(yield* makeKinChatHandlers(session)),
-    ...(yield* makeKinRetiredApprovalHandlers(session, services)),
     ...(yield* makeKinMemoryHandlers(session)),
     ...(yield* makeKinWorkHandlers(session)),
     ...(yield* makeKinFilesHandlers(session)),
