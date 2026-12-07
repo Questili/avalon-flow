@@ -53,7 +53,7 @@ import {
   RotateCcwIcon,
   StampIcon,
 } from "lucide-react";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { useGT } from "gt-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { useAtomCommand } from "../state/use-atom-command";
@@ -84,7 +84,8 @@ import {
 import { Spinner } from "../components/ui/spinner";
 import { cn, randomUUID } from "../lib/utils";
 import { KinConfirm } from "./KinConfirm";
-import { kinDocFileOf, kinDocPreviewFile, openKinFilePreview } from "./KinFilePreview";
+import { kinDocPreviewFile, openKinFilePreview } from "./KinFilePreview";
+import { useKinInvoicePdf } from "./useKinInvoicePdf";
 import { KinWorkSection as Section } from "./KinWorkParts";
 import { kinClient } from "./kinClient";
 import { KinLinesEditor } from "./KinMoneyAnswers";
@@ -149,17 +150,9 @@ export function KinInvoiceActions(
     creditNote: useAtomValue(kinClient.draftCreditNote.permissionAtom(environmentId)),
   };
   const can = kinInvoiceActions(invoice, props.def, allowed);
-  const pdfDoc = invoice.documents[0] ?? null;
-  const pdfRead = useAtomValue(
-    pdfDoc === null ? NO_DOC : kinClient.doc({ environmentId, input: { orgId, key: pdfDoc.key } }),
-  );
-  const pdf = kinDocFileOf(pdfRead);
-  // Make its PDF is for an invoice with none yet; one it has opens and downloads up front.
-  const offersMake = kinInvoiceOffersMake(
-    can.make,
-    invoice,
-    pdfDoc === null || AsyncResult.isInitial(pdfRead) || pdfRead.waiting ? undefined : pdf,
-  );
+  const found = useKinInvoicePdf(environmentId, orgId, invoice);
+  const pdf = found._tag === "file" ? found.file : null;
+  const offersMake = kinInvoiceOffersMake(can.make, found);
   const [asking, setAsking] = useState<"issue" | "void" | null>(null);
   const readNext = useAtomCommand(kinClient.workNextNumber, { reportFailure: false });
   const [next, setNext] = useState<{ readonly number: string | null } | "reading" | null>(null);
@@ -1025,14 +1018,13 @@ export function KinInvoiceDocuments(props: {
   );
 }
 
-const NO_DOC: ReturnType<typeof kinClient.doc> = Atom.make(AsyncResult.initial());
-
 /** A made file's two ways in: open it over the page, or keep a copy. */
 function KinPdfButtons(props: {
   readonly environmentId: EnvironmentId;
   readonly file: KinDocFile;
 }) {
   const { file } = props;
+  const gt = useGT();
   const [url] = useAssetUrls(props.environmentId, [
     {
       _tag: "attachment",
@@ -1049,7 +1041,9 @@ function KinPdfButtons(props: {
         onClick={() => openKinFilePreview(kinDocPreviewFile(props.environmentId, file))}
       >
         <EyeIcon />
-        {file.mimeType === "application/pdf" ? KIN_INVOICES.openPdf : KIN_INVOICES.openFile}
+        {file.mimeType === "application/pdf"
+          ? gt({ context: "verb, opens an invoice's PDF" })`Open PDF`
+          : gt({ context: "verb, opens a file" })`Open`}
       </Button>
       <Button
         size="sm"
@@ -1058,13 +1052,13 @@ function KinPdfButtons(props: {
         render={url == null ? undefined : <a href={url} download={file.name} />}
       >
         <DownloadIcon />
-        {KIN_INVOICES.downloadPdf}
+        {gt({ context: "verb, saves a file" })`Download`}
       </Button>
     </>
   );
 }
 
-/** A doc's made file, such as an invoice's PDF: open it over the page, or download it. */
+/** A doc's made file, such as an invoice's PDF. The host serves these to keep, so the one button is Download. */
 export function KinDocFileCard(props: {
   readonly environmentId: EnvironmentId;
   readonly file: KinDocFile;
@@ -1087,7 +1081,15 @@ export function KinDocFileCard(props: {
         <span className="text-xs text-muted-foreground tabular-nums">{kinDocFileLine(file)}</span>
       </span>
       <span className="flex gap-2">
-        <KinPdfButtons environmentId={props.environmentId} file={file} />
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={href === null}
+          render={href === null ? undefined : <a href={href} download={file.name} />}
+        >
+          <DownloadIcon />
+          Download
+        </Button>
       </span>
     </div>
   );

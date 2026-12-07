@@ -1,12 +1,22 @@
+import { KIN_RETRY, kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import type { EnvironmentId, KinDocFile, KinOrgId, KinRecordKey } from "@t3tools/contracts";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
+import * as Exit from "effect/Exit";
 import { AtomRegistry } from "effect/reactivity";
+import { useGT } from "gt-react";
 import { useSyncExternalStore } from "react";
 
 import { AttachmentFilePreview } from "../components/files/AttachmentFilePreview";
-import { Dialog, DialogPopup, DialogTitle } from "../components/ui/dialog";
+import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPopup,
+  DialogTitle,
+} from "../components/ui/dialog";
+import { Spinner } from "../components/ui/spinner";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { kinClient } from "./kinClient";
 
@@ -19,19 +29,37 @@ export interface KinPreviewFile {
   readonly sizeBytes: number;
 }
 
-let shown: KinPreviewFile | null = null;
+type Shown =
+  | { readonly _tag: "file"; readonly file: KinPreviewFile }
+  | { readonly _tag: "opening" }
+  | {
+      readonly _tag: "failed";
+      readonly text: string;
+      readonly retry: (() => void) | null;
+    };
+
+let shown: Shown | null = null;
+// Each open or close takes the next number; a doc read that comes back under an older one is dropped.
+let request = 0;
 const listeners = new Set<() => void>();
-const show = (file: KinPreviewFile | null) => {
-  shown = file;
+const show = (next: Shown | null) => {
+  shown = next;
   for (const listener of listeners) listener();
 };
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
+const close = () => {
+  request += 1;
+  show(null);
+};
 
 /** Opens the file over the page, in T3's previewer: the page underneath stays where it was. */
-export const openKinFilePreview = (file: KinPreviewFile) => show(file);
+export const openKinFilePreview = (file: KinPreviewFile) => {
+  request += 1;
+  show({ _tag: "file", file });
+};
 
 export const kinDocPreviewFile = (environmentId: EnvironmentId, file: KinDocFile) => ({
   environmentId,
@@ -41,74 +69,131 @@ export const kinDocPreviewFile = (environmentId: EnvironmentId, file: KinDocFile
   sizeBytes: file.bytes,
 });
 
-/**
- * A doc's made file, read on the reader's own session, or null when the doc is words (or can't be
- * read now). The host's doc read decides who may see it, as the Docs page's does.
- */
-function readKinDocFile(
+type DocRead =
+  | { readonly _tag: "file"; readonly file: KinDocFile }
+  | { readonly _tag: "words" }
+  | {
+      readonly _tag: "failed";
+      readonly text: string;
+      readonly retry: boolean;
+    };
+
+const docAtom = (
   target: { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId | string },
   key: KinRecordKey,
-): Promise<KinDocFile | null> {
-  const atom = kinClient.doc({
+) =>
+  kinClient.doc({
     environmentId: target.environmentId,
     input: { orgId: target.orgId as KinOrgId, key },
   });
-  return Effect.runPromise(
+
+/** A doc read on the reader's own session: the host's doc read decides who may see it. */
+async function readKinDoc(
+  target: { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId | string },
+  key: KinRecordKey,
+): Promise<DocRead> {
+  const atom = docAtom(target, key);
+  const exit = await Effect.runPromiseExit(
     AtomRegistry.getResult(appAtomRegistry, atom, { suspendOnWaiting: true }).pipe(
-      Effect.map((doc) => doc.version.file ?? null),
       Effect.timeout("10 seconds"),
-      Effect.orElseSucceed(() => null),
     ),
   );
+  if (Exit.isSuccess(exit))
+    return exit.value.version.file === undefined
+      ? { _tag: "words" }
+      : { _tag: "file", file: exit.value.version.file };
+  // The dialog's title says what didn't happen; this says why.
+  const failure = kinFailure(exit.cause, "");
+  return { _tag: "failed", text: failure.text.trim(), retry: failure.retry };
 }
 
-/** A doc's made file from a read already on screen; null while it loads or for words. */
-export const kinDocFileOf = (
-  result: AsyncResult.AsyncResult<
-    { readonly version: { readonly file?: KinDocFile | undefined } },
-    unknown
-  >,
-) => Option.getOrNull(AsyncResult.value(result))?.version.file ?? null;
+// A quick read opens straight away; a slow one says it is opening.
+const OPENING_AFTER_MS = 300;
 
 /**
  * Opens a doc in place when it is a made file (an invoice's PDF); otherwise `elsewhere` opens it
- * where it lives.
+ * where it lives. A newer open, a close or a move to another page meanwhile drops this one.
  */
 export async function openKinDoc(
   target: { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId | string },
   key: KinRecordKey,
   elsewhere: () => void,
 ) {
-  const file = await readKinDocFile(target, key);
-  if (file === null) elsewhere();
-  else openKinFilePreview(kinDocPreviewFile(target.environmentId, file));
+  request += 1;
+  const mine = request;
+  const from = window.location.href;
+  const slow = setTimeout(() => {
+    if (request === mine) show({ _tag: "opening" });
+  }, OPENING_AFTER_MS);
+  const read = await readKinDoc(target, key);
+  clearTimeout(slow);
+  if (request !== mine || window.location.href !== from) return;
+  if (read._tag === "file")
+    show({ _tag: "file", file: kinDocPreviewFile(target.environmentId, read.file) });
+  else if (read._tag === "words") {
+    show(null);
+    elsewhere();
+  } else
+    show({
+      _tag: "failed",
+      text: read.text,
+      retry: read.retry
+        ? () => {
+            // The failed read is kept; Try again asks the host afresh.
+            appAtomRegistry.refresh(docAtom(target, key));
+            void openKinDoc(target, key, elsewhere);
+          }
+        : null,
+    });
 }
 
 /** The one previewer for Kin's pages; Escape, its Close and a click outside put it away. */
 export function KinFilePreviewHost() {
-  const file = useSyncExternalStore(subscribe, () => shown);
-  if (file === null) return null;
+  const now = useSyncExternalStore(subscribe, () => shown);
+  const gt = useGT();
+  if (now === null) return null;
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) show(null);
+        if (!open) close();
       }}
     >
-      <DialogPopup
-        className="h-[min(85vh,52rem)] max-w-4xl overflow-hidden"
-        showCloseButton={false}
-      >
-        <DialogTitle className="sr-only">{file.name}</DialogTitle>
-        <AttachmentFilePreview
-          key={file.attachmentId}
-          name={file.name}
-          mimeType={file.mimeType}
-          sizeBytes={file.sizeBytes}
-          asset={{ environmentId: file.environmentId, attachmentId: file.attachmentId }}
-          onClose={() => show(null)}
-        />
-      </DialogPopup>
+      {now._tag === "file" ? (
+        <DialogPopup
+          className="h-[min(85vh,52rem)] max-w-4xl overflow-hidden"
+          showCloseButton={false}
+        >
+          <DialogTitle className="sr-only">{now.file.name}</DialogTitle>
+          <AttachmentFilePreview
+            key={now.file.attachmentId}
+            name={now.file.name}
+            mimeType={now.file.mimeType}
+            sizeBytes={now.file.sizeBytes}
+            asset={{ environmentId: now.file.environmentId, attachmentId: now.file.attachmentId }}
+            onClose={close}
+          />
+        </DialogPopup>
+      ) : (
+        <DialogPopup className="max-w-sm" showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>
+              {now._tag === "opening" ? gt`Opening the file…` : gt`The file didn't open`}
+            </DialogTitle>
+            <DialogDescription role="status">
+              {now._tag === "opening" ? <Spinner className="size-4" /> : now.text}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={close}>
+              {gt`Close`}
+            </Button>
+            {now._tag === "failed" && now.retry !== null ? (
+              <Button onClick={now.retry}>{KIN_RETRY}</Button>
+            ) : null}
+          </DialogFooter>
+        </DialogPopup>
+      )}
     </Dialog>
   );
 }

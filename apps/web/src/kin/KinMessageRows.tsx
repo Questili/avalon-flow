@@ -47,6 +47,7 @@ import { KinAvatar } from "./KinAvatar";
 import type { kinDeveloperHint } from "@t3tools/client-runtime/kin/kinDeveloper";
 import { KinDeveloperRowHint } from "./KinDeveloper";
 import { kinOutbox } from "./kinOutbox";
+import { openKinDoc } from "./KinFilePreview";
 import { openKinProfile } from "./KinProfileSheet";
 import { kinRecordPlace } from "./kinPlaces";
 import {
@@ -59,11 +60,12 @@ import {
   type KinMessageRef,
   KinPersonId,
   type KinReactionEmoji,
+  KinRecordKey,
   type KinWidget,
   kinWhenFormat,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { FileTextIcon, MessagesSquareIcon, ReplyIcon, SmilePlusIcon } from "lucide-react";
@@ -508,6 +510,7 @@ function KinReplyButtons(props: {
   readonly orgId: string;
 }) {
   const params = { environmentId: props.environmentId, orgId: props.orgId };
+  const router = useRouter();
   return (
     <div role="group" aria-label={KIN_REPLY_BUTTONS.label} className="flex flex-wrap gap-1 px-1">
       {props.buttons.map((button) => {
@@ -539,7 +542,24 @@ function KinReplyButtons(props: {
               <Button
                 key={button.id}
                 {...common}
-                render={<Link to={place.to} params={params} search={place.search} />}
+                render={
+                  <Link
+                    to={place.to}
+                    params={params}
+                    search={place.search}
+                    onClick={(event) => {
+                      // A doc made into a file opens over the chat, as its inline link does.
+                      if (to.kind !== "doc" || event.metaKey || event.ctrlKey || event.shiftKey)
+                        return;
+                      event.preventDefault();
+                      void openKinDoc(
+                        props,
+                        KinRecordKey.make(to.key),
+                        () => void router.navigate({ to: place.to, params, search: place.search }),
+                      );
+                    }}
+                  />
+                }
               >
                 {button.label}
               </Button>

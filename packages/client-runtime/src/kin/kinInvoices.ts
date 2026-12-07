@@ -94,8 +94,6 @@ export const KIN_INVOICES = {
   creditNoteButton: "Credit note",
   documents: "Documents",
   noDocuments: "No PDF made yet.",
-  openFile: "Open",
-  downloadPdf: "Download",
   makeInvoice: "Make invoice",
   template: "Template",
   preview: "Preview",
@@ -744,23 +742,64 @@ export function kinInvoiceDraftNote(
   return item.state === "open" ? KIN_INVOICES.payAfterIssue : null;
 }
 
-/**
- * Whether Make its PDF is offered: only for an invoice with no made file yet. `newest` is its newest
- * document's file as read: undefined while it loads, null when that doc is words.
- */
-export const kinInvoiceOffersMake = (
-  make: boolean,
-  invoice: Pick<KinInvoiceView, "documents">,
-  newest: { readonly attachmentId: string } | null | undefined,
-) => make && (invoice.documents.length === 0 || newest === null);
+/** How many of an invoice's linked docs are read to find its PDF, newest link first. */
+export const KIN_INVOICE_PDF_READS = 6;
 
-/** An invoice's empty file slot shows the latest PDF Kin made for it, which lives in Docs. */
+/**
+ * An invoice's made file: `none` only when every linked doc was read and none is one, `unknown`
+ * while a read is pending or failed, so a slow or refused read never brings back Make its PDF.
+ */
+export type KinInvoicePdf =
+  | { readonly _tag: "file"; readonly key: KinRecordKey; readonly file: KinDocFile }
+  | { readonly _tag: "none" }
+  | { readonly _tag: "unknown" };
+
+export interface KinInvoiceDocRead {
+  readonly key: KinRecordKey;
+  readonly doc:
+    | { readonly version: { readonly at: string; readonly file?: KinDocFile | undefined } }
+    | "reading"
+    | "failed";
+}
+
+/**
+ * The file the mailer would attach: of the invoice's linked docs (Kin links each file it makes for
+ * an entry to it), the newest version that is a made file, never one saved from mail.
+ */
+export function kinInvoicePdf(reads: ReadonlyArray<KinInvoiceDocRead>): KinInvoicePdf {
+  let newest: { key: KinRecordKey; file: KinDocFile; at: string } | null = null;
+  let unsure = false;
+  for (const read of reads) {
+    if (read.doc === "reading" || read.doc === "failed") {
+      unsure = true;
+      continue;
+    }
+    const { file, at } = read.doc.version;
+    if (file === undefined || file.source !== undefined) continue;
+    if (newest === null || at > newest.at) newest = { key: read.key, file, at };
+  }
+  if (newest !== null) return { _tag: "file", key: newest.key, file: newest.file };
+  return unsure ? { _tag: "unknown" } : { _tag: "none" };
+}
+
+/** Make its PDF is offered only when the invoice surely has no made file. */
+export const kinInvoiceOffersMake = (make: boolean, pdf: KinInvoicePdf) =>
+  make && pdf._tag === "none";
+
+/**
+ * An invoice's empty file slot shows the PDF Kin made for it, which lives in Docs: `pdf` as found
+ * among its linked docs, or without it (the phone) its newest linked doc.
+ */
 export function kinInvoiceFileDoc(
   field: { readonly key: string; readonly files: ReadonlyArray<unknown> },
   invoice: Pick<KinInvoiceView, "documents"> | null,
+  pdf?: KinInvoicePdf,
 ) {
   if (invoice === null || field.key !== "file" || field.files.length > 0) return null;
-  return invoice.documents[0] ?? null;
+  if (pdf === undefined) return invoice.documents[0] ?? null;
+  return pdf._tag === "file"
+    ? (invoice.documents.find((doc) => doc.key === pdf.key) ?? null)
+    : null;
 }
 
 /** The words of an invoice's own page: one main button, the rest under More. */
