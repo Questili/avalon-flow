@@ -20,6 +20,8 @@ export interface OperationRegistryEntry {
   readonly mark: OperationMark;
   /** Local writes commit their operations row in the same SQLite transaction as the work. */
   readonly transactional: boolean;
+  /** True when only an interactive human session (never an agent or programmatic key) may run it. */
+  readonly humanOnly?: boolean;
 }
 
 const accessFromRpc = (tag: string): KinRpcAccess => {
@@ -68,6 +70,7 @@ export const OPERATION_REGISTRY = {
     access: accessFromRpc("kin.connections.setToolModes"),
     mark: "changesAccess",
     transactional: true,
+    humanOnly: true,
   },
   "connections.toolLapsed": {
     name: "connections.toolLapsed",

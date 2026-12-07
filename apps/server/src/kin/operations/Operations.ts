@@ -296,6 +296,29 @@ const make = Effect.gen(function* () {
         : new KinChatError({ reason: "not_allowed", message });
     }
     if (entry.access === "person" || options?.allowPersonalMailbox === true) return;
+    if (
+      "humanOnly" in entry &&
+      entry.humanOnly === true &&
+      (caller.actor.kind !== "person" || caller.via.startsWith("key:"))
+    ) {
+      const message = REFUSAL_WORDS.ownerOnly;
+      yield* record({
+        orgId: caller.orgId,
+        opId: caller.opId,
+        operation,
+        mark,
+        actor: caller.actor,
+        via: caller.via,
+        target: options?.target ?? null,
+        status: "refused",
+        privateTo: caller.privateTo ?? null,
+        args: options?.args,
+        error: message,
+      });
+      return yield* caller.rpcTag !== undefined
+        ? rpcRefusal(message)
+        : new KinChatError({ reason: "not_allowed", message });
+    }
 
     const personId =
       caller.actor.kind === "person"

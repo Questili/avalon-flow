@@ -11,6 +11,7 @@ import {
   decodeStoredMarks,
   encodeOwnerMarks,
   encodeStoredMarks,
+  fallbackMarks,
   isUnjudgedTool,
   mergeChangedMarks,
   needsModelJudgment,
@@ -1658,23 +1659,37 @@ const make = Effect.gen(function* () {
     signIn: { readonly issuer: string; readonly resource: string | undefined } | undefined,
   ) {
     const isBuiltinMail = mailProviderOf(row) !== undefined;
+    const key =
+      row.kind === "builtin" && row.accountLabel !== null && row.accountLabel.trim() !== ""
+        ? canonicalAddress(row.accountLabel)
+        : null;
+    const priorRemoved =
+      row.personId != null
+        ? []
+        : yield* sql<{ connectionId: string }>`SELECT connection_id AS "connectionId"
+            FROM kin_connections
+            WHERE org_id = ${orgId} AND person_id IS NULL AND removed_at IS NOT NULL
+              AND COALESCE(preset, '') = ${row.preset ?? ""}
+              AND url_host = ${row.urlHost}
+              AND COALESCE(account_key, '') = ${key ?? ""}
+            ORDER BY removed_at DESC LIMIT 1`;
+    const isReadd = priorRemoved.length > 0;
     const prepared = listed.tools.map((tool) => ({
       tool,
       json: toJson(tool.definition),
       digest: pinDigest(tool.definition),
     }));
-    const marksByName = yield* classifyConnectionTools({
-      isBuiltinMail,
-      tools: prepared.map(({ tool, digest }) => ({ tool, digest })),
-      fallbackModel: attachedModel,
-    });
+    const marksByName =
+      isReadd && !isBuiltinMail
+        ? new Map(prepared.map(({ tool, digest }) => [tool.name, fallbackMarks(digest)]))
+        : yield* classifyConnectionTools({
+            isBuiltinMail,
+            tools: prepared.map(({ tool, digest }) => ({ tool, digest })),
+            fallbackModel: attachedModel,
+          });
     yield* sql.withTransaction(
       Effect.gen(function* () {
         const now = row.createdAt;
-        const key =
-          row.kind === "builtin" && row.accountLabel !== null && row.accountLabel.trim() !== ""
-            ? canonicalAddress(row.accountLabel)
-            : null;
         yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url,
             url_host, auth, auth_header, reach, state, account_label, send_as_json, issuer,
             resource, protocol_version, instructions_text, instructions_digest,
@@ -1715,15 +1730,83 @@ const make = Effect.gen(function* () {
           ),
         );
         for (const { tool, json, digest } of prepared) {
+          let carried:
+            | {
+                readonly connectionId: string;
+                readonly mode: KinConnectionToolMode;
+                readonly pinDigest: string;
+                readonly marksJson: string | null;
+                readonly ownerMarksJson: string;
+              }
+            | undefined;
+          if (isReadd && row.personId == null) {
+            const [prevOwnerRow] = yield* sql<{
+              connectionId: string;
+              mode: KinConnectionToolMode;
+              pinDigest: string;
+              marksJson: string | null;
+              ownerMarksJson: string;
+            }>`SELECT t.connection_id AS "connectionId", t.mode, t.pin_digest AS "pinDigest",
+                t.marks_json AS "marksJson", t.owner_marks_json AS "ownerMarksJson"
+              FROM kin_connection_tools t
+              JOIN kin_connections c
+                ON c.org_id = t.org_id AND c.connection_id = t.connection_id
+              WHERE t.org_id = ${orgId}
+                AND c.person_id IS NULL
+                AND c.removed_at IS NOT NULL
+                AND COALESCE(c.preset, '') = ${row.preset ?? ""}
+                AND c.url_host = ${row.urlHost}
+                AND COALESCE(c.account_key, '') = ${key ?? ""}
+                AND t.tool_name = ${tool.name}
+                AND t.owner_marks_json IS NOT NULL
+              ORDER BY c.removed_at DESC, t.accepted_at DESC
+              LIMIT 1`;
+            if (
+              prevOwnerRow !== undefined &&
+              (prevOwnerRow.pinDigest === digest || prevOwnerRow.mode === "off")
+            ) {
+              carried = prevOwnerRow;
+            }
+          }
           const marks = marksByName.get(tool.name)!;
-          const mode = suggestedModeFromMarks(marks, alwaysAsk(row, tool.name));
+          const mode =
+            carried !== undefined
+              ? carried.mode
+              : suggestedModeFromMarks(marks, alwaysAsk(row, tool.name));
+          const storedMarksJson =
+            carried !== undefined && carried.pinDigest === digest && carried.marksJson !== null
+              ? carried.marksJson
+              : encodeStoredMarks(marks);
+          const storedOwnerMarksJson = carried === undefined ? null : carried.ownerMarksJson;
           yield* sql`INSERT INTO kin_connection_tools (org_id, connection_id, tool_name,
               definition_json, pin_digest, mode, suggested_mode, open_world, first_seen_at,
-              accepted_json, accepted_digest, accepted_at, marks_json)
+              accepted_json, accepted_digest, accepted_at, marks_json, owner_marks_json)
             VALUES (${orgId}, ${row.connectionId}, ${tool.name}, ${json}, ${digest}, ${mode},
               ${mode}, ${tool.openWorld ? 1 : 0}, ${now}, ${json}, ${digest}, ${now},
-              ${encodeStoredMarks(marks)})
+              ${storedMarksJson}, ${storedOwnerMarksJson})
             ON CONFLICT (org_id, connection_id, tool_name) DO NOTHING`;
+          if (carried !== undefined) {
+            yield* ops
+              .run(
+                "connections.carryToolChoice",
+                {
+                  orgId,
+                  actor: { kind: "system" },
+                  via: "readd",
+                },
+                {
+                  target: row.connectionId,
+                  args: {
+                    tool: tool.name,
+                    fromConnectionId: carried.connectionId,
+                    mode: carried.mode,
+                    digest,
+                  },
+                  execute: () => Effect.void,
+                },
+              )
+              .pipe(Effect.ignore);
+          }
         }
         yield* touched(orgId);
       }),
@@ -2112,6 +2195,10 @@ const make = Effect.gen(function* () {
           yield* touched(input.orgId);
         });
         if (input.modes.length > 0) {
+          const [callerRow] = yield* sql<{
+            displayName: string;
+          }>`SELECT display_name AS "displayName"
+            FROM kin_people WHERE org_id = ${input.orgId} AND person_id = ${callerPerson.personId}`;
           yield* ops
             .run(
               "connections.setToolModes",
@@ -2124,6 +2211,7 @@ const make = Effect.gen(function* () {
               {
                 target: input.connectionId,
                 args: {
+                  actorName: callerRow?.displayName ?? callerPerson.personId,
                   modes: input.modes.map((entry) => ({
                     tool: entry.tool,
                     from: tools.get(entry.tool)?.mode ?? null,

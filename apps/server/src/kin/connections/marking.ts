@@ -198,7 +198,7 @@ const verdictOf = (answer: KinDecisionAnswer | undefined): KinDecisionVerdict =>
   return answer.probability >= 0.5 ? "yes" : "no";
 };
 
-const fallbackMarks = (digest: string): StoredToolMarks => ({
+export const fallbackMarks = (digest: string): StoredToolMarks => ({
   digest,
   sendsMoney: "unsure",
   sendsMail: "unsure",
