@@ -1,3 +1,4 @@
+import { KinAttachmentImage } from "./KinAttachmentImage";
 import {
   kinPageShape,
   KIN_REACTION_EMOJI,
@@ -136,6 +137,7 @@ export function KinAttachments(props: {
         }
       >
         <MessageAttachmentList
+          ImageComponent={KinAttachmentImage}
           {...(props.unposted === true ? { unposted: true } : {})}
           attachments={props.attachments}
           environmentId={props.environmentId}

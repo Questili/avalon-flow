@@ -43,6 +43,19 @@ describe("Kin places", () => {
     expect(placeWords(steps)).toBe(words);
   });
 
+  it("does not direct people to the retired Docs view", () => {
+    expect(
+      findPlaces(
+        "See what is being worked on as a map, grouped by project, and read a card in place",
+        "member",
+      ).matches,
+    ).toEqual([]);
+    expect(findPlaces("Docs, lists and playbooks", "member").matches[0]).toMatchObject({
+      id: "docs",
+      say: "Docs",
+    });
+  });
+
   it("a member asking to add an agent gets reach owner", () => {
     expect(findPlaces("add an agent", "member").matches[0]).toMatchObject({
       id: "agent-create",

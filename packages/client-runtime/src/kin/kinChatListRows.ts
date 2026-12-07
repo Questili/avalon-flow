@@ -65,6 +65,7 @@ function previewOf(
   waiting: KinInboxView["waiting"],
   paused: KinPausedAgents | null,
 ): string {
+  if (chat.lastLine !== undefined) return view.preview;
   const last = chat.lastMessage;
   if (last === null) return "No messages yet";
   // The host keeps one notice open per company, maybe in another chat: while it is, none is awake.
@@ -128,7 +129,7 @@ export function kinChatListRows(
   const rows = shown.map((row): KinChatListRow => {
     const view = kinChatRowView(row, directory);
     const retired = kinRetiredDirectAgentId(row.chat, directory.retiredAgents) !== null;
-    const fresh = row.chat.lastMessage === null;
+    const fresh = row.chat.lastMessage === null && row.chat.lastLine === undefined;
     // A host can hold several companies: one company's pauses say nothing about another's chats.
     const here = paused?.orgId === undefined || paused.orgId === row.chat.orgId ? paused : null;
     return {

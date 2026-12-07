@@ -88,7 +88,7 @@ import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
 import { SHARED_TOOLS, sharedToolAllowed, toolAdmitted } from "../lead/SharedTools.ts";
 import { LEAD_T3_TOOLS } from "../lead/t3Tools.ts";
-import { isT3Tool, visibleOnKinEndpoint } from "../lead/AgentSession.ts";
+import { isT3Tool, leadCatalog, visibleOnKinEndpoint } from "../lead/AgentSession.ts";
 import { BILLS_THREAD_PREFIX, BILLS_TOOLS } from "../lead/billsOnly.ts";
 import { REVIEW_REFUSAL, REVIEW_THREAD_PREFIX, REVIEW_TOOLS } from "../lead/outsideReview.ts";
 import {
@@ -1400,6 +1400,10 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           );
         const discoverable = (name: string) =>
           search(name).pipe(Effect.map((tools) => tools.some((tool) => tool.name === name)));
+        const readIndex = leadCatalog(threadId).pipe(Effect.provideService(Kin.KinServer, kin));
+        const indexBeforeLookup = yield* readIndex;
+        assert.include(indexBeforeLookup, "record_create: ");
+        assert.notInclude(indexBeforeLookup, "schedule_task:");
         assert.isTrue(yield* discoverable("deal_stages"));
         assert.isTrue(yield* discoverable("pipeline_read"));
         const proxiedPlace = yield* leadCall("tool_call", {
@@ -1411,6 +1415,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           (tool) => tool.name === "record_create",
         );
         assert.isDefined(exactSchema?.inputSchema);
+        assert.strictEqual(yield* readIndex, indexBeforeLookup);
         assert.isFalse(yield* discoverable("schedule_task"));
         assert.notInclude(
           yield* leadCall("tool_call", { name: "schedule_task", arguments: {} }),
@@ -1439,6 +1444,10 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.deepStrictEqual(hits, [{ detail: "deals.off" }, { detail: "deals.row" }]);
         assert.notInclude(yield* leadCall("record_update", { key: "W-3" }), dealsRefusal);
         yield* toggle(1, true);
+        const readIndex = leadCatalog(threadId).pipe(Effect.provideService(Kin.KinServer, kin));
+        const indexBeforeLookup = yield* readIndex;
+        assert.include(indexBeforeLookup, "record_create: ");
+        assert.notInclude(indexBeforeLookup, "schedule_task:");
         assert.isTrue(yield* discoverable("deal_stages"));
         assert.isTrue(yield* discoverable("pipeline_read"));
         for (const [name, args] of shellArgs)

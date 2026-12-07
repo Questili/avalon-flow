@@ -30,7 +30,6 @@ import { FeedbackToolkit } from "../../mcp/toolkits/feedback/tools.ts";
 import { ToolSearchToolkit } from "../../mcp/toolkits/toolSearch/tools.ts";
 import { WorkflowToolkit } from "../../mcp/toolkits/workflow/tools.ts";
 import { ServerConfig } from "../../config.ts";
-import { ServerSettingsService } from "../../serverSettings.ts";
 import { toolDirectories } from "../gendocs/toolchain.ts";
 import { KinGitHubLogin } from "../connections/GitHubLogin.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
@@ -365,13 +364,6 @@ export const leadCatalog = Effect.fn("KinAgentSession.toolCatalog")(function* (t
   if (Option.isNone(services) || Context.getOption(services.value, KinIdentity)._tag === "None")
     return "";
   const files = Context.getOption(services.value, KinFiles);
-  const settings = yield* Effect.serviceOption(ServerSettingsService);
-  const linked =
-    Option.isSome(settings) &&
-    (yield* settings.value.getSettings.pipe(
-      Effect.map((value) => value.linkedEnvironmentsEnabled),
-      Effect.orElseSucceed(() => false),
-    ));
   const names = yield* Effect.filter(leadToolNames, (name) =>
     fileTools.has(name) && !Option.exists(files, (feature) => feature.on)
       ? Effect.succeed(false)

@@ -42,9 +42,24 @@ export const kinTests = (files: ReadonlyArray<string>, code: RegExp, test: RegEx
     tests.push("apps/server/src/kin/work/counted.test.ts");
     tests.push("apps/server/src/kin/featureMap/featureMap.test.ts");
   }
+  if (
+    files.some((file) => /^evals\/mcp-tool-use\/(?:cases\/[^/]+\.ndjson|pattern\.ts)$/.test(file))
+  )
+    tests.push("evals/mcp-tool-use/pattern.test.ts");
   // It checks every Kin case's mocks and headings against Kin's tools and prompt, so either moves it.
   if (wire || files.some((file) => /^evals\/mcp-tool-use\/cases\/kin[^/]*\.ndjson$/.test(file)))
     tests.push("evals/mcp-tool-use/kin-checks.test.ts");
+  if (
+    files.some((file) =>
+      /^packages\/contracts\/src\/kinRpcs\.ts$|^apps\/server\/src\/kin\/(?:rpcHandlers\.ts|tasksKey\/mcp\.ts)$/.test(
+        file,
+      ),
+    )
+  )
+    tests.push(
+      "apps/server/src/kin/tasksKey/reach.test.ts",
+      "apps/server/src/kin/rpcAccess.test.ts",
+    );
   // It checks REVIEWED_RUNNER against the runner's files, so any of them moves it.
   if (files.some((file) => /^evals\/mcp-tool-use\/[^/]+\.(ts|txt)$/.test(file) && !test.test(file)))
     tests.push("evals/mcp-tool-use/changed/surface.test.ts");
@@ -80,6 +95,11 @@ export const kinChangedChecks = Effect.fn("checkChanged.kinChecks")(function* (
         },
       ]
     : [];
+
+  const boundedWork =
+    kinBranch.length === 0
+      ? []
+      : [command("kin bounded work", ["exec", "node", "scripts/kin-bounded-work.ts", ref])];
 
   const reminders =
     kinBranch.length === 0
@@ -119,7 +139,7 @@ export const kinChangedChecks = Effect.fn("checkChanged.kinChecks")(function* (
       `  kin model ${reconfirm.join(", ")}: covered code changed, the model didn't; re-confirm it against the change (verification/kin/<name>/README.md)`,
     );
   return {
-    steps: [...reminders, ...kinBranch, ...kinModels],
+    steps: [...reminders, ...kinBranch, ...boundedWork, ...kinModels],
     notes,
     cacheable: skipped.length === 0,
   };
