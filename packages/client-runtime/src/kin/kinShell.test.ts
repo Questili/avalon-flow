@@ -247,6 +247,13 @@ describe("kinSectionNamed", () => {
       "Tasks, clients, contacts, projects, docs, money, and the decisions your agents remember, by any words in them or an identifier like W-12.",
     );
   });
+
+  it("names money only to someone who can open it", () => {
+    expect(kinSearchPlaceholder(defaults, false)).toBe("Search tasks, clients and docs");
+    expect(kinSearchHint({ all: false, leads: [] }, defaults, false).detail).toBe(
+      "Tasks, clients, contacts, projects and docs you can see, by any words in them or an identifier like W-12.",
+    );
+  });
 });
 
 describe("kinShellChanged renames Clients, and back", () => {

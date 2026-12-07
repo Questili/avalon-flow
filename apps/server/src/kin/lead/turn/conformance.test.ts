@@ -31,7 +31,7 @@ import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { fullSessionRefusal, recordRefusal } from "../AgentSession.ts";
 import { SESSION_REFUSAL } from "../Audience.ts";
 import { approvedWakeup, ownerOnlyWakeup } from "../Audience.testkit.ts";
-import { APPLICATION_NOTES, renderInstructions } from "../instructions.ts";
+import { APPLICATION_NOTES, instructionVersion, renderInstructions } from "../instructions.ts";
 import { KinAgentSessionPolicy } from "../sessionPolicy.ts";
 import type { Answer, Observed, ProviderFake } from "./conformance.testkit.ts";
 import { kinProviders } from "./providers.ts";
@@ -65,6 +65,7 @@ const kin = (
   onPlan?: () => void,
   webRead?: (thread: ThreadId, host: string | undefined) => Effect.Effect<string | undefined>,
   record?: KinAgentSessionPolicy["Service"]["recordRefusal"],
+  catalog?: string,
 ) =>
   Layer.succeed(KinServer, {
     taskCardUpdater: Layer.empty,
@@ -73,6 +74,7 @@ const kin = (
         KinAgentSessionPolicy,
         KinAgentSessionPolicy.of({
           ...(record === undefined ? {} : { recordRefusal: record }),
+          ...(catalog === undefined ? {} : { toolCatalog: () => Effect.succeed(catalog) }),
           refusal: (thread) => policy?.(thread) ?? Effect.sync(() => refusal(thread)),
           webSearch: webRead ?? ((thread) => Effect.sync(() => refusal(thread))),
           delegated: (thread) =>
@@ -101,6 +103,7 @@ const open = <Session extends Observed>(
     readonly onPlan?: () => void;
     readonly webRead?: Parameters<typeof kin>[3];
     readonly record?: Parameters<typeof kin>[4];
+    readonly catalog?: string;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -121,6 +124,7 @@ const open = <Session extends Observed>(
           options.onPlan,
           options.webRead,
           options.record,
+          options.catalog,
         ),
         ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: options.enabled ?? true })),
       ),
@@ -157,7 +161,7 @@ it.effect.each([false, true, "defect"] as const)(
       );
       const plan = yield* Effect.gen(function* () {
         const sessions = yield* KinSessions;
-        const inputs = { driver: "codex", path: "/usr/bin", toolLookup: true };
+        const inputs = { driver: "codex", path: "/usr/bin" };
         const unrelated = yield* sessions.plan({
           ...inputs,
           threadId: ThreadId.make("unrelated"),
@@ -217,19 +221,19 @@ it.effect.each([false, true, "defect"] as const)(
 );
 
 it.each([
-  ["codex", "b68fbceb4acee54ee160905b73508c81c398d23ae597ed3861d591c3202283cb"],
-  ["acpRegistry", "d6bec5ca258a0faad2f083f100e6c270ed12f48560f0a804783f8b95f7fb7bde"],
-  ["antigravity", "d6bec5ca258a0faad2f083f100e6c270ed12f48560f0a804783f8b95f7fb7bde"],
-])("renders both %s seats byte-for-byte apart from the version line", (driver, expected) => {
+  ["codex", "7696d2753adc840a6450da24baa8e710c36e13733c5cc1b82543255c33537ce4"],
+  ["acpRegistry", "e6bfbb13cbf5464ecef3c9335c2583ce3473aad198a46671185b658fd9985c9a"],
+  ["antigravity", "e6bfbb13cbf5464ecef3c9335c2583ce3473aad198a46671185b658fd9985c9a"],
+])("pins both %s seats at the provider boundary", (driver, expected) => {
   const pair = [kinInstructions("owner", driver), kinInstructions("confined", driver)];
   assert.deepStrictEqual(
     pair.map(({ placement }) => placement),
     ["system", "system"],
   );
-  assert.isTrue(pair.every(({ text }) => text.startsWith("instructions-version: 130\n")));
-  const wire = JSON.stringify(
-    pair.map(({ text }) => text.replace(/^instructions-version: 130/, "instructions-version: 121")),
+  assert.isTrue(
+    pair.every(({ text }) => text.startsWith(`instructions-version: ${instructionVersion}\n`)),
   );
+  const wire = JSON.stringify(pair.map(({ text }) => text));
   assert.strictEqual(NodeCrypto.createHash("sha256").update(wire).digest("hex"), expected);
 });
 
@@ -304,10 +308,10 @@ it("providers declare deferred tool lookup and beside-message context support", 
       turnContextBeside,
     ]),
     [
-      ["claudeAgent", "provider", true],
-      ["codex", "provider", false],
-      ["acpRegistry", "none", false],
-      ["antigravity", "none", false],
+      ["claudeAgent", "kin", true],
+      ["codex", "kin", false],
+      ["acpRegistry", "kin", false],
+      ["antigravity", "kin", false],
     ],
   );
 });
@@ -482,6 +486,39 @@ const limited = (driver: string, limit: KinProviderLimit) =>
   kinProviderFacts(driver)?.limits.includes(limit) ?? false;
 
 describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (driver, fake) => {
+  it.effect("keeps the instruction prefix byte-identical and below 12 KB", () =>
+    Effect.gen(function* () {
+      for (const model of fake.models) {
+        for (const thread of ["kin:tech", "kin-shared:tech"]) {
+          const catalog = "docs_search: Find a company doc";
+          const first = yield* open(fake, thread, { model, catalog });
+          const next = yield* open(fake, thread, { model, catalog });
+          assert.isDefined(first.instructions);
+          assert.deepStrictEqual(
+            Buffer.from(next.instructions ?? ""),
+            Buffer.from(first.instructions ?? ""),
+          );
+          const [body, index] = (first.instructions ?? "").split("\n\n# Tools by name\n");
+          assert.strictEqual(index, catalog);
+          assert.isDefined(body);
+          const largest = (body ?? "")
+            .split(/\n(?=# )/)
+            .map((part) => ({
+              heading: part.trim().split("\n", 1)[0],
+              bytes: Buffer.byteLength(part),
+            }))
+            .toSorted((a, b) => b.bytes - a.bytes)
+            .slice(0, 4);
+          assert.isAtMost(
+            Buffer.byteLength(body ?? ""),
+            12_000,
+            `${driver} ${thread}; top contributors: ${JSON.stringify(largest)}`,
+          );
+        }
+      }
+    }).pipe(Effect.provide(layer("kin-turn-budget-"))),
+  );
+
   it.effect(
     "the owner's chat: Kin's instructions, Kin's tools mounted and deferred ones findable, none of the user's own config, the provider's built-ins, each shell step checked, and a shell that signs as the agent and carries no Kin secret",
     () =>

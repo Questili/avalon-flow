@@ -1,6 +1,7 @@
 import type { ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
+import type { KinServer } from "../KinServer.ts";
 
 /**
  * What a Kin agent's session needs from Kin to open (`turn/session.ts`), kept apart from Kin's
@@ -9,6 +10,10 @@ import type * as Effect from "effect/Effect";
 export class KinAgentSessionPolicy extends Context.Service<
   KinAgentSessionPolicy,
   {
+    readonly toolCatalog?: (
+      thread: ThreadId,
+      server: KinServer["Service"],
+    ) => Effect.Effect<string>;
     readonly recordRefusal?: (
       thread: ThreadId,
       attempted: string,

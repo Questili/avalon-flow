@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import {
   formatKinWhen,
   isKinSalesDomain,
@@ -648,6 +649,7 @@ const windowFull = Effect.fnUntraced(function* (
   personId: KinPersonId,
   day: string,
 ) {
+  if (!(yield* agentWorkLimits)) return false;
   const keys = new Set((yield* daySlots(orgId, personId, day)).map((row) => row.key));
   return keys.size >= HEAD_STARTS_PER_DAY;
 });
@@ -664,13 +666,18 @@ const reserve = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
   const party = draftParty(personId);
   const slot = taskSlot(recordId);
+  const limited = yield* agentWorkLimits;
   const taken = yield* sql`INSERT INTO kin_pulse_told (org_id, person_id, fact_key, event_id, sig,
       told_at)
     SELECT ${orgId}, ${party}, ${slot}, ${eventId}, ${day}, ${at}
     WHERE NOT EXISTS (SELECT 1 FROM kin_pulse_told WHERE org_id = ${orgId}
         AND person_id = ${party} AND fact_key = ${slot} AND sig = ${day})
-      AND (SELECT COUNT(DISTINCT fact_key) FROM kin_pulse_told WHERE org_id = ${orgId}
-        AND person_id = ${party} AND sig = ${day}) < ${HEAD_STARTS_PER_DAY}
+      ${
+        limited
+          ? sql`AND (SELECT COUNT(DISTINCT fact_key) FROM kin_pulse_told WHERE org_id = ${orgId}
+        AND person_id = ${party} AND sig = ${day}) < ${HEAD_STARTS_PER_DAY}`
+          : sql``
+      }
     ON CONFLICT DO NOTHING RETURNING fact_key`;
   return taken.length > 0;
 });
@@ -699,6 +706,7 @@ const triedOut = Effect.fnUntraced(function* (
   day: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  if (!(yield* agentWorkLimits)) return false;
   const [row] = yield* sql<{ days: number }>`SELECT COUNT(DISTINCT t.sig) AS days
     FROM kin_pulse_told t
     WHERE t.org_id = ${orgId} AND t.person_id = ${draftParty(personId)}

@@ -38,11 +38,14 @@ import { approvalOf } from "../questions/approval.ts";
 import { aborted, effectiveAudience, SESSION_REFUSAL, SHARED_THREAD_PREFIX } from "./Audience.ts";
 import { markFileRead, markOutside, outsideRead, OUTSIDE_TOOLS } from "./OutsideContent.ts";
 import { KinAgentSessionPolicy } from "./sessionPolicy.ts";
-import { listedOnSharedThread, SHARED_TOOLS } from "./SharedTools.ts";
+import { isLeadTool, listedOnSharedThread } from "./SharedTools.ts";
 import { BILLS_REFUSAL, BILLS_THREAD_PREFIX, BILLS_TOOLS } from "./billsOnly.ts";
 import { TRIAGE_REFUSAL, TRIAGE_THREAD_PREFIX, TRIAGE_TOOLS } from "./outsideTriage.ts";
 import { REVIEW_SEARCH_REFUSAL, REVIEW_THREAD_PREFIX, REVIEW_TOOLS } from "./outsideReview.ts";
 import { CODING_T3_TOOLS, isEngineeringDomain, LEAD_T3_TOOLS } from "./t3Tools.ts";
+import { isDiscoveryTool } from "./toolCatalog.ts";
+import { leadToolNames, leadToolSummaries } from "./leadToolIndex.ts";
+import { KinFiles } from "../files/KinFiles.ts";
 import { wakeupOfRuns } from "../chat/wakeupRuns.ts";
 import { isSocialTool } from "../social/mcp.ts";
 import { socialSeatThread } from "../social/seat.ts";
@@ -84,7 +87,7 @@ const knownTool = Brand.nominal<RecordedToolAttempt>();
 export const toolAttempt = (name: string) =>
   isT3Tool(name) ||
   name === McpToolExposure.TOOL_CALL ||
-  Object.hasOwn(SHARED_TOOLS, name) ||
+  isLeadTool(name) ||
   Object.hasOwn(OUTSIDE_TOOLS, name)
     ? knownTool(name)
     : ("unknown_tool" as const);
@@ -312,7 +315,7 @@ export const visibleOnKinEndpoint = Effect.fn("KinAgentSession.visible")(functio
   threadId: ThreadId,
 ) {
   const leadTool = leadT3Tools.has(name);
-  if (!leadTool && (isT3Tool(name) || !Object.hasOwn(SHARED_TOOLS, name))) return false;
+  if (!leadTool && (isT3Tool(name) || !isLeadTool(name))) return false;
   // A bills turn's reader may be any lead: it lists the bills tools whatever its seat.
   if (threadId.startsWith(BILLS_THREAD_PREFIX)) return BILLS_TOOLS.has(name);
   if (threadId.startsWith(TRIAGE_THREAD_PREFIX)) return TRIAGE_TOOLS.has(name);
@@ -334,31 +337,59 @@ export const visibleOnKinEndpoint = Effect.fn("KinAgentSession.visible")(functio
   return !codingT3Tools.has(name) || (yield* threadSeat(threadId))?.seat === "engineering";
 });
 
+/** Discovery uses the same thread policy for a tool's name and its full definition. */
+const visibleForDiscovery = Effect.fnUntraced(function* (name: string, threadId: ThreadId) {
+  const section = sectionOfTool(name);
+  if (section !== null) {
+    const kin = yield* Effect.serviceOption(KinServer);
+    const services = Option.flatMap(kin, (entry) => entry.services);
+    if (Option.isNone(services)) return false;
+    const { owner } = Context.get(services.value, KinIdentity);
+    if (
+      !(yield* KinShell.sectionOnFor(owner.orgId, section).pipe(
+        Effect.provideContext(services.value),
+        Effect.orElseSucceed(() => false),
+      ))
+    )
+      return false;
+  }
+  return yield* visibleOnKinEndpoint(name, threadId);
+});
+
+const fileTools: ReadonlySet<string> = new Set(["files_list", "files_read", "files_save"]);
+
+/** A stable index for a thread's current configuration, with no records or turn/user text. */
+export const leadCatalog = Effect.fn("KinAgentSession.toolCatalog")(function* (thread: ThreadId) {
+  const kin = yield* Effect.serviceOption(KinServer);
+  const services = Option.flatMap(kin, (entry) => entry.services);
+  if (Option.isNone(services) || Context.getOption(services.value, KinIdentity)._tag === "None")
+    return "";
+  const files = Context.getOption(services.value, KinFiles);
+  const names = yield* Effect.filter(leadToolNames, (name) =>
+    fileTools.has(name) && !Option.exists(files, (feature) => feature.on)
+      ? Effect.succeed(false)
+      : visibleForDiscovery(name, thread),
+  );
+  return names.map((name) => `${name}: ${leadToolSummaries[name]}`).join("\n");
+});
+
+export const discovery = Effect.fn("KinAgentSession.discovery")(function* (name: string) {
+  const scope = yield* Effect.serviceOption(McpInvocationContext);
+  const thread = Option.getOrUndefined(scope)?.thread?.threadId;
+  return thread === undefined ? false : yield* visibleForDiscovery(name, thread);
+});
+
 export const endpointVisibility = McpToolPolicy.toolVisibility((name, method) =>
   Effect.gen(function* () {
     const scope = yield* Effect.serviceOption(McpInvocationContext);
-    if (Option.isNone(scope) || scope.value.thread === undefined) return false;
+    const thread = Option.getOrUndefined(scope)?.thread?.threadId;
+    if (thread === undefined) return false;
+    if (isDiscoveryTool(name)) return true;
+    if (method === "tools/list") return yield* visibleForDiscovery(name, thread);
     // Calls on a triage thread get the running turn's refusal from KinToolGate.
-    if (method === "tools/call" && scope.value.thread.threadId.startsWith(TRIAGE_THREAD_PREFIX))
-      return true;
-    const section = sectionOfTool(name);
-    // Only the list hides a section; the call gate returns the refusal on tools/call.
-    if (method === "tools/list" && section !== null) {
-      const kin = yield* Effect.serviceOption(KinServer);
-      const services = Option.flatMap(kin, (entry) => entry.services);
-      if (Option.isNone(services)) return false;
-      const { owner } = Context.get(services.value, KinIdentity);
-      if (
-        !(yield* KinShell.sectionOnFor(owner.orgId, section).pipe(
-          Effect.provideContext(services.value),
-          Effect.orElseSucceed(() => false),
-        ))
-      )
-        return false;
-    }
-    const thread = scope.value.thread.threadId;
+    if (thread.startsWith(TRIAGE_THREAD_PREFIX)) return true;
     const visible = yield* visibleOnKinEndpoint(name, thread);
-    if (!visible && method === "tools/call") yield* recordHiddenTool(thread, name);
+    if (!visible) yield* recordHiddenTool(thread, name);
     return visible;
   }),
 );
@@ -453,6 +484,9 @@ export const sessionPolicyLayer = Layer.effect(
     const identity = yield* KinIdentity;
     const config = yield* ServerConfig;
     return KinAgentSessionPolicy.of({
+      toolCatalog: Effect.fn("KinAgentSessionPolicy.toolCatalog")((thread, server) =>
+        leadCatalog(thread).pipe(Effect.provideService(KinServer, server)),
+      ),
       recordRefusal: Effect.fn("KinAgentSessionPolicy.recordRefusal")(
         (thread: ThreadId, attempted: string, why: string | undefined) =>
           recordRefusal(thread, attempted, why, identity.owner.orgId),

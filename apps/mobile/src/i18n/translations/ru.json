@@ -3404,6 +3404,18 @@
   "65dacd78e64ee408": "Этот браузер не может декодировать поток этого устройства (WebCodecs недоступен).",
   "d3136d981487784d": "Ваш DNS или файрвол может блокировать T3 Connect. Попробуйте другую сеть, например другой Wi-Fi или мобильный интернет.",
   "6fe2a1d2cdd2b639": "Возможно, он перегружен, спит или отключён от сети.",
+  "198044d135be304f": "Try again",
+  "da538f16f19de0d3": "Загрузка…",
+  "5f3f041b5aa73893": "This is taking longer than usual.",
+  "f3260d1d1cf0bc2b": [["what"], " Check your connection to the server and try again."],
+  "c8fdb6fa7e83e157": [["what"], " Avalon Flow isn't answering right now. Try again in a moment."],
+  "aef271626ccfc58b": [["what"], " Try again."],
+  "4919bd896676bb77": "You don't have access to this.",
+  "e46b7e0220d226eb": "The owner or a co-owner can change what you see.",
+  "7ddd91ea76a03738": "This device isn't allowed to see this.",
+  "affd2eb00ece338d": "This isn't here any more.",
+  "daa982a812973109": "You're offline",
+  "18d1e93c74541b79": "This comes back when the connection does.",
   "0be55fab5c58dde5": "chat not eligible to continue",
   "77e3f8fcbd1cc83f": "no session to continue",
   "1f0dd9faee7cbb14": "chat access changed",
@@ -3506,7 +3518,6 @@
   "94c2911cee1a3014": "The company's folders and files",
   "393f7472c76e6aa0": "Loading Files",
   "3dfffefc6256d5d2": "Searching Files",
-  "daa982a812973109": "You're offline",
   "116edabb7115ff2c": "Files come back when the connection does.",
   "200b118f02777c45": "Добавить",
   "c58b927689d6dde1": "Add a file",
@@ -3621,6 +3632,20 @@
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "68e6cd40ceef9501": "Эта ссылка начинается с http://, поэтому входить по ней небезопасно. Попросите отправителя прислать ссылку, которая начинается с https://.",
   "3ba70ed9c790993c": "Эта ссылка обрезана или изменена. Откройте ссылку целиком, как её прислала команда, или попросите новую.",
+  "917c9742b58bda49": "this chat is gone",
+  "fcaab5de6b0bc079": "you can't post here",
+  "11f6c37d3983d033": "Avalon Flow is turned off on this server",
+  "fa4ecb63ad9bb564": "the chat can't take it",
+  "36a016262325ba57": "over the limit",
+  "be48b7ff36324c6c": "this device isn't allowed to post here",
+  "23b5b376a88160d0": "an attachment is no longer available",
+  "d709f5b9ca38b7d9": "Отправка…",
+  "95b03400bf1e560d": "Waiting for connection",
+  "1bf895212b86c680": "Not sent yet",
+  "54346cbaeca965aa": "Копировать",
+  "f0f10661820bdfea": "Скопировано",
+  "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
+  "d7d0e64aa30cb423": ["Not sent after ", ["count"], " tries"],
   "ca31a524af20ad2e": "Scheduled",
   "12c7f146187d3148": "Mine",
   "508bf6373108bff0": "Everyone's",
@@ -3691,6 +3716,56 @@
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
   "c406c37af4f11a8f": "Эта ссылка будет отклонена, потому что начинается с http://. Откройте Avalon Flow по адресу, который начинается с https://, и создайте ссылку там.",
+  "164a422d1b83813a": "Only the first few are shown. Couldn't load the rest.",
+  "fa6b163c84186fb6": "Loading the rest…",
+  "7a8f9c6a2754f167": "Some of this didn't load, so items may be missing.",
+  "a24902cec452a4e9": "Still loading some of this…",
+  "255d6e730f0fb6f5": "Nothing needs attention right now.",
+  "57a162b8f79673b9": "Couldn't load what needs attention.",
+  "a8b6729072d06597": "Loading what needs attention…",
+  "2956fe8fadf4f5b6": "On me",
+  "05ed7100b6901ab1": "Nothing on you needs action today.",
+  "4cb58b0c9bd1698e": "Couldn't load what's on you.",
+  "a60e214c0bb82c41": "Loading what's on you…",
+  "f5edee50acc1ce4e": "Dismiss all questions",
+  "f18ddd96e0f3daf2": "Dismiss the questions waiting on you?",
+  "23d8ce34738b3d70": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You have ", ["count"], " open question now."],
+        "other": ["You have ", ["count"], " open questions now."]
+      }
+    ]
+  ],
+  "881e84904961863c": "This dismisses what is waiting on you when you confirm, including anything that arrived since. Agents will see you dismissed them. Some cards need their own answer and stay, such as ones that would send money or mail, or that someone else is also waiting on.",
+  "df8e67af7288544d": "Dismiss",
+  "846dcd696f8c7b71": "You can't dismiss these questions.",
+  "50dd8ce8a4323cdc": "This device isn't allowed to dismiss questions.",
+  "8dc74e887e02ab7c": "You're offline. You can dismiss them once you're back online.",
+  "25352995af0ea8ed": "Couldn't dismiss the questions.",
+  "3bea64ffa7992840": [
+    [
+      "dismissed",
+      "plural",
+      {
+        "=0": "No questions dismissed.",
+        "one": ["Dismissed ", ["dismissed"], " question."],
+        "other": ["Dismissed ", ["dismissed"], " questions."]
+      }
+    ]
+  ],
+  "8de7bbc486660f9c": [
+    [
+      "skipped",
+      "plural",
+      {
+        "one": [["skipped"], " stayed for its own answer."],
+        "other": [["skipped"], " stayed for their own answers."]
+      }
+    ]
+  ],
   "94bf1f38fc8b649e": [["host"], " не подтвердил сообщение в течение 60 секунд."],
   "43f8b64a91308514": "URL Git",
   "6e7f53f8debf9323": "URL",
@@ -6337,6 +6412,8 @@
   "baeb1c0595509188": "Неподдерживаемый каталог ZIP64.",
   "fd84b9005becf313": "Этот каталог ZIP64 слишком большой или повреждён.",
   "cc563f6e2a0129a4": "Этот каталог ZIP повреждён.",
+  "735999638a486732": "Не удалось подтвердить повторную попытку.",
+  "e658f8feac9fd34f": "Эту попытку ответа больше нельзя повторить.",
   "0bb31efa69b62247": "Просмотр окружения",
   "f79fceddc0490be3": "Чтение тредов, статуса, контрольных точек и конфигурации.",
   "d4d523fadb7d9297": "Управление задачами",
@@ -8222,7 +8299,6 @@
   "02a6498aa557646c": "Сбоев при запуске нет",
   "551565c1486bab13": "За последние 7 дней приложение ни разу не падало при запуске.",
   "21909c9df33e218b": "Действия",
-  "f0f10661820bdfea": "Скопировано",
   "b2f86b4d505ef0ab": "Копировать отчёт о сбое",
   "b769ecfb64585798": "Отчёты о сбоях",
   "dc7bb245682702c3": "Отправлять отчёты о сбоях",
@@ -8257,7 +8333,6 @@
   "ba8451a3828bc177": "Вложение черновика",
   "516b62bc2668a2d5": "Вложение",
   "666bf5f70f91f9d2": "Назад на 15 секунд",
-  "da538f16f19de0d3": "Загрузка…",
   "c8f628c10dd40f1c": "Воспроизвести",
   "5971649eec406dd6": "Вперёд на 15 секунд",
   "393214c42bc1b7a0": "Не удалось воспроизвести это аудио. Попробуйте ещё раз или сохраните его, чтобы открыть в другом приложении.",
@@ -12311,7 +12386,6 @@
   "8d28dd7db37deb81": "Не удалось создать гостевую ссылку.",
   "fc276e57fc0e5c99": "Не удалось поделиться ссылкой",
   "3e1fb0fa426dd629": "Вместо этого скопируйте её.",
-  "54346cbaeca965aa": "Копировать",
   "6a46665bf291e113": "Поделиться",
   "4ed77e52e0fef492": "Этот тред был удалён.",
   "1074b03709914a69": "Проверка активной ссылки…",
@@ -12642,7 +12716,6 @@
   "f7f2709e6c390635": "Не удалось сменить машину",
   "432b9348e3be0d06": "Сервер не смог подготовить сортировку.",
   "46215f972e430c49": "Гость",
-  "d709f5b9ca38b7d9": "Отправка…",
   "55122b5dbc32e6d1": "Не удалось обнаружить провайдеров.",
   "346e42415ac6d374": "Более ранний вывод не показан",
   "ff8499f923b0d7d6": "Тред перенесён с",
@@ -13962,7 +14035,5 @@
   "729aee320c60dae6": "Скрывать все",
   "85e05be6a9ae3c23": "Дзен",
   "9ef3a733ac26bb62": "Вызовы инструментов в чате",
-  "8d545d54c0a9e950": "Скрывать команды, правки и поиски, которые выполняют агенты. «Скрывать успешные» оставляет ошибки. «Дзен» показывает только итоговые ответы. Запросы подтверждения, вопросы и ошибки показываются всегда.",
-  "e658f8feac9fd34f": "Эту попытку ответа больше нельзя повторить.",
-  "735999638a486732": "Не удалось подтвердить повторную попытку."
+  "8d545d54c0a9e950": "Скрывать команды, правки и поиски, которые выполняют агенты. «Скрывать успешные» оставляет ошибки. «Дзен» показывает только итоговые ответы. Запросы подтверждения, вопросы и ошибки показываются всегда."
 }

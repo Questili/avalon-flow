@@ -2424,6 +2424,18 @@
   "65dacd78e64ee408": "此浏览器无法解码该设备的画面（WebCodecs 不可用）。",
   "d3136d981487784d": "你的 DNS 或防火墙可能阻止了 T3 Connect。请尝试其他网络，例如其他 Wi-Fi 或移动数据网络。",
   "6fe2a1d2cdd2b639": "它可能负载过高、处于睡眠状态或已断网。",
+  "198044d135be304f": "Try again",
+  "da538f16f19de0d3": "加载中…",
+  "5f3f041b5aa73893": "This is taking longer than usual.",
+  "f3260d1d1cf0bc2b": [["what"], " Check your connection to the server and try again."],
+  "c8fdb6fa7e83e157": [["what"], " Avalon Flow isn't answering right now. Try again in a moment."],
+  "aef271626ccfc58b": [["what"], " Try again."],
+  "4919bd896676bb77": "You don't have access to this.",
+  "e46b7e0220d226eb": "The owner or a co-owner can change what you see.",
+  "7ddd91ea76a03738": "This device isn't allowed to see this.",
+  "affd2eb00ece338d": "This isn't here any more.",
+  "daa982a812973109": "You're offline",
+  "18d1e93c74541b79": "This comes back when the connection does.",
   "0be55fab5c58dde5": "chat not eligible to continue",
   "77e3f8fcbd1cc83f": "no session to continue",
   "1f0dd9faee7cbb14": "chat access changed",
@@ -2526,7 +2538,6 @@
   "94c2911cee1a3014": "The company's folders and files",
   "393f7472c76e6aa0": "Loading Files",
   "3dfffefc6256d5d2": "Searching Files",
-  "daa982a812973109": "You're offline",
   "116edabb7115ff2c": "Files come back when the connection does.",
   "200b118f02777c45": "添加",
   "c58b927689d6dde1": "Add a file",
@@ -2641,6 +2652,20 @@
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "68e6cd40ceef9501": "此链接以 http:// 开头，无法安全登录。请让发送者提供一个以 https:// 开头的链接。",
   "3ba70ed9c790993c": "此链接不完整或已被修改。请打开团队发给你的完整链接，或向他们索取新链接。",
+  "917c9742b58bda49": "this chat is gone",
+  "fcaab5de6b0bc079": "you can't post here",
+  "11f6c37d3983d033": "Avalon Flow is turned off on this server",
+  "fa4ecb63ad9bb564": "the chat can't take it",
+  "36a016262325ba57": "over the limit",
+  "be48b7ff36324c6c": "this device isn't allowed to post here",
+  "23b5b376a88160d0": "an attachment is no longer available",
+  "d709f5b9ca38b7d9": "正在发送…",
+  "95b03400bf1e560d": "Waiting for connection",
+  "1bf895212b86c680": "Not sent yet",
+  "54346cbaeca965aa": "复制",
+  "f0f10661820bdfea": "已复制",
+  "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
+  "d7d0e64aa30cb423": ["Not sent after ", ["count"], " tries"],
   "ca31a524af20ad2e": "Scheduled",
   "12c7f146187d3148": "Mine",
   "508bf6373108bff0": "Everyone's",
@@ -2711,6 +2736,56 @@
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
   "c406c37af4f11a8f": "此链接以 http:// 开头，将被拒绝。请用以 https:// 开头的地址打开 Avalon Flow，再创建链接。",
+  "164a422d1b83813a": "Only the first few are shown. Couldn't load the rest.",
+  "fa6b163c84186fb6": "Loading the rest…",
+  "7a8f9c6a2754f167": "Some of this didn't load, so items may be missing.",
+  "a24902cec452a4e9": "Still loading some of this…",
+  "255d6e730f0fb6f5": "Nothing needs attention right now.",
+  "57a162b8f79673b9": "Couldn't load what needs attention.",
+  "a8b6729072d06597": "Loading what needs attention…",
+  "2956fe8fadf4f5b6": "On me",
+  "05ed7100b6901ab1": "Nothing on you needs action today.",
+  "4cb58b0c9bd1698e": "Couldn't load what's on you.",
+  "a60e214c0bb82c41": "Loading what's on you…",
+  "f5edee50acc1ce4e": "Dismiss all questions",
+  "f18ddd96e0f3daf2": "Dismiss the questions waiting on you?",
+  "23d8ce34738b3d70": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You have ", ["count"], " open question now."],
+        "other": ["You have ", ["count"], " open questions now."]
+      }
+    ]
+  ],
+  "881e84904961863c": "This dismisses what is waiting on you when you confirm, including anything that arrived since. Agents will see you dismissed them. Some cards need their own answer and stay, such as ones that would send money or mail, or that someone else is also waiting on.",
+  "df8e67af7288544d": "Dismiss",
+  "846dcd696f8c7b71": "You can't dismiss these questions.",
+  "50dd8ce8a4323cdc": "This device isn't allowed to dismiss questions.",
+  "8dc74e887e02ab7c": "You're offline. You can dismiss them once you're back online.",
+  "25352995af0ea8ed": "Couldn't dismiss the questions.",
+  "3bea64ffa7992840": [
+    [
+      "dismissed",
+      "plural",
+      {
+        "=0": "No questions dismissed.",
+        "one": ["Dismissed ", ["dismissed"], " question."],
+        "other": ["Dismissed ", ["dismissed"], " questions."]
+      }
+    ]
+  ],
+  "8de7bbc486660f9c": [
+    [
+      "skipped",
+      "plural",
+      {
+        "one": [["skipped"], " stayed for its own answer."],
+        "other": [["skipped"], " stayed for their own answers."]
+      }
+    ]
+  ],
   "94bf1f38fc8b649e": [["host"], " 在 60 秒内未确认该消息。"],
   "43f8b64a91308514": "Git URL",
   "6e7f53f8debf9323": "URL",
@@ -5181,6 +5256,8 @@
   "baeb1c0595509188": "不支持的 ZIP64 目录。",
   "fd84b9005becf313": "此 ZIP64 目录过大或已损坏。",
   "cc563f6e2a0129a4": "此 ZIP 目录已损坏。",
+  "735999638a486732": "未能确认重试。",
+  "e658f8feac9fd34f": "此回复已无法重试。",
   "0bb31efa69b62247": "查看环境",
   "f79fceddc0490be3": "查看会话、状态、检查点和配置。",
   "d4d523fadb7d9297": "操作任务",
@@ -6791,7 +6868,6 @@
   "02a6498aa557646c": "没有启动崩溃",
   "551565c1486bab13": "过去 7 天内没有在启动时导致应用崩溃的问题。",
   "21909c9df33e218b": "操作",
-  "f0f10661820bdfea": "已复制",
   "b2f86b4d505ef0ab": "复制崩溃报告",
   "b769ecfb64585798": "崩溃报告",
   "dc7bb245682702c3": "发送崩溃报告",
@@ -6826,7 +6902,6 @@
   "ba8451a3828bc177": "草稿附件",
   "516b62bc2668a2d5": "附件",
   "666bf5f70f91f9d2": "后退 15 秒",
-  "da538f16f19de0d3": "加载中…",
   "c8f628c10dd40f1c": "播放",
   "5971649eec406dd6": "前进 15 秒",
   "393214c42bc1b7a0": "无法播放此音频。请重试，或保存后在其他应用中打开。",
@@ -10531,7 +10606,6 @@
   "8d28dd7db37deb81": "无法创建访客链接。",
   "fc276e57fc0e5c99": "无法分享链接",
   "3e1fb0fa426dd629": "请改为复制链接。",
-  "54346cbaeca965aa": "复制",
   "6a46665bf291e113": "分享",
   "4ed77e52e0fef492": "此会话已被删除。",
   "1074b03709914a69": "正在检查有效链接…",
@@ -10840,7 +10914,6 @@
   "f7f2709e6c390635": "无法切换机器",
   "432b9348e3be0d06": "服务器无法准备分类。",
   "46215f972e430c49": "访客",
-  "d709f5b9ca38b7d9": "正在发送…",
   "55122b5dbc32e6d1": "提供方发现失败。",
   "346e42415ac6d374": "更早的输出未显示",
   "ff8499f923b0d7d6": "会话移自",
@@ -12062,7 +12135,5 @@
   "729aee320c60dae6": "全部隐藏",
   "85e05be6a9ae3c23": "专注模式",
   "9ef3a733ac26bb62": "聊天中的工具调用",
-  "8d545d54c0a9e950": "隐藏智能体执行的命令、编辑和搜索。“隐藏成功的调用”仍保留失败项；“专注模式”仅显示最终回答。审批、提问和错误始终显示。",
-  "e658f8feac9fd34f": "此回复已无法重试。",
-  "735999638a486732": "未能确认重试。"
+  "8d545d54c0a9e950": "隐藏智能体执行的命令、编辑和搜索。“隐藏成功的调用”仍保留失败项；“专注模式”仅显示最终回答。审批、提问和错误始终显示。"
 }

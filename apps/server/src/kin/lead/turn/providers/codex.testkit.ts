@@ -6,7 +6,7 @@ import * as Layer from "effect/Layer";
 import * as CodexAdapterV2 from "../../../../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import { AGENT_THREAD_ENV } from "../../../../preview/PortScanner.ts";
 import type { ProviderFake } from "../conformance.testkit.ts";
-import { codex, KIN_RARE_SERVER } from "./codex.ts";
+import { codex } from "./codex.ts";
 
 type Handler = (payload: unknown) => Effect.Effect<unknown>;
 type Config = Readonly<Record<string, unknown>>;
@@ -87,8 +87,7 @@ export const codexFake: ProviderFake = {
         sent.find(({ method }) => method === "thread/start")?.params ?? original;
       const config = (started.config ?? {}) as Config;
       const server = (name: string) => config[`mcp_servers.${name}`] as Config | undefined;
-      const rare = server(KIN_RARE_SERVER);
-      const core = server("t3-code")?.enabled_tools;
+      const direct = server("t3-code")?.omit_tools_from;
       const patterns = config["shell_environment_policy.include_only"];
       const shellPath = config["shell_environment_policy.set.PATH"];
       const agentName = config["shell_environment_policy.set.KIN_AGENT_NAME"];
@@ -122,15 +121,8 @@ export const codexFake: ProviderFake = {
         instructions:
           typeof started.baseInstructions === "string" ? started.baseInstructions : undefined,
         kinToolsMounted: (server("t3-code")?.omit_tools_from as unknown) !== undefined,
-        holdsBack: rare !== undefined,
-        // Codex gives a model outside its catalog fallback metadata: no tool search. The second
-        // mount serves exactly what the first leaves out.
-        deferredFindable:
-          CATALOG.includes(model) &&
-          Array.isArray(core) &&
-          Array.isArray(rare?.disabled_tools) &&
-          core.every((tool) => (rare.disabled_tools as ReadonlyArray<unknown>).includes(tool)) &&
-          rare.enabled_tools === undefined,
+        holdsBack: Array.isArray(direct) && direct.includes("deferred"),
+        deferredFindable: Array.isArray(direct) && direct.includes("code_mode"),
         personalConfig:
           config["mcp_servers.chrome.enabled"] !== false ||
           config["skills.include_instructions"] !== false,

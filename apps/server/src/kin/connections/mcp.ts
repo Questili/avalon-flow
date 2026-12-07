@@ -1,4 +1,4 @@
-import { registerToolkit } from "../mcp/registerToolkit.ts";
+import { registerLeadToolkit } from "../mcp/registerToolkit.ts";
 import { KinChatError, OrchestratorMcpFailure } from "@t3tools/contracts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Context from "effect/Context";
@@ -11,7 +11,6 @@ import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
-import { withAlwaysLoaded } from "../lead/deferredTools.ts";
 import { Memory } from "../memory/Memory.ts";
 import {
   KinConnectionCallInput,
@@ -105,7 +104,7 @@ const handlers = (memory?: Pick<Memory["Service"], "items">) =>
   });
 
 const register = (memory?: Pick<Memory["Service"], "items">) =>
-  registerToolkit(withAlwaysLoaded(KinConnectionsToolkit), handlers(memory));
+  registerLeadToolkit(KinConnectionsToolkit, handlers(memory));
 
 export const registration = register();
 export const registrationWithMemory = Layer.unwrap(Effect.map(Memory, register));

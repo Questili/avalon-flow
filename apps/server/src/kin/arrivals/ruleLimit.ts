@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import type { KinMailRuleRef } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -38,7 +39,7 @@ export const recordMailRuleWake = Effect.fn("KinMailRules.recordWake")(function*
   if (rule === undefined || mailRuleContentHash(rule.matchJson, rule.what) !== rule.contentHash)
     return { status: "inactive" } as const;
   const { month, fired, atLimit } = monthlyMailRuleLimit(rule, at, yield* requireOwnerZone(orgId));
-  if (atLimit) return { status: "held", month, fired } as const;
+  if (atLimit && (yield* agentWorkLimits)) return { status: "held", month, fired } as const;
   const updated = yield* sql`UPDATE kin_mail_rules
     SET month = ${month}, fired = ${fired + 1}, last_wake_at = ${at},
       cap_told = CASE WHEN month = ${month} THEN cap_told ELSE NULL END

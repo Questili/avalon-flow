@@ -1,3 +1,4 @@
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as UsageService from "../../usage/UsageService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as ServerConfig from "../../config.ts";
@@ -158,7 +159,7 @@ import * as DateTime from "effect/DateTime";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
-import { provideDeterministicTestRuntime } from "../../orchestration-v2/testkit/DeterministicRuntime.ts";
+import { provideDeterministicTestRuntime as provideRuntime } from "../../orchestration-v2/testkit/DeterministicRuntime.ts";
 import {
   harness as makeHarness,
   harnessWith as makeHarnessWith,
@@ -182,6 +183,9 @@ import {
   ProviderAdapterSteerRunError,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import { ProviderDriverKind, ProviderThreadId } from "@t3tools/contracts";
+
+const provideDeterministicTestRuntime: typeof provideRuntime = (effect, options) =>
+  provideRuntime(effect.pipe(withWorkLimitsForTest(true)), options);
 
 const sqlite = makeMigratedSqliteLayer();
 const database = KinPersistence.layer.pipe(Layer.provideMerge(sqlite));
@@ -2177,7 +2181,11 @@ describe("WakeupRunner", () => {
         yield* budget.set(people, { orgId, limits: { leadUnits: null, workerUnits: null } });
         yield* Fiber.join(yield* run());
         assert.deepStrictEqual(yield* again, [{ state: "done" }]);
-      }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
+      }).pipe(
+        withWorkLimitsForTest(true),
+        Effect.provide(harness()),
+        provideDeterministicTestRuntime,
+      ),
   );
   it.effect("completes Pi wake-ups with disjoint snapshot counters and no turn ledger", () =>
     Effect.gen(function* () {
