@@ -2,7 +2,7 @@
 import "../chat/KinChatService.ts";
 import { assert, layer } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { KinChatError, KinOrgId, KinPersonId } from "@t3tools/contracts";
+import { KinAgentId, KinChatError, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Arbitrary from "effect/Arbitrary";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -21,7 +21,7 @@ import * as KinRecords from "../work/KinRecords.ts";
 import { dayIn, financialYearOf } from "../work/money.ts";
 import { ownerWriter } from "../work/ownerWork.ts";
 import { presetDefinition } from "../work/registers.ts";
-import { issue, unvoidEntry, voidEntry } from "./numbering.ts";
+import { issue, numberPreview, unvoidEntry, voidEntry } from "./numbering.ts";
 
 // Invented orgs and invoices only.
 const ownerId = KinPersonId.make("owner");
@@ -82,6 +82,77 @@ const freshOrg = Effect.gen(function* () {
 });
 
 layer(testLayer)("issued numbers", (it) => {
+  it.effect.prop(
+    "continues the printed invoice series instead of defaulting to the list format",
+    [
+      int(1, 9998),
+      int(4, 6),
+      Arbitrary.schema(Schema.Literals(["BILL-", "B/2026-", "Q-2026-27/"])),
+    ],
+    ([seq, width, stem]) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(START);
+        const orgId = yield* freshOrg;
+        const sql = yield* SqlClient.SqlClient;
+        const last = stem + String(seq).padStart(width, "0");
+        const expected = stem + String(seq + 1).padStart(width, "0");
+        yield* sql`UPDATE kin_records SET state = 'waiting',
+          fields_json = json_set(fields_json, '$.number', ${last})
+          WHERE org_id = ${orgId} AND key = 'INV-1'`;
+        const writer = ownerWriter({
+          _tag: "person",
+          orgId,
+          personId: KinPersonId.make(`${orgId}-owner`),
+        });
+        const preview = yield* numberPreview(orgId, "INV-2");
+        assert.deepStrictEqual(preview, {
+          number: expected,
+          warning: { configuredNumber: "INV/26-27/001", lastNumber: last },
+        });
+        assert.strictEqual((yield* issue(orgId, writer, "INV-2")).number, expected);
+        assert.strictEqual((yield* issue(orgId, writer, "INV-2")).number, expected);
+      }),
+  );
+
+  it.effect("does not let an agent choose a new series or a stale confirmation issue", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const orgId = yield* freshOrg;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_records SET state = 'waiting',
+        fields_json = json_set(fields_json, '$.number', 'BILL-0041')
+        WHERE org_id = ${orgId} AND key = 'INV-1'`;
+      const writer = ownerWriter({
+        _tag: "person",
+        orgId,
+        personId: KinPersonId.make(`${orgId}-owner`),
+      });
+      const agent = {
+        ...writer,
+        actor: { _tag: "agent", agentId: KinAgentId.make("finance") },
+      } as const;
+      const refused = yield* Effect.flip(issue(orgId, agent, "INV-2"));
+      assert.include(refused.message, "doesn't follow your earlier invoices (last: BILL-0041)");
+      const shown = yield* numberPreview(orgId, "INV-2");
+      assert.strictEqual(
+        (yield* issue(orgId, writer, "INV-3", undefined, shown.number!)).number,
+        "BILL-0042",
+      );
+      assert.include(
+        (yield* Effect.flip(issue(orgId, writer, "INV-2", undefined, shown.number!))).message,
+        "The next number changed",
+      );
+      const fresh = yield* numberPreview(orgId, "INV-2");
+      assert.strictEqual(fresh.number, "BILL-0043");
+      if (!("warning" in fresh) || fresh.warning === undefined)
+        return assert.fail("The preview must preserve the configured choice");
+      assert.strictEqual(
+        (yield* issue(orgId, writer, "INV-2", undefined, fresh.warning.configuredNumber)).number,
+        "INV/26-27/001",
+      );
+    }),
+  );
+
   it.effect.prop(
     "numbers are unique, run 1, 2, 3… in each financial year in the order issued, and stay with their entry",
     [steps],
