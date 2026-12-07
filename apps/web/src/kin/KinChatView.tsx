@@ -116,6 +116,7 @@ import {
   type KinMessage,
   type KinPresence,
   type KinReactionEmoji,
+  type KinRecordState,
   type KinWaitingItem,
   type KinWakeupId,
   kinWhenFormat,
@@ -128,6 +129,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { ArrowDownIcon, ArrowLeftIcon, ChevronUpIcon, SquareIcon, XIcon } from "lucide-react";
 import {
+  memo,
   useEffect,
   useId,
   useRef,
@@ -174,6 +176,7 @@ import { KinAvatar } from "./KinAvatar";
 import { useKinChatRail } from "./KinChatRail";
 import { KinChatPinsStrip } from "./KinChatPins";
 import { KinChatTaskPin } from "./KinChatTaskPin";
+import { KinTaskChatFace } from "./KinWorkStateIcon";
 import { useKinPinZones } from "./useKinPins";
 import { kinTaskChatReadOnly } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import { KinWorkingTimer } from "./KinPresenceControls";
@@ -433,6 +436,7 @@ export function KinChatView(props: {
         title={title}
         avatar={avatar}
         face={headerFace}
+        taskState={task?.state ?? null}
         tasks={
           tasks ??
           (pairWith === null
@@ -564,7 +568,7 @@ export function KinChatView(props: {
           about={screen.about}
           readOnly={
             kinTaskChatReadOnly(task)
-              ? gt`This task was dropped. Its chat stays here to read.`
+              ? gt`This task was dropped, so its chat is read only.`
               : !screen.readOnly
                 ? null
                 : screen.noticesOnly
@@ -599,6 +603,8 @@ function KinChatHeader(props: {
   readonly title: string | null;
   readonly avatar: KinAvatarView | null;
   readonly face: KinFace | undefined;
+  /** A task's chat shows its task's mark in place of a face. */
+  readonly taskState: KinRecordState | null;
   readonly tasks: string | null;
   readonly muted: boolean;
   /** Opens the lead's profile; null for a chat that has none to show. */
@@ -609,7 +615,9 @@ function KinChatHeader(props: {
   const subtitle = props.tasks;
   const identity = (
     <>
-      {props.avatar === null ? null : (
+      {props.taskState !== null ? (
+        <KinTaskChatFace state={props.taskState} />
+      ) : props.avatar === null ? null : (
         <KinAvatar avatar={props.avatar} size="header" face={props.face} />
       )}
       <WorkspaceBreadcrumb ariaLabel="Chat" className="shrink">
@@ -712,7 +720,38 @@ const offlineTime = kinWhenFormat("time");
 
 const NO_PRESENCE: ReadonlyArray<KinPresence> = [];
 
-function KinChatFeed(props: {
+type KinChatFeedProps = Parameters<typeof KinChatFeedView>[0];
+
+const sameExcept = (
+  a: object,
+  b: object,
+  skip: string,
+  inner?: (x: unknown, y: unknown) => boolean,
+) => {
+  const before = a as Record<string, unknown>;
+  const after = b as Record<string, unknown>;
+  const keys = Object.keys(before);
+  return (
+    keys.length === Object.keys(after).length &&
+    keys.every((key) =>
+      key === skip
+        ? (inner?.(before[key], after[key]) ?? true)
+        : Object.is(before[key], after[key]),
+    )
+  );
+};
+
+// A task chat's stream also carries its task, which the pin above the feed draws: a change to it
+// alone leaves the messages as they were, so the list is not drawn again.
+const KinChatFeed = memo(KinChatFeedView, (before: KinChatFeedProps, after: KinChatFeedProps) =>
+  sameExcept(before, after, "chat", (x, y) =>
+    sameExcept(x as object, y as object, "value", (v, w) =>
+      sameExcept(v as object, w as object, "task"),
+    ),
+  ),
+);
+
+function KinChatFeedView(props: {
   readonly orgId: string;
   readonly title: string;
   readonly environmentId: EnvironmentId;

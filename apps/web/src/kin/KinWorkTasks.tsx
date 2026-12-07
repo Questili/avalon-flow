@@ -120,7 +120,7 @@ import {
 import { KinAttentionItem } from "./KinAttention";
 import { KinAvatar } from "./KinAvatar";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
-import { KinTaskRowChat } from "./KinTaskDiscuss";
+import { KinTaskRowChat, useKinOpenTaskChat } from "./KinTaskDiscuss";
 import { kinClient } from "./kinClient";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinAttention, useKinAttentionHandle } from "./useKinAttention";
@@ -190,6 +190,7 @@ export function KinWorkTaskList(
   const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId)) && hostEdits;
   const canAnswer = useAtomValue(kinClient.widgetAction.permissionAtom(environmentId));
   const canNudge = useAtomValue(kinClient.workNudge.permissionAtom(environmentId));
+  const openTaskChat = useKinOpenTaskChat({ environmentId, orgId });
   const now = new Date(useNowMinuteMs());
   const [savedGroupBy, saveGroupBy] = useLocalStorage<KinTaskGroupBy, KinTaskGroupBy>(
     GROUP_BY_KEY,
@@ -586,12 +587,11 @@ export function KinWorkTaskList(
                     onOpenCard={() => (shown === null ? undefined : openCard(shown))}
                     onNudge={canNudge ? () => void steps.nudge(record.key) : null}
                     onGive={() => props.onOpen(record.key)}
-                    chat={{
-                      environmentId,
-                      orgId,
-                      discussion: record.discussion,
-                      names,
-                    }}
+                    chat={
+                      record.discussion?.chatId == null
+                        ? undefined
+                        : { environmentId, discussion: record.discussion, onOpen: openTaskChat }
+                    }
                   />
                 </div>
               );
@@ -685,8 +685,8 @@ function KinTaskRow(props: {
   /** Null where this browser can't nudge. */
   readonly onNudge: (() => void) | null;
   readonly onGive: () => void;
-  /** Its chat's unread pill and newest line, which open the chat itself. */
-  readonly chat?: Omit<Parameters<typeof KinTaskRowChat>[0], "title" | "taskKey">;
+  /** Its chat's unread count and newest line, which open the chat itself; only with a chat. */
+  readonly chat?: Omit<Parameters<typeof KinTaskRowChat>[0], "task"> | undefined;
 }) {
   const { row, line, step, status, onAct } = props;
   const tick = onAct === null ? null : row.tick;
@@ -772,6 +772,9 @@ function KinTaskRow(props: {
             ) : null}
           </span>
         </button>
+        {props.chat === undefined ? null : (
+          <KinTaskRowChat {...props.chat} task={{ key: row.key, title: row.title }} />
+        )}
         {step === null || step.line === null ? null : (
           <p className="flex min-w-0 items-start gap-1.5 px-2 text-xs text-foreground">
             {step.kind === "send" ? (
@@ -811,9 +814,6 @@ function KinTaskRow(props: {
           </div>
         )}
       </div>
-      {props.chat === undefined ? null : (
-        <KinTaskRowChat {...props.chat} taskKey={row.key} title={row.title} />
-      )}
       {row.suggested && onAct !== null ? (
         <span className="flex shrink-0 items-center gap-1 pt-1.5">
           <Button

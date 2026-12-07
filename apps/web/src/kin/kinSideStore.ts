@@ -30,3 +30,6 @@ export const openKinSide = (
   here: { readonly environmentId: EnvironmentId; readonly orgId: string },
   item: KinSideItem,
 ) => kinSideStore.set(kinSideOpen(state, kinSideScope(here.environmentId, here.orgId), item));
+
+/** Whether this window is wide enough to keep a record beside the chat ("lg"), read at a tap. */
+export const kinSideRoomNow = () => window.matchMedia("(min-width: 1024px)").matches;

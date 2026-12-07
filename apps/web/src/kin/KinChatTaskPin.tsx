@@ -7,13 +7,12 @@ import { ChevronRightIcon } from "lucide-react";
 
 import { kinRecordPlace } from "./kinPlaces";
 import { useKinChatOpen } from "./KinSidePanel";
-import { KinWorkStateIcon } from "./KinWorkStateIcon";
 
 type Here = { readonly environmentId: EnvironmentId; readonly orgId: string };
 
 /**
- * The task a task's chat is about, on top of it and kept current by the chat's stream: where it
- * stands, when it is due and its steps. It opens the task where the person keeps what a chat opens.
+ * Under a task chat's header, which names the task: where it stands, when it is due and its steps,
+ * kept current by the chat's stream. It opens the task where the person keeps what a chat opens.
  */
 export function KinChatTaskPin(
   props: Here & {
@@ -57,22 +56,21 @@ export function KinChatTaskPin(
         to={place.to}
         params={{ environmentId: props.environmentId, orgId: props.orgId }}
         search={place.search}
+        // The header names the task; the strip says what it doesn't, the title only for a reader.
+        aria-label={[task.title, state, due, steps].filter((one) => one !== null).join(" · ")}
         onClick={(event) => open({ kind: "task", key: task.key }, task.title, event)}
-        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-1.5 py-1 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
       >
-        <KinWorkStateIcon state={task.state} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-sm font-medium text-foreground">{view.title}</span>
-          <span className="truncate text-xs text-muted-foreground tabular-nums">
-            {state}
-            {due === null ? null : (
-              <>
-                {" · "}
-                <span className={view.late ? "text-destructive-foreground" : undefined}>{due}</span>
-              </>
-            )}
-            {steps === null ? null : ` · ${steps}`}
-          </span>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">
+          <span className="font-medium text-foreground">{task.key}</span>
+          {` · ${state}`}
+          {due === null ? null : (
+            <>
+              {" · "}
+              <span className={view.late ? "text-destructive-foreground" : undefined}>{due}</span>
+            </>
+          )}
+          {steps === null ? null : ` · ${steps}`}
         </span>
         <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       </Link>

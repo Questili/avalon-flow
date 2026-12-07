@@ -8,6 +8,7 @@ import {
   type KinChatTaskRef,
   type KinTaskDiscussion,
 } from "@t3tools/contracts";
+import { Profiler } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -15,7 +16,11 @@ const host = vi.hoisted(() => ({
   opensIn: "side" as KinChatOpensIn,
   calls: [] as Array<Record<string, unknown>>,
   answer: null as unknown,
-  inbox: [] as Array<{ readonly chatId: string; readonly unread: number }>,
+  inbox: [] as Array<Record<string, unknown>>,
+  allowed: true,
+  refuse: null as string | null,
+  /** Puts these rows in the inbox, as its stream does. */
+  setInbox: null as ((registry: { readonly refresh: (atom: never) => void }) => void) | null,
 }));
 
 vi.mock(import("./useKinChatOpensIn"), () => ({ useKinChatOpensIn: () => host.opensIn }));
@@ -26,16 +31,20 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
   const { commandRun } = await import("../../test/commandRun");
   const real = await importOriginal();
   const { AsyncResult, Atom } = await import("effect/reactivity");
-  const allowed = Atom.make(true);
-  const inbox = Atom.make(() =>
+  const Cause = await import("effect/Cause");
+  const { KinChatError: Refused } = await import("@t3tools/contracts");
+  const allowed = Atom.make(() => host.allowed);
+  const inboxOf = () =>
     AsyncResult.success({
       value: {
-        chats: host.inbox.map((one) => ({ ...one, lastMessage: null })),
+        chats: host.inbox.map((one) => ({ lastMessage: null, task: { key: "W" }, ...one })),
       },
       live: true,
       savedAt: null,
-    }),
-  );
+    });
+  // Read from the test's rows whenever it is read again, mounted or not.
+  const inbox = Atom.make(inboxOf);
+  host.setInbox = (registry) => registry.refresh(inbox as never);
   return {
     ...real,
     kinClient: {
@@ -46,7 +55,11 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
         permissionAtom: () => allowed,
         run: commandRun(async (_registry: unknown, value: { readonly input: unknown }) => {
           host.calls.push(value.input as Record<string, unknown>);
-          return AsyncResult.success(host.answer);
+          return host.refuse === null
+            ? AsyncResult.success(host.answer)
+            : AsyncResult.failure(
+                Cause.fail(new Refused({ reason: "not_allowed", message: host.refuse })),
+              );
         }),
       },
     } as never,
@@ -55,8 +68,8 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
 
 import "~/index.css";
 import type { AnyRouter } from "@tanstack/react-router";
-import { render } from "../../test/render";
-import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { act, render } from "../../test/render";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { KinChatWithPanel } from "./KinSidePanel";
 import { KinChatTaskPin } from "./KinChatTaskPin";
 import { KinTaskDiscussCard, KinTaskRowChat } from "./KinTaskDiscuss";
@@ -114,12 +127,24 @@ const teammates = {
   ],
 } as never;
 
-function setup(answer: unknown = null, opensIn: KinChatOpensIn = "side") {
+async function setup(answer: unknown = null, opensIn: KinChatOpensIn = "side") {
   host.calls = [];
   host.answer = answer;
   host.opensIn = opensIn;
-  host.inbox = [];
+  host.allowed = true;
+  host.refuse = null;
+  await inbox([]);
 }
+const inbox = async (rows: Array<Record<string, unknown>>) => {
+  host.inbox = rows;
+  await act(() => host.setInbox!(appAtomRegistry));
+};
+const said = (body: string, createdAt: string) => ({
+  messageId: `m-${createdAt}`,
+  body,
+  author: { _tag: "human", personId: priya, memberId: "m-priya" },
+  createdAt,
+});
 
 const card = (item: Partial<Parameters<typeof KinTaskDiscussCard>[0]["item"]>) => (
   <AppAtomRegistryProvider>
@@ -138,22 +163,22 @@ const at = (screen: { readonly router: AnyRouter | undefined }) =>
 
 describe("a task's Discuss card", () => {
   it("before anyone discussed it: names who it opens with and makes the chat on first use", async () => {
-    setup({ _tag: "chat", chat: { chatId: taskChat }, created: true });
+    await setup({ _tag: "chat", chat: { chatId: taskChat }, created: true });
     await page.viewport(1440, 900);
     await using screen = await render(
       card({ discussion: { chatId: null, unread: 0, lastMessage: null, members: people } }),
       { router: "/kin/env-1/org-1/tasks" },
     );
-    const open = page.getByRole("button", { name: "Discuss with Priya and Daniel" });
-    await expect.element(page.getByText("Start a chat with Priya and Daniel.")).toBeVisible();
+    const open = page.getByRole("button", { name: "Start a chat with Priya and Daniel" });
+    await expect.element(open.getByText("Start a chat with Priya and Daniel")).toBeVisible();
     await userEvent.click(open);
     await vi.waitFor(() => expect(at(screen)).toBe("/kin/env-1/org-1/chat-task-w12"));
     expect(host.calls).toEqual([{ orgId, key }]);
   });
 
   it("with a chat: the newest line, its file and how many are new, opening the chat itself", async () => {
-    setup();
-    host.inbox = [{ chatId: taskChat, unread: 2 }];
+    await setup();
+    await inbox([{ chatId: taskChat, unread: 2 }]);
     await using screen = await render(card({}), { router: "/kin/env-1/org-1/tasks" });
     await expect.element(page.getByText("2 new")).toBeVisible();
     await expect.element(page.getByText("Priya", { exact: true })).toBeVisible();
@@ -168,8 +193,27 @@ describe("a task's Discuss card", () => {
     expect(host.calls).toEqual([]);
   });
 
+  it("follows the chat live: a new message and its count, without reading the task again", async () => {
+    await setup();
+    await inbox([{ chatId: taskChat, unread: 0 }]);
+    await using _screen = await render(
+      card({ discussion: discussed({ members: [member(rhea, "Rhea"), member(priya, "Priya")] }) }),
+    );
+    await expect.element(page.getByText("You and Priya")).toBeVisible();
+    await inbox([
+      {
+        chatId: taskChat,
+        unread: 1,
+        lastAuthorName: "Priya",
+        lastMessage: said("Invented: moved to Friday", "2026-12-08T11:30:00.000Z"),
+      },
+    ]);
+    await expect.element(page.getByText("Invented: moved to Friday")).toBeVisible();
+    await expect.element(page.getByText("1 new")).toBeVisible();
+  });
+
   it("only the reader on it: opens their agent's chat, or a two-person chat with a teammate", async () => {
-    setup({
+    await setup({
       _tag: "solo",
       agentChatId: KinChatId.make("chat-rhea-milo"),
       agentId: "milo",
@@ -180,26 +224,58 @@ describe("a task's Discuss card", () => {
       await using screen = await render(card({ discussion: solo }), {
         router: "/kin/env-1/org-1/tasks",
       });
-      await expect.element(page.getByText(/No teammate is on this task yet/)).toBeVisible();
+      await expect
+        .element(page.getByText("Only you are on this task. Pick who to talk it over with."))
+        .toBeVisible();
       await userEvent.click(page.getByRole("button", { name: "Your agent" }));
       await vi.waitFor(() => expect(at(screen)).toBe("/kin/env-1/org-1/chat-rhea-milo"));
     }
-    setup({ _tag: "chat", chat: { chatId: taskChat }, created: true });
+    await setup({ _tag: "chat", chat: { chatId: taskChat }, created: true });
     await using screen = await render(card({ discussion: solo }), {
       router: "/kin/env-1/org-1/tasks",
     });
     await userEvent.click(page.getByRole("button", { name: "A teammate" }));
+    await expect.element(page.getByPlaceholder("Search people", { exact: true })).toBeVisible();
     await userEvent.click(page.getByRole("menuitem", { name: /Priya/ }));
     await vi.waitFor(() => expect(at(screen)).toBe("/kin/env-1/org-1/chat-task-w12"));
     expect(host.calls).toEqual([{ orgId, key, withPersonId: priya }]);
   });
 
+  it("an agent holding the reader's task is not who the chat is with: it reads as theirs alone", async () => {
+    await setup();
+    const milo = { principal: { _tag: "agent" as const, agentId: "milo" }, name: "Milo" };
+    await using _screen = await render(
+      card({
+        discussion: {
+          chatId: null,
+          unread: 0,
+          lastMessage: null,
+          members: [member(rhea, "Rhea"), milo],
+        } as KinTaskDiscussion,
+      }),
+    );
+    await expect.element(page.getByRole("button", { name: "Your agent" })).toBeVisible();
+    await expect.element(page.getByText(/Start a chat with Milo/)).not.toBeInTheDocument();
+  });
+
+  it("says what the host refused, under the card", async () => {
+    await setup();
+    host.refuse = "Invented: this task is private.";
+    await using _screen = await render(
+      card({ discussion: { chatId: null, unread: 0, lastMessage: null, members: people } }),
+    );
+    await userEvent.click(page.getByRole("button", { name: "Start a chat with Priya and Daniel" }));
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Invented: this task is private.");
+  });
+
   it("a dropped task: its chat stays to read, and none is started for one without", async () => {
-    setup();
+    await setup();
     {
       await using _screen = await render(card({ state: "dropped" }));
       await expect
-        .element(page.getByText("This task was dropped. Its chat stays to read."))
+        .element(page.getByText("This task was dropped, so its chat is read only."))
         .toBeVisible();
     }
     await using _screen = await render(
@@ -211,48 +287,109 @@ describe("a task's Discuss card", () => {
     await expect.element(page.getByText("Discuss", { exact: true })).not.toBeInTheDocument();
   });
 
-  it("a reader who sees the task but isn't in its chat joins it by opening it", async () => {
-    setup({ _tag: "chat", chat: { chatId: taskChat }, created: false });
+  it("a reader who sees the task but isn't in its chat joins it by opening it, and sees no count", async () => {
+    await setup({ _tag: "chat", chat: { chatId: taskChat }, created: false });
     await using screen = await render(
       card({
-        discussion: discussed({ members: [member(priya, "Priya"), member(daniel, "Daniel")] }),
+        discussion: discussed({
+          unread: 4,
+          members: [member(priya, "Priya"), member(daniel, "Daniel")],
+        }),
       }),
       { router: "/kin/env-1/org-1/tasks" },
     );
     await expect
       .element(page.getByText("You're not in this chat yet. Opening it adds you."))
       .toBeVisible();
+    await expect.element(page.getByText("4 new")).not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Discuss: open the chat" }));
     await vi.waitFor(() => expect(at(screen)).toBe("/kin/env-1/org-1/chat-task-w12"));
     expect(host.calls).toEqual([{ orgId, key }]);
   });
+
+  it("offers nothing the host wouldn't take: an older host, or a reader who may not discuss", async () => {
+    await setup();
+    {
+      await using _old = await render(card({ discussion: undefined }));
+      await expect.element(page.getByText("Discuss", { exact: true })).not.toBeInTheDocument();
+    }
+    host.allowed = false;
+    await using _outside = await render(
+      card({ discussion: discussed({ members: [member(priya, "Priya")] }) }),
+    );
+    await expect.element(page.getByText("Discuss", { exact: true })).not.toBeInTheDocument();
+  });
+
+  it("with no people sent, claims neither that the reader is alone nor that they are outside", async () => {
+    await setup();
+    await using _screen = await render(card({ discussion: discussed({ members: undefined }) }));
+    await expect.element(page.getByText("Discuss", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/not in this chat yet/)).not.toBeInTheDocument();
+    await expect.element(page.getByText(/Only you are on this task/)).not.toBeInTheDocument();
+  });
 });
 
-describe("a task row's unread pill", () => {
-  it("shows what is new and jumps straight to the chat; nothing new shows nothing", async () => {
-    setup();
-    host.inbox = [{ chatId: taskChat, unread: 3 }];
-    const row = (discussion: KinTaskDiscussion | undefined) => (
-      <AppAtomRegistryProvider>
-        <KinTaskRowChat
-          environmentId={env}
-          orgId={orgId}
-          taskKey={key}
-          title={title}
-          discussion={discussion}
-          names={names}
-        />
-      </AppAtomRegistryProvider>
-    );
+describe("a task row's chat line", () => {
+  const row = (discussion: KinTaskDiscussion, onOpen: (chatId: KinChatId) => void = () => {}) => (
+    <KinTaskRowChat
+      environmentId={env}
+      task={{ key, title }}
+      discussion={discussion}
+      onOpen={onOpen}
+    />
+  );
+
+  it("shows what is new with its newest line, and jumps to the chat; nothing new shows nothing", async () => {
+    await setup();
+    const opened: Array<string> = [];
     {
-      await using _quiet = await render(row(undefined));
+      await using _quiet = await render(
+        <AppAtomRegistryProvider>{row(discussed())}</AppAtomRegistryProvider>,
+      );
       await expect.element(page.getByRole("button")).not.toBeInTheDocument();
     }
-    await using screen = await render(row(discussed()), { router: "/kin/env-1/org-1/tasks" });
-    const pill = page.getByRole("button", { name: `3 new in the chat about ${title}` });
-    await expect.element(pill).toHaveTextContent("3");
-    await userEvent.click(pill);
-    await vi.waitFor(() => expect(at(screen)).toBe("/kin/env-1/org-1/chat-task-w12"));
+    await inbox([{ chatId: taskChat, unread: 3 }]);
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        {row(discussed(), (chatId) => void opened.push(chatId))}
+      </AppAtomRegistryProvider>,
+    );
+    const line = page.getByRole("button", { name: `3 new in the chat about ${title}` });
+    await expect
+      .element(line)
+      .toHaveTextContent("3Priya: Invented: could the summary move above the time picker?");
+    await userEvent.click(line);
+    expect(opened).toEqual([taskChat]);
+  });
+
+  it("on a 200-task list, a new message redraws only its own row and asks the window nothing", async () => {
+    await setup();
+    const chats = Array.from({ length: 200 }, (_, at) => KinChatId.make(`chat-${at}`));
+    await inbox(chats.map((chatId) => ({ chatId, unread: 1 })));
+    const draws = new Map<string, number>();
+    const matchMedia = vi.spyOn(window, "matchMedia");
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        {chats.map((chatId) => (
+          <Profiler
+            key={chatId}
+            id={chatId}
+            onRender={(id) => draws.set(id, (draws.get(id) ?? 0) + 1)}
+          >
+            {row(discussed({ chatId, unread: 1 }))}
+          </Profiler>
+        ))}
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(page.getByRole("button").nth(199)).toBeVisible();
+    expect(matchMedia).not.toHaveBeenCalled();
+    draws.clear();
+    await inbox(chats.map((chatId, at) => ({ chatId, unread: at === 7 ? 2 : 1 })));
+    await expect
+      .element(page.getByRole("button", { name: `2 new in the chat about ${title}` }))
+      .toBeVisible();
+    expect([...draws.keys()]).toEqual(["chat-7"]);
+    matchMedia.mockRestore();
   });
 });
 
@@ -270,28 +407,29 @@ describe("the task pinned on top of its chat", () => {
       ...over,
     }) as KinChatTaskRef;
 
-  it("says where it stands and follows the task as it changes", async () => {
-    setup();
+  it("says where it stands, under a header that names it, and follows the task as it changes", async () => {
+    await setup();
     const pin = (task: KinChatTaskRef) => (
       <KinChatTaskPin environmentId={env} orgId={orgId} task={task} names={names} now={now} />
     );
     await using screen = await render(pin(ref()));
     const region = page.getByRole("region", { name: "The task this chat is about" });
-    await expect.element(region.getByText(title)).toBeVisible();
-    await expect.element(region.getByText(/^In progress · Due .+ · 1 of 2 steps$/)).toBeVisible();
-    await expect
-      .element(region.getByRole("link"))
-      .toHaveAttribute("href", "/kin/env-1/org-1/tasks?task=W-12");
+    const link = region.getByRole("link");
+    // Translated values come wrapped in invisible direction marks.
+    const shown = () => link.element().textContent?.replace(/[⁦-⁩]/g, "");
+    await vi.waitFor(() => expect(shown()).toMatch(/^W-12 · In progress · Due .+ · 1 of 2 steps$/));
+    await expect.element(region.getByText(title)).not.toBeInTheDocument();
+    await expect.element(link).toHaveAttribute("href", "/kin/env-1/org-1/tasks?task=W-12");
 
     await screen.rerender(pin(ref({ late: true, dueAt: "2026-12-07T00:00:00.000Z" })));
     await expect.element(region.getByText(/Late, due /)).toBeVisible();
     await screen.rerender(pin(ref({ state: "done", closedAt: now.toISOString() })));
-    await expect.element(region.getByText(/^Done · 1 of 2 steps$/)).toBeVisible();
+    await vi.waitFor(() => expect(shown()).toBe("W-12 · Done"));
   });
 
   it("opens the task beside the chat, or over it for a person who keeps the main view", async () => {
     for (const opensIn of ["side", "main"] as const) {
-      setup(null, opensIn);
+      await setup(null, opensIn);
       await page.viewport(1440, 900);
       await using _screen = await render(
         <div className="flex h-[600px] w-full">

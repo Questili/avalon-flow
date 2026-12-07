@@ -20,7 +20,23 @@ const host = vi.hoisted(() => ({
   arrive: null as
     | ((registry: { readonly set: (atom: never, value: never) => void }) => void)
     | null,
+  // How many times the chat's message feed drew, and a way to move its task alone.
+  feedDraws: 0,
+  moveTask: null as
+    | ((registry: { readonly set: (atom: never, value: never) => void }, state: string) => void)
+    | null,
 }));
+
+vi.mock(import("@t3tools/client-runtime/kin/kinLive"), async (importOriginal) => {
+  const real = await importOriginal();
+  return {
+    ...real,
+    kinLatestReadableSeq: (...args: Parameters<typeof real.kinLatestReadableSeq>) => {
+      host.feedDraws++;
+      return real.kinLatestReadableSeq(...args);
+    },
+  };
+});
 // Group chats with agents at work, by chat: who is working, as wake-up ids "w-<agent>".
 const WORKING: Readonly<Record<string, ReadonlyArray<string>>> = vi.hoisted(() => ({
   "chat-one": ["agent-ada"],
@@ -235,6 +251,27 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     }),
   );
   chats.set("chat-covered", coveredChat);
+  // A task's chat whose stream moves the task while its messages stay as they were.
+  const liveTask = (state: string) => ({
+    key: "W-12",
+    title: "Invented: bake the trial cakes",
+    state,
+    dueAt: null,
+    dueAllDay: false,
+    late: false,
+    closedAt: null,
+    steps: { done: 1, total: 3 },
+  });
+  const taskMessages = [said("task-live", 1, false, "Invented: the trial cakes are in.")];
+  const taskChat = Atom.make(
+    synced({ ...emptyKinChat, messages: taskMessages, task: liveTask("doing") }),
+  );
+  chats.set("task-live", taskChat);
+  host.moveTask = (registry, state) =>
+    registry.set(
+      taskChat as never,
+      synced({ ...emptyKinChat, messages: taskMessages, task: liveTask(state) }) as never,
+    );
   const inboxOf = (unread: number) =>
     synced({
       chats: [
@@ -417,21 +454,46 @@ describe("a chat's first view", () => {
 
 // Each test writes in its own chat: the outbox is one per page, like the app's.
 describe("a task's chat", () => {
-  it("has its task on top, and a dropped task's chat stays to read with nowhere to write", async () => {
+  it("names its task once, in the header with the task's mark, and says under it where it stands", async () => {
     setup(null);
-    {
-      await using _open = await screen("task-doing");
-      const pinned = page.getByRole("region", { name: "The task this chat is about" });
-      await expect.element(pinned.getByText("Invented: bake the trial cakes")).toBeVisible();
-      await expect.element(pinned.getByText("In progress · 1 of 3 steps")).toBeVisible();
-      await expect.element(page.getByRole("textbox")).toBeVisible();
-    }
+    await using _open = await screen("task-doing");
+    const pinned = page.getByRole("region", { name: "The task this chat is about" });
+    await expect
+      .element(
+        pinned.getByRole("link", {
+          name: "Invented: bake the trial cakes · In progress · 1 of 3 steps",
+        }),
+      )
+      .toBeVisible();
+    // One title on the page: the header's.
+    await expect
+      .element(page.getByRole("heading", { name: "Invented: bake the trial cakes" }))
+      .toBeVisible();
+    await expect.element(page.getByText("Invented: bake the trial cakes")).toBeVisible();
+    await expect.element(page.getByRole("textbox")).toBeVisible();
+  });
+
+  it("a dropped task's chat stays to read, with nowhere to write", async () => {
+    setup(null);
     await using _dropped = await screen("task-dropped");
     await expect
-      .element(page.getByText("This task was dropped. Its chat stays here to read."))
+      .element(page.getByText("This task was dropped, so its chat is read only."))
       .toBeVisible();
-    await expect.element(page.getByText("Dropped · 1 of 3 steps")).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Invented: bake the trial cakes · Dropped" }))
+      .toBeVisible();
     await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("moves its pinned task live without drawing its messages again", async () => {
+    setup(null);
+    await using _live = await screen("task-live");
+    await expect.element(page.getByText("Invented: the trial cakes are in.")).toBeVisible();
+    await expect.element(page.getByRole("link", { name: / · In progress · / })).toBeVisible();
+    const drawn = host.feedDraws;
+    await act(() => host.moveTask!(appAtomRegistry, "waiting"));
+    await expect.element(page.getByRole("link", { name: / · Waiting · / })).toBeVisible();
+    expect(host.feedDraws - drawn).toBe(0);
   });
 });
 

@@ -45,7 +45,6 @@ import type {
   KinLeadsListResult,
   KinOrgId,
   KinPersonId,
-  KinRecordState,
   KinWaitingItem,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -93,7 +92,7 @@ import { useKinInboxShown } from "./useKinAttention";
 import { useKinPausedAgents } from "./useKinStop";
 import { kinHostKeptTarget, useKinInbox } from "./useKinHost";
 import { useKinOpenAgentChat } from "./useKinOpenChat";
-import { KinWorkStateIcon } from "./KinWorkStateIcon";
+import { KinTaskChatFace } from "./KinWorkStateIcon";
 import { kinAgentAvatar } from "@t3tools/client-runtime/kin/kinScreenState";
 
 const OFFLINE_COPY = {
@@ -599,7 +598,7 @@ function KinChatListItem(props: {
         {chat.task === undefined ? (
           <KinAvatar avatar={view.avatar} />
         ) : (
-          <KinTaskChatAvatar state={chat.task.state} />
+          <KinTaskChatFace state={chat.task.state} />
         )}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-baseline gap-2">
@@ -669,18 +668,6 @@ function KinChatListItem(props: {
         </span>
       </Link>
     </li>
-  );
-}
-
-/** A task's chat in the list: the task's own mark where a group's face would be. */
-function KinTaskChatAvatar(props: { readonly state: KinRecordState }) {
-  return (
-    <span
-      aria-hidden
-      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-sidebar-control-surface"
-    >
-      <KinWorkStateIcon state={props.state} />
-    </span>
   );
 }
 
