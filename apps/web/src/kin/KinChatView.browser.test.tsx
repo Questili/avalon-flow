@@ -240,6 +240,21 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       chats: [
         ...Object.keys(WORKING).map(summary),
         { ...group("chat-covered"), lastSeq: unread + 1, unread },
+        // Task chats, invented: one in progress and one whose task was dropped.
+        ...(["doing", "dropped"] as const).map((state) => ({
+          ...group(`task-${state}`),
+          title: "Invented: bake the trial cakes",
+          task: {
+            key: "W-12",
+            title: "Invented: bake the trial cakes",
+            state,
+            dueAt: null,
+            dueAllDay: false,
+            late: false,
+            closedAt: state === "dropped" ? at : null,
+            steps: { done: 1, total: 3 },
+          },
+        })),
       ],
     });
   const inbox = Atom.make(inboxOf(0));
@@ -401,6 +416,25 @@ describe("a chat's first view", () => {
 });
 
 // Each test writes in its own chat: the outbox is one per page, like the app's.
+describe("a task's chat", () => {
+  it("has its task on top, and a dropped task's chat stays to read with nowhere to write", async () => {
+    setup(null);
+    {
+      await using _open = await screen("task-doing");
+      const pinned = page.getByRole("region", { name: "The task this chat is about" });
+      await expect.element(pinned.getByText("Invented: bake the trial cakes")).toBeVisible();
+      await expect.element(pinned.getByText("In progress · 1 of 3 steps")).toBeVisible();
+      await expect.element(page.getByRole("textbox")).toBeVisible();
+    }
+    await using _dropped = await screen("task-dropped");
+    await expect
+      .element(page.getByText("This task was dropped. Its chat stays here to read."))
+      .toBeVisible();
+    await expect.element(page.getByText("Dropped · 1 of 3 steps")).toBeVisible();
+    await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
+  });
+});
+
 describe("sending from a chat", () => {
   it("sends what was typed once, to this chat, and empties the box", async () => {
     setup(null);

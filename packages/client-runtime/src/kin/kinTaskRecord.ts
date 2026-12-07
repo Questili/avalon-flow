@@ -183,7 +183,7 @@ export interface KinTaskEarlier {
 }
 
 /** Earlier pages, then the sheet's notes: a page never repeats one the sheet holds. */
-export function kinTaskNotesJoined(
+function kinTaskNotesJoined(
   sheet: ReadonlyArray<KinRecordComment>,
   sheetOlder: boolean,
   earlier: Pick<KinTaskEarlier, "comments" | "more"> | null,

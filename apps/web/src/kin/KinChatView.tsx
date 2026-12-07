@@ -173,6 +173,9 @@ import type { KinFace } from "./KinAgentFace";
 import { KinAvatar } from "./KinAvatar";
 import { useKinChatRail } from "./KinChatRail";
 import { KinChatPinsStrip } from "./KinChatPins";
+import { KinChatTaskPin } from "./KinTaskDiscuss";
+import { useKinPinZones } from "./useKinPins";
+import { kinTaskChatReadOnly } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import { KinWorkingTimer } from "./KinPresenceControls";
 import {
   KinComposerAttachmentStrip,
@@ -283,6 +286,7 @@ export function KinChatView(props: {
 }) {
   startKinOutbox();
   kinWaitingWatcher.start();
+  const gt = useGT();
   // The route's host, not the saved one: every Kin host uses the same org id.
   const host = useKinHostAt(props.environmentId);
   const chatId = Option.getOrNull(decodeChatId(props.chatId));
@@ -417,6 +421,12 @@ export function KinChatView(props: {
       : noPinsAtom,
   );
   const hasPins = (Option.getOrUndefined(AsyncResult.value(pinsResult))?.pins.length ?? 0) > 0;
+  // A task's chat: its task on top, kept current by the chat's stream once it has one.
+  const task = (state._tag === "ready" ? state.chat.value.task : undefined) ?? summary?.task;
+  const taskZones = useKinPinZones(
+    { environmentId: props.environmentId, orgId: pinsOrgId },
+    viewer.personId,
+  );
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -441,6 +451,15 @@ export function KinChatView(props: {
               : () => setProfileOpen(true)
         }
       />
+      {task === undefined ? null : (
+        <KinChatTaskPin
+          environmentId={props.environmentId}
+          orgId={props.orgId}
+          task={task}
+          names={taskZones}
+          now={new Date(nowMs)}
+        />
+      )}
       {pinsReady ? (
         <KinChatPinsStrip
           environmentId={environmentId}
@@ -545,18 +564,20 @@ export function KinChatView(props: {
           ownsLead={ownedAgentId !== null}
           about={screen.about}
           readOnly={
-            !screen.readOnly
-              ? null
-              : screen.noticesOnly
-                ? KIN_NOTICES_ONLY_LINE
-                : kinChatReadOnlyLine(
-                    pairWith === null
-                      ? {
-                          kind: "agent",
-                          name: screen.agentName,
-                        }
-                      : { kind: "person", name: pairProfile?.displayName ?? null },
-                  )
+            kinTaskChatReadOnly(task)
+              ? gt`This task was dropped. Its chat stays here to read.`
+              : !screen.readOnly
+                ? null
+                : screen.noticesOnly
+                  ? KIN_NOTICES_ONLY_LINE
+                  : kinChatReadOnlyLine(
+                      pairWith === null
+                        ? {
+                            kind: "agent",
+                            name: screen.agentName,
+                          }
+                        : { kind: "person", name: pairProfile?.displayName ?? null },
+                    )
           }
           retired={screen.retired === null ? null : { name: screen.retired.name, restorable }}
           groupNotice={kinStopNotice(
