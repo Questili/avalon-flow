@@ -13621,7 +13621,6 @@
   "4a5656545d7afcc7": "Wszystkie rodzaje",
   "4ac409f8bf70ce6e": "Inne",
   "6af877e8802bedbb": ["(shown as “", ["unicode"], "”)"],
-  "89edaf5e86efada2": "Couldn't allow it.",
   "9733eb832d61bbbe": "Allow this host for every visual?",
   "636ac6481143620a": "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.",
   "ec137a7ff4ad9eff": "Allow for every visual",

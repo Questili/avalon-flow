@@ -1,3 +1,4 @@
+import { KIN_VISUAL_HOSTS } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_RETRY, kinFailure, type KinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinVisualHostUnicode } from "@t3tools/shared/kinVisual";
 import { T, useGT, Var } from "gt-react-native";
@@ -36,7 +37,7 @@ export function KinVisualHostAsk(props: {
     const result = await props.allow(host);
     setAllowing(false);
     if ("cause" in result) {
-      setProblem(kinFailure(result.cause, gt`Couldn't allow it.`));
+      setProblem(kinFailure(result.cause, KIN_VISUAL_HOSTS.allowFailed));
       return;
     }
     props.onAllowed();
