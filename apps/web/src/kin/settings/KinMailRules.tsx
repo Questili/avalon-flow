@@ -1,4 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { makeKinLimitsOffHooks } from "@t3tools/client-runtime/kin/react/kinLimitsOffHooks";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
 import {
@@ -62,7 +63,8 @@ import {
   KinSettingsShowAll,
   KinSettingsStatus,
 } from "./KinSettingsLayout";
-import { useKinLimitsOffLines } from "./useKinLimitsOffLines";
+
+const { useKinLimitsOffLines } = makeKinLimitsOffHooks(kinHookApp);
 
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId };
 
@@ -521,7 +523,7 @@ export function KinMailRulePage(
   );
   const [limitProblem, setLimitProblem] = useState<string | null>(null);
   const limitFieldId = useId();
-  const offLines = useKinLimitsOffLines(environmentId);
+  const offLines = useKinLimitsOffLines(environmentId, useMessages());
   const refocusChange = useRef(false);
   const online = () => kinHostConnected(environmentId);
 

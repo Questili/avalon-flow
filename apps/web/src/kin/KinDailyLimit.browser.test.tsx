@@ -16,9 +16,11 @@ const host = vi.hoisted(() => ({
 }));
 
 // Only who is looking is set here; the lines are the shared ones.
-vi.mock("./settings/useKinLimitsOffLines", async () => {
+vi.mock("@t3tools/client-runtime/kin/react/kinLimitsOffHooks", async () => {
   const { kinLimitsOffLines } = await import("@t3tools/client-runtime/kin/kinLimitsOff");
-  return { useKinLimitsOffLines: () => kinLimitsOffLines(host.viewer) };
+  return {
+    makeKinLimitsOffHooks: () => ({ useKinLimitsOffLines: () => kinLimitsOffLines(host.viewer) }),
+  };
 });
 
 vi.mock(import("./KinNewLeadButton"), async (importOriginal) => ({

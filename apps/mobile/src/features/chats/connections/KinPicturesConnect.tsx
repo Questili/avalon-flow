@@ -1,4 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { makeKinLimitsOffHooks } from "@t3tools/client-runtime/kin/react/kinLimitsOffHooks";
+import { useMessages } from "gt-react-native";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   createKinPicturesActions,
@@ -24,7 +26,9 @@ import { SecretTextInput } from "../../../components/ui/SecretTextInput";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
 import type { KinConnectionsTarget } from "./kinConnectionTarget";
-import { useKinLimitsOffLines } from "./useKinLimitsOffLines";
+import { kinHookApp } from "../state/kinHookApp";
+
+const { useKinLimitsOffLines } = makeKinLimitsOffHooks(kinHookApp);
 
 /** Pictures on Settings → Connections; only owners and co-owners reach that screen. */
 export function KinPicturesSection(props: { readonly target: KinConnectionsTarget }) {
@@ -43,7 +47,7 @@ export function KinPicturesSection(props: { readonly target: KinConnectionsTarge
   const [pick, setPick] = useState<{ readonly limit: number | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const offLines = useKinLimitsOffLines(environmentId);
+  const offLines = useKinLimitsOffLines(environmentId, useMessages());
   if (view === null)
     return AsyncResult.isFailure(result) ? (
       <Notice

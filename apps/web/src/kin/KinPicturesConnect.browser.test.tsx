@@ -20,9 +20,11 @@ vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => ({
 }));
 
 // Only who is looking is set here; the lines are the shared ones.
-vi.mock("./settings/useKinLimitsOffLines", async () => {
+vi.mock("@t3tools/client-runtime/kin/react/kinLimitsOffHooks", async () => {
   const { kinLimitsOffLines } = await import("@t3tools/client-runtime/kin/kinLimitsOff");
-  return { useKinLimitsOffLines: () => kinLimitsOffLines("owner") };
+  return {
+    makeKinLimitsOffHooks: () => ({ useKinLimitsOffLines: () => kinLimitsOffLines("owner") }),
+  };
 });
 
 vi.mock(import("./kinClient"), async (importOriginal) => {

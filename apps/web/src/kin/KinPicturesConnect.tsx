@@ -1,4 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { makeKinLimitsOffHooks } from "@t3tools/client-runtime/kin/react/kinLimitsOffHooks";
+import { useMessages } from "gt-react";
 import {
   createKinPicturesActions,
   KIN_PICTURES_COPY as COPY,
@@ -28,8 +30,10 @@ import {
   KinSettingsRow,
   KinSettingsSection,
 } from "./settings/KinSettingsLayout";
-import { useKinLimitsOffLines } from "./settings/useKinLimitsOffLines";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
+import { kinHookApp } from "./kinHookApp";
+
+const { useKinLimitsOffLines } = makeKinLimitsOffHooks(kinHookApp);
 
 const NONE = "none";
 const toValue = (limit: number | null) => (limit === null ? NONE : String(limit));
@@ -101,7 +105,7 @@ function PicturesSection(props: {
   const [disconnecting, setDisconnecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const offLines = useKinLimitsOffLines(environmentId);
+  const offLines = useKinLimitsOffLines(environmentId, useMessages());
   const rows = view === null ? null : kinPicturesRows(view);
 
   const run = async (sent: Promise<KinPicturesOutcome>) => {

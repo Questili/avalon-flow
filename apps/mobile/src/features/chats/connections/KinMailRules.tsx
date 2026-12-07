@@ -1,4 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { makeKinLimitsOffHooks } from "@t3tools/client-runtime/kin/react/kinLimitsOffHooks";
+import { useMessages } from "gt-react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
@@ -52,13 +54,14 @@ import { kinClient, retryKinAccess } from "../state/kinClient";
 import { kinHookApp } from "../state/kinHookApp";
 import { kinHostConnected } from "../state/useKinHost";
 import { kinMailRulePhoneLines, kinPhoneBreakable } from "./kinMailRuleText";
-import { useKinLimitsOffLines } from "./useKinLimitsOffLines";
 import {
   decodeConnectionId,
   decodeConnectionsTarget,
   KinConnectionsMissing,
   type KinConnectionsParams,
 } from "./kinConnectionTarget";
+
+const { useKinLimitsOffLines } = makeKinLimitsOffHooks(kinHookApp);
 
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId };
 export type KinMailRuleParams = KinConnectionsParams & {
@@ -403,7 +406,7 @@ function RulePage(props: {
         : listed
       : listed;
   const limitsOn = block._tag !== "ready" || block.limitsOn;
-  const offLines = useKinLimitsOffLines(environmentId);
+  const offLines = useKinLimitsOffLines(environmentId, useMessages());
   const actions = rule === null ? null : kinMailRuleActions(rule, can, limitsOn);
   const historyAtom = kinClient.mailRuleHistory({ environmentId, input: { orgId, ruleId } });
   const history = useAtomValue(

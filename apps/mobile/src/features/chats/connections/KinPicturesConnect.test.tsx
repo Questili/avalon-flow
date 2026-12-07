@@ -37,6 +37,7 @@ vi.mock("@effect/atom-react", async () => {
     useAtomRefresh: () => () => {},
   };
 });
+vi.mock("../state/kinHookApp", () => ({ kinHookApp: {} }));
 vi.mock("../state/kinClient", () => ({
   kinClient: { pictures: () => ({ read: "pictures" }), picturesSet: "set" },
 }));
@@ -52,9 +53,11 @@ vi.mock("../../../state/use-atom-command", async () => {
   };
 });
 // Only who is looking is set here; the lines are the shared ones.
-vi.mock("./useKinLimitsOffLines", async () => {
+vi.mock("@t3tools/client-runtime/kin/react/kinLimitsOffHooks", async () => {
   const { kinLimitsOffLines } = await import("@t3tools/client-runtime/kin/kinLimitsOff");
-  return { useKinLimitsOffLines: () => kinLimitsOffLines(state.viewer) };
+  return {
+    makeKinLimitsOffHooks: () => ({ useKinLimitsOffLines: () => kinLimitsOffLines(state.viewer) }),
+  };
 });
 vi.mock("../../../components/ui/Dialog", () => ({ alert: () => {} }));
 vi.mock("../../../components/ui/ErrorBanner", () => ({
