@@ -2,6 +2,7 @@ import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinHostDependencies, kinSecretsTest } from "../lead/layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
+import { KinTurnOverlap } from "../lead/KinEventQueue.ts";
 import {
   AuthSessionId,
   KinOrgId,
@@ -354,6 +355,26 @@ it.effect(
         ]);
       }).pipe(Effect.scoped),
     ),
+);
+
+// With two turns allowed, the lead's last thread can be idle while another of its turns runs.
+it.effect("a suggestion waits while any turn of the agent runs, not only its last thread's", () =>
+  run(({ ctx }) =>
+    Effect.gen(function* () {
+      const { sql, orgId } = ctx;
+      yield* techWaits(ctx);
+      yield* sql`UPDATE kin_orgs SET created_at = '1969-12-01T00:00:00.000Z' WHERE org_id = ${orgId}`;
+      yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+      yield* sql`UPDATE kin_wakeups SET status = 'completed'
+        WHERE org_id = ${orgId} AND wakeup_id = 'chief-wake'`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids)
+        VALUES ('chief-other', ${orgId}, 'chief', 'chief-other-thread', 'test', 0, 'running', '[]')`;
+      assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "turn_running" });
+      assert.lengthOf(yield* cards(ctx), 0);
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'chief-other'`;
+      assert.strictEqual((yield* tick(ctx))._tag, "posted");
+    }).pipe(Effect.scoped, Effect.provideService(KinTurnOverlap, 2)),
+  ),
 );
 
 // Kin's own suggestion is an ask to the owner: it waits until answered, its own run-out or a

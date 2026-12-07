@@ -1001,7 +1001,8 @@ const make = Effect.gen(function* () {
           addressedTo: owner ? { kind: "owner_level" } : { kind: "person", personId },
         },
         clientMessageId: `kin-ask:${askId}`,
-        ...(inGroup ? { forChat: true as const } : {}),
+        // Kin's own card is written for the person it asks, in their chat: no turn's words.
+        ...(inGroup || input.source === "host" ? { forChat: true as const } : {}),
         ...(kin ? { silent: true as const } : {}),
       },
     );

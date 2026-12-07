@@ -6,7 +6,8 @@ import type * as Statement from "effect/sql/Statement";
 /**
  * The agent thread that speaks in `chat` (lead row `lead`): the named running turn, the turn
  * answering that chat, the last thread unless another chat's turn holds it, that chat's idle
- * thread, the last thread. A card never borrows another person's turn.
+ * thread, any idle thread. With none free, the newest open thread only names the agent: Kin's
+ * own ask through it is written for its chat (`forChat`), not as that thread's turn.
  */
 export const turnThreadSql = (
   sql: SqlClient.SqlClient,
@@ -30,10 +31,16 @@ export const turnThreadSql = (
       AND COALESCE(tt.chat_id, ${ownerChat}) = ${chat}
       AND NOT EXISTS (SELECT 1 ${running} AND tw.thread_id = tt.thread_id)
       ORDER BY tt.started_at DESC, tt.thread_id LIMIT 1),
-    ${last})`;
+    (SELECT tt.thread_id FROM kin_agent_threads tt WHERE tt.org_id = ${org}
+      AND tt.agent_id = ${agent} AND tt.ended_at IS NULL
+      AND NOT EXISTS (SELECT 1 ${running} AND tw.thread_id = tt.thread_id)
+      ORDER BY tt.started_at DESC, tt.thread_id LIMIT 1),
+    (SELECT tt.thread_id FROM kin_agent_threads tt WHERE tt.org_id = ${org}
+      AND tt.agent_id = ${agent} AND tt.ended_at IS NULL
+      ORDER BY tt.started_at DESC, tt.thread_id LIMIT 1))`;
 };
 
-/** `turnThreadSql` for one agent and chat; undefined when the agent has no thread yet. */
+/** `turnThreadSql` for one agent and chat; undefined when the agent has no open thread. */
 export const turnThreadFor = Effect.fn("KinTurnThread.for")(function* (input: {
   readonly orgId: KinOrgId;
   readonly agentId: KinAgentId;

@@ -346,7 +346,7 @@ export const postFactCard = Effect.fn("KinFactCards.post")(function* (input: {
   const [lead] = yield* sql<{ ownerPersonId: string }>`SELECT a.owner_person_id AS "ownerPersonId"
     FROM kin_leads l JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
       AND a.retired_at IS NULL
-    WHERE l.org_id = ${orgId} AND l.agent_id = ${via} AND l.thread_id IS NOT NULL`;
+    WHERE l.org_id = ${orgId} AND l.agent_id = ${via}`;
   if (lead === undefined) return undefined;
   const [person] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM kin_people
     WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;

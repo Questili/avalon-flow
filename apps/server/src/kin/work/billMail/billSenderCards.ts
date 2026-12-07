@@ -59,13 +59,13 @@ export const offer = Effect.fn("KinBillSenders.offerCards")(function* (
         return;
       const chatId = reader.ownerChatId;
       if (yield* chatShared(sql, { orgId, chatId })) return;
-      const [thread] = yield* sql<{ threadId: string }>`SELECT
+      const [thread] = yield* sql<{ threadId: string | null }>`SELECT
         ${turnThreadSql(sql, "l", sql`l.owner_chat_id`)} AS "threadId"
       FROM kin_leads l JOIN kin_chats c ON c.org_id = l.org_id AND c.chat_id = l.owner_chat_id
-      WHERE l.org_id = ${orgId} AND l.agent_id = ${reader.agentId} AND l.thread_id IS NOT NULL
+      WHERE l.org_id = ${orgId} AND l.agent_id = ${reader.agentId}
         AND c.kind = 'direct' AND c.archived_at IS NULL
         AND c.direct_key = ${`${reader.ownerPersonId}:${reader.agentId}`}`;
-      if (thread === undefined) return;
+      if (thread === undefined || thread.threadId === null) return;
       for (const { address, seenCount, lastSeenAt, knownBiller } of candidates) {
         const date = formatKinWhen(lastSeenAt, "date", { zone, locale: KIN_TEXT_LOCALE });
         const seen =

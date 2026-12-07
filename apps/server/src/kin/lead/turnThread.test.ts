@@ -18,6 +18,7 @@ import {
   zoya,
 } from "../questions/KinAsks.testkit.ts";
 import { KinTurnOverlap } from "./KinEventQueue.ts";
+import { turnThreadFor } from "./turnThread.ts";
 
 const mateThread = ThreadId.make("finance-zoya");
 
@@ -132,13 +133,48 @@ it.effect.each(["owner first", "teammate first"] as const)(
     }).pipe(Effect.provide(layer), Effect.provideService(KinTurnOverlap, 2)),
 );
 
+// The teammate's chat has never had a turn, so no thread of its own, while the owner's runs.
+it.effect("with the owner's turn running, Kin's card reaches a teammate with no thread yet", () =>
+  Effect.gen(function* () {
+    const { sql, chat, asks, direct } = yield* seed();
+    yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+    const mateChat = (yield* chat.createDirect(zoya, { orgId, agentId })).chatId;
+    yield* askTurn("owner-turn", direct.chatId, rhea);
+    yield* sql`UPDATE kin_wakeups SET thread_id = ${threadId} WHERE wakeup_id = 'owner-turn'`;
+    yield* sql`UPDATE kin_leads SET thread_id = ${threadId} WHERE agent_id = ${agentId}`;
+    // No thread is free, so the owner's running one only names the agent on Kin's card.
+    assert.strictEqual(yield* turnThreadFor({ orgId, agentId, chatId: mateChat }), threadId);
+    const hosted = yield* asks.open({
+      source: "host",
+      orgId,
+      agentId,
+      to: zoya.personId,
+      about: ["HOST-NO-THREAD"],
+      clientId: "host-no-thread",
+      render: () => ({
+        question: "Invented host question?",
+        options: [{ label: "Yes" }, { label: "No" }],
+      }),
+    });
+    assert.deepStrictEqual(
+      yield* sql`SELECT m.chat_id AS "chatId", k.person_id AS waiting
+        FROM kin_asks a JOIN kin_widgets w ON w.org_id = a.org_id AND w.widget_id = a.widget_id
+        JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
+        JOIN kin_waiting k ON k.org_id = w.org_id AND k.widget_id = w.widget_id
+        WHERE a.org_id = ${orgId} AND a.ask_id = ${hosted.askId}`,
+      [{ chatId: mateChat, waiting: zoya.personId }],
+    );
+  }).pipe(Effect.provide(layer), Effect.provideService(KinTurnOverlap, 2)),
+);
+
 it("no card or notice reads the lead's single last thread", () => {
   const root = new URL("../", import.meta.url);
-  const own = new Set(["lead/WakeupRunner.ts", "lead/KinEventQueue.ts"]);
+  // The runner and queue keep the pointer; Stop all stops it with every running thread.
+  const own = new Set(["lead/WakeupRunner.ts", "lead/KinEventQueue.ts", "lead/KinStop.ts"]);
+  const single =
+    /l\.thread_id AS "threadId"|thread_id AS "threadId"\s+FROM kin_leads|l\.thread_id IS NOT NULL|= l\.thread_id\b/;
   const found = (NodeFS.readdirSync(root, { recursive: true, encoding: "utf8" }) as string[])
     .filter((file) => file.endsWith(".ts") && !file.includes(".test") && !own.has(file))
-    .filter((file) =>
-      /l\.thread_id AS "threadId"/.test(NodeFS.readFileSync(new URL(file, root), "utf8")),
-    );
+    .filter((file) => single.test(NodeFS.readFileSync(new URL(file, root), "utf8")));
   assert.deepStrictEqual(found, []);
 });

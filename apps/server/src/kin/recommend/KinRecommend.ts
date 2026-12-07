@@ -64,6 +64,7 @@ import {
   limitNow,
 } from "./rules.ts";
 import { iso } from "../dayText.ts";
+import { turnThreadFor } from "../lead/turnThread.ts";
 
 /*
  * Kin's suggestions to the owner: the rules (`rules.ts`) over its own rows, at most one card a
@@ -89,14 +90,14 @@ const seat = Effect.fn("KinRecommend.seat")(function* (orgId: KinOrgId, at: numb
 });
 
 /** A running wake-up's posts in its owner chat are counted against that turn's own allowance. */
+/** Any turn of the agent is running: a suggestion waits until it works on nothing. */
 const turnRunning = Effect.fn("KinRecommend.turnRunning")(function* (
   orgId: KinOrgId,
   agentId: string,
-  threadId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [running] = yield* sql`SELECT 1 FROM kin_wakeups WHERE org_id = ${orgId}
-    AND agent_id = ${agentId} AND thread_id = ${threadId} AND status = 'running' LIMIT 1`;
+    AND agent_id = ${agentId} AND status = 'running' LIMIT 1`;
   return running !== undefined;
 });
 
@@ -216,14 +217,16 @@ export const tick = Effect.fn("KinRecommend.tick")(function* (orgId: KinOrgId, a
   if (latest.some((row) => row.state === "open" && ranOutAt(row, at) === undefined))
     return skipped("card_open");
   if (latest.some((row) => dayIn(row.postedAt, ctx.zone) === day)) return skipped("posted_today");
-  const [thread] = yield* sql<{ threadId: string }>`SELECT thread_id AS "threadId"
-    FROM kin_leads WHERE org_id = ${orgId} AND agent_id = ${lead.agentId}
-      AND thread_id IS NOT NULL`;
-  if (thread === undefined) return skipped("no_owner");
   const [best] = early ?? (yield* sense(ctx, false));
   if (best === undefined) return skipped("nothing");
   // Retried every sweep while busy: checked before Needs you is read, and again as it posts.
-  if (yield* turnRunning(orgId, lead.agentId, thread.threadId)) return skipped("turn_running");
+  if (yield* turnRunning(orgId, lead.agentId)) return skipped("turn_running");
+  const threadId = yield* turnThreadFor({
+    orgId,
+    agentId: lead.agentId,
+    chatId: lead.ownerChatId,
+  });
+  if (threadId === undefined) return skipped("no_owner");
   const sources = yield* sql
     .withTransaction(
       KinOpen.sources({ orgId, viewer: { personId: ctx.ownerId, ownerLevel: true }, at }),
@@ -254,7 +257,7 @@ export const tick = Effect.fn("KinRecommend.tick")(function* (orgId: KinOrgId, a
   const chat = yield* KinChatService;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      if (yield* turnRunning(orgId, lead.agentId, thread.threadId)) return skipped("turn_running");
+      if (yield* turnRunning(orgId, lead.agentId)) return skipped("turn_running");
       const detail =
         `${best.noticed}${best.rule === BANK_SENDER_RULE ? "\n\n" : " "}${best.gives}`.slice(
           0,
@@ -262,7 +265,7 @@ export const tick = Effect.fn("KinRecommend.tick")(function* (orgId: KinOrgId, a
         );
       const card =
         best.rule === BANK_SENDER_RULE
-          ? yield* bankSenderCard(chat, orgId, lead, thread.threadId, {
+          ? yield* bankSenderCard(chat, orgId, lead, threadId, {
               recId,
               question: capText(best.ask, 240),
               detail,

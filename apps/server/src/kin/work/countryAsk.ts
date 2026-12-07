@@ -260,11 +260,9 @@ export const postCountryAsk = Effect.fn("KinCountryAsk.post")(
             a.owner_person_id AS "ownerPersonId"
           FROM kin_leads l JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
             AND a.retired_at IS NULL
-          JOIN kin_agent_threads t ON t.org_id = l.org_id AND t.thread_id = l.thread_id
-            AND t.agent_id = l.agent_id AND t.ended_at IS NULL
           JOIN kin_people p ON p.org_id = a.org_id AND p.person_id = ${personId}
             AND p.removed_at IS NULL
-          WHERE l.org_id = ${orgId} AND l.agent_id = ${via} AND l.thread_id IS NOT NULL`;
+          WHERE l.org_id = ${orgId} AND l.agent_id = ${via}`;
           if (lead === undefined) continue;
           const [open] = yield* sql<{
             chatId: string;
