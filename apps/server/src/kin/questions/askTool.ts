@@ -311,15 +311,15 @@ const validate = (input: Input) => {
   if (
     Number(input.answers !== undefined) +
       Number(input.draft !== undefined) +
-      Number(input.fill !== undefined) !==
+      Number(input.fill !== undefined) >
     1
   )
     return "Choose one: answers, fill, or draft.";
-  if (input.other && input.answers === undefined) return "Use other only with answers.";
+  if (input.other && (input.fill !== undefined || input.draft !== undefined))
+    return "Use other only with a question or answers.";
   if (input.draft !== undefined && input.to === undefined)
     return "Name the owner in to to send a draft up.";
-  if (input.answers !== undefined && input.answers.length < 2)
-    return "Give the card two to four answers.";
+  if (input.answers?.length === 1) return "Give the card two to four answers.";
   if (input.fill?.length === 0) return "Give the card one to four fields.";
   if (input.draft === undefined && (input.detail?.length ?? 0) > DETAIL_MAX)
     return "Shorten detail to 2,000 characters.";
@@ -370,6 +370,7 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
   if (previous !== undefined) return askReceipt(previous);
   const taskKeys = target === asker && target === direct ? yield* turnTaskKeys(lead) : [];
   const about = input.about ?? [];
+  const wordsOnly = input.fill === undefined && (input.answers?.length ?? 0) === 0;
   const options =
     input.fill !== undefined
       ? [
@@ -380,10 +381,12 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
           },
           { label: "Not now" },
         ]
-      : [
-          ...(input.answers ?? []).map(({ label, kind }) => ({ label, kind })),
-          ...(input.other ? [{ label: "Something else" }] : []),
-        ];
+      : wordsOnly
+        ? [{ label: "Reply" }]
+        : [
+            ...(input.answers ?? []).map(({ label, kind }) => ({ label, kind })),
+            ...(input.other ? [{ label: "Something else" }] : []),
+          ];
   const plans = yield* Effect.forEach(input.answers ?? [], (option) =>
     option.run === undefined
       ? Effect.undefined
@@ -437,7 +440,8 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
       does:
         run !== undefined
           ? { action: ASK_RUNS[run] }
-          : (input.fill !== undefined && index === 0) ||
+          : wordsOnly ||
+              (input.fill !== undefined && index === 0) ||
               (input.other && index === options.length - 1)
             ? "submit"
             : "answer",
@@ -445,6 +449,7 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
   });
   const blocks: KinAskBlocks = {
     v: KIN_ASK_BLOCKS_VERSION,
+    ...(wordsOnly ? { wordsOnly: true as const } : {}),
     show: input.detail?.trim()
       ? [{ type: "text", text: input.detail, fallback: capText(input.detail, 600) }]
       : [],
@@ -456,12 +461,12 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
         ...(value === undefined ? {} : { value }),
         fallback: fillText![index]!,
       })) ??
-      (input.other
+      (input.other || wordsOnly
         ? [
             {
               type: "words",
               id: "words",
-              label: "Something else",
+              label: wordsOnly ? "Your answer" : "Something else",
               fallback: "Reply in your own words.",
             },
           ]

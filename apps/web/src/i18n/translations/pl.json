@@ -3726,6 +3726,8 @@
   "93efe2d31392f93f": "Wstrzymano",
   "1933e426a651d270": "Resumed",
   "a46c734cc3d6eb39": "It runs in a moment",
+  "ca61934875e62c42": "Uruchamianie",
+  "f5655e9e3559a718": "W toku",
   "a88a5f313dac798f": "Zapisane",
   "a994d4e4accede16": "Deleted",
   "555488a01dcd89b7": "Pause it?",
@@ -4378,7 +4380,6 @@
       }
     ]
   ],
-  "f5655e9e3559a718": "W toku",
   "8f87dd57633cf866": "Wymaga zatwierdzenia",
   "775c4a4f12684201": "Wymaga Twojej odpowiedzi",
   "7648cd8201317d85": "Niepowodzenie",
@@ -4396,7 +4397,6 @@
   "a9085ba0260e7e7b": "Ukończone",
   "8faa4d870b9d92cd": "Przerwano",
   "50961c67ff831d25": "Anulowano",
-  "ca61934875e62c42": "Uruchamianie",
   "4124c529476df32b": [["label"], " ", ["elapsed"]],
   "afb937fdab286709": [["label"], " za ", ["elapsed"]],
   "2e3539a242bc0579": "subagent",
@@ -9855,6 +9855,7 @@
   "e56184b482c4f5d6": "Wklej link z zaproszeniem do zespołu w polu Host i zostaw pole kodu parowania puste.",
   "b3b87fb870e58948": "Odepnij",
   "107ff5d9c23c6c12": "Przypnij",
+  "3467c1409ffeabf9": "Wróć do czatów",
   "83eb2ec6e6b70faa": "Get a banner when a message arrives while this tab is in the background.",
   "80fefb82a874d4c4": "Allow alerts",
   "35e369d521618533": [

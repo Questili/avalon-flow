@@ -14,6 +14,7 @@ import { KinPulseToolkit } from "../pulse/mcp.ts";
 import { KinSalesToolkit } from "../sales/mcp.ts";
 import { KinSocialToolkit } from "../social/mcp.ts";
 import { KinBillToolkit } from "../work/mcp/billTools.ts";
+import { KinFilesReadToolkit } from "../files/mcp/readTools.ts";
 import { KinDocsToolkit } from "../work/mcp/docTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";
@@ -31,6 +32,7 @@ const kinTools = [
   KinStatementToolkit,
   KinBillToolkit,
   KinDocsToolkit,
+  KinFilesReadToolkit,
   KinDocumentToolkit,
   KinPictureToolkit,
   KinConnectionsToolkit,
