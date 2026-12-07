@@ -6,6 +6,7 @@ die() { printf '%s\n' "$*" >&2; exit 1; }
 usage() {
   die "Usage: $0 <full commit SHA> [--feed self|expo] [--platform ios|android] [--print-only]
        $0 <full commit SHA> --build-only (--first | --previous <dir-or-origin>) [--platform ios|android]
+       $0 <full commit SHA> --build-only --previous <local-feed-dir> --platform ios|android --rollback-to-embedded <installed-runtime>
        $0 --deploy <directory>"
 }
 
@@ -32,6 +33,7 @@ build_only=0
 first=0
 previous=
 platform=
+rollback=
 feed=expo
 [[ -z ${KIN_UPDATES_URL:-} ]] || feed=self
 while [[ $# -gt 0 ]]; do
@@ -42,6 +44,11 @@ while [[ $# -gt 0 ]]; do
     --previous)
       [[ -n ${2:-} && $2 != --* ]] || usage
       previous=$2
+      shift 2
+      ;;
+    --rollback-to-embedded)
+      [[ ${2:-} =~ ^[a-zA-Z0-9_-]+$ ]] || usage
+      rollback=$2
       shift 2
       ;;
     --feed)
@@ -57,6 +64,12 @@ while [[ $# -gt 0 ]]; do
     *) usage ;;
   esac
 done
+
+if [[ -n $rollback ]]; then
+  [[ $feed == self && $build_only == 1 && $print_only == 0 && $first == 0 &&
+    -n $platform && -n $previous && -f "$previous/.vercel/output/static/index.json" ]] ||
+    die "Rollback requires --build-only, --platform and --previous pointing to the latest local prebuilt feed."
+fi
 
 if [[ $feed == self ]]; then
   : "${KIN_UPDATES_URL:?Set KIN_UPDATES_URL to the self-hosted manifest URL.}"
@@ -129,6 +142,14 @@ message=$(git show -s --format='%h %s' "$commit")
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/kin-phone-update.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
+if [[ -n $rollback ]]; then
+  KIN_UPDATES_PRIVATE_KEY="$key_path" node "$repo/ops/kin/phone-update/rollback.ts" \
+    "$scratch/deploy" "$previous" "$commit" "$platform" "$rollback"
+  trap - EXIT
+  printf 'Prebuilt output: %s\n' "$scratch/deploy"
+  exit 0
+fi
+
 node scripts/kin-brand.ts --target "$scratch/source"
 check_checkout
 cd "$scratch/source"

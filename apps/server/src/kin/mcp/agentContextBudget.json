@@ -5,15 +5,15 @@
     "owner": 34108,
     "confined": 34048
   },
-  "kinSharedInstructionsHash": "1ab0f95a5c46e6b9c33b312a4982bf3040f146f0331a0e0bdcc676e88f2d2d65",
+  "kinSharedInstructionsHash": "3a812604c011c88a5a075397fbe401de2f65064a76a33d247dfa5df4e3620aec",
   "kinLeadToolListJsonBytes": {
-    "engineering": 146811,
-    "engineeringBesideFinanceAndSales": 126625,
-    "finance": 126001,
-    "shared": 72244,
-    "social": 128762,
-    "socialBesideFinanceAndSales": 108576,
-    "support": 126001
+    "engineering": 148147,
+    "engineeringBesideFinanceAndSales": 127961,
+    "finance": 127337,
+    "shared": 73583,
+    "social": 129955,
+    "socialBesideFinanceAndSales": 109769,
+    "support": 127337
   },
   "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadAlwaysLoadedToolBytes": 28765,
@@ -93,6 +93,18 @@
     "doc_move": {
       "desc": 350,
       "schema": 820
+    },
+    "files_list": {
+      "desc": 222,
+      "schema": 115
+    },
+    "files_read": {
+      "desc": 198,
+      "schema": 108
+    },
+    "files_save": {
+      "desc": 365,
+      "schema": 339
     },
     "doc_read": {
       "desc": 347,

@@ -1460,6 +1460,56 @@ describe("KinEventQueue", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect.each([[false], [true]] as const)(
+    "takes a teammate's queued message before an owner's later message (steering: %s)",
+    ([steering]) =>
+      Effect.gen(function* () {
+        yield* seed();
+        const queue = yield* KinEventQueue.KinEventQueue;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+        VALUES ('chat-teammate', 'a', 'team_group', 0, '2026-11-07T00:00:00.000Z')`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('teammate', 'a', 'teammate', 'Teammate', '2026-11-07T00:00:00.000Z')`;
+        yield* ownerPosts("busy", "text");
+        yield* queue.enqueue(yield* event("busy", "chat.message"));
+        yield* TestClock.adjust("300 millis");
+        const active = input("busy");
+        yield* Effect.scoped(queue.claim(active));
+        yield* sql`UPDATE kin_wakeups SET run_id = 'run' WHERE wakeup_id = 'busy'`;
+
+        yield* ownerPosts("teammate-first", "text", "chat-teammate", "teammate");
+        yield* queue.enqueue(
+          yield* decodeEvent({
+            ...(yield* event("teammate-first", "chat.message")),
+            chatId: "chat-teammate",
+            receivedAt: DateTime.formatIso(yield* DateTime.now),
+            provenance: { _tag: "human", personId: "teammate", memberId: "chat-teammate-teammate" },
+          }),
+        );
+        yield* TestClock.adjust("1 second");
+        yield* ownerPosts("owner-second", "text");
+        yield* queue.enqueue(yield* event("owner-second", "chat.message"));
+        const steered = steering ? yield* queue.steer(active) : [];
+        yield* finish("busy");
+        yield* TestClock.adjust("300 millis");
+        const next = yield* Effect.scoped(queue.claim(input("next")));
+        assert.deepStrictEqual(
+          {
+            steers: steered.map((entry) => entry.eventId),
+            next: next.map((entry) => entry.eventId),
+          },
+          { steers: [], next: ["teammate-first"] },
+        );
+        yield* finish("next");
+        const owner = yield* Effect.scoped(queue.claim(input("after")));
+        assert.deepStrictEqual(
+          owner.map((entry) => [entry.eventId, entry.priority]),
+          [["owner-second", "P0"]],
+        );
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("leaves a later message queued after a person's Stop, including on restart", () =>
     Effect.gen(function* () {
       yield* seed();

@@ -1,0 +1,16 @@
+import { assert } from "@effect/vitest";
+
+import { createOxlintRuleHarness } from "../test/utils.ts";
+
+const lint = createOxlintRuleHarness("t3code/kin-untranslated-copy", { filename: "fixture.tsx" });
+
+lint.invalid(
+  "rejects untranslated action text and an accessibility label",
+  `export const Retry = () => <Button aria-label="Try again">Try again</Button>;`,
+  (output) => assert.include(output, "never reaches the translation catalogs"),
+);
+
+lint.valid(
+  "accepts translated JSX and accessibility copy",
+  "export const Retry = () => <Button aria-label={gt`Try again`}><T>Try again</T></Button>;",
+);

@@ -16,6 +16,7 @@ import {
   type KinWidget,
   kinIsBrief,
   kinThreadLinksAsWords,
+  kinPlainTables,
   kinWhenFormat,
   scanKinDocFences,
 } from "@t3tools/contracts";
@@ -38,7 +39,7 @@ import {
 import { kinLinkLabel, kinSafeWebUrl } from "./kinLinks.ts";
 import { kinAskTurnKey, kinPostedReplyWakeup, kinReplyKey, type KinHeldDraft } from "./kinLive.ts";
 import { kinReplyButtons, type KinReplyButton } from "./kinReplyButtons.ts";
-import { kinPlainTables, kinSentences } from "./kinScreenState.ts";
+import { kinSentences } from "./kinScreenState.ts";
 import type { KinSynced } from "./kinStreams.ts";
 
 export const KIN_HISTORY_PAGE_SIZE = 50;
@@ -1432,6 +1433,7 @@ export function kinFeedViewer(orgs: KinOrgsListResult | null, orgId: string | nu
 /** Words in an open chat and its rows. */
 export const KIN_CHAT_COPY = {
   back: "Back to chats",
+  /** A wide window lists the chats beside one; its way back is the Chats home. */
   showWithdrawn: "Show what it said",
   hideWithdrawn: "Hide what it said",
   loadingEarlier: "Loading earlier messages…",

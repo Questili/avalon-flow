@@ -56,6 +56,15 @@ const KIN_NOT_CHAT = new Set([
   "scheduled",
 ]);
 
+/** The chat open at `pathname`, or null on any other page. */
+const kinChatAt = (pathname: string) => {
+  const parts = pathname.split("/");
+  const page = parts[4];
+  return parts[1] === "kin" && parts.length === 5 && page !== undefined && !KIN_NOT_CHAT.has(page)
+    ? page
+    : null;
+};
+
 /**
  * Which of the five destinations `pathname` is in: a chat, the list or Settings are Chats; a list,
  * a page of its own off the dock, is none of them.
@@ -124,14 +133,9 @@ export function startKinListTracking(
     listBehindModal = list;
     if (pathname === "/") return;
     if (list === "kin") lastKinHref = href;
-    const [, , environmentId, , page] = pathname.split("/");
-    if (
-      environmentId !== undefined &&
-      page !== undefined &&
-      !KIN_NOT_CHAT.has(page) &&
-      pathname.split("/").length === 5
-    )
-      lastKinChat = { environmentId, chatId: page };
+    const [, , environmentId] = pathname.split("/");
+    const chatId = kinChatAt(pathname);
+    if (environmentId !== undefined && chatId !== null) lastKinChat = { environmentId, chatId };
   };
   record();
   const stopRecording = router.subscribe("onResolved", record);
@@ -309,11 +313,18 @@ export function kinDestinationLink(
   destination: KinDestination,
   target: KinWorkTarget,
   narrow = false,
+  /** Where the person is: Chats pressed in a chat goes to the Chats home, as a tab pressed twice. */
+  from: string | null = null,
 ) {
   if (destination !== "chats") return { to: KIN_PLACE_PATH[destination], params: target } as const;
-  // A wide window shows the list beside the chat, so Chats comes back to the chat you left.
+  // A wide window shows the list beside the chat, so from elsewhere Chats comes back to the chat
+  // you left.
   const chatId =
-    narrow || lastKinChat?.environmentId !== target.environmentId ? null : lastKinChat.chatId;
+    narrow ||
+    (from !== null && kinChatAt(from) !== null) ||
+    lastKinChat?.environmentId !== target.environmentId
+      ? null
+      : lastKinChat.chatId;
   return chatId === null
     ? ({ to: "/kin" } as const)
     : ({ to: "/kin/$environmentId/$orgId/$chatId", params: { ...target, chatId } } as const);

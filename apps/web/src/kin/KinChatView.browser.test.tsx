@@ -210,12 +210,29 @@ function setup(refuse: string | null, stopFails = false) {
   host.firstAnswer = null;
 }
 
-const screen = (chatId: string) =>
+const screen = (chatId: string, locale?: string) =>
   render(
     <AppAtomRegistryProvider>
       <KinChatView environmentId={EnvironmentId.make("env-1")} orgId="org-1" chatId={chatId} />
     </AppAtomRegistryProvider>,
+    locale === undefined ? {} : { locale },
   );
+
+describe("the header's way back", () => {
+  it("names one arrow Back to chats at every width, for owners and teammates alike, in their language", async () => {
+    setup(null);
+    for (const width of [390, 1280]) {
+      await page.viewport(width, 800);
+      await using _screen = await screen("chat-a");
+      const back = page.getByRole("link", { name: "Back to chats" });
+      await expect.element(back).toBeVisible();
+      await expect.element(back).toHaveAttribute("href", "/kin");
+      await expect.element(back).toHaveAttribute("title", "Back to chats");
+    }
+    await using _german = await screen("chat-a", "de");
+    await expect.element(page.getByRole("link", { name: "Zurück zu den Chats" })).toBeVisible();
+  });
+});
 
 // Each test writes in its own chat: the outbox is one per page, like the app's.
 describe("sending from a chat", () => {

@@ -1,3 +1,9 @@
+import { EnvironmentAuthInvalidError } from "@t3tools/contracts";
+import {
+  credentialMissingError,
+  mapRemoteDpopEnvironmentError,
+  mapRemoteEnvironmentError,
+} from "../connection/errors.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { AuthStandardClientScopes, EnvironmentId } from "@t3tools/contracts";
 
@@ -202,7 +208,12 @@ describe("kinAccessEnded", () => {
   it("is a refused session, not an outage or a client that needs updating", () => {
     const blocked = (reason: ConnectionBlockedError["reason"]) => ({
       phase: "blocked",
-      lastFailure: new ConnectionBlockedError({ reason, detail: "refused" }),
+      lastFailure: new ConnectionBlockedError({
+        reason,
+        detail: "refused",
+        hop: "server",
+        ...(reason === "authentication" ? { sessionCredentialRejected: true as const } : {}),
+      }),
     });
     expect(kinAccessEnded(blocked("authentication"))).toBe(true);
     expect(kinAccessEnded(blocked("unsupported"))).toBe(false);
@@ -214,6 +225,45 @@ describe("kinAccessEnded", () => {
     ).toBe(false);
     expect(kinAccessEnded({ phase: "connected", lastFailure: null })).toBe(false);
     expect(kinAccessEnded(null)).toBe(false);
+  });
+
+  it("keeps a clock-skew refusal and local credential loss on the existing reconnect path", () => {
+    const refusal = new EnvironmentAuthInvalidError({
+      code: "auth_invalid",
+      reason: "invalid_credential",
+      traceId: "fixture-refusal",
+    });
+    const blocked = (lastFailure: ReturnType<typeof mapRemoteEnvironmentError>) => ({
+      phase: "blocked",
+      lastFailure,
+    });
+    const skew = mapRemoteDpopEnvironmentError(
+      new EnvironmentAuthInvalidError({
+        code: refusal.code,
+        reason: refusal.reason,
+        traceId: refusal.traceId,
+        dpopFailureReason: "time_window",
+      }),
+      "direct",
+    );
+    expect(kinAccessEnded(blocked(skew))).toBe(false);
+    expect(kinAccessEnded(blocked(credentialMissingError("fixture-connection")))).toBe(false);
+    // Older DPoP hosts can return the same generic refusal for an invalid proof.
+    expect(kinAccessEnded(blocked(mapRemoteDpopEnvironmentError(refusal)))).toBe(false);
+    expect(kinAccessEnded(blocked(mapRemoteEnvironmentError(refusal)))).toBe(true);
+    expect(
+      kinAccessEnded(
+        blocked(
+          mapRemoteEnvironmentError(
+            new EnvironmentAuthInvalidError({
+              code: "auth_invalid",
+              reason: "missing_credential",
+              traceId: refusal.traceId,
+            }),
+          ),
+        ),
+      ),
+    ).toBe(false);
   });
 });
 

@@ -2488,6 +2488,7 @@ export const flagTextQuestion = Effect.fn("KinQuestions.flagText")(function* (wa
         widget_id IS NOT NULL AS card FROM kin_messages
       WHERE org_id = ${wake.orgId} AND chat_id = ${wake.chatId} AND author_kind = 'agent'
         AND author_agent_id = ${wake.agentId} AND author_thread_id = ${wake.threadId}
+        AND relay_json IS NULL
         AND created_at >= ${iso(wake.startedAt)} AND status = 'posted'
       ORDER BY seq`;
       const last = said.at(-1);

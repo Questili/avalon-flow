@@ -3,6 +3,7 @@ import type {
   KinDesktopNotice,
   KinOrgId,
   KinPersonId,
+  KinPushLanding,
   KinPushSubject,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -18,6 +19,7 @@ type Recipient = {
   readonly personId: KinPersonId;
   readonly delivery: "ring" | "quiet" | "badge";
   readonly subject?: KinPushSubject | undefined;
+  readonly landing?: KinPushLanding | undefined;
 };
 
 export class KinDesktopNotices extends Context.Service<
@@ -78,14 +80,18 @@ export const layer = Layer.sync(KinDesktopNotices, () => {
         const people = orgs.get(orgId);
         if (people === undefined) return;
         let body: string | undefined;
-        for (const { personId, delivery, subject } of recipients) {
+        for (const { personId, delivery, subject, landing } of recipients) {
           const sessions = people.get(personId);
           if (sessions === undefined || delivery === "badge") continue;
           const notice = {
             title: push.title,
             body: (body ??= kinPushFit(push.body, 4096)),
             ring: delivery === "ring",
-            data: subject === undefined ? push.data : { ...push.data, subject },
+            data: {
+              ...push.data,
+              ...(subject === undefined ? {} : { subject }),
+              ...(landing === undefined ? {} : { landing }),
+            },
           };
           for (const [sessionId, streams] of sessions) {
             if (sessionId === push.exceptSession) continue;

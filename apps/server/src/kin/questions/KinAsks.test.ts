@@ -2,6 +2,7 @@ import { readQuestion, recordTextQuestion } from "./openQuestions.ts";
 import { dismissAllQuestions } from "./dismissed.ts";
 import { dismissChoice } from "../work/cardAnswers.ts";
 import { markPrivate, privateTo } from "../connections/privateTurn.ts";
+import { flagTextQuestion, openQuestionsSection } from "./openQuestions.ts";
 import { askQuestion, askRequest, inAskTurn } from "./askTool.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
 import { markOutside, outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
@@ -10,10 +11,11 @@ import {
   KIN_ASK_SUBMIT_ACTION,
   KIN_CHOICE_DISMISS_ACTION,
   KinChoiceCardState,
+  decodeKinAskBlocks,
   KinAgentId,
   type KinAskId,
   type KinChatId,
-  type KinMessageId,
+  KinMessageId,
   KinWakeupId,
   type KinWidget,
 } from "@t3tools/contracts";
@@ -2510,4 +2512,78 @@ it.effect(
         { ending: "moot", told: ["moot", "moot:receipt"] },
       );
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a hold-the-merge relay waits for attention but does not open an agent question", () =>
+  Effect.gen(function* () {
+    const { chat, direct, repo } = yield* seed();
+    const wake = {
+      orgId,
+      agentId,
+      chatId: direct.chatId,
+      startedAt: started,
+      threadId,
+      wakeupId,
+    };
+    for (const [id, body] of [
+      ["hold-merge", "Hold the merge until the build is green."],
+      ["hold-merge-request", "Can you hold the merge until the build is green?"],
+    ] as const) {
+      yield* chat.notice({
+        messageId: KinMessageId.make(id),
+        orgId,
+        chatId: direct.chatId,
+        from: agentId,
+        audience: "chat",
+        waitingFor: rhea.personId,
+        relay: { kind: "sent_by", agentId, personId: zoya.personId },
+        body,
+      });
+      assert.isUndefined(yield* flagTextQuestion(wake));
+    }
+    assert.lengthOf(yield* repo.listOpenWaiting(rhea), 2);
+    const section = openQuestionsSection({ ...wake, ownerOnly: true, now: started });
+    assert.isUndefined(yield* section);
+    yield* chat.notice({
+      messageId: KinMessageId.make("review-when"),
+      orgId,
+      chatId: direct.chatId,
+      from: agentId,
+      audience: "chat",
+      body: "When should the review begin?",
+    });
+    assert.isDefined(yield* flagTextQuestion(wake));
+    assert.include((yield* section)?.body, "When should the review begin?");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an ask without choices can be answered in the person's own words", () =>
+  Effect.gen(function* () {
+    const { chat, direct, asks } = yield* seed();
+    const lead = yield* askTurn("Set the review date", direct.chatId, rhea);
+    const input = { question: "When should the review happen?" };
+    const opened = yield* inAskTurn(lead, "kin_ask", input, (turn, chatId) =>
+      askQuestion(turn, chatId, input),
+    );
+    assert.deepStrictEqual(opened.buttons, ["Reply"]);
+    const { widget } = yield* asks.read(opened.askId, [rhea]);
+    const card = decode(widget.state);
+    assert.deepStrictEqual(decodeKinAskBlocks(card.blocks)?.ask, [
+      { type: "words", id: "words", label: "Your answer", fallback: "Reply in your own words." },
+    ]);
+    const submit = (words?: string) =>
+      chat.act([rhea], {
+        ...tap(widget),
+        actionId: KIN_ASK_SUBMIT_ACTION,
+        value: { button: "option-1", ...(words === undefined ? {} : { words }) },
+      });
+    assert.propertyVal(yield* submit().pipe(Effect.flip), "reason", "invalid_state");
+    assert.isNull((yield* asks.read(opened.askId, [rhea])).widget.closedAt);
+    yield* submit("Thursday morning.");
+    assert.propertyVal(
+      decode((yield* asks.read(opened.askId, [rhea])).widget.state),
+      "answerWords",
+      "Thursday morning.",
+    );
+  }).pipe(Effect.provide(layer)),
 );
