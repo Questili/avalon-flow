@@ -169,6 +169,7 @@ export const makeKinConnectionHandlers = Effect.fn("makeKinConnectionHandlers")(
       ? Option.none<KinGitHubAppSetup["Service"]>()
       : Context.getOption(kin.value.services.value, KinGitHubAppSetup);
   return group.of({
+    // Shares session resolution with the connection methods; question policy stays in dismissed.ts.
     "kin.asks.dismissAll": (input) =>
       call((_connections, people, chat) => {
         if (Option.isNone(kin) || Option.isNone(kin.value.services)) return Effect.fail(disabled);

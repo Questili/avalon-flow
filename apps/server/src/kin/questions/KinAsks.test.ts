@@ -1178,6 +1178,57 @@ it.effect("dismiss all closes only the caller's ordinary asks and leaves mail an
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("dismiss all settles two asks at the same revision in one chat", () =>
+  Effect.gen(function* () {
+    const { open, asks, chat, direct } = yield* seed();
+    const card = (question: string) =>
+      open({
+        clientId: question,
+        askerChatId: direct.chatId,
+        to: rhea.personId,
+        question,
+      });
+    const first = yield* card("Which day should we review?");
+    const second = yield* card("Who should join the review?");
+    const widget = (id: KinAskId) =>
+      asks.read(id, [rhea]).pipe(Effect.map((result) => result.widget));
+    assert.strictEqual(
+      (yield* widget(first.askId)).revision,
+      (yield* widget(second.askId)).revision,
+    );
+    assert.deepStrictEqual(yield* dismissAllQuestions(rhea, chat), { dismissed: 2, skipped: 0 });
+    assert.isNotNull((yield* widget(first.askId)).closedAt);
+    assert.isNotNull((yield* widget(second.askId)).closedAt);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("dismiss all keeps a host's invoice setup card open", () =>
+  Effect.gen(function* () {
+    const { chat, direct, repo } = yield* seed();
+    const services = yield* Effect.context<Effect.Services<ReturnType<typeof dismissChoice>>>();
+    yield* chat.attachChoiceAnswers(
+      () => Effect.undefined,
+      undefined,
+      (input) => dismissChoice(input).pipe(Effect.provide(services)),
+    );
+    const setup = yield* chat.ask(
+      { _tag: "agent", agentId, orgId, threadId, ownerPersonId: rhea.personId, hostPosted: true },
+      {
+        chatId: direct.chatId,
+        clientMessageId: "invoice-setup",
+        question: "Add details for your invoices?",
+        options: [
+          { label: "I'll add them", kind: "yes" },
+          { label: "Draft without them", kind: "no" },
+        ],
+      },
+    );
+    assert.deepStrictEqual(yield* dismissAllQuestions(rhea, chat), { dismissed: 0, skipped: 1 });
+    const found = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId: setup.widgetId }));
+    assert.isNull(found.closedAt);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("dismiss all keeps a shared card open for everyone it asks", () =>
   Effect.gen(function* () {
     const { chat, repo } = yield* seed();
@@ -1203,10 +1254,13 @@ it.effect("dismiss all keeps a shared card open for everyone it asks", () =>
       [...shared.awaiting],
       [rhea.personId, meera.personId, arjun.personId, zoya.personId],
     );
-    assert.deepStrictEqual(yield* dismissAllQuestions(rhea, chat), { dismissed: 0, skipped: 0 });
+    assert.deepStrictEqual(yield* dismissAllQuestions(rhea, chat), { dismissed: 0, skipped: 1 });
     const found = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId: shared.widgetId }));
     assert.isNull(found.closedAt);
     assert.deepStrictEqual(found.awaiting, shared.awaiting);
+    assert.isTrue(
+      (yield* repo.listOpenWaiting(meera)).some((row) => row.widgetId === shared.widgetId),
+    );
   }).pipe(Effect.provide(layer)),
 );
 
