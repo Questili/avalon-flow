@@ -150,6 +150,6 @@ describe("saved statement passwords", () => {
       page.getByRole("button", { name: "Forget the password for Harbour Bank current ••4821" }),
     );
     await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Forget" }));
-    await expect.element(page.getByText(/Only the owner can forget/)).toBeVisible();
+    await expect.element(page.getByText(/Only the owner or a co-owner can forget/)).toBeVisible();
   });
 });

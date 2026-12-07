@@ -20,8 +20,7 @@ const host = vi.hoisted(() => ({
 const environmentId = EnvironmentId.make("env-team");
 const orgId = KinOrgId.make("org-1");
 
-vi.mock("./useKinHost", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./useKinHost")>()),
+vi.mock("./useKinHost", () => ({
   useKinGate: () => null,
   useKinHostAt: () => ({
     _tag: "host",
@@ -34,7 +33,7 @@ vi.mock("./useKinHost", async (importOriginal) => ({
     },
   }),
 }));
-vi.mock("./kinPictures", async (importOriginal) => {
+vi.mock("./kinPictures", async () => {
   const { AsyncResult: R } = await import("effect/reactivity");
   const { KinPersonId } = await import("@t3tools/contracts");
   const profile = (personId: string, displayName: string, open: number) => ({
@@ -50,7 +49,6 @@ vi.mock("./kinPictures", async (importOriginal) => {
     load: { open, late: 0 },
   });
   return {
-    ...(await importOriginal<typeof import("./kinPictures")>()),
     useKinProfiles: () =>
       R.success({
         profiles: [profile("rhea", "Rhea Kapoor", 0), profile("zoya", "Zoya Sheikh", 2)],
@@ -58,30 +56,26 @@ vi.mock("./kinPictures", async (importOriginal) => {
       }),
   };
 });
-vi.mock("./useKinWork", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./useKinWork")>()),
+vi.mock("./useKinWork", () => ({
   useKinOpenCounts: () => undefined,
   useKinWorkDirectory: () => ({ names: new Map() }),
 }));
-vi.mock("./useKinShell", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./useKinShell")>()),
+vi.mock("./useKinShell", () => ({
   useKinShell: () => null,
   useKinSectionNamed: () => (text: string) => text,
 }));
-vi.mock("@t3tools/client-runtime/kin/kinAccess", async (importOriginal) => {
+vi.mock("@t3tools/client-runtime/kin/kinAccess", async () => {
   const { Atom } = await import("effect/reactivity");
   const owner = Atom.make("owner" as const);
-  return {
-    ...(await importOriginal<typeof import("@t3tools/client-runtime/kin/kinAccess")>()),
-    kinAccessAtom: () => owner,
-  };
+  return { kinAccessAtom: () => owner };
 });
 vi.mock("./KinAvatar", () => ({ KinAvatar: () => null, KinInitials: () => null }));
 vi.mock("./KinAway", () => ({
   KinAwayRow: () => null,
   KinHandOverButton: () => <button type="button">Give all open tasks to…</button>,
 }));
-vi.mock("./KinDevices", () => ({ KinTeammateDevices: () => null }));
+vi.mock("./KinDevices", () => ({ KinMyDevices: () => null, KinTeammateDevices: () => null }));
+vi.mock("./KinProfileSheet", () => ({ openKinProfile: () => {} }));
 vi.mock("./KinGithubLogin", () => ({
   KinGithubLoginRow: () => null,
   KinTeammateStatus: () => null,
@@ -107,8 +101,7 @@ vi.mock("../state/use-atom-command", async () => {
       },
   };
 });
-vi.mock("./kinClient", async (importOriginal) => {
-  const real = await importOriginal<typeof import("./kinClient")>();
+vi.mock("./kinClient", async () => {
   const { Atom, AsyncResult: R } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
   const { KinChatError } = await import("@t3tools/contracts");
@@ -126,18 +119,25 @@ vi.mock("./kinClient", async (importOriginal) => {
   const reach = Atom.make(R.success({ limits: [] }));
   const allowed = Atom.make(true);
   const granted = Atom.make("granted" as const);
+  const cmd = (label: string) => ({
+    label,
+    permissionAtom: () => allowed,
+    permissionStateAtom: () => granted,
+  });
   return {
-    ...real,
     kinClient: {
-      ...real.kinClient,
       people: () => people,
       invites: () => invites,
       personTasks: () => tasks,
       teammateProjects: () => projects,
       reach: () => reach,
-      reachSet: { ...real.kinClient.reachSet, permissionAtom: () => allowed },
-      personSetPlaces: { ...real.kinClient.personSetPlaces, permissionAtom: () => allowed },
-      inviteCreate: { ...real.kinClient.inviteCreate, permissionStateAtom: () => granted },
+      inviteCreate: cmd("kin:invite:create"),
+      inviteCancel: cmd("kin:invite:cancel"),
+      personRemoveAccess: cmd("kin:person:remove-access"),
+      personSetAccess: cmd("kin:person:set-access"),
+      workProjectPeople: cmd("kin:work:project-people"),
+      reachSet: cmd("kin:reach:set"),
+      personSetPlaces: cmd("kin:person:set-places"),
     },
   };
 });
