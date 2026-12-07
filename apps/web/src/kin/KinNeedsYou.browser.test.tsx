@@ -1,4 +1,6 @@
-import { EnvironmentId, KinOrgId, KinPersonId } from "@t3tools/contracts";
+import { EnvironmentId, KinChatError, KinOrgId, KinPersonId } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -51,19 +53,99 @@ const fixture = vi.hoisted(() => {
       },
     ],
     askReads: [] as Array<string>,
-    /** The next reads of an ask's card fail with no answer while this is above zero. */
-    askFailures: 0,
+    /** How the next reads of an ask's card answer, in turn; then the line a hidden ask reads as. */
+    askAnswers: [] as Array<"socket" | "device">,
+    dismissCalls: [] as Array<unknown>,
+    /** How the host answers Dismiss all: its counts, a failure, or held until released. */
+    dismissAnswer: "ok" as "ok" | "socket" | "device" | "hold",
+    release: () => {},
+    dismissAllowed: true,
+    /** The live permission atom Dismiss all reads; a test takes it away while the dialog is open. */
+    permission: null as unknown,
+    /** The inbox as the host streams it; Dismiss all clears the questions on Rhea. */
+    listeners: new Set<() => void>(),
+    setWaiting(next: Array<unknown>) {
+      this.waiting = next as typeof this.waiting;
+      for (const listener of this.listeners) listener();
+    },
+    /** What the host answers each read of your tasks due today, in turn. */
+    dueAnswers: [] as Array<unknown>,
+    dueReads: 0,
+    accessRetries: 0,
+    /** Money kept from this viewer by default: no row, and no gap. */
+    money: { _tag: "refused" } as unknown,
+    lists: { _tag: "ready", value: { lists: [] } } as unknown,
+    sideRefreshes: 0,
+    /** The whole list See all asks for. */
+    full: { value: null, state: { _tag: "loading" } } as { value: unknown; state: unknown },
+    fullRetries: 0,
+    /** The host's count past the first page; See all shows once there is more. */
+    outline: undefined as unknown,
+  };
+});
+// Where Work's own read stands for KinToday, which Try again moves on.
+const work = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  const held = { state: { _tag: "loading" } as unknown };
+  return {
+    get: () => held.state,
+    set: (next: unknown) => {
+      held.state = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+});
+vi.mock(import("@t3tools/client-runtime/kin/kinRunCommand"), () => ({
+  runKinCommand: (async () => {
+    fixture.dueReads += 1;
+    return fixture.dueAnswers.shift();
+  }) as never,
+}));
+vi.mock(import("./useKinWork"), async (importOriginal) => {
+  const { Atom, AsyncResult } = await import("effect/reactivity");
+  const { useSyncExternalStore } = await import("react");
+  const quiet = Atom.make(AsyncResult.initial());
+  return {
+    ...(await importOriginal()),
+    kinWorkLiveAtom: (() => quiet) as never,
+    useKinWork: (() => useSyncExternalStore(work.subscribe, work.get)) as never,
+    useKinWorkDirectory: (() => ({
+      names: {
+        people: new Map(),
+        agents: new Map(),
+        me: "rhea",
+        owner: "rhea",
+        zone: "UTC",
+      },
+    })) as never,
   };
 });
 vi.mock(import("./kinClient"), async (importOriginal) => {
   const actual = await importOriginal();
   const { Atom, AsyncResult } = await import("effect/reactivity");
   const { fail } = await import("effect/Cause");
+  const { EnvironmentAuthorizationError } = await import("@t3tools/contracts");
   const askCards = new Map<string, import("effect/reactivity").Atom.Atom<unknown>>();
+  const no = Atom.make(false);
+  const dismissPermission = Atom.make(true).pipe(Atom.keepAlive);
+  fixture.permission = dismissPermission;
   return {
     ...actual,
+    retryKinAccess: () => {
+      fixture.accessRetries += 1;
+      work.set({ _tag: "loading" });
+    },
     kinClient: {
       ...actual.kinClient,
+      // Told apart from every other command by useAtomCommand's stub below.
+      asksDismissAll: {
+        stub: "dismissAll",
+        permissionAtom: () => (fixture.dismissAllowed ? dismissPermission : no),
+      },
       // One atom per ask, as the real family keeps, so a refresh reads the same one again.
       askCard: (target: { readonly input: { readonly askId: string } }) =>
         askCards.get(target.input.askId) ??
@@ -72,10 +154,17 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
             target.input.askId,
             Atom.make(() => {
               fixture.askReads.push(target.input.askId);
-              if (fixture.askFailures > 0) {
-                fixture.askFailures -= 1;
-                return AsyncResult.failure(fail(new Error("socket closed")));
-              }
+              const answer = fixture.askAnswers.shift();
+              if (answer === "socket") return AsyncResult.failure(fail(new Error("socket closed")));
+              if (answer === "device")
+                return AsyncResult.failure(
+                  fail(
+                    new EnvironmentAuthorizationError({
+                      message: "no scope",
+                      requiredScope: "kin:chat",
+                    }),
+                  ),
+                );
               return AsyncResult.success({ kind: "line" });
             }),
           )
@@ -83,31 +172,104 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     },
   } as never;
 });
-vi.mock(import("./useKinHost"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useKinHostAt: () => fixture.host as never,
-  useKinInbox: () =>
-    ({
-      host: fixture.host,
-      state: {
-        _tag: "ready",
-        environmentId: "env-ambermill",
-        inbox: { value: { chats: [], waiting: fixture.waiting } },
-      },
-      retry: () => {},
-    }) as never,
-}));
+vi.mock(import("./useKinHost"), async (importOriginal) => {
+  const { useSyncExternalStore } = await import("react");
+  const subscribe = (listener: () => void) => {
+    fixture.listeners.add(listener);
+    return () => fixture.listeners.delete(listener);
+  };
+  return {
+    ...(await importOriginal()),
+    useKinHostAt: () => fixture.host as never,
+    useKinInbox: () => {
+      const waiting = useSyncExternalStore(subscribe, () => fixture.waiting);
+      return {
+        host: fixture.host,
+        state: {
+          _tag: "ready",
+          environmentId: "env-ambermill",
+          inbox: { value: { chats: [], waiting } },
+        },
+        retry: () => {},
+      } as never;
+    },
+  };
+});
+vi.mock(import("../state/use-atom-command"), async () => {
+  const { AsyncResult } = await import("effect/reactivity");
+  const Cause = await import("effect/Cause");
+  const { EnvironmentAuthorizationError } = await import("@t3tools/contracts");
+  const dismissAll = async (input: unknown) => {
+    fixture.dismissCalls.push(input);
+    if (fixture.dismissAnswer === "socket")
+      return AsyncResult.failure(Cause.fail(new Error("socket closed")));
+    if (fixture.dismissAnswer === "device")
+      return AsyncResult.failure(
+        Cause.fail(
+          new EnvironmentAuthorizationError({ message: "no scope", requiredScope: "kin:chat" }),
+        ),
+      );
+    if (fixture.dismissAnswer === "hold")
+      await new Promise<void>((resolve) => {
+        fixture.release = resolve;
+      });
+    // The host clears what waits on Rhea alone and keeps the owner-level bill for its card.
+    const before = fixture.waiting.length;
+    fixture.setWaiting(fixture.waiting.filter((item) => "askId" in item));
+    return AsyncResult.success({ dismissed: before - fixture.waiting.length, skipped: 1 });
+  };
+  return {
+    useAtomCommand: ((command: { readonly stub?: string }) =>
+      command.stub === "dismissAll"
+        ? dismissAll
+        : async () => {
+            throw new Error("unexpected command");
+          }) as never,
+  };
+});
 vi.mock(import("./useKinMoney"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useKinMoneySummary: (() => ({ state: { _tag: "loading" } })) as never,
-  useKinLists: (() => ({ state: { _tag: "loading" } })) as never,
+  useKinMoneySummary: (() => ({
+    state: fixture.money,
+    refresh: () => {
+      fixture.sideRefreshes += 1;
+    },
+  })) as never,
+  useKinLists: (() => ({
+    state: fixture.lists,
+    refresh: () => {
+      fixture.sideRefreshes += 1;
+    },
+  })) as never,
 }));
 vi.mock(import("./useKinAttention"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinAttention: (() => null) as never,
+  useKinAttentionRead: ((_target: unknown, _enabled: boolean, paged?: boolean) =>
+    paged === true
+      ? {
+          value: {
+            asOf: "2026-11-20T06:00:00.000Z",
+            total: 0,
+            facts: [],
+            ...(fixture.outline === undefined ? {} : { outline: fixture.outline }),
+          },
+          state: { _tag: "ready" },
+          retry: () => {},
+        }
+      : {
+          ...fixture.full,
+          retry: () => {
+            fixture.fullRetries += 1;
+          },
+        }) as never,
   useKinAttentionHandle: (() => ({})) as never,
   // A host that doesn't stream the open list: the pane composes its rows as before.
-  useKinOpen: (() => undefined) as never,
+  useKinOpenRead: (() => ({
+    value: undefined,
+    state: { _tag: "ready" },
+    retry: () => {},
+  })) as never,
   useKinInboxShown: ((state: unknown) => state) as never,
 }));
 vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => ({
@@ -116,14 +278,35 @@ vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => ({
 }));
 
 import "~/index.css";
-import { render } from "../../test/render";
-import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { act, render } from "../../test/render";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { KinNeedsYou } from "./KinNeedsYou";
+import { KinToday } from "./KinToday";
+import { useKinMyDueTasks } from "./useKinPlaces";
 
-const needsYou = () => (
+const env = EnvironmentId.make("env-ambermill");
+const org = KinOrgId.make("org-ambermill");
+const ready = { records: [], state: { _tag: "ready" }, retry: () => {} } as const;
+const waitingAtFirst = [...fixture.waiting];
+
+const setup = (change: Partial<typeof fixture> = {}) => {
+  Object.assign(fixture, {
+    waiting: [...waitingAtFirst],
+    money: { _tag: "refused" },
+    lists: { _tag: "ready", value: { lists: [] } },
+    sideRefreshes: 0,
+    full: { value: null, state: { _tag: "loading" } },
+    fullRetries: 0,
+    accessRetries: 0,
+    outline: undefined,
+    ...change,
+  });
+};
+
+const needsYou = (mine: Parameters<typeof KinNeedsYou>[0]["mine"] = ready) => (
   <KinNeedsYou
-    environmentId={EnvironmentId.make("env-ambermill")}
-    orgId={KinOrgId.make("org-ambermill")}
+    environmentId={env}
+    orgId={org}
     directory={
       {
         names: {
@@ -135,12 +318,23 @@ const needsYou = () => (
         },
       } as never
     }
-    mine={[]}
+    mine={mine}
     onOpenTask={() => {}}
     onOpenList={() => {}}
     onOpenMoney={() => {}}
   />
 );
+
+const questions = fixture.waiting;
+/** Each Dismiss all test starts from the same inbox and a host that answers. */
+const fresh = (answer: typeof fixture.dismissAnswer = "ok") => {
+  fixture.setWaiting(questions);
+  fixture.dismissCalls.length = 0;
+  fixture.dismissAnswer = answer;
+  fixture.dismissAllowed = true;
+  fixture.host.connected = true;
+  appAtomRegistry.set(fixture.permission as Atom.Writable<boolean>, true);
+};
 
 describe("Needs you on the web", () => {
   it("opens an ask whose chat isn't one of the viewer's in place, by its id", async () => {
@@ -165,7 +359,7 @@ describe("Needs you on the web", () => {
 
   it("an ask that didn't load says so in the dialog, and Try again reads it again", async () => {
     fixture.askReads.length = 0;
-    fixture.askFailures = 1;
+    fixture.askAnswers = ["socket"];
     // The dialog's Try again refreshes the app's registry, so the screen reads from it too.
     await using _screen = await render(
       <AppAtomRegistryProvider>{needsYou()}</AppAtomRegistryProvider>,
@@ -177,10 +371,342 @@ describe("Needs you on the web", () => {
       "Couldn't load this question. Check your connection to the server and try again.",
     );
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
-    await expect.element(page.getByText("This question is already settled.")).toBeVisible();
+    const line = page.getByText(/^You can't open this question here\./);
+    await expect.element(line).toBeVisible();
     // Focus stays on the frame that now holds the answer, inside the dialog.
     expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
-    expect(document.activeElement?.textContent).toBe("This question is already settled.");
+    expect(document.activeElement?.textContent).toBe(line.element().textContent);
     expect(fixture.askReads.filter((id) => id === "ask-bill")).toHaveLength(2);
+  });
+
+  it("an ask the host won't give this person doesn't claim it is settled", async () => {
+    fixture.askAnswers = [];
+    await using _screen = await render(
+      <AppAtomRegistryProvider>{needsYou()}</AppAtomRegistryProvider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: /Record the Nimbus Hosting bill\?/ }));
+    const dialog = page.getByRole("dialog");
+    await expect
+      .element(
+        dialog.getByText(
+          "You can't open this question here. It may be settled already, or not shared with you.",
+        ),
+      )
+      .toBeVisible();
+    await expect.element(dialog.getByText("This question is already settled.")).not.toBeInTheDocument();
+  });
+
+  it("an ask this device's sign-in can't read says so, with nothing to retry", async () => {
+    fixture.askAnswers = ["device"];
+    await using _screen = await render(
+      <AppAtomRegistryProvider>{needsYou()}</AppAtomRegistryProvider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: /Record the Nimbus Hosting bill\?/ }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("This device isn't allowed to see this.")).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("asks first, says the count is only what is open now, then the host's own counts", async () => {
+    fresh();
+    await using _screen = await render(needsYou());
+    const trigger = page.getByRole("button", { name: "Dismiss all questions" });
+    await userEvent.click(trigger);
+    const dialog = page.getByRole("alertdialog", { name: "Dismiss the questions waiting on you?" });
+    await expect.element(dialog).toBeVisible();
+    await expect.element(dialog.getByText(/You have 3 open questions now\./)).toBeVisible();
+    await expect.element(dialog.getByText(/including anything that arrived since/)).toBeVisible();
+    await expect.element(dialog.getByText(/Agents will see you dismissed them\./)).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(fixture.dismissCalls).toEqual([]);
+
+    await userEvent.click(trigger);
+    await userEvent.click(page.getByRole("button", { name: "Dismiss", exact: true }));
+    const said = page.getByRole("status").filter({ hasText: "Dismissed 2 questions." });
+    await expect
+      .element(said)
+      .toHaveTextContent("Dismissed 2 questions. 1 stayed for its own answer.");
+    expect(fixture.dismissCalls).toEqual([
+      { environmentId: "env-ambermill", input: { orgId: "org-ambermill" } },
+    ]);
+    // What it dismissed leaves the pane; the one that stayed is still there to answer.
+    await expect.element(page.getByText("Approve this post?")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Record the Nimbus Hosting bill?")).toBeVisible();
+    // The trigger went with the rows; focus lands on what happened, not the page.
+    await expect.element(trigger).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(document.activeElement).toBe(said.element()));
+  });
+
+  it("shows it is working while the host takes it, with nothing to press twice", async () => {
+    fresh("hold");
+    await using _screen = await render(needsYou());
+    await userEvent.click(page.getByRole("button", { name: "Dismiss all questions" }));
+    const press = page.getByRole("button", { name: "Dismiss", exact: true });
+    await userEvent.click(press);
+    await expect.element(press).toBeDisabled();
+    await expect.element(press).toHaveAttribute("aria-busy", "true");
+    await expect.element(page.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    fixture.release();
+    await expect.element(page.getByText(/^Dismissed 2 questions\./)).toBeVisible();
+  });
+
+  it("keeps the dialog with Try again when the host didn't answer", async () => {
+    fresh("socket");
+    await using _screen = await render(needsYou());
+    await userEvent.click(page.getByRole("button", { name: "Dismiss all questions" }));
+    await userEvent.click(page.getByRole("button", { name: "Dismiss", exact: true }));
+    const dialog = page.getByRole("alertdialog");
+    await expect
+      .element(
+        dialog.getByText(
+          "Couldn't dismiss the questions. Check your connection to the server and try again.",
+        ),
+      )
+      .toBeVisible();
+    fixture.dismissAnswer = "ok";
+    await userEvent.click(dialog.getByRole("button", { name: "Try again" }));
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(fixture.dismissCalls).toHaveLength(2);
+  });
+
+  it("says a device that may not dismiss can't, with only Cancel left", async () => {
+    fresh("device");
+    await using _screen = await render(needsYou());
+    await userEvent.click(page.getByRole("button", { name: "Dismiss all questions" }));
+    await userEvent.click(page.getByRole("button", { name: "Dismiss", exact: true }));
+    const dialog = page.getByRole("alertdialog");
+    await expect
+      .element(dialog.getByText("This device isn't allowed to dismiss questions."))
+      .toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    await expect
+      .element(dialog.getByRole("button", { name: "Dismiss", exact: true }))
+      .not.toBeInTheDocument();
+    await expect.element(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  });
+
+  it("stops offering Dismiss once access goes while the dialog is open, and Cancel keeps focus in the pane", async () => {
+    fresh();
+    await using _screen = await render(
+      <AppAtomRegistryProvider>{needsYou()}</AppAtomRegistryProvider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: "Dismiss all questions" }));
+    const dialog = page.getByRole("alertdialog");
+    await expect
+      .element(dialog.getByRole("button", { name: "Dismiss", exact: true }))
+      .toBeVisible();
+    act(() => appAtomRegistry.set(fixture.permission as Atom.Writable<boolean>, false));
+    await expect.element(dialog.getByText("You can't dismiss these questions.")).toBeVisible();
+    await expect
+      .element(dialog.getByRole("button", { name: "Dismiss", exact: true }))
+      .not.toBeInTheDocument();
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(fixture.dismissCalls).toEqual([]);
+    // The button that opened it went with the access; focus stays in the pane, not the page.
+    await vi.waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("Needs attention"),
+    );
+  });
+
+  it("says why it can't dismiss while offline, with Cancel still there", async () => {
+    fresh();
+    fixture.host.connected = false;
+    await using _screen = await render(needsYou());
+    await userEvent.click(page.getByRole("button", { name: "Dismiss all questions" }));
+    const dialog = page.getByRole("alertdialog");
+    await expect
+      .element(dialog.getByText("You're offline. You can dismiss them once you're back online."))
+      .toBeVisible();
+    await expect
+      .element(dialog.getByRole("button", { name: "Dismiss", exact: true }))
+      .toBeDisabled();
+    await expect.element(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    fixture.host.connected = true;
+  });
+
+  it("offers no Dismiss all to a session that may not use it", async () => {
+    fresh();
+    fixture.dismissAllowed = false;
+    await using _screen = await render(needsYou());
+    await expect.element(page.getByText("Approve this post?")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Dismiss all questions" }))
+      .not.toBeInTheDocument();
+  });
+});
+
+/** The opening screen's own read of your tasks due today, as KinToday wires it. */
+function TodayWithDueTasks() {
+  return needsYou(
+    useKinMyDueTasks({ environmentId: env, orgId: org }, KinPersonId.make("rhea"), 1),
+  );
+}
+
+const dueToday = {
+  recordId: "rec-brief",
+  orgId: "org-ambermill",
+  key: "W-7",
+  title: "Send the Ambermill brief",
+  state: "open",
+  waitingOn: null,
+  owner: { _tag: "person", personId: "rhea" },
+  category: null,
+  side: "ours",
+  dueAt: "2026-11-20T06:00:00.000Z",
+  dueAllDay: false,
+  late: true,
+  confirmed: true,
+  sensitive: false,
+  working: false,
+  pullRequest: null,
+  rev: 1,
+  createdAt: "2026-11-19T08:00:00.000Z",
+  updatedAt: "2026-11-19T08:00:00.000Z",
+  closedAt: null,
+};
+
+describe("Needs you when its read fails", () => {
+  it("says your tasks didn't load, and Try again reads them again", async () => {
+    fixture.dueReads = 0;
+    fixture.dueAnswers = [
+      AsyncResult.failure(Cause.fail(new Error("socket closed"))),
+      AsyncResult.success({
+        records: [dueToday],
+        total: 1,
+        nextCursor: null,
+        seq: 1,
+        asOf: "2026-11-20T06:30:00.000Z",
+      }),
+    ];
+    await using _screen = await render(<TodayWithDueTasks />);
+    await expect
+      .element(
+        page.getByText(
+          "Couldn't load what needs attention. Check your connection to the server and try again.",
+        ),
+      )
+      .toBeVisible();
+    expect(fixture.dueReads).toBe(1);
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    await expect.element(page.getByText("Send the Ambermill brief")).toBeVisible();
+    expect(fixture.dueReads).toBe(2);
+    // Focus stays on the frame that now holds the rows.
+    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement?.textContent).toContain("Send the Ambermill brief");
+    await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("says plainly when the host refuses, with nothing to retry", async () => {
+    fixture.dueAnswers = [
+      AsyncResult.failure(
+        Cause.fail(new KinChatError({ reason: "not_allowed", message: "Not yours." })),
+      ),
+    ];
+    await using _screen = await render(<TodayWithDueTasks />);
+    await expect.element(page.getByText("You don't have access to this.")).toBeVisible();
+    await expect
+      .element(page.getByText("The owner or a co-owner can change what you see."))
+      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+});
+
+describe("The opening screen before Work answers", () => {
+  it("says Work didn't load instead of the empty fallback, and Try again reads it again", async () => {
+    fixture.accessRetries = 0;
+    work.set({ _tag: "failed" });
+    await using _screen = await render(
+      <KinToday environmentId={env} orgId={org} fallback={<p>No chat open</p>} />,
+    );
+    await expect
+      .element(
+        page.getByText(
+          "Couldn't load what needs attention. Check your connection to the server and try again.",
+        ),
+      )
+      .toBeVisible();
+    await expect.element(page.getByText("No chat open")).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    expect(fixture.accessRetries).toBe(1);
+    await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    // The same frame stays while Work reads again, so focus isn't back at the page.
+    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
+  });
+
+  it("keeps the fallback for someone who can't read Work", async () => {
+    work.set({ _tag: "refused" });
+    await using _screen = await render(
+      <KinToday environmentId={env} orgId={org} fallback={<p>No chat open</p>} />,
+    );
+    await expect.element(page.getByText("No chat open")).toBeVisible();
+  });
+});
+
+describe("Needs you when only part of it is in", () => {
+  it("says See all couldn't bring the rest, keeps the first rows, and Try again reads the rest", async () => {
+    setup({
+      outline: { open: 9, money: 0, moneyUrgent: false },
+      full: { value: null, state: { _tag: "failed", cause: new Error("socket closed") } },
+    });
+    await using _screen = await render(needsYou());
+    await userEvent.click(page.getByRole("button", { name: /See all/ }));
+    await expect
+      .element(
+        page.getByText(
+          "Only the first few are shown. Couldn't load the rest. Check your connection to the server and try again.",
+        ),
+      )
+      .toBeVisible();
+    await expect.element(page.getByText("Approve this post?")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    expect(fixture.fullRetries).toBe(1);
+  });
+
+  it("doesn't say nothing needs attention while a read its rows come from failed", async () => {
+    setup({ waiting: [], money: { _tag: "failed", cause: new Error("socket closed") } });
+    await using _screen = await render(needsYou());
+    await expect
+      .element(
+        page.getByText(
+          "Some of this didn't load, so items may be missing. Check your connection to the server and try again.",
+        ),
+      )
+      .toBeVisible();
+    await expect
+      .element(page.getByText("Nothing needs attention right now."))
+      .not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    expect(fixture.sideRefreshes).toBe(1);
+  });
+
+  it("says nothing needs attention when money is only kept from this viewer", async () => {
+    setup({ waiting: [] });
+    await using _screen = await render(needsYou());
+    await expect.element(page.getByText("Nothing needs attention right now.")).toBeVisible();
+  });
+});
+
+describe("The opening screen when Work can't be read", () => {
+  it("tells a device whose sign-in can't read Work so, instead of the fallback", async () => {
+    setup();
+    work.set({ _tag: "refused", device: true });
+    await using _screen = await render(
+      <KinToday environmentId={env} orgId={org} fallback={<p>No chat open</p>} />,
+    );
+    await expect.element(page.getByText("This device isn't allowed to see this.")).toBeVisible();
+    await expect.element(page.getByText("No chat open")).not.toBeInTheDocument();
+  });
+
+  it("says Work didn't load when a held Work can't start your tasks' read, and Try again reads Work", async () => {
+    setup();
+    work.set({ _tag: "ready", live: {}, stale: true });
+    await using _screen = await render(
+      <KinToday environmentId={env} orgId={org} fallback={<p>No chat open</p>} />,
+    );
+    await expect.element(page.getByText(/^Couldn't load what needs attention\./)).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    expect(fixture.accessRetries).toBe(1);
   });
 });

@@ -9,6 +9,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -52,19 +53,22 @@ export function KinReadProblem(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only the clock says a read has been slow; nothing else announces it
   useEffect(() => {
     if (timing === null) return;
-    const words = setTimeout(
-      () => setPhase((now) => (now === "quiet" ? "words" : now)),
-      KIN_READ_WORDS_MS,
+    const words = scheduleKinBounded({ delayMs: KIN_READ_WORDS_MS, maxRuns: 1 }, () =>
+      setPhase((now) => (now === "quiet" ? "words" : now)),
     );
-    const slow = setTimeout(() => setPhase("slow"), KIN_READ_SLOW_MS);
+    const slow = scheduleKinBounded({ delayMs: KIN_READ_SLOW_MS, maxRuns: 1 }, () =>
+      setPhase("slow"),
+    );
     return () => {
-      clearTimeout(words);
-      clearTimeout(slow);
+      words();
+      slow();
     };
   }, [timing]);
   const frame = useRef<HTMLDivElement>(null);
   const view = kinReadView(props.state, { words: props.words, phase, offline }, m);
-  if (view === null && props.children === undefined) return null;
+  // With nothing to show the frame goes, unless Try again put focus in it: then it stays, empty,
+  // so focus doesn't drop to the page.
+  if (view === null && props.children === undefined && attempt === 0) return null;
   const retry = () => {
     setAttempt(attempt + 1);
     setPhase("quiet");
