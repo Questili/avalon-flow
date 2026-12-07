@@ -62,20 +62,21 @@ export const readOnlyStream = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
 
 /**
  * The viewer was authenticated when the stream opened. Recheck their membership before
- * delivering its first refresh or a refresh that moves People, including removal.
+ * delivering its first refresh or a refresh that moves People. Filtered refreshes can omit that
+ * revision, so they always recheck.
  */
 export const finishRefreshesOnAccessEnded = <E, R>(
   viewer: PersonIdentity,
   refreshes: Stream.Stream<KinRefreshes, E, R>,
 ) =>
   Stream.suspend(() => {
-    let people: number | undefined | null = null;
+    let people: number | undefined;
     return refreshes.pipe(
       Stream.mapEffect(
         Effect.fn("KinReadRpcs.checkMembership")(function* (
           refresh: KinRefreshes,
         ): Effect.fn.Return<KinRefreshes | KinAccessEnded, KinChatError, SqlClient.SqlClient> {
-          if (refresh.people === people) return refresh;
+          if (refresh.people !== undefined && refresh.people === people) return refresh;
           const sql = yield* SqlClient.SqlClient;
           const active = yield* sql`SELECT 1 FROM kin_people
             WHERE org_id = ${viewer.orgId} AND person_id = ${viewer.personId}

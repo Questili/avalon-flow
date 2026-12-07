@@ -3381,31 +3381,40 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a member refresh stream gets an access-ended frame after removal", () =>
-  Effect.gen(function* () {
-    const refresh = yield* Refresh.KinRefreshHub;
-    const people = yield* People.KinPeople;
-    const { orgId } = (yield* KinIdentity).owner;
-    yield* pairSession(ownerSession.sessionId);
-    const invite = yield* people.createInvite(ownerSession, { orgId, displayName: "Robin" });
-    const { person } = yield* people.accept({ secret: invite.secret });
-    const started = yield* Deferred.make<void>();
-    const drawing = yield* finishRefreshesOnAccessEnded(
-      { _tag: "person", ...person },
-      refresh.changes(orgId),
-    ).pipe(
-      Stream.onFirst(() => Deferred.succeed(started, undefined)),
-      Stream.runCollect,
-      Effect.forkChild,
-    );
-    yield* Deferred.await(started);
+it.effect(
+  "only the removed member's refresh stream ends when a filtered revision omits People",
+  () =>
+    Effect.gen(function* () {
+      const refresh = yield* Refresh.KinRefreshHub;
+      const people = yield* People.KinPeople;
+      const owner = (yield* KinIdentity).owner;
+      const { orgId } = owner;
+      yield* pairSession(ownerSession.sessionId);
+      const invite = yield* people.createInvite(ownerSession, { orgId, displayName: "Robin" });
+      const { person } = yield* people.accept({ secret: invite.secret });
+      const memberReady = yield* Deferred.make<void>();
+      const ownerReady = yield* Deferred.make<void>();
+      const visibleRefreshes = refresh.changes(orgId).pipe(Stream.map(({ stop }) => ({ stop })));
+      const draw = (viewer: typeof owner, ready: Deferred.Deferred<void>) =>
+        finishRefreshesOnAccessEnded(viewer, visibleRefreshes).pipe(
+          Stream.onFirst(() => Deferred.succeed(ready, undefined)),
+          Stream.take(2),
+          Stream.runCollect,
+          Effect.forkChild,
+        );
+      const memberFrames = yield* draw({ _tag: "person", ...person }, memberReady);
+      const ownerFrames = yield* draw(owner, ownerReady);
+      yield* Deferred.await(memberReady);
+      yield* Deferred.await(ownerReady);
 
-    yield* people.removeAccess(ownerSession, { orgId, personId: person.personId });
-    yield* TestClock.adjust(Refresh.KIN_REFRESH_SETTLE);
-    const [initial, ended] = yield* Fiber.join(drawing);
-    assert.property(initial, "people");
-    assert.deepStrictEqual(ended, { _tag: "access_ended", orgId });
-  }).pipe(
-    Effect.provide(layer.pipe(Layer.provideMerge(Refresh.layer.pipe(Layer.provide(database))))),
-  ),
+      yield* people.removeAccess(ownerSession, { orgId, personId: person.personId });
+      yield* TestClock.adjust(Refresh.KIN_REFRESH_SETTLE);
+      assert.deepStrictEqual(yield* Fiber.join(memberFrames), [
+        { stop: 0 },
+        { _tag: "access_ended", orgId },
+      ]);
+      assert.deepStrictEqual(yield* Fiber.join(ownerFrames), [{ stop: 0 }, { stop: 0 }]);
+    }).pipe(
+      Effect.provide(layer.pipe(Layer.provideMerge(Refresh.layer.pipe(Layer.provide(database))))),
+    ),
 );

@@ -38,7 +38,8 @@ import {
   type KinChatClosedReason,
   type KinInboxEvent,
 } from "./kinInboxModel.ts";
-import { kinAccessEnded } from "./kinAccessEnded.ts";
+import { kinAccessEndSignals, kinEndedView } from "./kinAccessEnded.ts";
+import { kinAccessEnded } from "./kinJoin.ts";
 import { kinHeldAskCards } from "./kinLive.ts";
 
 /**
@@ -340,12 +341,18 @@ export const onKinDirectChatsChange =
 
 export function kinInboxStream(
   input: KinChatsSubscribeInput,
-  accessEnds?: Stream.Stream<KinAccessEnded>,
+  accessEnds: Stream.Stream<KinAccessEnded> = Stream.empty,
 ) {
   return Stream.unwrap(
     Effect.gen(function* () {
-      const environmentId = yield* currentEnvironmentId;
+      const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+      const { environmentId } = supervisor.target;
       const key = queryPersistenceKey(KIN_INBOX_LABEL, input);
+      const evict = KinCacheEviction.use((evict) => evict(environmentId, key));
+      if (kinAccessEnded(yield* SubscriptionRef.get(supervisor.state))) {
+        yield* evict;
+        return Stream.succeed(kinEndedView(emptyKinInbox));
+      }
       const cached = Option.map(yield* inboxCache.load(environmentId, key), cacheableInbox);
       let state = Option.match(cached, { onNone: () => emptyKinInbox, onSome: (c) => c.inbox });
       let live = false;
@@ -372,24 +379,14 @@ export function kinInboxStream(
           Stream.map((chatId) => ({ _tag: "left", chatId }) as const),
         ),
       );
-      const frames =
-        accessEnds === undefined
-          ? events
-          : Stream.merge(
-              events,
-              accessEnds.pipe(
-                Stream.filter((frame) => input.orgId === undefined || frame.orgId === input.orgId),
-              ),
-            );
-      const updates = frames.pipe(
-        Stream.takeUntil((event) => event._tag === "access_ended"),
-        Stream.tap((event) =>
-          event._tag === "access_ended"
-            ? saver.discardAnd(KinCacheEviction.use((evict) => evict(environmentId, key)))
-            : Effect.void,
-        ),
+      const updates = Stream.merge(
+        events,
+        kinAccessEndSignals(supervisor.state, input.orgId, accessEnds),
+      ).pipe(
+        Stream.takeUntil((event) => event._tag === "ended"),
+        Stream.tap((event) => (event._tag === "ended" ? saver.discardAnd(evict) : Effect.void)),
         Stream.map((event): ReadonlyArray<KinSynced<KinInboxState>> => {
-          if (event._tag === "access_ended") return [kinAccessEnded(emptyKinInbox)];
+          if (event._tag === "ended") return [kinEndedView(emptyKinInbox)];
           const next = applyKinInboxEvent(state, event);
           if (next === state && live) return [];
           const savedAt = nowIso();
