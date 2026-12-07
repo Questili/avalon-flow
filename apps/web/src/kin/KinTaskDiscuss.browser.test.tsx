@@ -8,6 +8,7 @@ import {
   type KinChatTaskRef,
   type KinTaskDiscussion,
 } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 import { Profiler } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -410,7 +411,14 @@ describe("the task pinned on top of its chat", () => {
   it("says where it stands, under a header that names it, and follows the task as it changes", async () => {
     await setup();
     const pin = (task: KinChatTaskRef) => (
-      <KinChatTaskPin environmentId={env} orgId={orgId} task={task} names={names} now={now} />
+      <KinChatTaskPin
+        environmentId={env}
+        orgId={orgId}
+        taskAtom={Atom.make<KinChatTaskRef | undefined>(task)}
+        held={undefined}
+        names={names}
+        now={now}
+      />
     );
     await using screen = await render(pin(ref()));
     const region = page.getByRole("region", { name: "The task this chat is about" });
@@ -438,7 +446,8 @@ describe("the task pinned on top of its chat", () => {
               <KinChatTaskPin
                 environmentId={env}
                 orgId={`org-${opensIn}`}
-                task={ref()}
+                taskAtom={Atom.make<KinChatTaskRef | undefined>(undefined)}
+                held={ref()}
                 names={names}
                 now={now}
               />

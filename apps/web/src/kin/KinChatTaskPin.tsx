@@ -1,12 +1,15 @@
 import { kinTaskPinView } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import type { KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, KinChatTaskRef, KinRecordKey } from "@t3tools/contracts";
+import type { Atom } from "effect/reactivity";
 import { Link } from "@tanstack/react-router";
 import { select, useGT } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 
 import { kinRecordPlace } from "./kinPlaces";
 import { useKinChatOpen } from "./KinSidePanel";
+import { KinTaskChatFace } from "./KinWorkStateIcon";
 
 type Here = { readonly environmentId: EnvironmentId; readonly orgId: string };
 
@@ -15,6 +18,29 @@ type Here = { readonly environmentId: EnvironmentId; readonly orgId: string };
  * kept current by the chat's stream. It opens the task where the person keeps what a chat opens.
  */
 export function KinChatTaskPin(
+  props: Here & {
+    /** The task as the chat's stream carries it, current; `held` until the stream says. */
+    readonly taskAtom: Atom.Atom<KinChatTaskRef | undefined>;
+    readonly held: KinChatTaskRef | undefined;
+    readonly names: Pick<KinWorkNames, "zone" | "readerZone">;
+    readonly now: Date;
+  },
+) {
+  const { taskAtom, held, ...line } = props;
+  const task = useAtomValue(taskAtom) ?? held;
+  return task === undefined ? null : <KinChatTaskLine {...line} task={task} />;
+}
+
+/** The header's mark for a task's chat: the task's state, current. */
+export function KinChatTaskFace(props: {
+  readonly taskAtom: Atom.Atom<KinChatTaskRef | undefined>;
+  readonly held: KinChatTaskRef | undefined;
+}) {
+  const task = useAtomValue(props.taskAtom) ?? props.held;
+  return task === undefined ? null : <KinTaskChatFace state={task.state} />;
+}
+
+function KinChatTaskLine(
   props: Here & {
     readonly task: KinChatTaskRef;
     readonly names: Pick<KinWorkNames, "zone" | "readerZone">;

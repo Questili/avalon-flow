@@ -116,7 +116,6 @@ import {
   type KinMessage,
   type KinPresence,
   type KinReactionEmoji,
-  type KinRecordState,
   type KinWaitingItem,
   type KinWakeupId,
   kinWhenFormat,
@@ -129,7 +128,6 @@ import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { ArrowDownIcon, ArrowLeftIcon, ChevronUpIcon, SquareIcon, XIcon } from "lucide-react";
 import {
-  memo,
   useEffect,
   useId,
   useRef,
@@ -138,6 +136,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
 } from "react";
 
 import { shouldHandleComposerAttachmentPaste } from "../components/chat/composerAttachmentFiles";
@@ -175,8 +174,8 @@ import type { KinFace } from "./KinAgentFace";
 import { KinAvatar } from "./KinAvatar";
 import { useKinChatRail } from "./KinChatRail";
 import { KinChatPinsStrip } from "./KinChatPins";
-import { KinChatTaskPin } from "./KinChatTaskPin";
-import { KinTaskChatFace } from "./KinWorkStateIcon";
+import { KinChatTaskFace, KinChatTaskPin } from "./KinChatTaskPin";
+import { kinChatTaskDropped, kinChatTaskOf, kinChatWithoutTask } from "./kinChatTaskAtoms";
 import { useKinPinZones } from "./useKinPins";
 import { kinTaskChatReadOnly } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import { KinWorkingTimer } from "./KinPresenceControls";
@@ -299,7 +298,9 @@ export function KinChatView(props: {
       : kinClient.chat({ environmentId, input: { chatId } });
   const inboxAtom: Atom.Atom<InboxResult> =
     environmentId === null ? noInboxAtom : kinClient.inbox({ environmentId, input: {} });
-  const chatResult = useAtomValue(chatAtom);
+  // A task-only change reaches the pin and the header's mark, not this view or its messages.
+  const chatResult = useAtomValue(kinChatWithoutTask(chatAtom));
+  const streamDropped = useAtomValue(kinChatTaskDropped(chatAtom));
   const inbox = useAtomValue(inboxAtom);
   const canInterrupt = useAtomValue(kinClient.leadInterrupt.permissionAtom(props.environmentId));
   const ownerLevel = useKinOwnerLevel(props.environmentId);
@@ -424,7 +425,10 @@ export function KinChatView(props: {
   );
   const hasPins = (Option.getOrUndefined(AsyncResult.value(pinsResult))?.pins.length ?? 0) > 0;
   // A task's chat: its task on top, kept current by the chat's stream once it has one.
-  const task = (state._tag === "ready" ? state.chat.value.task : undefined) ?? summary?.task;
+  const taskHeld = summary?.task;
+  const isTaskChat =
+    taskHeld !== undefined || (state._tag === "ready" && state.chat.value.task !== undefined);
+  const dropped = streamDropped ?? kinTaskChatReadOnly(taskHeld);
   const taskZones = useKinPinZones(
     { environmentId: props.environmentId, orgId: pinsOrgId },
     viewer.personId,
@@ -436,7 +440,9 @@ export function KinChatView(props: {
         title={title}
         avatar={avatar}
         face={headerFace}
-        taskState={task?.state ?? null}
+        taskFace={
+          isTaskChat ? <KinChatTaskFace taskAtom={kinChatTaskOf(chatAtom)} held={taskHeld} /> : null
+        }
         tasks={
           tasks ??
           (pairWith === null
@@ -454,15 +460,16 @@ export function KinChatView(props: {
               : () => setProfileOpen(true)
         }
       />
-      {task === undefined ? null : (
+      {isTaskChat ? (
         <KinChatTaskPin
           environmentId={props.environmentId}
           orgId={props.orgId}
-          task={task}
+          taskAtom={kinChatTaskOf(chatAtom)}
+          held={taskHeld}
           names={taskZones}
           now={new Date(nowMs)}
         />
-      )}
+      ) : null}
       {pinsReady ? (
         <KinChatPinsStrip
           environmentId={environmentId}
@@ -567,7 +574,7 @@ export function KinChatView(props: {
           ownsLead={ownedAgentId !== null}
           about={screen.about}
           readOnly={
-            kinTaskChatReadOnly(task)
+            dropped
               ? gt`This task was dropped, so its chat is read only.`
               : !screen.readOnly
                 ? null
@@ -604,7 +611,7 @@ function KinChatHeader(props: {
   readonly avatar: KinAvatarView | null;
   readonly face: KinFace | undefined;
   /** A task's chat shows its task's mark in place of a face. */
-  readonly taskState: KinRecordState | null;
+  readonly taskFace: ReactNode;
   readonly tasks: string | null;
   readonly muted: boolean;
   /** Opens the lead's profile; null for a chat that has none to show. */
@@ -615,8 +622,8 @@ function KinChatHeader(props: {
   const subtitle = props.tasks;
   const identity = (
     <>
-      {props.taskState !== null ? (
-        <KinTaskChatFace state={props.taskState} />
+      {props.taskFace !== null ? (
+        props.taskFace
       ) : props.avatar === null ? null : (
         <KinAvatar avatar={props.avatar} size="header" face={props.face} />
       )}
@@ -720,38 +727,7 @@ const offlineTime = kinWhenFormat("time");
 
 const NO_PRESENCE: ReadonlyArray<KinPresence> = [];
 
-type KinChatFeedProps = Parameters<typeof KinChatFeedView>[0];
-
-const sameExcept = (
-  a: object,
-  b: object,
-  skip: string,
-  inner?: (x: unknown, y: unknown) => boolean,
-) => {
-  const before = a as Record<string, unknown>;
-  const after = b as Record<string, unknown>;
-  const keys = Object.keys(before);
-  return (
-    keys.length === Object.keys(after).length &&
-    keys.every((key) =>
-      key === skip
-        ? (inner?.(before[key], after[key]) ?? true)
-        : Object.is(before[key], after[key]),
-    )
-  );
-};
-
-// A task chat's stream also carries its task, which the pin above the feed draws: a change to it
-// alone leaves the messages as they were, so the list is not drawn again.
-const KinChatFeed = memo(KinChatFeedView, (before: KinChatFeedProps, after: KinChatFeedProps) =>
-  sameExcept(before, after, "chat", (x, y) =>
-    sameExcept(x as object, y as object, "value", (v, w) =>
-      sameExcept(v as object, w as object, "task"),
-    ),
-  ),
-);
-
-function KinChatFeedView(props: {
+function KinChatFeed(props: {
   readonly orgId: string;
   readonly title: string;
   readonly environmentId: EnvironmentId;

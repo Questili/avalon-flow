@@ -27,17 +27,17 @@ const host = vi.hoisted(() => ({
     | null,
 }));
 
-vi.mock(import("@t3tools/client-runtime/kin/kinLive"), async (importOriginal) => {
+// The feed asks whether the main view covers it on every draw, and nothing else does.
+vi.mock(import("./kinChatCovered"), async (importOriginal) => {
   const real = await importOriginal();
   return {
     ...real,
-    kinLatestReadableSeq: (...args: Parameters<typeof real.kinLatestReadableSeq>) => {
+    useKinChatCovered: () => {
       host.feedDraws++;
-      return real.kinLatestReadableSeq(...args);
+      return real.useKinChatCovered();
     },
   };
-});
-// Group chats with agents at work, by chat: who is working, as wake-up ids "w-<agent>".
+}); // Group chats with agents at work, by chat: who is working, as wake-up ids "w-<agent>".
 const WORKING: Readonly<Record<string, ReadonlyArray<string>>> = vi.hoisted(() => ({
   "chat-one": ["agent-ada"],
   "chat-two": ["agent-ada", "agent-finn"],
