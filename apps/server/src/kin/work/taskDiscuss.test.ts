@@ -61,6 +61,8 @@ import * as TasksKeyChat from "../tasksKey/chat.ts";
 import * as TasksKeyTasks from "../tasksKey/tasks.ts";
 import * as OwnerClients from "./ownerClients.ts";
 import * as Deals from "./deals.ts";
+import { KinShell } from "../shell/KinShell.ts";
+import { readableSources } from "../memory/quoteAccess.ts";
 import * as OwnerWork from "./ownerWork.ts";
 import { dealLink } from "./promises.ts";
 import { KinRecords, type Tick } from "./KinRecords.ts";
@@ -2510,4 +2512,85 @@ it.effect("FIX 3: an agent whose person can't see the task can't join its chat",
       );
     }),
   ),
+);
+
+const promiseChatWithZoya = (ctx: Ctx, tag: string) =>
+  Effect.gen(function* () {
+    const byOwner = {
+      actor: { _tag: "person" as const, personId: ctx.rhea.personId },
+      via: "owner" as const,
+    };
+    const make = (originKey: string, fields: object) =>
+      ctx.records
+        .create(ctx.orgId, byOwner, {
+          originKey,
+          title: `Invented: ${originKey}`,
+          owner: { _tag: "person", personId: ctx.rhea.personId },
+          ...fields,
+        })
+        .pipe(Effect.map(({ row }) => row));
+    const client = yield* make(`${tag} client`, { list: "clients" });
+    const deal = yield* Deals.create([ctx.rhea], {
+      orgId: ctx.orgId,
+      party: client.key,
+      title: `Invented ${tag} order`,
+      clientRequestId: `${tag}-deal`,
+    });
+    const promise = yield* make(`${tag} promise`, {
+      owner: { _tag: "person", personId: zoyaId },
+      partyId: client.recordId,
+      category: "obligation",
+      links: [dealLink({ recordId: deal.deal.recordId, key: deal.deal.key })],
+    });
+    const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: promise.key });
+    if (opened._tag !== "chat") return yield* Effect.die("expected the promise's chat");
+    yield* ctx.chats.send(ctx.rhea, {
+      chatId: opened.chat.chatId,
+      body: `Invented: ${tag} terms are agreed`,
+      clientMessageId: `${tag}-terms`,
+    });
+    return { promise, chatId: opened.chat.chatId };
+  });
+
+const zoyaActiveIn = (ctx: Ctx, chatId: KinChatId) =>
+  ctx.sql`SELECT 1 FROM kin_chat_members WHERE org_id = ${ctx.orgId} AND chat_id = ${chatId}
+    AND person_id = ${zoyaId} AND left_at IS NULL`.pipe(Effect.map((rows) => rows.length > 0));
+
+it.effect(
+  "FIX 4: switching Deals off takes out of a promise's chat whoever no longer sees the promise",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { chatId } = yield* promiseChatWithZoya(ctx, "fix4-off");
+        assert.isTrue(yield* zoyaActiveIn(ctx, chatId));
+        const shell = yield* KinShell;
+        const { rev } = yield* shell.get(ctx.orgId);
+        yield* shell.set(ctx.orgId, ctx.rhea.personId, rev, [{ id: "deals", on: false }]);
+        assert.isFalse(yield* zoyaActiveIn(ctx, chatId), "a row left behind by the switch");
+      }),
+    ),
+);
+
+it.effect(
+  "FIX 4: a row left in a task's chat after its person lost sight quotes nothing from it",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { chatId } = yield* promiseChatWithZoya(ctx, "fix4-quote");
+        const [said] = yield* ctx.sql<{ messageId: string }>`SELECT message_id AS "messageId"
+          FROM kin_messages WHERE chat_id = ${chatId} AND body LIKE '%terms are agreed'`;
+        const source = `kin:chat:${chatId}:message:${said!.messageId}`;
+        assert.strictEqual((yield* readableSources(ctx.orgId, zoyaId, [source])).size, 1);
+        // As a switch made before this fix left it: hidden from her, her row still there.
+        yield* ctx.sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_by, set_at)
+          VALUES (${ctx.orgId}, '[{"id":"deals","on":false}]', 1, ${ctx.rhea.personId}, ${NOW})
+          ON CONFLICT (org_id) DO UPDATE SET shell_json = excluded.shell_json`;
+        assert.isTrue(yield* zoyaActiveIn(ctx, chatId));
+        assert.strictEqual(
+          (yield* readableSources(ctx.orgId, zoyaId, [source])).size,
+          0,
+          "the stale row still quotes the promise's chat",
+        );
+      }),
+    ),
 );
