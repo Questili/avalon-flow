@@ -205,7 +205,7 @@ function Playbooks(props: {
   readonly orgId: KinOrgId;
   readonly page: KinAgentPage;
 }) {
-  const { page } = props;
+  const { environmentId, orgId, page } = props;
   const navigation = useNavigation();
   return (
     <>
@@ -234,7 +234,7 @@ function Pause(props: {
   readonly page: KinAgentPage;
   readonly onChanged: () => void;
 }) {
-  const { page } = props;
+  const { environmentId, orgId, page } = props;
   const lead = page.profile;
   const canPause = useAtomValue(kinClient.leadPause.permissionAtom(environmentId));
   const pause = useAtomCommand(kinClient.leadPause, { reportFailure: false });

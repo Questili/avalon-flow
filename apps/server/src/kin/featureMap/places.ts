@@ -592,14 +592,10 @@ export const KIN_PLACES = [
       "menu:New",
       "dialog:New agent"
     ],
-    "phone": [
-      "SettingsKin",
-      "KinAgents",
-      "KinLeadForm"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
@@ -613,13 +609,10 @@ export const KIN_PLACES = [
       "settings",
       "section:Memory"
     ],
-    "phone": [
-      "tab:chats",
-      "KinMemory"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
@@ -638,16 +631,12 @@ export const KIN_PLACES = [
       "scheduled",
       "button:Pause"
     ],
-    "phone": [
-      "tab:chats",
-      "KinScheduled",
-      "KinScheduledItem"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "web",
+      "co_owner": "web",
+      "lead": "web",
+      "member": "web"
     },
     "note": "The sidebar's Scheduled lists Mine, and Everyone's for the owner and co-owners, with today's agent runs used of the cap. An item opens in a sheet with its words and last five runs; its actions are the host's `can`. Items are still made by asking an agent in chat. On the phone it opens from its row on Chats, with Pause, Resume and Delete.",
     "form": false
@@ -662,13 +651,10 @@ export const KIN_PLACES = [
       "settings",
       "section:Standing rules"
     ],
-    "phone": [
-      "SettingsKin",
-      "KinRules"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
@@ -1163,14 +1149,10 @@ export const KIN_PLACES = [
       "menu:Add",
       "dialog:Set a budget"
     ],
-    "phone": [
-      "tab:money",
-      "menu:Add",
-      "KinBudget"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
@@ -1185,14 +1167,10 @@ export const KIN_PLACES = [
       "menu:Add",
       "sheet:Goal"
     ],
-    "phone": [
-      "tab:money",
-      "menu:Add",
-      "KinGoalForm"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
@@ -1520,14 +1498,10 @@ export const KIN_PLACES = [
       "menu:Add",
       "?open"
     ],
-    "phone": [
-      "tab:clients",
-      "button:Import a file",
-      "KinImport"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
@@ -1564,9 +1538,7 @@ export const KIN_PLACES = [
       "settings",
       "section:Deals"
     ],
-    "phone": [
-      "KinDealStages"
-    ],
+    "phone": [],
     "roles": {
       "owner": "web",
       "co_owner": "web",
@@ -1583,13 +1555,10 @@ export const KIN_PLACES = [
       "settings",
       "section:Deals"
     ],
-    "phone": [
-      "SettingsKin",
-      "KinDealStages"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
@@ -1611,13 +1580,10 @@ export const KIN_PLACES = [
       "settings",
       "section:Sections"
     ],
-    "phone": [
-      "SettingsKin",
-      "KinSections"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
@@ -1907,14 +1873,10 @@ export const KIN_PLACES = [
       "dialog:List settings",
       "button:The team works on this list"
     ],
-    "phone": [
-      "tab:docs",
-      "KinList",
-      "KinListSettings"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
@@ -1950,13 +1912,10 @@ export const KIN_PLACES = [
       "settings",
       "section:Company details"
     ],
-    "phone": [
-      "SettingsKin",
-      "KinCompany"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
@@ -1996,14 +1955,10 @@ export const KIN_PLACES = [
       "section:What agents do with company mail",
       "dialog:Add bank alert address"
     ],
-    "phone": [
-      "SettingsKin",
-      "KinCompany",
-      "KinBankSenderAdd"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
@@ -2019,14 +1974,10 @@ export const KIN_PLACES = [
       "section:What agents do with company mail",
       "dialog:Add a billing sender"
     ],
-    "phone": [
-      "SettingsKin",
-      "KinCompany",
-      "KinBillSenderAdd"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
@@ -2040,13 +1991,10 @@ export const KIN_PLACES = [
       "settings",
       "section:Developer"
     ],
-    "phone": [
-      "SettingsKin",
-      "KinDeveloper"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
@@ -2060,13 +2008,10 @@ export const KIN_PLACES = [
       "settings",
       "section:Avalon Flow's computer"
     ],
-    "phone": [
-      "SettingsKin",
-      "KinHost"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
@@ -2160,14 +2105,10 @@ export const KIN_PLACES = [
       "section:Check-ins",
       "sheet:Add check-in"
     ],
-    "phone": [
-      "SettingsKin",
-      "section:Briefs",
-      "KinCheckInForm"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
@@ -2182,13 +2123,9 @@ export const KIN_PLACES = [
       "section:Briefs",
       "dialog:Morning brief"
     ],
-    "phone": [
-      "SettingsKin",
-      "section:Briefs",
-      "KinBriefForm"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
+      "owner": "web",
       "co_owner": "none",
       "lead": "none",
       "member": "none"
@@ -2203,15 +2140,12 @@ export const KIN_PLACES = [
       "settings",
       "section:What Avalon Flow checked"
     ],
-    "phone": [
-      "SettingsKin",
-      "KinWatchLog"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "web",
+      "co_owner": "web",
+      "lead": "web",
+      "member": "web"
     },
     "note": "The line sits under a watched record's header (invoices and other entries, tasks, clients, deals, docs) with Look now, Stop watching or Watch again, and opens the log too. A teammate sees only watches on their own things, never money; their log says when there are none. The log shows today in full; Earlier adds each day before as one counted row that opens in place. When Avalon Flow's computer doesn't answer, the last list this device had stays, with when it is from and Try again.",
     "form": false
@@ -2223,10 +2157,7 @@ export const KIN_PLACES = [
       "settings",
       "section:Connections"
     ],
-    "phone": [
-      "KinConnections",
-      "KinConnection"
-    ],
+    "phone": [],
     "roles": {
       "owner": "web",
       "co_owner": "web",
@@ -2245,14 +2176,10 @@ export const KIN_PLACES = [
       "section:What agents do with company mail",
       "section:Mail rules"
     ],
-    "phone": [
-      "SettingsKin",
-      "KinMailRules",
-      "KinMailRule"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
@@ -2271,15 +2198,12 @@ export const KIN_PLACES = [
       "section:Connections",
       "section:Your own mail"
     ],
-    "phone": [
-      "SettingsKin",
-      "KinMyMailbox"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "owner": "web",
+      "co_owner": "web",
+      "lead": "web",
+      "member": "web"
     },
     "note": "Anyone connects their own Google or Microsoft mail; the sales agent drafts their due follow-ups from it in their own chat, and only they confirm a send. The owner level sees whose address is connected and can disconnect it, never what is in it.",
     "form": false
@@ -2292,10 +2216,7 @@ export const KIN_PLACES = [
       "section:Connections",
       "section:Social accounts"
     ],
-    "phone": [
-      "KinConnections",
-      "KinConnectionService"
-    ],
+    "phone": [],
     "roles": {
       "owner": "web",
       "co_owner": "web",
@@ -2313,14 +2234,10 @@ export const KIN_PLACES = [
       "section:Connections",
       "section:Pictures"
     ],
-    "phone": [
-      "SettingsKin",
-      "KinConnections",
-      "KinConnectionService"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
@@ -2336,11 +2253,7 @@ export const KIN_PLACES = [
       "section:Social accounts",
       "dialog:Connect social accounts"
     ],
-    "phone": [
-      "KinConnections",
-      "KinConnectionService",
-      "KinSocialConnect"
-    ],
+    "phone": [],
     "roles": {
       "owner": "web",
       "co_owner": "web",
@@ -2359,11 +2272,7 @@ export const KIN_PLACES = [
       "section:Social accounts",
       "button:Send a connect link"
     ],
-    "phone": [
-      "KinConnections",
-      "KinConnectionService",
-      "KinSocialLink"
-    ],
+    "phone": [],
     "roles": {
       "owner": "web",
       "co_owner": "web",
@@ -2386,10 +2295,7 @@ export const KIN_PLACES = [
       "section:Company mail",
       "button:Add company mail"
     ],
-    "phone": [
-      "KinConnections",
-      "KinConnectionAdd"
-    ],
+    "phone": [],
     "roles": {
       "owner": "web",
       "co_owner": "web",
@@ -2429,11 +2335,7 @@ export const KIN_PLACES = [
       "section:Connections",
       "dialog:Rename service"
     ],
-    "phone": [
-      "KinConnections",
-      "KinConnection",
-      "KinConnectionEdit"
-    ],
+    "phone": [],
     "roles": {
       "owner": "web",
       "co_owner": "web",
@@ -2451,11 +2353,7 @@ export const KIN_PLACES = [
       "section:Connections",
       "dialog:Connect GitHub"
     ],
-    "phone": [
-      "KinConnections",
-      "KinConnectionService",
-      "KinGitHubConnect"
-    ],
+    "phone": [],
     "roles": {
       "owner": "web",
       "co_owner": "web",
@@ -2543,14 +2441,10 @@ export const KIN_PLACES = [
       "section:Team",
       "dialog:Add teammate"
     ],
-    "phone": [
-      "SettingsKin",
-      "KinTeam",
-      "KinInvite"
-    ],
+    "phone": [],
     "roles": {
-      "owner": "both",
-      "co_owner": "both",
+      "owner": "web",
+      "co_owner": "web",
       "lead": "none",
       "member": "none"
     },
