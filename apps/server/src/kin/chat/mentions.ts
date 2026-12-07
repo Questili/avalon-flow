@@ -14,7 +14,8 @@ const WORD_CHAR = /[\p{L}\p{N}_]/u;
 /**
  * Parses `@Name` mentions from `body` against `candidates`, matching longest names first at any
  * overlapping span (so `@Growth lead` never also matches `Growth`), case-insensitively, outside
- * code blocks, markdown links, and URLs. Returns unique member IDs ordered by first appearance.
+ * code blocks, markdown links, and URLs. When multiple members share the exact matched name, every
+ * matching member is named deterministically. Returns unique member IDs ordered by first appearance.
  */
 export function parseMentions(
   body: string,
@@ -23,14 +24,25 @@ export function parseMentions(
   if (!body.includes("@") || candidates.length === 0) return [];
   const text = linkableText(body);
   const lower = text.toLowerCase();
-  const sorted = candidates
-    .map((candidate) => ({ memberId: candidate.memberId, name: candidate.name.trim() }))
-    .filter((candidate) => candidate.name.length > 0)
-    .toSorted((a, b) => b.name.length - a.name.length || a.memberId.localeCompare(b.memberId));
+  const byName = new Map<string, Array<KinMemberId>>();
+  for (const candidate of candidates) {
+    const key = candidate.name.trim().toLowerCase();
+    if (key.length === 0) continue;
+    const group = byName.get(key);
+    if (group === undefined) {
+      byName.set(key, [candidate.memberId]);
+    } else if (!group.includes(candidate.memberId)) {
+      group.push(candidate.memberId);
+    }
+  }
+  const groups = [...byName.entries()].toSorted(
+    ([a], [b]) => b.length - a.length || a.localeCompare(b),
+  );
   const taken: Array<readonly [number, number]> = [];
-  const matches: Array<{ readonly at: number; readonly memberId: KinMemberId }> = [];
-  for (const candidate of sorted) {
-    const needle = `@${candidate.name.toLowerCase()}`;
+  const matches: Array<{ readonly at: number; readonly memberIds: ReadonlyArray<KinMemberId> }> =
+    [];
+  for (const [name, memberIds] of groups) {
+    const needle = `@${name}`;
     for (let at = lower.indexOf(needle); at !== -1; at = lower.indexOf(needle, at + 1)) {
       const end = at + needle.length;
       const beforeOk = at === 0 || !WORD_CHAR.test(text[at - 1]!);
@@ -38,13 +50,15 @@ export function parseMentions(
       if (!beforeOk || !afterOk) continue;
       if (!taken.every(([from, to]) => end <= from || at >= to)) continue;
       taken.push([at, end]);
-      matches.push({ at, memberId: candidate.memberId });
+      matches.push({ at, memberIds });
     }
   }
   matches.sort((a, b) => a.at - b.at);
   const ordered: Array<KinMemberId> = [];
   for (const match of matches) {
-    if (!ordered.includes(match.memberId)) ordered.push(match.memberId);
+    for (const memberId of match.memberIds) {
+      if (!ordered.includes(memberId)) ordered.push(memberId);
+    }
   }
   return ordered;
 }
@@ -81,7 +95,7 @@ export const mentionsInChat = Effect.fn("KinMentions.inChat")(function* (
     WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId} AND m.left_at IS NULL
       AND ((m.principal_kind = 'agent' AND a.agent_id IS NOT NULL AND a.retired_at IS NULL)
         OR (m.principal_kind = 'person' AND p.person_id IS NOT NULL AND p.removed_at IS NULL))
-    ORDER BY m.member_id`;
+    ORDER BY m.joined_at, CASE m.principal_kind WHEN 'agent' THEN 0 ELSE 1 END, m.member_id`;
   const candidates: Array<MentionCandidate> = [];
   for (const row of rows) {
     const memberId = KinMemberId.make(row.memberId);

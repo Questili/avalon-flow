@@ -2301,3 +2301,93 @@ it.effect(
       assert.deepStrictEqual(yield* wokenFor(pingGrowth.messageId), ["growth"]);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "ambiguous @Name names every matching member, wakes a named agent even without default answerer, and a fuller form picks only one",
+  () =>
+    Effect.gen(function* () {
+      const { repo, groups, owner, orgId, tech, priya, sam, lead, say, events } = yield* seed;
+      const sam2 = KinPersonId.make("sam-2");
+      yield* repo.insertPerson({
+        orgId,
+        personId: sam2,
+        handle: "sam_lee",
+        displayName: "Sam",
+        githubLogin: null,
+        createdAt: at,
+      });
+      const samPatel = KinPersonId.make("sam-patel");
+      yield* repo.insertPerson({
+        orgId,
+        personId: samPatel,
+        handle: "sam_patel",
+        displayName: "Sam Patel",
+        githubLogin: null,
+        createdAt: at,
+      });
+      // Two people named Sam plus a fuller-name Sam Patel.
+      const twoSams = yield* groups.create([owner], {
+        orgId,
+        title: "Two Sams",
+        agentIds: [],
+        personIds: [sam.personId, sam2, samPatel],
+      });
+      const samMembers = (yield* groups.members([owner], { chatId: twoSams.chatId })).members;
+      const memberIdOfPerson = (personId: KinPersonId) =>
+        samMembers.find((m) => m.principal._tag === "person" && m.principal.personId === personId)!
+          .memberId;
+
+      const askBothSams = yield* say(owner, twoSams.chatId, "@Sam can you check the stock?");
+      assert.deepStrictEqual(
+        [...askBothSams.mentions].toSorted(),
+        [memberIdOfPerson(sam.personId), memberIdOfPerson(sam2)].toSorted(),
+      );
+      // A fuller form (full name or distinguishing handle) names only the matching member.
+      const askFullName = yield* say(owner, twoSams.chatId, "@Sam Patel can you check?");
+      assert.deepStrictEqual(askFullName.mentions, [memberIdOfPerson(samPatel)]);
+      const askHandle = yield* say(owner, twoSams.chatId, "@sam_lee can you check?");
+      assert.deepStrictEqual(askHandle.mentions, [memberIdOfPerson(sam2)]);
+
+      // Agent and person both named Priya in a group whose default answerer is Tech lead
+      // (and again in a group with no default answerer): @Priya names BOTH, and agent Priya
+      // wakes because it was named (never as default answerer, and Tech lead does not wake).
+      const agentPriya = yield* lead("agent-priya", "Priya");
+      const withDefault = yield* groups.create([owner], {
+        orgId,
+        title: "Shared Priya with default",
+        agentIds: [tech, agentPriya],
+        leadAgentId: tech,
+        personIds: [priya.personId],
+      });
+      const priyaMembers = (yield* groups.members([owner], { chatId: withDefault.chatId })).members;
+      const agentPriyaMember = priyaMembers.find(
+        (m) => m.principal._tag === "agent" && m.principal.agentId === agentPriya,
+      )!.memberId;
+      const personPriyaMember = priyaMembers.find(
+        (m) => m.principal._tag === "person" && m.principal.personId === priya.personId,
+      )!.memberId;
+      const askPriya = yield* say(owner, withDefault.chatId, "@Priya please look");
+      assert.deepStrictEqual(
+        [...askPriya.mentions].toSorted(),
+        [agentPriyaMember, personPriyaMember].toSorted(),
+      );
+      const wokenWithDefault = (yield* events)
+        .filter((row) => row.messageId === askPriya.messageId)
+        .map((row) => row.agentId);
+      assert.deepStrictEqual(wokenWithDefault, [agentPriya]);
+
+      const noDefault = yield* groups.create([owner], {
+        orgId,
+        title: "Shared Priya no default",
+        agentIds: [agentPriya],
+        leadAgentId: null,
+        personIds: [priya.personId],
+      });
+      const askPriyaNoDefault = yield* say(owner, noDefault.chatId, "@Priya please look");
+      assert.strictEqual(askPriyaNoDefault.mentions.length, 2);
+      const wokenNoDefault = (yield* events)
+        .filter((row) => row.messageId === askPriyaNoDefault.messageId)
+        .map((row) => row.agentId);
+      assert.deepStrictEqual(wokenNoDefault, [agentPriya]);
+    }).pipe(Effect.provide(layer)),
+);

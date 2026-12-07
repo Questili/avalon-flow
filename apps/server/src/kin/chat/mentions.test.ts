@@ -34,4 +34,17 @@ describe("parseMentions", () => {
       m("growth-lead"),
     ]);
   });
+
+  it("names every matching member when a name is shared, while a fuller form names only its match", () => {
+    const shared = [
+      { memberId: m("z-sam-1"), name: "Sam" },
+      { memberId: m("z-sam-1"), name: "Sam Patel" },
+      { memberId: m("a-sam-2"), name: "Sam" },
+      { memberId: m("a-sam-2"), name: "Sam Lee" },
+    ];
+    // Preserves candidate order rather than silently picking one winner by member ID order.
+    expect(parseMentions("@Sam can you check?", shared)).toEqual([m("z-sam-1"), m("a-sam-2")]);
+    expect(parseMentions("@Sam Patel can you check?", shared)).toEqual([m("z-sam-1")]);
+    expect(parseMentions("@Sam Lee can you check?", shared)).toEqual([m("a-sam-2")]);
+  });
 });
