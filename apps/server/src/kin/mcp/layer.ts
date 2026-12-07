@@ -23,6 +23,7 @@ import * as DreamSession from "../dreaming/DreamSession.ts";
 import * as AgentSession from "../lead/AgentSession.ts";
 import * as KinLead from "../lead/layer.ts";
 import * as KinFilesReadMcp from "../files/mcp/readHandlers.ts";
+import * as KinFilesSaveMcp from "../files/mcp/saveHandler.ts";
 import { KinFiles } from "../files/KinFiles.ts";
 import * as DevClock from "../DevClock.ts";
 import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
@@ -260,7 +261,7 @@ export const transport = (base: typeof McpHttpServer.layer) =>
             fenceT3Schedules(McpHttpServer.layerTools),
             registration,
             Context.get(kin.services.value, KinFiles).on
-              ? KinFilesReadMcp.registration.pipe(
+              ? Layer.mergeAll(KinFilesReadMcp.registration, KinFilesSaveMcp.registration).pipe(
                   Layer.provide(Layer.succeedContext(kin.services.value)),
                 )
               : Layer.empty,

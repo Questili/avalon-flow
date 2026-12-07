@@ -151,6 +151,7 @@ import { PRESETS } from "../../apps/server/src/kin/work/registers.ts";
 import { KinWorkToolkit } from "../../apps/server/src/kin/work/mcp/tools.ts";
 import { findPlaces, KinPlaceToolkit } from "../../apps/server/src/kin/featureMap/placeTool.ts";
 import { KinFilesReadToolkit } from "../../apps/server/src/kin/files/mcp/readTools.ts";
+import { KinFilesSaveToolkit } from "../../apps/server/src/kin/files/mcp/saveTool.ts";
 import { KinDocsToolkit } from "../../apps/server/src/kin/work/mcp/docTools.ts";
 import { KinDocumentToolkit } from "../../apps/server/src/kin/gendocs/mcp.ts";
 import { KinPictureToolkit } from "../../apps/server/src/kin/pictures/mcp.ts";
@@ -326,6 +327,7 @@ export const KIN_TOOLKITS = [
   KinBillToolkit,
   KinDocsToolkit,
   KinFilesReadToolkit,
+  KinFilesSaveToolkit,
   KinDocumentToolkit,
   KinPictureToolkit,
   KinConnectionsToolkit,
@@ -364,6 +366,7 @@ const LEAD = names(
   KinBillToolkit,
   KinDocsToolkit,
   KinFilesReadToolkit,
+  KinFilesSaveToolkit,
   KinDocumentToolkit,
   KinPictureToolkit,
   KinPulseToolkit,
@@ -371,7 +374,7 @@ const LEAD = names(
   KinSalesToolkit,
 );
 const SOCIAL = names(KinSocialToolkit);
-const FILES = names(KinFilesReadToolkit);
+const FILES = names(KinFilesReadToolkit, KinFilesSaveToolkit);
 const ANY_KIN = names(
   KinChatToolkit,
   KinLeadToolkit,
@@ -379,6 +382,7 @@ const ANY_KIN = names(
   KinPlaceToolkit,
   KinDocsToolkit,
   KinFilesReadToolkit,
+  KinFilesSaveToolkit,
   KinDocumentToolkit,
   KinPictureToolkit,
   KinPulseToolkit,
