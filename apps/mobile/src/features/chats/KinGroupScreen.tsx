@@ -42,6 +42,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -70,6 +71,7 @@ import { useKinIsOwnerLevel } from "./state/kinChatOnly";
 import { KinWorkToggleRow } from "./components/KinWorkPieces";
 
 type KinGroupConfirm = {
+  readonly kind: "clear" | "delete";
   readonly title: string;
   readonly message: string;
   readonly confirmText: string;
@@ -184,6 +186,7 @@ function KinGroupDetails(props: {
   readonly retiredAgents: ReadonlySet<string> | undefined;
   readonly onChanged: () => void;
 }) {
+  const gt = useGT();
   const navigation = useNavigation();
   const { environmentId, orgId, group, personId } = props;
   const { chatId } = group.chat;
@@ -278,40 +281,52 @@ function KinGroupDetails(props: {
         ),
     });
 
-  // The confirm says what a doc keeps, so it opens once the host has said.
-  const askClear = () =>
-    void preview({ environmentId, input: { chatId, preview: true } }).then((asked) =>
-      setConfirming({
-        title: KIN_CLEAR_CHAT_TITLE,
-        message: kinClearChatBody(
-          "group",
-          AsyncResult.isSuccess(asked) ? asked.value.keptFiles : undefined,
-          "unknown",
+  // The confirm says what a doc keeps, so it opens once the host has said. While it asks, the
+  // rows are busy, so Delete can't open first and be replaced by this answer.
+  const askClear = async () => {
+    if (busy !== null) return;
+    setBusy("clear");
+    setProblem(null);
+    const asked = await preview({ environmentId, input: { chatId, preview: true } });
+    setBusy(null);
+    if (!AsyncResult.isSuccess(asked)) {
+      setProblem(
+        kinGroupProblem(
+          AsyncResult.isFailure(asked) ? squashAtomCommandFailure(asked) : null,
+          "clear this chat",
         ),
-        confirmText: KIN_CLEAR_CHAT_ACTION,
-        onConfirm: () => {
-          let kept: number | undefined;
-          void change("clear", "clear this chat", () =>
-            clear({ environmentId, input: { chatId } }).then((result) => {
-              if (AsyncResult.isSuccess(result)) kept = result.value.keptFiles;
-              return result;
-            }),
-          ).then((done) => {
-            if (!done) return;
-            // The chat behind this screen is empty; only files a doc kept need saying.
-            const line = kinClearChatKept(kept);
-            if (line !== null) Dialog.alert(KIN_CLEAR_CHAT_DONE, line);
-            navigation.goBack();
-          });
-        },
-      }),
-    );
+      );
+      return;
+    }
+    setConfirming({
+      kind: "clear",
+      title: KIN_CLEAR_CHAT_TITLE,
+      message: kinClearChatBody("group", asked.value.keptFiles, "unknown"),
+      confirmText: KIN_CLEAR_CHAT_ACTION,
+      onConfirm: () => {
+        let kept: number | undefined;
+        void change("clear", "clear this chat", () =>
+          clear({ environmentId, input: { chatId } }).then((result) => {
+            if (AsyncResult.isSuccess(result)) kept = result.value.keptFiles;
+            return result;
+          }),
+        ).then((done) => {
+          if (!done) return;
+          // The chat behind this screen is empty; only files a doc kept need saying.
+          const line = kinClearChatKept(kept);
+          if (line !== null) Dialog.alert(KIN_CLEAR_CHAT_DONE, line);
+          navigation.goBack();
+        });
+      },
+    });
+  };
 
   const askDelete = () =>
     setConfirming({
-      title: `Delete ${title}?`,
+      kind: "delete",
+      title: gt`Delete ${{ title }}?`,
       message: KIN_GROUP_FORM.closeDetail,
-      confirmText: "Delete group",
+      confirmText: gt`Delete group`,
       onConfirm: () =>
         void change("delete", "delete this group", () =>
           deleteGroup({ environmentId, input: { chatId } }),
@@ -436,7 +451,7 @@ function KinGroupDetails(props: {
           ) : null}
         </ListSection>
       ) : null}
-      {canChange && confirming !== null ? (
+      {canChange && confirming !== null && (confirming.kind === "delete" || canClear) ? (
         <KinInlineConfirm
           {...confirming}
           onConfirm={() => {
@@ -463,7 +478,7 @@ function KinGroupDetails(props: {
                 tone="danger"
                 loading={busy === "clear"}
                 disabled={busy !== null}
-                onPress={askClear}
+                onPress={() => void askClear()}
               />
             </View>
           ) : null}

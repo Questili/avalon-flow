@@ -15,10 +15,15 @@ import { describe, expect, it, vi } from "vite-plus/test";
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
 const { state, box, label } = vi.hoisted(() => ({
-  state: { group: null as unknown, ownerLevel: true, personId: "cole" },
+  state: {
+    group: null as unknown,
+    ownerLevel: true,
+    personId: "cole",
+    commands: {} as Record<string, (input: unknown) => Promise<unknown>>,
+  },
   box: ({ children }: Props) => <div>{children}</div>,
-  label: ({ label: text, onPress }: Props) => (
-    <button type="button" onClick={onPress as () => void}>
+  label: ({ label: text, onPress, disabled }: Props) => (
+    <button type="button" disabled={disabled === true} onClick={onPress as () => void}>
       {String(text)}
     </button>
   ),
@@ -41,7 +46,7 @@ vi.mock("./state/kinClient", () => ({
     { chatMembers: () => ({ read: "members" }) },
     {
       get: (target, key) =>
-        key === "chatMembers" ? target.chatMembers : { permissionAtom: () => ({}) },
+        key === "chatMembers" ? target.chatMembers : { name: key, permissionAtom: () => ({}) },
     },
   ),
 }));
@@ -62,7 +67,10 @@ vi.mock("./state/kinHome", () => ({ kinListRoute: () => null }));
 vi.mock("./state/kinChatStack", () => ({ kinStackWithoutChat: () => null }));
 vi.mock("../../lib/root-stack-reset", () => ({ resetRootStack: () => {} }));
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: { refresh: () => {} } }));
-vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => async () => null }));
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: (command: { readonly name?: string }) => (input: unknown) =>
+    state.commands[command.name ?? ""]?.(input) ?? Promise.resolve(null),
+}));
 vi.mock("../../components/ui/AppBar", () => ({ AppBar: () => null }));
 vi.mock("../../components/ui/AppText", () => ({ AppText: box }));
 vi.mock("../../components/ui/Button", () => ({
@@ -74,7 +82,9 @@ vi.mock("../../components/ui/Button", () => ({
 }));
 vi.mock("../../components/ui/Dialog", () => ({}));
 vi.mock("../../components/ui/EmptyState", () => ({ EmptyState: () => null }));
-vi.mock("../../components/ui/ErrorBanner", () => ({ ErrorBanner: () => null }));
+vi.mock("../../components/ui/ErrorBanner", () => ({
+  ErrorBanner: ({ message }: Props) => <div>{String(message)}</div>,
+}));
 vi.mock("../../components/ui/ListActionRow", () => ({ ListActionRow: label }));
 vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: label }));
 vi.mock("../../components/ui/ListRowLayout", () => ({
@@ -93,6 +103,9 @@ vi.mock("../settings/components/SettingsRow", () => ({ SettingsRow: () => null }
 vi.mock("./components/KinAvatar", () => ({ KinAvatar: () => null }));
 vi.mock("./components/KinScreenState", () => ({ KinLoading: () => null }));
 vi.mock("./components/KinWorkPieces", () => ({ KinWorkToggleRow: () => null }));
+
+import { AsyncResult } from "effect/reactivity";
+import * as Cause from "effect/Cause";
 
 import { KinGroupScreen } from "./KinGroupScreen";
 
@@ -219,5 +232,62 @@ describe("the phone's group details, deleting", () => {
       "Rename group",
     );
     await act(async () => root.unmount());
+  });
+});
+
+describe("the phone's group details, clearing", () => {
+  const open = async () => {
+    state.group = group(true);
+    state.personId = "ana";
+    state.ownerLevel = true;
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <KinGroupScreen
+          route={
+            {
+              params: { environmentId: "env-1", orgId: "org-1", chatId: "chat-launch" },
+            } as never
+          }
+        />,
+      ),
+    );
+    const button = (text: string) =>
+      [...host.querySelectorAll("button")].find((each) => each.textContent === text);
+    return {
+      host,
+      button,
+      press: (text: string) => act(async () => button(text)!.click()),
+      [Symbol.asyncDispose]: () => act(async () => root.unmount()),
+    };
+  };
+
+  it("keeps Delete group shut while it asks what Clear would keep, then opens Clear's warning", async () => {
+    let answer: (value: unknown) => void = () => {};
+    state.commands = {
+      clearPreview: () => new Promise((resolve) => (answer = resolve)),
+    };
+    await using screen = await open();
+    await screen.press("Clear chat");
+    expect(screen.button("Delete group")?.disabled).toBe(true);
+    expect(screen.button("Rename group")?.disabled).toBe(true);
+    await act(async () => answer(AsyncResult.success({ keptFiles: 0 })));
+    expect(screen.host.textContent).toContain("Clear this chat?");
+    expect(screen.button("Delete group")).toBeUndefined();
+    await screen.press("Cancel");
+    expect(screen.host.textContent).not.toContain("Clear this chat?");
+    expect(screen.button("Delete group")?.disabled).toBe(false);
+  });
+
+  it("offers no Clear warning when the host refused to say what clearing keeps", async () => {
+    state.commands = {
+      clearPreview: async () => AsyncResult.failure(Cause.fail(new Error("refused"))),
+    };
+    await using screen = await open();
+    await screen.press("Clear chat");
+    expect(screen.host.textContent).not.toContain("Clear this chat?");
+    expect(screen.button("Clear chat")?.disabled).toBe(false);
+    expect(screen.host.textContent).toMatch(/clear this chat/i);
   });
 });
