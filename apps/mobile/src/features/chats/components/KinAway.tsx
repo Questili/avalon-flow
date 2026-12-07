@@ -263,7 +263,7 @@ export function KinHandOverRow(props: {
   );
 }
 
-function KinHandOverSheet(props: {
+export function KinHandOverSheet(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly from: KinWorkPrincipal;
