@@ -194,7 +194,8 @@ import {
   KIN_LAND_MARK_MS,
   KIN_SCROLL_TO_END_LABEL,
   kinChatFeedView,
-  kinRecentSince,
+  kinRecentCut,
+  type KinRecentCut,
   kinChatReads,
   kinChatScreen,
   type KinChatRow,
@@ -776,6 +777,9 @@ function KinChatFeed(props: {
     heldLine?.upTo ?? kinLatestReadableSeq(live.messages, live.presence),
   );
   if (newLine !== heldLine) setHeldLine(newLine);
+  const [heldCut, setHeldCut] = useState<KinRecentCut | null>(null);
+  const recentCut = kinRecentCut(heldCut, dayStart, live.messages);
+  if (recentCut !== heldCut) setHeldCut(recentCut);
   const feed = kinChatFeedView({
     chatId: props.chatId,
     live,
@@ -798,7 +802,8 @@ function KinChatFeed(props: {
     newLine,
     waiting: props.waiting,
     linkedInWords: kinLinkedInWords,
-    recentSince: allHeld ? null : kinRecentSince(dayStart),
+    recentSince: allHeld ? null : (recentCut?.since ?? null),
+    recentUpTo: recentCut?.upTo ?? null,
   });
   const { streamed, widgets, pending, rows, display, landIndex, openRow, followsEnd, unseen } =
     feed;

@@ -28,6 +28,7 @@ import {
   kinChatFeedView,
   kinChatReads,
   kinChatScreen,
+  kinRecentCut,
   kinRecentHidden,
   kinRecentSince,
 } from "./kinChatScreen.ts";
@@ -588,6 +589,41 @@ describe("a chat's first view: today and yesterday", () => {
     const week = dated([at(4, 9), at(3, 9), at(2, 9), at(0, 8)]);
     expect(kinRecentHidden(week, since, null)).toBe(3);
     expect(kinRecentHidden(week, since, week[1]!.seq)).toBe(1);
+  });
+
+  it("keeps a quiet chat's last day on screen when a message arrives today", () => {
+    const quiet = dated([at(9, 9), at(5, 9), at(5, 15)]);
+    const opened = kinRecentCut(null, today, quiet);
+    const replied = dated([at(9, 9), at(5, 9), at(5, 15), at(0, 10)]);
+    const view = feed({
+      live: { ...emptyKinChat, messages: replied },
+      recentSince: opened!.since,
+      recentUpTo: opened!.upTo,
+    });
+    expect(view.hiddenEarlier).toBe(1);
+    // Without the cut held at open, the reply would hide the day the reader was answering.
+    expect(kinRecentHidden(replied, opened!.since, null)).toBe(3);
+  });
+
+  it("keeps the same messages on screen when midnight passes while the chat is open", () => {
+    const week = dated([at(4, 9), at(3, 9), at(1, 9), at(0, 8)]);
+    const opened = kinRecentCut(null, today, week);
+    const tomorrow = new Date(2026, 10, 24);
+    expect(kinRecentCut(opened, tomorrow, week)).toBe(opened);
+    const before = feed({
+      live: { ...emptyKinChat, messages: week },
+      recentSince: opened!.since,
+      recentUpTo: opened!.upTo,
+    }).hiddenEarlier;
+    expect(before).toBe(2);
+    const held = kinRecentCut(opened, tomorrow, week)!;
+    expect(kinRecentHidden(week, held.since, null, held.upTo)).toBe(before);
+    // Cut afresh from tomorrow, yesterday's message would vanish mid-read.
+    expect(kinRecentHidden(week, kinRecentSince(tomorrow), null)).toBe(3);
+  });
+
+  it("takes the cut only once the chat holds messages", () => {
+    expect(kinRecentCut(null, today, [])).toBeNull();
   });
 
   it("shows everything held when the chat opens on a message, so paging back can reach it", () => {

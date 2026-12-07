@@ -244,7 +244,26 @@ type KinChatFeedInput = {
    * earlier activity". Absent or null shows everything held.
    */
   readonly recentSince?: number | null;
+  /** The last seq held when the chat opened (`kinRecentCut`): later messages never move the cut. */
+  readonly recentUpTo?: number | null;
 };
+
+/** Where a chat's first view was cut when it opened. */
+export type KinRecentCut = { readonly since: number; readonly upTo: number };
+
+/**
+ * The cut a chat keeps while it is open: taken once its first messages are held, so a reply in a
+ * quiet chat, or midnight passing, never hides what the reader was looking at.
+ */
+export function kinRecentCut(
+  held: KinRecentCut | null,
+  dayStart: Date,
+  messages: ReadonlyArray<Pick<KinMessage, "seq">>,
+): KinRecentCut | null {
+  if (held !== null) return held;
+  const last = messages.at(-1);
+  return last === undefined ? null : { since: kinRecentSince(dayStart), upTo: last.seq };
+}
 
 /** The start of yesterday, local time: a chat opens on today's and yesterday's messages. */
 export function kinRecentSince(dayStart: Date): number {
@@ -256,14 +275,16 @@ export function kinRecentSince(dayStart: Date): number {
 /**
  * How many of `messages` (oldest first) wait behind "Load earlier activity": those before
  * `since`, or, when none is that recent, before the last day that has any, so a quiet chat never
- * opens empty. The first unread message (`keepSeq`) always shows.
+ * opens empty. The last day is read up to `upTo` (the last seq held at open), so newer messages
+ * don't move it. The first unread message (`keepSeq`) always shows.
  */
 export function kinRecentHidden(
   messages: ReadonlyArray<Pick<KinMessage, "seq" | "createdAt">>,
   since: number,
   keepSeq: number | null,
+  upTo: number | null = null,
 ): number {
-  const last = messages.at(-1);
+  const last = messages.findLast((message) => upTo === null || message.seq <= upTo);
   if (last === undefined) return 0;
   const lastDay = new Date(last.createdAt);
   lastDay.setHours(0, 0, 0, 0);
@@ -354,6 +375,7 @@ export function kinChatFeedRows(input: KinChatFeedInput) {
           visibleMessages,
           input.recentSince,
           kinNewLineSeq(visibleMessages, input.newLine ?? null, input.viewer.personId),
+          input.recentUpTo ?? null,
         );
   const recentMessages =
     hiddenEarlier === 0 ? visibleMessages : visibleMessages.slice(hiddenEarlier);
