@@ -203,7 +203,7 @@ export const ownerSessionWake = Effect.fn("KinSessionAudience.ownerWake")(functi
           AND substr(t.thread_id, 1, ${OWNER_CHAT_THREAD_PREFIX.length}) = ${OWNER_CHAT_THREAD_PREFIX}) THEN 1
       WHEN (${scope.direct} OR json_extract(e.json, '$.chatId') = ${chatId})
         AND ((json_extract(e.json, '$.provenance._tag') = 'system' AND
-          (e.tag IN ('pulse', 'routine', 'watchdog', 'resume', 'action.resolved')
+          (e.tag IN ('pulse', 'routine', 'watchdog', 'action.resolved')
             OR (e.tag = 'deferral.due' AND json_type(e.json, '$.subject.answered') IS NULL)
             OR (e.tag = 'github' AND COALESCE(json_extract(e.json, '$.askedBy'), ${scope.owner}) = ${scope.owner})))
           OR (e.tag = 'record.changed' AND json_extract(e.json, '$.provenance._tag') = 'human'

@@ -296,7 +296,7 @@ export const dismissChoice = Effect.fn("KinCardAnswers.dismiss")(function* (
   const sql = yield* SqlClient.SqlClient;
   const card = { orgId: input.orgId, widgetId: input.widget.widgetId, personId: input.personId };
   const question = input.undo
-    ? yield* undismissQuestion({ ...card, dismissedAt: input.dismissedAt, now: input.now })
+    ? yield* undismissQuestion({ ...card, dismissedAt: input.dismissedAt })
     : yield* dismissQuestion({ ...card, now: input.now });
   if (question === undefined) return;
   const records = yield* KinRecords;

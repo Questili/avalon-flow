@@ -69,7 +69,6 @@ import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { feedTurn } from "../numbers/feeds.ts";
 import { ghApiLayer, KinGitHubApi } from "../github/GitHubWatch.ts";
 import { askedReviewMayStart } from "../github/reviewAsk.ts";
-import { reviewStillDue } from "../pulse/reviewWake.ts";
 import { offTurnTexts } from "../pulse/senses/numbers.ts";
 import { isPrepareWake, prepareWakeText, wakeHeldUntil } from "../pulse/prepareWake.ts";
 import { reportRuleWordingChanged } from "../arrivals/ruleWake.ts";
@@ -81,7 +80,6 @@ import { dueTurnText } from "../questions/openQuestions.ts";
 import { chatShared } from "../chat/sharing.ts";
 import { privateDirectChat } from "../scheduled/personal.ts";
 import { askerOf, directChatWith } from "../triggers/deferralOrigin.ts";
-import { dismissalGone } from "../questions/dismissed.ts";
 import { writeQueuedApproval } from "../questions/sentUpDraft.ts";
 import * as Bills from "../work/bills.ts";
 import { KinRecords } from "../work/KinRecords.ts";
@@ -812,9 +810,6 @@ const make = Effect.gen(function* () {
         return (
           (yield* offTurnTexts(orgId, event.factKeys, yield* Clock.currentTimeMillis)).length === 0
         );
-      // A review whose messages were all read or taken back since it was queued.
-      if (event._tag === "pulse" && event.review === true)
-        return !(yield* reviewStillDue(orgId, event));
       // A person's own task: no longer theirs and due, or this agent may no longer draft it.
       if (event._tag === "pulse" && isDraftWake(event)) return yield* draftWakeGone(orgId, event);
       // Bills someone added, every one answered or taken back since they were queued.
@@ -884,7 +879,6 @@ const make = Effect.gen(function* () {
         subject.lapsed === true
       )
         return false;
-      if (subject.dismissed === true) return yield* dismissalGone(orgId, subject);
       return yield* dueTurnText(orgId, subject.questionId, yield* Clock.currentTimeMillis).pipe(
         Effect.map((due) => due === undefined),
         Effect.catchTags({ SqlError: () => Effect.succeed("retry_read" as const) }),

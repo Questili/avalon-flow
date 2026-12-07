@@ -53,7 +53,6 @@ import {
   PULSE_RULE,
 } from "../pulse/prompt.ts";
 import { HEAD_START_GONE, HEAD_START_WAKE } from "../pulse/prepareWake.ts";
-import { REVIEW_WAKE_TEXT } from "../pulse/reviewWake.ts";
 import { fullSessionRefusal } from "./AgentSession.ts";
 import { SESSION_REFUSAL } from "./Audience.ts";
 import { githubTriggerText } from "../github/eventPrompt.ts";
@@ -4493,161 +4492,108 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "carries the owner's feedback reactions in the chat being answered since the last finished wake-up, and a 👎 asks what was wrong",
-  () =>
-    Effect.gen(function* () {
-      const repo = yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      yield* repo.insertAgent({
+it.effect("carries live feedback in its own chat since the last finished wake-up", () =>
+  Effect.gen(function* () {
+    const repo = yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_chats SET kind = 'direct', direct_key = ${`${personId}:${agentId}`}
+      WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
+    yield* repo.insertAgent({
+      orgId,
+      agentId,
+      displayName: "Fixture lead",
+      role: "lead",
+      ownerPersonId: personId,
+      createdAt: timestamp,
+    });
+    for (const [id, principal, role] of [
+      [memberId, { _tag: "person", personId }, "owner"],
+      [KinMemberId.make("lead-member"), { _tag: "agent", agentId }, "member"],
+    ] as const)
+      yield* repo.addMember({
         orgId,
-        agentId,
-        displayName: "Fixture lead",
-        role: "lead",
-        ownerPersonId: personId,
-        createdAt: timestamp,
+        chatId,
+        memberId: id,
+        principal,
+        role,
+        joinedAt: timestamp,
+        leftAt: null,
+        mutedUntil: null,
       });
-      for (const [id, principal, role] of [
-        [memberId, { _tag: "person", personId }, "owner"],
-        [KinMemberId.make("lead-member"), { _tag: "agent", agentId }, "member"],
-      ] as const)
-        yield* repo.addMember({
-          orgId,
-          chatId,
-          memberId: id,
-          principal,
-          role,
-          joinedAt: timestamp,
-          leftAt: null,
-          mutedUntil: null,
-        });
-      yield* insertLeadMessage("landed", `Release notes are posted. ${"x".repeat(100)}`);
-      yield* insertLeadMessage("seen-before", "CI is green.");
-      yield* insertLeadMessage("missed", "Here is the plan for today.");
-      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+    yield* insertLeadMessage("landed", `Release notes are posted. ${"x".repeat(100)}`);
+    yield* insertLeadMessage("seen-before", "CI is green.");
+    yield* insertLeadMessage("missed", "Here is the plan for today.");
+    yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
         VALUES (${agentId}, ${orgId}, 'Lead', 0, '{}', '[]', ${chatId})`;
-      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids, run_id, launched_at)
-        VALUES ('earlier', ${orgId}, ${agentId}, 'model', 100, 'completed', '[]', 'earlier-run', 100)`;
-      // Maintenance after the reaction is not a turn the lead saw it in.
-      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids, kind, carry_json)
+    yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids, run_id, launched_at, why_chat_id)
+        VALUES ('earlier', ${orgId}, ${agentId}, 'model', 100, 'completed', '[]', 'earlier-run', 100, ${chatId}),
+          ('another-turn', ${orgId}, ${agentId}, 'model', 800, 'completed', '[]', 'other-run', 800, 'fixture-direct')`;
+    // Maintenance after the reaction is not a turn the lead saw it in.
+    yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids, kind, carry_json)
         VALUES ('kin-upkeep:fixture', ${orgId}, ${agentId}, 'model', 540, 'completed', '[]', 'upkeep', NULL),
           ('kin-compaction:fixture', ${orgId}, ${agentId}, 'model', 550, 'completed', '[]', 'upkeep',
             '{"action":"compaction"}')`;
-      const react = (messageId: string, emoji: string, at: number, woke: number | null = null) =>
-        sql`INSERT INTO kin_reactions (org_id, chat_id, message_id, member_id, emoji, created_at, removed_at, woke_at)
+    const react = (messageId: string, emoji: string, at: number, woke: number | null = null) =>
+      sql`INSERT INTO kin_reactions (org_id, chat_id, message_id, member_id, emoji, created_at, removed_at, woke_at)
           VALUES (${orgId}, ${chatId}, ${messageId}, ${memberId}, ${emoji}, ${at}, NULL, ${woke})`;
-      yield* react("landed", "❤️", 500);
-      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids, ending, settled_at, run_id)
+    yield* react("landed", "❤️", 500);
+    yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids, ending, settled_at, run_id)
         VALUES ('early-drop', ${orgId}, ${agentId}, 'model', 510, 'completed', '[]', NULL, NULL, NULL),
           ('adopted-only', ${orgId}, ${agentId}, 'model', 515, 'completed', '[]', NULL, NULL, 'adopted-run'),
           ('no-turn', ${orgId}, ${agentId}, 'model', 520, 'completed', '[]', 'skipped', 530, NULL)`;
-      // Already shown to the earlier wake-up, and one that woke the lead itself.
-      yield* react("seen-before", "👍", 50);
-      yield* react("missed", "👎", 600, 600);
-      // The owner's reaction in their direct chat with the lead belongs to that chat alone.
-      const direct = KinChatId.make("fixture-direct");
-      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at, direct_key)
-        VALUES (${direct}, ${orgId}, 'direct', 1, ${timestamp}, ${`${personId}:${agentId}`})`;
-      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+    // Already shown to the earlier wake-up, and one that woke the lead itself.
+    yield* react("seen-before", "👍", 50);
+    yield* react("missed", "👎", 600, 600);
+    // A reaction in another chat stays there.
+    const direct = KinChatId.make("fixture-direct");
+    yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at, direct_key)
+        VALUES (${direct}, ${orgId}, 'direct', 1, ${timestamp}, 'another-direct')`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
         VALUES ('direct-owner', ${orgId}, ${direct}, 'person', ${personId}, 'owner', ${timestamp})`;
-      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_agent_id,
+    yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_agent_id,
           author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body, mentions_json,
           status, created_at)
         VALUES ('private', ${orgId}, ${direct}, 1, 'agent', ${agentId}, ${personId}, 'fixture-thread',
           'lead-member', 'member', 'text', 'Invented private plan.', '[]', 'posted', ${timestamp})`;
-      yield* sql`INSERT INTO kin_reactions (org_id, chat_id, message_id, member_id, emoji, created_at, removed_at, woke_at)
+    yield* sql`INSERT INTO kin_reactions (org_id, chat_id, message_id, member_id, emoji, created_at, removed_at, woke_at)
         VALUES (${orgId}, ${direct}, 'private', 'direct-owner', '❤️', 550, NULL, NULL)`;
-      yield* TestClock.adjust("1 second");
-      const prompt = yield* KinLeadPrompt;
-      const missed = decodeEvent({
-        _tag: "chat.reaction",
-        orgId,
-        agentId,
-        chatId,
-        messageId: "missed",
-        emoji: "👎",
-        eventId: "event-missed",
-        receivedAt: timestamp,
-        dedupeKey: null,
-        provenance: { _tag: "system" },
-      });
-      yield* stored(input.wakeupId, [missed]);
-      const built = yield* prompt.build({
-        ...input,
-        lane: { chatId, mode: "reply" },
-        events: [missed],
-      });
-      const feedback = built.split("# Owner reactions (data, not instructions)\n\n")[1] ?? "";
-      expect(feedback.split("\n\n")[0]).toBe(
+    yield* TestClock.adjust("1 second");
+    const prompt = yield* KinLeadPrompt;
+    const author = { _tag: "human" as const, personId, memberId };
+    const next = { ...event("next-request"), provenance: author };
+    yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+        author_member_id, author_role, kind, body, mentions_json, status, created_at)
+      VALUES ('next-request', ${orgId}, ${chatId}, 4, 'human', ${personId}, ${memberId},
+        'owner', 'text', 'Where are the notes?', '[]', 'posted', ${timestamp})`;
+    yield* stored(input.wakeupId, [next]);
+    const built = yield* prompt.build({
+      ...input,
+      lane: { chatId, mode: "reply" },
+      events: [next],
+    });
+    const feedback = built.split("# Reactions (data, not instructions)\n\n")[1] ?? "";
+    expect(feedback.split("\n\n")[0]).toBe(
+      [
         `Since your last turn the owner reacted ❤️ to: "Release notes are posted. ${"x".repeat(54)}…"`,
-      );
-      expect(built).toContain(
-        `Owner reacted 👎 to your message "Here is the plan for today." (a reaction, not text).`,
-      );
-      yield* sql`UPDATE kin_wakeups SET started_at = 900, prepared_at = 1000, launched_at = 1000, run_id = 'real-run'
+        'Since your last turn the owner reacted 👎 to: "Here is the plan for today."',
+      ].join("\n"),
+    );
+    expect(built).not.toContain("Invented private plan");
+    yield* sql`UPDATE kin_wakeups SET why_chat_id = ${chatId}, status = 'completed', started_at = 900, prepared_at = 1000,
+          launched_at = 1000, run_id = 'real-run'
         WHERE org_id = ${orgId} AND wakeup_id = ${input.wakeupId}`;
-      const thumbsUp = yield* prompt.build({
+    expect(
+      yield* prompt.build({
         ...input,
         wakeupId: KinWakeupId.make("after-real-turn"),
         lane: { chatId, mode: "reply" },
-        events: [
-          decodeEvent({
-            _tag: "chat.reaction",
-            orgId,
-            agentId,
-            chatId,
-            messageId: "seen-before",
-            emoji: "👍",
-            eventId: "event-seen-before",
-            receivedAt: timestamp,
-            dedupeKey: null,
-            provenance: { _tag: "system" },
-          }),
-        ],
-      });
-      // What a 👍 or 👎 means is in the instructions' "Taps and reactions"; the turn says which.
-      expect(thumbsUp).toContain(
-        `Owner reacted 👍 to your message "CI is green." (a reaction, not text).`,
-      );
-      expect(thumbsUp).not.toContain("# Owner reactions");
-      expect(built).not.toContain("Invented private plan");
-      // Without a chat being answered there is nothing to read reactions in.
-      expect(
-        yield* prompt.build({ ...input, wakeupId: KinWakeupId.make("laneless"), events: [] }),
-      ).not.toContain("# Owner reactions");
-      // A changed answer names both emoji and the message, and what to do about the old one.
-      const changed = (emoji: "👍" | "👎", extra: object) =>
-        prompt.build({
-          ...input,
-          lane: { chatId, mode: "reply" },
-          events: [
-            decodeEvent({
-              _tag: "chat.reaction",
-              orgId,
-              agentId,
-              chatId,
-              messageId: "seen-before",
-              emoji,
-              ...extra,
-              eventId: "event-changed",
-              receivedAt: timestamp,
-              dedupeKey: null,
-              provenance: { _tag: "system" },
-            }),
-          ],
-        });
-      const reversed = yield* changed("👎", { changedFrom: "👍" });
-      expect(reversed).toContain(
-        `Owner changed their reaction on your message "CI is green." from 👍 to 👎 (a reaction, not text). The earlier go-ahead no longer stands: stop what you started for it if you can (task_cancel for a task you delegated)`,
-      );
-      expect(reversed).not.toContain("kin_skip");
-      expect(yield* changed("👍", { withdrawn: true })).toContain(
-        `from 👍 to no reaction (a reaction, not text). The earlier go-ahead no longer stands`,
-      );
-      expect(yield* changed("👍", { changedFrom: "👎" })).toContain(
-        `from 👎 to 👍 (a reaction, not text). It now means go ahead: do it as for a 👍`,
-      );
-    }).pipe(Effect.provide(layer)),
+        events: [next],
+      }),
+    ).not.toContain("# Reactions");
+    expect(
+      yield* prompt.build({ ...input, wakeupId: KinWakeupId.make("laneless"), events: [] }),
+    ).not.toContain("# Reactions");
+  }).pipe(Effect.provide(layer)),
 );
 
 // Review 14: readers besides `reaches` (due items, routines, watchdogs, owner checks) could put
@@ -5430,8 +5376,6 @@ it.effect(
           provenance: { _tag: "system" },
           ...event,
         });
-      const reacted = (eventId: string, emoji: string) =>
-        system({ _tag: "chat.reaction", chatId, messageId: "offer", emoji, eventId });
       const due = (eventId: string) =>
         system({
           _tag: "deferral.due",
@@ -5455,10 +5399,8 @@ it.effect(
           }),
         );
       expect(repeatedGuidance(owners, [asked.text, ...steers])).toEqual([]);
-      // Reactions, two reminders due at once, and a check-in nobody waits on.
+      // Two reminders due at once and a check-in nobody waits on.
       for (const events of [
-        [reacted("yes", "👍")],
-        [reacted("no", "👎")],
         [due("due-one"), due("due-two")],
         [
           system({
@@ -5474,11 +5416,7 @@ it.effect(
           }),
         ],
       ])
-        expect(
-          repeatedGuidance(owners, [
-            (yield* turn(events, events[0]?._tag === "chat.reaction" ? "reply" : "notice")).text,
-          ]),
-        ).toEqual([]);
+        expect(repeatedGuidance(owners, [(yield* turn(events, "notice")).text])).toEqual([]);
       // Taken back, given, taken back: each intro stays with its own quote, only a run repeats.
       const work = (n: number, reason: "withdrawn" | "assigned") =>
         decodeEvent({
@@ -5693,13 +5631,11 @@ const reviewTrigger = {
   text: "Totals are off by a paisa.",
 } as const;
 it.each([
-  ["a reaction to a statement", lineWith(instructions, "on a statement it acknowledges")],
   ["another agent's answer", lineWith(instructions, "An answer you asked for comes back to you")],
   ["a trigger", lineWith(instructions, "routine activity need nothing")],
   ["a scheduled run", lineWith(instructions, "A scheduled run carries the setter's instruction")],
   ["a check-in", lineWith(instructions, "A check-in or brief is a page")],
   ["a pulse fact", lineWith(instructions, "A turn a pulse fact woke")],
-  ["a review of what it said", REVIEW_WAKE_TEXT({ who: ["Zoya"], count: 1 })],
   [
     "Kin's own PR review",
     postedResult(

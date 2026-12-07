@@ -1,9 +1,7 @@
 import {
   type KinChatError,
   type KinAgentId,
-  type KinAuthor,
   type KinReaction,
-  type KinReactionEmoji,
   type KinChat,
   type KinChatId,
   type KinChatStreamEvent,
@@ -63,12 +61,6 @@ type ChatEvent =
       readonly type: "reaction.updated";
       readonly chatId: KinChatId;
       readonly reaction: KinReaction;
-      // An owner's soft reply that should wake the lead; `by` is the reacting member. On a removed
-      // reaction, `woke` withdraws a go-ahead; `changedFrom` is the emoji of the wake it reverses.
-      readonly woke: boolean;
-      readonly changedFrom?: KinReactionEmoji;
-      readonly sameAnswerReplacement?: Pick<KinReaction, "emoji" | "createdAt">;
-      readonly by: KinAuthor;
     }
   // Live only: never persisted, never in a checkpoint.
   | {

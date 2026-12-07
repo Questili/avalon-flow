@@ -1093,7 +1093,7 @@ it.effect("a confined task turn can still ask its own person", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("dismissing is an answer, without reasking about the same thing immediately", () =>
+it.effect("dismissing closes the ask without waking its agent or allowing an immediate reask", () =>
   Effect.gen(function* () {
     const { open, asks, chat, events } = yield* seed();
     const first = yield* open({ about: ["W-4"] });
@@ -1104,7 +1104,7 @@ it.effect("dismissing is an answer, without reasking about the same thing immedi
       "Dismissed",
     );
     assert.lengthOf(yield* asks.waiting(zoya), 0);
-    assert.deepStrictEqual(yield* events, [{ agent: agentId, key: `ask:${first.askId}:answered` }]);
+    assert.deepStrictEqual(yield* events, []);
     assert.match(
       (yield* Effect.flip(open({ clientId: "asked-again", about: ["W-4"] }))).message,
       /dismissed/,

@@ -15,7 +15,6 @@ import {
   KinPersonId,
   KinWakeupId,
   KinWidgetId,
-  type KinReactionEmoji,
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
@@ -32,8 +31,6 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
-import * as ChatService from "../chat/KinChatService.ts";
-import { reactionAnswer } from "../chat/reactions.ts";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../durations.ts";
 import * as OfflineCatchUp from "../host/offlineCatchUp.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
@@ -254,241 +251,43 @@ describe("ChatWake", () => {
     }).pipe(Effect.provide(services)),
   );
 
-  it.effect(
-    "wakes the lead once for each owner message, widget tap and soft reaction in its chat",
-    () =>
-      Effect.gen(function* () {
-        yield* seed("a");
-        yield* storeMessage(message("a", "lead-latest", { seq: 3, agent: true }));
-        const { results, settle } = yield* start();
-        const hub = yield* Hub.KinChatHub;
-        const reaction = (emoji: "👍" | "❤️", woke: boolean, removedAt: string | null = null) =>
-          hub.publish({
-            type: "reaction.updated",
-            orgId: KinOrgId.make("a"),
-            chatId: KinChatId.make("chat-a"),
-            reaction: {
-              orgId: KinOrgId.make("a"),
-              chatId: KinChatId.make("chat-a"),
-              messageId: KinMessageId.make("lead-latest"),
-              memberId: KinMemberId.make("owner-member-a"),
-              emoji,
-              createdAt,
-              removedAt,
-            },
-            woke,
-            by: message("a", "m1").author,
-          });
-        yield* post("a", "m1");
-        yield* post("a", "m1");
-        yield* post("a", "tap", { seq: 2, tap: "approve" });
-        // Only the chat service decides a reaction is a soft reply; the rest are context.
-        yield* reaction("❤️", false);
-        yield* reaction("👍", true);
-        yield* settle;
-        assert.deepStrictEqual(
-          results.map((result) => result.duplicate),
-          [false, true, false, false],
-        );
-        // The working line shows as soon as the message is queued, before any wake-up claims it.
-        const presence = yield* Presence.KinPresence;
-        assert.deepStrictEqual(
-          presence
-            .lines(KinOrgId.make("a"), KinChatId.make("chat-a"))
-            .map((line) => [line.agentId, line.state, line.label, line.wakeupId]),
-          [["lead-a", "starting", "Catching up", null]],
-        );
-        const stored = yield* storedEvents();
-        assert.deepStrictEqual(
-          stored.map(({ event, priority }) => [event._tag, event.dedupeKey, priority]),
-          [
-            ["chat.message", "chat-message:m1:lead-a", "P0"],
-            ["chat.reaction", `chat-reaction:lead-latest:owner-member-a:👍:${createdAt}`, "P0"],
-            ["widget.action", "widget-action:tap:lead-a", "P0"],
-          ],
-        );
-        // Withdrawn before a wake-up claims it: the wake-up is cancelled.
-        yield* reaction("👍", false, createdAt);
-        yield* settle;
-        const sql = yield* SqlClient.SqlClient;
-        assert.deepStrictEqual(
-          yield* sql`SELECT tag, state FROM kin_events WHERE org_id = 'a' ORDER BY event_id`,
-          [
-            { tag: "chat.message", state: "queued" },
-            { tag: "chat.reaction", state: "expired" },
-            { tag: "widget.action", state: "queued" },
-          ],
-        );
-        const event = stored[0]!.event;
-        assert.strictEqual(event.agentId, "lead-a");
-        assert.match(event.eventId, /^chat-message-[a-f0-9]{32}$/);
-        assert.deepStrictEqual(event.provenance, message("a", "m1").author);
-        assert.strictEqual(
-          stored[2]!.event._tag === "widget.action" && stored[2]!.event.actionId,
-          "approve",
-        );
-      }).pipe(Effect.provide(services)),
-  );
-
-  it.effect(
-    "shows Queued for a waking reaction behind a running wake-up, gone once withdrawn",
-    () =>
-      Effect.gen(function* () {
-        yield* seed("a");
-        yield* storeMessage(message("a", "lead-latest", { seq: 1, agent: true }));
-        const { settle } = yield* start();
-        const hub = yield* Hub.KinChatHub;
-        const presence = yield* Presence.KinPresence;
-        const lines = () =>
-          presence
-            .lines(KinOrgId.make("a"), KinChatId.make("chat-a"))
-            .map((line) => [line.state, line.label]);
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids)
-        VALUES ('running', 'a', 'lead-a', 'fixture', 0, 'running', '[]')`;
-        const reaction = (removedAt: string | null) =>
-          hub.publish({
-            type: "reaction.updated",
-            orgId: KinOrgId.make("a"),
-            chatId: KinChatId.make("chat-a"),
-            reaction: {
-              orgId: KinOrgId.make("a"),
-              chatId: KinChatId.make("chat-a"),
-              messageId: KinMessageId.make("lead-latest"),
-              memberId: KinMemberId.make("owner-member-a"),
-              emoji: "👎",
-              createdAt,
-              removedAt,
-            },
-            woke: removedAt === null,
-            by: message("a", "m1").author,
-          });
-        yield* reaction(null);
-        yield* settle;
-        assert.deepStrictEqual(lines(), [["starting", "Finishing something else"]]);
-        yield* reaction(createdAt);
-        yield* settle;
-        assert.deepStrictEqual(lines(), []);
-      }).pipe(Effect.provide(services)),
-  );
-
-  it.effect(
-    "wakes the lead on a withdrawn yes it already took up, and only cancels one still queued",
-    () =>
-      Effect.gen(function* () {
-        yield* seed("a");
-        yield* storeMessage(message("a", "lead-latest", { seq: 1, agent: true }));
-        const { settle } = yield* start();
-        const hub = yield* Hub.KinChatHub;
-        const sql = yield* SqlClient.SqlClient;
-        const later = "1970-01-01T00:00:05.000Z";
-        const reaction = (at: string, removedAt: string | null) =>
-          hub.publish({
-            type: "reaction.updated",
-            orgId: KinOrgId.make("a"),
-            chatId: KinChatId.make("chat-a"),
-            reaction: {
-              orgId: KinOrgId.make("a"),
-              chatId: KinChatId.make("chat-a"),
-              messageId: KinMessageId.make("lead-latest"),
-              memberId: KinMemberId.make("owner-member-a"),
-              emoji: "👍",
-              createdAt: at,
-              removedAt,
-            },
-            woke: true,
-            by: message("a", "m1").author,
-          });
-        const rows = () =>
-          sql<{ state: string; withdrawn: number | null }>`SELECT state,
-              json_extract(json, '$.withdrawn') AS withdrawn
-            FROM kin_events WHERE org_id = 'a' ORDER BY received_at, event_id`;
-        // Still queued: withdrawing it only cancels it.
-        yield* reaction(createdAt, null);
-        yield* reaction(createdAt, later);
-        yield* settle;
-        assert.deepStrictEqual(yield* rows(), [{ state: "expired", withdrawn: null }]);
-        // Already taken up: the lead hears it was withdrawn.
-        yield* reaction(later, null);
-        yield* sql`UPDATE kin_events SET state = 'claimed' WHERE org_id = 'a' AND state = 'queued'`;
-        yield* reaction(later, "1970-01-01T00:00:09.000Z");
-        yield* settle;
-        assert.deepStrictEqual(yield* rows(), [
-          { state: "expired", withdrawn: null },
-          { state: "claimed", withdrawn: null },
-          { state: "queued", withdrawn: 1 },
-        ]);
-      }).pipe(Effect.provide(services)),
-  );
-
-  // On a plain reply that asks nothing, 👍 and ✅ only stay as the reaction the agent reads next
-  // time; 👎 still wakes it.
-  it.effect.each([
-    { swap: "✅", followup: undefined, answer: null, states: [], kept: ["✅"] },
-    { swap: "👎", followup: undefined, answer: "no", states: ["done"], kept: ["👎"] },
-    { swap: "✅", followup: "👎", answer: "no", states: ["done"], kept: ["👎"] },
-    { swap: "✅", followup: "remove", answer: null, states: [], kept: [] },
-    { swap: "remove", followup: undefined, answer: null, states: [], kept: [] },
-  ] as const)(
-    "on a plain reply, 👍 then $swap (follow-up: $followup) wakes the lead only for a 👎, and keeps the current reaction",
-    ({ swap, followup, answer, states, kept }) =>
-      Effect.gen(function* () {
-        yield* seed("a");
-        const target = message("a", "lead-latest", { agent: true });
-        yield* storeMessage(target);
-        const { settle } = yield* start();
-        const chat = yield* ChatService.KinChatService;
-        const queue = yield* KinEventQueue.KinEventQueue;
-        const react = (emoji: KinReactionEmoji, on = true) =>
-          chat.react(
-            { _tag: "person", orgId: target.orgId, personId: KinPersonId.make("owner-a") },
-            { messageId: target.messageId, emoji, on },
-          );
-        yield* react("👍");
-        yield* settle;
-        yield* TestClock.adjust("1 second");
-        yield* swap === "remove" ? react("👍", false) : react(swap);
-        if (followup !== undefined) {
-          yield* TestClock.adjust("1 second");
-          yield* followup === "remove" ? react("✅", false) : react(followup);
-        }
-        yield* settle;
-        yield* TestClock.adjust("20 seconds");
-        const ready = yield* queue.readyLeads(target.orgId);
-        assert.lengthOf(ready, answer === null ? 0 : 1);
-        if (answer !== null) {
-          const claim = {
-            orgId: target.orgId,
-            agentId: KinAgentId.make("lead-a"),
-            wakeupId: KinWakeupId.make("reaction-wake"),
-            model: "fixture",
-          };
-          const events = yield* Effect.scoped(queue.claim(claim));
-          assert.deepStrictEqual(
-            events.map((event) =>
-              event._tag === "chat.reaction" && !event.withdrawn
-                ? reactionAnswer(event.emoji)
-                : null,
-            ),
-            [answer],
-          );
-          yield* queue.finish({ ...claim, status: "completed" });
-        }
-        const sql = yield* SqlClient.SqlClient;
-        const rows = yield* sql<{ state: string }>`SELECT state FROM kin_events
-          WHERE org_id = ${target.orgId} ORDER BY state, event_id`;
-        assert.deepStrictEqual(
-          rows.map((row) => row.state),
-          [...states],
-        );
-        const current = yield* sql<{ emoji: string }>`SELECT emoji FROM kin_reactions
-          WHERE org_id = ${target.orgId} AND message_id = ${target.messageId} AND removed_at IS NULL
-          ORDER BY emoji`;
-        assert.deepStrictEqual(
-          current.map((row) => row.emoji),
-          [...kept],
-        );
-      }).pipe(Effect.provide(ChatService.layer.pipe(Layer.provideMerge(services)))),
+  it.effect("wakes the lead once for each owner message, and widget tap in its chat", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      const { results, settle } = yield* start();
+      yield* post("a", "m1");
+      yield* post("a", "m1");
+      yield* post("a", "tap", { seq: 2, tap: "approve" });
+      yield* settle;
+      assert.deepStrictEqual(
+        results.map((result) => result.duplicate),
+        [false, true, false],
+      );
+      // The working line shows as soon as the message is queued, before any wake-up claims it.
+      const presence = yield* Presence.KinPresence;
+      assert.deepStrictEqual(
+        presence
+          .lines(KinOrgId.make("a"), KinChatId.make("chat-a"))
+          .map((line) => [line.agentId, line.state, line.label, line.wakeupId]),
+        [["lead-a", "starting", "Catching up", null]],
+      );
+      const stored = yield* storedEvents();
+      assert.deepStrictEqual(
+        stored.map(({ event, priority }) => [event._tag, event.dedupeKey, priority]),
+        [
+          ["chat.message", "chat-message:m1:lead-a", "P0"],
+          ["widget.action", "widget-action:tap:lead-a", "P0"],
+        ],
+      );
+      const event = stored[0]!.event;
+      assert.strictEqual(event.agentId, "lead-a");
+      assert.match(event.eventId, /^chat-message-[a-f0-9]{32}$/);
+      assert.deepStrictEqual(event.provenance, message("a", "m1").author);
+      assert.strictEqual(
+        stored[1]!.event._tag === "widget.action" && stored[1]!.event.actionId,
+        "approve",
+      );
+    }).pipe(Effect.provide(services)),
   );
 
   it.effect(

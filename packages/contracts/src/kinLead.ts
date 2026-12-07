@@ -914,10 +914,6 @@ export const KinEvent = Schema.Union([
         words: Schema.optional(Schema.Literal(true)),
         answered: Schema.optional(Schema.Literal(true)),
         approved: Schema.optional(Schema.Literal(true)),
-        // The person dismissed it without choosing, at `at`; with `reopened`, they undid that.
-        dismissed: Schema.optional(Schema.Literal(true)),
-        reopened: Schema.optional(Schema.Literal(true)),
-        at: Schema.optional(NonNegativeInt),
         // Asked for another chat, it lapsed unanswered: the turn there carries on without it.
         lapsed: Schema.optional(Schema.Literal(true)),
       }),
@@ -1026,9 +1022,6 @@ export const KinEvent = Schema.Union([
     // chat with this agent, `origin` naming them, so the turn is theirs alone. From stored rows.
     chatId: Schema.optional(KinChatId),
     origin: Schema.optional(KinEventOrigin),
-    // Kin's wake to look again at the agent's messages no one in `chatId` has read yet, once what
-    // they are about changed (`chat/ownMessages.ts`); `factKeys` is empty.
-    review: Schema.optional(Schema.Literal(true)),
   }),
   // An entry given to this lead (`assigned`), closed or taken back (`withdrawn`), come back
   // (`handed_back`), commented on (`commented`, `note` their words), or someone else's it is put on
@@ -1076,21 +1069,6 @@ export const KinEvent = Schema.Union([
       Schema.isMinLength(1),
       Schema.isMaxLength(KIN_BILLS_PER_TURN),
     ),
-  }),
-  Schema.TaggedStruct("resume", {
-    ...EventBase,
-    pausedAt: CanonicalUtcTimestamp,
-    // Events queued more than 24 hours before the resume are expired, not replayed.
-    expired: Schema.Struct({
-      count: NonNegativeInt,
-      events: Schema.Array(
-        Schema.Struct({
-          eventId: KinEventId,
-          tag: TrimmedNonEmptyString,
-          receivedAt: CanonicalUtcTimestamp,
-        }),
-      ).check(Schema.isMaxLength(50)),
-    }),
   }),
 ]);
 export type KinEvent = typeof KinEvent.Type;

@@ -161,8 +161,6 @@ const wired = [
   ["arrivals/ruleDraft.ts", "DEFAULT_MAIL_RULE_CAP", "arrivals/ruleLimit.ts"],
   ["chat/KinChatService.ts", "KIN_WAKEUP_MESSAGE_LIMIT", "chat/KinChatService.ts"],
   ["chat/KinChatService.ts", "KIN_WAKEUP_CHAR_LIMIT", "chat/KinChatService.ts"],
-  ["chat/reactions.ts", "KIN_REACTION_COOLDOWN_MS", "chat/reactions.ts"],
-  ["chat/reactions.ts", "KIN_REACTION_WAKES_PER_MESSAGE", "chat/KinChatService.ts"],
   ["dreaming/DreamRunner.ts", "DREAM_RUNS_ON_A_SPENT_BUDGET", "lead/KinBudget.ts"],
   ["floor/FloorManager.ts", "FLOOR_MAX_AGENT_TURNS", "floor/KinFloor.ts"],
   ["floor/KinFloor.ts", "NOTICE_LIMIT", "floor/KinFloor.ts"],

@@ -1665,7 +1665,7 @@ const withLegacyHost = <A, E, R>(
       const service = yield* setup();
       const sql = yield* SqlClient.SqlClient;
       // K264 is data-only; with no rows on first boot, dropping its journal entry models a pre-K264 host.
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 264`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 264`;
       yield* sql`INSERT INTO kin_memory_heads (org_id, branch, head) VALUES (${orgId}, 'main', ${stdout.trim()})`;
       const wake = "legacy-member-wake";
       yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, event_ids, model, status, started_at, audience)
@@ -1762,7 +1762,7 @@ it.effect(
         ];
         assert.deepEqual(yield* calls(), bindings);
         assert.deepEqual(yield* runKinMigrations(), []);
-        yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 264`;
+        yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 264`;
         yield* runKinMigrations();
         assert.deepEqual(yield* calls(), bindings);
         yield* (yield* TriggerService.KinTriggerService).syncItem(legacy);
@@ -1783,7 +1783,7 @@ it.effect(
           VALUES ('extra-person', ${orgId}, ${office}, 'person', ${coOwner.personId}, 'member', ${timestamp})`;
         assert.isFalse(yield* privateDirectChat(sql, orgId, office, member.personId, "lead-a"));
         yield* save("sch-legacy-joined", office, member.personId);
-        yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 264`;
+        yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 264`;
         yield* runKinMigrations();
         assert.deepEqual(yield* calls(), bindings);
       }),

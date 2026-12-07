@@ -253,7 +253,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("kin_react", {
     ...chat,
     description:
-      "React to a message in the chat your reply goes to, with any emoji the schema lists, as a person would; a new one replaces yours on that message. A reaction can stand in for a reply when the owner's message needs no answer, such as \"thanks, that's all\". If they asked something, still reply in text. Never an approval.",
+      "React to a message in the chat your reply goes to, with any emoji the schema lists, as a person would; a new one replaces yours on that message. If the reaction says enough, you can end the turn without posting text. Never an approval.",
     parameters: Schema.Struct({ messageId: KinMessageId, emoji: KinReactionEmoji }),
     success: KinReaction,
   }).annotate(McpSchema.EnabledWhen, enabled),

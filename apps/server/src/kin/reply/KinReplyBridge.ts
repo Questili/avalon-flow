@@ -360,6 +360,7 @@ export class KinReplySkipError extends Schema.TaggedError<KinReplySkipError>()(
 }
 
 type Ending =
+  | "reacted"
   | "text"
   | "sent"
   | "skipped"
@@ -1914,17 +1915,23 @@ const make = Effect.gen(function* () {
     );
   });
 
-  // A lead's reaction can answer an acknowledgement, never a question or tap.
+  const reacted = Effect.fn("KinReplyBridge.reacted")(function* (wake: Wake) {
+    const [row] = yield* sql`SELECT 1 FROM kin_reactions r
+      JOIN kin_chat_members m ON m.org_id = r.org_id AND m.chat_id = r.chat_id
+        AND m.member_id = r.member_id AND m.principal_kind = 'agent' AND m.agent_id = ${wake.agentId}
+      JOIN kin_messages target ON target.org_id = r.org_id AND target.chat_id = r.chat_id
+        AND target.message_id = r.message_id AND target.status = 'posted'
+      WHERE r.org_id = ${wake.orgId} AND r.chat_id = ${wake.lane.chatId}
+        AND r.source_wakeup_id = ${wake.wakeupId} AND r.removed_at IS NULL
+      LIMIT 1`;
+    return row !== undefined;
+  });
+
   const answered = Effect.fn("KinReplyBridge.answered")(function* (wake: Wake) {
     if (wake.answered || !wake.lane.owed) return true;
     const skipped = skippedCurrentRequest(wake);
     if (wake.lane.mode === "notice" && skipped) return true;
     if (yield* quietAllowed(wake, skipped)) return true;
-    const owed = sql`SELECT e.event_id, e.tag, e.priority, q.body FROM kin_events e
-      LEFT JOIN kin_messages q ON q.org_id = e.org_id
-        AND q.message_id = json_extract(e.json, '$.messageId') AND q.chat_id = ${wake.lane.chatId}
-      WHERE e.org_id = ${wake.orgId} AND e.wakeup_id = ${wake.wakeupId}
-        AND e.tag IN ${sql.in(PERSON_TAGS)}`;
     // A relay or nudge this turn sent the asker is someone else's message, not their answer.
     const relay = `send:${relayPrefix(wake.wakeupId)}`;
     const nudge = `send:${NUDGE_PREFIX}`;
@@ -1937,17 +1944,7 @@ const make = Effect.gen(function* () {
           AND substr(COALESCE(client_message_id, ''), 1, ${STORED_UPDATE_PREFIX.length}) <> ${STORED_UPDATE_PREFIX}
           AND NOT EXISTS (SELECT 1 FROM kin_widgets w WHERE w.org_id = a.org_id
             AND w.message_id = a.message_id AND w.type IN ${sql.in(SHOWS_ONLY)})
-      UNION ALL SELECT 1 FROM kin_reactions r
-        JOIN kin_chat_members m ON m.org_id = r.org_id AND m.chat_id = r.chat_id
-          AND m.member_id = r.member_id AND m.principal_kind = 'agent' AND m.agent_id = ${wake.agentId}
-        WHERE r.org_id = ${wake.orgId} AND r.chat_id = ${wake.lane.chatId}
-          AND r.removed_at IS NULL AND r.created_at >= ${wake.startedAt}
-          AND r.message_id IN (SELECT json_extract(e.json, '$.messageId') FROM kin_events e
-            WHERE e.org_id = ${wake.orgId} AND e.wakeup_id = ${wake.wakeupId} AND e.tag = 'chat.message')
-          AND NOT EXISTS (SELECT 1 FROM (${owed}) o
-            WHERE o.tag != 'chat.message' OR o.priority != 'P0' OR o.body IS NULL
-              OR instr(o.body, '?') > 0)
-      ORDER BY 1 LIMIT 1`;
+      LIMIT 1`;
     return rows.length > 0;
   });
 
@@ -2278,6 +2275,22 @@ const make = Effect.gen(function* () {
       // A failed or stopped run is retried or was the owner's choice; only a finished one is owed.
       const deferDelivery = input.rescue && wake.lane.voice === "send";
       const first = yield* finish(!deferDelivery);
+      if (
+        !stopped &&
+        input.rescue &&
+        wake.withheld === null &&
+        !first.finalText &&
+        !first.nudged &&
+        wake.sentThrough === undefined &&
+        !wake.answered &&
+        !(yield* showed(wake)) &&
+        (yield* reacted(wake))
+      ) {
+        yield* markReplied(wake, Math.min(Infinity, ...wake.steers.keys()));
+        if (deferDelivery) yield* wake.lock.withPermits(1)(settleDelivery);
+        yield* settled(false);
+        return "reacted" as const;
+      }
       const endingFor = (followUp: "rescue" | "nudge" | null): Ending => {
         if (followUp === "nudge")
           return wake.sentThrough !== undefined

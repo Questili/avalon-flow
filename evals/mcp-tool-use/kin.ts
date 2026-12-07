@@ -248,7 +248,6 @@ import {
 } from "../../apps/server/src/kin/shell/changes.ts";
 import { defaultShell, shellRefusal } from "../../apps/server/src/kin/shell/KinShell.ts";
 import { SECTIONS_PROPOSED_NEXT } from "../../apps/server/src/kin/shell/mcp.ts";
-import { REVIEW_WAKE_TEXT } from "../../apps/server/src/kin/pulse/reviewWake.ts";
 import { OWN_MESSAGE_REFUSALS } from "../../apps/server/src/kin/chat/ownMessages.ts";
 import { WEEKLY_RULE } from "../../apps/server/src/kin/pulse/weekly.ts";
 import { STARTED_RULE } from "../../apps/server/src/kin/lead/startedSection.ts";
@@ -1043,9 +1042,6 @@ const startedEvents = (prompt: string, world?: McpToolUseCase["setup"]["world"])
   if (labels.includes("approved draft (data)")) question({ approved: true });
   else if (labels.includes("answered question (data)")) question({ answered: true });
   else if (labels.includes("lapsed question (data)")) question({ lapsed: true });
-  else if (labels.includes("reopened question (data)"))
-    question({ dismissed: true, reopened: true });
-  else if (labels.includes("dismissed question (data)")) question({ dismissed: true });
   else if (prompt.includes("{{UNDONE_TOLD}}")) question({ undone: true });
   else if (labels.includes("open question (data)") || ids.some((id) => id.startsWith("question_")))
     question();
@@ -1326,9 +1322,7 @@ export const fillKinRules = (prompt: string, world?: McpToolUseCase["setup"]["wo
       /\{\{COUNTRY_CHOSEN:([A-Z]{2})\|([A-Z]{3})\}\}/g,
       (_, country: string, currency: string) => countryChosenLine(country, currency),
     )
-    .replace(/\{\{REVIEW_WAKE:([^|}]+)\|(\d+)\}\}/g, (_, who: string, count: string) =>
-      REVIEW_WAKE_TEXT({ who: who.split(", "), count: Number(count) }),
-    )
+
     .replace(/\{\{WORK_FOR:([^}]+)\}\}/g, (_, names: string) => workForText(names))
     // The turn person's own mailboxes as the prompt names them (`{{OWN_MAILBOXES:owner|a, b}}`).
     .replace(/\{\{OWN_MAILBOXES:(owner|member)\|([^}]+)\}\}/g, (_, who: string, list: string) =>
