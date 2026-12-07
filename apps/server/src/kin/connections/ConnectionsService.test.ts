@@ -656,9 +656,10 @@ describe("KinConnections", () => {
 
         const sql = yield* SqlClient.SqlClient;
         const rows = yield* sql<{ status: string; refusedReason: string | null }>`
-          SELECT status, refused_reason AS "refusedReason" FROM kin_connection_calls
-          WHERE org_id = ${orgId} ORDER BY created_at, status DESC`;
+          SELECT status, error AS "refusedReason" FROM kin_operations
+          WHERE org_id = ${orgId} ORDER BY at, status DESC`;
         assert.deepStrictEqual(rows.map((row) => row.status).toSorted(), ["ok", "refused"]);
+        assert.lengthOf(yield* sql`SELECT 1 FROM kin_connection_calls WHERE org_id = ${orgId}`, 0);
         assert.isTrue(yield* outsideRead(turn));
       }),
     ),
@@ -996,7 +997,7 @@ describe("KinConnections", () => {
             (yield* attempt.pipe(Effect.asVoid, Effect.flip)).message,
             SHARED_CONNECTIONS,
           );
-        const [count] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_connection_calls
+        const [count] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_operations
           WHERE org_id = ${orgId} AND status = 'refused'`;
         assert.strictEqual(count!.n, 3);
         assert.isFalse(yield* outsideRead(turn));
@@ -1593,7 +1594,7 @@ describe("KinConnections", () => {
         const sql = yield* SqlClient.SqlClient;
         const [row] = yield* sql<{
           args: string;
-        }>`SELECT args_json AS args FROM kin_connection_calls
+        }>`SELECT args_json AS args FROM kin_operations
           WHERE status = 'ok'`;
         const kept = row!.args.slice(0, row!.args.indexOf("…[cut:"));
         assert.isAtMost(new TextEncoder().encode(kept).length, CONNECTION_LIMITS.argsBytes);
@@ -2962,9 +2963,9 @@ describe("KinConnections sending", () => {
           ],
           outcome: null,
         });
-        const logged = yield* sql<{ status: string }>`SELECT status FROM kin_connection_calls
-          WHERE tool_name = 'mail_send'`;
-        assert.deepStrictEqual(logged, [{ status: "awaiting_approval" }]);
+        const logged = yield* sql<{ status: string }>`SELECT status FROM kin_operations
+          WHERE operation = 'mail.send'`;
+        assert.deepStrictEqual(logged, [{ status: "held" }]);
 
         // Nobody but the owner's own tap sends it.
         assert.strictEqual(
@@ -4135,7 +4136,7 @@ describe("Mail attachment to Docs", () => {
           assert.strictEqual(refused.reason, "not_found");
           assert.lengthOf(yield* sql`SELECT 1 FROM kin_doc_versions WHERE org_id = ${orgId}`, 2);
           const log = JSON.stringify(
-            yield* sql`SELECT * FROM kin_connection_calls WHERE tool_name = ${saveTool}`,
+            yield* sql`SELECT * FROM kin_operations WHERE operation LIKE ${`%/${saveTool}`}`,
           );
           for (const outside of [
             "Invoice for November",

@@ -623,8 +623,21 @@ export const restartWatch = Effect.fn("KinTasksKeyActs.restartWatch")(function* 
   return yield* keyed(holder, (people) =>
     Effect.gen(function* () {
       const reader = yield* watchReader(people, holder.orgId);
-      const { watch } = yield* Watches.again(holder.orgId, reader, watchId);
-      return { watchId: watch.watchId, state: watch.state };
+      const ops = yield* Operations.resolve();
+      const outcome = yield* ops.run(
+        "watches.again",
+        {
+          orgId: holder.orgId,
+          actor: { kind: "person", personId: holder.personId },
+          via: `key:${holder.sessionId}`,
+        },
+        {
+          target: watchId,
+          args: { watchId },
+          execute: () => Watches.again(holder.orgId, reader, watchId),
+        },
+      );
+      return { watchId: outcome.value.watch.watchId, state: outcome.value.watch.state };
     }),
   );
 });

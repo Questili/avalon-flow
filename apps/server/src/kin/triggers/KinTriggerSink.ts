@@ -16,6 +16,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinTriggerInbox from "./KinTriggerInbox.ts";
 import * as KinSchedules from "./kinSchedules.ts";
+import * as Operations from "../operations/Operations.ts";
 import {
   lastNativeTapAt,
   matchesNativeInbox,
@@ -189,7 +190,21 @@ const make = Effect.gen(function* () {
           return yield* refuse(taskId, "no_source");
         const lane = yield* nativeLane(sql, current);
         if (lane === "missing" || lane === "closed") return yield* refuse(taskId, "no_source");
-        yield* inbox.put(yield* nativeFire(schedule, `${run[1]}:${run[2]}`, startedAt, now), now);
+        const fire = yield* nativeFire(schedule, `${run[1]}:${run[2]}`, startedAt, now);
+        const ops = yield* Operations.resolve();
+        yield* ops.run(
+          "schedule.fire",
+          {
+            orgId: schedule.orgId,
+            actor: { kind: "system", actorId: "scheduler" },
+            via: `schedule:${schedule.scheduleId}`,
+          },
+          {
+            target: schedule.scheduleId,
+            args: { taskId, run: `${run[1]}:${run[2]}` },
+            execute: () => inbox.put(fire, now),
+          },
+        );
       }),
     );
     return { threadId: schedule.inboxThreadId, projection, resumed: false };

@@ -1,5 +1,7 @@
 import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
+import * as Operations from "../operations/Operations.ts";
+import type { OperationMark } from "../operations/registry.ts";
 import { McpSchema } from "effect/ai";
 import { pauseMailRulesFor } from "../arrivals/ruleLifecycle.ts";
 import { sha256Hex, shortHash } from "../shortHash.ts";
@@ -1159,20 +1161,10 @@ const usable = (tool: Parameters<typeof callable>[0]) =>
   callable(tool) && (tool.mode === "read" || tool.mode === "ask");
 
 const firstLine = (text: string | null) => capText((text ?? "").split("\n")[0]!.trim(), 200);
-/** The arguments as sent, cut at `argsBytes` of UTF-8 on a character boundary. */
-const keptArgs = (args: unknown) => {
-  const json = toJson(args ?? {});
-  const bytes = new TextEncoder().encode(json);
-  const limit = CONNECTION_LIMITS.argsBytes;
-  if (bytes.length <= limit) return json;
-  let end = limit;
-  // A UTF-8 continuation byte is 10xxxxxx: step back to where a character starts.
-  while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end--;
-  return `${new TextDecoder().decode(bytes.subarray(0, end))}…[cut: ${bytes.length - end} more bytes]`;
-};
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const ops = yield* Operations.resolve();
   const identity = yield* KinIdentity;
   const refresh = yield* KinRefreshObserver;
   const secrets = yield* KinConnectionSecrets;
@@ -2495,24 +2487,57 @@ const make = Effect.gen(function* () {
       const after =
         input.before === undefined || beforeId === undefined || !/^\d+$/.test(beforeAt ?? "")
           ? sql`1 = 1`
-          : sql`(c.created_at < ${Number(beforeAt)} OR (c.created_at = ${Number(beforeAt)} AND c.call_id < ${beforeId}))`;
-      const rows = yield* sql<KinConnectionCall>`SELECT c.call_id AS "callId",
-          c.connection_id AS "connectionId", c.tool_name AS "toolName", c.agent_id AS "agentId",
-          a.display_name AS "agentName", c.wakeup_id AS "wakeupId", c.mode, c.args_json AS args,
-          c.reason, c.status, c.refused_reason AS "refusedReason",
-          c.result_chars AS "resultChars", c.result_bytes AS "resultBytes",
-          c.duration_ms AS "durationMs", c.created_at AS "createdAt"
-        FROM kin_connection_calls c
-          LEFT JOIN kin_agents a ON a.agent_id = c.agent_id AND a.org_id = c.org_id
-        WHERE c.org_id = ${input.orgId}
-          AND ${input.connectionId === undefined ? sql`1 = 1` : sql`c.connection_id = ${input.connectionId}`}
+          : sql`(o.at < ${Number(beforeAt)} OR (o.at = ${Number(beforeAt)} AND o.op_id < ${beforeId}))`;
+      const rows = yield* sql<KinConnectionCall>`SELECT o.op_id AS "callId",
+          o.target AS "connectionId",
+          CASE
+            WHEN o.operation LIKE 'mcp:%/%' THEN substr(o.operation, instr(o.operation, '/') + 1)
+            WHEN o.operation LIKE 'connection:offer:%' THEN substr(o.operation, 18)
+            WHEN o.operation LIKE 'connection:%' THEN substr(o.operation, 12)
+            WHEN o.operation = 'mail.send' THEN 'mail_send'
+            ELSE o.operation
+          END AS "toolName",
+          COALESCE(o.actor_id, '') AS "agentId",
+          a.display_name AS "agentName",
+          CASE WHEN o.via LIKE 'turn:%' THEN substr(o.via, 6) ELSE '' END AS "wakeupId",
+          COALESCE(
+            t.mode,
+            CASE
+              WHEN o.mark IN ('sendsMoney', 'sendsMail') THEN 'ask'
+              WHEN o.mark = 'read' THEN 'read'
+              ELSE NULL
+            END
+          ) AS mode,
+          o.args_json AS args,
+          NULL AS reason,
+          CASE
+            WHEN o.status = 'held' THEN 'awaiting_approval'
+            WHEN o.operation LIKE 'connection:offer:%' AND o.status = 'ok' THEN 'offered'
+            ELSE o.status
+          END AS status,
+          o.error AS "refusedReason",
+          o.result_bytes AS "resultChars",
+          o.result_bytes AS "resultBytes",
+          o.ms AS "durationMs",
+          o.at AS "createdAt"
+        FROM kin_operations o
+          LEFT JOIN kin_agents a ON a.agent_id = o.actor_id AND a.org_id = o.org_id
+          LEFT JOIN kin_connection_tools t ON t.org_id = o.org_id AND t.connection_id = o.target
+            AND t.tool_name = CASE
+              WHEN o.operation LIKE 'mcp:%/%' THEN substr(o.operation, instr(o.operation, '/') + 1)
+              WHEN o.operation = 'mail.send' THEN 'mail_send'
+              ELSE ''
+            END
+        WHERE o.org_id = ${input.orgId}
+          AND (o.operation LIKE 'mcp:%' OR o.operation LIKE 'connection:%' OR o.operation = 'mail.send')
+          AND ${input.connectionId === undefined ? sql`1 = 1` : sql`o.target = ${input.connectionId}`}
           AND ${after}
           -- A person's own mailbox is theirs: what was asked of it, or in a turn that is theirs,
           -- is no one else's to read.
-          AND NOT EXISTS (SELECT 1 FROM kin_connections k WHERE k.org_id = c.org_id
-            AND k.connection_id = c.connection_id AND k.person_id IS NOT NULL)
-          AND (c.private_to IS NULL OR c.private_to = ${caller ?? ""})
-        ORDER BY c.created_at DESC, c.call_id DESC LIMIT ${limit + 1}`;
+          AND NOT EXISTS (SELECT 1 FROM kin_connections k WHERE k.org_id = o.org_id
+            AND k.connection_id = o.target AND k.person_id IS NOT NULL)
+          AND (o.private_to IS NULL OR o.private_to = ${caller ?? ""})
+        ORDER BY o.at DESC, o.op_id DESC LIMIT ${limit + 1}`;
       const page = rows.slice(0, limit);
       const last = page.at(-1);
       return {
@@ -3265,12 +3290,29 @@ const make = Effect.gen(function* () {
   }, settle);
 
   type Turn = Effect.Success<ReturnType<typeof resolveLead>>;
+  const operationFor = (
+    connectionId: string | null,
+    toolName: string,
+    status: KinConnectionCallStatus,
+    mark?: OperationMark,
+  ): { readonly operation: string; readonly mark: OperationMark } => {
+    if (status === "offered") return { operation: `connection:offer:${toolName}`, mark: "change" };
+    if (mark === "sendsMail" || (connectionId !== null && MAIL_SEND_TOOL_NAMES.has(toolName)))
+      return { operation: "mail.send", mark: "sendsMail" };
+    return {
+      operation:
+        connectionId !== null ? `mcp:${connectionId}/${toolName}` : `connection:${toolName}`,
+      mark: mark ?? "read",
+    };
+  };
   const record = Effect.fn("KinConnections.record")(function* (
     turn: Turn,
     entry: {
+      readonly opId?: string | undefined;
       readonly connectionId: string | null;
       readonly toolName: string;
       readonly mode: KinConnectionToolMode | null;
+      readonly mark?: OperationMark | undefined;
       readonly args: unknown;
       readonly reason: string | undefined;
       readonly status: KinConnectionCallStatus;
@@ -3280,17 +3322,35 @@ const make = Effect.gen(function* () {
       readonly durationMs?: number | undefined;
     },
   ) {
-    const now = yield* Clock.currentTimeMillis;
     // Whose the call is decides who reads it in the log: by its turn, refusals included.
     const privateTo = yield* callPrivacy(turn).pipe(provideSql);
-    yield* sql`INSERT INTO kin_connection_calls (org_id, call_id, connection_id, tool_name,
-        agent_id, wakeup_id, mode, args_json, reason, status, refused_reason, result_chars,
-        result_bytes, duration_ms, created_at, private_to)
-      VALUES (${turn.orgId}, ${`call_${NodeCrypto.randomUUID()}`}, ${entry.connectionId},
-        ${entry.toolName}, ${turn.agentId}, ${turn.wakeupId}, ${entry.mode},
-        ${entry.args === undefined ? null : keptArgs(entry.args)}, ${entry.reason ?? null},
-        ${entry.status}, ${entry.refusedReason ?? null}, ${entry.resultChars ?? null},
-        ${entry.resultBytes ?? null}, ${entry.durationMs ?? null}, ${now}, ${privateTo})`;
+    const { operation, mark } = operationFor(
+      entry.connectionId,
+      entry.toolName,
+      entry.status,
+      entry.mark,
+    );
+    const status =
+      entry.status === "awaiting_approval"
+        ? "held"
+        : entry.status === "offered"
+          ? "ok"
+          : entry.status;
+    yield* ops.record({
+      orgId: turn.orgId,
+      opId: entry.opId,
+      operation,
+      mark,
+      actor: { kind: "agent", agentId: turn.agentId },
+      via: `turn:${turn.wakeupId}`,
+      target: entry.connectionId,
+      status,
+      privateTo,
+      args: entry.args,
+      resultBytes: entry.resultBytes ?? null,
+      ms: entry.durationMs ?? null,
+      error: entry.refusedReason ?? null,
+    });
     yield* touched(turn.orgId);
   });
   const refuse = (
@@ -3741,63 +3801,105 @@ const make = Effect.gen(function* () {
       return yield* refuse(turn, entry, saveReadRequired);
     // After outside text, what may reach the open world is only drafted, whatever its mode.
     const outside = yield* outsideStamp(turn).pipe(provideSql);
-    if (
+    const isBuiltinMailSend = row.kind === "builtin" && MAIL_SEND_TOOL_NAMES.has(tool.name);
+    const mark: OperationMark = isBuiltinMailSend ? "sendsMail" : "read";
+    const opName = isBuiltinMailSend ? "mail.send" : "connection.call";
+    const operation = isBuiltinMailSend ? "mail.send" : `mcp:${row.connectionId}/${tool.name}`;
+    const mustHold =
       tool.mode === "ask" ||
       alwaysAsk(row, tool.name) ||
-      (outside !== undefined && (row.reach === "open" || tool.openWorld === 1))
-    )
-      return yield* askFor(turn, row, tool, args, entry);
+      (outside !== undefined && (row.reach === "open" || tool.openWorld === 1));
+    const privateTo = yield* callPrivacy(turn).pipe(provideSql);
+    const caller = {
+      orgId: turn.orgId,
+      actor: { kind: "agent" as const, agentId: turn.agentId },
+      via: `turn:${turn.wakeupId}`,
+      wakeupId: turn.wakeupId,
+      privateTo,
+    };
+    if (mustHold) {
+      const outcome = yield* ops
+        .run(opName, caller, {
+          operation,
+          mark,
+          target: row.connectionId,
+          args,
+          allowPersonalMailbox: row.personId != null,
+          forceHold: true,
+          onHold: () =>
+            askFor(turn, row, tool, args, { ...entry, mark }).pipe(
+              Effect.map((asked) => ({
+                opId: asked.askId,
+                value: asked.result,
+                record: asked.recordHeld,
+              })),
+            ),
+          execute: () => Effect.die("Unreachable: held call runs only on person's tap."),
+        })
+        .pipe(
+          Effect.mapError((error) =>
+            isChatError(error) ? error : fail("not_allowed", error.message),
+          ),
+        );
+      yield* touched(turn.orgId);
+      return outcome.value;
+    }
     const definition = yield* decodeTool(tool.acceptedJson ?? tool.definitionJson).pipe(
       Effect.mapError(() =>
         fail("unavailable", `Avalon Flow couldn't read ${tool.name}'s definition.`),
       ),
     );
     const started = yield* Clock.currentTimeMillis;
-    const result = yield* (
-      provider === undefined
-        ? callFor(turn.orgId, row, definition, args)
-        : saveAttachment(turn, row, provider, args).pipe(settle)
-    ).pipe(Effect.result);
-    const durationMs = (yield* Clock.currentTimeMillis) - started;
-    if (result._tag === "Failure") {
-      yield* record(turn, {
-        ...entry,
-        status: "error",
-        refusedReason:
+    const outcome = yield* ops
+      .run("connection.call", caller, {
+        operation,
+        mark,
+        target: row.connectionId,
+        args,
+        allowPersonalMailbox: row.personId != null,
+        execute: () =>
+          (provider === undefined
+            ? callFor(turn.orgId, row, definition, args).pipe(
+                Effect.mapError((error) => fail("unavailable", error.message)),
+              )
+            : saveAttachment(turn, row, provider, args).pipe(
+                settle,
+                Effect.mapError((error) =>
+                  isChatError(error)
+                    ? error
+                    : fail("unavailable", "Avalon Flow couldn't save that mail attachment."),
+                ),
+              )
+          ).pipe(
+            Effect.map((result) => ({
+              result,
+              text: resultText({ label: row.label, tool: definition, result }),
+            })),
+          ),
+        statusOf: ({ result }) => (result.isError === true ? "error" : "ok"),
+        resultBytes: ({ text }) => text.bytes,
+        errorTextOf: (error) =>
           provider === undefined
-            ? result.failure.message
+            ? error.message
             : "Avalon Flow couldn't save that mail attachment.",
-        durationMs,
-      });
-      return yield* provider !== undefined && isChatError(result.failure)
-        ? result.failure
-        : fail("unavailable", result.failure.message);
-    }
-    const text = resultText({
-      label: row.label,
-      tool: definition,
-      result: result.success,
-    });
-    // The row and the outside mark commit together: no result reaches the agent unmarked.
-    yield* sql.withTransaction(
-      Effect.gen(function* () {
-        yield* record(turn, {
-          ...entry,
-          status: result.success.isError === true ? "error" : "ok",
-          resultChars: text.chars,
-          resultBytes: text.bytes,
-          durationMs,
-        });
-        yield* shown(
-          turn,
-          row.connectionId,
-          resultSource({ label: row.label, tool: definition.name, result: result.success }),
-        );
-        yield* sql`UPDATE kin_connections SET last_ok_at = ${started}
-          WHERE org_id = ${turn.orgId} AND connection_id = ${row.connectionId}`;
-      }),
-    );
-    return { quoted: text.quoted };
+        // The row and the outside mark commit together: no result reaches the agent unmarked.
+        afterExecuteInTx: Effect.fnUntraced(function* ({ result }) {
+          yield* shown(
+            turn,
+            row.connectionId,
+            resultSource({ label: row.label, tool: definition.name, result }),
+          );
+          yield* sql`UPDATE kin_connections SET last_ok_at = ${started}
+            WHERE org_id = ${turn.orgId} AND connection_id = ${row.connectionId}`;
+        }),
+      })
+      .pipe(
+        Effect.mapError((error) =>
+          isChatError(error) ? error : fail("not_allowed", error.message),
+        ),
+      );
+    yield* touched(turn.orgId);
+    return { quoted: outcome.value.text.quoted };
   });
 
   /**
@@ -4400,7 +4502,7 @@ const make = Effect.gen(function* () {
     });
     const answered = (closed: { readonly note: string; readonly quoted?: string }) =>
       record(turn, { ...entry, status: "refused", refusedReason: closed.note }).pipe(
-        Effect.as(closed),
+        Effect.as({ askId: "", result: closed, recordHeld: false }),
       );
     const entryRecordId =
       prepared._tag === "email"
@@ -4494,8 +4596,7 @@ const make = Effect.gen(function* () {
         );
         if (closed !== undefined) return yield* answered(closed);
         if (existing !== undefined) {
-          yield* record(turn, { ...entry, status: "awaiting_approval" });
-          return { note: existing };
+          return { askId, result: { note: existing }, recordHeld: true };
         }
         const card = sendCard({
           clock: {
@@ -4600,7 +4701,6 @@ const make = Effect.gen(function* () {
                 ),
               ),
           );
-        yield* record(turn, { ...entry, status: "awaiting_approval" });
         const asked =
           prepared._tag === "eventDelete"
             ? "Nothing was deleted yet: the event is deleted only if Confirm is tapped on the card. Say in one short line that the card is waiting. A typed yes does not delete it."
@@ -4614,12 +4714,14 @@ const make = Effect.gen(function* () {
         const note0 = `${asked} ${buttonsOn(sendOptions, card.send)}${where}`;
         const note = older === 0 ? note0 : `${note0} ${REPLACED(older)}`;
         const names = [...new Set(savedOver.map((one) => one.name))].join(" and ");
-        return savedOver.length === 0
-          ? { note }
-          : {
-              note: `${note} ${EDITED_OVER(names, savedOver.length)}`,
-              quoted: savedOver.map((one) => one.quoted).join("\n"),
-            };
+        const result =
+          savedOver.length === 0
+            ? { note }
+            : {
+                note: `${note} ${EDITED_OVER(names, savedOver.length)}`,
+                quoted: savedOver.map((one) => one.quoted).join("\n"),
+              };
+        return { askId, result, recordHeld: true };
       }),
     );
   });
@@ -4830,6 +4932,9 @@ const make = Effect.gen(function* () {
         WHERE org_id = ${input.orgId} AND ask_id = ${row.askId} AND state = 'open'`;
       if (!input.confirmed) {
         yield* decide("declined", null);
+        yield* tx`UPDATE kin_operations SET status = 'refused', at = ${input.now},
+            tapped_by = COALESCE(${input.personId}, tapped_by), error = 'Cancelled on card.'
+          WHERE org_id = ${input.orgId} AND op_id = ${row.askId}`;
         return { _tag: "declined" as const, askId: row.askId };
       }
       const drafted = Option.getOrUndefined(decodePrepared(row.payload));
@@ -4847,6 +4952,9 @@ const make = Effect.gen(function* () {
       if (reason !== null) {
         const { told, owes } = yield* staleTold(input.orgId, row.askId, reason, drafted);
         yield* decide("stale", told, owes);
+        yield* tx`UPDATE kin_operations SET status = 'refused', at = ${input.now},
+            tapped_by = COALESCE(${input.personId}, tapped_by), error = ${told}
+          WHERE org_id = ${input.orgId} AND op_id = ${row.askId}`;
         return {
           _tag: "stale" as const,
           askId: row.askId,
@@ -4885,6 +4993,8 @@ const make = Effect.gen(function* () {
             WHERE org_id = ${input.orgId} AND ask_id = ${row.askId} AND state = 'open'`;
       }
       yield* decide("sending", null);
+      yield* tx`UPDATE kin_operations SET tapped_by = COALESCE(${input.personId}, tapped_by)
+        WHERE org_id = ${input.orgId} AND op_id = ${row.askId}`;
       return { _tag: "send" as const, askId: row.askId };
     },
     Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
@@ -5512,6 +5622,7 @@ const make = Effect.gen(function* () {
   const sendAsk = Effect.fn("KinConnections.sendAsk")(function* (orgId: KinOrgId, askId: string) {
     if (yield* isSealed)
       return { state: "failed", reason: "Sending is off in a sealed replay." } satisfies AskOutcome;
+    const sendStarted = yield* Clock.currentTimeMillis;
     const finish = Effect.fnUntraced(function* (
       claimed: boolean,
       state: "sent" | "failed",
@@ -5529,6 +5640,13 @@ const make = Effect.gen(function* () {
           AND (dispatched_at IS NOT NULL) = ${claimed ? 1 : 0}
         RETURNING widget_id AS "widgetId", json_extract(payload_json, '$._tag') AS kind`;
       if (wrote.length > 0) {
+        yield* ops.settleHeld({
+          orgId,
+          opId: askId,
+          status: state === "sent" ? "ok" : "error",
+          ms: Math.max(0, now - sendStarted),
+          error: state === "sent" ? null : reason,
+        });
         yield* settled;
         const [row] = wrote;
         if (row?.kind === "email" && row.widgetId !== null)
@@ -6257,18 +6375,10 @@ const make = Effect.gen(function* () {
   if (!sealed)
     yield* Effect.forkScoped(sweepKeys.pipe(Effect.repeat(Schedule.spaced(Duration.days(1)))));
 
-  // The call log is kept 90 days: pruned at start and daily, a bounded batch at a time.
+  // Turn spend is kept 90 days: pruned at start and daily.
   const prune = Effect.gen(function* () {
     const before =
       (yield* Clock.currentTimeMillis) - Duration.toMillis(CONNECTION_LIMITS.keepCalls);
-    for (let batch = 0; batch < CONNECTION_LIMITS.pruneBatches; batch++) {
-      // A scheduler scan over every org, bounded by the batch size.
-      const gone = yield* sql`DELETE FROM kin_connection_calls WHERE rowid IN (
-          SELECT rowid FROM kin_connection_calls WHERE created_at < ${before}
-          ORDER BY created_at LIMIT ${CONNECTION_LIMITS.pruneBatch})
-        RETURNING 1`;
-      if (gone.length < CONNECTION_LIMITS.pruneBatch) break;
-    }
     yield* sql`DELETE FROM kin_connection_turn_spend WHERE updated_at < ${before}`;
   }).pipe(
     Effect.catchCause((cause) =>

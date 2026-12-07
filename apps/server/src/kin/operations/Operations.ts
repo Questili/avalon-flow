@@ -20,6 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { CONNECTION_LIMITS } from "../connections/limits.ts";
+import { effectiveAudience } from "../lead/Audience.ts";
 import { accessOf } from "../people/KinAccess.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import {
@@ -68,11 +69,20 @@ export interface OperationRunOptions<A, E, R, H = never> {
   readonly args?: unknown;
   /** Personal mailbox calls/taps are authorised to that person rather than company owner level. */
   readonly allowPersonalMailbox?: boolean | undefined;
+  /** Forces hold-for-tap even when `mark` alone does not require a tap (e.g. owner mode=ask or outside text). */
+  readonly forceHold?: boolean | undefined;
   /** Drafts the sealed card when `mark` requires a person's tap and none is present. */
-  readonly onHold?: () => Effect.Effect<{ readonly opId: string; readonly value: H }, E, R>;
+  readonly onHold?: () => Effect.Effect<
+    { readonly opId: string; readonly value: H; readonly record?: boolean | undefined },
+    E,
+    R
+  >;
+  /** Extra writes committed in the same SQLite transaction as the non-transactional operations row. */
+  readonly afterExecuteInTx?: (result: A) => Effect.Effect<void, E, R>;
   readonly resultBytes?: (result: A) => number | null;
   readonly statusOf?: (result: A) => "ok" | "error";
   readonly errorOf?: (result: A) => string | null;
+  readonly errorTextOf?: (error: E) => string;
   /** When false, skip writing a row on execute (used when a nested tap updates the held row). */
   readonly writeRow?: boolean | undefined;
   /** When `execute` returns a held result itself (e.g. outside-text card draft), record as held. */
@@ -291,6 +301,22 @@ const make = Effect.gen(function* () {
         : caller.actor.kind === "agent"
           ? caller.actor.personId
           : undefined;
+    if (
+      caller.actor.kind === "agent" &&
+      personId === undefined &&
+      caller.wakeupId !== undefined &&
+      entry.access === "owner_level"
+    ) {
+      const audience = yield* effectiveAudience({
+        orgId: caller.orgId,
+        agentId: caller.actor.agentId,
+        wakeupId: caller.wakeupId,
+      }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.orElseSucceed(() => "shared" as const),
+      );
+      if (audience === "owner_only") return;
+    }
     const kind =
       personId === undefined
         ? undefined
@@ -352,22 +378,24 @@ const make = Effect.gen(function* () {
       allowPersonalMailbox: options.allowPersonalMailbox,
     });
 
-    if (requiresTap(mark) && !isValidPersonTap(caller)) {
+    if ((requiresTap(mark) || options.forceHold === true) && !isValidPersonTap(caller)) {
       if (options.onHold !== undefined) {
         const held = yield* options.onHold();
-        yield* record({
-          orgId: caller.orgId,
-          opId: held.opId,
-          operation,
-          mark,
-          actor: caller.actor,
-          via: caller.via,
-          target,
-          status: "held",
-          tappedBy: null,
-          privateTo: caller.privateTo ?? null,
-          args: options.args,
-        });
+        if (held.record !== false) {
+          yield* record({
+            orgId: caller.orgId,
+            opId: held.opId,
+            operation,
+            mark,
+            actor: caller.actor,
+            via: caller.via,
+            target,
+            status: "held",
+            tappedBy: null,
+            privateTo: caller.privateTo ?? null,
+            args: options.args,
+          });
+        }
         return { _tag: "held", opId: held.opId, value: held.value };
       }
       const message = "Only a person tapping Confirm on the card can run that.";
@@ -454,7 +482,10 @@ const make = Effect.gen(function* () {
           privateTo: caller.privateTo ?? null,
           args: options.args,
           ms,
-          error: errorTextOf(outcome.failure),
+          error:
+            options.errorTextOf !== undefined
+              ? options.errorTextOf(outcome.failure)
+              : errorTextOf(outcome.failure),
         });
       }
       return yield* outcome.failure;
@@ -479,7 +510,34 @@ const make = Effect.gen(function* () {
       }
       return { _tag: "done", opId: heldResult.opId, value: outcome.success };
     }
-    if (options.writeRow !== false) {
+    if (options.afterExecuteInTx !== undefined) {
+      const afterExecuteInTx = options.afterExecuteInTx;
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          if (options.writeRow !== false) {
+            yield* insertRow({
+              orgId: caller.orgId,
+              opId,
+              at: finished,
+              operation,
+              mark,
+              actorKind: caller.actor.kind,
+              actorId: actorIdOf(caller.actor),
+              via: caller.via,
+              target,
+              status: options.statusOf?.(outcome.success) ?? "ok",
+              tappedBy,
+              privateTo: caller.privateTo ?? null,
+              argsJson: keptOperationArgs(options.args),
+              resultBytes: options.resultBytes?.(outcome.success) ?? null,
+              ms,
+              error: options.errorOf?.(outcome.success) ?? null,
+            }).pipe(Effect.orDie);
+          }
+          yield* afterExecuteInTx(outcome.success);
+        }),
+      );
+    } else if (options.writeRow !== false) {
       yield* record({
         orgId: caller.orgId,
         opId,

@@ -226,7 +226,7 @@ import WorkerEnvironment from "./migrations/K032_WorkerEnvironment.ts";
 import ApproverKeyConfirmations from "./migrations/K033_ApproverKeyConfirmations.ts";
 import PerLeadWakeups from "./migrations/K034_PerLeadWakeups.ts";
 import RetireLevelCards from "./migrations/K035_RetireLevelCards.ts";
-import Operations from "./migrations/K268_Operations.ts";
+import Operations from "./migrations/K269_Operations.ts";
 
 const table = "kin_sql_migrations";
 const run = Migrator.make({});
@@ -454,7 +454,7 @@ const migrations = {
   "263_HostStatus": HostStatus,
   "264_PersonalScheduleBackfill": PersonalScheduleBackfill,
   "265_ReactionSource": ReactionSource,
-  "268_Operations": Operations,
+  "269_Operations": Operations,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

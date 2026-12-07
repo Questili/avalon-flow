@@ -40,7 +40,7 @@ export const OPERATION_REGISTRY = {
   "mail.send": {
     name: "mail.send",
     rpcTag: "kin.connections.sendEdited",
-    holdsRpcDoor: false,
+    holdsRpcDoor: true,
     access: accessFromRpc("kin.connections.sendEdited"),
     mark: "sendsMail",
     transactional: true,
@@ -72,7 +72,7 @@ export const OPERATION_REGISTRY = {
   "watches.again": {
     name: "watches.again",
     rpcTag: "kin.watches.again",
-    holdsRpcDoor: false,
+    holdsRpcDoor: true,
     access: accessFromRpc("kin.watches.again"),
     mark: "change",
     transactional: true,

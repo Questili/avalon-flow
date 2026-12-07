@@ -303,13 +303,14 @@ export const connectionPaused = Effect.fn("KinRecommendRules.connectionPaused")(
     // The refusal names the connection as it was called then: any name matches.
     const tries = yield* sql<{ name: string | null; count: number }>`SELECT
         l.name AS name, COUNT(*) AS count
-      FROM kin_connection_calls k
-      LEFT JOIN kin_leads l ON l.org_id = k.org_id AND l.agent_id = k.agent_id
-      WHERE k.org_id = ${orgId} AND k.connection_id = ${row.connectionId}
-        AND k.status = 'refused' AND k.refused_reason LIKE ${pausedRefusal("%")}
-        AND k.created_at >= ${row.pausedAt}
-        AND k.created_at > ${at - CONNECTION_WINDOW_MS} AND k.created_at <= ${at}
-      GROUP BY k.agent_id ORDER BY l.name IS NULL, l.name, k.agent_id`;
+      FROM kin_operations k
+      LEFT JOIN kin_leads l ON l.org_id = k.org_id AND l.agent_id = k.actor_id
+      WHERE k.org_id = ${orgId} AND k.target = ${row.connectionId}
+        AND k.actor_kind = 'agent'
+        AND k.status = 'refused' AND k.error LIKE ${pausedRefusal("%")}
+        AND k.at >= ${row.pausedAt}
+        AND k.at > ${at - CONNECTION_WINDOW_MS} AND k.at <= ${at}
+      GROUP BY k.actor_id ORDER BY l.name IS NULL, l.name, k.actor_id`;
     const count = tries.reduce((sum, one) => sum + one.count, 0);
     if (count < PAUSED_HELD) {
       silent(`your agents haven't tried ${row.name} often since it was paused`);

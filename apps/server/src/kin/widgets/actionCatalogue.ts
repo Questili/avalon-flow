@@ -1595,16 +1595,39 @@ const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel"
     }),
     run: Effect.fn("KinActionCatalogue.runMail")(function* (plan: MailPlan, ctx: TapCtx) {
       const checked = isMailTap(ctx.values) ? ctx.values.checkedSent : undefined;
-      const asked = yield* (yield* connectionsNow).answerAsk({
-        orgId: ctx.tap.orgId,
-        widgetId: ctx.tap.widget.widgetId,
-        askId: plan.connectionAskId,
-        personId: ctx.tap.personId,
-        confirmed: plan.kind === "mail_send",
-        via: "tap",
-        now: ctx.tap.now,
-        ...(checked === undefined ? {} : { checkedSent: checked }),
-      });
+      const ops = yield* Operations.resolve();
+      const outcome = yield* ops.run(
+        name,
+        {
+          orgId: ctx.tap.orgId,
+          actor: { kind: "person", personId: ctx.tap.personId },
+          via: `card:${ctx.tap.widget.widgetId}`,
+          chatId: ctx.tap.widget.chatId,
+          tappedBy: ctx.tap.personId,
+          opId: plan.connectionAskId,
+        },
+        {
+          target: plan.connectionAskId,
+          args: { connectionAskId: plan.connectionAskId, kind: plan.kind },
+          writeRow: false,
+          execute: () =>
+            connectionsNow.pipe(
+              Effect.flatMap((connections) =>
+                connections.answerAsk({
+                  orgId: ctx.tap.orgId,
+                  widgetId: ctx.tap.widget.widgetId,
+                  askId: plan.connectionAskId,
+                  personId: ctx.tap.personId,
+                  confirmed: plan.kind === "mail_send",
+                  via: "tap",
+                  now: ctx.tap.now,
+                  ...(checked === undefined ? {} : { checkedSent: checked }),
+                }),
+              ),
+            ),
+        },
+      );
+      const asked = outcome.value;
       if (asked === undefined)
         return yield* refuse("Avalon Flow couldn't find what this card sends.");
       // A refusal that writes (a void file, an account moved) stands: the card says it went stale.
