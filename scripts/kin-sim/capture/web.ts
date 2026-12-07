@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- writes verified browser captures.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- writes verified browser captures with a browser clock origin.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { webPoseDevice } from "../kit/web/pose.ts";
@@ -304,7 +304,7 @@ function webContext(
       context.setDefaultTimeout(webTimeout);
       context.setDefaultNavigationTimeout(25_000);
       if (plan.epoch === undefined && host.screenAt !== undefined && !plan.fastForward)
-        await context.addInitScript(fixBrowserDate(host.screenAt));
+        await context.addInitScript(fixBrowserDate(host.screenAt, Date.now()));
       await context.addInitScript(
         ({ key, theme, origin }) => {
           if (location.origin === origin) localStorage.setItem(key, theme);
