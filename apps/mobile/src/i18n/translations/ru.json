@@ -13387,6 +13387,20 @@
   "ae256243ff39801c": "Воркфлоу объединяет агентов, код, расписания и вопросы к вам в один запуск, который переживает перезапуски. Напишите его на компьютере: «Воркфлоу», затем «Определения».",
   "4a5656545d7afcc7": "Все типы",
   "4ac409f8bf70ce6e": "Другое",
+  "6af877e8802bedbb": ["(shown as “", ["unicode"], "”)"],
+  "9733eb832d61bbbe": "Allow this host for every visual?",
+  "636ac6481143620a": "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.",
+  "ec137a7ff4ad9eff": "Allow for every visual",
+  "97d2cd12765ccb15": "Allowing…",
+  "c4ea177c81a5cbb1": [
+    "This visual asks to load from",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
   "1cddd78588e82fc5": "Чаты",
   "e680f3baa388d993": "Поиск issue",
   "f86e230035fbc5eb": "Фильтр issue",

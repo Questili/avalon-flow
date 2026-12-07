@@ -29,6 +29,7 @@ import { useAssetUrl } from "../../../state/assets";
 import { makeKinSocialHooks } from "@t3tools/client-runtime/kin/react/kinSocialHooks";
 import { kinHookApp } from "../state/kinHookApp";
 import { useKinSectionNamed, useKinShell } from "../state/useKinShell";
+import { kinMainButtonTone } from "./kinRefusal";
 
 const TONE_CLASSES: Record<KinSocialPostTone, string> = {
   waiting: "text-foreground-muted",
@@ -281,7 +282,7 @@ export function KinSocialWeekCard(props: {
         {week.confirm === null || !canAct ? null : (
           <Button
             label={week.confirm.label}
-            tone="primary"
+            tone={kinMainButtonTone(notice)}
             fullWidth
             disabled={pending !== null || !week.confirm.ready}
             loading={pending === "confirm"}

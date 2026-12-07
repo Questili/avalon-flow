@@ -11514,6 +11514,20 @@
   "ae256243ff39801c": "工作流将智能体、代码、定时计划和向你提出的问题串联成一次重启后仍会继续的运行。请在电脑上进入“工作流”>“定义”编写。",
   "4a5656545d7afcc7": "所有类型",
   "4ac409f8bf70ce6e": "其他",
+  "6af877e8802bedbb": ["(shown as “", ["unicode"], "”)"],
+  "9733eb832d61bbbe": "Allow this host for every visual?",
+  "636ac6481143620a": "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.",
+  "ec137a7ff4ad9eff": "Allow for every visual",
+  "97d2cd12765ccb15": "Allowing…",
+  "c4ea177c81a5cbb1": [
+    "This visual asks to load from",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
   "1cddd78588e82fc5": "聊天",
   "e680f3baa388d993": "搜索 issue",
   "f86e230035fbc5eb": "筛选 issue",

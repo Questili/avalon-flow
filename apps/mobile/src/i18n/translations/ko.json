@@ -11799,6 +11799,20 @@
   "ae256243ff39801c": "워크플로는 에이전트, 코드, 일정, 사용자에게 묻는 질문을 다시 시작해도 유지되는 하나의 실행으로 묶습니다. 컴퓨터에서 워크플로 → 정의로 이동해 작성하세요.",
   "4a5656545d7afcc7": "모든 유형",
   "4ac409f8bf70ce6e": "기타",
+  "6af877e8802bedbb": ["(shown as “", ["unicode"], "”)"],
+  "9733eb832d61bbbe": "Allow this host for every visual?",
+  "636ac6481143620a": "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.",
+  "ec137a7ff4ad9eff": "Allow for every visual",
+  "97d2cd12765ccb15": "Allowing…",
+  "c4ea177c81a5cbb1": [
+    "This visual asks to load from",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
   "1cddd78588e82fc5": "채팅",
   "e680f3baa388d993": "이슈 검색",
   "f86e230035fbc5eb": "이슈 필터",
