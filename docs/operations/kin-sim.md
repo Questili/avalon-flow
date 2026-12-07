@@ -69,7 +69,7 @@ The gallery's picture browser and historical counts are separate from proof. Rol
 
 ## First-time worker
 
-Use the real app and an invented, isolated seed. The boss checks that each job's starting condition is true, then gives the worker the goal in plain language. Give the worker **only** the restricted `hands shell` prompt and a read-only picture viewer scoped to the PNGs it returns. Do not give it terminal tools, the checkout, session-file access, the simulator controls, or the sibling `truth/` directory. The prompt never executes a line as shell code, but it is not an OS sandbox: the worker harness must enforce its own tool and file access.
+Use the real app and an invented, isolated seed. The boss checks that each job's starting condition is true, then gives the worker the goal in plain language. Give the worker **only** the sandboxed `hands box` prompt and a read-only picture viewer scoped to the PNGs it returns. Do not give it terminal tools, the checkout, session-file access, the simulator controls, or the sibling `truth/` directory. `hands box` runs the restricted prompt inside an OS sandbox (`sandbox-exec` on macOS, `bwrap` on Linux) that blocks repo/truth/DB reads, writes, and arbitrary exec; real isolation of a model worker still depends on the worker harness restricting its own tools to `hands box` and worker PNGs.
 
 From the repository root, the boss starts a named simulator and a new session under an existing disposable directory. The browser is always headless.
 
@@ -81,7 +81,7 @@ node scripts/kin-sim.ts up --instance newcomer
 hands start --instance newcomer --as owner --session "$run" --surface web --temperament hurried --glance
 boss premise --session "$run" --id profile --check "The seeded owner is signed in and can open Settings." --ok
 boss task-begin --session "$run" --id profile --attempt 1 --goal "Find where you can change your profile." --best 2
-hands shell --session "$run"
+hands box --session "$run"
 ```
 
 The starter defaults to the web surface, 1440 × 900 in light mode, and a host-only address (`--hide-path`). A boss can opt out with `--show-path`; leave it off for a first-time worker. The seeded roles are `owner`, `co-owner`, `lead` and `teammate`. Stop a session before upgrading the script.
@@ -105,7 +105,7 @@ Use a dedicated simulator or emulator with **Avalon Flow Dev**, no real saved ho
 ```sh
 hands start --surface phone --device "<device name>" --platform ios \
   --instance newcomer --as owner --session "$run" --temperament hurried --glance
-hands shell --session "$run"
+hands box --session "$run"
 ```
 
 On phone, `click` and `tap` are the same; use `long-press x y`, `swipe x1 y1 x2 y2`, and `scroll x y deltaY` for gestures. The returned `width` and `height` are **points** on iPhone and **dp** on Android, not hardware pixels. Web-only double-click, right-click, hover and forward are unavailable. `key Enter` (or `Return`) and `key Delete` work on the focused editor. The worker dismisses the keyboard using visible controls or gestures; the tool never dismisses it for them. `back` swipes from the left edge on iPhone (use the visible Close/Back control if that screen doesn't respond) and sends system Back on Android. `home-and-return` backgrounds and reopens the app; `open-app` and `reload` relaunch it. All three count as restarts.

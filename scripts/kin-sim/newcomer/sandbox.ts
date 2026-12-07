@@ -189,10 +189,31 @@ export function runInWorkerBox(
   config: WorkerBoxConfig,
   command: string,
   args: readonly string[],
-  options: { readonly stdin?: string; readonly timeoutMs?: number } = {},
+  options: {
+    readonly stdin?: string;
+    readonly timeoutMs?: number;
+    readonly interactive?: boolean;
+  } = {},
 ): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
   const spec = buildSandboxCommand(config, command, args);
   return new Promise((resolve, reject) => {
+    if (options.interactive) {
+      const child = NodeChildProcess.spawn(spec.command, [...spec.args], {
+        cwd: config.sessionDir,
+        env: {
+          HOME: config.sessionDir,
+          TMPDIR: config.sessionDir,
+          PATH: "",
+          NEWCOMER_BOX: "1",
+        },
+        stdio: "inherit",
+      });
+      child.on("error", reject);
+      child.on("close", (code) => {
+        resolve({ code, stdout: "", stderr: "" });
+      });
+      return;
+    }
     const child = NodeChildProcess.spawn(spec.command, [...spec.args], {
       cwd: config.sessionDir,
       env: {
@@ -229,6 +250,7 @@ export async function runSandboxedHandsShell(
     readonly stdin?: string;
     readonly timeoutMs?: number;
     readonly allowedAppPort?: number;
+    readonly interactive?: boolean;
   } = {},
 ) {
   const socketPath = (await NodeFSP.readFile(paths.socket, "utf8")).trim();

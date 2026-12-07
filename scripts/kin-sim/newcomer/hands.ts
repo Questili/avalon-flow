@@ -254,9 +254,7 @@ const shell = Command.make("shell", { session }, ({ session }) =>
 );
 const box = Command.make("box", { session }, ({ session }) =>
   attempt(async () => {
-    const result = await runSandboxedHandsShell(await sessionPaths(session));
-    if (result.stdout) process.stdout.write(result.stdout);
-    if (result.stderr) process.stderr.write(result.stderr);
+    const result = await runSandboxedHandsShell(await sessionPaths(session), { interactive: true });
     if (result.code !== 0) throw new Error(`Sandboxed worker exited with code ${result.code}`);
   }),
 );

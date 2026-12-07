@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- tests OS sandbox breakout resistance in isolated temp directories.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -139,6 +140,10 @@ it.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
         try { return { ok: true, size: fs.readFileSync(path).length }; }
         catch (e) { return { ok: false, code: e.code }; }
       }
+      function tryWrite(path) {
+        try { fs.writeFileSync(path, "x"); return { ok: true }; }
+        catch (e) { return { ok: false, code: e.code }; }
+      }
       function tryExec(cmd, args) {
         try { cp.execFileSync(cmd, args); return { ok: true }; }
         catch (e) { return { ok: false, code: e.code }; }
@@ -158,6 +163,8 @@ it.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
           fixtureRead: tryRead(${JSON.stringify(fixtureFile)}),
           truthRead: tryRead(${JSON.stringify(await NodeFSP.realpath(truthFile))}),
           dbRead: tryRead(${JSON.stringify(await NodeFSP.realpath(fakeDb))}),
+          writeSession: tryWrite(${JSON.stringify(NodePath.join(await NodeFSP.realpath(paths.dir), "escape.txt"))}),
+          writeTmp: tryWrite(${JSON.stringify(NodePath.join(NodeOS.tmpdir(), "newcomer-box-escape.txt"))}),
           execSh: tryExec("/bin/sh", ["-c", "echo leaked"]),
           execEcho: tryExec("/bin/echo", ["leaked"]),
           appNet: await tryConnect({ host: "127.0.0.1", port: ${appPort} }),
@@ -191,6 +198,8 @@ it.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
       expect(parsed.fixtureRead).toEqual({ ok: false, code: "EPERM" });
       expect(parsed.truthRead).toEqual({ ok: false, code: "EPERM" });
       expect(parsed.dbRead).toEqual({ ok: false, code: "EPERM" });
+      expect(parsed.writeSession).toEqual({ ok: false, code: "EPERM" });
+      expect(parsed.writeTmp).toEqual({ ok: false, code: "EPERM" });
       expect(parsed.execSh).toEqual({ ok: false, code: "EPERM" });
       expect(parsed.execEcho).toEqual({ ok: false, code: "EPERM" });
       expect(parsed.otherLocalNet).toEqual({ ok: false, code: "EPERM" });
@@ -244,6 +253,31 @@ it.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
       expect(result.stdout).toContain("Error: Unknown hands command");
       expect(result.stdout).toContain("Error: Shell operators");
       expect(seen).toEqual([null, { command: "say", args: ["hello from box"] }]);
+
+      // Also verify `hands.ts box --session ...` forwards typed stdin interactively inside the box.
+      const handsCli = NodeURL.fileURLToPath(new URL("./hands.ts", import.meta.url));
+      const interactive = await new Promise<{ status: number | null; stdout: string }>(
+        (resolve, reject) => {
+          const child = NodeChildProcess.spawn(
+            process.execPath,
+            [handsCli, "box", "--session", paths.dir],
+            { stdio: ["pipe", "pipe", "pipe"] },
+          );
+          let stdout = "";
+          child.stdout.setEncoding("utf8");
+          child.stdout.on("data", (chunk: string) => {
+            stdout += chunk;
+          });
+          child.on("error", reject);
+          child.on("close", (status) => resolve({ status, stdout }));
+          child.stdin.end(['say "typed into hands box"', "look; ls", "exit"].join("\n") + "\n");
+        },
+      );
+      expect(interactive.status).toBe(0);
+      expect(interactive.stdout).toContain("First-time worker (sandboxed)");
+      expect(interactive.stdout).toContain("accepted");
+      expect(interactive.stdout).toContain("Error: Shell operators");
+      expect(seen).toContainEqual({ command: "say", args: ["typed into hands box"] });
     } finally {
       server.close();
     }
