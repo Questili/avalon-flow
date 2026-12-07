@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { capText } from "../text.ts";
 import {
   KinOrgId,
@@ -856,6 +857,7 @@ const make = Effect.gen(function* () {
     function* (orgId: KinOrgId) {
       yield* recoverStale(orgId);
       const config = yield* settings(orgId);
+      const limited = yield* agentWorkLimits;
       const pending = yield* inbox.listPending(orgId, DREAM_DRAIN_LIMIT, dreamRoutines);
       for (const fire of pending.toSorted(
         (a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt) || (a.fireId < b.fireId ? -1 : 1),
@@ -872,7 +874,7 @@ const make = Effect.gen(function* () {
         const [previous] = yield* sql<{ status: string; endedAt: number | null; branch: string }>`
           SELECT status, ended_at AS "endedAt", branch FROM kin_dream_runs
           WHERE org_id = ${orgId} AND owner_date = ${ownerDate}`;
-        if (now >= cutoff) {
+        if (limited && now >= cutoff) {
           yield* Effect.logInfo("Kin dream skipped: past 08:00 owner time", {
             orgId,
             fireId: fire.fireId,

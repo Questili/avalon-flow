@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import * as KinBlocks from "../blocks/KinBlocks.ts";
 import {
   KinMailRuleMatch,
@@ -278,7 +279,7 @@ const flush = Effect.fn("KinMailRules.flush")(function* (rule: WakeRule, at: num
   }
   const zone = yield* requireOwnerZone(rule.orgId);
   const limit = monthlyMailRuleLimit(rule, at, zone);
-  if (limit.atLimit) {
+  if (limit.atLimit && (yield* agentWorkLimits)) {
     yield* holdRuleMail(rule.orgId, [rule.ruleId], "held_cap", "monthly_limit", at);
     yield* mailRulesMoved(rule.orgId);
     const told = yield* sql`UPDATE kin_mail_rules SET cap_told = ${limit.month}

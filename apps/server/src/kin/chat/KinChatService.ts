@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
 import { capText } from "../text.ts";
@@ -2960,8 +2961,9 @@ const make = Effect.gen(function* () {
         threadId: identity.threadId,
       });
       if (
-        used.messages >= KIN_WAKEUP_MESSAGE_LIMIT ||
-        used.chars + request.body.length > KIN_WAKEUP_CHAR_LIMIT
+        (yield* agentWorkLimits) &&
+        (used.messages >= KIN_WAKEUP_MESSAGE_LIMIT ||
+          used.chars + request.body.length > KIN_WAKEUP_CHAR_LIMIT)
       )
         return yield* new KinChatError({
           reason: "limit",
@@ -3055,7 +3057,11 @@ const make = Effect.gen(function* () {
       agentId: identity.agentId,
       threadId: identity.threadId,
     });
-    if (input.askPersonId === undefined && used.messages >= KIN_WAKEUP_MESSAGE_LIMIT)
+    if (
+      (yield* agentWorkLimits) &&
+      input.askPersonId === undefined &&
+      used.messages >= KIN_WAKEUP_MESSAGE_LIMIT
+    )
       return yield* new KinChatError({
         reason: "limit",
         message: "This wake-up has posted all it may in this chat.",
@@ -3280,7 +3286,7 @@ const make = Effect.gen(function* () {
       agentId: identity.agentId,
       threadId: identity.threadId,
     });
-    if (used.messages >= KIN_WAKEUP_MESSAGE_LIMIT)
+    if ((yield* agentWorkLimits) && used.messages >= KIN_WAKEUP_MESSAGE_LIMIT)
       return yield* new KinChatError({
         reason: "limit",
         message: "This wake-up has posted all it may in this chat.",
@@ -5329,7 +5335,9 @@ const make = Effect.gen(function* () {
         agentId: identity.agentId,
         threadId: identity.threadId,
       });
-      const fit = fitting(placedAlready, KIN_WAKEUP_MESSAGE_LIMIT - used.messages);
+      const fit = (yield* agentWorkLimits)
+        ? fitting(placedAlready, KIN_WAKEUP_MESSAGE_LIMIT - used.messages)
+        : input.clientMessageIds.length;
       if (fit > 0 || input.clientMessageIds.length === 0) return fit;
       return yield* new KinChatError({
         reason: "limit",

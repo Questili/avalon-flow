@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../../agentWorkLimits.ts";
 import { heldUntil } from "../../scheduled/runs.ts";
 import { notice } from "../../scheduled/notice.ts";
 import {
@@ -138,7 +139,10 @@ export const makeTask = Effect.gen(function* () {
           })
         : undefined;
     const stale =
-      !manual && now - dueAt > staleness.task.skipAfterMs && (yield* heldUntil(sql, fire)) === null;
+      !manual &&
+      (yield* agentWorkLimits) &&
+      now - dueAt > staleness.task.skipAfterMs &&
+      (yield* heldUntil(sql, fire)) === null;
     const item = yield* memory.readItemQuietly(orgId, itemId, "triggers").pipe(
       Effect.map((found) => found.head),
       Effect.catchTags({

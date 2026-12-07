@@ -746,6 +746,12 @@ describe("pulse check-ins", () => {
   it.each([
     { name: "twelve minutes in", now: SLOT + 12 * MINUTE, fires: true },
     { name: "past three hours", now: SLOT + 3 * HOUR, fires: false },
+    {
+      name: "past three hours with no work limits",
+      now: SLOT + 3 * HOUR,
+      limited: false,
+      fires: true,
+    },
     { name: "before it opens", now: SLOT - MINUTE, fires: false },
     { name: "already ran today", now: SLOT + HOUR, lastRunAt: SLOT + MINUTE, fires: false },
     { name: "T3 still has it due", now: SLOT + 5 * MINUTE, nextRunAt: SLOT, fires: false },
@@ -760,6 +766,7 @@ describe("pulse check-ins", () => {
       },
       row.now,
       "UTC",
+      row.limited ?? true,
     );
     assert.strictEqual(opens, row.fires ? SLOT : undefined);
   });

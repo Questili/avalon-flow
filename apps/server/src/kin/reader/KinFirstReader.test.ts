@@ -1,3 +1,4 @@
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -199,7 +200,7 @@ it.effect("wakes after the model times out", () =>
   }),
 );
 
-it.effect("charges a bounded number of attempts per company and resets each day", () =>
+it.effect.each([true, false])("first-reader daily limit enabled = %s", (limited) =>
   Effect.gen(function* () {
     assert.strictEqual(FirstReader.readerDailyCap(orgId), 300);
     let calls = 0;
@@ -213,11 +214,14 @@ it.effect("charges a bounded number of attempts per company and resets each day"
         [reader.screen(orgId, item), reader.screen(orgId, { ...item, itemId: "arrival-2" })],
         { concurrency: "unbounded" },
       );
-      assert.deepStrictEqual(results.map(({ outcome }) => outcome).sort(), ["hold", "wake"]);
-      assert.strictEqual(calls, 1);
+      assert.deepStrictEqual(
+        results.map(({ outcome }) => outcome).sort(),
+        limited ? ["hold", "wake"] : ["hold", "hold"],
+      );
+      assert.strictEqual(calls, limited ? 1 : 2);
       assert.deepStrictEqual(
         yield* sql`SELECT state, outcome FROM kin_outside_reads WHERE state = 'skipped'`,
-        [{ state: "skipped", outcome: "wake" }],
+        limited ? [{ state: "skipped", outcome: "wake" }] : [],
       );
       assert.strictEqual((yield* reader.screen(otherOrg, item)).outcome, "hold");
       yield* TestClock.adjust("1 day");
@@ -225,8 +229,9 @@ it.effect("charges a bounded number of attempts per company and resets each day"
         (yield* reader.screen(orgId, { ...item, itemId: "arrival-3" })).outcome,
         "hold",
       );
-      assert.strictEqual(calls, 3);
+      assert.strictEqual(calls, limited ? 3 : 4);
     }).pipe(
+      withWorkLimitsForTest(limited),
       Effect.provide(
         fixtureLayer((request) => {
           calls++;

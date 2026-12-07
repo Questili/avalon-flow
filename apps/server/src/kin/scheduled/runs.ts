@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { nativeLane } from "./personal.ts";
 import { readSchedule } from "../triggers/kinSchedules.ts";
 import {
@@ -133,7 +134,8 @@ export const scheduledGate = Effect.fn("KinScheduled.gate")(function* (
       WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
     return { kind: "wait" as const, row, until: null };
   }
-  if (row.waitingFire !== null && row.waitingFire !== fireId && row.repeats)
+  const limited = yield* agentWorkLimits;
+  if (limited && row.waitingFire !== null && row.waitingFire !== fireId && row.repeats)
     return { kind: "drop" as const };
   const person = yield* personAccess(sql, orgId, row.ownerId);
   if (person === undefined)
@@ -159,7 +161,7 @@ export const scheduledGate = Effect.fn("KinScheduled.gate")(function* (
   }
   if (target.headsUp || !row.agentRuns) return { kind: "run" as const, row };
   const period = yield* allowance(sql, orgId, row.ownerId, person, now);
-  if (period.usedToday >= period.cap) {
+  if (limited && period.usedToday >= period.cap) {
     yield* sql`INSERT INTO kin_scheduled_control (org_id, id, waiting_fire, waiting_until)
       VALUES (${orgId}, ${row.id}, ${fireId}, ${period.reset})
       ON CONFLICT (org_id, id) DO UPDATE SET waiting_fire = excluded.waiting_fire,

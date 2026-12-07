@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import {
   KinChatId,
   KinOrgId,
@@ -343,6 +344,15 @@ const make = Effect.gen(function* () {
     if (committed?.afterCommit !== undefined) yield* committed.afterCommit;
     return committed !== undefined;
   });
+  const releaseScheduleAllowance = Effect.fn("KinHandler.releaseScheduleAllowance")(function* (
+    orgId: KinOrgId,
+  ) {
+    if (yield* agentWorkLimits) return;
+    yield* sql`UPDATE kin_trigger_inbox AS i SET retry_at = NULL
+      WHERE i.org_id = ${orgId} AND i.consumed_at IS NULL AND i.retry_at IS NOT NULL
+        AND EXISTS (SELECT 1 FROM kin_scheduled_control c WHERE c.org_id = i.org_id
+          AND c.waiting_fire = i.fire_id AND c.waiting_until = i.retry_at AND c.paused_at IS NULL)`;
+  });
   const decodePending = (
     orgId: KinOrgId,
     row: { readonly payload: string; readonly fireId: KinTriggerFireId },
@@ -356,6 +366,7 @@ const make = Effect.gen(function* () {
   const drainNative = Effect.fn("KinHandler.drainNative")(
     function* (orgId: KinOrgId) {
       const now = yield* Clock.currentTimeMillis;
+      yield* releaseScheduleAllowance(orgId);
       // Keep the native pass's order and quota independent of reminders and memory tasks.
       const fires = yield* Inbox.listPendingHandlerRows(sql, orgId, now, 100, undefined, true);
       for (const row of fires)
@@ -376,6 +387,7 @@ const make = Effect.gen(function* () {
   const drain = Effect.fn("KinHandler.drain")(
     function* (orgId: KinOrgId) {
       const now = yield* Clock.currentTimeMillis;
+      yield* releaseScheduleAllowance(orgId);
       for (const kind of kinds) if (kind.stage !== undefined) yield* kind.stage(orgId);
       let remaining = 100;
       let after: KinTriggerFireId | undefined;

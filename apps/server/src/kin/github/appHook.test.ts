@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - GitHub's own HMAC over a delivery, and logs as text.
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeUtil from "node:util";
 
@@ -404,7 +405,7 @@ describe("GitHub's deliveries to Kin's webhook", () => {
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
-  it.effect("past the hourly ceiling a delivery is dropped, for the poll to find", () =>
+  it.effect.each([true, false])("instant look hourly limit enabled = %s", (limited) =>
     Effect.gen(function* () {
       const { hook } = yield* setup();
       const { looks, release } = yield* recorder(hook);
@@ -415,9 +416,9 @@ describe("GitHub's deliveries to Kin's webhook", () => {
       yield* hook.deliver(REPO, [9999]);
       const seen: Array<string> = [];
       while (seen.at(-1) !== `${REPO}#9999`) seen.push(yield* Queue.take(looks));
-      assert.lengthOf(seen, AppHook.LOOKS_PER_HOUR + 1);
-      assert.notInclude(seen, `${REPO}#${AppHook.LOOKS_PER_HOUR + 1}`);
-    }).pipe(Effect.scoped, Effect.provide(layer)),
+      assert.lengthOf(seen, AppHook.LOOKS_PER_HOUR + (limited ? 1 : 2));
+      assert.strictEqual(seen.includes(`${REPO}#${AppHook.LOOKS_PER_HOUR + 1}`), !limited);
+    }).pipe(Effect.scoped, withWorkLimitsForTest(limited), Effect.provide(layer)),
   );
 });
 
