@@ -62,8 +62,10 @@ export function KinTaskDiscussRow(props: {
     card.chatId === null ? null : members,
     note,
   ]
-    .filter((part) => part !== null && part !== "")
-    .join(". ");
+    .filter((part): part is string => part !== null && part !== "")
+    // A message that ends its own sentence keeps its stop, so a question still reads as one.
+    .map((part) => (/[.!?…]$/u.test(part) ? part : `${part}.`))
+    .join(" ");
   return (
     <ListSection title={words.title}>
       <RowPressable
@@ -312,19 +314,24 @@ export function useKinChatUnread(environmentId: EnvironmentId): ReadonlyMap<stri
 
 const TASK_CHAT_HITS = 5;
 
-/** Task chats whose task's title holds the words typed into search, each opening its chat. */
+/** Task chats whose task's title holds the words typed into search. */
+export function useKinTaskChatHits(environmentId: EnvironmentId, orgId: KinOrgId, text: string) {
+  const inbox = useAtomValue(kinClient.inbox({ environmentId, input: {} }));
+  const chats = AsyncResult.isSuccess(inbox)
+    ? inbox.value.value.chats.filter((chat) => chat.orgId === orgId)
+    : [];
+  return kinTaskChatsMatching(chats, text).slice(0, TASK_CHAT_HITS);
+}
+
+/** The task chats search found, each opening its chat. */
 export function KinTaskChatHits(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
-  readonly text: string;
+  readonly hits: ReturnType<typeof useKinTaskChatHits>;
 }) {
   const words = kinTaskDiscussWords(useGT());
   const navigation = useNavigation();
-  const inbox = useAtomValue(kinClient.inbox({ environmentId: props.environmentId, input: {} }));
-  const chats = AsyncResult.isSuccess(inbox)
-    ? inbox.value.value.chats.filter((chat) => chat.orgId === props.orgId)
-    : [];
-  const hits = kinTaskChatsMatching(chats, props.text).slice(0, TASK_CHAT_HITS);
+  const { hits } = props;
   if (hits.length === 0) return null;
   return (
     <ListSection title={words.taskChats}>

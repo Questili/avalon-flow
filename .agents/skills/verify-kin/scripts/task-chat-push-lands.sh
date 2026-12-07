@@ -23,5 +23,7 @@ tap="$(keep push-tap.json kv push tap last --to zoya)"
 expect_in "$tap" "\"$mid\"" "Zoya's push doesn't carry the message"
 opens="$(node -e 'console.log(JSON.stringify(JSON.parse(process.argv[1]).opens))' "$tap")"
 expect_in "$opens" "/chats/$chat?message=$mid" "a tap on the phone doesn't open the task's chat at the message (opens: $opens)"
-[[ "$(kv push sent --json | grep -c "\"$mid\"")" == 1 ]] || fail "Zoya's phone rang more than once for one message"
+# Earlier runs on a warm instance left Zoya other phones; count only this run's.
+rang="$(node -e 'const [s, m, d] = process.argv.slice(1); console.log(JSON.parse(s).filter((p) => p.device === d && JSON.stringify(p.landing ?? {}).includes(m)).length)' "$(kv push sent --json)" "$mid" "${TOKEN:0:6}")"
+[[ "$rang" == 1 ]] || fail "Zoya's phone rang $rang times for one message"
 pass "one push to Zoya's phone carries message $mid, and the phone's tap opens $key's chat at it"

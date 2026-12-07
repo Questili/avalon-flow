@@ -38,7 +38,7 @@ import {
 import { useKinOpenHit } from "./state/kinWorkLink";
 import { KinDocChangesView } from "./KinDocChangesView";
 import { KinSearchHits } from "./KinDocsList";
-import { KinTaskChatHits } from "./components/KinTaskDiscuss";
+import { KinTaskChatHits, useKinTaskChatHits } from "./components/KinTaskDiscuss";
 import { kinDocVersionParam, useKinDocRestore } from "./KinDocScreen";
 import { kinClient } from "./state/kinClient";
 import { useKinDoc, useKinDocHistory, useKinSearch } from "./state/useKinDocs";
@@ -390,6 +390,7 @@ function KinSearch(props: KinWorkTarget) {
   const placeholder = kinSearchPlaceholder(shell, seesMoney);
   const input = useRef<TextInputInstance>(null);
   const open = useKinOpenHit(props);
+  const taskChats = useKinTaskChatHits(props.environmentId, props.orgId, state.text);
   return (
     <KinWorkFrame form title={KIN_SEARCH.title} onClose={() => navigation.goBack()}>
       <View className="flex-row">
@@ -414,7 +415,7 @@ function KinSearch(props: KinWorkTarget) {
       ) : (
         <View className="-mx-4">
           <View className="px-4 pb-2">
-            <KinTaskChatHits {...props} text={state.text} />
+            <KinTaskChatHits {...props} hits={taskChats} />
           </View>
           <KinSearchHits
             state={state}
@@ -422,6 +423,7 @@ function KinSearch(props: KinWorkTarget) {
             shell={shell}
             onRetry={search.retry}
             onOpen={open}
+            quietWhenNone={taskChats.length > 0}
           />
         </View>
       )}
