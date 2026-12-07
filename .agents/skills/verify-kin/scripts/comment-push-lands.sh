@@ -4,6 +4,8 @@
 source "$(dirname "$0")/lib.sh"
 TOKEN="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(process.argv[1]).digest("hex"))' "push-$RUN")"
 kv as zoya rpc kin.push.registerDevice "{\"token\":\"$TOKEN\",\"platform\":\"ios\",\"apsEnvironment\":\"development\"}" >/dev/null
+# News from before (the seed's own task changes) goes out first, so the comment is news alone.
+flush_news
 comment="$(kv as owner rpc kin.work.comment "{\"key\":\"W-1\",\"clientRequestId\":\"c-$RUN\",\"body\":\"Proof $RUN: use the new logo\"}")"
 cid="$(sed -n 's/.*"commentId":"\([^"]*\)".*/\1/p' <<<"$comment")"
 [[ -n "$cid" ]] || fail "the owner couldn't comment on W-1: $comment"

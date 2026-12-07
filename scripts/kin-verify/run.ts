@@ -88,9 +88,9 @@ export async function verify(
     );
   const files = names.map(scenarioPath);
   const started = Date.now();
-  // After `up`: `--fresh` wipes the instance's folder, evidence included.
   await options.up();
-  const evidence = NodePath.join(instance.home, "evidence", stamp(new Date()));
+  // Beside the instance, not in it: `up --fresh` and `down --wipe` delete the instance's folder.
+  const evidence = NodePath.join(instance.home, "..", "evidence", instance.name, stamp(new Date()));
   NodeFS.mkdirSync(evidence, { recursive: true });
   // Every page of the run loads under the recorder, so its first frames are in the log too.
   const state = readState(instance)!;
