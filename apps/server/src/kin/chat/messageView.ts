@@ -1,5 +1,17 @@
 import type { KinChatMember, KinMessage } from "@t3tools/contracts";
-import { isDismissedArrival } from "./arrivalNotes.ts";
+import type * as SqlClient from "effect/sql/SqlClient";
+import { dismissedArrivalSql, isDismissedArrival } from "./arrivalNotes.ts";
+
+export const isDismissedSystemLine = (message: KinMessage) =>
+  isDismissedArrival(message) ||
+  (message.author._tag === "system" &&
+    message.kind === "system" &&
+    message.status === "dismissed" &&
+    message.widgetId === null);
+
+export const dismissedSystemLineSql = (sql: SqlClient.SqlClient) =>
+  sql`(${dismissedArrivalSql(sql)} OR
+    (author_kind = 'system' AND kind = 'system' AND status = 'dismissed' AND widget_id IS NULL))`;
 
 /** A message its agent took back: only the line that says so, never its words (`withdrawnSaid`). */
 const withdrawnLine = (message: KinMessage): KinMessage => {
@@ -20,9 +32,29 @@ export function messageForViewer(
   message: KinMessage,
   viewer: KinChatMember["principal"] | undefined,
 ): KinMessage {
-  if (viewer?._tag === "person" && isDismissedArrival(message)) {
-    const { when: _when, ...rest } = message;
-    return { ...rest, body: "" };
+  if (viewer?._tag === "person" && isDismissedSystemLine(message)) {
+    // A tombstone can evict a cached row, but carries none of the old line's content.
+    const { orgId, chatId, messageId, seq, changeSeq, authorRole, createdAt, editedAt } = message;
+    return {
+      orgId,
+      chatId,
+      messageId,
+      seq,
+      changeSeq,
+      authorRole,
+      createdAt,
+      editedAt,
+      author: { _tag: "system" },
+      kind: "system",
+      status: "dismissed",
+      body: "",
+      intent: null,
+      mentions: [],
+      widgetId: null,
+      replyTo: null,
+      floorRunId: null,
+      sentBy: null,
+    };
   }
   if (message.withdrawn !== undefined) {
     const { clientMessageId: _, ...line } = withdrawnLine(message);

@@ -51,6 +51,7 @@ features:
       - apps/server/src/kin/chat/KinChatService.test.ts
       - apps/server/src/kin/lead/ChatWake.test.ts
       - apps/server/src/kin/reply/KinReplyBridge.test.ts
+      - .agents/skills/verify-kin/scripts/retry-agent-reply.sh
 
   - id: money-in-check
     name: Ask Finance whether incoming money matches the bank

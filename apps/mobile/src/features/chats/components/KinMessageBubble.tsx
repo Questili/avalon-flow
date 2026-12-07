@@ -726,8 +726,8 @@ export function KinDraftBubble(props: {
 /** A line from Kin itself, such as a reply that failed. */
 export function KinSystemLine(props: {
   readonly row: SystemRow;
-  /** Sends the owner's unanswered message again; null shows the line alone. */
   readonly onRetry: (() => void) | null;
+  readonly retryDisabled: boolean;
   /** Opens the task or project the line names, when it names one. */
   readonly onOpen: (open: KinNoticeOpen) => void;
   /** Opens the Team-room discussion the line names; null when there is no room to open. */
@@ -795,7 +795,7 @@ export function KinSystemLine(props: {
         <Chip
           label="Retry"
           icon="arrow.clockwise"
-          accessibilityLabel="Retry. Sends your last message again."
+          disabled={props.retryDisabled}
           onPress={props.onRetry}
         />
       )}
