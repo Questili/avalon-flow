@@ -733,6 +733,7 @@ describe("kinMailRulesRead: loading, empty, error and an older server", () => {
 describe("a rule while the host switches limits off", () => {
   const off = ["Limits are switched off on Avalon Flow's computer."];
   const all = {
+    create: true,
     pause: true,
     resume: true,
     remove: true,
