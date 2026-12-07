@@ -2415,22 +2415,24 @@ const make = Effect.gen(function* () {
                 lane,
                 startedAt: row.startedAt,
               });
-            const pinned = yield* memory.prepareWakeup(orgId, wakeupId, { lead: agentId }).pipe(
-              Effect.tapError((error) =>
-                Effect.logError("Kin memory preparation failed", {
-                  orgId,
-                  wakeupId,
-                  errorTag: error._tag,
-                  operation: error.operation,
-                  ...(error._tag === "MemoryCheckoutInvalid" ? { reason: error.reason } : {}),
-                }),
-              ),
-              Effect.tapError((error) =>
-                error._tag === "MemoryCheckoutInvalid" && Option.isSome(hooks)
-                  ? hooks.value.memoryCheckoutInvalid(error)
-                  : Effect.void,
-              ),
-            );
+            const pinned = yield* memory
+              .prepareWakeup(orgId, wakeupId, { lead: agentId }, yield* Effect.scope)
+              .pipe(
+                Effect.tapError((error) =>
+                  Effect.logError("Kin memory preparation failed", {
+                    orgId,
+                    wakeupId,
+                    errorTag: error._tag,
+                    operation: error.operation,
+                    ...(error._tag === "MemoryCheckoutInvalid" ? { reason: error.reason } : {}),
+                  }),
+                ),
+                Effect.tapError((error) =>
+                  error._tag === "MemoryCheckoutInvalid" && Option.isSome(hooks)
+                    ? hooks.value.memoryCheckoutInvalid(error)
+                    : Effect.void,
+                ),
+              );
             const preparedAt = yield* Clock.currentTimeMillis;
             // The owner check is retired (K145) and posts no card: a fire that lands is dropped.
             if (Option.isSome(ownerCheck)) {

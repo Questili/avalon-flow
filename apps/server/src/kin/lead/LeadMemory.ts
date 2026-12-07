@@ -1297,11 +1297,14 @@ const make = Effect.gen(function* () {
   const visibleItems = Effect.fn("LeadMemory.visibleItems")(function* (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
     audience: TurnAudience,
+    latest = true,
   ) {
     const labels = yield* storedLabels(ctx.orgId).pipe(provideSql);
-    return (yield* memory.items(ctx.orgId, { lead: ctx.agentId })).filter((item) =>
-      reaches(audience, item, labels),
-    );
+    return (yield* memory.items(ctx.orgId, {
+      lead: ctx.agentId,
+      wakeup: ctx.wakeupId,
+      ...(latest ? { latest: true as const } : {}),
+    })).filter((item) => reaches(audience, item, labels));
   });
   /**
    * A shared turn's write the writer refused: one fixed refusal, unless it names an item this
@@ -1412,7 +1415,11 @@ const make = Effect.gen(function* () {
     if (input.op !== "supersede" && input.supersedes !== undefined)
       return yield* invalid("Only the supersede op takes `supersedes`.");
     const current = yield* memory
-      .readItemQuietly(ctx.orgId, given.id, { lead: ctx.agentId })
+      .readItemQuietly(ctx.orgId, given.id, {
+        lead: ctx.agentId,
+        wakeup: ctx.wakeupId,
+        latest: true,
+      })
       .pipe(Effect.asSome, Effect.catchTags({ MemoryNotFound: () => Effect.succeedNone }));
     const known = yield* storedLabels(ctx.orgId).pipe(provideSql);
     // Only what this turn can see may be named, so `besides` never tells what is there.
@@ -1433,7 +1440,11 @@ const make = Effect.gen(function* () {
     const replaced =
       input.op === "supersede" && input.supersedes !== undefined
         ? yield* memory
-            .readItemQuietly(ctx.orgId, input.supersedes, { lead: ctx.agentId })
+            .readItemQuietly(ctx.orgId, input.supersedes, {
+              lead: ctx.agentId,
+              wakeup: ctx.wakeupId,
+              latest: true,
+            })
             .pipe(Effect.option)
         : Option.none();
     const stored =
@@ -1598,7 +1609,7 @@ const make = Effect.gen(function* () {
           return yield* invalid(TEAM_FILTERS);
         // Filtered before the limit and the duplicate flag, so neither counts what is left out.
         const needle = input.text?.toLowerCase();
-        const visible = (yield* visibleItems(ctx, audience)).filter(
+        const visible = (yield* visibleItems(ctx, audience, false)).filter(
           (item) =>
             (input.kind === undefined || item.head.kind === input.kind) &&
             (input.linksTo === undefined || item.head.links.includes(input.linksTo)) &&
@@ -1623,7 +1634,7 @@ const make = Effect.gen(function* () {
           ...(input.text === undefined ? {} : { text: input.text }),
           ...(input.linksTo === undefined ? {} : { linksTo: input.linksTo }),
         },
-        { lead: ctx.agentId },
+        { lead: ctx.agentId, wakeup: ctx.wakeupId },
       );
       const now = DateTime.toEpochMillis(yield* DateTime.now);
       // A deferral as its run makes it: a status filter judges what the run says, not memory.
@@ -1675,7 +1686,7 @@ const make = Effect.gen(function* () {
       const item = yield* memory.readItem(
         ctx.orgId,
         input.id,
-        { lead: ctx.agentId },
+        { lead: ctx.agentId, wakeup: ctx.wakeupId },
         labels === undefined ? undefined : (candidate) => reaches(audience, candidate, labels),
       );
       // Review dates and invalidation are not in the projection, so a shared turn never gets them.
@@ -1758,7 +1769,11 @@ const make = Effect.gen(function* () {
           const itemIds = [...new Set(input.itemIds)];
           // Every item is found before any is changed, so a bad id changes none of them.
           const items = yield* Effect.forEach(itemIds, (itemId) =>
-            memory.readItemQuietly(ctx.orgId, itemId, { lead: ctx.agentId }),
+            memory.readItemQuietly(ctx.orgId, itemId, {
+              lead: ctx.agentId,
+              wakeup: ctx.wakeupId,
+              latest: true,
+            }),
           );
           for (const item of items) {
             const { orgId: _org, path, shared_by: _before, ...frontMatter } = item.head;

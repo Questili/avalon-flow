@@ -142,7 +142,11 @@ export interface MemoryPaths {
  * `triggers` is what deferral triggers arm from: the default branch with each lead's own shadow
  * changes laid over it, until the owner keeps or discards them after a raise.
  */
-export type LeadView = { readonly lead: KinAgentId };
+export type LeadView = {
+  readonly lead: KinAgentId;
+  readonly wakeup?: string | undefined;
+  readonly latest?: true;
+};
 export type MemoryView = LeadView | "triggers";
 export const shadowBranch = (agentId: string) => `kin/shadow/${agentId}`;
 /**
@@ -285,6 +289,7 @@ export class Memory extends Context.Service<
       orgId: KinOrgId,
       wakeupId?: string,
       view?: LeadView,
+      wakeupScope?: Scope.Scope,
     ) => Effect.Effect<
       { head: string; rulesHead?: string; indexAsOf: DateTime.Utc; read: string },
       MemoryFailure
@@ -542,6 +547,9 @@ const make = Effect.gen(function* () {
   // The branch each read checkout holds, keyed by org and lead; its INDEX.md is only that branch's.
   const checkoutBranches = new Map<string, string>();
   const checkoutKey = (orgId: KinOrgId, view?: LeadView) => `${orgId}\u0000${view?.lead ?? ""}`;
+  const wakeupKey = (orgId: KinOrgId, view: LeadView, wakeup: string) =>
+    `${checkoutKey(orgId, view)}\0${wakeup}`;
+  const wakeupReads = new Map<string, Snapshot>();
   const forgetSnapshots = (orgId: KinOrgId) => {
     for (const cache of [snapshots, blobCaches, duplicateWarnings])
       for (const key of cache.keys()) if (key.startsWith(`${orgId}\u0000`)) cache.delete(key);
@@ -1041,7 +1049,7 @@ const make = Effect.gen(function* () {
    */
   const leadBranch = Effect.fn("Memory.leadBranch")(function* (
     orgId: KinOrgId,
-    agentId: KinAgentId,
+    { lead: agentId, wakeup }: LeadView,
   ) {
     const shadow = shadowBranch(agentId);
     const [row] = yield* sqlRead(
@@ -1049,6 +1057,7 @@ const make = Effect.gen(function* () {
       sql<{ level: string; head: string | null; wakeupId: string | null }>`SELECT l.level, h.head,
           (SELECT w.wakeup_id FROM kin_wakeups w WHERE w.org_id = l.org_id
             AND w.agent_id = l.agent_id AND w.status = 'running'
+            AND (${wakeup ?? null} IS NULL OR w.wakeup_id = ${wakeup ?? null})
             ORDER BY w.wakeup_id LIMIT 1) AS "wakeupId"
         FROM kin_leads l
         LEFT JOIN kin_memory_heads h ON h.org_id = l.org_id AND h.branch = ${shadow}
@@ -1130,6 +1139,10 @@ const make = Effect.gen(function* () {
     force = false,
     view?: MemoryView,
   ) {
+    if (view !== undefined && view !== "triggers" && view.wakeup !== undefined && !view.latest) {
+      const pinned = wakeupReads.get(wakeupKey(orgId, view, view.wakeup));
+      if (pinned !== undefined) return pinned;
+    }
     const main = yield* loadSnapshot(orgId, force);
     // A shadow branch that can't be read must not take default-branch reads down with it.
     const triggers = yield* triggerSnapshot(orgId, main).pipe(Effect.result);
@@ -1141,7 +1154,7 @@ const make = Effect.gen(function* () {
       });
     if (view === undefined) return main;
     if (view === "triggers") return yield* Effect.fromResult(triggers);
-    const branch = yield* leadBranch(orgId, view.lead);
+    const branch = yield* leadBranch(orgId, view);
     return branch === mainBranch ? main : yield* loadSnapshot(orgId, false, branch);
   });
 
@@ -2122,7 +2135,11 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const prepare = Effect.fn("Memory.prepare")(function* (orgId: KinOrgId, view?: LeadView) {
+  const prepare = Effect.fn("Memory.prepare")(function* (
+    orgId: KinOrgId,
+    view?: LeadView,
+    refreshCheckout = true,
+  ) {
     const paths = yield* ensureCheckouts(orgId, false, true);
     yield* refuseUnfinishedOperation(orgId, paths.writer);
     yield* validateWriter(orgId, yield* pathsFor(orgId));
@@ -2139,139 +2156,158 @@ const make = Effect.gen(function* () {
     const branch = config.defaultBranch ?? "main";
     const head = yield* anchor(orgId, branch);
     // The read checkout holds the waking lead's view: its shadow branch at L0.
-    const checkoutBranch = view === undefined ? branch : yield* leadBranch(orgId, view.lead);
+    const checkoutBranch = view === undefined ? branch : yield* leadBranch(orgId, view);
     const checkoutHead = checkoutBranch === branch ? head : yield* anchor(orgId, checkoutBranch);
-    // The lead runs full-access here, so the checkout holds only memory files, never provider config.
-    const entries = yield* readTree(orgId, paths.writer, checkoutHead).pipe(
-      Effect.provideService(FileSystem.FileSystem, fs),
-      Effect.provideService(VcsProcess, vcs),
-    );
-    const usable = ({ relative, mode }: (typeof entries)[number]) =>
-      ["100644", "100755"].includes(mode) && isCheckoutPath(relative);
-    const kept = entries.filter(usable);
-    if (kept.length < entries.length && skipWarnedHeads.get(orgId) !== checkoutHead) {
-      yield* Effect.logWarning("Kin memory checkout skipped paths", {
-        orgId,
-        paths: entries.filter((entry) => !usable(entry)).map(({ relative }) => relative),
-      });
-    }
-    if (checkoutHead !== head) {
-      const at = kept.findIndex((entry) => entry.relative === "rules.md");
-      if (at >= 0) kept.splice(at, 1);
-      const mainTree = yield* readTree(orgId, paths.writer, head).pipe(
+    const readTarget = readDirFor(paths, view);
+    if (refreshCheckout) {
+      // The lead runs full-access here, so the checkout holds only memory files, never provider config.
+      const entries = yield* readTree(orgId, paths.writer, checkoutHead).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(VcsProcess, vcs),
       );
-      const rules = mainTree.find((entry) => entry.relative === "rules.md");
-      if (rules !== undefined && usable(rules)) kept.push(rules);
-    }
-    skipWarnedHeads.set(orgId, checkoutHead);
-    const sizes = new Map<string, number>();
-    if (kept.length)
-      for (const line of (yield* git(
-        orgId,
-        paths.writer,
-        ["cat-file", "--batch-check"],
-        kept.map(({ sha }) => sha).join("\n") + "\n",
-      ))
-        .trim()
-        .split("\n")) {
-        const [sha, , size] = line.split(" ");
-        if (sha && size) sizes.set(sha, Number(size));
-      }
-    const batches: Array<typeof kept> = [];
-    let batchBytes = Infinity;
-    for (const entry of kept) {
-      const bytes = sizes.get(entry.sha) ?? 0;
-      if (batchBytes + bytes > checkoutBatchBytes || batches.at(-1)!.length >= 4096) {
-        batches.push([]);
-        batchBytes = 0;
-      }
-      batches.at(-1)!.push(entry);
-      batchBytes += bytes;
-    }
-    const blobs: Array<Buffer> = [];
-    for (const batch of batches)
-      blobs.push(
-        ...(yield* readObjects(
+      const usable = ({ relative, mode }: (typeof entries)[number]) =>
+        ["100644", "100755"].includes(mode) && isCheckoutPath(relative);
+      const kept = entries.filter(usable);
+      if (kept.length < entries.length && skipWarnedHeads.get(orgId) !== checkoutHead) {
+        yield* Effect.logWarning("Kin memory checkout skipped paths", {
           orgId,
-          paths.writer,
-          batch.map(({ sha }) => ({ sha, type: "blob" as const })),
-        ).pipe(
+          paths: entries.filter((entry) => !usable(entry)).map(({ relative }) => relative),
+        });
+      }
+      if (checkoutHead !== head) {
+        const at = kept.findIndex((entry) => entry.relative === "rules.md");
+        if (at >= 0) kept.splice(at, 1);
+        const mainTree = yield* readTree(orgId, paths.writer, head).pipe(
           Effect.provideService(FileSystem.FileSystem, fs),
           Effect.provideService(VcsProcess, vcs),
-        )),
-      );
-    // The lead reads these with its own tools, so they hold a quote only as its owner may read it.
-    const withSql = Effect.provideService(SqlClient.SqlClient, sql);
-    const owner =
-      view === undefined ? undefined : yield* sqlRead(orgId, withSql(leadOwner(orgId, view.lead)));
-    const unquoted = yield* sqlRead(
-      orgId,
-      withSql(
-        readableFiles(
+        );
+        const rules = mainTree.find((entry) => entry.relative === "rules.md");
+        if (rules !== undefined && usable(rules)) kept.push(rules);
+      }
+      skipWarnedHeads.set(orgId, checkoutHead);
+      const sizes = new Map<string, number>();
+      if (kept.length)
+        for (const line of (yield* git(
           orgId,
-          owner,
-          kept.map(({ relative }, index) => ({
-            path: relative,
-            text: blobs[index]!.toString("utf8"),
-          })),
+          paths.writer,
+          ["cat-file", "--batch-check"],
+          kept.map(({ sha }) => sha).join("\n") + "\n",
+        ))
+          .trim()
+          .split("\n")) {
+          const [sha, , size] = line.split(" ");
+          if (sha && size) sizes.set(sha, Number(size));
+        }
+      const batches: Array<typeof kept> = [];
+      let batchBytes = Infinity;
+      for (const entry of kept) {
+        const bytes = sizes.get(entry.sha) ?? 0;
+        if (batchBytes + bytes > checkoutBatchBytes || batches.at(-1)!.length >= 4096) {
+          batches.push([]);
+          batchBytes = 0;
+        }
+        batches.at(-1)!.push(entry);
+        batchBytes += bytes;
+      }
+      const blobs: Array<Buffer> = [];
+      for (const batch of batches)
+        blobs.push(
+          ...(yield* readObjects(
+            orgId,
+            paths.writer,
+            batch.map(({ sha }) => ({ sha, type: "blob" as const })),
+          ).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(VcsProcess, vcs),
+          )),
+        );
+      // The lead reads these with its own tools, so they hold a quote only as its owner may read it.
+      const withSql = Effect.provideService(SqlClient.SqlClient, sql);
+      const owner =
+        view === undefined
+          ? undefined
+          : yield* sqlRead(orgId, withSql(leadOwner(orgId, view.lead)));
+      const unquoted = yield* sqlRead(
+        orgId,
+        withSql(
+          readableFiles(
+            orgId,
+            owner,
+            kept.map(({ relative }, index) => ({
+              path: relative,
+              text: blobs[index]!.toString("utf8"),
+            })),
+          ),
         ),
-      ),
-    );
-    for (const [index, { relative }] of kept.entries()) {
-      const text = unquoted.get(relative);
-      if (text !== undefined) blobs[index] = Buffer.from(text);
+      );
+      for (const [index, { relative }] of kept.entries()) {
+        const text = unquoted.get(relative);
+        if (text !== undefined) blobs[index] = Buffer.from(text);
+      }
+      yield* io(
+        orgId,
+        "readSnapshot",
+        Effect.scoped(
+          Effect.gen(function* () {
+            // Staged beside the target: the system temp dir can be another filesystem (EXDEV).
+            const staging = yield* fs.makeTempDirectoryScoped({
+              directory: path.dirname(readTarget),
+              prefix: "memory-read.next-",
+            });
+            const read = path.join(staging, "read");
+            yield* fs.makeDirectory(read);
+            for (const [index, { relative }] of kept.entries()) {
+              const target = path.join(read, relative);
+              yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+              yield* fs.writeFile(target, blobs[index]!);
+            }
+            // An empty repo keeps stray `git` and turn checkpoints out of any enclosing repo.
+            yield* vcs.run({
+              operation: "Memory.readCheckoutRepo",
+              command: "git",
+              cwd: read,
+              args: ["init", "--quiet", "--", read],
+              env: {
+                GIT_CONFIG_NOSYSTEM: "1",
+                GIT_CONFIG_GLOBAL: "/dev/null",
+                GIT_TEMPLATE_DIR: "",
+              },
+            });
+            // Two renames, so a reader sees the old checkout, the new one or none, never a mix.
+            // The old one leaves with the staging directory; a process still in it must restart.
+            const existing = yield* fs.lstat(readTarget).pipe(
+              Effect.as(true),
+              Effect.orElseSucceed(() => false),
+            );
+            if (existing) yield* fs.rename(readTarget, path.join(staging, "old"));
+            yield* fs.rename(read, readTarget);
+          }),
+        ),
+      );
+      checkoutBranches.set(checkoutKey(orgId, view), checkoutBranch);
+    } else {
+      const directory = yield* io(orgId, "memoryWorkspace", fs.lstat(readTarget));
+      if (directory.type !== "Directory")
+        return yield* new MemoryCheckoutInvalid({
+          orgId,
+          operation: "memoryWorkspace",
+          path: readTarget,
+          reason: "Memory checkout must be a real directory",
+        });
     }
-    const readTarget = readDirFor(paths, view);
-    yield* io(
-      orgId,
-      "readSnapshot",
-      Effect.scoped(
-        Effect.gen(function* () {
-          // Staged beside the target: the system temp dir can be another filesystem (EXDEV).
-          const staging = yield* fs.makeTempDirectoryScoped({
-            directory: path.dirname(readTarget),
-            prefix: "memory-read.next-",
-          });
-          const read = path.join(staging, "read");
-          yield* fs.makeDirectory(read);
-          for (const [index, { relative }] of kept.entries()) {
-            const target = path.join(read, relative);
-            yield* fs.makeDirectory(path.dirname(target), { recursive: true });
-            yield* fs.writeFile(target, blobs[index]!);
-          }
-          // An empty repo keeps stray `git` and turn checkpoints out of any enclosing repo.
-          yield* vcs.run({
-            operation: "Memory.readCheckoutRepo",
-            command: "git",
-            cwd: read,
-            args: ["init", "--quiet", "--", read],
-            env: { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TEMPLATE_DIR: "" },
-          });
-          // Two renames, so a reader sees the old checkout, the new one or none, never a mix.
-          // The old one leaves with the staging directory; a process still in it must restart.
-          const existing = yield* fs.lstat(readTarget).pipe(
-            Effect.as(true),
-            Effect.orElseSucceed(() => false),
-          );
-          if (existing) yield* fs.rename(readTarget, path.join(staging, "old"));
-          yield* fs.rename(read, readTarget);
-        }),
-      ),
-    );
     pinnedHeads.set(orgId, head);
-    checkoutBranches.set(checkoutKey(orgId, view), checkoutBranch);
     const index = yield* readFile(orgId, "INDEX.md", view).pipe(
       Effect.catchTags({ MemoryError: () => Effect.succeed("") }),
     );
-    if (indexIsStale(index, yield* Clock.currentTimeMillis)) yield* rebuildIndex(orgId, view);
+    if (refreshCheckout && indexIsStale(index, yield* Clock.currentTimeMillis))
+      yield* rebuildIndex(orgId, view);
     const rebuilt = yield* readFile(orgId, "INDEX.md", view);
     const indexAsOf = yield* Effect.fromOption(
       DateTime.make(/^As of ([^\r\n]+)(?:\r?\n|$)/.exec(rebuilt)?.[1] ?? ""),
     ).pipe(Effect.mapError((cause) => new MemoryError({ orgId, operation: "indexDate", cause })));
     return {
       head: checkoutHead,
+      branch: checkoutBranch,
       ...(checkoutHead === head ? {} : { rulesHead: head }),
       indexAsOf: DateTime.toUtc(indexAsOf),
       read: readTarget,
@@ -2294,6 +2330,7 @@ const make = Effect.gen(function* () {
           );
       yield* removeStaleClones(orgId, paths.root);
     }
+    for (const key of wakeupReads.keys()) if (key.startsWith(`${orgId}\0`)) wakeupReads.delete(key);
     initializedCheckouts.delete(orgId);
     pinnedHeads.delete(orgId);
     lastSynced.delete(orgId);
@@ -2408,7 +2445,7 @@ const make = Effect.gen(function* () {
     ensureCheckouts: Effect.fn("Memory.ensureCheckoutsLocked")((orgId) =>
       locked(orgId, ensureCheckouts(orgId, true)),
     ),
-    prepareWakeup: Effect.fn("Memory.prepareWakeup")(function* (orgId, _wakeupId, view) {
+    prepareWakeup: Effect.fn("Memory.prepareWakeup")(function* (orgId, wakeupId, view, scope) {
       const now = yield* Clock.currentTimeMillis;
       const last = Math.max(
         lastSynced.get(orgId) ?? -Infinity,
@@ -2428,7 +2465,41 @@ const make = Effect.gen(function* () {
             Effect.timeoutOption("1500 millis"),
           );
       }
-      return yield* withWriterLock(orgId, locked(orgId, prepare(orgId, view)));
+      return yield* withWriterLock(
+        orgId,
+        locked(
+          orgId,
+          Effect.gen(function* () {
+            if (view === undefined) return yield* prepare(orgId);
+            const [other] = yield* sqlRead(
+              orgId,
+              sql`SELECT 1 FROM kin_wakeups
+              WHERE org_id = ${orgId} AND agent_id = ${view.lead} AND status = 'running'
+                AND wakeup_id IS NOT ${wakeupId ?? null} LIMIT 1`,
+            );
+            const key = wakeupId === undefined ? undefined : wakeupKey(orgId, view, wakeupId);
+            const prefix = `${checkoutKey(orgId, view)}\0`;
+            const liveReader = [...wakeupReads.keys()].some(
+              (reader) => reader.startsWith(prefix) && reader !== key,
+            );
+            const turn = { ...view, wakeup: wakeupId, latest: true as const };
+            const prepared = yield* prepare(orgId, turn, other === undefined && !liveReader);
+            if (scope !== undefined && key !== undefined) {
+              const pinned = {
+                ...(yield* loadSnapshot(orgId, false, prepared.branch, prepared.head)),
+              };
+              yield* Effect.acquireRelease(
+                Effect.sync(() => wakeupReads.set(key, pinned)),
+                () =>
+                  Effect.sync(() => {
+                    if (wakeupReads.get(key) === pinned) wakeupReads.delete(key);
+                  }),
+              ).pipe(Effect.provideService(Scope.Scope, scope));
+            }
+            return prepared;
+          }),
+        ),
+      );
     }),
     syncCheckout: Effect.fn("Memory.awaitSync")(function* (orgId) {
       const { done } = yield* syncInBackground(orgId, true);

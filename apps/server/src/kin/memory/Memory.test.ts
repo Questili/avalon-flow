@@ -1444,6 +1444,79 @@ it.live(
     ),
 );
 
+it.live("pins two running wake-ups without replacing their shared working directory", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const sql = yield* SqlClient.SqlClient;
+    const { root, source, commit } = yield* fixtureRepository();
+    const lead = KinAgentId.make("lead-a");
+    yield* ownerOnlyWakeup({ orgId: orgA, agentId: lead, wakeupId: "first" });
+    yield* ownerOnlyWakeup({ orgId: orgA, agentId: lead, wakeupId: "second" });
+    yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+    yield* sql`UPDATE kin_wakeups SET status = 'running', reply_chat_id = 'one' WHERE wakeup_id = 'first'`;
+    yield* Effect.gen(function* () {
+      const memory = yield* Memory.Memory;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const first = yield* memory.prepareWakeup(orgA, "first", { lead }, yield* Effect.scope);
+          const cwd = (yield* fs.stat(first.read)).ino;
+          const note = "deferrals/def-001.md";
+          const old = yield* fs.readFileString(`${first.read}/${note}`);
+          const prompt = yield* memory.readPromptSnapshot(orgA, first.head, {
+            lead,
+            wakeup: "first",
+          });
+          yield* fs.writeFileString(`${source}/${note}`, `${old}\nSecond version.\n`);
+          yield* fs.writeFileString(`${source}/rules.md`, "Second rules.\n");
+          const head = yield* commit(source);
+          yield* memory.syncCheckout(orgA);
+          yield* sql`UPDATE kin_wakeups SET status = 'running', reply_chat_id = 'two'
+            WHERE wakeup_id = 'second'`;
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const second = yield* memory.prepareWakeup(
+                orgA,
+                "second",
+                { lead },
+                yield* Effect.scope,
+              );
+              expect(second.head).toBe(head);
+              expect(second.read).toBe(first.read);
+              expect((yield* fs.stat(first.read)).ino).toEqual(cwd);
+              expect(yield* fs.readFileString(`${first.read}/${note}`)).toBe(old);
+              expect(yield* fs.readFileString(`${first.read}/rules.md`)).toBe(prompt.rules);
+              expect(
+                (yield* memory.readPromptSnapshot(orgA, first.head, { lead, wakeup: "first" }))
+                  .rules,
+              ).toBe(prompt.rules);
+              expect(
+                (yield* memory.readItemQuietly(orgA, itemId, { lead, wakeup: "first" })).body,
+              ).not.toContain("Second version.");
+              expect(
+                (yield* memory.readItemQuietly(orgA, itemId, { lead, wakeup: "second" })).body,
+              ).toContain("Second version.");
+            }),
+          );
+        }),
+      );
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgA}`;
+      const next = yield* memory.prepareWakeup(orgA, "third", { lead });
+      expect(yield* fs.readFileString(`${next.read}/rules.md`)).toBe("Second rules.\n");
+    }).pipe(
+      Effect.provide(
+        memoryTestLayer.pipe(
+          Layer.provide(configLayer(`${root}/state`, source)),
+          Layer.provide(gitLayer),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    );
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
 it.live("gives each lead its own read checkout, swapped in whole on prepare", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
