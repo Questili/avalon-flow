@@ -16,7 +16,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { Alert, AppState, Pressable, TextInput, View } from "react-native";
 
@@ -95,6 +95,8 @@ import {
   KinAskShows,
   KinAskWordsBox,
   uploadKinAskFiles,
+  KIN_ASK_FILE_UPLOADING,
+  useKinAskFiles,
 } from "./KinAskBlocks";
 
 // A mid grey: a white logo and a black one both stand out on it, in light and dark themes.
@@ -602,6 +604,8 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   /** In a direct chat, a card for the reader alone doesn't say whom it is for. */
   readonly direct?: boolean;
 }) {
+  const gt = useGT();
+  const messages = useMessages();
   const { choice, environmentId } = props;
   const blocks = props.ask?.kind === "blocks" && choice.send === null ? props.ask : null;
   const [filled, setFilled] = useState<KinAskFilled>({});
@@ -804,6 +808,12 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   const dismissible = canAct && kinChoiceDismissible(choice, phase, props.viewerPersonId);
   const dismissed = kinChoiceDismissedLine(choice, props.viewerPersonId);
   const dismissing = pending !== null && choice.options.every((option) => option.id !== pending);
+  const files = useKinAskFiles({
+    ask: blocks?.ask ?? [],
+    environmentId,
+    orgId: choice.orgId,
+    widgetId: choice.widgetId,
+  });
   const noticeLine = (said: KinCardNotice | null | undefined) =>
     said == null ? null : (
       <Text
@@ -1086,10 +1096,24 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                 widgetId={choice.widgetId}
                 onFill={(id, value) => setFilled((current) => ({ ...current, [id]: value }))}
               />
+              {files === null ? null : (
+                <Text
+                  textRole="footnote"
+                  accessibilityLiveRegion="polite"
+                  className={cn(
+                    "px-1",
+                    files === "uploading" ? "text-foreground-muted" : "text-danger-foreground",
+                  )}
+                >
+                  {files === "uploading"
+                    ? messages(KIN_ASK_FILE_UPLOADING)
+                    : gt`The file didn't upload: ${{ reason: files.failed }} Answering tries it again.`}
+                </Text>
+              )}
               <KinAskButtons
                 buttons={blocks.buttons}
                 pending={pending}
-                disabled={false}
+                disabled={files === "uploading"}
                 opens={wordsOnTap === null ? null : { buttonId: wordsOnTap.button.id }}
                 onTap={(button) =>
                   button.id === wordsOnTap?.button.id

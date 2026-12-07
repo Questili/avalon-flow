@@ -12,7 +12,8 @@ import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime
 import type { EnvironmentId, KinOrgId, KinPersonId, KinWidgetId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import { Atom, AsyncResult } from "effect/reactivity";
+import { msg } from "gt-react-native";
 import { use, useRef, type ComponentRef, type ReactNode } from "react";
 import { TextInput, View, type KeyboardTypeOptions } from "react-native";
 
@@ -23,11 +24,15 @@ import { cn } from "../../../lib/cn";
 import { useKinTextGrows } from "../components/kinTextGrows";
 import { Button } from "../../../components/ui/Button";
 import { prepareTurnAttachments } from "../../../lib/attachmentUpload";
-import { uploadComposerAttachmentShared } from "../../../state/composer-attachment-uploads";
+import {
+  composerAttachmentUploadsAtom,
+  uploadComposerAttachmentShared,
+} from "../../../state/composer-attachment-uploads";
 import { useServerConfigs } from "../../../state/entities";
 import { useComposerAttachmentActions } from "../../../state/use-composer-attachment-actions";
 import { KinFeedReveal } from "../components/kinFeedReveal";
 import {
+  composerDraftsAtom,
   clearComposerDraftContent,
   getComposerDraftSnapshot,
   removeComposerDraftAttachment,
@@ -37,6 +42,16 @@ import {
 import { ComposerAttachmentButton } from "../../threads/ComposerAttachmentButton";
 import { kinAttachmentFailure } from "../state/kinAttachmentFailure";
 import { kinClient } from "../state/kinClient";
+import { appAtomRegistry } from "../../../state/atom-registry";
+import { m } from "../../../i18n/messages";
+import {
+  composerAttachmentUploadKey,
+  type ComposerAttachmentUploadState,
+} from "../../../lib/composerAttachmentUploadQueue";
+import type { DraftComposerAttachment } from "../../../lib/composerImages";
+
+/** An answer held while its file is still uploading. */
+export const KIN_ASK_FILE_UPLOADING = msg("Uploading the file. You can answer once it's done.");
 import { kinDraftKey } from "../state/kinDraftKey";
 
 export const KIN_ASK_PHONE_COPY = {
@@ -291,6 +306,67 @@ export function KinAskInputs(props: {
   );
 }
 
+/**
+ * Where an ask's picked files stand. Only a file uploading right now holds the answer back; a
+ * failed one says why, and answering uploads it again. A file never queued ahead (no connection,
+ * or this session can't upload ahead) uploads when the answer goes, so it never reads as uploading.
+ */
+export type KinAskFiles = "uploading" | { readonly failed: string } | null;
+
+export function kinAskFiles(input: {
+  readonly environmentId: EnvironmentId;
+  readonly attachments: ReadonlyArray<DraftComposerAttachment>;
+  readonly states: Readonly<Record<string, ComposerAttachmentUploadState>>;
+}): KinAskFiles {
+  let failed: string | null = null;
+  for (const attachment of input.attachments) {
+    const state = input.states[composerAttachmentUploadKey(input.environmentId, attachment.id)];
+    if (state?.status === "uploading") return "uploading";
+    if (state?.status === "failed") failed ??= state.reason;
+  }
+  return failed === null ? null : { failed };
+}
+
+const askDraftKeys = (props: {
+  readonly ask: ReadonlyArray<KinAskInputView>;
+  readonly environmentId: EnvironmentId;
+  readonly orgId: KinOrgId;
+  readonly widgetId: KinWidgetId;
+}) =>
+  props.ask.flatMap((input) =>
+    input.kind === "attach"
+      ? [attachKey(props.environmentId, props.orgId, props.widgetId, input.id)]
+      : [],
+  );
+
+// One ask's files, said as a string so a card re-renders only when where they stand changes, not
+// on every keystroke or progress tick elsewhere in the composer.
+const kinAskFilesAtom = Atom.family((key: string) =>
+  Atom.make((get): string => {
+    const [environmentId, ...draftKeys] = JSON.parse(key) as [EnvironmentId, ...Array<string>];
+    const drafts = get(composerDraftsAtom);
+    const files = kinAskFiles({
+      environmentId,
+      attachments: draftKeys.flatMap((draftKey) => drafts[draftKey]?.attachments ?? []),
+      states: get(composerAttachmentUploadsAtom),
+    });
+    return files === null ? "" : files === "uploading" ? files : `failed:${files.failed}`;
+  }),
+);
+
+/** Where this ask's picked files stand now (`kinAskFiles`). */
+export function useKinAskFiles(props: {
+  readonly ask: ReadonlyArray<KinAskInputView>;
+  readonly environmentId: EnvironmentId;
+  readonly orgId: KinOrgId;
+  readonly widgetId: KinWidgetId;
+}): KinAskFiles {
+  const said = useAtomValue(
+    kinAskFilesAtom(JSON.stringify([props.environmentId, ...askDraftKeys(props)])),
+  );
+  return said === "" ? null : said === "uploading" ? said : { failed: said.slice(7) };
+}
+
 /** One file for the card, picked as a chat's files are; submit uploads it and sends its id. */
 function KinAskAttach(props: {
   readonly label: string;
@@ -348,6 +424,14 @@ export async function uploadKinAskFiles(input: {
   | { readonly ok: false; readonly text: string }
 > {
   const filled: Record<string, string> = {};
+  // Checked again where the answer goes, on the drafts as they are now: a file still uploading
+  // holds it, whatever the card drew a moment ago.
+  const now = kinAskFiles({
+    environmentId: input.environmentId,
+    attachments: askDraftKeys(input).flatMap((key) => getComposerDraftSnapshot(key).attachments),
+    states: appAtomRegistry.get(composerAttachmentUploadsAtom),
+  });
+  if (now === "uploading") return { ok: false, text: m(KIN_ASK_FILE_UPLOADING) };
   for (const one of input.ask) {
     if (one.kind !== "attach") continue;
     const key = attachKey(input.environmentId, input.orgId, input.widgetId, one.id);
