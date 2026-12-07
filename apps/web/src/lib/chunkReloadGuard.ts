@@ -11,7 +11,10 @@ export function reloadOnceForChunkLoadError(
   getStorage: () => Storage = () => window.sessionStorage,
   reload: () => void = () => window.location.reload(),
   build = pageEntryBuild(),
+  online = globalThis.navigator?.onLine !== false,
 ): boolean {
+  // Offline, a reload replaces the working app with the browser's error page and spends the one retry.
+  if (!online) return false;
   let alreadyReloaded: boolean;
   try {
     const storage = getStorage();
