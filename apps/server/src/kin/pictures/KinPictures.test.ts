@@ -405,10 +405,10 @@ describe("KinPictures", () => {
         yield* madeRows(3);
         const made = yield* ask({ count: 4, size: "landscape" });
         assert.strictEqual(made._tag === "made" ? made.files.length : 0, limited ? 2 : 4);
-        assert.strictEqual(
-          (yield* (yield* KinPictures).get(asOwner, { orgId })).usedThisMonth,
-          limited ? 5 : 7,
-        );
+        assert.include(yield* (yield* KinPictures).get(asOwner, { orgId }), {
+          usedThisMonth: limited ? 5 : 7,
+          limitsOn: limited,
+        });
         if (!limited) {
           assert.deepStrictEqual(yield* notices, []);
           return;
