@@ -1,4 +1,3 @@
-import { mFallback, msg, type M } from "gt-i18n";
 import type {
   KinAskId,
   KinChatId,
