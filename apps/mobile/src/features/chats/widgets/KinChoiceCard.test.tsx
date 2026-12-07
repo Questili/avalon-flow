@@ -283,6 +283,10 @@ vi.mock("../../threads/ThreadFeed", () => ({
   AgentMessageFoldHeader: () => null,
   MessageAttachmentList: () => null,
 }));
+vi.mock("../../../components/ui/useBarInset", () => ({
+  useBarInset: () => 0,
+  useUnadjustedBottomInset: () => 0,
+}));
 vi.mock("../../threads/SecretRequestCard", () => ({
   SecretRequestCard: ({ projectedItem }: Props) => (
     <output data-secret-request>{JSON.stringify(projectedItem)}</output>
