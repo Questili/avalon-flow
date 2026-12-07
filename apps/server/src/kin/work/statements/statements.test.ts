@@ -42,7 +42,6 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerSecretStore from "../../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../../config.ts";
 import type { McpInvocationScope } from "../../../mcp/McpInvocationContext.ts";
-import * as Sqlite from "../../../persistence/Sqlite.ts";
 import { pairSession } from "../../auth/ProofKeySessions.testkit.ts";
 import * as KinChatHub from "../../chat/KinChatHub.ts";
 import * as KinChatRepository from "../../chat/KinChatRepository.ts";
@@ -3168,7 +3167,7 @@ describe("statement card taps over the server's RPCs", () => {
   const served = Kin.layer.pipe(
     Layer.provideMerge(kinHostDependencies),
     Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
-    Layer.provideMerge(Sqlite.layerMemory),
+    Layer.provideMerge(sqlite),
     Layer.provideMerge(Logger.layer([logger])),
   );
 

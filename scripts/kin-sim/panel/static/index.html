@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Simulator panel</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <header class="status" aria-label="Simulator status">
+      <div class="status-line">
+        <span class="mode" id="mode" data-mode="connecting">Connecting</span>
+        <span class="instance" id="instance" title="Instance"></span>
+        <span class="facts" id="facts"></span>
+        <button type="button" class="quiet danger" id="clear-rules" disabled>
+          Clear all rules
+        </button>
+      </div>
+      <div class="banner" id="banner" hidden></div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Panel sections">
+      <button type="button" role="tab" data-tab="control" aria-selected="true">Control</button>
+      <button type="button" role="tab" data-tab="scenarios" aria-selected="false">Scenarios</button>
+      <button type="button" role="tab" data-tab="traffic" aria-selected="false">Traffic</button>
+      <button type="button" role="tab" data-tab="tape" aria-selected="false">Tape</button>
+    </nav>
+
+    <main id="main">
+      <section class="pane" data-pane="control" aria-labelledby="h-control">
+        <h2 id="h-control" class="sr-only">Control</h2>
+
+        <div class="block">
+          <h3>Whole app</h3>
+          <div class="switches" id="switches"></div>
+        </div>
+
+        <div class="block">
+          <h3><label for="clock">Clock</label> <output id="clock-out" class="value"></output></h3>
+          <div class="clock">
+            <div class="dial">
+              <input type="range" id="clock" min="0" max="5" step="1" list="clock-stops" />
+              <div class="stops" id="stop-labels" aria-hidden="true"></div>
+            </div>
+            <button type="button" id="step" disabled title="Advance paused streams by one item (.)">
+              Step one item
+            </button>
+          </div>
+          <datalist id="clock-stops"></datalist>
+        </div>
+
+        <div class="block">
+          <h3><label for="method">Add a rule</label> <kbd>/</kbd></h3>
+          <div class="finder">
+            <input
+              id="method"
+              class="mono"
+              type="search"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Find a method, or a glob like kin.chat.*"
+              role="combobox"
+              aria-expanded="false"
+              aria-controls="method-list"
+              aria-autocomplete="list"
+            />
+            <ul id="method-list" class="method-list" role="listbox" hidden></ul>
+          </div>
+          <div id="builder" class="builder" hidden></div>
+        </div>
+
+        <div class="block">
+          <h3>Active rules <span class="value" id="rule-count"></span></h3>
+          <ul class="rules" id="rules"></ul>
+        </div>
+
+        <div class="block">
+          <h3>Connected</h3>
+          <ul class="connections" id="connections"></ul>
+        </div>
+
+        <details class="keys">
+          <summary>Keys</summary>
+          <dl id="keys"></dl>
+        </details>
+      </section>
+
+      <section class="pane" data-pane="scenarios" aria-labelledby="h-scenarios">
+        <h2 id="h-scenarios" class="sr-only">Scenarios</h2>
+        <div class="block coverage" id="coverage"></div>
+        <div class="block">
+          <div class="toolbar">
+            <input
+              id="scenario-search"
+              type="search"
+              placeholder="Find a scenario (s)"
+              autocomplete="off"
+            />
+          </div>
+          <div class="kinds" id="scenario-kinds" role="group" aria-label="State kind"></div>
+          <div id="scenario-list" class="scenario-list"></div>
+        </div>
+      </section>
+
+      <section class="pane" data-pane="traffic" aria-labelledby="h-traffic">
+        <h2 id="h-traffic" class="sr-only">Traffic</h2>
+        <div class="toolbar">
+          <input
+            id="traffic-filter"
+            type="search"
+            placeholder="Filter: method, person, -exclude (f)"
+            autocomplete="off"
+          />
+          <button type="button" id="follow" aria-pressed="true">Following</button>
+          <button type="button" id="traffic-clear" class="quiet">Clear</button>
+        </div>
+        <div class="kinds" id="traffic-kinds" role="group" aria-label="Show"></div>
+        <div class="traffic-meta" id="traffic-meta"></div>
+        <div class="log" id="log" tabindex="0" aria-label="Traffic log">
+          <div class="log-spacer" id="log-spacer"></div>
+          <div class="log-rows" id="log-rows"></div>
+          <p class="empty" id="log-empty">
+            Waiting for traffic. Open the app beside this panel and it shows up here.
+          </p>
+        </div>
+        <div class="detail" id="detail" hidden></div>
+      </section>
+
+      <section class="pane" data-pane="tape" aria-labelledby="h-tape">
+        <h2 id="h-tape" class="sr-only">Tape</h2>
+        <div class="block">
+          <h3><label for="record-path">Record</label></h3>
+          <div class="row">
+            <input
+              id="record-path"
+              class="mono"
+              placeholder="~/.kin-sim/tapes/chat.jsonl"
+              spellcheck="false"
+            />
+            <button type="button" id="record">Record</button>
+          </div>
+        </div>
+        <div class="block">
+          <h3><label for="load-path">Play back</label></h3>
+          <div class="row">
+            <input
+              id="load-path"
+              class="mono"
+              placeholder="Path to a .jsonl tape"
+              spellcheck="false"
+            />
+            <button type="button" id="load">Load</button>
+            <button type="button" id="unload" class="quiet" disabled>Unload</button>
+          </div>
+        </div>
+        <div class="block" id="tape-block">
+          <h3>Timeline <span class="value" id="tape-meta"></span></h3>
+          <p class="empty" id="timeline-empty">
+            Load a tape to see its requests, stream items and answers here.
+          </p>
+          <div id="timeline-wrap" hidden>
+            <canvas
+              id="timeline"
+              height="84"
+              aria-label="Tape timeline: click or drag to move the playhead"
+            ></canvas>
+            <div class="lanes" aria-hidden="true">
+              <span>requests</span><span>items</span><span>answers</span>
+            </div>
+            <div class="row">
+              <button type="button" id="play" disabled>Play</button>
+              <button type="button" id="tape-step" disabled>Step</button>
+              <output id="tape-time" class="value mono"></output>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <section class="unreachable" id="unreachable" hidden aria-labelledby="h-unreachable">
+      <h2 id="h-unreachable">Can't reach the simulator</h2>
+      <p>Nothing answered at <code id="unreachable-address"></code>.</p>
+      <p>
+        Start it with <code>node scripts/kin-sim.ts up</code>, then this page reconnects by itself.
+        <span id="retry-in"></span>
+      </p>
+      <form class="row" id="address-form">
+        <label class="sr-only" for="address">Control address</label>
+        <input id="address" class="mono" spellcheck="false" />
+        <button type="submit">Connect</button>
+      </form>
+    </section>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

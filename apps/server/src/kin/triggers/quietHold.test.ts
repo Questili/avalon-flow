@@ -5,7 +5,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { holdIfQuiet, holdLine } from "./quietHold.ts";
 
@@ -70,5 +70,5 @@ it.effect(
           release_at: held.at,
         })),
       );
-    }).pipe(Effect.provide(Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory))),
+    }).pipe(Effect.provide(Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer()))),
 );

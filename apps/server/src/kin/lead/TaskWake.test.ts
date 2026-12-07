@@ -22,7 +22,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { OrchestratorDomainEventStreamError } from "../../orchestration-v2/Orchestrator.ts";
 
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { ownerOnlyWakeup } from "./Audience.testkit.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
@@ -145,7 +145,7 @@ it.effect("a lead thread's notice becomes one task.finished event for its chat; 
       ),
       [[leadThread, notice, ["task-1"], "org:owner-chat", "system", ["w0"]]],
     );
-  }).pipe(Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect("resumes delivering task notices after the domain event stream fails", () =>
@@ -195,5 +195,5 @@ it.effect("resumes delivering task notices after the domain event stream fails",
     const event = yield* Deferred.await(delivered);
     if (event._tag !== "task.finished") assert.fail(`Unexpected event: ${event._tag}`);
     assert.deepStrictEqual([event.messageId, event.chatId], [notice, "org:owner-chat"]);
-  }).pipe(Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );

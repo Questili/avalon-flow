@@ -20,7 +20,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as Kin from "../layer.ts";
@@ -28,7 +28,7 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { KinAudit, kinAuditHash, layer as auditLayer } from "./Audit.ts";
 import { makeKinRetiredApprovalHandlers } from "../retiredApprovals.ts";
 
-const database = Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory);
+const database = Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer());
 const layer = auditLayer.pipe(Layer.provideMerge(database));
 
 const org = Schema.decodeSync(KinOrgId)("org_01");
@@ -336,6 +336,6 @@ describe("kin.audit RPCs", () => {
         yield* ownerHandlers["kin.audit.list"]({ orgId: defaultOrg, limit: 10 }).pipe(Effect.flip),
         { reason: "unavailable" },
       );
-    }).pipe(Effect.provide(Sqlite.layerMemory)),
+    }).pipe(Effect.provide(makeMigratedSqliteLayer())),
   );
 });

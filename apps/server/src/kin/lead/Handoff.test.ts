@@ -49,6 +49,7 @@ import {
 } from "./OutsideContent.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer, startWakeupRun, stopEndedRuns } from "../chat/WakeupAuthority.testkit.ts";
+import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import * as Kin from "../layer.ts";
 import { deferralOrigin } from "../triggers/deferralOrigin.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
@@ -182,6 +183,7 @@ const run = <A, E>(
         Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
         Layer.provideMerge(environment),
         Layer.provideMerge(authorityLayer),
+        Layer.provide(withoutBackgroundLoops),
       ),
     ),
   );

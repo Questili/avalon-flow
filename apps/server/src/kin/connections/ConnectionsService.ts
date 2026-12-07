@@ -1,3 +1,4 @@
+import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
 import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
 import { McpSchema } from "effect/ai";
@@ -6272,7 +6273,8 @@ const make = Effect.gen(function* () {
     Effect.catchCause((cause) => Effect.logWarning("Kin connection key sweep failed", { cause })),
   );
   const sealed = yield* isSealed;
-  if (!sealed)
+  const runDailyLoops = !sealed && (yield* backgroundLoopsEnabled);
+  if (runDailyLoops)
     yield* Effect.forkScoped(sweepKeys.pipe(Effect.repeat(Schedule.spaced(Duration.days(1)))));
 
   // The call log is kept 90 days: pruned at start and daily, a bounded batch at a time.
@@ -6293,7 +6295,7 @@ const make = Effect.gen(function* () {
       Effect.logWarning("Kin connection call log prune failed", { cause }),
     ),
   );
-  if (!sealed)
+  if (runDailyLoops)
     yield* Effect.forkScoped(prune.pipe(Effect.repeat(Schedule.spaced(Duration.days(1)))));
 
   // Once at start, for every org: a listing changed while the server was down shows now.

@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
 import * as Status from "../host/statusRows.ts";
 import * as Memory from "../memory/Memory.ts";
@@ -14,7 +14,7 @@ import * as OwnerNotices from "./OwnerNotices.ts";
 
 const orgId = KinOrgId.make("org");
 const at = "2026-11-11T03:00:00.000Z";
-const database = KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+const database = KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
 
 it.effect.each(["burst", "restart", "loss"] as const)(
   "keeps host and chat notices truthful after memory %s",

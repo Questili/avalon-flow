@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
@@ -219,7 +219,7 @@ function services(harness: Harness) {
     ),
     Layer.provideMerge(
       KinPersistence.layer.pipe(
-        Layer.provideMerge(Sqlite.layerMemory),
+        Layer.provideMerge(makeMigratedSqliteLayer()),
         Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
       ),
     ),
