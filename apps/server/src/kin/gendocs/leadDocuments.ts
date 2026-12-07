@@ -22,10 +22,11 @@ import { isMoney, parseFields } from "../work/lists.ts";
 import { formatMoney, parseAmount } from "../work/money.ts";
 import { isSuggestion, suggestedStateLabel, UNISSUED_INVOICE } from "../work/recordRows.ts";
 import { regionOf } from "../work/region.ts";
-import { isInvoiceDraft, listDef, stateLabel } from "../work/registers.ts";
+import { isInvoiceDraft, isUnissuedDraft, listDef, stateLabel } from "../work/registers.ts";
 import { admitted, askedBy, type Lead, leadTool, sourceOf, writerFor } from "../work/leadWork.ts";
 import { issueEntry } from "./amounts.ts";
 import { entryInputs } from "./entryInputs.ts";
+import { prepareInvoiceDetails } from "./invoiceDetailsSetup.ts";
 import { givenForKey, makeDocument, remakeForEntry, type Requester } from "./make.ts";
 import * as Numbers from "./numbering.ts";
 import { invoiceFromQuote } from "./quotes.ts";
@@ -286,6 +287,22 @@ export const make = leadTool("KinDocuments.make", (lead, input: DocumentInput) =
     yield* admitted(lead, "kin_document", input);
     if (yield* isOrgPaused(lead.orgId)) return yield* denied(REFUSAL_WORDS.paused);
     const requester = yield* requesterOf(lead, input.sourceEventId);
+    const target =
+      input.entry === undefined
+        ? undefined
+        : yield* (yield* KinRecords).get(lead.orgId, input.entry);
+    const draft = target !== undefined && (yield* isUnissuedDraft(lead.orgId, target));
+    const fromQuoteDraft =
+      input.from !== undefined &&
+      input.entry === undefined &&
+      (yield* (yield* KinWorkspace).recipes(lead.orgId)).some(
+        (recipe) => recipe.name === input.recipe && recipe.list === "invoices",
+      );
+    if (draft || fromQuoteDraft) {
+      const next = yield* prepareInvoiceDetails(lead);
+      if (next !== undefined)
+        return { recipe: input.recipe!, number: null, draft: true, documents: [], next };
+    }
     const quoted = input.from === undefined ? undefined : yield* fromQuote(lead, input, requester);
     const entry = quoted?.entry ?? input.entry;
     const given = quoted?.given ?? input.inputs ?? {};

@@ -42,7 +42,13 @@ import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { sharedToolAllowed } from "../lead/SharedTools.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
-import { countryFirstMessage, newCompanyProfileJson, setProfile } from "../work/companyProfile.ts";
+import {
+  answerChange,
+  countryFirstMessage,
+  newCompanyProfileJson,
+  readProfile,
+  setProfile,
+} from "../work/companyProfile.ts";
 import * as Docs from "../work/docs.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as LeadMoney from "../work/leadMoney.ts";
@@ -1059,6 +1065,84 @@ describe("recipe documents", () => {
         });
         assert.strictEqual(issued.number, "INV/26-27/001");
       }).pipe(Effect.provide(layer)),
+  );
+
+  const clearInvoiceDetails = Effect.gen(function* () {
+    const current = yield* readProfile(orgId);
+    yield* OwnerMoney.setCompanyProfile(people, {
+      orgId,
+      rev: current.rev,
+      address: null,
+      bank: { accountNumber: null, ifsc: null },
+      brand: { footer: null },
+    });
+  });
+
+  it.effect("asks once before drafting when company details cannot be recovered", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* clearInvoiceDetails;
+      const draft = invoice({ inputs: { billTo: "42 Invented Road" } });
+      for (let edit = 0; edit < 2; edit++)
+        assert.isEmpty((yield* LeadDocuments.make(scope, draft)).documents);
+      const sql = yield* SqlClient.SqlClient;
+      const cards = yield* sql`SELECT widget_id FROM kin_widgets
+        WHERE org_id = ${orgId} AND json_extract(state_json, '$.question') = 'Add details for your invoices?'`;
+      assert.lengthOf(cards, 1);
+      assert.isEmpty(rendered);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("offers details from the prior issued invoice and saves them only on Confirm", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const current = yield* readProfile(orgId);
+      yield* OwnerMoney.setCompanyProfile(people, {
+        orgId,
+        rev: current.rev,
+        address: "81 Invented Lane",
+        brand: { footer: "Thank you for working with us." },
+      });
+      const draft = invoice({ inputs: { billTo: "42 Invented Road" } });
+      yield* LeadDocuments.make(scope, draft);
+      yield* OwnerMoney.issue(people, { orgId, key: KinRecordKey.make("INV-1") });
+      yield* clearInvoiceDetails;
+      const records = yield* KinRecords.KinRecords;
+      const old = (yield* records.get(orgId, "INV-1"))!;
+      const { row } = yield* records.create(orgId, OwnerWork.ownerWriter(people[0]!), {
+        list: "invoices",
+        originKey: "owner:next-month",
+        owner: { _tag: "person", personId: ownerId },
+        title: "Next retainer",
+        state: "open",
+        amount: { minor: 100001, currency: "INR" },
+        ...(old.partyId === null ? {} : { partyId: old.partyId }),
+      });
+      const next = { ...draft, entry: row.key };
+      assert.isEmpty((yield* LeadDocuments.make(scope, next)).documents);
+      assert.isNull((yield* readProfile(orgId)).bank.accountNumber);
+      const sql = yield* SqlClient.SqlClient;
+      const [card] = yield* sql<{ id: string; detail: string }>`SELECT widget_id AS id,
+        json_extract(state_json, '$.detail') AS detail FROM kin_widgets
+        WHERE org_id = ${orgId} AND json_extract(state_json, '$.question') = 'Use the details from your last invoice?'`;
+      assert.include(card!.detail, "81 Invented Lane");
+      assert.include(card!.detail, "000111222333");
+      assert.include(card!.detail, "Thank you for working with us.");
+      yield* answerChange({
+        orgId,
+        widgetId: card!.id,
+        personId: ownerId,
+        confirmed: true,
+        via: "tap",
+        now: yield* Clock.currentTimeMillis,
+      });
+      const saved = yield* readProfile(orgId);
+      assert.deepStrictEqual(
+        [saved.address, saved.bank.accountNumber, saved.brand.footer],
+        ["81 Invented Lane", "000111222333", "Thank you for working with us."],
+      );
+      assert.lengthOf((yield* LeadDocuments.make(scope, next)).documents, 1);
+    }).pipe(Effect.provide(layer)),
   );
 
   it.effect("are made again in place when the entry is issued, carrying its number", () =>

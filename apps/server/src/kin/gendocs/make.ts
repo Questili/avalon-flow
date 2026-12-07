@@ -23,6 +23,7 @@ import { dayIn, formatMoney } from "../work/money.ts";
 import { isOwnerOnly, ownerZone, type RecordRow } from "../work/recordRows.ts";
 import { priceDraft, pricedByDocuments, unpriced } from "./amounts.ts";
 import { gatherFacts, jobSensitive } from "./facts.ts";
+import { InvoiceDetails, printedInvoiceDetails } from "./invoiceDetails.ts";
 import { issuedNumber } from "./numbering.ts";
 import { computeData, type TaxRegime } from "./compute.ts";
 import {
@@ -99,6 +100,7 @@ export type Made = {
 const Stored = Schema.fromJsonString(
   Schema.Struct({
     draft: Schema.Boolean,
+    companyDetails: Schema.optional(InvoiceDetails),
     documents: Schema.Array(
       Schema.Struct({
         recordId: Schema.String,
@@ -492,8 +494,12 @@ export const makeDocument = Effect.fn("KinDocMaker.make")(function* (request: Ma
           version: filed.version.version,
         });
       }
+      const companyDetails =
+        final.entry?.registerId === "invoices" && final.number !== null
+          ? printedInvoiceDetails(recipe, final.inputs)
+          : undefined;
       yield* sql`UPDATE kin_doc_jobs SET collected_at = ${now},
-          outcome_json = ${yield* encodeStored({ draft: final.draft, documents })}
+          outcome_json = ${yield* encodeStored({ draft: final.draft, documents, ...(companyDetails === undefined ? {} : { companyDetails }) })}
         WHERE org_id = ${request.orgId} AND worker_id = ${jobId}`;
       if (final.entry !== undefined && issuable(recipe))
         yield* priceDraft(request.orgId, requester.writer, final.entry.key, final.priced);
