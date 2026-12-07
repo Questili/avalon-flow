@@ -346,6 +346,7 @@ export function kinInboxStream(input: KinChatsSubscribeInput) {
               ...input,
               acceptPreview: true,
               acceptWaitsFor: true,
+              acceptGroupRows: true,
             }),
           ),
           Stream.empty,

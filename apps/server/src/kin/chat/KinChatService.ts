@@ -145,6 +145,7 @@ import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshH
 import { replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
 import { previewRow } from "./chatRowPreview.ts";
+import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { filesSwitch } from "../files/switch.ts";
 import { chips as fileChips } from "../files/visibility.ts";
 import { withLinks } from "./messageLinks.ts";
@@ -4132,8 +4133,17 @@ const make = Effect.gen(function* () {
             summaries.set(keyOf(row), value);
             return [{ _tag: "chat", chat: row }];
           };
+          const asSent = (snapshot: typeof first) =>
+            input.acceptGroupRows === true
+              ? compactInboxSnapshot(snapshot, (chat, messageId) => {
+                  // Waiting on a message the compact list omitted must send its full row.
+                  const key = keyOf(chat);
+                  short.set(key, messageId);
+                  summaries.delete(key);
+                })
+              : snapshot;
           return Stream.concat(
-            Stream.succeed(first),
+            Stream.succeed(asSent(first)),
             Stream.merge(live, othersLive).pipe(
               Stream.mapEffect(
                 // Once per list event: a span each would outnumber the reads they wrap.

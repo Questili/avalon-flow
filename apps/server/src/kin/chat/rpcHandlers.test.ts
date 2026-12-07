@@ -1076,6 +1076,53 @@ it.effect("resets large backlogs and bounds a resume to the current snapshot", (
   }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
 );
 
+it.effect("sends a group preview at inbox open and reads the original when the chat opens", () =>
+  Effect.gen(function* () {
+    const { person } = yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('preview-member', ${person.orgId}, 'reader', 'Reader', '1970-01-01T00:00:00.000Z', 'member')`;
+    const client = yield* serveRaw(yield* makeKinHandlers(session));
+    const chat = yield* client["kin.groups.create"]({
+      orgId: person.orgId,
+      title: "Rehearsal group",
+      agentIds: [],
+      personIds: [KinPersonId.make("preview-member")],
+    });
+    const body = "**Rehearsal**  \n\nStarts at noon.";
+    yield* client["kin.messages.send"]({ chatId: chat.chatId, body, clientMessageId: "test-line" });
+
+    const open = Option.getOrThrow(
+      yield* Stream.runHead(client["kin.chats.subscribe"]({ acceptGroupRows: true })),
+    );
+    if (open._tag !== "snapshot") return assert.fail("Expected the first inbox view");
+    assert.notInclude(
+      open.chats.map((row) => row.chatId),
+      chat.chatId,
+    );
+    assert.deepStrictEqual(
+      open.groups?.flatMap((group) =>
+        group.rows
+          .filter(([chatId]) => chatId === chat.chatId)
+          .map(([, , title, , , , , line]) => ({ title, line })),
+      ),
+      [{ title: "Rehearsal group", line: "Rehearsal Starts at noon." }],
+    );
+    assert.notInclude(JSON.stringify(open), "test-line");
+    const history = yield* client["kin.chat.history"]({
+      chatId: chat.chatId,
+      beforeSeq: 2,
+      limit: 5,
+    });
+    assert.include(history.messages[0], { body, clientMessageId: "test-line" });
+
+    const legacy = Option.getOrThrow(yield* Stream.runHead(client["kin.chats.subscribe"]({})));
+    if (legacy._tag !== "snapshot") return assert.fail("Expected the legacy inbox snapshot");
+    assert.isUndefined(legacy.groups);
+    assert.equal(legacy.chats.find((row) => row.chatId === chat.chatId)?.lastMessage?.body, body);
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+);
+
 it.effect("subscribes before the list snapshot and drops buffered state already in it", () =>
   Effect.gen(function* () {
     const { chat, person, direct, context } = yield* seed;

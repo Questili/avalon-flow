@@ -9,6 +9,7 @@ import {
   KinWidget,
   type KinChatId,
   type KinChatListEvent,
+  type KinInboxGroup,
   type KinChatStreamEvent,
   type KinChatHistoryResult,
 } from "@t3tools/contracts";
@@ -69,16 +70,64 @@ export function kinInboxSettledSince(before: KinInboxState, after: KinInboxState
   );
 }
 
+function inboxGroupRows({ orgId, kind, role, personId, since, rows }: KinInboxGroup) {
+  return rows.map(
+    ([
+      chatId,
+      memberId,
+      title,
+      created,
+      activity,
+      lastSeq,
+      unread,
+      text,
+      author,
+    ]): KinChatSummary => {
+      const createdAt = new Date(since + created).toISOString();
+      return {
+        chatId,
+        orgId,
+        title,
+        kind,
+        createdAt,
+        lastMessageAt: new Date(since + activity).toISOString(),
+        lastSeq,
+        unread,
+        archivedAt: null,
+        teamId: null,
+        lastMessage: null,
+        lastLine: { text, personId: author?.[0] ?? personId },
+        ...(author?.[1] == null ? {} : { lastAuthorName: author[1] }),
+        members: [
+          {
+            orgId,
+            chatId,
+            memberId,
+            role,
+            principal: { _tag: "person", personId },
+            joinedAt: createdAt,
+            leftAt: null,
+            mutedUntil: null,
+          },
+        ],
+      };
+    },
+  );
+}
+
 export function applyKinInboxEvent(state: KinInboxState, event: KinInboxEvent): KinInboxState {
   switch (event._tag) {
     case "snapshot":
       return {
-        chats: event.chats.map((chat) =>
-          withoutUpdateLine(
-            chat,
-            state.chats.find((held) => held.chatId === chat.chatId),
+        chats: [
+          ...event.chats.map((chat) =>
+            withoutUpdateLine(
+              chat,
+              state.chats.find((held) => held.chatId === chat.chatId),
+            ),
           ),
-        ),
+          ...(event.groups?.flatMap(inboxGroupRows) ?? []),
+        ],
         waiting: event.waiting.filter((item) => item.resolvedAt === null),
       };
     case "chat": {
@@ -114,6 +163,7 @@ function withoutUpdateLine(chat: KinChatSummary, held: KinChatSummary | undefine
   return {
     ...chat,
     lastMessage: held.lastMessage,
+    lastLine: held.lastLine,
     lastMessageAt: held.lastMessageAt,
     lastPreview: held.lastPreview,
     lastAuthorName: held.lastAuthorName,

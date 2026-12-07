@@ -388,6 +388,19 @@ const samples = {
     { ...summary, lastMessage: null, working: true, activeWakeups: [activeWakeup] },
     { ...summary, lastPreview: { gist: "Approve the venue deposit", brief: false } },
   ],
+  KinInboxGroup: [
+    {
+      orgId: "org-1",
+      personId: "person-1",
+      role: "owner",
+      kind: "team_group",
+      since: 0,
+      rows: [
+        ["chat-1", "member-1", "Rehearsal", 0, 1, 1, 0, "Starts at noon"],
+        ["chat-2", "member-2", "Schedule", 0, 1, 1, 1, "Ready", ["person-2", "Reader"]],
+      ],
+    },
+  ],
   KinChatListEvent: [
     { _tag: "snapshot", chats: [summary], waiting: [waiting] },
     { _tag: "chat", chat: summary },
