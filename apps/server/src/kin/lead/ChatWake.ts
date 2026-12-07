@@ -30,12 +30,14 @@ import { unlessSealed } from "../replay/sealed.ts";
 import { KinPresence } from "../reply/KinPresence.ts";
 import { KinTeam } from "../team/KinTeam.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
-import { ensurePrivateNoticeChat, noticeExcerpt } from "./privateNoticeChat.ts";
+import { noticeExcerpt, postPrivateNotice } from "./privateNoticeChat.ts";
 import {
   UNANSWERED_NOTICE_PREFIX,
   admitTeammateTurn,
+  answerersForMessage,
   enqueueWakeEvent,
   queueForMessage,
+  retiredLeadInChat,
   showQueuedLine,
   unansweredNotice,
   wakeEvent,
@@ -84,65 +86,73 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
       UNION
       SELECT ref FROM kin_offline_skips WHERE org_id = ${orgId} AND kind = 'message'
     )
-    SELECT DISTINCT m.message_id AS "messageId", m.chat_id AS "chatId",
-      m.author_person_id AS "personId", m.created_at, m.seq
+    SELECT m.message_id AS "messageId", m.chat_id AS "chatId", m.author_person_id AS "personId"
     FROM candidates
     CROSS JOIN kin_messages m ON m.message_id = candidates.message_id AND m.org_id = ${orgId}
     JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id AND c.archived_at IS NULL
-    JOIN kin_chat_members am ON am.org_id = c.org_id AND am.chat_id = c.chat_id
-      AND am.principal_kind = 'agent' AND am.left_at IS NULL
-    JOIN kin_leads l ON l.org_id = am.org_id AND l.agent_id = am.agent_id
-    JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
     WHERE m.author_kind = 'human' AND m.author_person_id IS NOT NULL
       AND m.status = 'posted' AND m.kind IN ('text', 'widget_action')
       AND m.origin_json IS NULL AND (NOT ${unconfigured} OR m.kind = 'text')
-      -- In a group, only what this lead would answer: it is named, or nobody is and it leads.
-      AND (a.retired_at IS NULL OR c.kind = 'direct' OR NOT EXISTS (
-        SELECT 1 FROM kin_chat_members live
-        JOIN kin_agents target ON target.org_id = live.org_id AND target.agent_id = live.agent_id
-          AND target.role = 'lead' AND target.retired_at IS NULL
-        WHERE live.org_id = c.org_id AND live.chat_id = c.chat_id AND live.left_at IS NULL))
-      AND (c.kind = 'direct'
-        OR EXISTS (SELECT 1 FROM json_each(m.mentions_json) j WHERE j.value = am.member_id)
-        OR (c.default_answerer != 0 AND COALESCE(c.lead_agent_id, l.agent_id) = l.agent_id AND NOT EXISTS (
-          SELECT 1 FROM json_each(m.mentions_json) j
-          JOIN kin_chat_members x ON x.org_id = m.org_id AND x.chat_id = m.chat_id
-            AND x.member_id = j.value AND x.principal_kind = 'agent' AND x.left_at IS NULL)))
       AND NOT EXISTS (SELECT 1 FROM kin_offline_skips skip
         WHERE skip.org_id = m.org_id AND skip.kind = 'message' AND skip.ref = m.message_id
           AND skip.reason = 'catch_up_failed')
       AND NOT EXISTS (SELECT 1 FROM kin_messages n WHERE n.org_id = m.org_id
         AND n.message_id IN (${RETIRED_NOTICE_PREFIX} || m.message_id, ${UNANSWERED_NOTICE_PREFIX} || m.message_id))
-      AND NOT EXISTS (SELECT 1 FROM kin_events e
-        WHERE e.org_id = m.org_id AND e.dedupe_key =
-          CASE m.kind WHEN 'text' THEN 'chat-message:' ELSE 'widget-action:' END
-            || m.message_id || ':' || l.agent_id
-        AND ((NOT ${unconfigured} AND a.retired_at IS NULL)
-            OR e.replied_at IS NOT NULL OR e.state = 'done'
-            OR (e.state = 'expired' AND json_extract(e.json, '$._admissionRefusal') IS NOT NULL)))
-      -- Only an inherited group route is suppressed by another lead's event, even if it failed.
-      AND (c.kind = 'direct'
-        OR EXISTS (SELECT 1 FROM json_each(m.mentions_json) j WHERE j.value = am.member_id)
-        OR NOT EXISTS (SELECT 1 FROM kin_events e
-          WHERE e.org_id = m.org_id AND e.agent_id <> l.agent_id
-            AND e.dedupe_key >= CASE m.kind WHEN 'text' THEN 'chat-message:' ELSE 'widget-action:' END
-              || m.message_id || ':'
-            AND e.dedupe_key < CASE m.kind WHEN 'text' THEN 'chat-message:' ELSE 'widget-action:' END
-              || m.message_id || ';'))
-      AND NOT EXISTS (SELECT 1 FROM kin_messages x
-        WHERE x.org_id = m.org_id AND x.chat_id = m.chat_id AND x.seq > m.seq
-          AND x.author_kind = 'agent' AND x.author_agent_id = l.agent_id
-          AND x.status = 'posted' AND x.relay_json IS NULL
-          AND (x.reply_to = m.message_id OR (x.reply_to IS NULL AND NOT EXISTS (
-            SELECT 1 FROM kin_offline_skips skipped
-            WHERE skipped.org_id = m.org_id AND skipped.kind = 'message' AND skipped.ref = m.message_id))))
     ORDER BY m.created_at, m.seq, m.message_id`.pipe(
       Effect.mapError(toPersistenceSqlError("KinChatWake.catchUpOrg")),
     );
+    const handled = Effect.fnUntraced(function* (
+      message: KinMessage,
+      agentId: string,
+      live: boolean,
+      inherited: boolean,
+    ) {
+      const base = `${message.kind === "widget_action" ? "widget-action" : "chat-message"}:${message.messageId}`;
+      const [seen] = yield* sql`
+        SELECT 1 FROM kin_events e
+        WHERE e.org_id = ${orgId} AND e.dedupe_key = ${`${base}:${agentId}`}
+          AND ((NOT ${unconfigured} AND ${live}) OR e.replied_at IS NOT NULL OR e.state = 'done'
+            OR (e.state = 'expired' AND json_extract(e.json, '$._admissionRefusal') IS NOT NULL))
+        UNION ALL SELECT 1 FROM kin_events e
+        WHERE ${inherited} AND e.org_id = ${orgId} AND e.agent_id <> ${agentId}
+          AND e.dedupe_key >= ${`${base}:`} AND e.dedupe_key < ${`${base};`}
+        UNION ALL SELECT 1 FROM kin_messages x
+        WHERE x.org_id = ${orgId} AND x.chat_id = ${message.chatId} AND x.seq > ${message.seq}
+          AND x.author_kind = 'agent' AND x.author_agent_id = ${agentId}
+          AND x.status = 'posted' AND x.relay_json IS NULL
+          AND (x.reply_to = ${message.messageId} OR (x.reply_to IS NULL AND NOT EXISTS (
+            SELECT 1 FROM kin_offline_skips s
+            WHERE s.org_id = ${orgId} AND s.kind = 'message' AND s.ref = ${message.messageId})))
+        LIMIT 1`;
+      return seen !== undefined;
+    });
     for (const { messageId, chatId, personId } of rows) {
       yield* Effect.gen(function* () {
-        const message = yield* repo.getMessage({ orgId, messageId });
-        if (Option.isSome(message)) yield* visit(message.value);
+        const found = yield* repo.getMessage({ orgId, messageId });
+        if (Option.isNone(found)) return;
+        const message = found.value;
+        const { chatMeta, targets } = yield* answerersForMessage(message);
+        if (chatMeta === undefined) return;
+        const group = chatMeta.kind !== "direct";
+        if (targets.length > 0) {
+          for (const t of targets) {
+            if (
+              !(yield* handled(
+                message,
+                t.agentId,
+                true,
+                group && !message.mentions.some((id) => id === t.memberId),
+              ))
+            ) {
+              return yield* visit(message);
+            }
+          }
+          return;
+        }
+        if (unconfigured || (group && chatMeta.defaultAnswerer === 0)) return;
+        const retired = yield* retiredLeadInChat(sql, orgId, chatId);
+        if (retired !== undefined && !(yield* handled(message, retired.agentId, false, group)))
+          yield* visit(message);
       }).pipe(
         Effect.catchCauseIf(
           (cause) => !Cause.hasInterrupts(cause),
@@ -443,14 +453,11 @@ export const unconfiguredLayer = Layer.effectDiscard(
     const explain = Effect.fn("KinChatWake.noMemory")(
       function* (message: KinMessage, catchingUp = false) {
         if (message.author._tag !== "human" || message.status !== "posted") return;
-        const [lead] = yield* sql<{ name: string }>`SELECT a.display_name AS name
-          FROM kin_chat_members m
-          JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = m.agent_id
-            AND a.role = 'lead' AND a.retired_at IS NULL
-          WHERE m.org_id = ${message.orgId} AND m.chat_id = ${message.chatId}
-            AND m.principal_kind = 'agent' AND m.left_at IS NULL
-          ORDER BY a.created_at, a.agent_id LIMIT 1`;
-        if (lead === undefined) return;
+        const { chatMeta, targets } = yield* answerersForMessage(message).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        const lead = targets[0];
+        if (chatMeta === undefined || lead === undefined) return;
         yield* rememberNoTurn(message, "memory").pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         );
@@ -475,49 +482,32 @@ export const unconfiguredLayer = Layer.effectDiscard(
           SELECT kind, title FROM kin_chats
           WHERE org_id = ${message.orgId} AND chat_id = ${message.chatId} AND archived_at IS NULL`;
         const isGroup = source !== undefined && source.kind !== "direct";
-        const targetChatId = isGroup
-          ? yield* ensurePrivateNoticeChat({
-              orgId: message.orgId,
-              sourceChatId: message.chatId,
-              personId: message.author.personId,
-            }).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.provideService(KinChatRepository, repo),
-              Effect.provideService(KinChatHub, hub),
-            )
-          : message.chatId;
-        if (targetChatId === undefined) return;
-        const messageId = KinMessageId.make(
-          `kin-no-memory-${shortHash(`${targetChatId}:${message.chatId}`, 32)}`,
+        const posted = yield* sql.withTransaction(
+          postPrivateNotice({
+            orgId: message.orgId,
+            sourceChatId: message.chatId,
+            isGroup,
+            personId: message.author.personId,
+            messageId: (targetChatId) =>
+              KinMessageId.make(
+                `kin-no-memory-${shortHash(`${targetChatId}:${message.chatId}`, 32)}`,
+              ),
+            body: isGroup
+              ? `Your message in ${noticeExcerpt(source.title ?? "") || "your group chat"} went unanswered: ${noMemoryNotice(lead.name)}`
+              : noMemoryNotice(lead.name),
+            recordBlock: false,
+          }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(KinChatRepository, repo),
+            Effect.provideService(KinChatHub, hub),
+          ),
         );
-        if (Option.isSome(yield* repo.getMessage({ orgId: message.orgId, messageId }))) return;
-        const notice = yield* repo.insertMessage({
-          orgId: message.orgId,
-          chatId: targetChatId,
-          // Fixed words about this server, said privately for groups.
-          audience: "chat",
-          messageId,
-          author: { _tag: "system" },
-          kind: "system",
-          body: isGroup
-            ? `Your message in ${noticeExcerpt(source.title ?? "") || "your group chat"} went unanswered: ${noMemoryNotice(lead.name)}`
-            : noMemoryNotice(lead.name),
-          intent: null,
-          mentions: [],
-          replyTo: null,
-          widgetId: null,
-          floorRunId: null,
-          status: "posted",
-          sentBy: null,
-          clientMessageId: null,
-          createdAt: DateTime.formatIso(yield* DateTime.now),
-          editedAt: null,
-        });
-        yield* hub.publish({ type: "message.posted", orgId: message.orgId, message: notice });
-        yield* Effect.logWarning("Kin agent can't answer: no memory repository is set", {
-          orgId: message.orgId,
-          chatId: message.chatId,
-        });
+        if (posted) {
+          yield* Effect.logWarning("Kin agent can't answer: no memory repository is set", {
+            orgId: message.orgId,
+            chatId: message.chatId,
+          });
+        }
       },
       (effect, _message, catchingUp) =>
         catchingUp

@@ -1,9 +1,18 @@
-import { KinAgentId, KinChatId, KinMemberId, KinPersonId, type KinOrgId } from "@t3tools/contracts";
+import {
+  KinAgentId,
+  KinChatId,
+  KinMemberId,
+  KinPersonId,
+  type KinMessageId,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { ownsAgent } from "../people/KinAccess.ts";
@@ -23,18 +32,17 @@ export const noticeExcerpt = (body: string) => {
  * `sourceChatId`: the group's answerer (else another live agent in that group, in speaker order)
  * when reachable, else the company's Chief of staff (else the first live lead), else undefined.
  */
-export const choosePrivateNoticeAgent = Effect.fn("KinPrivateNotice.chooseAgent")(
-  function* (input: {
-    readonly orgId: KinOrgId;
-    readonly sourceChatId: KinChatId;
-    readonly personId: KinPersonId;
-  }) {
-    const sql = yield* SqlClient.SqlClient;
-    const { orgId, sourceChatId, personId } = input;
-    const [recipient] = yield* sql`SELECT 1 FROM kin_people
+const choosePrivateNoticeAgent = Effect.fn("KinPrivateNotice.chooseAgent")(function* (input: {
+  readonly orgId: KinOrgId;
+  readonly sourceChatId: KinChatId;
+  readonly personId: KinPersonId;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const { orgId, sourceChatId, personId } = input;
+  const [recipient] = yield* sql`SELECT 1 FROM kin_people
     WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;
-    if (recipient === undefined) return undefined;
-    const candidates = yield* sql<{ agentId: string; ownerPersonId: string }>`
+  if (recipient === undefined) return undefined;
+  const candidates = yield* sql<{ agentId: string; ownerPersonId: string }>`
     SELECT a.agent_id AS "agentId", a.owner_person_id AS "ownerPersonId"
     FROM kin_leads l
     JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
@@ -50,25 +58,24 @@ export const choosePrivateNoticeAgent = Effect.fn("KinPrivateNotice.chooseAgent"
       CASE WHEN m.member_id IS NOT NULL THEN m.rowid END,
       CASE WHEN l.domain = ${CHIEF_OF_STAFF_DOMAIN} THEN 0 ELSE 1 END,
       a.created_at, l.agent_id`;
-    for (const row of candidates) {
-      const agentId = KinAgentId.make(row.agentId);
-      if (
-        yield* Reach.reaches(orgId, Reach.person(personId), Reach.agent(agentId)).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        )
+  for (const row of candidates) {
+    const agentId = KinAgentId.make(row.agentId);
+    if (
+      yield* Reach.reaches(orgId, Reach.person(personId), Reach.agent(agentId)).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
       )
-        return { agentId, ownerPersonId: KinPersonId.make(row.ownerPersonId) };
-    }
-    return undefined;
-  },
-);
+    )
+      return { agentId, ownerPersonId: KinPersonId.make(row.ownerPersonId) };
+  }
+  return undefined;
+});
 
 /**
  * Finds or creates `personId`'s private direct chat with the chosen notice lead for `sourceChatId`,
  * inside the caller's transaction. Returns `undefined` if `personId` is removed or may reach no
  * live lead.
  */
-export const ensurePrivateNoticeChat = Effect.fn("KinPrivateNotice.ensureChat")(function* (input: {
+const ensurePrivateNoticeChat = Effect.fn("KinPrivateNotice.ensureChat")(function* (input: {
   readonly orgId: KinOrgId;
   readonly sourceChatId: KinChatId;
   readonly personId: KinPersonId;
@@ -150,4 +157,78 @@ export const ensurePrivateNoticeChat = Effect.fn("KinPrivateNotice.ensureChat")(
   }
   yield* sql.afterCommit(hub.publish({ type: "chat.created", orgId, chat }));
   return chat.chatId;
+});
+
+/**
+ * Posts one deduplicated system notice to `sourceChatId` (direct) or `personId`'s private direct
+ * chat with the chosen notice lead (group), recording a block when no live lead is reachable.
+ */
+export const postPrivateNotice = Effect.fn("KinPrivateNotice.post")(function* <E = never>(input: {
+  readonly orgId: KinOrgId;
+  readonly sourceChatId: KinChatId;
+  readonly isGroup: boolean;
+  readonly personId: KinPersonId;
+  readonly messageId: KinMessageId | ((targetChatId: KinChatId) => KinMessageId);
+  readonly body: string;
+  readonly replyTo?: KinMessageId | null;
+  readonly recordBlock?: boolean;
+  readonly allowTarget?: (targetChatId: KinChatId) => Effect.Effect<boolean, E>;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const repo = yield* KinChatRepository;
+  const hub = yield* KinChatHub;
+  if (
+    typeof input.messageId !== "function" &&
+    Option.isSome(yield* repo.getMessage({ orgId: input.orgId, messageId: input.messageId }))
+  )
+    return false;
+  const targetChatId = input.isGroup
+    ? yield* ensurePrivateNoticeChat({
+        orgId: input.orgId,
+        sourceChatId: input.sourceChatId,
+        personId: input.personId,
+      })
+    : input.sourceChatId;
+  if (targetChatId === undefined) {
+    if (input.recordBlock !== false) {
+      yield* KinBlocks.record({
+        orgId: input.orgId,
+        personId: input.personId,
+        chatId: input.sourceChatId,
+        attempted: "notice",
+        place: "teammate",
+        rule: "wake.reach",
+      });
+    }
+    return false;
+  }
+  if (input.allowTarget !== undefined && !(yield* input.allowTarget(targetChatId))) return false;
+  const messageId =
+    typeof input.messageId === "function" ? input.messageId(targetChatId) : input.messageId;
+  if (
+    typeof input.messageId === "function" &&
+    Option.isSome(yield* repo.getMessage({ orgId: input.orgId, messageId }))
+  )
+    return false;
+  const message = yield* repo.insertMessage({
+    orgId: input.orgId,
+    chatId: targetChatId,
+    audience: "chat",
+    messageId,
+    author: { _tag: "system" },
+    kind: "system",
+    body: input.body,
+    intent: null,
+    mentions: [],
+    replyTo: targetChatId === input.sourceChatId ? (input.replyTo ?? null) : null,
+    widgetId: null,
+    floorRunId: null,
+    status: "posted",
+    sentBy: null,
+    clientMessageId: null,
+    createdAt: DateTime.formatIso(yield* DateTime.now),
+    editedAt: null,
+  });
+  yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId: input.orgId, message }));
+  return true;
 });

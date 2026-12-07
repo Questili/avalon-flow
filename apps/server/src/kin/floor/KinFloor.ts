@@ -91,6 +91,19 @@ type Scope = { readonly orgId: KinOrgId; readonly chatId: KinChatId };
 export const speakerOrder = (sql: SqlClient.SqlClient) =>
   sql`CASE WHEN a.agent_id = c.lead_agent_id THEN 0 ELSE 1 END,
     CASE a.role WHEN 'lead' THEN 0 ELSE 1 END, m.joined_at, m.rowid`;
+
+/** Single rule for who answers a person's message: direct chat's agent, else named agents, else default answerer if enabled. */
+export const selectAnswerers = <T extends { readonly memberId: string }>(
+  kind: string,
+  defaultAnswerer: boolean,
+  mentions: ReadonlyArray<string>,
+  agents: ReadonlyArray<T>,
+): ReadonlyArray<T> => {
+  if (agents.length === 0) return [];
+  if (kind === "direct") return agents.slice(0, 1);
+  const named = agents.filter((agent) => mentions.includes(agent.memberId));
+  return named.length > 0 ? named : defaultAnswerer ? agents.slice(0, 1) : [];
+};
 /** `owed`: a notice post someone waits on, outside the hourly notice limit. */
 type Authorization = { readonly runId: string | null; readonly owed?: boolean };
 export class KinFloor extends Context.Service<
@@ -206,20 +219,12 @@ const make = Effect.gen(function* () {
       WHERE m.org_id = ${message.orgId} AND m.chat_id = ${message.chatId}
         AND m.left_at IS NULL AND a.retired_at IS NULL
       ORDER BY ${speakerOrder(sql)}`.pipe(Effect.flatMap(decodeMembers));
-      const lead = agents[0];
-      const mentions = message.mentions.flatMap((id) =>
-        agents.filter((agent) => agent.member_id === id).map((agent) => agent.agent_id),
-      );
-      const asked =
-        lead === undefined
-          ? []
-          : chat.kind === "direct"
-            ? [lead.agent_id]
-            : mentions.length > 0
-              ? mentions
-              : chat.defaultAnswerer === false
-                ? []
-                : [lead.agent_id];
+      const asked = selectAnswerers(
+        chat.kind,
+        chat.defaultAnswerer !== false,
+        message.mentions,
+        agents.map((agent) => ({ ...agent, memberId: agent.member_id })),
+      ).map((agent) => agent.agent_id);
       const speakers = [
         ...new Set([
           ...asked,

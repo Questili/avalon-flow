@@ -32,9 +32,8 @@ import { standingReminderBody } from "../triggers/standingReminder.ts";
 import { abortChatTurns } from "./Audience.ts";
 import { didVisibleWork } from "./KinEventQueue.ts";
 import { cardAudience } from "./LeadDelivery.ts";
-import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "./orgLeads.ts";
-import { ensurePrivateNoticeChat, noticeExcerpt } from "./privateNoticeChat.ts";
+import { noticeExcerpt, postPrivateNotice } from "./privateNoticeChat.ts";
 
 /** Chat events that answer a person's message, tap or reaction in its chat. */
 const CHAT_EVENT_TAGS = ["chat.message", "widget.action", "chat.reaction"] as const;
@@ -233,7 +232,7 @@ const stoppedLines = Effect.fnUntraced(function* (
   return lines;
 });
 
-const tellStopped = Effect.fn("KinChatSharing.tellStopped")(
+export const tellStopped = Effect.fn("KinChatSharing.tellStopped")(
   function* (input: {
     readonly orgId: KinOrgId;
     readonly chatId: string;
@@ -244,56 +243,22 @@ const tellStopped = Effect.fn("KinChatSharing.tellStopped")(
     }>;
   }) {
     const sql = yield* SqlClient.SqlClient;
-    const repo = yield* KinChatRepository;
-    const hub = yield* KinChatHub;
     const sourceChatId = KinChatId.make(input.chatId);
     const [source] = yield* sql<{ kind: string; title: string | null }>`
       SELECT kind, title FROM kin_chats
       WHERE org_id = ${input.orgId} AND chat_id = ${sourceChatId}`;
     const isGroup = source !== undefined && source.kind !== "direct";
     for (const line of input.lines) {
-      if (Option.isSome(yield* repo.getMessage({ orgId: input.orgId, messageId: line.messageId })))
-        continue;
-      const targetChatId = isGroup
-        ? yield* ensurePrivateNoticeChat({
-            orgId: input.orgId,
-            sourceChatId,
-            personId: line.personId,
-          })
-        : sourceChatId;
-      if (targetChatId === undefined) {
-        yield* KinBlocks.record({
-          orgId: input.orgId,
-          personId: line.personId,
-          chatId: sourceChatId,
-          attempted: "notice",
-          place: "teammate",
-          rule: "wake.reach",
-        });
-        continue;
-      }
-      const message = yield* repo.insertMessage({
+      yield* postPrivateNotice({
         orgId: input.orgId,
-        chatId: targetChatId,
-        audience: "chat",
+        sourceChatId,
+        isGroup,
+        personId: line.personId,
         messageId: line.messageId,
-        author: { _tag: "system" },
-        kind: "system",
         body: isGroup
           ? stoppedByJoinNotice(line.partway, source.title)
           : stoppedByJoinNotice(line.partway),
-        intent: null,
-        mentions: [],
-        replyTo: null,
-        widgetId: null,
-        floorRunId: null,
-        status: "posted",
-        sentBy: null,
-        clientMessageId: null,
-        createdAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
-        editedAt: null,
       });
-      yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId: input.orgId, message }));
     }
   },
   Effect.mapError((error) =>
