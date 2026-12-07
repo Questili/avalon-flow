@@ -1180,7 +1180,38 @@ text:
     from: T3 Code
     to: Avalon Flow
 
+  # Upstream's MCP servers, read-aloud and host-request screens and messages, from the sync to
+  # 972fcda93e: a person sees each of them in Avalon Flow's apps or in a sign-in page.
+  - files:
+      - apps/server/src/speech/http.ts
+      - apps/server/src/mcp/McpClientOAuth.ts
+      - apps/server/src/mcp/McpGatewayHttp.ts
+      - apps/server/src/mcp/McpSignInNotices.ts
+      - apps/server/src/provider/VendorCliInstallation.ts
+      - apps/server/src/provider/providerInstallation.ts
+      - apps/server/src/provider/providerMaintenanceRunner.ts
+      - apps/web/src/components/chat/McpSignInCard.tsx
+      - apps/web/src/components/cloud/HostRequests.tsx
+      - apps/web/src/components/settings/LabsSettingsPanel.tsx
+      - apps/web/src/components/settings/McpServerDialog.tsx
+      - apps/web/src/components/settings/ProviderSettingsPanel.tsx
+      - apps/web/src/components/settings/ReadAloudSettingsSection.tsx
+      - apps/web/src/components/settings/RenameEnvironmentDialog.tsx
+      - apps/web/src/components/settings/ToolsSettingsPanel.tsx
+      - apps/mobile/src/features/cloud/HostRequestsSection.tsx
+      - apps/mobile/src/features/read-aloud/playback.ts
+      - apps/mobile/src/features/settings/ReadAloudSection.tsx
+      - apps/mobile/src/features/threads/useFileChipShare.ts
+      - apps/mobile/src/state/mediaActions.ts
+      - packages/shared/src/mobileTheme.ts
+    from: T3 Code
+    to: Avalon Flow
+
 ignore:
+  - reason: >-
+      Upstream's trial React Nitro phone app. Avalon Flow neither builds nor ships it; its phone
+      app is apps/mobile. Still scanned for identity leaks (allowed below).
+    files: [apps/mobile-nitro/**]
   # Identifiers that cross a process or wire boundary. Renaming them breaks a peer or loses state.
   - reason: Environment variables keep upstream's names.
     text: "^T3CODE_"
