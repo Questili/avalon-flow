@@ -19,6 +19,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -2366,10 +2367,6 @@ it.effect.each([
     );
     yield* TestClock.adjust("20 seconds");
     const agentId = KinAgentId.make("lead-a");
-    assert.strictEqual(
-      (yield* queue.busyThread(KinOrgId.make("a"), agentId)) === undefined,
-      overlaps,
-    );
     // The waiting chat's line says whether it waits on the running turn, as the claim decides,
     // both as computed and as the line a new message shows.
     const label = overlaps ? PHASE_LABELS.preparing : PHASE_LABELS.queued;
@@ -2625,11 +2622,18 @@ it.effect.each([
       yield* TestClock.adjust("20 seconds");
       const [main] = yield* sql.unsafe<{ threadId: string }>(MAIN_LEAD_BUSY);
       const orgId = KinOrgId.make("a");
-      assert.strictEqual(yield* queue.busyThread(orgId, KinAgentId.make("lead-a")), main?.threadId);
       assert.strictEqual(
         (yield* queue.readyLeads(orgId)).some(({ agentId }) => agentId === "lead-a"),
         main === undefined,
       );
+      // A due message's claim refuses exactly when main's busy rule does.
+      if (!notYetDue) {
+        const claimed = yield* Effect.result(Effect.scoped(queue.claim(input("next"))));
+        assert.strictEqual(
+          Result.isFailure(claimed) && claimed.failure._tag === "KinEventQueueBusy",
+          main !== undefined,
+        );
+      }
     }).pipe(Effect.provide(layer)),
 );
 

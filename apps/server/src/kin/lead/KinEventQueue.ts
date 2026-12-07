@@ -310,10 +310,6 @@ export class KinEventQueue extends Context.Service<
       ReadonlyArray<{ readonly agentId: KinAgentId; readonly readyAt: number }>,
       PersistenceSqlError | PersistenceDecodeError
     >;
-    readonly busyThread: (
-      orgId: KinOrgId,
-      agentId: KinAgentId,
-    ) => Effect.Effect<string | undefined, PersistenceSqlError>;
     readonly expireAgent: (
       orgId: KinOrgId,
       agentId: KinAgentId,
@@ -977,31 +973,27 @@ const make = Effect.gen(function* () {
     WHERE l.org_id = ${input.orgId} AND l.agent_id = ${input.agentId}
   `;
 
-  /** Only teammates read the chat, so its turn is shared: no files, no writes past team memory. */
-  const teammateChat = (input: AgentKey, chat: Statement.Fragment) =>
-    teammateChatSql(sql, input, chat);
   const overlapBlocker = (input: AgentKey, now: number, limited: boolean) =>
     overlapBlockerSql(sql, input, {
       chat: replyChat(input, now, limited),
       events: claimableEvents(input, now, limited),
     });
-  const busyThread = Effect.fn("KinEventQueue.busyThread")(
-    function* (orgId: KinOrgId, agentId: KinAgentId) {
-      // One turn at a time: main's rule, the agent's last thread.
-      if (maxActive <= 1) {
-        const [busy] = yield* sql<{ threadId: string }>`SELECT l.thread_id AS "threadId"
-          FROM kin_leads l WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId}
-            AND l.thread_id IS NOT NULL AND ${leadThreadBusy(sql, "l")}`;
-        return busy?.threadId;
-      }
-      const now = yield* Clock.currentTimeMillis;
-      const limited = yield* agentWorkLimits;
-      const [blocked] = yield* overlapBlocker({ orgId, agentId }, now, limited);
-      if (blocked !== undefined) return blocked.blocker;
-      const [busy] = yield* sql<{ threadId: string }>`
+  /** The provider thread a turn answering `chatId` would take is still busy. */
+  const threadBusy = Effect.fn("KinEventQueue.threadBusy")(function* (
+    { orgId, agentId }: AgentKey,
+    chatId: string | null,
+  ) {
+    // One turn at a time: main's rule, the agent's last thread.
+    if (maxActive <= 1) {
+      const [busy] = yield* sql<{ threadId: string }>`SELECT l.thread_id AS "threadId"
+        FROM kin_leads l WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId}
+          AND l.thread_id IS NOT NULL AND ${leadThreadBusy(sql, "l")}`;
+      return busy?.threadId;
+    }
+    const [busy] = yield* sql<{ threadId: string }>`
       WITH candidate AS (
         SELECT c.chat_id FROM kin_chats c WHERE c.org_id = ${orgId} AND c.kind = 'direct'
-          AND c.chat_id = (${replyChat({ orgId, agentId }, now, limited)})
+          AND c.chat_id = ${chatId}
       ), active_threads AS (
         SELECT t.org_id, t.agent_id, t.thread_id, t.started_at
         FROM kin_agent_threads t
@@ -1018,7 +1010,19 @@ const make = Effect.gen(function* () {
       WHERE ${leadThreadBusy(sql, "x")}
       ORDER BY x.started_at DESC, x.thread_id LIMIT 1
     `;
-      return busy?.threadId;
+    return busy?.threadId;
+  });
+  const busyThread = Effect.fn("KinEventQueue.busyThread")(
+    function* (orgId: KinOrgId, agentId: KinAgentId) {
+      const input = { orgId, agentId };
+      if (maxActive <= 1) return yield* threadBusy(input, null);
+      const now = yield* Clock.currentTimeMillis;
+      const limited = yield* agentWorkLimits;
+      const [blocked] = yield* overlapBlocker(input, now, limited);
+      if (blocked !== undefined) return blocked.blocker;
+      const [chat] = yield* sql<{ chatId: string | null }>`
+        SELECT (${replyChat(input, now, limited)}) AS "chatId"`;
+      return yield* threadBusy(input, chat?.chatId ?? null);
     },
     Effect.mapError(toPersistenceSqlError("KinEventQueue.busyThread")),
   );
@@ -1072,26 +1076,27 @@ const make = Effect.gen(function* () {
                         orgId: input.orgId,
                         wakeupId: input.wakeupId,
                       });
-                    const [scope] = yield* sql<{
-                      chatId: string;
-                      active: number;
-                      teammate: number;
-                    }>`
+                    const [scope] = yield* sql<{ chatId: string | null; active: number }>`
                         SELECT (${replyChat(input, now, limited)}) AS "chatId", (
                           SELECT COUNT(*) FROM kin_wakeups w WHERE w.org_id = ${input.orgId}
                             AND w.agent_id = ${input.agentId} AND w.status = 'running'
-                        ) AS active,
-                        ${teammateChat(input, sql`(${replyChat(input, now, limited)})`)} AS teammate`;
-                    if (
-                      scope === undefined ||
-                      scope.active >= maxActive ||
-                      (scope.active > 0 &&
-                        ((yield* overlapBlocker(input, now, limited)).length > 0 ||
-                          (beside !== undefined &&
-                            !(yield* beside(scope.teammate === 1 ? "teammate" : "owner")))))
-                    )
+                        ) AS active`;
+                    if (scope === undefined || scope.active >= maxActive)
                       return yield* new TurnWaits({});
-                    if ((yield* busyThread(input.orgId, input.agentId)) !== undefined)
+                    if (scope.active > 0) {
+                      const chat = sql`${scope.chatId}`;
+                      const events = claimableEvents(input, now, limited);
+                      if ((yield* overlapBlockerSql(sql, input, { chat, events })).length > 0)
+                        return yield* new TurnWaits({});
+                      if (beside !== undefined) {
+                        // Only teammates read the chat, so its turn is shared.
+                        const [shared] = yield* sql<{ teammate: number }>`
+                          SELECT ${teammateChatSql(sql, input, chat)} AS teammate`;
+                        if (!(yield* beside(shared?.teammate === 1 ? "teammate" : "owner")))
+                          return yield* new TurnWaits({});
+                      }
+                    }
+                    if ((yield* threadBusy(input, scope.chatId)) !== undefined)
                       return yield* new KinEventQueueBusy({
                         orgId: input.orgId,
                         agentId: input.agentId,
@@ -1100,11 +1105,8 @@ const make = Effect.gen(function* () {
                 INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, reply_chat_id, model, started_at, status, event_ids)
                 VALUES (${input.orgId}, ${input.wakeupId}, ${input.agentId}, ${scope.chatId}, ${input.model}, ${now}, 'running', '[]')
                 ON CONFLICT DO NOTHING RETURNING wakeup_id`;
-                    if (started.length === 0)
-                      return yield* new KinEventQueueBusy({
-                        orgId: input.orgId,
-                        agentId: input.agentId,
-                      });
+                    // Another process started a turn between the count and here.
+                    if (started.length === 0) return yield* new TurnWaits({});
                     const rows = yield* sql<{
                       json: string;
                       priority: "P0" | "P1" | "P2" | "P3";
@@ -1641,7 +1643,6 @@ const make = Effect.gen(function* () {
     unwatched,
     expireAgent,
     readyLeads,
-    busyThread,
   });
 });
 
