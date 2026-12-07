@@ -21,11 +21,16 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { prepareTurnAttachments } from "../../../lib/attachmentUpload";
-import { uploadComposerAttachmentShared } from "../../../state/composer-attachment-uploads";
+import {
+  composerAttachmentsStillUploading,
+  composerAttachmentUploadsAtom,
+  uploadComposerAttachmentShared,
+} from "../../../state/composer-attachment-uploads";
 import { useServerConfigs } from "../../../state/entities";
 import { useComposerAttachmentActions } from "../../../state/use-composer-attachment-actions";
 import { KinFeedReveal } from "../components/kinFeedReveal";
 import {
+  composerDraftsAtom,
   clearComposerDraftContent,
   getComposerDraftSnapshot,
   removeComposerDraftAttachment,
@@ -274,6 +279,30 @@ export function KinAskInputs(props: {
         );
       })}
     </View>
+  );
+}
+
+/** Whether a file picked for one of the card's attach inputs is still on its way to the host. */
+export function useKinAskUploading(props: {
+  readonly ask: ReadonlyArray<KinAskInputView>;
+  readonly environmentId: EnvironmentId;
+  readonly orgId: KinOrgId;
+  readonly widgetId: KinWidgetId;
+}): boolean {
+  const drafts = useAtomValue(composerDraftsAtom);
+  const states = useAtomValue(composerAttachmentUploadsAtom);
+  const serverConfig = useServerConfigs().get(props.environmentId) ?? null;
+  return props.ask.some(
+    (input) =>
+      input.kind === "attach" &&
+      composerAttachmentsStillUploading({
+        environmentId: props.environmentId,
+        attachments:
+          drafts[attachKey(props.environmentId, props.orgId, props.widgetId, input.id)]
+            ?.attachments ?? [],
+        serverConfig,
+        states,
+      }),
   );
 }
 

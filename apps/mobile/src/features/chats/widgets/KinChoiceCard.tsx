@@ -94,7 +94,10 @@ import {
   KinAskShows,
   KinAskWordsBox,
   uploadKinAskFiles,
+  useKinAskUploading,
 } from "./KinAskBlocks";
+
+const KIN_ASK_UPLOADING = "Uploading the file. You can answer once it's done.";
 
 // A mid grey: a white logo and a black one both stand out on it, in light and dark themes.
 const IMAGE_GROUND = "#8c8c8c";
@@ -784,6 +787,12 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   const dismissible = canAct && kinChoiceDismissible(choice, phase, props.viewerPersonId);
   const dismissed = kinChoiceDismissedLine(choice, props.viewerPersonId);
   const dismissing = pending !== null && choice.options.every((option) => option.id !== pending);
+  const uploading = useKinAskUploading({
+    ask: blocks?.ask ?? [],
+    environmentId,
+    orgId: choice.orgId,
+    widgetId: choice.widgetId,
+  });
   const noticeLine = (said: KinCardNotice | null | undefined) =>
     said == null ? null : (
       <Text
@@ -1066,10 +1075,19 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                 widgetId={choice.widgetId}
                 onFill={(id, value) => setFilled((current) => ({ ...current, [id]: value }))}
               />
+              {uploading ? (
+                <Text
+                  textRole="footnote"
+                  accessibilityLiveRegion="polite"
+                  className="px-1 text-foreground-muted"
+                >
+                  {KIN_ASK_UPLOADING}
+                </Text>
+              ) : null}
               <KinAskButtons
                 buttons={blocks.buttons}
                 pending={pending}
-                disabled={false}
+                disabled={uploading}
                 opens={wordsOnTap === null ? null : { buttonId: wordsOnTap.button.id }}
                 onTap={(button) =>
                   button.id === wordsOnTap?.button.id

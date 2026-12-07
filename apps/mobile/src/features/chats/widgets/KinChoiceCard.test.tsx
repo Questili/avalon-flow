@@ -7,7 +7,11 @@ import { expect, it, vi } from "vite-plus/test";
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
 const harness = vi.hoisted(() => ({
+  /** A file picked for the card is still uploading. */
+  uploading: false,
   atoms: {
+    drafts: { atom: "drafts" },
+    uploads: { atom: "uploads" },
     catalog: { atom: "catalog" },
     access: { atom: "access" },
     providers: { atom: "providers" },
@@ -74,6 +78,7 @@ vi.mock("@effect/atom-react", async () => {
       if (atom === atoms.access) return "owner";
       if (atom === atoms.providers) return [];
       if (atom === atoms.allowed) return true;
+      if (atom === atoms.drafts || atom === atoms.uploads) return {};
       if (atom === atoms.people)
         return AsyncResult.success({
           people: [
@@ -172,6 +177,8 @@ vi.mock("../../../components/ComposerAttachmentStrip", () => ({
 vi.mock("../../threads/ComposerAttachmentButton", () => ({ ComposerAttachmentButton: () => null }));
 vi.mock("../../../lib/attachmentUpload", () => ({ prepareTurnAttachments: () => null }));
 vi.mock("../../../state/composer-attachment-uploads", () => ({
+  composerAttachmentsStillUploading: () => harness.uploading,
+  composerAttachmentUploadsAtom: harness.atoms.uploads,
   uploadComposerAttachmentShared: () => null,
 }));
 vi.mock("../../../state/entities", () => ({ useServerConfigs: () => new Map() }));
@@ -179,6 +186,7 @@ vi.mock("../../../state/use-composer-attachment-actions", () => ({
   useComposerAttachmentActions: () => ({}),
 }));
 vi.mock("../../../state/use-composer-drafts", () => ({
+  composerDraftsAtom: harness.atoms.drafts,
   useComposerDraft: () => ({ attachments: [] }),
   getComposerDraftSnapshot: () => ({ attachments: [] }),
   clearComposerDraftContent: () => {},
@@ -256,7 +264,7 @@ vi.mock("../components/KinMessagePage", () => ({
 import { KIN_CARD_REREAD_COPY } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 
 import { KinFeedReveal } from "../components/kinFeedReveal";
-import { KinMessageBubble } from "../components/KinMessageBubble";
+import { KinAttachments, KinMessageBubble } from "../components/KinMessageBubble";
 import { KinWidgetView } from "./KinWidgetView";
 
 const ENV = "env-1" as EnvironmentId;
@@ -428,6 +436,49 @@ it("a fill ask's amount field opens the number pad and submits the typed value",
       value: { button: "save", values: { amount: "1,16,820", terms: "30 days" } },
     },
   ]);
+});
+
+it("an ask waits for its file: its answers can't be used while the upload runs", () => {
+  using screen = setup();
+  const proof = {
+    v: 1,
+    show: [],
+    ask: [{ type: "attach", id: "proof", label: "Approved cover proof", fallback: "A file" }],
+    buttons: [{ id: "use", label: "Use this proof", does: "submit", main: true }],
+  };
+  const asked = oneAsk(proof, { addressedTo: { kind: "person", personId: "rhea" } });
+  harness.uploading = true;
+  try {
+    screen.render(card(asked, "rhea"));
+    expect(screen.button("Use this proof").disabled).toBe(true);
+    expect(screen.text("Uploading the file. You can answer once it's done.")).not.toBeNull();
+  } finally {
+    harness.uploading = false;
+  }
+  screen.render(card({ ...asked, revision: 2 } as never, "rhea"));
+  expect(screen.button("Use this proof").disabled).toBe(false);
+  expect(screen.text("Uploading the file. You can answer once it's done.")).toBeNull();
+});
+
+it("a photo not sent yet shows its name, not a blank box with a spinner", () => {
+  using screen = setup();
+  screen.render(
+    <KinAttachments
+      attachments={[
+        {
+          type: "image",
+          id: "draft-swatch",
+          name: "Paper swatch.png",
+          mimeType: "image/png",
+          sizeBytes: 2048,
+        } as never,
+      ]}
+      environmentId={ENV}
+      onPressPreview={() => {}}
+      unposted
+    />,
+  );
+  expect(screen.text("Paper swatch.png")).not.toBeNull();
 });
 
 const somethingElse = {
