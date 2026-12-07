@@ -4,6 +4,8 @@
 import { Lang, parse, type Edit, type SgNode } from "@ast-grep/napi";
 
 export const MOBILE_CONFIG_FILE = "apps/mobile/app.config.ts";
+export const MISSING_MOBILE_PROJECT =
+  "Set KIN_EAS_PROJECT_ID to the Avalon Flow Expo project ID before building a phone release.";
 
 /** Ops values the owner supplies; unset ones leave the build without that capability. */
 export const MOBILE_OPS_ENV = {
@@ -77,9 +79,9 @@ export function brandMobileConfig(source: string): {
       'APP_VARIANT === "production" && !isIosPersonalTeamBuild ? [`applinks:${HOSTED_APP_HOST}`] : []',
   );
 
+  const projectId = `${env("KIN_EAS_PROJECT_ID")}?.trim()`;
   const updates = within(root, problems, "updates");
   if (updates) {
-    const projectId = `${env("KIN_EAS_PROJECT_ID")}?.trim()`;
     const cert = env("KIN_UPDATES_CODE_SIGNING_CERT");
     const url = env("KIN_UPDATES_URL");
     set(updates, "codeSigningCertificate", 0, () => "");
@@ -104,7 +106,15 @@ export function brandMobileConfig(source: string): {
     });
   }
   const eas = within(root, problems, "eas");
-  if (eas) set(eas, "projectId", 1, () => `${env("KIN_EAS_PROJECT_ID")}?.trim() || undefined`);
+  if (eas) {
+    set(
+      eas,
+      "projectId",
+      1,
+      () =>
+        `${projectId} || (APP_VARIANT === "production" ? (() => { throw new Error(${JSON.stringify(MISSING_MOBILE_PROJECT)}); })() : undefined)`,
+    );
+  }
 
   return { output: problems.length > 0 ? source : root.commitEdits(edits), problems };
 }

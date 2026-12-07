@@ -33,6 +33,7 @@ import {
 } from "./lib/kinBrandEngine.ts";
 import { GUARDS, applyGuards, type Guard } from "./lib/kinBrandGuards.ts";
 import {
+  MISSING_MOBILE_PROJECT,
   MOBILE_CONFIG_FILE,
   MOBILE_OPS_ENV,
   brandMobileConfig,
@@ -440,10 +441,7 @@ export const kinBrand = Effect.fn("kinBrand")(function* (options: {
     const projectId = Option.getOrUndefined(
       yield* Config.option(Config.String("KIN_EAS_PROJECT_ID")),
     );
-    if (!projectId?.trim())
-      return yield* fail(
-        "Set KIN_EAS_PROJECT_ID to the Avalon Flow Expo project ID before checking a phone release.",
-      );
+    if (!projectId?.trim()) return yield* fail(MISSING_MOBILE_PROJECT);
   }
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

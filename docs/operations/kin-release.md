@@ -13,7 +13,7 @@ An Avalon Flow release is a commit on `main` that runs on the host. The release 
 
 ## Publishing phone updates
 
-iOS and Android builds stay local. Our update feed serves static files from our domain; the installed app verifies each manifest against the certificate baked into that build. The feed itself does not use an Expo account or token, but the phone release needs Avalon Flow's Expo project ID. Set `KIN_EAS_PROJECT_ID` and run `node scripts/kin-brand.ts --check --mobile` before preparing a release. A local debug build can leave it unset; remote updates are then disabled. The first update-capable build, a feed URL, channel or certificate change, or a different native fingerprint still needs a new phone install.
+iOS and Android builds stay local. Our update feed serves static files from our domain; the installed app verifies each manifest against the certificate baked into that build. The feed itself does not use an Expo account or token, but the phone release needs Avalon Flow's Expo project ID. Set `KIN_EAS_PROJECT_ID` and run `node scripts/kin-brand.ts --check --mobile` before preparing a release. The production configuration refuses to build without it. A local debug build can leave it unset by setting `APP_VARIANT=development`; remote updates are then disabled. The first update-capable build, a feed URL, channel or certificate change, or a different native fingerprint still needs a new phone install.
 
 ### Set up once
 

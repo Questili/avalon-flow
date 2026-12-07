@@ -292,6 +292,7 @@
     "apps/mobile/src/features/layout/workspace/AndroidWorkspaceNavigation.tsx",
     "apps/mobile/src/features/layout/workspace/WorkspaceBrandTitle.tsx",
     "apps/mobile/src/features/layout/workspace/WorkspaceRootScreen.tsx",
+    "apps/mobile/src/features/observability/observe.ts",
     "apps/mobile/src/features/settings/SettingsAboutRouteScreen.tsx",
     "apps/mobile/src/features/settings/SettingsRouteScreen.tsx",
     "apps/mobile/src/features/settings/appearance/useScaledTextRole.ts",
