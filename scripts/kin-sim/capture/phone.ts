@@ -5,7 +5,7 @@ import * as NodePerfHooks from "node:perf_hooks";
 import { sleepBounded } from "../core/delay.ts";
 import { withCleanup } from "./lifecycle.ts";
 import { writeJson } from "./manifest.ts";
-import type { PhoneStep } from "../phone/overrides/chat-shell.ts";
+import type { PhoneStep } from "../phone/plan.ts";
 import type { KitFile, Settle, SimScenario, Theme } from "../types.ts";
 
 export type TextSize = "normal" | "largest";

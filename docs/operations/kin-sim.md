@@ -1,6 +1,6 @@
 # Inspect Avalon Flow states with kin-sim
 
-The simulator is an isolated, seeded verify-kin host. The real app pairs, signs in and reads from the host normally. Use the simulator to hold a loading state, return a declared failure, replay a chat, or build a world much larger than the seed.
+The simulator is an isolated, seeded verify-kin host for first-time-worker runs and targeted audits. The real app pairs, signs in and reads from the host normally. Use the simulator to hold a loading state, return a declared failure, replay a chat, or build a world much larger than the seed. The full screen-state census lives on branch `mine/feat/kin-sim`; bring any archived scenario back with `git checkout mine/feat/kin-sim -- scripts/kin-sim/scenarios/<path>`.
 
 From the repository root:
 

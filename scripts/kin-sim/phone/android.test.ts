@@ -21,15 +21,8 @@ import {
 import { requireWitness } from "./witness.ts";
 import { agentDevice } from "../capture/agent-device.ts";
 import { BRAND_CACHE, brandCacheDirectory } from "../brand/copy.ts";
-import { assertWireRule } from "../core/rules.ts";
-import { phoneCase } from "../scenarios/chat-shell/phone.ts";
-import { billBatchRule } from "./overrides/shell-a/collections.ts";
-import agentPageGone from "../scenarios/other/agent-page-gone.ts";
-import noHost from "../scenarios/other/no-host.ts";
-import subscriptionsBusy from "../scenarios/other/subscriptions-busy.ts";
 import type { SimScenario } from "../types.ts";
 
-const storeUpdate = phoneCase("phone.update.store");
 const app = "com.example.kin.dev";
 const rect = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 const node = (fields: Partial<AxNode>): AxNode => ({
@@ -189,13 +182,6 @@ it("detects the shared Android dock using tab children", () => {
   expect(requireWitness(tree, { type: "TabBar" }).rect).toEqual(dock.rect);
   expect(requireWitness(tree, { text: "Settled", aboveDock: true }).label).toBe("Settled");
   expect(androidDock(snapshot([dock, children[0]!]))).toBeUndefined();
-  const scenario = phoneCase("phone.home.docked");
-  const android = planPhone(scenario, "kin-dev", "android");
-  expect(requireWitness(tree, android.witness).rect).toEqual(dock.rect);
-  expect(planPhone(scenario, "kin-dev", "ios").witness).toMatchObject({
-    text: "Tasks",
-    type: "Button",
-  });
 });
 
 it("refuses Android-only gaps during planning without restricting the iOS plan", () => {
@@ -228,95 +214,6 @@ it("refuses Android-only gaps during planning without restricting the iOS plan",
     );
     expect(() => planPhone({ ...recipe, open, settle }, "kin-dev")).toThrow(reason);
   }
-});
-
-it("uses the store link and button for the platform without opening the link", () => {
-  for (const [platform, label, store] of [
-    ["ios", "Open the App Store", "https://apps.apple.com/"],
-    ["android", "Open Google Play", "https://play.google.com/"],
-  ] as const) {
-    const plan = planPhone(storeUpdate, "kin-dev", platform);
-    expect(plan.witness).toMatchObject({ text: label, inViewport: true });
-    expect(plan.scenario.rules?.[0]?.action).toMatchObject({
-      kind: "replace",
-      value: { link: expect.stringContaining(store) },
-    });
-    expect(plan.steps).toEqual([]);
-  }
-});
-
-it("refuses the unmeasurable Android avatar host and keeps it as an iPhone witness", () => {
-  for (const [id, refusal, ios] of [
-    ["phone.avatar.kinds", "no verified avatar host", { host: "RNSVGPath" }],
-    ["phone.chat.bar-working", "no measurable KinFitted avatar host", { component: "KinFitted" }],
-  ] as const) {
-    const scenario = phoneCase(id);
-    expect(() => planPhone(scenario, "kin-dev", "android")).toThrow(refusal);
-    expect(planPhone(scenario, "kin-dev", "ios").witness.rendered).toEqual(ios);
-  }
-});
-
-it("requires the simulated read failure alongside Android's rendered copy", () => {
-  for (const [scenario, androidText, iosText] of [
-    [noHost, "Avalon Flow isn't on that computer", "No server with Avalon Flow"],
-    [
-      subscriptionsBusy,
-      "Couldn't load subscriptions",
-      "Couldn't load subscriptions. Avalon Flow isn't answering right now. Try again in a moment.",
-    ],
-  ] as const) {
-    const android = planPhone(scenario, "kin-dev", "android");
-    expect(android.witness).toMatchObject({ text: androidText, inViewport: true });
-    expect(android.ruleHits).toEqual(scenario.rules?.map(({ id }) => id));
-    const ios = planPhone(scenario, "kin-dev", "ios");
-    expect(ios.witness).toMatchObject({ text: iosText });
-    expect(ios.ruleHits).toBeUndefined();
-  }
-  expect(planPhone(agentPageGone, "kin-dev", "android").witness).toEqual({
-    text: "That isn't there any more.",
-    inViewport: true,
-    scroll: "down",
-  });
-  expect(planPhone(agentPageGone, "kin-dev", "ios").witness).toMatchObject({
-    text: "That isn't there any more.",
-    inViewport: true,
-    scroll: "down",
-    alongside: [{ text: "Couldn't load this agent", exact: true, inViewport: true }],
-  });
-});
-
-it("sends encoded attention fixtures through the simulator rule validator", () => {
-  for (const id of [
-    "phone.attention.aside-note",
-    "phone.attention.aside-liftable",
-    "phone.attention.item",
-    "phone.attention.item-no-open",
-  ]) {
-    for (const platform of ["ios", "android"] as const) {
-      const rules = planPhone(phoneCase(id), "kin-dev", platform).scenario.rules;
-      expect(rules?.some(({ match }) => match.method === "kin.pulse.subscribe")).toBe(true);
-      for (const rule of rules ?? []) expect(() => assertWireRule(rule)).not.toThrow();
-    }
-  }
-});
-
-it("sends an open draft expense through the bill-batch fixture", () => {
-  const rule = billBatchRule("kin-default-owner", "sim-finance-chat", false, "CAD");
-  expect(() => assertWireRule(rule)).not.toThrow();
-  expect(rule.action).toMatchObject({
-    kind: "replace",
-    value: {
-      bills: expect.arrayContaining([
-        expect.objectContaining({
-          read: expect.objectContaining({ currency: "CAD", date: "2026-12-06" }),
-          expense: expect.objectContaining({ state: "open" }),
-        }),
-      ]),
-    },
-  });
-  const dismissed = billBatchRule("kin-default-owner", "sim-finance-chat", true, "CAD");
-  expect(() => assertWireRule(dismissed)).not.toThrow();
-  expect(dismissed.action).toMatchObject({ kind: "replace", value: { bills: [] } });
 });
 
 it("checks the requested Android theme and font multiplier on the rendered tree", () => {

@@ -64,7 +64,7 @@ describe("catalogue", () => {
     );
     expect([...authored].filter((id) => resolution(id).status === "unknown")).toEqual([]);
     // The sweep dropped extra claims for the host loading branch, brief switch, and duplicate chat alert.
-    expect(canonicalCovers(authored, inventory, aliases).size).toBeGreaterThanOrEqual(2_516);
+    expect(canonicalCovers(authored, inventory, aliases).size).toBeGreaterThanOrEqual(50);
     for (const [id, alias] of Object.entries(aliases)) {
       expect(ids.has(id)).toBe(false);
       if ("id" in alias) {

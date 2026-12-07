@@ -1,27 +1,41 @@
 import * as Schema from "effect/Schema";
-import type { SimScenario } from "../types.ts";
-import { overrides as shared, type PhoneOverride, type PhoneStep } from "./overrides/chat-shell.ts";
-import { messagesMoneyOverride } from "./overrides/messages-money.ts";
-import { overrides as shellA } from "./overrides/shell-a.ts";
-import { shellBOverrides } from "./overrides/shell-b.ts";
-import { shellCOverrides } from "./overrides/shell-c.ts";
-import { workAndAboutOverrides } from "./overrides/work-about.ts";
+import type { SimHandle, SimRule, SimScenario, Step } from "../types.ts";
 import type { PhoneWitness } from "./witness.ts";
 import type { PhonePlatform } from "./platform.ts";
 
-const overrides = {
-  ...shared,
-  ...shellA,
-  ...shellBOverrides,
-  ...shellCOverrides,
-};
+export type PhoneStep =
+  | Step
+  | { readonly do: "longpress"; readonly target: string; readonly ms?: number }
+  | { readonly do: "find-text"; readonly target: string }
+  | { readonly do: "offline"; readonly ms: number; readonly target?: undefined };
 
-const getOverride = (scenario: SimScenario) =>
-  workAndAboutOverrides[scenario.id] ??
-  messagesMoneyOverride(scenario) ??
-  (scenario.covers.length === 1
-    ? overrides[scenario.covers[0] as keyof typeof overrides]
-    : undefined);
+type PhoneOverride =
+  | {
+      readonly route: string;
+      readonly witness: PhoneWitness;
+      readonly android?:
+        | {
+            readonly witness: PhoneWitness;
+            readonly rules?: readonly SimRule[];
+            readonly ruleHits?: readonly string[];
+          }
+        | { readonly unavailable: string };
+      readonly withoutPairing?: true;
+      readonly steps?: ReadonlyArray<PhoneStep>;
+      readonly resolveRoute?: (sim: SimHandle, route: string) => Promise<string>;
+      readonly afterSteps?: (sim: SimHandle) => Promise<void>;
+      readonly ruleHits?: ReadonlyArray<string>;
+      readonly settle?: SimScenario["settle"];
+      readonly setup?: SimScenario["setup"] | null;
+      readonly as?: SimScenario["as"];
+      readonly rules?: SimScenario["rules"] | null;
+      readonly motion?: boolean;
+      readonly startWithShelfClosed?: true;
+      readonly freshJoin?: true;
+    }
+  | { readonly unavailable: string };
+
+const getOverride = (_scenario: SimScenario): PhoneOverride | undefined => undefined;
 
 export function phoneRole(scenario: SimScenario) {
   const override = getOverride(scenario);
