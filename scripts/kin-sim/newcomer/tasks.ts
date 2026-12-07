@@ -182,6 +182,13 @@ export function summarize(
   const consoleErrors = taskRows.flatMap((row) =>
     row.consoleErrors.map((message) => ({ seq: row.seq, message })),
   );
+  const outcomeLabel = (row: Truth) => {
+    if (row.outcome === "responded") return "responded";
+    if (row.outcome === "decoration-only") return "decoration only";
+    if (row.outcome === "nothing") return "nothing";
+    if (row.changed === null) return "not observed";
+    return row.changed ? "responded" : "nothing";
+  };
   return {
     id: range.begin.id,
     attempt: range.begin.attempt ?? 1,
@@ -189,6 +196,9 @@ export function summarize(
     result: range.end?.result ?? null,
     actions: actions.length,
     typingActions: actions.filter((row) => row.command === "type").length,
+    respondedActions: actions.filter((row) => outcomeLabel(row) === "responded").length,
+    decorationOnlyActions: actions.filter((row) => outcomeLabel(row) === "decoration only").length,
+    nothingActions: actions.filter((row) => outcomeLabel(row) === "nothing").length,
     deadActions: actions.filter((row) => row.changed === false).length,
     reversals,
     hintedBacks,
@@ -219,13 +229,7 @@ export function summarize(
       seq: row.seq,
       command: row.command,
       expect: row.expect,
-      outcome: row.swallowedClick
-        ? "swallowed click"
-        : row.changed === null
-          ? "not observed"
-          : row.changed
-            ? "changed"
-            : "did not change",
+      outcome: outcomeLabel(row),
     })),
   };
 }
@@ -281,7 +285,7 @@ export async function writeSummary(paths: SessionPaths) {
         plain(task.goal),
         "",
         `Result: ${task.result ?? "in progress"}`,
-        `Actions: ${task.actions} · Typing: ${task.typingActions} · Dead: ${task.deadActions} · Reversals: ${task.reversals}`,
+        `Actions: ${task.actions} · Typing: ${task.typingActions} · Responded: ${task.respondedActions} · Decoration only: ${task.decorationOnlyActions} · Nothing: ${task.nothingActions} · Dead: ${task.deadActions} · Reversals: ${task.reversals}`,
         "",
         "| Restarts | Swallowed clicks | Hinted backs | Closer looks | Impatient repeats |",
         "| ---: | ---: | ---: | ---: | ---: |",

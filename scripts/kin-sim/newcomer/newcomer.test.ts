@@ -186,7 +186,9 @@ it("keeps phone accessibility names, ids and state out of replies and the worker
   expect(await NodeFSP.readFile(paths.journal, "utf8")).not.toContain("Android private AX label");
   const [truth] = await readLines<Truth>(paths.truth);
   expect(truth?.target).toMatchObject({ name: "Android private AX label", enabled: false });
-  expect(truth?.sampleIntervalsMs).toEqual([100, 100, 100]);
+  expect(truth?.outcome).toBe("nothing");
+  expect(truth?.sampleIntervalsMs?.length).toBeGreaterThanOrEqual(3);
+  expect(truth?.sampleIntervalsMs?.every((interval) => interval === 100)).toBe(true);
 });
 
 const to = (address: string): Look => ({
@@ -219,25 +221,46 @@ const [task] = taskRanges([
 it("counts an unchanged action once and deduplicates back and Escape address revisits", () => {
   const output = summarize(
     [
-      row(1, { changed: false }),
-      row(2, { after: to("B"), changed: true }),
-      row(3, { command: "back", before: to("B"), after: to("A"), changed: true }),
-      row(4, { after: to("B"), changed: true }),
-      row(5, { command: "key", args: ["Escape"], before: to("B"), after: to("A"), changed: true }),
-      row(6, { command: "hover", changed: null }),
-      row(7, { command: "say", changed: false }),
+      row(1, { outcome: "nothing", changed: false }),
+      row(2, { after: to("B"), outcome: "responded", changed: true }),
+      row(3, {
+        command: "back",
+        before: to("B"),
+        after: to("A"),
+        outcome: "responded",
+        changed: true,
+      }),
+      row(4, { after: to("B"), outcome: "responded", changed: true }),
+      row(5, {
+        command: "key",
+        args: ["Escape"],
+        before: to("B"),
+        after: to("A"),
+        outcome: "responded",
+        changed: true,
+      }),
+      row(6, { command: "hover", outcome: "decoration-only", changed: false }),
+      row(7, { command: "say", outcome: null, changed: false }),
     ],
     task!,
     time(999),
   );
-  expect(output).toMatchObject({ actions: 6, deadActions: 1, reversals: 2, hintedBacks: 1 });
+  expect(output).toMatchObject({
+    actions: 6,
+    respondedActions: 4,
+    decorationOnlyActions: 1,
+    nothingActions: 1,
+    deadActions: 2,
+    reversals: 2,
+    hintedBacks: 1,
+  });
   expect(output.expectations.map(({ outcome }) => outcome)).toEqual([
-    "did not change",
-    "changed",
-    "changed",
-    "changed",
-    "changed",
-    "not observed",
+    "nothing",
+    "responded",
+    "responded",
+    "responded",
+    "responded",
+    "decoration only",
   ]);
 });
 

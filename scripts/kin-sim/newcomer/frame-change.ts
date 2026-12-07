@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import type { Target } from "./journal.ts";
+import type { ActionOutcome, Rect, Target } from "./journal.ts";
 import type { Point } from "./protocol.ts";
 
 export async function frameChange(a: Buffer, b: Buffer, point: Point | null) {
@@ -25,6 +25,52 @@ export async function frameChange(a: Buffer, b: Buffer, point: Point | null) {
     }
   }
   return { all: pixels / (width * height), outside: eligible ? outside / eligible : 0 };
+}
+
+export async function changedOutsideBox(a: Buffer, b: Buffer, box: Rect, pad = 6) {
+  if (a.equals(b)) return false;
+  const [first, second] = await Promise.all(
+    [a, b].map((png) => sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true })),
+  );
+  const { width, height } = first!.info;
+  if (width !== second!.info.width || height !== second!.info.height) return true;
+  const minX = Math.floor(box.x - pad);
+  const maxX = Math.ceil(box.x + box.width + pad);
+  const minY = Math.floor(box.y - pad);
+  const maxY = Math.ceil(box.y + box.height + pad);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (x >= minX && x <= maxX && y >= minY && y <= maxY) continue;
+      const offset = (y * width + x) * 4;
+      if (first!.data.readUInt32LE(offset) !== second!.data.readUInt32LE(offset)) return true;
+    }
+  }
+  return false;
+}
+
+export function classifyActionOutcome(input: {
+  readonly beforeAddress: string;
+  readonly afterAddress: string;
+  readonly beforeTitle: string;
+  readonly afterTitle: string;
+  readonly beforeStructure?: string | undefined;
+  readonly afterStructure?: string | undefined;
+  readonly stateChanged: boolean;
+  readonly comparisonChanged: boolean;
+  readonly rawChanged: boolean;
+}): ActionOutcome {
+  if (
+    input.beforeAddress !== input.afterAddress ||
+    input.beforeTitle !== input.afterTitle ||
+    input.stateChanged ||
+    (input.beforeStructure !== undefined &&
+      input.afterStructure !== undefined &&
+      input.beforeStructure !== input.afterStructure) ||
+    input.comparisonChanged
+  )
+    return "responded";
+  if (input.rawChanged) return "decoration-only";
+  return "nothing";
 }
 
 export const isControl = (target: Target) =>

@@ -1,9 +1,22 @@
+// @effect-diagnostics nodeBuiltinImport:off -- phone fixture tests in isolated temp directories.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import sharp from "sharp";
 import { expect, it } from "vite-plus/test";
 import android from "./fixtures/android-chats.json" with { type: "json" };
 import ios from "./fixtures/iphone-chats.json" with { type: "json" };
+import type { AxSnapshot } from "../phone/connection.ts";
+import { readLines, sessionPaths, type Truth } from "./journal.ts";
 import { notificationLink, phoneAction } from "./phone.ts";
-import { phoneGeometry, phoneTarget } from "./phone-geometry.ts";
+import {
+  phoneComparisonPng,
+  phoneGeometry,
+  phoneStructure,
+  phoneTarget,
+} from "./phone-geometry.ts";
 import { commandPoint, validateSurface, type Args, type Input } from "./protocol.ts";
+import { recorder } from "./record.ts";
 import { workerInput, words } from "./shell.ts";
 import { resolveTemperament } from "./temperament.ts";
 
@@ -102,4 +115,179 @@ it("keeps notifications boss-only and within the isolated fixture", () => {
   expect(
     resolveTemperament({ temperament: "hurried", announceWaits: 0 }, "phone").announceWaits,
   ).toBe(0);
+});
+
+it("classifies responded, decoration-only, nothing, and slow delayed responses on phone fixtures", async () => {
+  const parent = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "newcomer-phone-"));
+  try {
+    const paths = await sessionPaths(NodePath.join(parent, "phone-worker"));
+    await NodeFSP.mkdir(paths.dir);
+    await NodeFSP.mkdir(paths.truthDir);
+    const view = { width: 402, height: 874 };
+    const renderPhone = async (extraSvg = "") =>
+      sharp(
+        Buffer.from(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="${view.width}" height="${view.height}">
+            <rect width="${view.width}" height="${view.height}" fill="#ffffff"/>
+            <rect x="33" y="795" width="82" height="54" fill="#e5e7eb"/>
+            <rect x="140" y="795" width="82" height="54" fill="#e5e7eb"/>
+            <rect x="247" y="795" width="82" height="54" fill="#d1d5db"/>
+            <rect x="33" y="700" width="120" height="54" fill="#e5e7eb"/>
+            ${extraSvg}
+          </svg>`,
+        ),
+      )
+        .png()
+        .toBuffer();
+
+    const baseTree: AxSnapshot = {
+      viewport: view,
+      nodes: [
+        {
+          type: "Application",
+          label: "Avalon Flow Dev",
+          enabled: true,
+          hittable: false,
+          ref: "e1",
+          rect: { x: 0, y: 0, width: 402, height: 874 },
+        },
+        {
+          type: "Button",
+          label: "Work",
+          enabled: true,
+          hittable: true,
+          ref: "e2",
+          rect: { x: 33, y: 795, width: 82, height: 54 },
+        },
+        {
+          type: "Button",
+          label: "Focus Only",
+          enabled: true,
+          hittable: true,
+          ref: "e3",
+          rect: { x: 140, y: 795, width: 82, height: 54 },
+        },
+        {
+          type: "Button",
+          label: "Disabled Control",
+          enabled: false,
+          hittable: true,
+          ref: "e4",
+          rect: { x: 247, y: 795, width: 82, height: 54 },
+        },
+        {
+          type: "Button",
+          label: "Slow Save",
+          enabled: true,
+          hittable: true,
+          ref: "e5",
+          rect: { x: 33, y: 700, width: 120, height: 54 },
+        },
+      ],
+    };
+
+    let now = 0;
+    let currentTree: AxSnapshot = baseTree;
+    let currentPng = await renderPhone();
+    let pendingSlowAt: number | null = null;
+
+    const capture = recorder(
+      paths,
+      {
+        view,
+        unit: "pt",
+        sampleAfterDispatch: true,
+        look: async (_timeout, options) => {
+          if (pendingSlowAt !== null && now >= pendingSlowAt) {
+            pendingSlowAt = null;
+            currentTree = {
+              ...baseTree,
+              nodes: [
+                ...baseTree.nodes,
+                {
+                  type: "StaticText",
+                  label: "Saved",
+                  enabled: true,
+                  hittable: false,
+                  ref: "e9",
+                  rect: { x: 40, y: 120, width: 100, height: 24 },
+                },
+              ],
+            };
+          }
+          const comparisonPng = await phoneComparisonPng(
+            currentPng,
+            view,
+            "ios",
+            currentTree,
+            1,
+            options?.maskFocusBox,
+          );
+          return {
+            png: currentPng,
+            comparisonPng,
+            structure: phoneStructure(currentTree, "ios", view),
+            address: "http://127.0.0.1:10600",
+            title: "Avalon Flow Dev",
+          };
+        },
+        targetAt: async (point) => phoneTarget(currentTree, "ios", view, point),
+        act: async (_input, point) => {
+          if (!point) return;
+          if (point.x === 70 && point.y === 820) {
+            // Working button: updates AX tree with new content.
+            currentTree = {
+              ...baseTree,
+              nodes: [
+                ...baseTree.nodes,
+                {
+                  type: "StaticText",
+                  label: "Work opened",
+                  enabled: true,
+                  hittable: false,
+                  ref: "e8",
+                  rect: { x: 40, y: 100, width: 120, height: 24 },
+                },
+              ],
+            };
+          } else if (point.x === 180 && point.y === 820) {
+            // Focus-ring-only button: draws a border ring around button, no AX change.
+            currentPng = await renderPhone(
+              `<rect x="138" y="793" width="86" height="58" fill="none" stroke="#2563eb" stroke-width="4"/>`,
+            );
+          } else if (point.x === 280 && point.y === 820) {
+            // Disabled-looking control: does nothing at all.
+          } else if (point.x === 80 && point.y === 720) {
+            // Slow response: arrives 600ms after tap.
+            pendingSlowAt = now + 600;
+          }
+        },
+        diagnostics: async () => ({ consoleErrors: [], failedRequests: [], ruleHits: null }),
+      },
+      {
+        now: () => now,
+        pause: async (ms) => {
+          now += ms;
+        },
+      },
+    );
+
+    await capture({ command: "tap", args: [70, 820], expect: "Opens Work" });
+    await capture({ command: "tap", args: [180, 820], expect: "Only draws a focus ring" });
+    await capture({ command: "tap", args: [280, 820], expect: "Disabled button does nothing" });
+    await capture({ command: "tap", args: [80, 720], expect: "Slow toast arrives after 600ms" });
+
+    const [worked, focusOnly, nothing, slow] = await readLines<Truth>(paths.truth);
+    expect(worked).toMatchObject({ outcome: "responded", changed: true, swallowedClick: false });
+    expect(focusOnly).toMatchObject({
+      outcome: "decoration-only",
+      changed: false,
+      swallowedClick: true,
+    });
+    expect(nothing).toMatchObject({ outcome: "nothing", changed: false, swallowedClick: true });
+    expect(slow).toMatchObject({ outcome: "responded", changed: true, swallowedClick: false });
+    expect(slow?.firstChangeMs).toBeGreaterThanOrEqual(600);
+  } finally {
+    await NodeFSP.rm(parent, { recursive: true, force: true });
+  }
 });

@@ -22,7 +22,13 @@ import {
   type PhoneSession,
 } from "../phone/connection.ts";
 import { phoneOpenFlags, type PhonePlatform } from "../phone/platform.ts";
-import { phoneGeometry, phoneTarget, type PhoneGeometry } from "./phone-geometry.ts";
+import {
+  phoneComparisonPng,
+  phoneGeometry,
+  phoneStructure,
+  phoneTarget,
+  type PhoneGeometry,
+} from "./phone-geometry.ts";
 import type { Input, Point } from "./protocol.ts";
 import { isolatedOrigin, type SurfaceFactory } from "./surface.ts";
 
@@ -322,8 +328,13 @@ export const phoneSurface: SurfaceFactory = {
         sampleAfterDispatch: true,
         auditPicture,
         close,
-        look: async (timeout) => {
+        look: async (timeout, options) => {
+          const started = performance.now();
           const png = await capture(timeout);
+          const remaining = Math.max(1, Math.ceil(timeout - (performance.now() - started)));
+          latest = await run(["snapshot"], Math.min(3_000, remaining))
+            .then(asSnapshot)
+            .catch(() => latest);
           const image = sharp(png);
           const frame = await image.metadata();
           if (frame.width !== dimensions.width || frame.height !== dimensions.height)
@@ -332,33 +343,19 @@ export const phoneSurface: SurfaceFactory = {
             density === 1
               ? png
               : await image.resize(view.width, view.height, { fit: "fill" }).png().toBuffer();
-          const statusBottom = Math.min(
-            view.height - 1,
-            config.platform === "ios"
-              ? 44
-              : Math.max(
-                  24,
-                  ...latest.nodes.flatMap(({ systemBar, rect }) =>
-                    systemBar === "status" && rect
-                      ? [Math.ceil((rect.y + rect.height) / density)]
-                      : [],
-                  ),
-                ),
+          // The clock, status icons, and focus ring are visible to the worker but are not app responses.
+          const comparisonPng = await phoneComparisonPng(
+            rendered,
+            view,
+            config.platform,
+            latest,
+            density,
+            options?.maskFocusBox,
           );
-          // The clock and status icons are visible to the worker but are not app changes.
-          const comparisonPng = await sharp(rendered)
-            .extract({
-              top: statusBottom,
-              left: 0,
-              width: view.width,
-              height: view.height - statusBottom,
-            })
-            .extend({ top: statusBottom, bottom: 0, left: 0, right: 0, background: "#000" })
-            .png()
-            .toBuffer();
           return {
             png: rendered,
             comparisonPng,
+            structure: phoneStructure(latest, config.platform, view),
             address: server,
             title: brandedIPhone.name,
           };

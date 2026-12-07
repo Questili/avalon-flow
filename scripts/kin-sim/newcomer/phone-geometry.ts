@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import {
   androidAxInPoints,
   androidPhoneType,
@@ -147,4 +148,79 @@ export function phoneTarget(
     sampleStep: 0,
     below44: clipped.width < 44 || clipped.height < 44,
   };
+}
+
+export function phoneStructure(snapshot: AxSnapshot, platform: PhonePlatform, view: Size): string {
+  const android = platform === "android";
+  const tree =
+    android && snapshot.androidSnapshot?.pixelDensity
+      ? androidAxInPoints(snapshot, view)
+      : snapshot;
+  const nodes = tree.nodes
+    .filter(
+      (node) =>
+        !node.systemBar &&
+        node.type !== "Application" &&
+        node.visibleToUser !== false &&
+        (!android || !tree.appBundleId || node.bundleId === tree.appBundleId),
+    )
+    .map((node) => ({
+      role: role(node, android),
+      label: node.label ?? null,
+      text: node.text ?? null,
+      value: node.value ?? null,
+      enabled: node.enabled ?? null,
+      selected: node.selected ?? null,
+      identifier: node.identifier ?? null,
+      editable: node.editable ?? null,
+      rect: node.rect
+        ? {
+            x: Math.round(node.rect.x),
+            y: Math.round(node.rect.y),
+            w: Math.round(node.rect.width),
+            h: Math.round(node.rect.height),
+          }
+        : null,
+    }));
+  return JSON.stringify(nodes);
+}
+
+export async function phoneComparisonPng(
+  rendered: Buffer,
+  view: Size,
+  platform: PhonePlatform,
+  snapshot: AxSnapshot,
+  density: number,
+  focusBox?: Rect | null,
+) {
+  const statusBottom = Math.min(
+    view.height - 1,
+    platform === "ios"
+      ? 44
+      : Math.max(
+          24,
+          ...snapshot.nodes.flatMap(({ systemBar, rect }) =>
+            systemBar === "status" && rect ? [Math.ceil((rect.y + rect.height) / density)] : [],
+          ),
+        ),
+  );
+  const masks: string[] = [
+    `<rect x="0" y="0" width="${view.width}" height="${statusBottom}" fill="#000"/>`,
+  ];
+  if (focusBox && focusBox.width > 0 && focusBox.height > 0) {
+    const x = Math.max(0, Math.floor(focusBox.x));
+    const y = Math.max(0, Math.floor(focusBox.y));
+    const w = Math.min(view.width - x, Math.ceil(focusBox.width));
+    const h = Math.min(view.height - y, Math.ceil(focusBox.height));
+    masks.push(
+      `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="#000" stroke-width="14"/>`,
+    );
+  }
+  const overlay = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${view.width}" height="${view.height}">${masks.join("")}</svg>`,
+  );
+  return sharp(rendered)
+    .composite([{ input: overlay, left: 0, top: 0 }])
+    .png()
+    .toBuffer();
 }
