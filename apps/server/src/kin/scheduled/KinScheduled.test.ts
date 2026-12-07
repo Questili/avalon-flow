@@ -539,8 +539,7 @@ it.effect.each([true, false])(
         );
       }
       const { item, runs } = yield* service.get(owner, key(repeatId));
-      if (limited) assert.deepInclude(item.pause, { by: null, note: failurePause });
-      else assert.isNull(item.pause);
+      assert.deepInclude(item.pause, { by: null, note: failurePause });
       assert.lengthOf(runs, 5);
       assert.deepEqual(
         runs.map((run) => run.at),
@@ -549,7 +548,7 @@ it.effect.each([true, false])(
       assert.deepEqual(
         yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId}
       AND chat_id = 'chat-a' AND body LIKE '%Paused after%' ORDER BY seq`,
-        limited ? [{ body: '"Count open tasks": Paused after 3 failed runs.' }] : [],
+        [{ body: '"Count open tasks": Paused after 3 failed runs.' }],
       );
       yield* sql`INSERT INTO kin_trigger_inbox (org_id, fire_id, payload_json, received_at, consumed_at)
       VALUES (${orgId}, 'fire-2', '{}', ${at}, ${at})`;

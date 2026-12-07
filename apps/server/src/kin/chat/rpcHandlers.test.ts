@@ -731,6 +731,14 @@ it.effect("serves real WS sends, subscriptions and afterSeq resume with org isol
         client["kin.chat.history"]({ chatId: foreignChat, beforeSeq: 100, limit: 100 }),
       ],
       [
+        "kin.messages.retry/chat",
+        client["kin.messages.retry"]({
+          chatId: foreignChat,
+          noticeId: foreignMessage.messageId,
+          wakeupId: KinWakeupId.make("other-tenant"),
+        }),
+      ],
+      [
         "kin.messages.send/chat",
         client["kin.messages.send"]({ chatId: foreignChat, body: "No", clientMessageId: "denied" }),
       ],

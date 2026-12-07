@@ -1273,6 +1273,15 @@ export const KinMessagesSendInput = Schema.Struct({
   ),
 );
 export type KinMessagesSendInput = typeof KinMessagesSendInput.Type;
+export const KIN_REPLY_FAILURE_KIND = "kin-failed";
+export const KIN_REPLY_FAILURE_PREFIX = `${KIN_REPLY_FAILURE_KIND}:subject:`;
+const KinMessagesRetryInput = Schema.Struct({
+  chatId: KinChatId,
+  noticeId: KinMessageId,
+  // The same notice can offer a new retry after another failure.
+  wakeupId: KinWakeupId,
+});
+export type KinMessagesRetryInput = typeof KinMessagesRetryInput.Type;
 export const KinMessagesMarkReadInput = Schema.Struct({ chatId: KinChatId, seq: NonNegativeInt });
 export type KinMessagesMarkReadInput = typeof KinMessagesMarkReadInput.Type;
 export const KinMessagesMarkReadResult = Schema.Struct({});
@@ -1436,6 +1445,7 @@ export const KIN_CHAT_WS_METHODS = {
   chatPin: "kin.chat.pin",
   chatUnpin: "kin.chat.unpin",
   messagesSend: "kin.messages.send",
+  messagesRetry: "kin.messages.retry",
   messagesMarkRead: "kin.messages.markRead",
   asksGet: "kin.asks.get",
   widgetsAct: "kin.widgets.act",
@@ -1527,6 +1537,11 @@ export const KinChatRpcs = [
     success: KinMessage,
     error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
   }),
+  Rpc.make(KIN_CHAT_WS_METHODS.messagesRetry, {
+    payload: KinMessagesRetryInput,
+    success: Schema.Struct({}),
+    error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
+  }),
   Rpc.make(KIN_CHAT_WS_METHODS.messagesMarkRead, {
     payload: KinMessagesMarkReadInput,
     success: KinMessagesMarkReadResult,
@@ -1568,6 +1583,7 @@ export const KIN_CHAT_RPC_SCOPES = {
   [KIN_CHAT_WS_METHODS.chatPin]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.chatUnpin]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.messagesSend]: AuthKinChatScope,
+  [KIN_CHAT_WS_METHODS.messagesRetry]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.messagesMarkRead]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.asksGet]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.widgetsAct]: AuthKinChatScope,

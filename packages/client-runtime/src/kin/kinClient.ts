@@ -1306,6 +1306,14 @@ export function makeKinClient<R, ER>(
       tag: KIN_CHAT_WS_METHODS.messagesSend,
       concurrency: { mode: "singleFlight", key: ({ input }) => input.clientMessageId },
     }),
+    retryReply: createKinRpcCommand(runtime, {
+      label: "kin:retry-reply",
+      tag: KIN_CHAT_WS_METHODS.messagesRetry,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ input }) => `${input.noticeId}:${input.wakeupId}`,
+      },
+    }),
     leadInterrupt: createKinRpcCommand(runtime, {
       label: "kin:lead:interrupt",
       tag: "kin.lead.interrupt",

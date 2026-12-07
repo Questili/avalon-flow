@@ -7,9 +7,13 @@ import { expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
+const phone = vi.hoisted(() => ({ fontScale: 1 }));
+
 vi.mock("react-native", () => ({
-  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
-  View: ({ children }: Props) => <div>{children}</div>,
+  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: phone.fontScale }),
+  View: ({ children, className }: Props) => (
+    <div className={className as string | undefined}>{children}</div>
+  ),
 }));
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => true }));
 vi.mock("../state/kinClient", () => ({
@@ -117,4 +121,24 @@ it("a done reminder folds its title at a word, with an ellipsis", () => {
   expect(folded).toMatch(/ [a-z]+…$/);
   expect(LONG_TITLE.startsWith(folded!.slice(0, -1))).toBe(true);
   expect(LONG_TITLE.charAt(folded!.length - 1)).toBe(" ");
+});
+
+it("set larger, each reminder tap takes the whole row so no word breaks", () => {
+  const cells = (fontScale: number) => {
+    phone.fontScale = fontScale;
+    using screen = render(
+      <KinDeferralCard
+        deferral={reminder({ status: "due" })}
+        environmentId={"env-1" as EnvironmentId}
+      />,
+    );
+    return [...screen.container.querySelectorAll("button")]
+      .slice(0, 4)
+      .map((one) => one.parentElement?.className ?? "");
+  };
+  expect(cells(1)).toHaveLength(4);
+  expect(cells(1).every((name) => name.includes("basis-[45%]"))).toBe(true);
+  expect(cells(3.1)).toHaveLength(4);
+  expect(cells(3.1).every((name) => name.includes("basis-full"))).toBe(true);
+  phone.fontScale = 1;
 });

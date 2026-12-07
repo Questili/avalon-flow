@@ -22282,5 +22282,7 @@
   "1537f040aad83737": ["Back to ", ["place"]],
   "21d3c18fb82f36c0": "Back to the doc",
   "d04daddd8fa18b9a": "Chat",
-  "98445e1881643eb7": "Load earlier activity"
+  "98445e1881643eb7": "Load earlier activity",
+  "e658f8feac9fd34f": "This reply can no longer be retried.",
+  "735999638a486732": "Couldn't confirm the retry."
 }

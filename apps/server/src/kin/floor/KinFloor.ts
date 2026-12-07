@@ -385,7 +385,8 @@ const make = Effect.gen(function* () {
       const run = runs[0] === undefined ? undefined : yield* decodeRun(runs[0]);
       if (run === undefined) return yield* notGranted;
       const limited = yield* agentWorkLimits;
-      const closed = (limited && run.agent_turns === FLOOR_MAX_AGENT_TURNS) || run.state === "closed";
+      const closed =
+        (limited && run.agent_turns === FLOOR_MAX_AGENT_TURNS) || run.state === "closed";
       if (closed && !continuation)
         return yield* new KinChatError({ reason: "floor_closed", message: "The floor is closed." });
       // A grant lasts the wake-up run: its later posts in this floor run are the same agent turn.

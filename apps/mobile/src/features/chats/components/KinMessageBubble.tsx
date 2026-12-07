@@ -74,6 +74,8 @@ import {
 } from "@t3tools/client-runtime/kin/kinMessagePage";
 import { AgentMessageFoldHeader, MessageAttachmentList } from "../../threads/ThreadFeed";
 import { attachmentImageGallery } from "../../threads/messageImageGallery";
+import { sentImageHandoff } from "../../../lib/sentImageHandoff";
+import { Image as ExpoImage } from "expo-image";
 import { useResolveClassNames } from "uniwind";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { useViewabilityAmount } from "@legendapp/list/react-native";
@@ -127,24 +129,67 @@ export function KinAttachments(props: {
   readonly onPressPreview: (source: FilePreviewSource) => void;
   readonly unposted?: boolean;
 }) {
+  if (props.unposted === true) return <KinUnpostedAttachments attachments={props.attachments} />;
   return (
     <View className="w-[280px] max-w-full">
-      <FilePreviewGallery
-        value={
-          props.unposted === true
-            ? []
-            : attachmentImageGallery(props.attachments, props.environmentId)
-        }
-      >
+      <FilePreviewGallery value={attachmentImageGallery(props.attachments, props.environmentId)}>
         <MessageAttachmentList
           ImageComponent={KinAttachmentImage}
-          {...(props.unposted === true ? { unposted: true } : {})}
           attachments={props.attachments}
           environmentId={props.environmentId}
           onPressPreview={props.onPressPreview}
           onPlaybackStart={NO_PLAYBACK}
         />
       </FilePreviewGallery>
+    </View>
+  );
+}
+
+/**
+ * Files of a message the host doesn't have yet. It can't serve their bytes, so each shows the
+ * picture this phone still holds or, failing that, its name: never a blank box with a spinner.
+ */
+function KinUnpostedAttachments(props: { readonly attachments: ReadonlyArray<KinAttachment> }) {
+  return (
+    <View className="w-[280px] max-w-full gap-1.5">
+      {props.attachments.map((attachment) => (
+        <KinUnpostedFile key={attachment.id} attachment={attachment} />
+      ))}
+    </View>
+  );
+}
+
+/** One unsent file: its local picture, or its name once that picture is gone or can't load. */
+function KinUnpostedFile(props: { readonly attachment: KinAttachment }) {
+  const { attachment } = props;
+  const grows = useKinTextGrows();
+  const [broken, setBroken] = useState(false);
+  const local =
+    attachment.type === "image" && !broken ? sentImageHandoff("", 0, attachment.id) : undefined;
+  if (local !== undefined)
+    return (
+      <ExpoImage
+        source={{ uri: local.uri }}
+        accessibilityLabel={attachment.name}
+        contentFit="cover"
+        onError={() => setBroken(true)}
+        style={{ width: "100%", aspectRatio: local.aspectRatio, borderRadius: 18 }}
+      />
+    );
+  return (
+    <View className="min-h-11 flex-row items-center gap-2 rounded-[14px] bg-subtle-strong px-3 py-2">
+      <SymbolView
+        name={attachment.type === "image" ? "photo" : "doc"}
+        size={16}
+        tintColorClassName="accent-icon-muted"
+      />
+      <Text
+        textRole="footnote"
+        numberOfLines={kinLines(2, grows)}
+        className="min-w-0 flex-1 text-foreground"
+      >
+        {attachment.name}
+      </Text>
     </View>
   );
 }
@@ -681,8 +726,8 @@ export function KinDraftBubble(props: {
 /** A line from Kin itself, such as a reply that failed. */
 export function KinSystemLine(props: {
   readonly row: SystemRow;
-  /** Sends the owner's unanswered message again; null shows the line alone. */
   readonly onRetry: (() => void) | null;
+  readonly retryDisabled: boolean;
   /** Opens the task or project the line names, when it names one. */
   readonly onOpen: (open: KinNoticeOpen) => void;
   /** Opens the Team-room discussion the line names; null when there is no room to open. */
@@ -750,7 +795,7 @@ export function KinSystemLine(props: {
         <Chip
           label="Retry"
           icon="arrow.clockwise"
-          accessibilityLabel="Retry. Sends your last message again."
+          disabled={props.retryDisabled}
           onPress={props.onRetry}
         />
       )}

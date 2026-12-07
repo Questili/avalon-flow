@@ -28,8 +28,10 @@ import {
   parseSsListenerPids,
   playwrightArtifactsDir,
   processTree,
+  mintPairing,
   readJson,
   readSeed,
+  readSession,
   readState,
   ROOT,
   sleep,
@@ -38,6 +40,7 @@ import {
   tailLog,
   writeJson,
   writeSeed,
+  writeSession,
   writeState,
 } from "./kin-verify/instance.ts";
 import {
@@ -51,7 +54,15 @@ import {
   query,
   shiftKinTimes,
 } from "./kin-verify/ops.ts";
-import { RpcFailure, VerifyError } from "./kin-verify/rpc.ts";
+import {
+  capturePromptsFlag,
+  mailSentJson,
+  promptWait,
+  pushSentJson,
+  pushTap,
+} from "./kin-verify/observe.ts";
+import { exchangePairing, RpcFailure, VerifyError } from "./kin-verify/rpc.ts";
+import { verify } from "./kin-verify/run.ts";
 import { SEEDS, type SeedName, seed, seedTurns } from "./kin-verify/seed.ts";
 import * as Web from "./kin-verify/web.ts";
 import { Probe } from "./kin-bench/web.ts";
@@ -59,6 +70,8 @@ import { Probe } from "./kin-bench/web.ts";
 const HELP = `kin-verify [--instance <name>] <command>
   replay <command>                        sealed developer replay (replay help lists commands)
   up [--seed lifecycle|empty|bench|lookbook] [--fresh] start (or reuse) an isolated Kin, seeded; prints when ready
+  verify <scenario>… [--fresh] [--down]   up, run each scenario script with the wire recorded; PASS/FAIL
+                                          per scenario and an evidence folder (logs, wire, mail, pushes)
   journeys                                run ten offline journeys through Kin's rules
   doctor                                  is this instance ours, on this commit, healthy?
   down [--wipe]                           stop exactly what up started (--wipe deletes its state)
@@ -79,11 +92,16 @@ const HELP = `kin-verify [--instance <name>] <command>
   tool <agent> <tool> ['<json>'] [--as-turn-of <person>] [--say "<text>"] [--reply "<text>"] [--hold <s>] [--fail] [--raw]
                                           one real turn, no model: the agent calls the tool
   tool <agent> --script <file.json>       the same with several calls (and shell, file_read, file_write or sleep steps)
-  mail sent | mail deliver --to a --from "N <b>" --subject s --body t [--thread id] [--auth results]
+  mail sent [--json] | mail deliver --to a --from "N <b>" --subject s --body t [--thread id] [--auth results]
   mail expire <address> [--back]          the account's sign-in stops working (or works again)
   mail signin <address>                   the owner signs that fake account in again, as Settings'
                                           Sign in again does once the vendor approves (fake mailbox only)
-  push sent                               what Kin would have pushed, per person's device (no APNs)
+  push sent [--json]                      what Kin would have pushed, per person's device (no APNs)
+  push tap [<n>|last] [--to <person>]     a tap on that push, through the phone app's own handler:
+                                          the screens it opens (JSON), with the landing it carried
+  device add <name> [--scope <scope>]…   the owner's next device, paired by the host's \`t3 pair\`;
+                                          then \`as <name> rpc …\` (kin:chat alone is bound to no one)
+  prompt wait "<text>" [--timeout <s>]    the lines of the agent prompt that holds text (scripted agent)
   social profile <name> <platform:handle>... [all-profiles] | social past <profileId> '<json>' | social fail-next <accountId> <reason> | social posts
   clock show                              this instance's now, in the company's zone and UTC
   clock set "<mon 09:01|tomorrow 09:30|2026-11-23 09:30>"   move now forward to then (company zone)
@@ -116,6 +134,7 @@ function parse(argv: ReadonlyArray<string>): Args {
     "light",
     "back",
     "fail",
+    "down",
   ]);
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]!;
@@ -170,10 +189,16 @@ async function up(instance: Instance, args: Args) {
   let state = readState(instance);
   const running = state !== undefined && isAlive(state.pid) && state.origin !== undefined;
   if (running && existing !== undefined && (await healthy(instance)) === undefined) {
+    // `prompt wait` reads what the scripted agent was sent; ensure it is on for reused instances too.
+    NodeFS.mkdirSync(instance.meta, { recursive: true });
+    NodeFS.writeFileSync(capturePromptsFlag(instance), "");
     console.log(`up: already running · ${summary(instance)} · checked in ${seconds(started)}`);
     return;
   }
   if (!running) state = await startServer(instance);
+  // `prompt wait` reads what the scripted agent was sent.
+  NodeFS.mkdirSync(instance.meta, { recursive: true });
+  NodeFS.writeFileSync(capturePromptsFlag(instance), "");
   let seeded = existing;
   if (seeded === undefined) {
     const environmentId = NodeFS.readFileSync(
@@ -781,7 +806,9 @@ async function main() {
   if (argv[0] === "as") {
     person = argv[1] ?? "";
     argv.splice(0, 2);
-    if (person !== "owner") personIdOf(instance, person);
+    // A device `device add` made signs in as its own name; anyone else is a seeded person.
+    if (person !== "owner" && readSession(instance, person) === undefined)
+      personIdOf(instance, person);
   }
   const [command, ...rest] = argv;
   const args = parse(rest);
@@ -811,7 +838,12 @@ async function main() {
       return tool(instance, args);
     case "mail": {
       const [action] = args.positional;
-      if (action === "sent") return console.log(mailSentLines(instance));
+      if (action === "sent")
+        return console.log(
+          args.flags.has("json")
+            ? JSON.stringify(mailSentJson(instance), null, 2)
+            : mailSentLines(instance),
+        );
       if (action === "deliver")
         return console.log(
           mailDeliver(
@@ -829,8 +861,49 @@ async function main() {
       // The fake Zernio: profile, past, fail-next, posts, accounts (see kin-fake-social.ts).
       return console.log(fakeSocial(instance, rest));
     case "push": {
-      if (args.positional[0] === "sent") return console.log(pushSentLines(instance));
-      throw new VerifyError("push sent");
+      if (args.positional[0] === "sent")
+        return console.log(
+          args.flags.has("json")
+            ? JSON.stringify(pushSentJson(instance), null, 2)
+            : pushSentLines(instance),
+        );
+      if (args.positional[0] === "tap")
+        return console.log(
+          JSON.stringify(pushTap(instance, args.positional[1], flag(args, "to")), null, 2),
+        );
+      throw new VerifyError("push sent [--json] | push tap [<n>|last] [--to <person>]");
+    }
+    case "device": {
+      const [action, name] = args.positional;
+      if (action !== "add" || name === undefined || readSeed(instance)?.people[name] !== undefined)
+        throw new VerifyError(
+          "device add <name> [--scope <scope>]…: the owner's next device, paired by the host's own `t3 pair`",
+        );
+      const scopes = rest.flatMap((arg, index) => (rest[index - 1] === "--scope" ? [arg] : []));
+      const { token } = mintPairing(instance, name, undefined, scopes);
+      const state = readState(instance);
+      if (state?.origin === undefined) throw new VerifyError("no instance; run `kin-verify up`");
+      writeSession(instance, name, await exchangePairing(state.origin, token));
+      return console.log(
+        `device ${name}: the owner's, paired with ${scopes.length > 0 ? scopes.join(" ") : "the standard scopes"}; act with \`as ${name} rpc …\``,
+      );
+    }
+    case "prompt": {
+      const [action, text] = args.positional;
+      if (action !== "wait" || text === undefined)
+        throw new VerifyError('prompt wait "<text>" [--timeout <s>]');
+      const found = await promptWait(instance, text, Number(flag(args, "timeout") ?? "30") * 1000);
+      return console.log(
+        [...found.lines, `(prompt ${NodePath.relative(ROOT, found.file)})`].join("\n"),
+      );
+    }
+    case "verify": {
+      const fresh = args.flags.has("fresh");
+      return verify(instance, args.positional, {
+        up: () => up(instance, parse(fresh ? ["--fresh"] : [])),
+        down: () => down(instance, false),
+        stopAfter: args.flags.has("down"),
+      });
     }
     case "clock":
       return clock(instance, args);

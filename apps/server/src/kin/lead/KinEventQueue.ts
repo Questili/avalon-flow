@@ -236,6 +236,12 @@ export class KinEventQueue extends Context.Service<
     >;
     readonly reconsiderBudget: (orgId: KinOrgId) => Effect.Effect<void, PersistenceSqlError>;
     /** Wakes the runner to look again, such as after an agent is resumed. */
+    readonly retryFailedChatRequest: (input: {
+      readonly orgId: KinOrgId;
+      readonly chatId: KinChatId;
+      readonly eventId: KinEventId;
+      readonly wakeupId: KinWakeupId;
+    }) => Effect.Effect<boolean, PersistenceSqlError>;
     readonly nudge: (orgId: KinOrgId) => Effect.Effect<void>;
     readonly changes: (orgId: KinOrgId) => Effect.Effect<Effect.Effect<void>>;
     /** Ends when work is queued for an org no one awaits `changes` of yet: a brand-new company. */
@@ -561,6 +567,34 @@ const make = Effect.gen(function* () {
     entry.changed = Deferred.makeUnsafe<void>();
     yield* Deferred.succeed(changed, undefined);
   });
+
+  const retryFailedChatRequest = Effect.fn("KinEventQueue.retryFailedChatRequest")(
+    function* (input: {
+      readonly orgId: KinOrgId;
+      readonly chatId: KinChatId;
+      readonly eventId: KinEventId;
+      readonly wakeupId: KinWakeupId;
+    }) {
+      const { orgId, chatId, eventId, wakeupId } = input;
+      const now = yield* Clock.currentTimeMillis;
+      const rows = yield* sql`UPDATE kin_events AS e
+        SET state = 'queued', wakeup_id = NULL, not_before = NULL, queued_at = ${now},
+          held_by = NULL, budget_deferred = 0, attempts = MAX(attempts, ${RUN_ATTEMPTS}),
+          json = json_set(json, '$._retryAlone', 1)
+        WHERE e.org_id = ${orgId} AND e.event_id = ${eventId} AND e.why_wakeup_id = ${wakeupId}
+          AND e.tag = 'chat.message' AND e.state = 'failed' AND e.replied_at IS NULL
+          AND json_extract(e.json, '$.chatId') = ${chatId}
+          AND ${canRetry}
+          AND EXISTS (SELECT 1 FROM kin_chat_members a WHERE a.org_id = e.org_id
+            AND a.chat_id = ${chatId} AND a.principal_kind = 'agent' AND a.agent_id = e.agent_id
+            AND a.left_at IS NULL)
+        RETURNING event_id`;
+      if (rows.length === 0) return false;
+      yield* sql.afterCommit(notify(orgId));
+      return true;
+    },
+    Effect.mapError(toPersistenceSqlError("KinEventQueue.retryFailedChatRequest")),
+  );
 
   const enqueue = Effect.fn("KinEventQueue.enqueue")(
     function* (input: KinEvent, options?: EnqueueOptions) {
@@ -1452,6 +1486,7 @@ const make = Effect.gen(function* () {
       yield* notify(orgId);
     }),
     enqueue,
+    retryFailedChatRequest,
     claim,
     steer,
     release,

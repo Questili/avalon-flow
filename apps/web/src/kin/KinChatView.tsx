@@ -165,6 +165,9 @@ import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { cn } from "../lib/utils";
 import { useKinPageVisible } from "./KinSinceLookedLine";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useKinReplyRetry } from "@t3tools/client-runtime/kin/react/kinReplyRetryHooks";
+import { m } from "../i18n/messages";
+import { toastManager } from "../components/ui/toast";
 import { useAtomCommand } from "../state/use-atom-command";
 import type { KinFace } from "./KinAgentFace";
 import { KinAvatar } from "./KinAvatar";
@@ -805,13 +808,18 @@ function KinChatFeed(props: {
     recentSince: allHeld ? null : (recentCut?.since ?? null),
     recentUpTo: recentCut?.upTo ?? null,
   });
-  const { streamed, widgets, pending, rows, display, landIndex, openRow, followsEnd, unseen } =
-    feed;
+  const { streamed, widgets, rows, display, landIndex, openRow, followsEnd, unseen } = feed;
   const echoedKey = feed.echoed.join("\n");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- frees outbox entries once the stream carries their message
   useEffect(() => {
     if (echoedKey !== "") kinOutbox.forgetEchoed(new Set(echoedKey.split("\n")));
   }, [echoedKey]);
+  const replyRetry = useKinReplyRetry(
+    kinClient.retryReply,
+    appAtomRegistry,
+    props.environmentId,
+    m,
+  );
   const canReactHere = useAtomValue(kinClient.react.permissionAtom(props.environmentId));
   const react = useAtomCommand(kinClient.react, "react");
   const canReact =
@@ -1076,7 +1084,6 @@ function KinChatFeed(props: {
       chatId: props.chatId,
       body,
       ...(attachments.length > 0 ? { attachments } : {}),
-      // Read from the text, so a resent message asks the lead it named the first time.
       mentions: kinMentionsIn(body, props.mentionable),
       ...(refs.length > 0 ? { refs } : {}),
     });
@@ -1179,13 +1186,24 @@ function KinChatFeed(props: {
         return renderMessage(item.first, item);
       case "system": {
         const { retry } = item;
-        // An unsent message is already a retry in flight.
         return (
           <KinSystemRow
             title={item.title}
             body={item.text}
             onOpenAgents={item.openAgents ? () => openKinSettings(router.history, "agents") : null}
-            onRetry={retry === null || pending.length > 0 ? null : () => void sendText(retry)}
+            retryDisabled={!props.connected || replyRetry.busy}
+            onRetry={
+              retry === null ||
+              !replyRetry.allowed ||
+              props.readOnly !== null ||
+              props.retired !== null
+                ? null
+                : () => {
+                    void replyRetry.run(retry).then((failure) => {
+                      if (failure !== null) toastManager.add({ type: "error", title: failure });
+                    });
+                  }
+            }
             open={
               item.open === null
                 ? null

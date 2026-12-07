@@ -21,6 +21,7 @@ import {
   KinEmbed,
   KIN_TEAM_ROOM_TEAM_ID,
   KIN_PEOPLE_CHAT_TEAM_PREFIX,
+  KIN_REPLY_FAILURE_PREFIX,
   kinIsPeopleChat,
   KinAskSubmit,
   type KinAskId,
@@ -30,6 +31,7 @@ import {
   KinMemberId,
   KinMessageId,
   KinWaitingId,
+  type KinWakeupId,
   KinWidgetId,
   KinOwnerCheckCard,
   KinDeferralCard,
@@ -44,6 +46,7 @@ import {
   KIN_SOCIAL_WEEK_CARD,
   KinMessagesReactInput,
   KinMessagesSendInput,
+  type KinMessagesRetryInput,
   kinApprovalWidgetId,
   type KinActionId,
   KinWidgetsActInput,
@@ -143,7 +146,7 @@ import * as SocialCards from "../social/cards.ts";
 import { answerChange } from "../work/companyProfile.ts";
 import { answerShellChange } from "../shell/changes.ts";
 import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshHub.ts";
-import { replaceSystemNotice } from "./systemNotice.ts";
+import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
 import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";
@@ -181,7 +184,8 @@ import { holdFor, relayWakeup } from "../triggers/quietHold.ts";
 /** Matches the choice card's window and the wake-up catch-up: older messages are not worth a wake. */
 import { DAY_MS as SOFT_REPLY_WINDOW_MS } from "../durations.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
-import { arrivalNoteId, isDismissedArrival } from "./arrivalNotes.ts";
+import { arrivalNoteId } from "./arrivalNotes.ts";
+import { isDismissedSystemLine } from "./messageView.ts";
 import { keySentSql } from "./keySent.ts";
 import { canManageGroup, memberReads } from "./sharing.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
@@ -320,6 +324,7 @@ export type KinChatServiceShape = {
   ) => Effect.Effect<void, ServiceError>;
   readonly notice: (input: {
     readonly messageId: KinMessageId;
+    readonly sourceWakeupId?: KinWakeupId;
     readonly orgId: KinOrgId;
     readonly chatId: KinChatId;
     readonly body: string;
@@ -387,6 +392,10 @@ export type KinChatServiceShape = {
     identity: PersonCaller,
     input: KinChatsCreateDirectInput,
   ) => Effect.Effect<KinChat, ServiceError>;
+  readonly retryReply: (
+    caller: PersonCaller,
+    input: KinMessagesRetryInput,
+  ) => Effect.Effect<void, ServiceError>;
   readonly send: (identity: Caller, input: SendInput) => Effect.Effect<KinMessage, ServiceError>;
   readonly markLapsedQuestion: (
     input: Parameters<Repository.KinChatRepository["Service"]["markLapsedQuestion"]>[0],
@@ -785,6 +794,10 @@ const ON_CARD = "asked on its card";
 const notFound = new KinChatError({
   reason: "not_found",
   message: "Avalon Flow record not found.",
+});
+const retryUnavailable = new KinChatError({
+  reason: "invalid_state",
+  message: "This reply can no longer be retried.",
 });
 const isKinChatError = Schema.is(KinChatError);
 // Live inserts also advance change_seq, so refresh the client's frozen change cursor well under
@@ -3423,6 +3436,7 @@ const make = Effect.gen(function* () {
         orgId: input.orgId,
         chatId: input.chatId,
         messageId,
+        ...(input.sourceWakeupId === undefined ? {} : { sourceWakeupId: input.sourceWakeupId }),
         author:
           agent === undefined || input.from === undefined
             ? { _tag: "system" }
@@ -4141,7 +4155,7 @@ const make = Effect.gen(function* () {
                   event.type === "draft.updated" ||
                   (event.type === "message.changed" &&
                     event.message.withdrawn === undefined &&
-                    !isDismissedArrival(event.message) &&
+                    !isDismissedSystemLine(event.message) &&
                     event.message.editedAt === null)
                 )
                   return yield* notFound;
@@ -4393,6 +4407,55 @@ const make = Effect.gen(function* () {
       },
       (effect) => transaction(effect),
     ),
+    retryReply: Effect.fn("KinChatService.retryReply")(function* (caller, input) {
+      const identity = yield* personFor(caller, input);
+      const member = yield* memberFor(identity, input.chatId);
+      yield* canWrite(identity, member);
+      yield* answerable(identity, input.chatId);
+      const chat = yield* requireRecord(repo.getChat(member));
+      if (chat.archivedAt !== null) return yield* retryUnavailable;
+      const notice = yield* requireRecord(
+        repo.getMessage({ ...identity, messageId: input.noticeId }),
+      );
+      if (
+        notice.chatId !== input.chatId ||
+        notice.author._tag !== "system" ||
+        notice.kind !== "system" ||
+        !notice.messageId.startsWith(KIN_REPLY_FAILURE_PREFIX) ||
+        !(yield* readable(member, notice.messageId))
+      )
+        return yield* notFound;
+      if (notice.sourceWakeupId !== input.wakeupId) return yield* retryUnavailable;
+      // A second tap on this generation (even after the reply lands) has already been accepted.
+      if (notice.status === "dismissed") return;
+      if (notice.status !== "posted" || Option.isNone(queue)) return yield* retryUnavailable;
+      const request = yield* failedReplyRequest({ ...input, orgId: identity.orgId }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(toPersistenceSqlError("KinChatService.retryReply")),
+      );
+      if (
+        request === undefined ||
+        request.noticeId !== notice.messageId ||
+        !(yield* readable(member, request.messageId))
+      )
+        return yield* retryUnavailable;
+      if (
+        !(yield* queue.value.retryFailedChatRequest({
+          ...input,
+          orgId: identity.orgId,
+          eventId: request.eventId,
+        }))
+      )
+        return yield* retryUnavailable;
+      yield* self.replaceSystemNotice({
+        orgId: identity.orgId,
+        messageId: notice.messageId,
+        before: notice.body,
+        body: notice.body,
+        at: yield* now,
+        dismiss: true,
+      });
+    }, transaction),
     send: Effect.fn("KinChatService.send")(function* (caller, input) {
       const requested = input.attachments ?? [];
       if (requested.length === 0) return yield* sendClaimed(caller, input, []);

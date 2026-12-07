@@ -2412,60 +2412,58 @@ describe("KinChatService", () => {
       }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
   );
 
-  it.effect.each([false, true])(
-    "wake-up post count and character caps enabled = %s",
-    (limited) =>
-      Effect.gen(function* () {
-        const { service, person, agent, chat } = yield* seed(false);
-        yield* startAgentWakeup({
-          orgId: person.orgId,
-          agentId: agent.agentId,
-          threadId: agent.threadId,
+  it.effect.each([false, true])("wake-up post count and character caps enabled = %s", (limited) =>
+    Effect.gen(function* () {
+      const { service, person, agent, chat } = yield* seed(false);
+      yield* startAgentWakeup({
+        orgId: person.orgId,
+        agentId: agent.agentId,
+        threadId: agent.threadId,
+      });
+      for (let i = 0; i < 8; i++)
+        yield* service.send(agent, {
+          chatId: chat.chatId,
+          clientMessageId: `wake-post-${i}`,
+          body: `Post ${i}`,
+          intent: "evidence",
         });
-        for (let i = 0; i < 8; i++)
-          yield* service.send(agent, {
-            chatId: chat.chatId,
-            clientMessageId: `wake-post-${i}`,
-            body: `Post ${i}`,
-            intent: "evidence",
-          });
-        const ninth = yield* Effect.result(
-          service.send(agent, {
-            chatId: chat.chatId,
-            clientMessageId: "wake-post-8",
-            body: "Post 8",
-            intent: "evidence",
-          }),
-        );
-        assert.strictEqual(ninth._tag, limited ? "Failure" : "Success");
-        if (limited && ninth._tag === "Failure") assert.strictEqual(ninth.failure.reason, "limit");
+      const ninth = yield* Effect.result(
+        service.send(agent, {
+          chatId: chat.chatId,
+          clientMessageId: "wake-post-8",
+          body: "Post 8",
+          intent: "evidence",
+        }),
+      );
+      assert.strictEqual(ninth._tag, limited ? "Failure" : "Success");
+      if (limited && ninth._tag === "Failure") assert.include(ninth.failure, { reason: "limit" });
 
-        // Fresh wake-up for character cap (32,000 chars across posts).
-        yield* startAgentWakeup({
-          orgId: person.orgId,
-          agentId: agent.agentId,
-          threadId: agent.threadId,
+      // Fresh wake-up for character cap (32,000 chars across posts).
+      yield* startAgentWakeup({
+        orgId: person.orgId,
+        agentId: agent.agentId,
+        threadId: agent.threadId,
+      });
+      const big = "a".repeat(12_000);
+      for (let i = 0; i < 2; i++)
+        yield* service.send(agent, {
+          chatId: chat.chatId,
+          clientMessageId: `wake-big-${i}`,
+          body: big,
+          intent: "evidence",
         });
-        const big = "a".repeat(12_000);
-        for (let i = 0; i < 2; i++)
-          yield* service.send(agent, {
-            chatId: chat.chatId,
-            clientMessageId: `wake-big-${i}`,
-            body: big,
-            intent: "evidence",
-          });
-        const thirdBig = yield* Effect.result(
-          service.send(agent, {
-            chatId: chat.chatId,
-            clientMessageId: "wake-big-2",
-            body: big,
-            intent: "evidence",
-          }),
-        );
-        assert.strictEqual(thirdBig._tag, limited ? "Failure" : "Success");
-        if (limited && thirdBig._tag === "Failure")
-          assert.strictEqual(thirdBig.failure.reason, "limit");
-      }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
+      const thirdBig = yield* Effect.result(
+        service.send(agent, {
+          chatId: chat.chatId,
+          clientMessageId: "wake-big-2",
+          body: big,
+          intent: "evidence",
+        }),
+      );
+      assert.strictEqual(thirdBig._tag, limited ? "Failure" : "Success");
+      if (limited && thirdBig._tag === "Failure")
+        assert.include(thirdBig.failure, { reason: "limit" });
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
   );
 
   it.effect("a thumbs-up on a billing sender card wakes nothing", () =>
