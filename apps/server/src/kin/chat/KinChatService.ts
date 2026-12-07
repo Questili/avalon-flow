@@ -884,12 +884,24 @@ export const waitingFor = Effect.fn("KinChatService.waitingFor")(function* (
   options?: { readonly others: boolean },
 ) {
   const repo = yield* Repository.KinChatRepository;
+  const sqlOpt = yield* Effect.serviceOption(SqlClient.SqlClient);
   const waiting: Array<KinWaitingItem> = [];
   for (const item of yield* repo.listOpenWaiting(identity))
     if (Option.isSome(yield* repo.activeMember({ ...item, principal: identity })))
       waiting.push(item);
-  if (options?.others !== true) return waiting;
-  return [...waiting, ...(yield* repo.listOwnersOpenWaiting(identity))];
+  const combined =
+    options?.others === true
+      ? [...waiting, ...(yield* repo.listOwnersOpenWaiting(identity))]
+      : waiting;
+  if (combined.length === 0 || Option.isNone(sqlOpt)) return combined;
+  const visible = yield* visibleTaskChatsForPerson(
+    identity,
+    combined.map((item) => item.chatId),
+  ).pipe(
+    Effect.provideService(SqlClient.SqlClient, sqlOpt.value),
+    Effect.orElseSucceed(() => new Set<KinChatId>()),
+  );
+  return combined.filter((item) => visible.has(item.chatId));
 });
 
 /** Someone else's row leaving a viewer's list: its ids and that it is settled, nothing it says. */
@@ -2894,6 +2906,7 @@ const make = Effect.gen(function* () {
         waiting.push(
           ...(yield* waitingFor(identity, { others: sees }).pipe(
             Effect.provideService(Repository.KinChatRepository, repo),
+            Effect.provideService(SqlClient.SqlClient, sql),
           )),
         );
       }
@@ -3742,6 +3755,12 @@ const make = Effect.gen(function* () {
           const identity = yield* personFor(caller, input);
           const live = yield* hub.subscribeForViewer(identity, input.chatId);
           const member = yield* memberFor(identity, input.chatId);
+          const [linkedTask] = yield* sql<{ taskRecordId: string | null }>`SELECT
+              task_record_id AS "taskRecordId"
+            FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${input.chatId} LIMIT 1`.pipe(
+            Effect.mapError(toPersistenceSqlError("KinChatService.subscribeTaskCheck")),
+          );
+          const linkedTaskRecordId = linkedTask?.taskRecordId ?? null;
           const settingsChanges = Option.isSome(settings)
             ? yield* settings.value.subscribeChanges
             : undefined;
@@ -3971,9 +3990,12 @@ const make = Effect.gen(function* () {
               Stream.filter(Option.isSome),
               Stream.map((event) => event.value),
               Stream.filterEffect((event) =>
-                identity._tag === "person" &&
-                (event._tag === "task" || event._tag === "message" || event._tag === "widget")
-                  ? roomReadable(identity, { chatId: input.chatId, teamId: null }).pipe(
+                linkedTaskRecordId !== null && event._tag !== "member"
+                  ? actorCanSeeChat(identity, {
+                      chatId: input.chatId,
+                      teamId: null,
+                      taskRecordId: linkedTaskRecordId,
+                    }).pipe(
                       Effect.provideService(SqlClient.SqlClient, sql),
                       Effect.orElseSucceed(() => false),
                     )
@@ -4204,10 +4226,16 @@ const make = Effect.gen(function* () {
                     event.message.editedAt === null)
                 )
                   return yield* notFound;
-                if (event.type === "waiting.updated")
-                  return yield* requireRecord(repo.getWaiting(event.item)).pipe(
-                    Effect.map((item) => ({ _tag: "waiting" as const, item, cursor: null })),
-                  );
+                if (event.type === "waiting.updated") {
+                  const item = yield* requireRecord(repo.getWaiting(event.item));
+                  if (
+                    !(yield* actorCanSeeChat(viewer, { chatId: item.chatId, teamId: null }).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                    ))
+                  )
+                    return yield* notFound;
+                  return { _tag: "waiting" as const, item, cursor: null };
+                }
                 // The viewer was taken out, or the group ended: the row leaves their list.
                 if (event.type === "member.removed") {
                   const chat = yield* requireRecord(repo.getChat(event.member));

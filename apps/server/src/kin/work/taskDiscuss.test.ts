@@ -2010,3 +2010,118 @@ it.effect(
       }),
     ),
 );
+
+it.effect(
+  "R2-8 (Fix 5): waiting items obey task sight, archived task chat reopens via discuss, and K267 re-run preserves missing read marks",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        // 1. Suspected #6: waiting item on a private task chat is hidden from snapshot for a stale member.
+        const priv = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: waiting item sight",
+          owner: { _tag: "person", personId: arjunId },
+          clientRequestId: "r2-8-wait",
+        });
+        const privOpen = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: priv.key });
+        if (privOpen._tag !== "chat") return assert.fail("expected chat");
+        const privChatId = privOpen.chat.chatId;
+        const privMsg = yield* ctx.chats.send(ctx.rhea, {
+          chatId: privChatId,
+          body: "Invented: secret question for Arjun",
+          clientMessageId: "r2-8-wait-msg",
+        });
+        // Insert an open waiting item for Arjun on that task chat, verify Arjun sees it while he has sight,
+        // then hide the task directly in SQL (leaving member & waiting rows intact to test the read-time gate).
+        yield* ctx.sql`INSERT INTO kin_waiting (
+            waiting_id, org_id, person_id, chat_id, message_id, widget_id, reason, created_at
+          ) VALUES (
+            'wait_r2_8', ${ctx.orgId}, ${arjunId}, ${privChatId}, ${privMsg.messageId},
+            NULL, 'question', ${ISO}
+          )`;
+        const arjunBeforeSnap = (yield* ctx.chats
+          .subscribeChats([ctx.arjun], { orgId: ctx.orgId })
+          .pipe(Stream.take(1), Stream.runCollect))[0];
+        assert.isDefined(arjunBeforeSnap);
+        assert.strictEqual(arjunBeforeSnap!._tag, "snapshot");
+        if (arjunBeforeSnap!._tag === "snapshot") {
+          assert.isTrue(
+            arjunBeforeSnap.waiting.some((w) => w.waitingId === "wait_r2_8"),
+            "waiting item should appear while Arjun still sees the task",
+          );
+        }
+        yield* ctx.sql`UPDATE kin_records SET owner_id = ${zoyaId}, sensitive = 1 WHERE org_id = ${ctx.orgId} AND record_id = ${priv.recordId}`;
+        const arjunSnap = (yield* ctx.chats
+          .subscribeChats([ctx.arjun], { orgId: ctx.orgId })
+          .pipe(Stream.take(1), Stream.runCollect))[0];
+        assert.isDefined(arjunSnap);
+        assert.strictEqual(arjunSnap!._tag, "snapshot");
+        if (arjunSnap!._tag === "snapshot") {
+          assert.isFalse(
+            arjunSnap.waiting.some((w) => w.waitingId === "wait_r2_8"),
+            "waiting item on inaccessible task chat must be filtered out of snapshot",
+          );
+        }
+
+        // 2. Suspected #7: deleting/archiving a task chat hides it, and discuss reopens it cleanly.
+        const reopen = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: reopen archived task chat",
+          owner: { _tag: "person", personId: zoyaId },
+          clientRequestId: "r2-8-reopen",
+        });
+        const firstOpen = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: reopen.key });
+        if (firstOpen._tag !== "chat") return assert.fail("expected chat");
+        yield* ctx.groups.remove([ctx.rhea], { chatId: firstOpen.chat.chatId });
+        const whileArchived = yield* OwnerWork.get([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: reopen.key,
+        });
+        assert.isNull(
+          whileArchived.discussion?.chatId ?? null,
+          "archived chat should not show as active",
+        );
+        const reopened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: reopen.key });
+        if (reopened._tag !== "chat") return assert.fail("expected chat");
+        assert.strictEqual(reopened.chat.chatId, firstOpen.chat.chatId);
+        assert.isNull(reopened.chat.archivedAt, "discuss should unarchive an archived task chat");
+        const afterReopen = yield* ctx.chats.send(ctx.zoya, {
+          chatId: reopened.chat.chatId,
+          body: "Invented: back in action",
+          clientMessageId: "r2-8-reopen-msg",
+        });
+        assert.strictEqual(afterReopen.status, "posted");
+
+        // 3. Low #8: second K267 migration run with insertedCount = 0 does not fabricate read marks.
+        const migTask = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: k267 rerun read state",
+          owner: { _tag: "person", personId: zoyaId },
+          clientRequestId: "r2-8-k267",
+        });
+        yield* ctx.sql`INSERT INTO kin_record_comments (
+            org_id, comment_id, record_id, seq, author_kind, author_id, body,
+            files_json, request_hash, created_at, removed_at
+          ) VALUES (
+            ${ctx.orgId}, 'cmt_r2_8', ${migTask.recordId}, 1, 'person', ${zoyaId},
+            'Invented: migrated line', '[]', 'hr28', ${NOW - 10_000}, NULL
+          )`;
+        yield* migrateTaskCommentsToChats();
+        const [migChat] = yield* ctx.sql<{ chatId: string }>`SELECT chat_id AS "chatId"
+          FROM kin_chats WHERE org_id = ${ctx.orgId} AND task_record_id = ${migTask.recordId}`;
+        assert.isDefined(migChat);
+        // Post a fresh live message and delete Zoya's read state to simulate a newly joined member with no read row.
+        yield* ctx.chats.send(ctx.rhea, {
+          chatId: migChat!.chatId as never,
+          body: "Invented: fresh post-cutover message",
+          clientMessageId: "r2-8-live",
+        });
+        yield* ctx.sql`DELETE FROM kin_read_state WHERE org_id = ${ctx.orgId} AND chat_id = ${migChat!.chatId}`;
+        // Re-running migration with zero new comments must NOT write read rows.
+        yield* migrateTaskCommentsToChats();
+        const readRows = yield* ctx.sql`SELECT 1 FROM kin_read_state
+          WHERE org_id = ${ctx.orgId} AND chat_id = ${migChat!.chatId}`;
+        assert.lengthOf(readRows, 0, "no-op K267 re-run must not fabricate kin_read_state rows");
+      }),
+    ),
+);
