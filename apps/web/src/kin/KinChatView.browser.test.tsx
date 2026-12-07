@@ -106,6 +106,34 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     ]),
   );
   const chat = Atom.make(synced(emptyKinChat));
+  // A chat with a week of history: a message 3 days back, then one today.
+  const dayAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  chats.set(
+    "chat-days",
+    Atom.make(
+      synced({
+        ...emptyKinChat,
+        messages: [
+          {
+            ...posted,
+            messageId: "days-1",
+            chatId: "chat-days",
+            seq: 1,
+            createdAt: dayAgo(3),
+            body: "Invented: the van was serviced.",
+          },
+          {
+            ...posted,
+            messageId: "days-2",
+            chatId: "chat-days",
+            seq: 2,
+            createdAt: dayAgo(0),
+            body: "Invented: the van is booked for Saturday.",
+          },
+        ],
+      }),
+    ),
+  );
   const group = (chatId: string) => ({
     orgId: "org-1",
     chatId,
@@ -231,6 +259,20 @@ describe("the header's way back", () => {
     }
     await using _german = await screen("chat-a", "de");
     await expect.element(page.getByRole("link", { name: "Zurück zu den Chats" })).toBeVisible();
+  });
+});
+
+describe("a chat's first view", () => {
+  it("opens on today and yesterday, and Load earlier activity shows what came before", async () => {
+    setup(null);
+    await using _screen = await screen("chat-days");
+    await expect.element(page.getByText("Invented: the van is booked for Saturday.")).toBeVisible();
+    await expect.element(page.getByText("Invented: the van was serviced.")).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Load earlier activity" }).click();
+    await expect.element(page.getByText("Invented: the van was serviced.")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Load earlier activity" }))
+      .not.toBeInTheDocument();
   });
 });
 
