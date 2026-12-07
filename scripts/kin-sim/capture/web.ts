@@ -186,22 +186,27 @@ export async function rejectBaseWitness(page: Page, anchors: ReadonlyArray<WebAn
   });
 }
 
-export async function resampleDetachedScroll<A>(
+export async function resampleUnstableScroll<A>(
   observe: () => Promise<A>,
   resample: () => Promise<A>,
-  record: () => void,
+  record: (reason: "detached-scroll" | "scroll-wait-expired") => void,
 ): Promise<A> {
   try {
     return await observe();
   } catch (error) {
+    if (!(error instanceof Error)) throw error;
     if (
-      !(error instanceof Error) ||
-      !/^locator\.scrollIntoViewIfNeeded: Element is not attached to the DOM(?:\n|$)/.test(
+      /^locator\.scrollIntoViewIfNeeded: Element is not attached to the DOM(?:\n|$)/.test(
         error.message,
       )
     )
-      throw error;
-    record();
+      record("detached-scroll");
+    else if (
+      error instanceof errors.TimeoutError &&
+      error.message.startsWith("locator.scrollIntoViewIfNeeded:")
+    )
+      record("scroll-wait-expired");
+    else throw error;
     return await resample();
   }
 }
@@ -223,7 +228,7 @@ export async function rulesOffWitnessPresent(
     }
   };
   try {
-    await resampleDetachedScroll(wait, sample, () => recordResample("detached-scroll"));
+    await resampleUnstableScroll(wait, sample, recordResample);
     return true;
   } catch (error) {
     if (isWitnessMismatch(error)) return false;

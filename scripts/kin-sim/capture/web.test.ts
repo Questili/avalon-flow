@@ -1,4 +1,4 @@
-import { chromium } from "playwright-core";
+import { chromium, errors } from "playwright-core";
 import { describe, expect, it } from "vite-plus/test";
 import { chromePath } from "../../kin-verify/web.ts";
 import { Simulator } from "../core/state.ts";
@@ -11,7 +11,7 @@ import {
   measureNavigation,
   preflightWeb,
   rejectBaseWitness,
-  resampleDetachedScroll,
+  resampleUnstableScroll,
   rulesOffWitnessPresent,
   runWeb,
   UnprovenWebCapture,
@@ -48,14 +48,14 @@ describe("web proof", () => {
       throw detach;
     };
     const attempts: Array<string> = [];
-    const record = () => attempts.push("detached");
-    await expect(resampleDetachedScroll(observation, async () => "fresh", record)).resolves.toBe(
+    const record = (reason: string) => attempts.push(reason);
+    await expect(resampleUnstableScroll(observation, async () => "fresh", record)).resolves.toBe(
       "fresh",
     );
-    await expect(resampleDetachedScroll(observation, observation, record)).rejects.toBe(detach);
+    await expect(resampleUnstableScroll(observation, observation, record)).rejects.toBe(detach);
     const browserClosed = new Error("Target page, context or browser has been closed");
     await expect(
-      resampleDetachedScroll(
+      resampleUnstableScroll(
         async () => {
           throw browserClosed;
         },
@@ -63,7 +63,19 @@ describe("web proof", () => {
         record,
       ),
     ).rejects.toBe(browserClosed);
-    expect(attempts).toEqual(["detached", "detached"]);
+    const expired = new errors.TimeoutError(
+      "locator.scrollIntoViewIfNeeded: Timeout 5000ms exceeded.",
+    );
+    await expect(
+      resampleUnstableScroll(
+        async () => {
+          throw expired;
+        },
+        async () => "fresh",
+        record,
+      ),
+    ).resolves.toBe("fresh");
+    expect(attempts).toEqual(["detached-scroll", "detached-scroll", "scroll-wait-expired"]);
   });
 
   it("defers only a passive scroll to the same positive witness to witness sampling", () => {

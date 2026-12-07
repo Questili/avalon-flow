@@ -348,7 +348,7 @@ export interface CaptureIdentity extends Variant {
 }
 
 export type WebBaseScreen = "scenario-route" | "chats-inbox";
-export type WebControlResample = "locator-wait-expired" | "detached-scroll";
+export type WebControlResample = "locator-wait-expired" | "scroll-wait-expired" | "detached-scroll";
 
 export type WebWitnessReceipt = {
   readonly base: "rejected";
