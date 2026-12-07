@@ -705,9 +705,9 @@ async function checks(
     return "the chat's chunk failed once, the reload guard reloaded, and the chat opened";
   });
   await run("offline-error-page", "/kin", async (page, context) => {
-    // The first script after the entry: the app shell here, or any chunk on a build without that group.
+    // The chunk bootstrap imports: `app-shell` with the start-up groups, `main` on a build without them.
     let reloading = false;
-    await context.route(/\/assets\/(?!index-)[^/]+\.js$/, async (route) => {
+    await context.route(/\/assets\/(?:app-shell|main)-[^/]+\.js$/, async (route) => {
       if (!reloading) return route.continue();
       await context.setOffline(true);
       await route.abort("internetdisconnected");
