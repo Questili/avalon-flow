@@ -16,6 +16,7 @@ import {
   type KinWaitingItem,
   type KinWorkListResult,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
@@ -260,7 +261,7 @@ export const makeKinFirstHandlers = (reads: KinFirstReads) => ({
         let chats: ReadonlyArray<KinChatSummary> = [];
         let waiting: ReadonlyArray<KinWaitingItem> = [];
         return reads.chats({ acceptPreview: true, acceptWaitsFor: true }).pipe(
-          Stream.map((event) => {
+          Stream.mapEffect((event) => {
             if (event._tag === "snapshot") {
               chats = event.chats;
               waiting = event.waiting;
@@ -272,7 +273,10 @@ export const makeKinFirstHandlers = (reads: KinFirstReads) => ({
                 event.item,
               ];
             }
-            return kinFirstChats(chats, waiting, orgs, leads, Date.now());
+            const [shownChats, shownWaiting] = [chats, waiting];
+            return Clock.currentTimeMillis.pipe(
+              Effect.map((now) => kinFirstChats(shownChats, shownWaiting, orgs, leads, now)),
+            );
           }),
         );
       }),
@@ -303,7 +307,7 @@ export const makeKinFirstHandlers = (reads: KinFirstReads) => ({
       ),
     ]);
     const moves = new Map((list.moves ?? []).map((move) => [move.key, move]));
-    const now = Date.now();
+    const now = yield* Clock.currentTimeMillis;
     const rows = (list.rows ?? []).flatMap((row): ReadonlyArray<KinFirstTask> => {
       const move = moves.get(row.key);
       if (move === undefined) return [];

@@ -1,8 +1,7 @@
 /**
- * A teammate's first screen before the app: Chats or Tasks, drawn from a live read over a tiny
- * RPC client with no React, Effect or contracts. Any tap or shortcut hands the page to the app,
- * which then opens what was tapped. Anything unexpected hands over at once, so the worst case is
- * the app's own start.
+ * A teammate's Chats or Tasks while the app is not in the cache yet (a first visit, or after an
+ * update): a live read over a tiny RPC client, laid over the page. It fetches the app quietly; a
+ * tap starts the app and replays there. With the app cached, the app starts as it always did.
  */
 import { openKinFirstRpc, type KinFirstRpc } from "./kinFirstRpc";
 import { renderKinFirstChats, type KinFirstChatsData } from "./kinFirstChats";
@@ -13,6 +12,8 @@ const TEAMMATE_KEY = "t3code:kin:teammate";
 const SETTINGS_KEY = "t3code:client-settings:v1";
 // Waiting longer than this for the first read means the app is no slower to start.
 const FIRST_READ_TIMEOUT_MS = 15_000;
+// The overlay never outlives the app's start by more than this.
+const TAKEOVER_CAP_MS = 30_000;
 
 type Route =
   | { readonly kind: "chats" }
@@ -57,19 +58,18 @@ type Replay =
   | { readonly _tag: "click"; readonly label: string }
   | { readonly _tag: "key"; readonly init: KeyboardEventInit };
 
-function replayInApp(replay: Replay, root: HTMLElement, lite: HTMLElement) {
+function replayInApp(replay: Replay) {
   if (replay._tag === "none") return;
+  if (replay._tag === "key") {
+    // The app's shortcuts listen once mounted; give its effects a frame.
+    setTimeout(() => document.dispatchEvent(new KeyboardEvent("keydown", replay.init)), 300);
+    return;
+  }
   const started = performance.now();
   const attempt = () => {
     if (performance.now() - started > 60_000) return;
-    if (root.contains(lite)) return void setTimeout(attempt, 100);
-    if (replay._tag === "key") {
-      // The app's shortcuts listen once mounted; give its effects a frame.
-      setTimeout(() => document.dispatchEvent(new KeyboardEvent("keydown", replay.init)), 300);
-      return;
-    }
     const target = Array.from(
-      document.querySelectorAll<HTMLElement>("[aria-label], button, [role=tab]"),
+      document.querySelectorAll<HTMLElement>("#root [aria-label], #root button, #root [role=tab]"),
     ).find((element) => {
       const name = element.getAttribute("aria-label") ?? element.textContent?.trim() ?? "";
       // A counted control is labelled "Team, 28".
@@ -82,64 +82,92 @@ function replayInApp(replay: Replay, root: HTMLElement, lite: HTMLElement) {
   attempt();
 }
 
+const appIsUp = (root: HTMLElement) =>
+  Array.from(root.children).some((child) => child.id !== "boot-shell");
+
+const appFiles = () =>
+  document.querySelector<HTMLMetaElement>('meta[name="kin-app-files"]')?.content.split(" ") ?? [];
+
+/** Whether the app's main file is in this browser's cache already (a return visit). */
+async function appCached(): Promise<boolean> {
+  const [main] = appFiles();
+  if (main === undefined || main === "") return false;
+  try {
+    const response = await fetch(`/${main}`, { cache: "only-if-cached", mode: "same-origin" });
+    await response.body?.cancel();
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Once the list is drawn, fetches the app's files (named by vite.config's kin:app-files) into the
- * cache at the lowest priority, without running them, so a tap starts the app from the cache.
- * Skipped when the browser asks to save data; a tap then fetches them itself.
+ * Fetches the app's files (named by vite.config's kin:app-files) into the cache at the lowest
+ * priority, without running them. Skipped when the browser asks to save data.
  */
-function prefetchApp(body: HTMLElement) {
-  const files = document.querySelector<HTMLMetaElement>('meta[name="kin-app-files"]')?.content;
+function prefetchApp() {
   const saveData = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
-  if (files === undefined || files === "" || saveData === true) return;
-  const start = () => {
-    for (const file of files.split(" ")) {
-      const link = document.createElement("link");
-      link.rel = "prefetch";
-      link.href = `/${file}`;
-      if (file.endsWith(".css")) link.as = "style";
-      else link.as = "script";
-      document.head.append(link);
-    }
-  };
-  const watch = new MutationObserver(() => {
-    if (body.hasAttribute("aria-busy")) return;
-    watch.disconnect();
-    start();
-  });
-  watch.observe(body, { attributes: true, attributeFilter: ["aria-busy"] });
-}
-
-export interface KinFirstScreenData {
-  readonly environmentId: string;
-  readonly rpc: KinFirstRpc;
+  if (saveData === true) return;
+  for (const file of appFiles()) {
+    if (file === "") continue;
+    const link = document.createElement("link");
+    link.rel = "prefetch";
+    link.href = `/${file}`;
+    link.as = file.endsWith(".css") ? "style" : "script";
+    document.head.append(link);
+  }
 }
 
 /**
- * Starts the first screen when this page is a teammate's Chats or Tasks; null otherwise. Resolves
- * when the app should load, with the address already moved to where the tap goes.
+ * Starts the first screen when this page is a teammate's Chats or Tasks and the app is not cached;
+ * null otherwise. Resolves when the app should load; the overlay stays until the app is up.
  */
 export function startKinFirstScreen(): Promise<void> | null {
   const route = firstScreenRoute();
   const root = document.getElementById("root");
   if (route === null || root === null) return null;
+  return appCached().then((cached) => (cached ? undefined : showFirstScreen(route, root)));
+}
+
+function showFirstScreen(route: Route, root: HTMLElement): Promise<void> {
   return new Promise<void>((resolve) => {
-    let done = false;
+    let leaving = false;
     let rpc: KinFirstRpc | null = null;
     const style = document.createElement("style");
     style.textContent = KIN_FIRST_CSS;
     document.head.append(style);
     const lite = document.createElement("div");
     lite.className = "kf";
-    const handOff = (replay: Replay = { _tag: "none" }, href?: string) => {
-      if (done) return;
-      done = true;
+    const finish = () => {
+      if (!lite.isConnected) return;
+      lite.remove();
       clearTimeout(timer);
+      window.removeEventListener("keydown", onKey, true);
       rpc?.close();
-      if (href !== undefined && href !== window.location.pathname)
+    };
+    /** Takes the overlay away once `ready`, or after the cap. */
+    const whenApp = (ready: () => boolean, then: () => void = () => {}) => {
+      const since = performance.now();
+      const tick = () => {
+        if (!lite.isConnected) return;
+        if (!ready() && performance.now() - since < TAKEOVER_CAP_MS)
+          return void setTimeout(tick, 100);
+        finish();
+        then();
+      };
+      tick();
+    };
+    const handOff = (replay: Replay = { _tag: "none" }, href?: string) => {
+      if (leaving) return;
+      leaving = true;
+      if (href !== undefined && href !== window.location.pathname + window.location.search)
         window.history.pushState(null, "", href);
       lite.classList.add("kf-leaving");
-      replayInApp(replay, root, lite);
       resolve();
+      whenApp(
+        () => appIsUp(root),
+        () => replayInApp(replay),
+      );
     };
     const timer = setTimeout(() => handOff(), FIRST_READ_TIMEOUT_MS);
     lite.addEventListener("click", (event) => {
@@ -156,7 +184,6 @@ export function startKinFirstScreen(): Promise<void> | null {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey || event.altKey) && event.key !== "/") return;
       event.preventDefault();
-      window.removeEventListener("keydown", onKey, true);
       handOff({
         _tag: "key",
         init: {
@@ -172,23 +199,30 @@ export function startKinFirstScreen(): Promise<void> | null {
       });
     };
     window.addEventListener("keydown", onKey, true);
-    // The splash stays in the page, hidden, so a failed start still shows the boot error page.
+    // The splash stays in #root, hidden, so a failed start still shows the boot error page. The
+    // overlay sits outside #root: the app's first render empties it.
     const splash = document.getElementById("boot-shell");
     if (splash !== null) splash.style.display = "none";
-    root.replaceChildren(...(splash === null ? [] : [splash]), lite);
+    document.body.append(lite);
     const title = route.kind === "chats" ? "Chats" : "Tasks";
     lite.innerHTML = `<header class="kf-head"><button class="kf-icon" aria-label="Toggle Sidebar" data-kf-replay="Toggle Sidebar">${kinFirstIcon("panel")}</button><h1>${title}</h1><span class="kf-grow"></span></header><main class="kf-body" aria-busy="true"></main>`;
     const body = lite.querySelector<HTMLElement>(".kf-body")!;
     const head = lite.querySelector<HTMLElement>(".kf-head")!;
     const fail = () => handOff();
-    prefetchApp(body);
+    const drawn = new MutationObserver(() => {
+      if (body.hasAttribute("aria-busy")) return;
+      drawn.disconnect();
+      clearTimeout(timer);
+      prefetchApp();
+    });
+    drawn.observe(body, { attributes: true, attributeFilter: ["aria-busy"] });
     const environment = fetch("/.well-known/t3/environment", { credentials: "same-origin" })
       .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
       .then((descriptor: { environmentId: string }) => descriptor.environmentId);
     openKinFirstRpc(fail)
       .then(async (opened) => {
         rpc = opened;
-        if (done) return opened.close();
+        if (!lite.isConnected) return opened.close();
         if (route.kind === "chats") {
           const data: KinFirstChatsData = { environmentId: await environment, rpc: opened };
           renderKinFirstChats(data, head, body, fail);

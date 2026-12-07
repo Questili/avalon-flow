@@ -1,7 +1,7 @@
 /** The first screen's own look: the app's light and dark tokens, without the app's stylesheet. */
 export const KIN_FIRST_CSS = `
-#root:has(#boot-error)>.kf{display:none}#root:has(#boot-error)>#boot-shell{display:flex!important}
-.kf{--bg:#fafafa;--fg:#18181b;--mute:#71717a;--line:#e4e4e7;--press:#f4f4f5;--accent:#1d4ed8;--warn:#b45309;--warnbg:#fef3c7;--late:#b91c1c;height:100dvh;overflow-y:auto;background:var(--bg);color:var(--fg);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Inter Variable","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+body:has(#boot-error)>.kf{display:none}#root:has(#boot-error)>#boot-shell{display:flex!important}
+.kf{position:fixed;inset:0;z-index:2147483000;--bg:#fafafa;--fg:#18181b;--mute:#71717a;--line:#e4e4e7;--press:#f4f4f5;--accent:#1d4ed8;--warn:#b45309;--warnbg:#fef3c7;--late:#b91c1c;height:100dvh;overflow-y:auto;background:var(--bg);color:var(--fg);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Inter Variable","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 html.dark .kf{--bg:#000;--fg:#f5f5f5;--mute:#a3a3a3;--line:rgba(255,255,255,.08);--press:#171717;--accent:#3b82f6;--warn:#fbbf24;--warnbg:rgba(245,158,11,.16);--late:#f87171}
 .kf *{box-sizing:border-box}
 .kf ul{list-style:none;margin:0;padding:0}
