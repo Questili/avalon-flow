@@ -1978,8 +1978,11 @@ export function build(
     if (chain === undefined || row === undefined || row.kind !== "file" || trashedIn(chain))
       return undefined;
     const copy = yield* copyOf(orgId, row.sha256);
-    if (copy !== undefined) return { _tag: "bytes" as const, path: copy.path, name: row.name };
-    return (row.bytes ?? 0) > COPY_MAX_BYTES ? { _tag: "tooLarge" as const } : undefined;
+    if (copy !== undefined && copy.bytes <= COPY_MAX_BYTES)
+      return { _tag: "bytes" as const, path: copy.path, name: row.name, bytes: copy.bytes };
+    return (copy?.bytes ?? row.bytes ?? 0) > COPY_MAX_BYTES
+      ? { _tag: "tooLarge" as const }
+      : undefined;
   });
   const search = Effect.fn("KinFiles.search")(function* (
     orgId: KinOrgId,
