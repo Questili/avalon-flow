@@ -196,7 +196,7 @@ features:
     phone: [tab:chats, KinWaiting, card:Choice]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     tools: [kin_ask]
-    rpcs: [kin.asks.get]
+    rpcs: [kin.asks.get, kin.asks.dismissAll]
     note: >-
       Stored only for a direct chat with one person. A repeat (same intent about a shared record)
       is refused; at its day Avalon Flow takes the default once, or raises a question with no safe default

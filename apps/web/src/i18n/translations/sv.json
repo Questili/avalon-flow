@@ -3020,6 +3020,36 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "71d13cbd2a5688c9": "Status",
+  "91d4bb5c268624f3": "Uppdatera",
+  "c06d60cb0ed4f2ff": "Reading how each part is doing…",
+  "3a83a882d87ed9bb": "Couldn't read the status of Avalon Flow's computer.",
+  "cbe1bdcf08f98ee8": "Only the owner or a co-owner can see this status.",
+  "37117dad6b1970ad": "Avalon Flow hasn't reported any status yet.",
+  "2c7233b7b0d7c44a": "Reconnecting. These are from before the connection dropped.",
+  "5e1d358b28b9d770": "Mark as handled",
+  "09ce5b9c8bf336ae": "Marking…",
+  "1d0b7a1557161da3": "Mark this once you've dealt with the skipped work. A later restart that skips work shows here again.",
+  "4784f4853d4207c4": "Marked as handled.",
+  "8b14d11a2ce665ae": "That restart was already handled or a newer one replaced it.",
+  "fa23217572c90db9": "Open Connections",
+  "aa2f2488fa2af339": "Host status",
+  "159746e85f2c2ddb": "Online copy of memory",
+  "6ceccf5cab06def1": "Saving memory",
+  "b71c9fc1edb844d5": "Nightly memory update",
+  "a7fe06c7cc8384b0": "Backups",
+  "efdbd4ccb92477cc": "Space",
+  "11acf9fa3be8194f": "Last restart",
+  "469c41bd65b84b2f": "AI account plans",
+  "ee4d104c54e60bd3": "Agenter",
+  "b35682794f0edef1": "Anslutningar",
+  "ffdc4f0ecad32848": "Fine",
+  "969c6dfdfacd5f51": "Behöver åtgärdas",
+  "824e89445defc8f5": "Failing",
+  "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
+  "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
+  "2c6975d322e1d722": ["Kontrollerad ", ["time"]],
+  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
   "867c7cce0a0da6e1": "That doesn't look like a join link. Paste the whole link your team sent you.",
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "68e6cd40ceef9501": "Länken börjar med http:// och är därför inte säker att logga in med. Be den som skickade den om en länk som börjar med https://.",
@@ -3071,6 +3101,7 @@
   "0a85b907cb9dc873": "Klar",
   "3ac8c1468b5f5ce9": "This host's Avalon Flow is older than Scheduled. Update it to see what's set.",
   "b33f9f3ab078ed41": "Reminders and repeating agent runs",
+  "290697130e4e1406": "Återansluter",
   "d0ea5677570ef846": "Scheduled shows again once Avalon Flow answers, so nothing here is out of date.",
   "46c6855e5c49351f": "This link doesn't open anything in Scheduled.",
   "d1e89c92fb983cf2": [["used"], ", resets ", ["when"]],
@@ -3091,6 +3122,44 @@
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
   "c406c37af4f11a8f": "Länken avvisas eftersom den börjar med http://. Öppna Avalon Flow på en adress som börjar med https:// och skapa länken där.",
+  "f5edee50acc1ce4e": "Dismiss all questions",
+  "30c6b6a7f8ac18a3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Dismiss ", ["count"], " question?"],
+        "other": ["Dismiss ", ["count"], " questions?"]
+      }
+    ]
+  ],
+  "1f6c47ac1e2b33cc": "Agents will see you dismissed them. A question that would send money or mail stays for you to answer.",
+  "df8e67af7288544d": "Dismiss",
+  "25352995af0ea8ed": "Couldn't dismiss the questions.",
+  "3bea64ffa7992840": [
+    [
+      "dismissed",
+      "plural",
+      {
+        "=0": "No questions dismissed.",
+        "one": ["Dismissed ", ["dismissed"], " question."],
+        "other": ["Dismissed ", ["dismissed"], " questions."]
+      }
+    ]
+  ],
+  "84eef72503a46912": [
+    [
+      "skipped",
+      "plural",
+      {
+        "one": [["skipped"], " stayed because it would send money or mail; answer it on its card."],
+        "other": [
+          ["skipped"],
+          " stayed because they would send money or mail; answer them on their cards."
+        ]
+      }
+    ]
+  ],
   "94bf1f38fc8b649e": [["host"], " bekräftade inte meddelandet inom 60 sekunder."],
   "43f8b64a91308514": "Git-URL",
   "6e7f53f8debf9323": "URL",
@@ -7791,7 +7860,6 @@
   "1fa6718f54a57470": "Väntar på input",
   "058666c8064ee0d4": "Gästbegäran",
   "81637e5d81ca080e": "Ansluter",
-  "290697130e4e1406": "Återansluter",
   "63017a5a1c6eb4e8": "Offline",
   "6268469827bc3657": "Planen är klar",
   "1afc6188772d29dd": "Kunde inte snooza tråden",
@@ -8845,12 +8913,30 @@
   "107ff5d9c23c6c12": "Fäst",
   "83eb2ec6e6b70faa": "Get a banner when a message arrives while this tab is in the background.",
   "80fefb82a874d4c4": "Allow alerts",
+  "35e369d521618533": [
+    "Förseglad kopia · som ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · data från ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "253a8d46912ad563": [
+    "Förseglad kopia · data från ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "e91952ce5869d80c": "nu",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",
   "0540b002fd0849ad": "Deals",
   "510f8cde86953a9f": "Sections",
-  "b35682794f0edef1": "Anslutningar",
   "063404cd5a667474": "Profile",
   "73ea724d46b688d0": "Sidofältet visas",
   "1ed74c01ee24f8c4": "Sidofältet är dolt",
@@ -10245,7 +10331,6 @@
   "c92235c56e643800": ["Status för leverantören ", ["provider"]],
   "05815aeb9e23e98e": ["Uppdatera status för leverantören ", ["provider"]],
   "c275e5918cdc607e": "Uppdaterar...",
-  "91d4bb5c268624f3": "Uppdatera",
   "26138075430fb558": ["Stäng fel för leverantören ", ["provider"]],
   "03535c54a4d73230": ["Stäng varning för leverantören ", ["provider"]],
   "b929b38be4ab615e": ["Stäng redo-meddelande för leverantören ", ["provider"]],
@@ -12992,7 +13077,6 @@
   "c3d8d2c3bec5635f": "Konfigurera",
   "5efc72c86adec3f5": "Den här anslutningen kan inte styra terminaler.",
   "441292fac46ad155": "Den här anslutningen kan inte hantera agenter.",
-  "ee4d104c54e60bd3": "Agenter",
   "179565d65b7426ab": "Lägg till fler agenter",
   "df94c015517e1027": "Konfigurera en agent",
   "1f8486f9b5a75976": "Det gick inte att spara användningsåtkomsten",
@@ -16578,7 +16662,6 @@
   "f21cfc9151db732b": ["Genomsnittlig CPU ", ["average"], " %, högsta CPU ", ["peak"], " %"],
   "40ac2ccd1592697e": ["Snitt ", ["average"], " %, topp ", ["peak"], " %"],
   "5d425a19a50fc757": "Period för processhistorik",
-  "2c6975d322e1d722": ["Kontrollerad ", ["time"]],
   "5366f6bf29b3653b": "Det gick inte att öppna loggmappen.",
   "cb0baf7653941ff9": [
     "Skicka SIGKILL till process ",
@@ -20654,7 +20737,6 @@
   "f07b905ec4f8c3cb": "CLI:t hittades inte i PATH.",
   "08edaeb8f59af541": ["Inte autentiserad · ", ["method"]],
   "95ed222ecd6d69b3": "Installerad · Inloggning inte kontrollerad",
-  "969c6dfdfacd5f51": "Behöver åtgärdas",
   "847d799e8022d258": "Leverantören är installerad, men servern kunde inte verifiera den helt.",
   "93195db6f63012c0": "Inte tillgänglig",
   "0beaafddbbdc15ea": "Leverantören klarade inte sina startkontroller.",
@@ -22390,37 +22472,5 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
-  "35e369d521618533": [
-    "Förseglad kopia · som ",
-    { "i": 1, "v": "v" },
-    " · data från ",
-    { "i": 2, "v": "v" }
-  ],
-  "253a8d46912ad563": ["Förseglad kopia · data från ", { "i": 1, "v": "v" }],
-  "71d13cbd2a5688c9": "Status",
-  "c06d60cb0ed4f2ff": "Reading how each part is doing…",
-  "3a83a882d87ed9bb": "Couldn't read the status of Avalon Flow's computer.",
-  "cbe1bdcf08f98ee8": "Only the owner or a co-owner can see this status.",
-  "37117dad6b1970ad": "Avalon Flow hasn't reported any status yet.",
-  "2c7233b7b0d7c44a": "Reconnecting. These are from before the connection dropped.",
-  "5e1d358b28b9d770": "Mark as handled",
-  "09ce5b9c8bf336ae": "Marking…",
-  "1d0b7a1557161da3": "Mark this once you've dealt with the skipped work. A later restart that skips work shows here again.",
-  "4784f4853d4207c4": "Marked as handled.",
-  "8b14d11a2ce665ae": "That restart was already handled or a newer one replaced it.",
-  "fa23217572c90db9": "Open Connections",
-  "aa2f2488fa2af339": "Host status",
-  "159746e85f2c2ddb": "Online copy of memory",
-  "6ceccf5cab06def1": "Saving memory",
-  "b71c9fc1edb844d5": "Nightly memory update",
-  "a7fe06c7cc8384b0": "Backups",
-  "efdbd4ccb92477cc": "Space",
-  "11acf9fa3be8194f": "Last restart",
-  "469c41bd65b84b2f": "AI account plans",
-  "ffdc4f0ecad32848": "Fine",
-  "824e89445defc8f5": "Failing",
-  "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
-  "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
-  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]]
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
 }

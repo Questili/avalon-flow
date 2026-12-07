@@ -51,6 +51,8 @@ const fixture = vi.hoisted(() => {
       },
     ],
     askReads: [] as Array<string>,
+    dismissCalls: [] as Array<unknown>,
+    dismissFails: false,
   };
 });
 vi.mock(import("./kinClient"), async (importOriginal) => {
@@ -81,6 +83,18 @@ vi.mock(import("./useKinHost"), async (importOriginal) => ({
       retry: () => {},
     }) as never,
 }));
+vi.mock(import("../state/use-atom-command"), async () => {
+  const { AsyncResult } = await import("effect/reactivity");
+  const Cause = await import("effect/Cause");
+  return {
+    useAtomCommand: (() => async (input: unknown) => {
+      fixture.dismissCalls.push(input);
+      return fixture.dismissFails
+        ? AsyncResult.failure(Cause.fail(new Error("socket closed")))
+        : AsyncResult.success({ dismissed: 2, skipped: 1 });
+    }) as never,
+  };
+});
 vi.mock(import("./useKinMoney"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinMoneySummary: (() => ({ state: { _tag: "loading" } })) as never,
@@ -144,5 +158,48 @@ describe("Needs you on the web", () => {
         "/kin/env-ambermill/org-ambermill/chat-chief?message=msg-post",
       ),
     );
+  });
+
+  it("dismisses the questions waiting on you once asked, and says what stayed", async () => {
+    fixture.dismissCalls.length = 0;
+    fixture.dismissFails = false;
+    await using _screen = await render(needsYou());
+    await userEvent.click(page.getByRole("button", { name: "Dismiss all questions" }));
+    const dialog = page.getByRole("alertdialog", { name: "Dismiss 3 questions?" });
+    await expect.element(dialog).toBeVisible();
+    await expect.element(dialog.getByText(/Agents will see you dismissed them\./)).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(fixture.dismissCalls).toEqual([]);
+
+    await userEvent.click(page.getByRole("button", { name: "Dismiss all questions" }));
+    await userEvent.click(page.getByRole("button", { name: "Dismiss", exact: true }));
+    await expect
+      .element(
+        page.getByText(
+          "Dismissed 2 questions. 1 stayed because it would send money or mail; answer it on its card.",
+        ),
+      )
+      .toBeVisible();
+    expect(fixture.dismissCalls).toEqual([
+      { environmentId: "env-ambermill", input: { orgId: "org-ambermill" } },
+    ]);
+  });
+
+  it("keeps the question open with the reason when Dismiss all doesn't go through", async () => {
+    fixture.dismissCalls.length = 0;
+    fixture.dismissFails = true;
+    await using _screen = await render(needsYou());
+    await userEvent.click(page.getByRole("button", { name: "Dismiss all questions" }));
+    await userEvent.click(page.getByRole("button", { name: "Dismiss", exact: true }));
+    const dialog = page.getByRole("alertdialog", { name: "Dismiss 3 questions?" });
+    await expect
+      .element(
+        dialog.getByText(
+          "Couldn't dismiss the questions. Check your connection to the server and try again.",
+        ),
+      )
+      .toBeVisible();
+    await expect.element(dialog).toBeVisible();
   });
 });

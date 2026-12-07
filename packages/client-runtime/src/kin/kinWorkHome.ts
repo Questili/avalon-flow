@@ -9,6 +9,7 @@ import type {
   KinRecordKey,
   KinWaitingItem,
 } from "@t3tools/contracts";
+import { mFallback, msg, part, plural, type M } from "gt-i18n";
 
 import { kinTotalsText } from "./kinLists.ts";
 import { kinInMoney, kinMoneyAgent, kinMoneyView, type KinListOpen } from "./kinMoney.ts";
@@ -66,6 +67,38 @@ export const kinNeedsPane = (ownerLevel: boolean) =>
   ownerLevel
     ? { title: "Needs attention", empty: "Nothing needs attention right now." }
     : { title: "On me", empty: "Nothing on you needs action today." };
+
+/**
+ * "Dismiss all questions" on Needs you, web and phone: the questions waiting on the viewer go,
+ * except a card that would send money or mail, which stays for its own answer.
+ */
+export const KIN_DISMISS_ALL = {
+  action: msg("Dismiss all questions"),
+  confirm: (count: number) =>
+    msg`${plural({ count }, { one: part`Dismiss ${{ count }} question?`, other: part`Dismiss ${{ count }} questions?` })}`,
+  detail: msg(
+    "Agents will see you dismissed them. A question that would send money or mail stays for you to answer.",
+  ),
+  dismiss: msg({ context: "button: dismiss every question waiting on you" })`Dismiss`,
+  cancel: msg("Cancel"),
+  failed: msg("Couldn't dismiss the questions."),
+};
+
+/** What the person reads after Dismiss all: how many went, and how many stayed and why. */
+export function kinDismissAllDone(
+  done: { readonly dismissed: number; readonly skipped: number },
+  resolve: M = mFallback,
+): string {
+  const { dismissed, skipped } = done;
+  const went = resolve(
+    msg`${plural({ dismissed }, { "=0": "No questions dismissed.", one: part`Dismissed ${{ dismissed }} question.`, other: part`Dismissed ${{ dismissed }} questions.` })}`,
+  );
+  if (skipped === 0) return went;
+  const stayed = resolve(
+    msg`${plural({ skipped }, { one: part`${{ skipped }} stayed because it would send money or mail; answer it on its card.`, other: part`${{ skipped }} stayed because they would send money or mail; answer them on their cards.` })}`,
+  );
+  return `${went} ${stayed}`;
+}
 
 /** Rows the pane shows before "See all", so the first tasks stay on the first screen. */
 export const KIN_NEEDS_YOU_SHOWN = 4;
