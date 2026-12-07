@@ -1,7 +1,10 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Rpc from "effect/rpc/Rpc";
+import { EnvironmentAuthorizationError } from "./auth.ts";
+import { KinChatError, KinOrgId } from "./kinChat.ts";
 
-import { KinText, KinTrimmedText, PositiveInt } from "./baseSchemas.ts";
+import { KinText, KinTrimmedText, NonNegativeInt, PositiveInt } from "./baseSchemas.ts";
 import { ChatAttachmentId } from "./chatAttachment.ts";
 
 export const KIN_ASK_BLOCKS_VERSION = 1;
@@ -127,3 +130,9 @@ export function decodeKinAskBlocks(input: unknown): KinAskBlocks | null {
     return null;
   }
 }
+
+export const KinAsksDismissAllRpc = Rpc.make("kin.asks.dismissAll", {
+  payload: Schema.Struct({ orgId: KinOrgId }),
+  success: Schema.Struct({ dismissed: NonNegativeInt, skipped: NonNegativeInt }),
+  error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
+});
