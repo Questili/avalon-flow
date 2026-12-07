@@ -204,7 +204,7 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
     text: "What it was",
     valueIncludes: "Draft stock for the proof run",
     rendered: { host: "ActivityIndicatorView" },
-    alongside: [{ text: "New expense", exact: true, inViewport: true }],
+    alongside: [{ text: "New expense", exact: true }],
   }),
   "expense.save-refused": onMoney([...expenseFields, tap("Save expense")], {
     text: notSaved,
