@@ -116,6 +116,7 @@ export interface SourceRow {
   readonly waitingFire: string | null;
   /** Whether `filter.reader` is a current person member of the item's chat. */
   readonly readerIn: number;
+  readonly runState: "starting" | "running" | null;
 }
 
 export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
@@ -143,7 +144,7 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
       n.schedule_json AS schedule, s.owner_time_json AS owner_time, s.loose_at AS loose_at,
       NULL AS snoozed_until, COALESCE(s.scheduled_zone, ${hostTimeZone()}) AS zone,
       NULL AS due_at, NULL AS due_state, unixepoch(n.next_run_at, 'subsec') * 1000 AS next_at, s.created_at,
-      unixepoch(n.last_run_at, 'subsec') * 1000 AS settled_at
+      unixepoch(n.last_run_at, 'subsec') * 1000 AS settled_at, s.run_now_at, s.task_id
     FROM kin_schedules s JOIN ${sql.literal(nativeTable)} n ON n.task_id = s.task_id
     WHERE s.org_id = ${orgId} AND s.check_in = 0 AND s.deleted_at IS NULL
       AND (s.source_event NOT LIKE 'kin-settings:%' OR s.source_event = 'kin-settings:scheduled:' || s.org_id || ':' || s.schedule_id)
@@ -162,7 +163,7 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
       CASE WHEN d.state = 'snoozed' AND json_valid(d.snapshot_json)
         THEN json_extract(d.snapshot_json, '$.snoozedUntil') END,
       t.time_zone, d.due_at,
-      d.state, t.next_run_at, t.created_at, d.updated_at
+      d.state, t.next_run_at, t.created_at, d.updated_at, k.run_now_at, NULL
     FROM kin_scheduled_memory m JOIN kin_triggers t ON t.org_id = m.org_id AND t.trigger_id = m.id
     LEFT JOIN kin_scheduled_tasks k ON k.org_id = m.org_id AND k.item_id = m.item_id AND m.id LIKE 'schedule:%'
     LEFT JOIN kin_deferral_runs d ON d.org_id = m.org_id AND d.item_id = m.item_id AND m.id LIKE 'deferral:%'
@@ -185,7 +186,19 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
     s.next_at AS "nextAt", s.created_at AS "createdAt", s.finished_at AS "finishedAt", x.paused_at AS "pausedAt",
     x.paused_by AS "pausedBy", who.display_name AS "pausedName",
     x.paused_by_owner AS "pausedByOwner", x.note, x.waiting_until AS "waitingUntil",
-    x.waiting_fire AS "waitingFire", EXISTS (SELECT 1 FROM kin_chat_members rm
+    x.waiting_fire AS "waitingFire",
+    CASE
+      WHEN s.kind <> 'once' AND EXISTS (SELECT 1 FROM kin_lead_deliveries d
+        WHERE d.org_id = s.org_id AND d.status = 'pending' AND d.kind = 'scheduled_task'
+          AND d.widget_id = 'scheduled:' || s.org_id || ':' || s.item_id) THEN 'running'
+      WHEN s.run_now_at IS NOT NULL OR EXISTS (
+        SELECT 1 FROM kin_trigger_inbox i WHERE i.org_id = s.org_id AND i.consumed_at IS NULL
+          AND (i.fire_id LIKE 'scheduled-now:%' OR (s.task_id IS NOT NULL
+            AND substr(i.fire_id, 1, length('ns:' || s.task_id || ':tap:')) = 'ns:' || s.task_id || ':tap:'))
+          AND CASE WHEN json_valid(i.payload_json) THEN json_extract(i.payload_json, '$.payload.triggerId') END = s.id
+      ) THEN 'starting'
+    END AS "runState",
+    EXISTS (SELECT 1 FROM kin_chat_members rm
       WHERE rm.org_id = s.org_id AND rm.chat_id = s.chat_id AND rm.principal_kind = 'person'
         AND rm.person_id = ${filter.reader ?? null} AND rm.left_at IS NULL) AS "readerIn"
   FROM timed s JOIN kin_people p ON p.org_id = s.org_id AND p.person_id = s.owner_id

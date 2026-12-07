@@ -26,6 +26,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
+import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import * as KinHandler from "../handler/KinHandler.ts";
 import { scheduleLead, sourceOf } from "../handler/kinds/nativeTask.ts";
 import { armed, cardState, isScheduledTask, scheduledTaskWidgetId } from "../handler/kinds/task.ts";
@@ -255,6 +256,7 @@ export class KinScheduledTasks extends Context.Service<
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const inbox = yield* KinTriggerInbox.KinTriggerInbox;
+  const refresh = yield* KinRefreshObserver;
   const memory = yield* Memory.Memory;
   const repo = yield* Repository.KinChatRepository;
   const ticks = yield* Scheduler.Scheduler;
@@ -383,7 +385,16 @@ const make = Effect.gen(function* () {
           Effect.catch((cause) => Effect.logWarning("Kin schedule taps failed", { orgId, cause })),
         );
       yield* stageManualFires(orgId);
+      const pending = yield* KinTriggerInbox.listPendingHandlerRows(
+        sql,
+        orgId,
+        yield* Clock.currentTimeMillis,
+        1,
+        undefined,
+        true,
+      );
       yield* handler.drainNative(orgId);
+      if (pending.length > 0) yield* refresh.touch(orgId, "scheduled");
       yield* syncNative(orgId);
     },
     (effect, orgId) =>
