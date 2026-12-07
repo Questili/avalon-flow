@@ -503,6 +503,63 @@ it.effect("a teammate links, lists and removes only their own devices", () =>
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("the owner lists and removes their own paired devices", () =>
+  Effect.gen(function* () {
+    const service = yield* People.KinPeople;
+    const identity = yield* KinIdentity;
+    const sessions = yield* SessionStore;
+    const { orgId, personId } = identity.owner;
+    const browser = yield* sessions.issue({
+      subject: "browser",
+      scopes: AuthStandardClientScopes,
+      client: { label: "Invented browser", deviceType: "desktop" },
+    });
+    const device = yield* sessions.issue({
+      subject: "browser",
+      scopes: AuthStandardClientScopes,
+      client: { label: "Invented phone", deviceType: "mobile" },
+    });
+    const unpaired = yield* sessions.issue({ scopes: AuthStandardClientScopes });
+    yield* pairSession(browser.sessionId);
+    yield* pairSession(device.sessionId);
+    const asking = yield* sessions.verify(browser.token);
+    const invite = yield* service.createInvite(asking, { orgId, displayName: "Robin" });
+    const joined = yield* service.accept({ secret: invite.secret });
+    const teammate = yield* sessions.verify(joined.accessToken);
+    yield* service.setAccess(asking, {
+      orgId,
+      personId: joined.person.personId,
+      access: "co_owner",
+    });
+
+    const list = service.listDevices(asking, { orgId, personId });
+    assert.deepStrictEqual(
+      Object.fromEntries(
+        (yield* list).devices.map((row) => [row.sessionId, [row.label, row.current]]),
+      ),
+      {
+        [browser.sessionId]: ["Invented browser", true],
+        [device.sessionId]: ["Invented phone", false],
+      },
+    );
+    assert.propertyVal(
+      yield* service.listDevices(teammate, { orgId, personId }).pipe(Effect.flip),
+      "reason",
+      "not_allowed",
+    );
+    const remove = (sessionId: AuthSessionId) =>
+      service.revokeDevice(asking, { orgId, personId, sessionId });
+    assert.propertyVal(yield* remove(unpaired.sessionId).pipe(Effect.flip), "reason", "not_found");
+    assert.deepStrictEqual(yield* remove(device.sessionId), { revoked: true });
+    assert.deepStrictEqual(
+      (yield* list).devices.map((row) => row.sessionId),
+      [browser.sessionId],
+    );
+    assert.isTrue((yield* sessions.verify(device.token).pipe(Effect.result))._tag === "Failure");
+    assert.strictEqual((yield* sessions.verify(unpaired.token)).sessionId, unpaired.sessionId);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("removing a device takes the devices linked from it and the links it left open", () =>
   Effect.gen(function* () {
     // Every device a person links themself rings their phones; an owner's invite doesn't.
