@@ -527,7 +527,7 @@ export const replayOtherColumns = new Map([
   ],
   [
     "kin_connection_tools",
-    "accepted_at accepted_digest accepted_json changed_at connection_id definition_json first_seen_at mode open_world org_id pin_digest removed_at suggested_mode tool_name",
+    "accepted_at accepted_digest accepted_json changed_at connection_id definition_json first_seen_at marks_json mode open_world org_id owner_marks_json pin_digest removed_at suggested_mode tool_name",
   ],
   ["kin_connection_turn_spend", "calls chars last_reserved org_id updated_at wakeup_id"],
   [
@@ -539,6 +539,10 @@ export const replayOtherColumns = new Map([
     "agent_id chat_id consumed_at consumed_wakeup_id expires_at org_id run_id token",
   ],
   ["kin_key_pushes", "body change message_id org_id owed_at sent_at thumbprint"],
+  [
+    "kin_operations",
+    "actor_id actor_kind args_json at error mark ms op_id operation org_id private_to result_bytes status tapped_by target via",
+  ],
   [
     "kin_people_invites",
     "consumed_at created_at display_name expires_at handle invite_id made_by_person_id made_by_session_id org_id person_id revoked_at secret_hash sees_by_person_id sees_json",
