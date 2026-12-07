@@ -261,6 +261,62 @@ export function neutralFindings(
   };
 }
 
+const lessonScope = (config) => {
+  const ours = ownership(config.kinOwned);
+  return (file) =>
+    codeFile.test(file) &&
+    ours(file) &&
+    /^(?:apps|packages\/(?:contracts|client-runtime))\//.test(file);
+};
+
+const lessonChecks = [
+  {
+    label: "behavior-proof-missing",
+    evidence: "Regression proof",
+    why: "A changed assertion or mock can pass without exercising the bug.",
+    fix: "Name the test that fails on the base and passes through the real entry point after the fix.",
+    matches: ({ file, after }) =>
+      nonProduct.test(file) &&
+      /\b(?:vi\.(?:mock|spyOn)|Effect\.provideService|expect\(\s*(?:mock|stub|fake|spy)\w*)/.test(
+        after,
+      ),
+  },
+
+];
+
+export function lessonFindings(file, { before, after, removed, added }) {
+  const previous = sourceLines(before);
+  const current = sourceLines(after);
+  const select = (text, lines) => {
+    const split = text.split("\n");
+    return lines.map((line) => split[line - 1]).join("\n");
+  };
+  const input = {
+    file,
+    before: select(previous.text, removed),
+    after: select(current.text, added),
+    code: select(current.code, added),
+    whole: current.code,
+  };
+  return lessonChecks.filter(({ matches }) => matches(input)).map(({ label }) => label);
+}
+
+function lessonReminders({ pr, acknowledged, neutral }) {
+  if (!pr) return [];
+  return lessonChecks.map(({ label, evidence, why, fix }) => ({
+    label,
+    files: [...neutral].flatMap(([file, finding]) =>
+      finding?.lessons?.includes(label) ? [showPath(file)] : [],
+    ),
+    why,
+    fix,
+    bypassed:
+      acknowledged ||
+      new RegExp(`^${evidence}:[^\\S\\r\\n]*\\S[^\\r\\n]*$`, "im").test(pr.body ?? ""),
+    bypass: `Write ${evidence}: <result or why it doesn't apply> in the pull request description.`,
+  }));
+}
+
 export function remindersFor({
   changes,
   upstreamFiles,
@@ -290,11 +346,11 @@ export function remindersFor({
     if (dependency) dependencies.push(dependency);
     const findings = neutral.get(file);
     if (findings) {
-      const entries = (hits) =>
+      const entries = (hits = []) =>
         hits.map(({ term, count }) => `${showPath(file)}: ${term} (+${count})`);
       vendors.push(...entries(findings.vendor));
       regions.push(...entries(findings.region));
-      if (findings.model.removed.length || findings.model.added.length)
+      if (findings.model?.removed.length || findings.model?.added.length)
         modelText.push(showPath(file));
     }
     if (skipped.test(file)) continue;
@@ -427,6 +483,7 @@ export function remindersFor({
       bypass:
         "For a refactor that leaves rendering and interaction unchanged, write No visual change: <why>.",
     },
+    ...lessonReminders({ pr, acknowledged, neutral }),
   ].filter(({ files }) => files.length > 0);
   const info = [];
   if (shrunkFiles) {
@@ -528,10 +585,12 @@ function readBlobs(ids) {
   return blobs;
 }
 
-export function readNeutralDiff(config, from, head, changes) {
+export function readNeutralDiff(config, from, head, changes, withLessons = false) {
   const policy = neutralPolicy(config);
-  if (!policy) return new Map();
-  const files = changes.map(({ file }) => file).filter((file) => policy.scope(file));
+  const inScope = withLessons ? lessonScope(config) : () => false;
+  const files = changes
+    .map(({ file }) => file)
+    .filter((file) => policy?.scope(file) || inScope(file));
   return new Map(
     pathBatches(files, (batch) => {
       const patch = diff(
@@ -582,20 +641,21 @@ export function readNeutralDiff(config, from, head, changes) {
         ...new Set(entries.flatMap(({ oldId, newId }) => [oldId, newId]).filter(Boolean)),
       ];
       const blobs = readBlobs(ids);
-      return entries.map(({ file, oldId, newId, removed, added }) => [
-        file,
-        neutralFindings(
-          config,
+      return entries.map(({ file, oldId, newId, removed, added }) => {
+        const sides = {
+          before: blobs.get(oldId) ?? "",
+          after: blobs.get(newId) ?? "",
+          removed,
+          added,
+        };
+        return [
           file,
           {
-            before: blobs.get(oldId) ?? "",
-            after: blobs.get(newId) ?? "",
-            removed,
-            added,
+            ...neutralFindings(config, file, sides, policy),
+            ...(inScope(file) && { lessons: lessonFindings(file, sides) }),
           },
-          policy,
-        ),
-      ]);
+        ];
+      });
     }),
   );
 }
@@ -766,7 +826,7 @@ function review(baseRef, pr) {
             config.knownT3Files.filter((file) => (before.get(file) ?? 0) > 0)),
     ),
     pr,
-    neutral: readNeutralDiff(config, from, head, changes),
+    neutral: readNeutralDiff(config, from, head, changes, Boolean(pr)),
     readManifest: (side, file) => manifestBySide[side].get(file),
     commits,
     repository: pr?.repository ?? forkRepository(),

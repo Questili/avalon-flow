@@ -7,6 +7,7 @@ import * as NodeURL from "node:url";
 import { expect, it } from "vite-plus/test";
 
 import {
+  lessonFindings,
   neutralFindings,
   remindersFor,
   upstreamBaseProblem,
@@ -659,6 +660,43 @@ it("checks actual revisions, writes JSON and rebases a marked upstream sync", ()
     NodeFS.rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+it.each([
+  [
+    "behavior-proof-missing",
+    "Regression proof",
+    "apps/web/src/kin/Task.test.tsx",
+    "",
+    "expect(mockSend).toHaveBeenCalled()",
+    "const fixture = {};",
+    "real entry point",
+  ],
+])(
+  "requires evidence for %s without blocking unrelated changes",
+  (label, evidence, file, before, after, safeAfter, message) => {
+    const input = (source, body = "") =>
+      run({
+        changes: [change(file)],
+        pr: { body: `![Screen evidence](example.png)\n${body}` },
+        neutral: new Map([
+          [
+            file,
+            {
+              lessons: lessonFindings(file, { before, after: source, added: [1], removed: [1] }),
+            },
+          ],
+        ]),
+      });
+    expect(input(after)).toMatchObject({ reminders: [{ label, bypassed: false }], ok: false });
+    expect(input(after).output).toContain(message);
+    expect(input(after, `${evidence}:   \nnot on the same line`).ok).toBe(false);
+    expect(input(after, `${evidence}: exercised the affected flow`)).toMatchObject({
+      reminders: [{ label, bypassed: true }],
+      ok: true,
+    });
+    expect(input(safeAfter).ok).toBe(true);
+  },
+);
 
 it("rejects a People-change none trailer for a screen diff unless it explains why", () => {
   const options = {
