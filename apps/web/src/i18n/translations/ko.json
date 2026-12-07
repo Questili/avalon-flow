@@ -8522,6 +8522,7 @@
   "2d01cb662c30d02e": "파일을 여는 중…",
   "c9c57ada4f259aae": "파일이 열리지 않았습니다",
   "54aa046892677e0e": "다시 시도",
+  "9f379f2c0e1adcd1": ["추가한 사람은 ", ["title"], "에도 들어갑니다."],
   "ad83b97b10a0e223": "PDF 열기",
   "46377bad527326ed": "다운로드",
   "83eb2ec6e6b70faa": "Get a banner when a message arrives while this tab is in the background.",

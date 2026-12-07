@@ -9088,6 +9088,7 @@
   "2d01cb662c30d02e": "Abriendo el archivo…",
   "c9c57ada4f259aae": "El archivo no se abrió",
   "54aa046892677e0e": "Volver a intentar",
+  "9f379f2c0e1adcd1": ["Quien añadas también pasa a ", ["title"], "."],
   "ad83b97b10a0e223": "Abrir PDF",
   "46377bad527326ed": "Descargar",
   "83eb2ec6e6b70faa": "Get a banner when a message arrives while this tab is in the background.",
