@@ -306,16 +306,7 @@ const save = Effect.fn("KinShell.save")(function* (
     const { pruneTaskChatsForLostAccess } = yield* Effect.promise(
       () => import("../work/taskDiscuss.ts"),
     );
-    yield* pruneTaskChatsForLostAccess(orgId).pipe(
-      Effect.mapError((error) =>
-        error._tag === "KinChatError"
-          ? error
-          : new KinChatError({
-              reason: "unavailable",
-              message: "Avalon Flow couldn't save this company's sections.",
-            }),
-      ),
-    );
+    yield* pruneTaskChatsForLostAccess(orgId);
   }
   return after;
 });

@@ -4560,11 +4560,6 @@ const make = Effect.gen(function* () {
         provideSql,
         Effect.provideService(KinChatRepository, chatRepoOpt.value),
         Effect.provideService(KinChatHub, chatHubOpt.value),
-        Effect.mapError((error) =>
-          error._tag === "KinChatError"
-            ? error
-            : new KinChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." }),
-        ),
       );
     }),
     // Nested in the caller's transaction when there is one, so every tick waits for the outermost
