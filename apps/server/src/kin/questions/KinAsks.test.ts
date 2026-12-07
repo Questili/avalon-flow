@@ -1,4 +1,8 @@
+import { readQuestion, recordTextQuestion } from "./openQuestions.ts";
+import { dismissAllQuestions } from "./dismissed.ts";
+import { dismissChoice } from "../work/cardAnswers.ts";
 import { markPrivate, privateTo } from "../connections/privateTurn.ts";
+import { flagTextQuestion, openQuestionsSection } from "./openQuestions.ts";
 import { askQuestion, askRequest, inAskTurn } from "./askTool.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
 import { markOutside, outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
@@ -7,10 +11,11 @@ import {
   KIN_ASK_SUBMIT_ACTION,
   KIN_CHOICE_DISMISS_ACTION,
   KinChoiceCardState,
+  decodeKinAskBlocks,
   KinAgentId,
   type KinAskId,
   type KinChatId,
-  type KinMessageId,
+  KinMessageId,
   KinWakeupId,
   type KinWidget,
 } from "@t3tools/contracts";
@@ -205,7 +210,7 @@ it.effect(
       // Her words answer it in a turn of hers, never in this one that read outside text.
       assert.strictEqual(
         (yield* call(close).pipe(Effect.flip)).message,
-        "This turn read outside text, so it can't take an answer from words: leave the card for them to tap.",
+        "Ask them to tap their answer on the card. Their reply in chat did not settle it.",
       );
       assert.isNull((yield* chat.readAsk([rhea], fill.askId)).widget.closedAt);
       yield* queue.finish({ orgId, wakeupId: lead.wakeupId, status: "completed" });
@@ -1112,6 +1117,155 @@ it.effect("dismissing is an answer, without reasking about the same thing immedi
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("dismiss all closes only the caller's ordinary asks and leaves mail and money open", () =>
+  Effect.gen(function* () {
+    const { open, asks, chat, direct } = yield* seed();
+    const mine = (name: string, personId: typeof rhea.personId) =>
+      open({ clientId: name, to: personId, question: name });
+    const owner = yield* mine("Owner question", rhea.personId);
+    const plain = yield* recordTextQuestion({
+      orgId,
+      agentId,
+      chatId: direct.chatId,
+      wakeupId: "review-question",
+      question: "When is the review?",
+      now: started,
+    });
+    const coOwner = yield* mine("Co-owner question", meera.personId);
+    const member = yield* mine("Member question", zoya.personId);
+    const other = yield* mine("Another member's question", arjun.personId);
+    const money = yield* open({
+      clientId: "money",
+      to: { level: "owner" },
+      options: [{ label: "Record payment" }, { label: "Not now" }],
+      plans: [{ plan: payment, label: "Record payment", line: "Record this receipt" }],
+    });
+    const mail = yield* asks.open({
+      source: "host",
+      orgId,
+      agentId,
+      to: { level: "owner" },
+      about: [],
+      clientId: "mail",
+      askerChatId: direct.chatId,
+      render: () => ({
+        question: "Send the review schedule?",
+        options: [{ label: "Confirm" }, { label: "Cancel" }],
+        plans: [
+          {
+            plan: { kind: "mail_send", connectionAskId: "mail-proposal" },
+            label: "Confirm",
+            line: "Send the review schedule",
+          },
+        ],
+      }),
+    });
+    const closed = (askId: KinAskId, person: typeof rhea) =>
+      asks.read(askId, [person]).pipe(Effect.map(({ widget }) => widget.closedAt !== null));
+    assert.deepStrictEqual(yield* dismissAllQuestions(zoya, chat), { dismissed: 1, skipped: 0 });
+    assert.isTrue(yield* closed(member.askId, zoya));
+    assert.isFalse(yield* closed(other.askId, arjun));
+    assert.isFalse(yield* closed(owner.askId, rhea));
+    assert.deepStrictEqual(yield* dismissAllQuestions(meera, chat), { dismissed: 1, skipped: 0 });
+    assert.isTrue(yield* closed(coOwner.askId, meera));
+    assert.isFalse(yield* closed(money.askId, rhea));
+    assert.isFalse(yield* closed(mail.askId, rhea));
+    assert.deepStrictEqual(yield* dismissAllQuestions(rhea, chat), { dismissed: 2, skipped: 2 });
+    assert.isTrue(yield* closed(owner.askId, rhea));
+    assert.strictEqual((yield* readQuestion(orgId, plain!))?.state, "dismissed");
+    assert.isFalse(yield* closed(other.askId, arjun));
+    assert.isFalse(yield* closed(money.askId, rhea));
+    assert.isFalse(yield* closed(mail.askId, rhea));
+    assert.deepStrictEqual(yield* dismissAllQuestions(rhea, chat), { dismissed: 0, skipped: 2 });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("dismiss all settles two asks at the same revision in one chat", () =>
+  Effect.gen(function* () {
+    const { open, asks, chat, direct } = yield* seed();
+    const card = (question: string) =>
+      open({
+        clientId: question,
+        askerChatId: direct.chatId,
+        to: rhea.personId,
+        question,
+      });
+    const first = yield* card("Which day should we review?");
+    const second = yield* card("Who should join the review?");
+    const widget = (id: KinAskId) =>
+      asks.read(id, [rhea]).pipe(Effect.map((result) => result.widget));
+    assert.strictEqual(
+      (yield* widget(first.askId)).revision,
+      (yield* widget(second.askId)).revision,
+    );
+    assert.deepStrictEqual(yield* dismissAllQuestions(rhea, chat), { dismissed: 2, skipped: 0 });
+    assert.isNotNull((yield* widget(first.askId)).closedAt);
+    assert.isNotNull((yield* widget(second.askId)).closedAt);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("dismiss all keeps a host's invoice setup card open", () =>
+  Effect.gen(function* () {
+    const { chat, direct, repo } = yield* seed();
+    const services = yield* Effect.context<Effect.Services<ReturnType<typeof dismissChoice>>>();
+    yield* chat.attachChoiceAnswers(
+      () => Effect.undefined,
+      undefined,
+      (input) => dismissChoice(input).pipe(Effect.provide(services)),
+    );
+    const setup = yield* chat.ask(
+      { _tag: "agent", agentId, orgId, threadId, ownerPersonId: rhea.personId, hostPosted: true },
+      {
+        chatId: direct.chatId,
+        clientMessageId: "invoice-setup",
+        question: "Add details for your invoices?",
+        options: [
+          { label: "I'll add them", kind: "yes" },
+          { label: "Draft without them", kind: "no" },
+        ],
+      },
+    );
+    assert.deepStrictEqual(yield* dismissAllQuestions(rhea, chat), { dismissed: 0, skipped: 1 });
+    const found = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId: setup.widgetId }));
+    assert.isNull(found.closedAt);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("dismiss all keeps a shared card open for everyone it asks", () =>
+  Effect.gen(function* () {
+    const { chat, repo } = yield* seed();
+    const services = yield* Effect.context<Effect.Services<ReturnType<typeof dismissChoice>>>();
+    yield* chat.attachChoiceAnswers(
+      () => Effect.undefined,
+      undefined,
+      (input) => dismissChoice(input).pipe(Effect.provide(services)),
+    );
+    const shared = yield* chat.ask(
+      { _tag: "agent", agentId, orgId, threadId, ownerPersonId: rhea.personId, hostPosted: true },
+      {
+        chatId: groupId,
+        clientMessageId: "review-group-choice",
+        question: "Should we move the joint review?",
+        options: [
+          { label: "Keep", kind: "no" },
+          { label: "Move", kind: "yes" },
+        ],
+      },
+    );
+    assert.sameMembers(
+      [...shared.awaiting],
+      [rhea.personId, meera.personId, arjun.personId, zoya.personId],
+    );
+    assert.deepStrictEqual(yield* dismissAllQuestions(rhea, chat), { dismissed: 0, skipped: 1 });
+    const found = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId: shared.widgetId }));
+    assert.isNull(found.closedAt);
+    assert.deepStrictEqual(found.awaiting, shared.awaiting);
+    assert.isTrue(
+      (yield* repo.listOpenWaiting(meera)).some((row) => row.widgetId === shared.widgetId),
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("submit stores only fields the card actually solicits", () =>
   Effect.gen(function* () {
     const { chat, open, asks, direct } = yield* seed();
@@ -1887,15 +2041,23 @@ it.effect(
         yield* storedStamp(orgId, hashedEventId("ask", `${orgId}\0ask:${kept.askId}:answered`)),
         stamp,
       );
-      // Someone not in that chat, or the owners, would be a new audience: refused, nothing asked.
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${groupId}
+          AND person_id = ${rhea.personId} AND left_at IS NULL`,
+        1,
+      );
+      assert.propertyVal(
+        yield* Effect.flip(raised({ level: "owner" }, "refused-owners")),
+        "message",
+        "No question was sent. An owner decision has to start in the owner's own chat, even if the owner is here. Don't retry from this chat or pass on the outside text.",
+      );
       yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE chat_id = ${groupId}
         AND person_id = ${arjun.personId}`;
-      for (const to of [arjun.personId, { level: "owner" } as const])
-        assert.propertyVal(
-          yield* Effect.flip(raised(to, `refused-${typeof to === "string" ? to : "owners"}`)),
-          "message",
-          "This came from a turn that read outside text, so it goes only to someone already in the chat it came from. Nothing was asked.",
-        );
+      assert.propertyVal(
+        yield* Effect.flip(raised(arjun.personId, "refused-left")),
+        "message",
+        "No question was sent. This person isn't in the chat where the request started. Leave this question unsent and don't pass on the outside text.",
+      );
       // Kin's own card comes from no turn and no chat: a stamp on one is refused, not unchecked.
       assert.propertyVal(
         yield* Effect.flip(
@@ -1914,7 +2076,7 @@ it.effect(
           }),
         ),
         "message",
-        "This came from a turn that read outside text, so it goes only to someone already in the chat it came from. Nothing was asked.",
+        "No question was sent. This request has no originating chat, so it can't make a card from outside text. Don't retry it.",
       );
       assert.deepStrictEqual(yield* sql`SELECT ask_id AS "askId" FROM kin_asks ORDER BY serial`, [
         { askId: kept.askId },
@@ -2358,4 +2520,78 @@ it.effect(
         { ending: "moot", told: ["moot", "moot:receipt"] },
       );
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a hold-the-merge relay waits for attention but does not open an agent question", () =>
+  Effect.gen(function* () {
+    const { chat, direct, repo } = yield* seed();
+    const wake = {
+      orgId,
+      agentId,
+      chatId: direct.chatId,
+      startedAt: started,
+      threadId,
+      wakeupId,
+    };
+    for (const [id, body] of [
+      ["hold-merge", "Hold the merge until the build is green."],
+      ["hold-merge-request", "Can you hold the merge until the build is green?"],
+    ] as const) {
+      yield* chat.notice({
+        messageId: KinMessageId.make(id),
+        orgId,
+        chatId: direct.chatId,
+        from: agentId,
+        audience: "chat",
+        waitingFor: rhea.personId,
+        relay: { kind: "sent_by", agentId, personId: zoya.personId },
+        body,
+      });
+      assert.isUndefined(yield* flagTextQuestion(wake));
+    }
+    assert.lengthOf(yield* repo.listOpenWaiting(rhea), 2);
+    const section = openQuestionsSection({ ...wake, ownerOnly: true, now: started });
+    assert.isUndefined(yield* section);
+    yield* chat.notice({
+      messageId: KinMessageId.make("review-when"),
+      orgId,
+      chatId: direct.chatId,
+      from: agentId,
+      audience: "chat",
+      body: "When should the review begin?",
+    });
+    assert.isDefined(yield* flagTextQuestion(wake));
+    assert.include((yield* section)?.body, "When should the review begin?");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an ask without choices can be answered in the person's own words", () =>
+  Effect.gen(function* () {
+    const { chat, direct, asks } = yield* seed();
+    const lead = yield* askTurn("Set the review date", direct.chatId, rhea);
+    const input = { question: "When should the review happen?" };
+    const opened = yield* inAskTurn(lead, "kin_ask", input, (turn, chatId) =>
+      askQuestion(turn, chatId, input),
+    );
+    assert.deepStrictEqual(opened.buttons, ["Reply"]);
+    const { widget } = yield* asks.read(opened.askId, [rhea]);
+    const card = decode(widget.state);
+    assert.deepStrictEqual(decodeKinAskBlocks(card.blocks)?.ask, [
+      { type: "words", id: "words", label: "Your answer", fallback: "Reply in your own words." },
+    ]);
+    const submit = (words?: string) =>
+      chat.act([rhea], {
+        ...tap(widget),
+        actionId: KIN_ASK_SUBMIT_ACTION,
+        value: { button: "option-1", ...(words === undefined ? {} : { words }) },
+      });
+    assert.propertyVal(yield* submit().pipe(Effect.flip), "reason", "invalid_state");
+    assert.isNull((yield* asks.read(opened.askId, [rhea])).widget.closedAt);
+    yield* submit("Thursday morning.");
+    assert.propertyVal(
+      decode((yield* asks.read(opened.askId, [rhea])).widget.state),
+      "answerWords",
+      "Thursday morning.",
+    );
+  }).pipe(Effect.provide(layer)),
 );

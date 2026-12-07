@@ -9,6 +9,7 @@ import { useWindowDimensions, View } from "react-native";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
+import { useKinTextGrows } from "../components/kinTextGrows";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { uuidv4 } from "../../../lib/uuid";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -186,6 +187,8 @@ function KinDeferralActionGrid(props: {
   readonly onPress: (id: KinDeferralActionId) => void;
 }) {
   const rows = kinDeferralActionRows(props.actions);
+  // Set larger, two to a row breaks "Snooze" and "Tomorrow" mid-word, so each takes the row.
+  const grows = useKinTextGrows();
   const button = (action: KinDeferralAction, quiet: boolean) => (
     <Button
       key={action.id}
@@ -203,7 +206,10 @@ function KinDeferralActionGrid(props: {
     <View className="gap-2 pt-1">
       <View className="flex-row flex-wrap gap-2">
         {rows.grid.map((action) => (
-          <View key={action.id} className="min-w-0 grow basis-[45%]">
+          <View
+            key={action.id}
+            className={cn("min-w-0 grow", grows ? "basis-full" : "basis-[45%]")}
+          >
             {button(action, false)}
           </View>
         ))}

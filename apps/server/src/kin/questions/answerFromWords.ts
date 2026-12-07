@@ -7,10 +7,10 @@ import { keySentSql } from "../chat/keySent.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
 
 export const OUTSIDE_WORDS_REFUSAL =
-  "This turn read outside text, so it can't take an answer from words: leave the card for them to tap.";
+  "Ask them to tap their answer on the card. Their reply in chat did not settle it.";
 
 export const TAP_ONLY_REFUSAL =
-  "Only their tap answers this card, so nothing was answered: leave it for them to tap, and tell them so in plain words.";
+  "Ask them to tap the button they want on the card. Nothing was chosen in chat.";
 
 /**
  * SQL over a trusted alias: a message its person typed and posted themselves. Never what their

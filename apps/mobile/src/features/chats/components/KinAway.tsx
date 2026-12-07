@@ -21,11 +21,13 @@ import type {
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
+import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import * as Dialog from "../../../components/ui/Dialog";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
@@ -141,7 +143,11 @@ function KinAwaySheet(props: {
   };
   return (
     <Sheet title={KIN_AWAY.title} onClose={props.onClose} dismissDisabled={props.busy}>
-      <View className="gap-4 px-4 pt-2 pb-10">
+      <ScreenScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        contentContainerClassName="gap-4 px-4 pt-2 pb-10"
+      >
         <Text textRole="footnote" className="text-foreground-muted">
           {props.mine ? KIN_AWAY.mineHint : KIN_AWAY.theirHint(profile.displayName)}
         </Text>
@@ -164,7 +170,7 @@ function KinAwaySheet(props: {
           fullWidth
           onPress={submit}
         />
-      </View>
+      </ScreenScrollView>
     </Sheet>
   );
 }
@@ -257,7 +263,7 @@ export function KinHandOverRow(props: {
   );
 }
 
-function KinHandOverSheet(props: {
+export function KinHandOverSheet(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly from: KinWorkPrincipal;
@@ -270,6 +276,7 @@ function KinHandOverSheet(props: {
   }) => void;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
   const { environmentId, orgId, from } = props;
   const handOver = useAtomCommand(kinClient.workHandOver, { reportFailure: false });
   const directory = useKinWorkDirectory({ environmentId, orgId }, true);
@@ -316,11 +323,18 @@ function KinHandOverSheet(props: {
         : KIN_HAND_OVER.title(count, props.fromName);
   return (
     <Sheet title={title} onClose={props.onClose} dismissDisabled={busy}>
-      <View className="gap-4 px-4 pt-2 pb-10">
+      <ScreenScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        contentContainerClassName="gap-4 px-4 pt-2 pb-10"
+      >
         {problem === null ? null : <ErrorBanner message={problem} />}
         {counted === null && problem === null ? (
-          <View className="items-center py-6">
+          <View className="items-center gap-3 py-6">
             <AppActivityIndicator />
+            <Text textRole="footnote" className="text-center text-foreground-muted">
+              {gt`Finding who can take these…`}
+            </Text>
           </View>
         ) : count === 0 ? null : (
           <>
@@ -349,7 +363,7 @@ function KinHandOverSheet(props: {
             {KIN_HAND_OVER.giving}
           </Text>
         ) : null}
-      </View>
+      </ScreenScrollView>
     </Sheet>
   );
 }

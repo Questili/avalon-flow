@@ -5,44 +5,12 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
+import { KIN_INVITE_APP_ROUTE, KIN_INVITE_BROWSER_ACCEPT_ROUTE } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../test/render";
 import { Route } from "../routes/kin.invite";
-
-const join = vi.hoisted(() => ({
-  settle: (_outcome: string) => {},
-  started: 0,
-  phone: false,
-  saved: true,
-}));
-
-vi.mock(import("../clientPersistenceStorage"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  readBrowserClientSettings: () => (join.saved ? ({} as never) : null),
-}));
-
-vi.mock(import("@t3tools/shared/kinJoinLink"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  inspectKinJoinLink: () => ({ _tag: "Link" }) as never,
-  resolveKinInviteTarget: () => ({ credential: "invented-credential" }) as never,
-}));
-
-vi.mock(import("@t3tools/client-runtime/kin/kinJoin"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  kinJoinOffersApp: () => join.phone,
-}));
-
-vi.mock(import("./kinInviteAccept"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  acceptKinInvite: () =>
-    new Promise((resolve) => {
-      join.started += 1;
-      join.settle = resolve as never;
-    }),
-}));
 
 function inviteRouter() {
   const rootRoute = createRootRoute({ component: Outlet });
@@ -59,68 +27,96 @@ function inviteRouter() {
   });
 }
 
-function visitor(state: Partial<typeof join>) {
-  Object.assign(join, { started: 0 }, state);
+function visitInvite(credential: string) {
+  const url = window.location.href;
+  window.history.replaceState(window.history.state, "", `/kin/invite#${credential}`);
   return {
+    [Symbol.dispose]: () => window.history.replaceState(window.history.state, "", url),
+  };
+}
+
+// Control the host replies without intercepting the route's module imports.
+function inviteHost() {
+  const accept = Promise.withResolvers<Response>();
+  const app = Promise.withResolvers<Response>();
+  const fetch = window.fetch.bind(window);
+  const requests = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    if (input === KIN_INVITE_BROWSER_ACCEPT_ROUTE) return accept.promise;
+    if (input === KIN_INVITE_APP_ROUTE) return app.promise;
+    return fetch(input, init);
+  });
+  return {
+    requests,
+    accept,
+    app,
     [Symbol.dispose]() {
-      Object.assign(join, { started: 0, phone: false, saved: true });
-      vi.restoreAllMocks();
+      requests.mockRestore();
+      accept.resolve(new Response(null, { status: 400 }));
+      app.resolve(Response.json({ appScheme: null }));
     },
   };
 }
 
 describe("the invite page", () => {
   it("says it is joining while the join is under way, then shows how it went", async () => {
+    using _link = visitInvite("first");
+    using host = inviteHost();
     const router = inviteRouter();
-    await using _screen = await render(<RouterProvider router={router} />, { router: false });
+    // The test mounts its own router to exercise the real invite route.
+    await using screen = await render(<RouterProvider router={router} />, { router: false });
 
-    await expect.element(page.getByText("Joining your team…")).toBeVisible();
+    await expect.element(screen.getByText("Joining your team…")).toBeVisible();
 
-    join.settle("spent");
-    await expect.element(page.getByText("This invite link no longer works")).toBeVisible();
-    expect(page.getByText("Joining your team…").elements()).toHaveLength(0);
+    host.accept.resolve(new Response(null, { status: 400 }));
+    await expect.element(screen.getByText("This invite link no longer works")).toBeVisible();
+    expect(screen.getByText("Joining your team…").elements()).toHaveLength(0);
   });
 
   it("shows the waiting line when mounted the way the app starts, after the router's first load", async () => {
+    using _link = visitInvite("first-load");
+    using host = inviteHost();
     const router = inviteRouter();
     // As main.tsx does: nothing is drawn until the first load settles.
     await router.load();
-    await using _screen = await render(<RouterProvider router={router} />, { router: false });
+    await using screen = await render(<RouterProvider router={router} />, { router: false });
 
-    await expect.element(page.getByText("Joining your team…")).toBeVisible();
+    await expect.element(screen.getByText("Joining your team…")).toBeVisible();
 
-    join.settle("spent");
-    await expect.element(page.getByText("This invite link no longer works")).toBeVisible();
+    host.accept.resolve(new Response(null, { status: 400 }));
+    await expect.element(screen.getByText("This invite link no longer works")).toBeVisible();
   });
 
   it("on a phone, says only one moment while it asks the host about the app, and joins nothing", async () => {
-    using _phone = visitor({ phone: true });
-    let answer = (_response: Response) => {};
-    vi.spyOn(window, "fetch").mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          answer = resolve;
-        }),
-    );
+    using _link = visitInvite("phone");
+    using _phone = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("iPhone");
+    using host = inviteHost();
     const router = inviteRouter();
-    await using _screen = await render(<RouterProvider router={router} />, { router: false });
+    await using screen = await render(<RouterProvider router={router} />, { router: false });
 
-    await expect.element(page.getByText("One moment.")).toBeVisible();
-    expect(page.getByText("Joining your team…").elements()).toHaveLength(0);
+    await expect.element(screen.getByText("One moment.")).toBeVisible();
+    expect(screen.getByText("Joining your team…").elements()).toHaveLength(0);
 
-    answer(Response.json({ appScheme: null }));
-    await expect.element(page.getByText("Join your team")).toBeVisible();
-    expect(join.started).toBe(0);
+    host.app.resolve(Response.json({ appScheme: null }));
+    await expect.element(screen.getByText("Join your team")).toBeVisible();
+    expect(host.requests.mock.calls.map(([url]) => url)).not.toContain(
+      KIN_INVITE_BROWSER_ACCEPT_ROUTE,
+    );
   });
 
   it("says it is joining in the browser's language to a visitor who never chose one", async () => {
-    using _firstVisit = visitor({ saved: false });
-    vi.spyOn(navigator, "languages", "get").mockReturnValue(["de-DE"]);
+    using _link = visitInvite("first-visit");
+    using _languages = vi.spyOn(navigator, "languages", "get").mockReturnValue(["de-DE"]);
+    using host = inviteHost();
     const router = inviteRouter();
-    await using _screen = await render(<RouterProvider router={router} />, { router: false });
+    await using screen = await render(<RouterProvider router={router} />, { router: false });
 
-    await expect.element(page.getByText("Du trittst deinem Team bei…")).toBeVisible();
-    expect(page.getByText("Joining your team…").elements()).toHaveLength(0);
-    join.settle("spent");
+    await expect.element(screen.getByText("Du trittst deinem Team bei…")).toBeVisible();
+    expect(screen.getByText("Joining your team…").elements()).toHaveLength(0);
+    host.accept.resolve(new Response(null, { status: 400 }));
+    await expect
+      .element(
+        screen.getByRole("heading", { name: "Dieser Einladungslink funktioniert nicht mehr" }),
+      )
+      .toBeVisible();
   });
 });

@@ -10,6 +10,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { demoteBeforeSave } from "../work/ownerWork.testkit.ts";
 import {
   EnvironmentId,
+  KIN_CHOICE_DISMISS_ACTION,
   KinAgentId,
   KinChatError,
   KinNewInvoiceInput,
@@ -35,6 +36,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { ServerConfig } from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import * as Vcs from "../../vcs/VcsProcess.ts";
+import * as ChatRepository from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
 import { chatShared } from "../chat/sharing.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
@@ -42,7 +44,13 @@ import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { sharedToolAllowed } from "../lead/SharedTools.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
-import { countryFirstMessage, newCompanyProfileJson, setProfile } from "../work/companyProfile.ts";
+import {
+  answerChange,
+  countryFirstMessage,
+  newCompanyProfileJson,
+  readProfile,
+  setProfile,
+} from "../work/companyProfile.ts";
 import * as Docs from "../work/docs.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as LeadMoney from "../work/leadMoney.ts";
@@ -129,6 +137,8 @@ const chat = Layer.unwrap(
 );
 // Doc cards the agent's call showed in the chat, by the key of the doc each shows.
 const shownCards: Array<string> = [];
+const shownCardTitles = new Map<string, unknown>();
+
 // Kin's card for the owner, stored as the chat service stores a lead's question; no level gate here.
 const gate = Layer.unwrap(
   Effect.map(SqlClient.SqlClient, (sql) =>
@@ -138,6 +148,7 @@ const gate = Layer.unwrap(
       showCard: (_agent, input) =>
         Effect.sync(() => {
           shownCards.push(String(Reflect.get(input.state as object, "key")));
+          shownCardTitles.set(input.clientMessageId, Reflect.get(input.state as object, "title"));
         }).pipe(Effect.as({} as never)),
       ask: (agent, input, bind) =>
         Effect.gen(function* () {
@@ -177,6 +188,7 @@ const gate = Layer.unwrap(
 const sqlite = makeMigratedSqliteLayer();
 const base = Layer.mergeAll(KinRecords.layer, identity, gate).pipe(
   Layer.provideMerge(KinEventQueue.layer),
+  Layer.provideMerge(ChatRepository.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(sqlite),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
@@ -324,6 +336,7 @@ const company = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   rendered.length = 0;
   shownCards.length = 0;
+  shownCardTitles.clear();
   notices.length = 0;
   failing.reason = undefined;
   failing.toolchainMissing = false;
@@ -1059,6 +1072,211 @@ describe("recipe documents", () => {
         });
         assert.strictEqual(issued.number, "INV/26-27/001");
       }).pipe(Effect.provide(layer)),
+  );
+
+  const clearInvoiceDetails = Effect.gen(function* () {
+    const current = yield* readProfile(orgId);
+    yield* OwnerMoney.setCompanyProfile(people, {
+      orgId,
+      rev: current.rev,
+      address: null,
+      bank: { accountNumber: null, ifsc: null },
+      brand: { footer: null },
+    });
+  });
+
+  it.effect("asks once before drafting when company details cannot be recovered", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* clearInvoiceDetails;
+      const draft = invoice({ inputs: { billTo: "42 Invented Road" } });
+      for (let edit = 0; edit < 2; edit++)
+        assert.isEmpty((yield* LeadDocuments.make(scope, draft)).documents);
+      const sql = yield* SqlClient.SqlClient;
+      const cards = yield* sql`SELECT widget_id FROM kin_widgets
+        WHERE org_id = ${orgId} AND json_extract(state_json, '$.question') = 'Add details for your invoices?'`;
+      assert.lengthOf(cards, 1);
+      assert.isEmpty(rendered);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each([KIN_CHOICE_DISMISS_ACTION, null])(
+    "drafts without changing company details after the setup card closes (answer: %s)",
+    (optionId) =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* clearInvoiceDetails;
+        const profile = yield* readProfile(orgId);
+        const draft = invoice({ inputs: { billTo: "42 Invented Road" } });
+        assert.isEmpty((yield* LeadDocuments.make(scope, draft)).documents);
+
+        const sql = yield* SqlClient.SqlClient;
+        const closedAt = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+        const answer =
+          optionId === null
+            ? null
+            : { optionId, personId: ownerId, via: "tap", emoji: null, answeredAt: closedAt };
+        const closed = yield* sql`UPDATE kin_widgets
+          SET closed_at = ${closedAt}, awaiting_json = '[]', revision = revision + 1,
+            state_json = json_set(state_json, '$.answer', json(${JSON.stringify(answer)}))
+          WHERE org_id = ${orgId} AND json_extract(state_json, '$.question') = 'Add details for your invoices?'
+            AND closed_at IS NULL AND json_extract(state_json, '$.answer') IS NULL
+          RETURNING widget_id`;
+        assert.lengthOf(closed, 1);
+        assert.lengthOf((yield* LeadDocuments.make(scope, draft)).documents, 1);
+        assert.deepStrictEqual(yield* readProfile(orgId), profile);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("offers details from the prior issued invoice and saves them only on Confirm", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const current = yield* readProfile(orgId);
+      yield* OwnerMoney.setCompanyProfile(people, {
+        orgId,
+        rev: current.rev,
+        address: "81 Invented Lane",
+        brand: { footer: "Thank you for working with us." },
+      });
+      const draft = invoice({ inputs: { billTo: "42 Invented Road" } });
+      yield* LeadDocuments.make(scope, draft);
+      yield* OwnerMoney.issue(people, { orgId, key: KinRecordKey.make("INV-1") });
+      yield* clearInvoiceDetails;
+      const records = yield* KinRecords.KinRecords;
+      const old = (yield* records.get(orgId, "INV-1"))!;
+      const { row } = yield* records.create(orgId, OwnerWork.ownerWriter(people[0]!), {
+        list: "invoices",
+        originKey: "owner:next-month",
+        owner: { _tag: "person", personId: ownerId },
+        title: "Next retainer",
+        state: "open",
+        amount: { minor: 100001, currency: "INR" },
+        ...(old.partyId === null ? {} : { partyId: old.partyId }),
+      });
+      const next = { ...draft, entry: row.key };
+      assert.isEmpty((yield* LeadDocuments.make(scope, next)).documents);
+      assert.isNull((yield* readProfile(orgId)).bank.accountNumber);
+      const sql = yield* SqlClient.SqlClient;
+      const [card] = yield* sql<{ id: string; detail: string }>`SELECT widget_id AS id,
+        json_extract(state_json, '$.detail') AS detail FROM kin_widgets
+        WHERE org_id = ${orgId} AND json_extract(state_json, '$.question') = 'Use the details from your last invoice?'`;
+      assert.include(card!.detail, "81 Invented Lane");
+      assert.include(card!.detail, "000111222333");
+      assert.include(card!.detail, "Thank you for working with us.");
+      yield* answerChange({
+        orgId,
+        widgetId: card!.id,
+        personId: ownerId,
+        confirmed: true,
+        via: "tap",
+        now: yield* Clock.currentTimeMillis,
+      });
+      const saved = yield* readProfile(orgId);
+      assert.deepStrictEqual(
+        [saved.address, saved.bank.accountNumber, saved.brand.footer],
+        ["81 Invented Lane", "000111222333", "Thank you for working with us."],
+      );
+      assert.lengthOf((yield* LeadDocuments.make(scope, next)).documents, 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("three invoice edits show one card named for the invoice", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      for (const title of ["Invoice sample", "Invoice sample page 1", "Changed Invoice sample"])
+        yield* LeadDocuments.make(
+          scope,
+          invoice({ title, inputs: { billTo: "42 Invented Road" } }),
+        );
+      const row = yield* (yield* KinRecords.KinRecords).get(orgId, "INV-1");
+      assert.deepStrictEqual([...shownCardTitles.values()], [`${row!.title} · INV-1`]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("starts from the earlier issued invoice's lines, terms and recipe revision", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const start = invoice({
+        inputs: {
+          billTo: "45 Invented Road",
+          lines: [
+            { description: "October maintenance", quantity: "1", rate: "1000.01", taxRate: "0" },
+          ],
+          gstRate: "0",
+          notes: "Pay within ten days.",
+        },
+      });
+      yield* LeadDocuments.make(scope, start);
+      yield* OwnerMoney.issue(people, { orgId, key: KinRecordKey.make("INV-1") });
+      const oldRender = rendered.at(-1)!.request;
+      const ws = yield* Workspace.KinWorkspace;
+      const root = yield* ws.root(orgId);
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.writeFileString(
+        `${root}/recipes/invoice/template.typ`,
+        STARTER_FILES["recipes/invoice/template.typ"]! + "\n// A different invoice layout\n",
+      );
+      yield* git(root, "add", "--", "recipes/invoice/template.typ");
+      yield* git(root, "commit", "-m", "Change the current layout");
+      assert.notStrictEqual(
+        (yield* ws.recipes(orgId)).find((recipe) => recipe.name === "invoice")?.commit,
+        oldRender.commit,
+      );
+
+      const records = yield* KinRecords.KinRecords;
+      const issued = (yield* records.get(orgId, "INV-1"))!;
+      const { row } = yield* records.create(orgId, OwnerWork.ownerWriter(people[0]!), {
+        list: "invoices",
+        originKey: "owner:next-example",
+        title: "November maintenance",
+        owner: { _tag: "person", personId: ownerId },
+        state: "open",
+        amount: { minor: 100001, currency: "INR" },
+        partyId: issued.partyId,
+      });
+      const request = {
+        title: "November maintenance",
+        entry: row.key,
+        sourceEventId: start.sourceEventId,
+        inputs: { billTo: "46 Invented Road" },
+        example: KinRecordKey.make("INV-1"),
+      };
+      yield* clearInvoiceDetails;
+      const blocked = yield* LeadDocuments.make(scope, request);
+      assert.strictEqual(blocked.recipe, "invoice");
+      assert.isEmpty(blocked.documents);
+      const sql = yield* SqlClient.SqlClient;
+      const [card] = yield* sql<{ id: string }>`SELECT widget_id AS id FROM kin_widgets
+        WHERE org_id = ${orgId} AND json_extract(state_json, '$.question') = 'Use the details from your last invoice?'`;
+      assert.isDefined(card);
+      yield* answerChange({
+        orgId,
+        widgetId: card!.id,
+        personId: ownerId,
+        confirmed: true,
+        via: "tap",
+        now: yield* Clock.currentTimeMillis,
+      });
+      assert.lengthOf((yield* LeadDocuments.make(scope, request)).documents, 1);
+      const draft = rendered.at(-1)!.request;
+      assert.deepStrictEqual(draft.inputs.lines, oldRender.inputs.lines);
+      assert.strictEqual(draft.inputs.notes, oldRender.inputs.notes);
+      assert.strictEqual(draft.inputs.billTo, "46 Invented Road");
+      assert.strictEqual(draft.commit, oldRender.commit);
+      assert.isNull(draft.inputs.number);
+
+      yield* OwnerMoney.issue(people, { orgId, key: row.key });
+      assert.strictEqual(rendered.at(-1)!.request.commit, oldRender.commit);
+      assert.deepStrictEqual(rendered.at(-1)!.request.inputs.lines, oldRender.inputs.lines);
+      const issuedMetadata = yield* sql<{ pinned: number; bank: string }>`SELECT
+        json_extract(outcome_json, '$.pinnedRecipe') AS pinned,
+        json_extract(outcome_json, '$.companyDetails.bank.accountNumber') AS bank
+        FROM kin_doc_jobs WHERE org_id = ${orgId} AND entry_record_id = ${row.recordId}
+          AND number IS NOT NULL AND outcome_json IS NOT NULL`;
+      assert.deepStrictEqual(issuedMetadata, [{ pinned: 1, bank: "000111222333" }]);
+      const refused = yield* Effect.flip(LeadDocuments.make(scope, request));
+      assert.include(refused.message, "The new invoice must still be a draft.");
+    }).pipe(Effect.provide(layer)),
   );
 
   it.effect("are made again in place when the entry is issued, carrying its number", () =>

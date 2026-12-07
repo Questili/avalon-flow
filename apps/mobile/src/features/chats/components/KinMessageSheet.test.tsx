@@ -1,0 +1,116 @@
+import type { ReactNode } from "react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+type Props = { readonly children?: ReactNode } & Record<string, unknown>;
+
+const { box, laidOut } = vi.hoisted(() => ({
+  box: ({ children }: { readonly children?: ReactNode }) => <div>{children}</div>,
+  // What the phone would measure: the top row, and each list's full content.
+  laidOut: { top: 0, content: 0 },
+}));
+
+vi.mock("react-native", async () => {
+  const { useEffect } = await import("react");
+  return {
+    Pressable: box,
+    ScrollView: ({ children, style, onContentSizeChange }: Props) => {
+      useEffect(() => (onContentSizeChange as (w: number, h: number) => void)(0, laidOut.content));
+      return (
+        <section data-height={(style as { height: number }).height}>
+          {children as ReactNode}
+        </section>
+      );
+    },
+    Text: box,
+    View: ({ children, onLayout }: Props) => {
+      useEffect(() => {
+        if (typeof onLayout === "function")
+          onLayout({ nativeEvent: { layout: { height: laidOut.top } } });
+      });
+      return <div>{children as ReactNode}</div>;
+    },
+    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 3.1 }),
+  };
+});
+vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../../../components/ui/AppText", () => ({
+  AppText: ({ children }: Props) => <p>{children}</p>,
+}));
+vi.mock("../../../components/ui/IconButton", () => ({
+  IconButton: ({ accessibilityLabel, onPress }: Props) => (
+    <button type="button" onClick={onPress as () => void}>
+      {String(accessibilityLabel)}
+    </button>
+  ),
+}));
+vi.mock("../../../components/ui/ListActionRow", () => ({
+  ListActionRow: ({ label }: Props) => <button type="button">{String(label)}</button>,
+}));
+vi.mock("../../../components/ui/ListSection", () => ({ ListSection: box }));
+vi.mock("../../../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: () => {} }));
+vi.mock("../../../native/SelectableMarkdownText", () => ({ SelectableMarkdownText: () => null }));
+vi.mock("./KinPlainSheet", () => ({ KinPlainSheet: box }));
+
+import { KinMessageSheet } from "./KinMessageSheet";
+
+const sheet = (body: string) =>
+  renderToStaticMarkup(
+    <KinMessageSheet
+      body={body}
+      markdownStyle={{} as never}
+      mine={new Set()}
+      onReact={null}
+      opens={[]}
+      onOpen={() => {}}
+      onClose={() => {}}
+    />,
+  );
+
+describe("a message's long-press sheet", () => {
+  it("has a Close and says, first, which message it acts on", () => {
+    const html = sheet("The matte proofs are\n\nat the north desk.");
+    expect(html).toContain(">Close</button>");
+    const excerpt = html.indexOf("The matte proofs are at the north desk.");
+    expect(excerpt).toBeGreaterThan(-1);
+    expect(excerpt).toBeLessThan(html.indexOf(">Copy<"));
+  });
+
+  it("keeps Close for a message with no words", () => {
+    expect(sheet("")).toContain(">Close</button>");
+  });
+
+  it("keeps the whole sheet, its top row and Android's padding too, within seven tenths of a large-text screen, and Close closes it", async () => {
+    laidOut.top = 160;
+    laidOut.content = 2400;
+    let closed = 0;
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <KinMessageSheet
+          body="The matte proofs are at the north desk."
+          markdownStyle={{} as never}
+          mine={new Set()}
+          onReact={() => {}}
+          opens={[]}
+          onOpen={() => {}}
+          onClose={() => (closed += 1)}
+        />,
+      ),
+    );
+    const list = Number(host.querySelector("section")!.dataset.height);
+    expect(list).toBeGreaterThan(0);
+    // The top row as measured, and on Android the 16 pt its plain sheet pads above it
+    // (`Platform.OS` is fixed per test run: T3_MOBILE_TEST_PLATFORM=android runs it as Android).
+    const padding = process.env.T3_MOBILE_TEST_PLATFORM === "android" ? 16 : 0;
+    expect(list + laidOut.top + padding).toBeLessThanOrEqual(844 * 0.7);
+    await act(async () =>
+      [...host.querySelectorAll("button")].find((each) => each.textContent === "Close")!.click(),
+    );
+    expect(closed).toBe(1);
+    await act(async () => root.unmount());
+  });
+});
