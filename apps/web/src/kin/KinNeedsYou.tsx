@@ -38,7 +38,6 @@ import { KinWaitsForFolds } from "./KinWaitsFor";
 import { KinReadProblem } from "./KinReadProblem";
 import { KinWorkSection } from "./KinWorkParts";
 import {
-  useKinAttention,
   useKinAttentionHandle,
   useKinAttentionRead,
   useKinInboxShown,
@@ -98,8 +97,8 @@ function useKinNeedsRows(
   // The first page until See all; then everything, the page standing in until it arrives. With
   // the open list these give only what was handled or set aside, which isn't in it.
   const paged = useKinAttentionRead(props, asked, true);
-  const fullRead = useKinAttention(props, asked && expanded);
-  const attentionRead = expanded && fullRead !== null ? fullRead : paged.value;
+  const full = useKinAttentionRead(props, asked && expanded);
+  const attentionRead = expanded && full.value !== null ? full.value : paged.value;
   const handler = useKinAttentionHandle(props);
   const reads = [work, due, openRead, paged];
   const problem = {
@@ -108,6 +107,21 @@ function useKinNeedsRows(
       for (const read of reads) if (read.state._tag !== "ready") read.retry();
     },
   };
+  // Reads some rows come from: until they are in, the list may be missing rows. Money kept from
+  // this viewer on purpose is no gap.
+  const sides = [
+    { state: money.state._tag === "refused" ? READY : money.state, retry: money.refresh },
+    { state: lists.state._tag === "refused" ? READY : lists.state, retry: lists.refresh },
+    { state: kinNeedsInboxState(inbox.state, environmentId), retry: held.retry },
+  ];
+  const part = {
+    state: kinReadFirst(sides.map((read) => read.state)),
+    retry: () => {
+      for (const read of sides) if (read.state._tag !== "ready") read.retry();
+    },
+  };
+  // See all asked for the whole list; until it comes, the first page stands in and says so.
+  const rest = expanded && full.value === null ? { state: full.state, retry: full.retry } : null;
   if (mine === null || open === null || attentionRead === null) return { problem, rows: null };
   const attentionNames = kinAttentionNames(names);
   const attention = kinAttention(attentionRead, {
@@ -175,8 +189,24 @@ function useKinNeedsRows(
       handler,
       expanded,
       setExpanded,
+      part,
+      rest,
     },
   };
+}
+
+const READY: KinReadState = { _tag: "ready" };
+
+/** The inbox as one more read rows come from: its failure is a gap, the host's own gates aren't. */
+function kinNeedsInboxState(
+  state: ReturnType<typeof useKinInbox>["state"],
+  environmentId: KinWorkTarget["environmentId"],
+): KinReadState {
+  if (state._tag === "ready")
+    return state.environmentId === environmentId ? READY : { _tag: "loading" };
+  if (state._tag === "loading" || state._tag === "offline") return state;
+  if (state._tag === "error") return { _tag: "failed" };
+  return READY;
 }
 
 /**
@@ -233,7 +263,26 @@ export function KinNeedsYou(
             attention={cut?.attention ?? []}
             needs={cut?.needs ?? []}
             total={cut?.total ?? 0}
-            empty={pane.empty}
+            // Nothing here is only true once every read rows come from is in.
+            empty={read.part.state._tag === "ready" ? pane.empty : null}
+            gaps={
+              <>
+                {read.rest === null ? null : (
+                  <KinReadProblem
+                    environmentId={props.environmentId}
+                    state={read.rest.state}
+                    words={pane.rest}
+                    onRetry={read.rest.retry}
+                  />
+                )}
+                <KinReadProblem
+                  environmentId={props.environmentId}
+                  state={read.part.state}
+                  words={pane.part}
+                  onRetry={read.part.retry}
+                />
+              </>
+            }
           />
         )}
       </KinReadProblem>
@@ -248,6 +297,8 @@ function KinNeedsBlock(
       readonly total: number;
       /** What an empty block says; null where it never shows empty. */
       readonly empty: string | null;
+      /** Where the list stands when some of it didn't come: under the rows. */
+      readonly gaps: React.ReactNode;
     },
 ) {
   const { environmentId, orgId, handler, total } = props;
@@ -331,6 +382,7 @@ function KinNeedsBlock(
           {shown.slice(lead).map(needRow)}
         </ul>
       )}
+      {props.gaps}
       {total === 0 ? null : (
         <KinAttentionNotListed lines={props.notListed} onOpen={openAttention} />
       )}

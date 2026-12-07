@@ -110,7 +110,9 @@ export function makeKinAttentionHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinAt
     const answered = useAtomValue(kinReads.answered(target));
     // A section's own or Tasks' facts are the open list's, where the host streams it.
     const open = useKinOpen(enabled && !paged ? target : null);
-    const retry = () => registry.refresh(atom);
+    // Until the host says whether it streams this there is no read yet: ask it again.
+    const retry = () =>
+      streamed === null ? registry.refresh(streamedAtom(target)) : registry.refresh(atom);
     if (state._tag !== "ready") return { value: null, state, retry };
     const shown = kinAttentionShown(state.value, new Set(answered));
     return { value: open == null ? shown : kinOpenAttention(shown, open), state, retry };
@@ -129,16 +131,17 @@ export function makeKinAttentionHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinAt
   function useKinOpenRead(target: KinScreenTarget | null) {
     const environmentId = target?.environmentId ?? null;
     const input = { orgId: target?.orgId ?? ("" as KinScreenTarget["orgId"]) };
-    const streamed = useAtomValue(
-      environmentId === null ? noStreamedAtom : kinClient.openStreamed({ environmentId, input }),
-    );
+    const servesAtom =
+      environmentId === null ? noStreamedAtom : kinClient.openStreamed({ environmentId, input });
+    const streamed = useAtomValue(servesAtom);
     const liveAtom =
       environmentId !== null && streamed === true
         ? kinClient.openLive({ environmentId, input })
         : noOpenAtom;
     const live = useAtomValue(liveAtom);
     const answered = useAtomValue(target === null ? noAnsweredAtom : kinReads.answered(target));
-    const retry = () => registry.refresh(liveAtom);
+    const retry = () =>
+      streamed === null ? registry.refresh(servesAtom) : registry.refresh(liveAtom);
     if (target === null || streamed === false)
       return { value: undefined, state: { _tag: "ready" } as const, retry };
     const read = Option.getOrNull(AsyncResult.value(live));

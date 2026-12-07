@@ -103,18 +103,23 @@ export function kinRefreshTriggers(
    */
   const serves = Atom.family((key: string) => {
     const [environmentId, orgId, name] = parse(key);
-    return Atom.make((get) => {
-      const result = get(revisions({ environmentId, input: { orgId } }));
-      const failed = AsyncResult.isFailure(result);
-      const held = failed ? null : AsyncResult.getOrElse(result, () => null);
-      // No revisions ever read: the reads that follow moves are all there is.
-      const answer =
-        held !== null
-          ? (held.streams ?? []).includes(name)
-          : (said.get(key) ?? (failed ? false : null));
-      if (answer !== null) said.set(key, answer);
-      return answer;
-    }).pipe(Atom.withLabel(`${KIN_REFRESHES_LABEL}:serves:${name}:${environmentId}`));
+    const source = revisions({ environmentId, input: { orgId } });
+    // Refreshing it asks the host again, so a Try again while it hasn't said reaches the read.
+    return Atom.readable(
+      (get) => {
+        const result = get(source);
+        const failed = AsyncResult.isFailure(result);
+        const held = failed ? null : AsyncResult.getOrElse(result, () => null);
+        // No revisions ever read: the reads that follow moves are all there is.
+        const answer =
+          held !== null
+            ? (held.streams ?? []).includes(name)
+            : (said.get(key) ?? (failed ? false : null));
+        if (answer !== null) said.set(key, answer);
+        return answer;
+      },
+      (refresh) => refresh(source),
+    ).pipe(Atom.withLabel(`${KIN_REFRESHES_LABEL}:serves:${name}:${environmentId}`));
   });
   const hasTopic = Atom.family((key: string) => {
     const [environmentId, orgId, topic] = parse(key);

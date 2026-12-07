@@ -1,3 +1,4 @@
+import type { KinReadState } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinWorkListsMoved } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -26,8 +27,13 @@ export function KinToday(props: KinWorkTarget & { readonly fallback: React.React
     ready ? directory.names.me : null,
     ready && !state.stale ? kinWorkListsMoved(state.live, ["work"]) : null,
   );
-  if (state._tag === "refused") return props.fallback;
+  // Someone the host keeps from Work gets the fallback; a device whose sign-in can't read it is told.
+  if (state._tag === "refused" && state.device !== true) return props.fallback;
   const params = { environmentId, orgId };
+  // A held Work that can't be brought up to date can't start your due tasks' first read: that
+  // waits on Work, so Work's failure shows and its Try again is the one that helps.
+  const blocked = ready && state.stale && mine.records === null;
+  const workState: KinReadState = !ready ? state : blocked ? { _tag: "failed" } : { _tag: "ready" };
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 px-6 py-8">
       <KinNeedsYou
@@ -35,9 +41,9 @@ export function KinToday(props: KinWorkTarget & { readonly fallback: React.React
         orgId={orgId}
         directory={directory}
         // Nothing else is read until Work is.
-        mine={ready ? mine : WAITING_FOR_WORK}
+        mine={ready && !blocked ? mine : WAITING_FOR_WORK}
         work={{
-          state: ready ? { _tag: "ready" } : state,
+          state: workState,
           retry: () => {
             retryKinAccess(environmentId);
             appAtomRegistry.refresh(kinWorkLiveAtom({ environmentId, orgId }));

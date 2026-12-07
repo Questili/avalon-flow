@@ -57,6 +57,15 @@ const fixture = vi.hoisted(() => {
     dueAnswers: [] as Array<unknown>,
     dueReads: 0,
     accessRetries: 0,
+    /** Money kept from this viewer by default: no row, and no gap. */
+    money: { _tag: "refused" } as unknown,
+    lists: { _tag: "ready", value: { lists: [] } } as unknown,
+    sideRefreshes: 0,
+    /** The whole list See all asks for. */
+    full: { value: null, state: { _tag: "loading" } } as { value: unknown; state: unknown },
+    fullRetries: 0,
+    /** The host's count past the first page; See all shows once there is more. */
+    outline: undefined as unknown,
   };
 });
 // Where Work's own read stands for KinToday, which Try again moves on.
@@ -135,17 +144,40 @@ vi.mock(import("./useKinHost"), async (importOriginal) => ({
 }));
 vi.mock(import("./useKinMoney"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useKinMoneySummary: (() => ({ state: { _tag: "loading" } })) as never,
-  useKinLists: (() => ({ state: { _tag: "loading" } })) as never,
+  useKinMoneySummary: (() => ({
+    state: fixture.money,
+    refresh: () => {
+      fixture.sideRefreshes += 1;
+    },
+  })) as never,
+  useKinLists: (() => ({
+    state: fixture.lists,
+    refresh: () => {
+      fixture.sideRefreshes += 1;
+    },
+  })) as never,
 }));
 vi.mock(import("./useKinAttention"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinAttention: (() => null) as never,
-  useKinAttentionRead: (() => ({
-    value: { asOf: "2026-11-20T06:00:00.000Z", total: 0, facts: [] },
-    state: { _tag: "ready" },
-    retry: () => {},
-  })) as never,
+  useKinAttentionRead: ((_target: unknown, _enabled: boolean, paged?: boolean) =>
+    paged === true
+      ? {
+          value: {
+            asOf: "2026-11-20T06:00:00.000Z",
+            total: 0,
+            facts: [],
+            ...(fixture.outline === undefined ? {} : { outline: fixture.outline }),
+          },
+          state: { _tag: "ready" },
+          retry: () => {},
+        }
+      : {
+          ...fixture.full,
+          retry: () => {
+            fixture.fullRetries += 1;
+          },
+        }) as never,
   useKinAttentionHandle: (() => ({})) as never,
   // A host that doesn't stream the open list: the pane composes its rows as before.
   useKinOpenRead: (() => ({
@@ -169,6 +201,21 @@ import { useKinMyDueTasks } from "./useKinPlaces";
 const env = EnvironmentId.make("env-ambermill");
 const org = KinOrgId.make("org-ambermill");
 const ready = { records: [], state: { _tag: "ready" }, retry: () => {} } as const;
+const waitingAtFirst = [...fixture.waiting];
+
+const setup = (change: Partial<typeof fixture> = {}) => {
+  Object.assign(fixture, {
+    waiting: [...waitingAtFirst],
+    money: { _tag: "refused" },
+    lists: { _tag: "ready", value: { lists: [] } },
+    sideRefreshes: 0,
+    full: { value: null, state: { _tag: "loading" } },
+    fullRetries: 0,
+    accessRetries: 0,
+    outline: undefined,
+    ...change,
+  });
+};
 
 const needsYou = (mine: Parameters<typeof KinNeedsYou>[0]["mine"] = ready) => (
   <KinNeedsYou
@@ -318,5 +365,72 @@ describe("The opening screen before Work answers", () => {
       <KinToday environmentId={env} orgId={org} fallback={<p>No chat open</p>} />,
     );
     await expect.element(page.getByText("No chat open")).toBeVisible();
+  });
+});
+
+describe("Needs you when only part of it is in", () => {
+  it("says See all couldn't bring the rest, keeps the first rows, and Try again reads the rest", async () => {
+    setup({
+      outline: { open: 9, money: 0, moneyUrgent: false },
+      full: { value: null, state: { _tag: "failed", cause: new Error("socket closed") } },
+    });
+    await using _screen = await render(needsYou());
+    await userEvent.click(page.getByRole("button", { name: /See all/ }));
+    await expect
+      .element(
+        page.getByText(
+          "Only the first few are shown. Couldn't load the rest. Check your connection to the server and try again.",
+        ),
+      )
+      .toBeVisible();
+    await expect.element(page.getByText("Approve this post?")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    expect(fixture.fullRetries).toBe(1);
+  });
+
+  it("doesn't say nothing needs attention while a read its rows come from failed", async () => {
+    setup({ waiting: [], money: { _tag: "failed", cause: new Error("socket closed") } });
+    await using _screen = await render(needsYou());
+    await expect
+      .element(
+        page.getByText(
+          "Some of this didn't load, so items may be missing. Check your connection to the server and try again.",
+        ),
+      )
+      .toBeVisible();
+    await expect
+      .element(page.getByText("Nothing needs attention right now."))
+      .not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    expect(fixture.sideRefreshes).toBe(1);
+  });
+
+  it("says nothing needs attention when money is only kept from this viewer", async () => {
+    setup({ waiting: [] });
+    await using _screen = await render(needsYou());
+    await expect.element(page.getByText("Nothing needs attention right now.")).toBeVisible();
+  });
+});
+
+describe("The opening screen when Work can't be read", () => {
+  it("tells a device whose sign-in can't read Work so, instead of the fallback", async () => {
+    setup();
+    work.set({ _tag: "refused", device: true });
+    await using _screen = await render(
+      <KinToday environmentId={env} orgId={org} fallback={<p>No chat open</p>} />,
+    );
+    await expect.element(page.getByText("This device isn't allowed to see this.")).toBeVisible();
+    await expect.element(page.getByText("No chat open")).not.toBeInTheDocument();
+  });
+
+  it("says Work didn't load when a held Work can't start your tasks' read, and Try again reads Work", async () => {
+    setup();
+    work.set({ _tag: "ready", live: {}, stale: true });
+    await using _screen = await render(
+      <KinToday environmentId={env} orgId={org} fallback={<p>No chat open</p>} />,
+    );
+    await expect.element(page.getByText(/^Couldn't load what needs attention\./)).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    expect(fixture.accessRetries).toBe(1);
   });
 });
