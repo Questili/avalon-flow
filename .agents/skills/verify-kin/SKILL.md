@@ -10,6 +10,35 @@ this checkout's `.t3/kin-verify/<instance>/`: never the live `~/.t3/userdata`, n
 never real mail. Output is short and stable; every error says what to do next; every command can
 be run again.
 
+## Verify a change: one command
+
+```bash
+node scripts/kin-verify.ts verify <scenario>… [--fresh] [--down]
+node scripts/kin-verify.ts verify edited-mail-reaches-agent comment-push-lands   # names in scripts/
+```
+
+It runs `up`, restarts the people's browsers under a wire recorder, runs each scenario script and
+prints `PASS`/`FAIL <name> <seconds>: <line>` per scenario, any `known` product bug, and the
+evidence folder: `.t3/kin-verify/<instance>/evidence/<time>/` with each scenario's log and kept
+outputs, `wire.jsonl` (every WebSocket frame and HTTP response of every person's browser and RPC
+connection, with bytes and the RPC it belongs to), `wire-summary.md` (bytes per person per kind),
+`mail-sent.json`, `push-sent.json` and `result.json`. Exit status is 0 only if all passed. A cold
+`--fresh` run of the five scenarios below takes about five minutes with no model and no window.
+
+Write the scenario first, watch it fail on the unfixed code, then make it pass. A scenario is a
+short bash script from `scripts/lib.sh` (below): act as the people, then assert on what each one
+sees (`web snapshot`), what left the building (`mail sent --json`, `push sent --json`, `push tap`),
+what the agent was told (`prompt wait`) and what the database holds (`expect_row`,
+`expect_no_row`). Use `$RUN` in every name so it can run again on the same instance.
+
+| Scenario                    | Proves                                                                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `edited-mail-reaches-agent` | the owner edits a mail card and sends it: the edited body goes out and the agent's next turn quotes it                          |
+| `dismiss-all-mine`          | dismiss all closes the caller's questions live on their open page and tells the agent; a teammate's stays; a repeat clears none |
+| `question-in-own-words`     | a question without choices is a words card; an empty answer can't be sent; the words reach the agent                            |
+| `owner-devices`             | the owner's own device is current and kept; another is removed and cut off; chat-only and teammate sessions are refused         |
+| `comment-push-lands`        | a comment on Zoya's task rings her phone once with the comment; the phone's own tap handler opens the task                      |
+
 ## Start, check, stop
 
 ```bash
@@ -65,7 +94,20 @@ kv mail deliver --to hello@ambermill.example --from "Anita <anita@orbitdental.ex
 kv clock set "mon 09:01"                              # now moves forward to then, company zone
 kv clock advance 3d                                   # now moves 3 days forward; nothing restarts
 kv db "select key, state from kin_records where register_id = 'invoices'"
+kv mail sent --json                                    # every sent mail with its body
+kv push sent --json                                    # each push: whose device, banner, deepLink, landing
+kv push tap last --to zoya                             # the phone app's own tap handler: the screens it opens
+kv prompt wait "Edited words" --timeout 60             # the agent prompt lines that hold the text
+kv device add phone2                                   # the owner's next device via the host's `t3 pair`
+kv device add chat1 --scope kin:chat                   # a narrower pairing; then `kv as chat1 rpc …`
 ```
+
+- Pushes never leave the machine: the server writes what it would send to APNs or FCM to
+  `kin-push-capture.jsonl`. `push tap` feeds one through `kinPushPayload.ts`'s
+  `kinNotificationRoute`, the function the phone runs on a tap, so a landing is proven by a push,
+  not by opening the link. It doesn't render the phone's screen; that still needs `test-t3-mobile`.
+- Task news waits a minute to batch: `kv clock advance 2m` (`flush_news` in `lib.sh`) sends it.
+- The scripted agent keeps every prompt it is sent (`up` turns this on); `prompt wait` reads them.
 
 - Each person has their own headless Chrome, signed in the way they would sign in (pairing link
   for the owner, an invite link for others). It stays open between commands, so a page you opened
@@ -146,8 +188,9 @@ bash .agents/skills/verify-kin/scripts/relay-owner-to-member.sh   # one, on the 
 `node scripts/kin-release-check.ts` runs all ten with the models, property tests and UI fuzz before a release ([Releasing Kin](../../../docs/operations/kin-release.md)).
 
 A script that sees a known product bug prints a `known` line on stderr instead of passing
-silently. Write a new script from `lib.sh`: `kv`, `fail`, `pass`, `expect_in`, `expect_not_in`,
-`sent_count`, `card_id`. Assert on what a person sees (snapshot text) or what left the building
+silently. Write a new script from `lib.sh`: `kv`, `fail`, `pass`, `known`, `expect_in`, `expect_not_in`,
+`expect_row`, `expect_no_row`, `rows`, `keep` (saves an output into the evidence folder),
+`flush_news`, `sent_count`, `card_id`. Assert on what a person sees (snapshot text) or what left the building
 (mail), and add a negative check (someone who must not see it). Before trusting a new script,
 break the behaviour in the product, watch it fail, and revert.
 

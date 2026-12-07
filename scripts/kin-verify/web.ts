@@ -21,6 +21,7 @@ import {
   stopTree,
   writeState,
 } from "./instance.ts";
+import { attachedMarker, evidenceDir } from "./evidence.ts";
 import { VerifyError } from "./rpc.ts";
 
 /** Newest-first paths `<dir>/<child>/<grandchild>/<binary>`: Chrome caches nest by version, then platform. */
@@ -60,7 +61,7 @@ export function chromePath(): string {
   );
 }
 
-const profileOf = (instance: Instance, person: string) =>
+export const profileOf = (instance: Instance, person: string) =>
   NodePath.join(instance.meta, "chrome", person);
 
 /** The person's own Chrome: started once, left running between commands, stopped by `down`. */
@@ -196,6 +197,17 @@ async function livePage(instance: Instance, person: string): Promise<Page> {
   return page;
 }
 
+/** In a `verify` run, the page loads only once the wire recorder hears this Chrome. */
+async function recorderListening(instance: Instance, person: string) {
+  const pid = readState(instance)?.chrome?.[person];
+  if (evidenceDir() === undefined || pid === undefined) return;
+  for (let waited = 0; waited < 10_000; waited += 100) {
+    if (NodeFS.existsSync(attachedMarker(person, pid))) return;
+    await sleep(100);
+  }
+  throw new VerifyError(`the wire recorder never attached to ${person}'s browser`);
+}
+
 /**
  * Connects to the person's Chrome, signing it in the way that person would on first use: the
  * owner opens a pairing link, anyone else an invite link made for their existing person.
@@ -214,6 +226,7 @@ export async function openWeb(
     await stopTree(readState(instance)?.chrome?.[person]);
     return livePage(instance, person);
   });
+  await recorderListening(instance, person);
   const base = `${state.web}/kin/${seed.environmentId}/${ORG}`;
   const signedIn = NodePath.join(profileOf(instance, person), "kin-verify-signed-in");
   if (!NodeFS.existsSync(signedIn) || NodeFS.readFileSync(signedIn, "utf8") !== state.web) {

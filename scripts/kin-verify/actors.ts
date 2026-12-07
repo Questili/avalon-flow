@@ -97,7 +97,9 @@ export async function deviceInvite(instance: Instance, person: string): Promise<
 }
 
 export async function rpcAs(instance: Instance, person: string): Promise<RpcConnection> {
-  if (person === "owner") return RpcConnection.open(originOf(instance), await ownerToken(instance));
+  const who = `${person} (rpc)`;
+  if (person === "owner")
+    return RpcConnection.open(originOf(instance), await ownerToken(instance), who);
   const token = readSession(instance, person);
   if (token === undefined) {
     personIdOf(instance, person);
@@ -107,9 +109,9 @@ export async function rpcAs(instance: Instance, person: string): Promise<RpcConn
       `kin-verify ${person}`,
     );
     writeSession(instance, person, accepted.accessToken);
-    return RpcConnection.open(originOf(instance), accepted.accessToken);
+    return RpcConnection.open(originOf(instance), accepted.accessToken, who);
   }
-  return RpcConnection.open(originOf(instance), token);
+  return RpcConnection.open(originOf(instance), token, who);
 }
 
 interface ChatSummary {

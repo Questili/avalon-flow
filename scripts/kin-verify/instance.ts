@@ -367,6 +367,7 @@ export function mintPairing(
   instance: Instance,
   label: string,
   replay?: ReplayProcess,
+  scopes: ReadonlyArray<string> = [],
 ): { token: string; url: string } {
   const args = [
     "src/bin.ts",
@@ -377,6 +378,7 @@ export function mintPairing(
     label,
     "--ttl",
     "10m",
+    ...scopes.flatMap((scope) => ["--scope", scope]),
   ];
   const out = NodeChildProcess.spawnSync(
     replay === undefined ? process.execPath : "/usr/bin/sandbox-exec",
