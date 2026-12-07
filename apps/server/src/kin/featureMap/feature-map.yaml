@@ -446,9 +446,8 @@ features:
     synonyms: [Add an agent, Add a Dispatch agent]
     tab: chats
     web: [home, menu:New, dialog:New agent]
-    phone: [SettingsKin, KinAgents, KinLeadForm]
     form: true
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     proof:
       - apps/server/src/kin/lead/KinLeadProvision.test.ts
       - apps/server/src/kin/lead/WakeupRunner.test.ts
@@ -458,8 +457,7 @@ features:
     name: What Avalon Flow remembers
     tab: chats
     web: [settings, section:Memory]
-    phone: [tab:chats, KinMemory]
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
       On the phone it opens from its row on Chats and from a link in a chat; Settings says memory
       is set up on the computer.
@@ -474,8 +472,7 @@ features:
     synonyms: [Reminders, Recurring runs, Pause a reminder]
     tab: chats
     web: [scheduled, button:Pause]
-    phone: [tab:chats, KinScheduled, KinScheduledItem]
-    roles: { owner: both, co_owner: both, lead: both, member: both }
+    roles: { owner: web, co_owner: web, lead: web, member: web }
     note: >-
       The sidebar's Scheduled lists Mine, and Everyone's for the owner and co-owners, with today's
       agent runs used of the cap. An item opens in a sheet with its words and last five runs; its
@@ -492,8 +489,7 @@ features:
     synonyms: [Standing rules]
     tab: settings
     web: [settings, section:Standing rules]
-    phone: [SettingsKin, KinRules]
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
       The owner and co-owners can open Standing rules from their own paired device. Co-owners with
       an older link need to link their device again. Also in the web command palette. The rules
@@ -832,9 +828,8 @@ features:
     name: A spending budget
     tab: money
     web: [money, menu:Add, dialog:Set a budget]
-    phone: [tab:money, menu:Add, KinBudget]
     form: true
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     tools: [budget_set]
     proof: [packages/client-runtime/src/kin/kinBudget.test.ts]
 
@@ -842,9 +837,8 @@ features:
     name: A goal
     tab: money
     web: [money, menu:Add, sheet:Goal]
-    phone: [tab:money, menu:Add, KinGoalForm]
     form: true
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     proof: [.agents/skills/verify-kin/scripts/owner-money-forms.sh]
 
   - id: subscriptions
@@ -1051,8 +1045,7 @@ features:
     name: Bring clients, contacts and deals in from a file
     tab: clients
     web: [clients, menu:Add, "?open"]
-    phone: [tab:clients, button:Import a file, KinImport]
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
       A CSV from a spreadsheet or another CRM: Avalon Flow proposes where each column goes, matches clients
       by contact email, web domain, then name, and asks about close names and unknown stages before
@@ -1082,7 +1075,6 @@ features:
     name: The company's deal stages
     tab: settings
     web: [settings, section:Deals]
-    phone: [KinDealStages]
     roles: { owner: web, co_owner: web, lead: web, member: web }
     note: >-
       The owner and co-owners rename, reorder, add and remove stages; removing one with open deals
@@ -1096,8 +1088,7 @@ features:
     name: We run deals, the switch that hides Deals everywhere
     tab: settings
     web: [settings, section:Deals]
-    phone: [SettingsKin, KinDealStages]
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     tools: [company_sections]
     note: >-
       Off hides the Deals tab, deals on client and project pages, New deal, deal search hits,
@@ -1122,8 +1113,7 @@ features:
       - Turn off the Money section
     tab: settings
     web: [settings, section:Sections]
-    phone: [SettingsKin, KinSections]
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
       One row per section with its switch; a section another holds off says why and cannot be
       switched there. Clients takes the company's own name and singular, and Use Avalon Flow's name puts it
@@ -1307,9 +1297,8 @@ features:
     synonyms: [Change who can see a list]
     tab: docs
     web: [docs, "?list", dialog:List settings, button:The team works on this list]
-    phone: [tab:docs, KinList, KinListSettings]
     form: true
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
       Avalon Flow's own money lists (invoices, expenses, receipts, quotes) are set up on the web only.
     proof:
@@ -1337,9 +1326,8 @@ features:
     synonyms: [Set the country, Set the company country]
     tab: settings
     web: [settings, section:Company details]
-    phone: [SettingsKin, KinCompany]
     form: true
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     tools: [company_profile]
     note: >-
       The phone reads one screen (legal name and address, tax, bank, time zone, Stop all agents)
@@ -1371,9 +1359,8 @@ features:
         section:What agents do with company mail,
         dialog:Add bank alert address,
       ]
-    phone: [SettingsKin, KinCompany, KinBankSenderAdd]
     form: true
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
       Lists, with the count in the heading, every bank alert address Avalon Flow counts, is waiting on the owner for in chat, or declined,
       with its bank, approved account endings, recorded and held counts, and who decided and when.
@@ -1394,9 +1381,8 @@ features:
         section:What agents do with company mail,
         dialog:Add a billing sender,
       ]
-    phone: [SettingsKin, KinCompany, KinBillSenderAdd]
     form: true
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
       Every address whose mailed bills Avalon Flow may read, its count in the heading, in three groups:
       Waiting for you (Approve, Decline), Reading bills (Remove) and Not reading (Add back, folded
@@ -1417,8 +1403,7 @@ features:
     name: Developer mode, what Avalon Flow's rules stopped and why a reply, notification or scheduled run didn't happen
     tab: settings
     web: [settings, section:Developer]
-    phone: [SettingsKin, KinDeveloper]
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
       Off until turned on per device. The web opens it from a corner marker, the palette, its shortcut
       and a hint beside a reply; the phone from Settings and a reply's or message's long-press sheet.
@@ -1431,8 +1416,7 @@ features:
     name: Avalon Flow's computer, its space and backups, what stops agents now, and the fixes
     tab: settings
     web: [settings, section:Avalon Flow's computer]
-    phone: [SettingsKin, KinHost]
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     tools: [kin_computer]
     note: >-
       Status first: each area (memory, backups, space, last restart, AI account plans, agents,
@@ -1517,9 +1501,8 @@ features:
     synonyms: [Add a check-in, Pause a check-in, Pause the afternoon check-in, Change the check-in]
     tab: settings
     web: [settings, section:Check-ins, sheet:Add check-in]
-    phone: [SettingsKin, section:Briefs, KinCheckInForm]
     form: true
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
       Settings is a modal, so on web the form opens as a dialog over it; on the phone, a sheet.
       On the web a row's ⋯ menu (or a right-click) holds Run now, Edit… and Remove…, so Run now
@@ -1539,9 +1522,8 @@ features:
     name: Your briefs, when the morning brief, afternoon check-in and evening summary come
     tab: settings
     web: [settings, section:Briefs, dialog:Morning brief]
-    phone: [SettingsKin, section:Briefs, KinBriefForm]
     form: true
-    roles: { owner: both, co_owner: none, lead: none, member: none }
+    roles: { owner: web, co_owner: none, lead: none, member: none }
     note: >-
       Under You, for the person the briefs are sent to (today the owner): the morning brief's days
       and time, and the afternoon check-in's and evening summary's time and on or off. These are the
@@ -1558,8 +1540,7 @@ features:
     name: Avalon Flow keeps watch, the line on a watched record and What Avalon Flow checked
     tab: settings
     web: [settings, section:What Avalon Flow checked]
-    phone: [SettingsKin, KinWatchLog]
-    roles: { owner: both, co_owner: both, lead: both, member: both }
+    roles: { owner: web, co_owner: web, lead: web, member: web }
     note: >-
       The line sits under a watched record's header (invoices and other entries, tasks, clients,
       deals, docs) with Look now, Stop watching or Watch again, and opens the log too. A teammate
@@ -1576,7 +1557,6 @@ features:
     name: Mail and tool connections
     tab: settings
     web: [settings, section:Connections]
-    phone: [KinConnections, KinConnection]
     roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
       Set up on the computer. The phone's Settings says so; its Connections screens open only
@@ -1591,8 +1571,7 @@ features:
     tab: settings
     web:
       [settings, section:Connections, section:What agents do with company mail, section:Mail rules]
-    phone: [SettingsKin, KinMailRules, KinMailRule]
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     tools: [mail_rule]
     note: >-
       A lead proposes a rule as a card in the asker's direct chat; only that person's Turn on makes
@@ -1612,8 +1591,7 @@ features:
     synonyms: [Connect a mailbox, Add a mailbox]
     tab: settings
     web: [settings, section:Connections, section:Your own mail]
-    phone: [SettingsKin, KinMyMailbox]
-    roles: { owner: both, co_owner: both, lead: both, member: both }
+    roles: { owner: web, co_owner: web, lead: web, member: web }
     note: >-
       Anyone connects their own Google or Microsoft mail; the sales agent drafts their due
       follow-ups from it in their own chat, and only they confirm a send. The owner level sees
@@ -1627,7 +1605,6 @@ features:
     name: Social accounts, our own and each client's
     tab: settings
     web: [settings, section:Connections, section:Social accounts]
-    phone: [KinConnections, KinConnectionService]
     roles: { owner: web, co_owner: web, lead: none, member: none }
     note: One key per group, limited to one profile at the service; a broken connection says why.
     proof:
@@ -1639,8 +1616,7 @@ features:
     name: A picture service and its monthly limit
     tab: settings
     web: [settings, section:Connections, section:Pictures]
-    phone: [SettingsKin, KinConnections, KinConnectionService]
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     note: One key, kept on the host and never shown again; the count is kept with No limit too.
     proof:
       - apps/server/src/kin/pictures/KinPictures.test.ts
@@ -1651,7 +1627,6 @@ features:
     name: Connect social accounts with a profile key
     tab: settings
     web: [settings, section:Connections, section:Social accounts, dialog:Connect social accounts]
-    phone: [KinConnections, KinConnectionService, KinSocialConnect]
     form: true
     roles: { owner: web, co_owner: web, lead: none, member: none }
     proof:
@@ -1662,7 +1637,6 @@ features:
     name: Send a connect link for an account
     tab: settings
     web: [settings, section:Connections, section:Social accounts, button:Send a connect link]
-    phone: [KinConnections, KinConnectionService, KinSocialLink]
     roles: { owner: web, co_owner: web, lead: none, member: none }
     proof: [apps/server/src/kin/social/Social.test.ts]
 
@@ -1671,7 +1645,6 @@ features:
     synonyms: [Connect a mailbox, Add a mailbox]
     tab: settings
     web: [settings, section:Connections, section:Company mail, button:Add company mail]
-    phone: [KinConnections, KinConnectionAdd]
     roles: { owner: web, co_owner: web, lead: none, member: none }
     proof:
       - apps/web/src/kin/KinConnections.browser.test.tsx
@@ -1690,7 +1663,6 @@ features:
     name: Rename a connection, change its key or note
     tab: settings
     web: [settings, section:Connections, dialog:Rename service]
-    phone: [KinConnections, KinConnection, KinConnectionEdit]
     form: true
     roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
@@ -1702,7 +1674,6 @@ features:
     name: Connect GitHub as the owner, and see who agents work as
     tab: settings
     web: [settings, section:Connections, dialog:Connect GitHub]
-    phone: [KinConnections, KinConnectionService, KinGitHubConnect]
     form: true
     roles: { owner: web, co_owner: web, lead: none, member: none }
     tools: [kin_connection_offer]
@@ -1819,9 +1790,8 @@ features:
     synonyms: [Add a teammate, Invite a teammate]
     tab: settings
     web: [settings, section:Team, dialog:Add teammate]
-    phone: [SettingsKin, KinTeam, KinInvite]
     form: true
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
       It asks the name; what the new person will see (Money, Clients, Docs) starts at the usual
       and sits behind More, whose line says it. The owner or a co-owner can change it there; it is
@@ -2108,7 +2078,6 @@ features:
 unlisted:
   "rpc:kin.asks.dismissAll": Served; the bulk dismiss control is not wired in either client yet.
   "tool:kin_place": Reads paths across this whole map, not one feature in it.
-  "phone:KinCompanyChats": Landing for a retired approval notification; opens Chats for that company.
   "web:numbers": Old address; Numbers left the app, and it opens Avalon Flow's home.
   "rpc:kin.numbers.list": Served; Numbers has no screen, and agents read numbers through their tools.
   "rpc:kin.numbers.values": Served; Numbers has no screen, and agents read values through their tools.

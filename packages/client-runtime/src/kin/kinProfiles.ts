@@ -481,17 +481,6 @@ export const KIN_COMPANY_CHAT_COPY = {
   failed: "Couldn't change the company chat.",
 } as const;
 
-/** "Chief of staff", or "Off" when there is none or it was retired. */
-export function kinTeamAgentLabel(
-  leads: ReadonlyArray<KinLeadProfile>,
-  teamAgentId: string | null | undefined,
-): string {
-  return (
-    leads.find((lead) => lead.agentId === teamAgentId && lead.retired === undefined)?.name ??
-    KIN_TEAM_AGENT_COPY.off
-  );
-}
-
 /** The seed an avatar of this person carries, wherever it shows. */
 export const kinPersonSeed = (personId: string) => `person:${personId}`;
 

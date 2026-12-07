@@ -3,13 +3,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_PROFILE_COPY } from "@t3tools/client-runtime/kin/kinProfiles";
-import { KIN_MY_MAILBOX_COPY } from "@t3tools/client-runtime/kin/kinConnections";
 import {
   KIN_NOTIFICATIONS_OPENS,
   KIN_SET_UP_ON_COMPUTER,
   KIN_SETTINGS_PAGE_TITLES,
   kinPhoneSettingsRows,
-  type KinPhoneSettingsRow,
 } from "@t3tools/client-runtime/kin/kinNavigation";
 import { Atom } from "effect/reactivity";
 import { View } from "react-native";
@@ -24,12 +22,7 @@ import { SettingsRow } from "../settings/components/SettingsRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { useSettingsPageBack } from "../settings/useSettingsPageBack";
 import { useKinTab, kinTabFoot } from "./components/KinTab";
-import { KinBriefsSection } from "./KinBriefs";
-import { KinDeveloperSettings } from "./KinDeveloperScreen";
-import { KinMailRulesSettingsRow } from "./connections/KinMailRules";
-import { KinRulesSettingsRow } from "./KinRulesScreen";
 import { KinChatsSettleRows } from "./KinChatsSettleRows";
-import { kinClient } from "./state/kinClient";
 import { KinQuietHoursRows } from "./KinQuietHoursRows";
 import { useKinIsHome } from "./state/kinHome";
 import { openKinNotificationSettings } from "./notifications/installKinNotifications";
@@ -47,43 +40,6 @@ const noSessionAtom = Atom.make(null);
  * and one line says so; This phone holds the computers, other teams and each team's way out.
  * Drawn as a tab of the Kin home, or as a pushed page where there is no dock.
  */
-const COMPANY_ROWS: Partial<
-  Record<
-    KinPhoneSettingsRow,
-    {
-      readonly icon:
-        | "person.2"
-        | "robot"
-        | "doc.text"
-        | "square.grid.2x2"
-        | "chart.bar.xaxis"
-        | "eye"
-        | "server.rack";
-      readonly route:
-        | "KinTeam"
-        | "KinAgents"
-        | "KinCompany"
-        | "KinSections"
-        | "KinDealStages"
-        | "KinWatchLog"
-        | "KinHost";
-      readonly title: string;
-    }
-  >
-> = {
-  team: { icon: "person.2", route: "KinTeam", title: KIN_SETTINGS_PAGE_TITLES.team },
-  agents: { icon: "robot", route: "KinAgents", title: KIN_SETTINGS_PAGE_TITLES.agents },
-  company: { icon: "doc.text", route: "KinCompany", title: KIN_SETTINGS_PAGE_TITLES.company },
-  sections: {
-    icon: "square.grid.2x2",
-    route: "KinSections",
-    title: KIN_SETTINGS_PAGE_TITLES.sections,
-  },
-  deals: { icon: "chart.bar.xaxis", route: "KinDealStages", title: KIN_SETTINGS_PAGE_TITLES.deals },
-  watches: { icon: "eye", route: "KinWatchLog", title: KIN_SETTINGS_PAGE_TITLES.watches },
-  host: { icon: "server.rack", route: "KinHost", title: KIN_SETTINGS_PAGE_TITLES.host },
-};
-
 export function useKinSettingsOverride() {
   return useKinIsHome() ? <KinSettings /> : undefined;
 }
@@ -122,14 +78,7 @@ export function KinSettings(props: {
     host._tag === "host" && orgId !== null && ownerLevel
       ? { environmentId: host.environmentId, orgId }
       : null;
-  // The owner and co-owners, as the host gates `kin.memory.saveRules`.
-  const rules = useAtomValue(
-    kinClient.memorySaveRules.permissionAtom(host._tag === "host" ? host.environmentId : null),
-  );
-  const rows = kinPhoneSettingsRows({ ownerLevel: company !== null, rules });
-  // What Kin checked is everyone's: a teammate's holds the watches on their own things.
-  const here =
-    host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
+  const rows = kinPhoneSettingsRows({ ownerLevel: company !== null });
   const { environments } = useEnvironments();
   const hostComputer =
     host._tag === "host"
@@ -191,21 +140,6 @@ export function KinSettings(props: {
                       onPress={() => void openKinNotificationSettings()}
                     />
                   );
-                case "mailbox":
-                  return host._tag !== "host" || orgId === null ? null : (
-                    <SettingsRow
-                      labelWholeWords
-                      key={page}
-                      icon="envelope"
-                      label={KIN_MY_MAILBOX_COPY.title}
-                      onPress={() =>
-                        navigation.navigate("KinMyMailbox", {
-                          environmentId: host.environmentId,
-                          orgId,
-                        })
-                      }
-                    />
-                  );
                 case "appearance":
                   return inCodingApp ? null : (
                     <SettingsRow
@@ -221,23 +155,14 @@ export function KinSettings(props: {
               }
             })}
           </SettingsSection>
-          {here === null || rows.company.length === 0 ? null : (
+          {company === null || !rows.company.includes("team") ? null : (
             <SettingsSection title="Company">
-              {rows.company.map((page) => {
-                if (page === "mailRules") return <KinMailRulesSettingsRow key={page} {...here} />;
-                if (page === "rules") return <KinRulesSettingsRow key={page} {...here} />;
-                const row = COMPANY_ROWS[page];
-                if (row === undefined) return null;
-                return (
-                  <SettingsRow
-                    labelWholeWords
-                    key={page}
-                    icon={row.icon}
-                    label={row.title}
-                    onPress={() => navigation.navigate(row.route, here)}
-                  />
-                );
-              })}
+              <SettingsRow
+                labelWholeWords
+                icon="person.2"
+                label={KIN_SETTINGS_PAGE_TITLES.team}
+                onPress={() => navigation.navigate("KinTeam", company)}
+              />
             </SettingsSection>
           )}
           {company === null ? null : (
@@ -267,14 +192,6 @@ export function KinSettings(props: {
               />
             </>
           )}
-          {host._tag !== "host" || orgId === null ? null : (
-            <KinBriefsSection
-              environmentId={host.environmentId}
-              orgId={orgId}
-              checkIns={company !== null}
-            />
-          )}
-          {company === null ? null : <KinDeveloperSettings {...company} />}
           <SettingsSection>
             <SettingsRow
               labelWholeWords

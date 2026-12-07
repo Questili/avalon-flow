@@ -1,9 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useIsFocused, useNavigation } from "@react-navigation/native";
+import { useIsFocused } from "@react-navigation/native";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_WATCH_COPY,
-  KIN_WATCH_LOG_TITLE,
   kinWatchLine,
   type KinWatchAction,
 } from "@t3tools/client-runtime/kin/kinWatches";
@@ -33,7 +32,6 @@ import { KinPlainSheet } from "./components/KinPlainSheet";
  */
 export function KinWatchLine(props: KinWorkTarget & { readonly recordKey: KinRecordKey }) {
   const { environmentId, orgId, recordKey } = props;
-  const navigation = useNavigation();
   const watchesAtom = kinClient.watches({ environmentId, input: { orgId, recordKey } });
   const watch = Option.getOrNull(AsyncResult.value(useAtomValue(watchesAtom)))?.watches[0];
   const now = useNowMinuteMs();
@@ -96,13 +94,6 @@ export function KinWatchLine(props: KinWorkTarget & { readonly recordKey: KinRec
                     onPress={() => void act(action)}
                   />
                 ))}
-              <ListActionRow
-                label={KIN_WATCH_LOG_TITLE}
-                onPress={() => {
-                  setOpen(false);
-                  navigation.navigate("KinWatchLog", { environmentId, orgId });
-                }}
-              />
               {problem === null ? null : (
                 <Text
                   accessibilityRole="alert"

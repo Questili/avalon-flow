@@ -152,8 +152,7 @@ function CheckIns(props: {
   readonly page: KinAgentPage;
   readonly checkIns: ReadonlyArray<KinCheckIn>;
 }) {
-  const { environmentId, orgId, page } = props;
-  const navigation = useNavigation();
+  const { page } = props;
   return (
     <>
       {props.checkIns.length === 0 ? (
@@ -161,16 +160,9 @@ function CheckIns(props: {
       ) : (
         props.checkIns.map((checkIn) => (
           <View key={checkIn.scheduleId} className={ROW}>
-            <ListRow
+            <ListRowLayout
               label={`${checkIn.title}${checkIn.on ? "" : " (off)"}`}
               description={kinCheckInLine(checkIn).replace(` · ${checkIn.agentName}`, "")}
-              onPress={() =>
-                navigation.navigate("KinCheckInForm", {
-                  environmentId,
-                  orgId,
-                  checkIn: checkIn.scheduleId,
-                })
-              }
             />
           </View>
         ))
@@ -213,7 +205,7 @@ function Playbooks(props: {
   readonly orgId: KinOrgId;
   readonly page: KinAgentPage;
 }) {
-  const { environmentId, orgId, page } = props;
+  const { page } = props;
   const navigation = useNavigation();
   return (
     <>
@@ -242,7 +234,7 @@ function Pause(props: {
   readonly page: KinAgentPage;
   readonly onChanged: () => void;
 }) {
-  const { environmentId, orgId, page } = props;
+  const { page } = props;
   const lead = page.profile;
   const canPause = useAtomValue(kinClient.leadPause.permissionAtom(environmentId));
   const pause = useAtomCommand(kinClient.leadPause, { reportFailure: false });

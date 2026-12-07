@@ -227,61 +227,22 @@ export function kinSettingsGroups(input: {
 }
 
 /** A row on the phone's Settings, which keeps what is used in the day; web keeps every page. */
-export type KinPhoneSettingsRow =
-  | "profile"
-  | "notifications"
-  | "appearance"
-  | "team"
-  | "agents"
-  | "rules"
-  | "company"
-  | "sections"
-  | "deals"
-  | "watches"
-  | "mailRules"
-  | "host"
-  | "mailbox"
-  | "stop";
+export type KinPhoneSettingsRow = "profile" | "notifications" | "appearance" | "team" | "stop";
 
-/**
- * The phone's Settings rows above its briefs (You) and below them (Company): the same for an owner
- * and a co-owner, standing rules included when `rules` allows; a teammate has You and
- * What Kin checked. Set-up pages live on the computer.
- */
-export function kinPhoneSettingsRows(input: {
-  readonly ownerLevel: boolean;
-  readonly rules?: boolean;
-}): {
+/** The phone's Settings rows: You for everyone, Team and the stop switch for an owner or co-owner. */
+export function kinPhoneSettingsRows(input: { readonly ownerLevel: boolean }): {
   readonly you: ReadonlyArray<KinPhoneSettingsRow>;
   readonly company: ReadonlyArray<KinPhoneSettingsRow>;
 } {
   return {
-    you: ["profile", "notifications", "appearance", "mailbox"],
-    company: input.ownerLevel
-      ? [
-          "team",
-          "agents",
-          ...(input.rules === true ? (["rules"] as const) : []),
-          "company",
-          "sections",
-          "deals",
-          "watches",
-          "mailRules",
-          "host",
-          "stop",
-        ]
-      : ["watches"],
+    you: ["profile", "notifications", "appearance"],
+    company: input.ownerLevel ? ["team", "stop"] : [],
   };
 }
 
 /** Where the phone says what moved off it, written once so web and phone can both show it. */
 export const KIN_SET_UP_ON_COMPUTER = {
-  line: "Connections, memory, the daily limit, brand and templates, and an agent's character and model are set up in Avalon Flow on your computer.",
-  agents:
-    "The model new agents start on, and agents on other providers, are set up in Avalon Flow on your computer.",
-  checkInAdd:
-    "New check-ins, what one is for, and removing one are set up in Avalon Flow on your computer.",
-  githubApp: "The GitHub App is created in Avalon Flow on your computer.",
+  line: "Agents, connections, mail rules, memory, check-ins, scheduled work, company details and imports are set up in Avalon Flow on your computer.",
 } as const;
 
 /** The phone's Notifications row opens the system's page for Kin; the row says so first. */

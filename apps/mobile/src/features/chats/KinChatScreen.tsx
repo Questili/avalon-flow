@@ -115,7 +115,6 @@ import { askForKinNotifications } from "./notifications/installKinNotifications"
 import { kinStackWithoutChat } from "./state/kinChatStack";
 import { resetRootStack } from "../../lib/root-stack-reset";
 import { KinMessageSheet } from "./components/KinMessageSheet";
-import { useKinDeveloperSheetRow, type KinDeveloperSheetChat } from "./KinDeveloperHint";
 import { useKinOpenTarget } from "./components/KinMessagePage";
 import { KinTurnReceiptSheet } from "./components/KinTurnReceiptSheet";
 import type { KinFace } from "./components/KinAgentFace";
@@ -1738,12 +1737,6 @@ function KinChatFeed(props: {
           <KinSystemLine
             row={item}
             onLinkPress={onLinkPress}
-            onOpenAgents={() =>
-              navigation.navigate("KinAgents", {
-                environmentId: props.environmentId,
-                orgId: props.orgId,
-              })
-            }
             onRetry={retry === null || pending.length > 0 ? null : () => sendSample(retry)}
             onOpen={(open) => {
               const target = { environmentId: props.environmentId, orgId: props.orgId };
@@ -2198,12 +2191,6 @@ function KinChatFeed(props: {
           canReact={canReact}
           environmentId={props.environmentId}
           markdownStyle={markdownStyle}
-          developer={{
-            chatId: props.chatId,
-            messages: live.messages,
-            presence: turnsHere,
-            connected: props.connected,
-          }}
           onClose={() => setActions((current) => ({ ...current, messageId: "" }))}
         />
       )}
@@ -2229,12 +2216,9 @@ function KinFeedMessageActions(props: {
   readonly canReact: boolean;
   readonly environmentId: EnvironmentId;
   readonly markdownStyle: NativeMarkdownTextStyle;
-  /** What a developer row reads, only once this sheet is open and developer mode is on. */
-  readonly developer: KinDeveloperSheetChat;
   readonly onClose: () => void;
 }) {
   const react = useAtomCommand(kinClient.react, "react");
-  const developer = useKinDeveloperSheetRow(props.environmentId, props.message, props.developer);
   const { message, widget } = props;
   const openTarget = useKinOpenTarget(props.environmentId, message.orgId);
   const chips = kinReactionChips(
@@ -2264,7 +2248,6 @@ function KinFeedMessageActions(props: {
       }
       opens={kinReplyButtons(message)}
       onOpen={openTarget}
-      developer={developer}
       onClose={props.onClose}
     />
   );

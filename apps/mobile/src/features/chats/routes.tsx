@@ -1,38 +1,15 @@
 import { KIN_WAITING_TITLE } from "@t3tools/client-runtime/kin/kinInboxModel";
-import { KIN_RULES_COPY } from "@t3tools/client-runtime/kin/kinRules";
 import { createNativeStackScreen } from "@react-navigation/native-stack";
 
 import { pageRoute, sheetRoute } from "../layout/route-options";
-import { KinAgentsScreen } from "./KinAgentsScreen";
 import { KinAppearanceScreen } from "./KinAppearanceScreen";
 import { KinChatScreen } from "./KinChatScreen";
-import { KinChatsScreen, KinCompanyChatsScreen } from "./KinChatsScreen";
+import { KinChatsScreen } from "./KinChatsScreen";
 import { KinClientScreen } from "./KinClientScreen";
-import { KinBankSenderAddScreen } from "./KinBankSenders";
-import { KinBillSenderAddScreen } from "./KinBillSenders";
-import { KinCompanyScreen } from "./KinCompanyScreen";
-import { KinHostScreen } from "./KinHostScreen";
-import { KinWatchLogScreen } from "./KinWatchLogScreen";
-import { KinDeveloperScreen } from "./KinDeveloperScreen";
 import { KinDealEditScreen } from "./KinDealEditScreen";
 import { KinDealNewScreen } from "./KinDealNewScreen";
 import { KinDealScreen } from "./KinDealScreen";
 import { KinDealsConcernScreen } from "./KinDealsConcernScreen";
-import { KinDealStagesScreen } from "./KinDealsSettings";
-import { KinScheduledItemScreen, KinScheduledScreen } from "./KinScheduledScreen";
-import { KinSectionsScreen } from "./KinSectionsScreen";
-import { KinImportScreen } from "./KinImportScreen";
-import {
-  KinConnectionAddScreen,
-  KinConnectionEditScreen,
-} from "./connections/KinConnectionFormScreens";
-import { KinConnectionScreen } from "./connections/KinConnectionScreen";
-import { KinConnectionServiceScreen } from "./connections/KinConnectionServiceScreen";
-import { KinConnectionsScreen } from "./connections/KinConnectionsScreen";
-import { KinMailRuleScreen, KinMailRulesScreen } from "./connections/KinMailRules";
-import { KinMyMailboxScreen } from "./connections/KinMyMailboxScreen";
-import { KinGitHubConnectScreen } from "./connections/KinGitHubConnect";
-import { KinSocialConnectScreen, KinSocialLinkScreen } from "./connections/KinSocialConnect";
 import { KinDocFileScreen } from "./KinDocFileScreen";
 import { KinFileMoveScreen, KinFileNameScreen } from "./KinFileSheets";
 import { KinFilesScreen } from "./KinFilesScreen";
@@ -41,30 +18,22 @@ import { KinDocChangesScreen, KinDocHistoryScreen, KinSearchScreen } from "./Kin
 import { KinGroupFormScreen } from "./KinGroupFormScreen";
 import { KinPeoplePickScreen } from "./KinPeoplePickScreen";
 import { KinGroupScreen } from "./KinGroupScreen";
-import { KinLeadFormScreen } from "./KinLeadFormScreen";
-import { KinListSettingsScreen, KinPaymentScreen } from "./KinListEntry";
+import { KinPaymentScreen } from "./KinListEntry";
 import { KinEntryEditScreen } from "./KinListEntryEdit";
 import { KinDatesScreen, KinListScreen } from "./KinListScreen";
 import { KinLeadScreen } from "./KinLeadScreen";
-import { KinMemoryScreen } from "./KinMemoryScreen";
-import { KinRulesScreen } from "./KinRulesScreen";
-import { KinRatesScreen } from "./KinMoneyEstimate";
 import { KinSubscriptionsScreen } from "./KinSubscriptions";
+import { KinRatesScreen } from "./KinMoneyEstimate";
 import { KinMarketingListScreen } from "./KinMarketingListScreen";
 import { KinProjectLeadScreen } from "./KinProjectLeadScreen";
 import { KinProjectPeopleScreen } from "./KinProjectPeopleScreen";
 import { KinProjectScreen } from "./KinProjectScreen";
 import { KinSettingsScreen } from "./KinSettings";
 import { KinThisPhoneScreen } from "./KinThisPhoneScreen";
-import { KinBriefFormScreen } from "./KinBriefs";
-import { KinCheckInFormScreen } from "./KinCheckIns";
-import { KinGoalFormScreen } from "./KinGoals";
-import { KinInviteScreen } from "./KinInviteScreen";
 import { KinReceiptApplyScreen, KinReceiptNewScreen } from "./KinInvoice";
 import { KinBillFixScreen, KinExpenseNewScreen, KinInvoiceNewScreen } from "./KinMoneyForms";
 import { KinBillsAddScreen, KinBillsScreen } from "./KinBills";
 import { KinJoinScreen } from "./KinJoinScreen";
-import { KinBudgetScreen } from "./KinMoneyAnswers";
 import { KinMoneyPageScreen } from "./KinMoneyPages";
 import { KinTeamScreen } from "./KinTeamScreen";
 import { KinDevicesScreen } from "./KinDevicesScreen";
@@ -114,16 +83,6 @@ export const KIN_SCREENS = {
     linking: "kin/waiting",
     options: pageRoute({ title: KIN_WAITING_TITLE }),
   }),
-  KinMemory: createNativeStackScreen({
-    screen: KinMemoryScreen,
-    linking: "kin/:environmentId/:orgId/memory",
-    options: pageRoute({ title: "Memory" }),
-  }),
-  KinRules: createNativeStackScreen({
-    screen: KinRulesScreen,
-    linking: "kin/:environmentId/:orgId/rules",
-    options: pageRoute({ title: KIN_RULES_COPY.title }),
-  }),
   KinWork: createNativeStackScreen({
     screen: KinWorkScreen,
     linking: "kin/:environmentId/:orgId/work",
@@ -152,10 +111,6 @@ export const KIN_SCREENS = {
   // Full sheets, so the keyboard never covers what is being typed.
   KinPayment: createNativeStackScreen({
     screen: KinPaymentScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinBudget: createNativeStackScreen({
-    screen: KinBudgetScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   KinReceiptNew: createNativeStackScreen({
@@ -189,98 +144,6 @@ export const KIN_SCREENS = {
   }),
   KinEntryEdit: createNativeStackScreen({
     screen: KinEntryEditScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinListSettings: createNativeStackScreen({
-    screen: KinListSettingsScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinSubscriptions: createNativeStackScreen({
-    screen: KinSubscriptionsScreen,
-    linking: "kin/:environmentId/:orgId/subscriptions",
-    options: pageRoute({ title: "Subscriptions" }),
-  }),
-  // A full sheet, so the keyboard never covers the rate being typed.
-  KinRates: createNativeStackScreen({
-    screen: KinRatesScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinWatchLog: createNativeStackScreen({
-    screen: KinWatchLogScreen,
-    linking: "kin/:environmentId/:orgId/watches",
-    options: pageRoute({ title: "What Avalon Flow checked" }),
-  }),
-  KinDeveloper: createNativeStackScreen({
-    screen: KinDeveloperScreen,
-    linking: "kin/:environmentId/:orgId/developer",
-    options: pageRoute({ title: "Developer" }),
-  }),
-  KinCompany: createNativeStackScreen({
-    screen: KinCompanyScreen,
-    linking: "kin/:environmentId/:orgId/company",
-    options: pageRoute({ title: "Company details" }),
-  }),
-  KinBankSenderAdd: createNativeStackScreen({
-    screen: KinBankSenderAddScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinBillSenderAdd: createNativeStackScreen({
-    screen: KinBillSenderAddScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinHost: createNativeStackScreen({
-    screen: KinHostScreen,
-    linking: "kin/:environmentId/:orgId/host",
-    options: pageRoute({ title: "Avalon Flow's computer" }),
-  }),
-  KinConnections: createNativeStackScreen({
-    screen: KinConnectionsScreen,
-    linking: "kin/:environmentId/:orgId/connections",
-    options: pageRoute({ title: "Connections" }),
-  }),
-  KinMyMailbox: createNativeStackScreen({
-    screen: KinMyMailboxScreen,
-    linking: "kin/:environmentId/:orgId/mailbox",
-    options: pageRoute({ title: "Your mailbox" }),
-  }),
-  KinConnection: createNativeStackScreen({
-    screen: KinConnectionScreen,
-    linking: "kin/:environmentId/:orgId/connections/:connectionId",
-    options: pageRoute({ title: "Connection" }),
-  }),
-  KinConnectionService: createNativeStackScreen({
-    screen: KinConnectionServiceScreen,
-    options: pageRoute({ title: "Connection" }),
-  }),
-  KinMailRules: createNativeStackScreen({
-    screen: KinMailRulesScreen,
-    linking: "kin/:environmentId/:orgId/mail-rules",
-    options: pageRoute({ title: "Mail rules" }),
-  }),
-  KinMailRule: createNativeStackScreen({
-    screen: KinMailRuleScreen,
-    linking: "kin/:environmentId/:orgId/connections/:connectionId/rules/:ruleId",
-    options: pageRoute({ title: "Mail rule" }),
-  }),
-  // Full sheets, so the keyboard never covers the key being pasted.
-  KinConnectionAdd: createNativeStackScreen({
-    screen: KinConnectionAddScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinGitHubConnect: createNativeStackScreen({
-    screen: KinGitHubConnectScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinSocialConnect: createNativeStackScreen({
-    screen: KinSocialConnectScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinSocialLink: createNativeStackScreen({
-    screen: KinSocialLinkScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinConnectionEdit: createNativeStackScreen({
-    screen: KinConnectionEditScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   KinWorkAssign: createNativeStackScreen({
@@ -322,20 +185,6 @@ export const KIN_SCREENS = {
     screen: KinDealsConcernScreen,
     options: sheetRoute({ detent: 0.75 }),
   }),
-  KinDealStages: createNativeStackScreen({
-    screen: KinDealStagesScreen,
-    linking: "kin/:environmentId/:orgId/settings/deals",
-    options: pageRoute({ title: "Deals" }),
-  }),
-  KinSections: createNativeStackScreen({
-    screen: KinSectionsScreen,
-    linking: "kin/:environmentId/:orgId/settings/sections",
-    options: pageRoute({ title: "Sections" }),
-  }),
-  KinImport: createNativeStackScreen({
-    screen: KinImportScreen,
-    options: pageRoute({ title: "Import a file" }),
-  }),
   KinDoc: createNativeStackScreen({
     screen: KinDocScreen,
     linking: "kin/:environmentId/:orgId/docs/:doc",
@@ -357,15 +206,6 @@ export const KIN_SCREENS = {
     linking: "kin/:environmentId/:orgId/files",
     options: pageRoute({ title: "Files" }),
   }),
-  KinScheduled: createNativeStackScreen({
-    screen: KinScheduledScreen,
-    linking: "kin/:environmentId/:orgId/scheduled",
-    options: pageRoute({ title: "Scheduled" }),
-  }),
-  KinScheduledItem: createNativeStackScreen({
-    screen: KinScheduledItemScreen,
-    options: pageRoute({ title: "Scheduled" }),
-  }),
   KinFileName: createNativeStackScreen({
     screen: KinFileNameScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
@@ -382,18 +222,6 @@ export const KIN_SCREENS = {
   KinSearch: createNativeStackScreen({
     screen: KinSearchScreen,
     linking: "kin/:environmentId/:orgId/search",
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinGoalForm: createNativeStackScreen({
-    screen: KinGoalFormScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinCheckInForm: createNativeStackScreen({
-    screen: KinCheckInFormScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinBriefForm: createNativeStackScreen({
-    screen: KinBriefFormScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   KinClientForm: createNativeStackScreen({
@@ -420,6 +248,15 @@ export const KIN_SCREENS = {
     screen: KinTeamScreen,
     linking: "kin/:environmentId/:orgId/team",
     options: pageRoute({ title: "Team" }),
+  }),
+  KinSubscriptions: createNativeStackScreen({
+    screen: KinSubscriptionsScreen,
+    linking: "kin/:environmentId/:orgId/subscriptions",
+    options: pageRoute({ title: "Subscriptions" }),
+  }),
+  KinRates: createNativeStackScreen({
+    screen: KinRatesScreen,
+    options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   KinMarketingList: createNativeStackScreen({
     screen: KinMarketingListScreen,
@@ -452,11 +289,6 @@ export const KIN_SCREENS = {
     screen: KinProfileEditScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
-  // A full sheet, so the keyboard never covers the name being typed.
-  KinInvite: createNativeStackScreen({
-    screen: KinInviteScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
   // A teammate's way in; the link arrives pasted, scanned, or in `kin/join?link=`.
   KinJoin: createNativeStackScreen({
     screen: KinJoinScreen,
@@ -475,16 +307,6 @@ export const KIN_SCREENS = {
     linking: "kin/:environmentId/:orgId/leads/:agentId",
     options: sheetRoute({ detent: 0.75 }),
   }),
-  KinAgents: createNativeStackScreen({
-    screen: KinAgentsScreen,
-    linking: "kin/:environmentId/:orgId/agents",
-    options: pageRoute({ title: "Agents" }),
-  }),
-  // A full sheet, so the keyboard never covers the field being typed in.
-  KinLeadForm: createNativeStackScreen({
-    screen: KinLeadFormScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
   KinGroup: createNativeStackScreen({
     screen: KinGroupScreen,
     linking: "kin/:environmentId/:orgId/groups/:chatId",
@@ -497,10 +319,5 @@ export const KIN_SCREENS = {
   KinGroupForm: createNativeStackScreen({
     screen: KinGroupFormScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinCompanyChats: createNativeStackScreen({
-    screen: KinCompanyChatsScreen,
-    linking: "kin/:environmentId/:orgId/chats",
-    options: pageRoute({ title: "Chats" }),
   }),
 };

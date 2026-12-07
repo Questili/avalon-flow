@@ -608,12 +608,6 @@ export const kinCompanyEditSections = (profile: KinCompanyProfile, draft: KinCom
   }));
 };
 
-/** Nothing has been filled in yet. */
-export const kinCompanyEmpty = (profile: KinCompanyProfile) =>
-  Object.entries(kinCompanyDraftOf(profile)).every(
-    ([id, value]) => isMoneyField(id as KinCompanyFieldId) || value === "",
-  );
-
 /** What was typed as the host keeps it: trimmed, ids in capitals without spaces, empty as none. */
 const cleaned = (field: FieldSpec, text: string): string | null => {
   const value = field.code ? text.replace(/[\s-]/g, "").toUpperCase() : text.trim();

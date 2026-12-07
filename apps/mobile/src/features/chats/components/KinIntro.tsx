@@ -1,4 +1,3 @@
-import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 import { View } from "react-native";
 
@@ -6,7 +5,6 @@ import { Button } from "../../../components/ui/Button";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import {
   kinIntroSendsTo,
-  KIN_INTRO_COUNTRY,
   KIN_INTRO_PROMPTS,
   KIN_INTRO_START_HINT,
 } from "@t3tools/client-runtime/kin/kinIntro";
@@ -14,7 +12,6 @@ import { kinLeadIntroDetail } from "@t3tools/client-runtime/kin/kinLeadPresentat
 import { kinIntroSetUpLine } from "@t3tools/client-runtime/kin/kinSetUp";
 import { useKinWhatWeSellAnswer } from "../state/useKinDocs";
 import { useKinIsOwnerLevel } from "../state/kinChatOnly";
-import { useKinCountryNeeded } from "../state/useKinMoney";
 
 /**
  * First run in the owner's chat with their lead: what the lead is for and a few asks to start with.
@@ -31,8 +28,6 @@ export function KinIntro(props: {
   readonly onSend: (text: string) => void;
   readonly onStart: (text: string) => void;
 }) {
-  const navigation = useNavigation();
-  const countryNeeded = useKinCountryNeeded(props);
   const ownerLevel = useKinIsOwnerLevel(props.environmentId);
   const answer = useKinWhatWeSellAnswer(props, props.setsUp && ownerLevel);
   const detail = kinLeadIntroDetail(props.charter);
@@ -50,19 +45,6 @@ export function KinIntro(props: {
         }
         action={
           <View className="flex-row flex-wrap justify-center gap-2">
-            {countryNeeded && ownerLevel ? (
-              <Button
-                tone="primary"
-                size="compact"
-                label={KIN_INTRO_COUNTRY}
-                onPress={() =>
-                  navigation.navigate("KinCompany", {
-                    environmentId: String(props.environmentId),
-                    orgId: String(props.orgId),
-                  })
-                }
-              />
-            ) : null}
             {KIN_INTRO_PROMPTS.map((prompt) =>
               prompt.send ? (
                 <Button

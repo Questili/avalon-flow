@@ -312,33 +312,14 @@ describe("kinSettingsGroups", () => {
     expect(kinSettingsPageOf("deals", groups("member"))).toBe("profile");
   });
 
-  it("keeps the phone's Settings to the day's rows: Company for the owner level, the log for a teammate", () => {
-    // Sections and Deals are the owner level's, for their switches; mail rules are paused,
-    // resumed and looked into on the day, though a lead proposes each one in chat.
-    const owner = [
-      "team",
-      "agents",
-      "company",
-      "sections",
-      "deals",
-      "watches",
-      "mailRules",
-      "host",
-      "stop",
-    ];
+  it("keeps the phone's Settings to the day's rows: Team and the stop switch for the owner level", () => {
     expect(kinPhoneSettingsRows(ROLES.owner)).toEqual({
-      you: ["profile", "notifications", "appearance", "mailbox"],
-      company: owner,
+      you: ["profile", "notifications", "appearance"],
+      company: ["team", "stop"],
     });
-    expect(kinPhoneSettingsRows(ROLES.coOwner).company).toEqual(owner);
-    // The standing rules row is the owner's alone, under Agents.
-    expect(kinPhoneSettingsRows({ ...ROLES.owner, rules: true }).company.slice(1, 3)).toEqual([
-      "agents",
-      "rules",
-    ]);
-    // Clients on or off, a teammate's Company is What Kin checked alone: no read-only Deals.
-    expect(kinPhoneSettingsRows(ROLES.member).company).toEqual(["watches"]);
-    expect(kinPhoneSettingsRows(ROLES.lead).company).toEqual(["watches"]);
+    expect(kinPhoneSettingsRows(ROLES.coOwner).company).toEqual(["team", "stop"]);
+    expect(kinPhoneSettingsRows(ROLES.member).company).toEqual([]);
+    expect(kinPhoneSettingsRows(ROLES.lead).company).toEqual([]);
   });
 
   it("opens a Company address only for the owner level; anything else lands on the profile", () => {

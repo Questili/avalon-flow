@@ -1,6 +1,5 @@
 import { KIN_MARKETING, kinContactListOfClients } from "@t3tools/client-runtime/kin/kinMarketing";
 import type { KinMarketing } from "@t3tools/contracts";
-import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
 import { useKinClientsStart, useKinSeesClients, useKinViewerScope } from "./state/kinChatOnly";
 import { useKinSectionOn } from "./state/useKinShell";
 import { KIN_MORE_FAILED, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -716,7 +715,6 @@ function ClientsView(
   const openClient = (to: KinRecordKey) =>
     navigation.navigate("KinClient", { environmentId, orgId, party: to });
   // The owner level's, as the host has it: the host applies the same gate to the call.
-  const canImport = useAtomValue(kinClient.importApply.permissionAtom(environmentId));
   return (
     <NamedList
       environmentId={environmentId}
@@ -773,15 +771,7 @@ function ClientsView(
         />
       }
       add={add}
-      bring={
-        canImport
-          ? {
-              accessibilityLabel: KIN_IMPORT.entry,
-              icon: "tray.and.arrow.down" as const,
-              onPress: () => navigation.navigate("KinImport", { environmentId, orgId }),
-            }
-          : null
-      }
+      bring={null}
       loading={named("Loading clients")}
       loadFailed={KIN_CLIENTS.loadFailed}
       onOpen={openClient}

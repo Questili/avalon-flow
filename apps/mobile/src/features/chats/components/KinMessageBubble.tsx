@@ -14,7 +14,6 @@ import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { AppText as Text } from "../../../components/ui/AppText";
 import type { FilePreviewSource } from "../../../components/ui/FilePreviewModal";
 import { FilePreviewGallery } from "../../../components/ui/FilePreviewGallery";
-import { Button } from "../../../components/ui/Button";
 import { Chip } from "../../../components/ui/Chip";
 import * as Dialog from "../../../components/ui/Dialog";
 import * as Haptics from "expo-haptics";
@@ -687,8 +686,6 @@ export function KinSystemLine(props: {
   readonly onOpenDiscussion: ((discussionId: string) => void) | null;
   /** Opens a web address in the line, as one in an agent's message opens. */
   readonly onLinkPress: (href: string) => void;
-  /** Opens Agents, for the notice that no agent is running. */
-  readonly onOpenAgents: () => void;
 }) {
   const { open, discussionId, title } = props.row;
   const onOpenDiscussion = props.onOpenDiscussion;
@@ -704,9 +701,6 @@ export function KinSystemLine(props: {
               {props.row.text}
             </Text>
           </View>
-          {props.row.openAgents ? (
-            <Button label="Open agents" size="compact" onPress={props.onOpenAgents} />
-          ) : null}
         </View>
       </View>
     );

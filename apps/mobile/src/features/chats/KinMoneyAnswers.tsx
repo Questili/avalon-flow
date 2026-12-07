@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { useNavigation } from "@react-navigation/native";
 import type { KinRates } from "@t3tools/client-runtime/kin/kinCurrency";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_INVOICES, kinConfirmTotal } from "@t3tools/client-runtime/kin/kinInvoices";
-import { KIN_LIST_DEFAULT_FILTER, kinCategoryLabel } from "@t3tools/client-runtime/kin/kinLists";
+import { KIN_LIST_DEFAULT_FILTER } from "@t3tools/client-runtime/kin/kinLists";
 import type { KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
 import { kinWorkReadUnreachable } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { kinListShown } from "@t3tools/client-runtime/kin/kinWorkList";
@@ -15,10 +15,6 @@ import {
   KIN_OUTLOOK_MORE,
   KIN_QUOTES,
   KIN_QUOTES_LIST,
-  kinBudgetCategoryShown,
-  kinBudgetDraftOf,
-  kinBudgetInput,
-  kinBudgetRemoval,
   kinBudgetsView,
   kinOutlookView,
   type KinOutlookView,
@@ -27,7 +23,6 @@ import {
   kinQuoteRow,
   kinQuotesSummary,
   kinBudgetsSummary,
-  type KinBudgetDraft,
   type KinBudgetView,
   type KinLineDraft,
   type KinOutlookRowView,
@@ -35,9 +30,6 @@ import {
 } from "@t3tools/client-runtime/kin/kinMoneyAnswers";
 import type { KinLineTax } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import {
-  EnvironmentId,
-  KinMoneyBudget,
-  KinOrgId,
   KinPersonId,
   type KinListDefinition,
   type KinRecordDetail,
@@ -45,8 +37,6 @@ import {
   type KinRecordState,
   KIN_DEFAULT_HOME_CURRENCY,
 } from "@t3tools/contracts";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import { useState } from "react";
 import type { KinMakeStep } from "./kinMakeStep";
 import { Alert, Pressable, View } from "react-native";
@@ -63,25 +53,17 @@ import { Notice } from "../../components/ui/Notice";
 import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
 import { uuidv4 } from "../../lib/uuid";
-import { KinFoldSection, KinWorkFrame, KinWorkTextField } from "./components/KinWorkPieces";
+import { KinFoldSection, KinWorkTextField } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
-import {
-  kinListsOf,
-  useKinListEntries,
-  useKinLists,
-  useKinMoneyActions,
-  useKinRates,
-} from "./state/useKinMoney";
+import { useKinListEntries, useKinMoneyActions } from "./state/useKinMoney";
 import {
   useKinBudgets,
-  useKinBudgetSet,
   useKinInvoiceFromQuote,
   useKinMatchPartner,
   useKinOutlook,
 } from "./state/useKinMoneyAnswers";
 import { useKinHostAt } from "./state/useKinHost";
-import { useKinWorkChoices, useKinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
-import { KinWorkPlacePicker } from "./components/KinWorkPlacePicker";
+import { useKinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { useKinShell } from "./state/useKinShell";
 
@@ -539,9 +521,7 @@ function BudgetRow(props: { readonly view: KinBudgetView; readonly onPress?: () 
 export function KinBudgetsSection(
   props: Section & { readonly lists: ReadonlyArray<KinListDefinition> },
 ) {
-  const navigation = useNavigation();
   const { state, refresh } = useKinBudgets(props, true);
-  const canChange = useAtomValue(kinClient.workSetBudget.permissionAtom(props.environmentId));
   const [all, setAll] = useState(false);
   const expenses = props.lists.find((one) => one.list === "expenses") ?? null;
   const link = kinHostLink(useKinHostAt(props.environmentId));
@@ -550,12 +530,6 @@ export function KinBudgetsSection(
   const views = state._tag === "ready" ? kinBudgetsView(state.value, expenses, props.rates) : [];
   // Absent with none set: Money's Add sets the first one.
   if (state._tag === "ready" && views.length === 0) return null;
-  const edit = (budget: KinMoneyBudget | null) =>
-    navigation.navigate("KinBudget", {
-      environmentId: String(props.environmentId),
-      orgId: String(props.orgId),
-      ...(budget === null ? {} : { budget: JSON.stringify(budget) }),
-    });
   return (
     <KinFoldSection
       title={KIN_BUDGETS.title}
@@ -572,155 +546,12 @@ export function KinBudgetsSection(
       ) : views.length === 0 ? (
         <Plain>{KIN_BUDGETS.empty}</Plain>
       ) : (
-        (all ? views : views.slice(0, PEEK)).map((view) => (
-          <BudgetRow
-            key={view.id}
-            view={view}
-            {...(canChange ? { onPress: () => edit(view.budget) } : {})}
-          />
-        ))
+        (all ? views : views.slice(0, PEEK)).map((view) => <BudgetRow key={view.id} view={view} />)
       )}
       {views.length > PEEK ? (
         <ListActionRow label={all ? "Show less" : KIN_QUOTES.seeAll} onPress={() => setAll(!all)} />
       ) : null}
-      {canChange && expenses !== null ? (
-        <ListActionRow label={KIN_BUDGETS.add} onPress={() => edit(null)} />
-      ) : null}
     </KinFoldSection>
-  );
-}
-
-export type KinBudgetParams = {
-  readonly environmentId: string;
-  readonly orgId: string;
-  /** The budget being changed, as Money read it; absent for a new one. */
-  readonly budget?: string;
-};
-
-const decodeBudget = Schema.decodeUnknownOption(Schema.fromJsonString(KinMoneyBudget));
-
-/** The owner's budget form, a sheet over Money. */
-export function KinBudgetScreen({ route }: StaticScreenProps<KinBudgetParams>) {
-  const target = {
-    environmentId: EnvironmentId.make(route.params.environmentId),
-    orgId: KinOrgId.make(route.params.orgId),
-  };
-  const budget =
-    route.params.budget === undefined ? null : Option.getOrNull(decodeBudget(route.params.budget));
-  return <BudgetForm {...target} budget={budget} />;
-}
-
-function BudgetForm(props: KinWorkTarget & { readonly budget: KinMoneyBudget | null }) {
-  const navigation = useNavigation();
-  const { budget } = props;
-  const rates = useKinRates(props);
-  const lists = useKinLists(props, { enabled: true });
-  const expenses = kinListsOf(lists).find((one) => one.list === "expenses") ?? null;
-  const { projects } = useKinWorkChoices(props, true);
-  const [draft, setDraft] = useState<KinBudgetDraft>(() => kinBudgetDraftOf(budget));
-  const [requestId] = useState(uuidv4);
-  const [problem, setProblem] = useState<string | null>(null);
-  const setter = useKinBudgetSet(props);
-  const close = () => navigation.goBack();
-  const categories = expenses?.categories ?? [];
-  const label = (category: string) => kinCategoryLabel(category, expenses);
-  const home = rates?.home ?? expenses?.currency ?? KIN_DEFAULT_HOME_CURRENCY;
-  const save = async () => {
-    const checked = kinBudgetInput(props.orgId, draft, home, requestId);
-    if (!checked.ok) return setProblem(checked.problem);
-    setProblem(null);
-    // A changed target or currency is another budget: the old one goes, so none is left behind.
-    const old = budget === null ? null : kinBudgetRemoval(props.orgId, budget, `${requestId}:old`);
-    const moved =
-      old !== null &&
-      (old.category !== checked.input.category ||
-        old.project !== checked.input.project ||
-        old.currency !== checked.input.currency);
-    if (!(await setter.set(checked.input))) return;
-    if (moved && !(await setter.set(old))) return;
-    close();
-  };
-  const remove = () => {
-    const input = budget === null ? null : kinBudgetRemoval(props.orgId, budget, `${requestId}:rm`);
-    if (input === null) return;
-    Dialog.confirm({
-      title: KIN_BUDGETS.removeTitle,
-      message: KIN_BUDGETS.removeDetail,
-      confirmText: KIN_BUDGETS.remove,
-      destructive: true,
-      onConfirm: () => void setter.set(input).then((ok) => (ok ? close() : undefined)),
-    });
-  };
-  const shownProblem = problem ?? setter.problem;
-  const ANY = "__any__";
-  return (
-    <KinWorkFrame
-      form
-      title={budget === null ? KIN_BUDGETS.add : KIN_BUDGETS.edit}
-      onClose={close}
-      confirm={{
-        label: KIN_BUDGETS.save,
-        loading: setter.busy,
-        disabled: setter.busy,
-        onPress: () => void save(),
-      }}
-    >
-      <Text textRole="footnote" className="px-2 text-foreground-muted">
-        {KIN_BUDGETS.detail}
-      </Text>
-      <ListSection>
-        <Menu
-          title={KIN_BUDGETS.category}
-          accessibilityRole="button"
-          accessibilityLabel={`${KIN_BUDGETS.category}: ${kinBudgetCategoryShown(draft, label)}. Change`}
-          actions={[ANY, ...categories].map((one) => ({
-            id: one,
-            title: one === ANY ? KIN_BUDGETS.anyCategory : label(one),
-            state: (draft.category ?? ANY) === one ? ("on" as const) : ("off" as const),
-          }))}
-          onPressAction={({ nativeEvent: { event } }) =>
-            setDraft({ ...draft, category: categories.find((one) => one === event) ?? null })
-          }
-        >
-          <View pointerEvents="none">
-            <ListRowLayout
-              label={kinBudgetCategoryShown(draft, label)}
-              detail={KIN_BUDGETS.category}
-            />
-          </View>
-        </Menu>
-        <KinWorkPlacePicker
-          target={props}
-          noun="project"
-          icon="folder"
-          label={KIN_BUDGETS.project}
-          none={KIN_BUDGETS.anyProject}
-          held={draft.project}
-          choices={projects}
-          disabled={setter.busy}
-          onPick={(project) => setDraft({ ...draft, project })}
-        />
-      </ListSection>
-      <ListSection>
-        <KinWorkTextField
-          label={KIN_BUDGETS.limit}
-          value={draft.limit}
-          keyboard="numbers"
-          disabled={setter.busy}
-          onChangeText={(limit) => setDraft({ ...draft, limit })}
-        />
-      </ListSection>
-      {shownProblem === null ? null : <Notice message={shownProblem} tone="danger" />}
-      {budget === null ? null : (
-        <Button
-          tone="text"
-          fullWidth
-          label={KIN_BUDGETS.remove}
-          disabled={setter.busy}
-          onPress={remove}
-        />
-      )}
-    </KinWorkFrame>
   );
 }
 

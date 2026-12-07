@@ -138,7 +138,6 @@ function KinLeadBody(props: {
   const lead = held?.leads.find((entry) => entry.agentId === agentId) ?? null;
   const isRetired = lead?.retired !== undefined;
   // A retired agent takes no changes; it is restored first.
-  const canEdit = useAtomValue(kinClient.leadUpdate.permissionAtom(environmentId)) && !isRetired;
   const retireOffer =
     lead === null || held === null
       ? null
@@ -149,22 +148,7 @@ function KinLeadBody(props: {
     lead === null ? (held?.contacts?.find((entry) => entry.agentId === agentId) ?? null) : null;
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar
-        title="Agent details"
-        onClose={() => navigation.goBack()}
-        actions={
-          lead === null || !canEdit
-            ? undefined
-            : [
-                {
-                  accessibilityLabel: `Edit ${lead.name}`,
-                  icon: "pencil",
-                  onPress: () =>
-                    navigation.navigate("KinLeadForm", { environmentId, orgId, agentId }),
-                },
-              ]
-        }
-      />
+      <AppBar title="Agent details" onClose={() => navigation.goBack()} />
       <ScreenContent surface="screen">
         <ScreenScrollView
           className="flex-1"

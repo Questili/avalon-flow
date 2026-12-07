@@ -29,7 +29,6 @@ const ON_PHONE: ReadonlySet<KinTroubleAction> = new Set([
   "retry",
   "back_up",
   "open_agent",
-  "open_connection",
   "copy_details",
 ]);
 
@@ -88,13 +87,7 @@ export const KinHostTroubleCard = memo(function KinHostTroubleCard(props: {
         orgId: widget.orgId,
         agentId: view.agentId,
       });
-    else if (action === "open_connection") {
-      const params = { environmentId, orgId: widget.orgId };
-      // The list sits under the connection, so Back (or a removed one) leaves the person on it.
-      navigation.navigate("KinConnections", params);
-      if (view.connectionId !== null)
-        navigation.navigate("KinConnection", { ...params, connectionId: view.connectionId });
-    } else if (action === "copy_details" && view.detail !== null) {
+    else if (action === "copy_details" && view.detail !== null) {
       void Clipboard.setStringAsync(view.detail);
       setDone({ line: KIN_HOST_COPY.copied, failed: false });
     }

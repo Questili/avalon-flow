@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_BANK } from "@t3tools/client-runtime/kin/kinLists";
@@ -31,7 +30,6 @@ import { cn } from "../../lib/cn";
 import { KinLoadFailedRow } from "./components/KinLoadFailed";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { KinPartnersToName } from "./KinMoneyAnswers";
-import { kinClient } from "./state/kinClient";
 import { useKinAskAgent, useKinRates } from "./state/useKinMoney";
 import { useKinCash, useKinOutlook } from "./state/useKinMoneyAnswers";
 import { useKinHostAt } from "./state/useKinHost";
@@ -198,8 +196,6 @@ export function KinMoneyBank(
   const { state, refresh } = useKinCash(props, true);
   const rates = useKinRates(props);
   const agent = useKinAskAgent(props, "money");
-  const navigation = useNavigation();
-  const canAlerts = useAtomValue(kinClient.bankSendersAdd.permissionAtom(props.environmentId));
   const link = kinHostLink(useKinHostAt(props.environmentId));
   if (state._tag === "refused" || state._tag === "gone") return null;
   if (kinWorkReadUnreachable(state, link)) return null;
@@ -230,13 +226,7 @@ export function KinMoneyBank(
     );
   const hero = kinBankHero(state.value, now, rates?.home ?? null);
   if (hero.state === "notRead") {
-    const alerts = canAlerts
-      ? () =>
-          navigation.navigate("KinBankSenderAdd", {
-            environmentId: String(props.environmentId),
-            orgId: String(props.orgId),
-          })
-      : null;
+    const alerts = null;
     const statement = agent === null ? null : () => agent.ask(KIN_BANK.uploadMessage);
     return (
       <View className="gap-3 px-2">

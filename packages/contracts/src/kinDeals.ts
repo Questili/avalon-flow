@@ -360,7 +360,7 @@ export const KinDealStagesResult = Schema.Struct({
 });
 export type KinDealStagesResult = typeof KinDealStagesResult.Type;
 
-export const KIN_DEAL_QUIET_DAYS_MAX = 365;
+const KIN_DEAL_QUIET_DAYS_MAX = 365;
 /** "A deal goes quiet after N days": written to the playbook that sets it. Owner and co-owners. */
 export const KinDealQuietDaysSetInput = Schema.Struct({
   orgId: KinOrgId,

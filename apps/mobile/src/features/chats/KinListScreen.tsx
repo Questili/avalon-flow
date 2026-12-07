@@ -55,11 +55,7 @@ import {
   type KinListFilter,
   type KinListRowView,
 } from "@t3tools/client-runtime/kin/kinLists";
-import {
-  KIN_MONEY,
-  kinListSettingsOnPhone,
-  kinMoneyListChips,
-} from "@t3tools/client-runtime/kin/kinMoney";
+import { KIN_MONEY, kinMoneyListChips } from "@t3tools/client-runtime/kin/kinMoney";
 import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import {
   kinListMonth,
@@ -573,23 +569,7 @@ function KinListEntries(
               onPress: () => navigation.navigate("KinExpenseNew", target),
             }
           : null;
-  const actions = [
-    ...(add === null ? [] : [add]),
-    ...(canEdit && kinListSettingsOnPhone(def)
-      ? [
-          {
-            accessibilityLabel: KIN_LISTS.edit.title,
-            icon: "slider.horizontal.3" as const,
-            onPress: () =>
-              navigation.navigate("KinListSettings", {
-                environmentId,
-                orgId,
-                list: def.list,
-              }),
-          },
-        ]
-      : []),
-  ];
+  const actions = add === null ? [] : [add];
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
@@ -1247,33 +1227,16 @@ function KinDatesBody(props: KinWorkTarget) {
       <KinWorkToggleRow label={KIN_DATES.openOnly} value={openOnly} onValueChange={setOpenOnly} />
     </ListSection>
   );
-  const openMailboxes = () =>
-    navigation.navigate("KinMyMailbox", {
-      environmentId: props.environmentId,
-      orgId: props.orgId,
-    });
   const calendarLine =
     calendarNotice === null ? null : (
       <View className="flex-row flex-wrap items-center gap-2 px-2">
-        {calendarNotice.mailboxes ? (
-          <Pressable
-            accessibilityRole="link"
-            onPress={openMailboxes}
-            className="min-w-0 flex-1 active:opacity-60"
-          >
-            <Text textRole="footnote" className="text-foreground-muted underline">
-              {calendarNotice.text}
-            </Text>
-          </Pressable>
-        ) : (
-          <Text
-            textRole="footnote"
-            accessibilityLiveRegion={calendarNotice.status ? "polite" : "none"}
-            className="min-w-0 flex-1 text-foreground-muted"
-          >
-            {calendarNotice.text}
-          </Text>
-        )}
+        <Text
+          textRole="footnote"
+          accessibilityLiveRegion={calendarNotice.status ? "polite" : "none"}
+          className="min-w-0 flex-1 text-foreground-muted"
+        >
+          {calendarNotice.text}
+        </Text>
         {calendarNotice.retry ? (
           <Button tone="secondary" size="compact" label={KIN_RETRY} onPress={calendar.retry} />
         ) : null}

@@ -38,8 +38,6 @@ export function KinMessageSheet(props: {
   /** What the reply names, each a row that opens it (`kinReplyButtons`). */
   readonly opens: ReadonlyArray<KinReplyButton>;
   readonly onOpen: (to: KinMessageLinkTarget) => void;
-  /** Developer mode: opens the developer screen on this reply or unanswered message. */
-  readonly developer?: { readonly label: string; readonly onPress: () => void } | null;
   readonly onClose: () => void;
 }) {
   const [selecting, setSelecting] = useState(false);
@@ -153,18 +151,6 @@ export function KinMessageSheet(props: {
               </View>
             </ListSection>
           ) : null}
-          {props.developer == null ? null : (
-            <ListSection>
-              <ListActionRow
-                icon="exclamationmark.shield"
-                label={props.developer.label}
-                onPress={() => {
-                  onClose();
-                  props.developer?.onPress();
-                }}
-              />
-            </ListSection>
-          )}
         </View>
       )}
     </KinPlainSheet>

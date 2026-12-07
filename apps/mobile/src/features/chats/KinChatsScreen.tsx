@@ -1,11 +1,10 @@
 import { KIN_JOINED } from "@t3tools/client-runtime/kin/kinJoin";
-import { KIN_MONEY } from "@t3tools/client-runtime/kin/kinMoney";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { LegendList } from "@legendapp/list/react-native";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { kinAgentAvatar } from "@t3tools/client-runtime/kin/kinScreenState";
 import type { KinNewChatAgent } from "@t3tools/client-runtime/kin/kinPeopleChat";
-import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { useIsFocused, useNavigation } from "@react-navigation/native";
 import {
   EnvironmentId,
   KIN_CHATS_SETTLE_AFTER_DEFAULT_HOURS,
@@ -23,7 +22,6 @@ import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
-import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListActionRow } from "../../components/ui/ListActionRow";
@@ -36,8 +34,6 @@ import { KIN_ONLY } from "../../lib/kinOnly";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ThreadListV2SettledShelfHeader } from "../threads/thread-list-v2-items";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
-import { KinMemoryEntry } from "./KinMemoryScreen";
-import { KinScheduledEntry } from "./KinScheduledScreen";
 import { KinTeamEntry } from "./KinTeamScreen";
 import { KinOutOfDockEntries, KinWorkEntry } from "./KinWorkScreen";
 import { kinPlacesOutOfDock } from "@t3tools/client-runtime/kin/kinShell";
@@ -85,12 +81,10 @@ import { kinJoinedNameAtom } from "./state/kinJoin";
 import { useKinOpenAgentChat } from "./state/useKinOpenChat";
 import { useKinInboxShown } from "./state/useKinAttention";
 import { useKinInboxAt } from "./state/useKinInbox";
-import { useKinHost, useKinHostAt } from "./state/useKinHost";
+import { useKinHost } from "./state/useKinHost";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { useKinProfiles } from "./state/useKinProfiles";
 import { kinTabFoot, useKinTab } from "./components/KinTab";
-
-const NO_ENVIRONMENT = EnvironmentId.make("kin:none");
 
 type LeadsResult = AsyncResult.AsyncResult<KinLeadsListResult, unknown> | null;
 const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(null);
@@ -99,20 +93,6 @@ const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(null);
 export function KinChatsScreen() {
   const navigation = useNavigation();
   return <KinChatsList onBack={() => navigation.goBack()} />;
-}
-
-export function KinCompanyChatsScreen({
-  route,
-}: StaticScreenProps<{ readonly environmentId: EnvironmentId; readonly orgId: KinOrgId }>) {
-  const navigation = useNavigation();
-  const host = useKinHostAt(route.params.environmentId);
-  return (
-    <KinChatsForHost
-      host={host._tag === "unpaired" ? { _tag: "none" } : host}
-      company={route.params.orgId}
-      onBack={() => navigation.goBack()}
-    />
-  );
 }
 
 type KinChatsListProps = Pick<AppBarProps, "onBack" | "actions"> & {
@@ -170,9 +150,6 @@ function KinChatsForHost({
   const settleAfterHours = kinChatsSettleAfterHours(myProfile);
   const newLeadAt =
     state._tag === "ready" && orgId !== null ? { environmentId: state.environmentId, orgId } : null;
-  const canAddLead = useAtomValue(
-    kinClient.leadCreate.permissionAtom(newLeadAt?.environmentId ?? NO_ENVIRONMENT),
-  );
   // Who may message whom is the host's rule; it lists them, and a failed read lists none.
   const leadsResult = useAtomValue(
     newLeadAt === null
@@ -236,28 +213,12 @@ function KinChatsForHost({
                 newLeadAt === null || KIN_ONLY || docked ? null : (
                   <>
                     <KinWorkEntry environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
-                    <KinMemoryEntry
-                      environmentId={newLeadAt.environmentId}
-                      orgId={newLeadAt.orgId}
-                    />
                     <KinTeamEntry environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
                   </>
                 )
               }
-              {newLeadAt === null ? null : (
-                <KinScheduledEntry
-                  environmentId={newLeadAt.environmentId}
-                  orgId={newLeadAt.orgId}
-                />
-              )}
             </>
           }
-          {...(newLeadAt === null || !canAddLead
-            ? {}
-            : {
-                onCreateFirstAgent: () =>
-                  navigation.navigate("KinLeadForm", { ...newLeadAt, suggest: "chief" }),
-              })}
           onOpenWaiting={() => navigation.navigate("KinWaiting")}
           onOpenChat={(chatId) => {
             if (state._tag !== "ready") return;
@@ -353,9 +314,7 @@ function KinChatsBar(props: {
   readonly bar: Pick<AppBarProps, "onBack" | "actions">;
 }) {
   const navigation = useNavigation();
-  const canAddLead = useAtomValue(kinClient.leadCreate.permissionAtom(props.environmentId));
   const canAddGroup = useAtomValue(kinClient.groupCreate.permissionAtom(props.environmentId));
-  const canAddTeammate = useAtomValue(kinClient.inviteCreate.permissionAtom(props.environmentId));
   const target = { environmentId: props.environmentId, orgId: props.orgId };
   return (
     <AppBar
@@ -382,26 +341,6 @@ function KinChatsBar(props: {
                   },
                 ]
               : []),
-            ...(canAddLead
-              ? [
-                  {
-                    id: "lead",
-                    title: "New agent",
-                    icon: "robot",
-                    onPress: () => navigation.navigate("KinLeadForm", target),
-                  },
-                ]
-              : []),
-            ...(canAddTeammate
-              ? [
-                  {
-                    id: "teammate",
-                    title: "Add teammate",
-                    icon: "person.badge.plus",
-                    onPress: () => navigation.navigate("KinInvite", target),
-                  },
-                ]
-              : []),
           ],
         },
       ]}
@@ -422,8 +361,6 @@ export function KinChatsView(props: {
   readonly bottomClearance?: number;
   readonly onOpenWaiting: () => void;
   readonly onOpenChat: (chatId: KinChatRowView["chatId"]) => void;
-  /** A company with no chats yet starts here: its first agent, the Chief of staff suggested. */
-  readonly onCreateFirstAgent?: () => void;
   /** Agents the viewer may message and has no chat with yet, under the chats. */
   readonly agents?: ReadonlyArray<KinNewChatAgent>;
   readonly onOpenAgent?: (agentId: KinAgentId) => void;
@@ -465,24 +402,10 @@ export function KinChatsView(props: {
                 </View>
               )}
               {props.memory == null ? null : <View className="-mx-4">{props.memory}</View>}
-              {props.onCreateFirstAgent === undefined ? (
-                <EmptyState
-                  title={props.empty?.title ?? KIN_CHATS_EMPTY.title}
-                  detail={props.empty?.detail ?? KIN_CHATS_EMPTY.none}
-                />
-              ) : (
-                <EmptyState
-                  title={KIN_CHATS_EMPTY.firstAgent}
-                  detail={KIN_CHATS_EMPTY.chiefPitch}
-                  action={
-                    <Button
-                      tone="primary"
-                      label={KIN_MONEY.createChief}
-                      onPress={props.onCreateFirstAgent}
-                    />
-                  }
-                />
-              )}
+              <EmptyState
+                title={props.empty?.title ?? KIN_CHATS_EMPTY.title}
+                detail={props.empty?.detail ?? KIN_CHATS_EMPTY.none}
+              />
               {agents === null ? null : <View className="-mx-4">{agents}</View>}
             </>
           )}

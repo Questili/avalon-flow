@@ -27,13 +27,8 @@ import { AsyncResult } from "effect/reactivity";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 
-export const KIN_MEMORY_TITLE = "Memory";
 export const KIN_MEMORY_SEARCH_PLACEHOLDER = "Search what they remember";
 export const KIN_MEMORY_LOAD_FAILED = "Couldn't load what your agents remember.";
-export const KIN_MEMORY_EMPTY = {
-  title: "Nothing remembered yet",
-  detail: "What your agents learn while working with you shows up here.",
-};
 const KIN_MEMORY_CHANGE_FAILED = "Couldn't change that.";
 const isKinChatError = Schema.is(KinChatError);
 /** Why a tap didn't go through; the host's own words only where it wrote them for the owner. */

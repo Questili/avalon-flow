@@ -17,8 +17,7 @@ import {
   type KinMoneyBlock,
 } from "@t3tools/client-runtime/kin/kinMoney";
 import { KIN_MONEY_HOME } from "@t3tools/client-runtime/kin/kinMoneyHome";
-import { KIN_GOALS } from "@t3tools/client-runtime/kin/kinAttention";
-import { KIN_BUDGETS, KIN_QUOTES } from "@t3tools/client-runtime/kin/kinMoneyAnswers";
+import { KIN_QUOTES } from "@t3tools/client-runtime/kin/kinMoneyAnswers";
 import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import { KIN_SUBSCRIPTIONS } from "@t3tools/client-runtime/kin/kinSubscriptions";
 import { KIN_WORK_HOME, kinWorkAskDraft } from "@t3tools/client-runtime/kin/kinWorkHome";
@@ -32,7 +31,6 @@ import { AppBar } from "../../components/ui/AppBar";
 import * as Dialog from "../../components/ui/Dialog";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { AppText as Text } from "../../components/ui/AppText";
-import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListSection } from "../../components/ui/ListSection";
 import { useKinMoneyFacts } from "./KinAttention";
@@ -55,7 +53,6 @@ import { KinFoldSection, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
 import { useKinBillReader } from "./state/useKinBills";
 import { useKinOpenBillsChat } from "./state/useKinOpenChat";
-import { KinChooseCountry } from "./components/KinCountryFirst";
 import { useKinIsOwnerLevel, useKinPlaceReach, useKinViewerScope } from "./state/kinChatOnly";
 import {
   kinListsOf,
@@ -102,10 +99,6 @@ function AreaFrame(props: {
   const tab = useKinTab();
   const agent = useKinAskAgent(props.target, "money");
   const canReceipt = useAtomValue(kinClient.makeReceipt.permissionAtom(props.target.environmentId));
-  const canGoal = useAtomValue(kinClient.goalSave.permissionAtom(props.target.environmentId));
-  const canBudget = useAtomValue(
-    kinClient.workSetBudget.permissionAtom(props.target.environmentId),
-  );
   // Invoices and quotes off: no way to make one.
   const invoicesOn = useKinSectionOn(props.target.environmentId, "invoices");
   const canInvoice =
@@ -179,28 +172,6 @@ function AreaFrame(props: {
             subtitle: "Numbered, with its PDF",
             icon: "doc.text" as const,
             onPress: () => navigation.navigate("KinReceiptNew", base),
-          },
-        ]
-      : []),
-    ...(canBudget
-      ? [
-          {
-            id: "budget",
-            title: KIN_BUDGETS.add,
-            subtitle: "Avalon Flow says when it's near",
-            icon: "gauge" as const,
-            onPress: () => navigation.navigate("KinBudget", base),
-          },
-        ]
-      : []),
-    ...(canGoal
-      ? [
-          {
-            id: "goal",
-            title: KIN_GOALS.add,
-            subtitle: "Avalon Flow follows its progress",
-            icon: "flag" as const,
-            onPress: () => navigation.navigate("KinGoalForm", base),
           },
         ]
       : []),
@@ -414,11 +385,7 @@ export function KinMoneyArea(props: Shared) {
     return (
       <AreaFrame {...frame} waiting>
         {ownerLevel ? (
-          <EmptyState
-            variant="plain"
-            {...KIN_MONEY.countryFirst}
-            action={<KinChooseCountry target={target} />}
-          />
+          <EmptyState variant="plain" {...KIN_MONEY.countryFirst} />
         ) : (
           <EmptyState variant="plain" {...KIN_MONEY.countryFirstMember} />
         )}
@@ -486,14 +453,7 @@ export function KinMoneyArea(props: Shared) {
     setup: <KinMoneySetupRow {...target} />,
   };
   // Before anything is tracked, one sentence says what Money will show; the bank leads the way in.
-  const first =
-    !view.empty || !scope.all ? null : agent !== null ? null : canAddLead ? (
-      <Button
-        tone="primary"
-        label={KIN_MONEY.createChief}
-        onPress={() => navigation.navigate("KinLeadForm", { ...target, suggest: "chief" })}
-      />
-    ) : null;
+  const first = null;
   return (
     <AreaFrame {...frame} readAt={Date.parse(summary.asOf)} stale={stale}>
       {scopeNote === null ? null : (

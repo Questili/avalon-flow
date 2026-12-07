@@ -362,13 +362,6 @@ type Modes = KinConnectionSetToolModesInput["modes"];
 export const kinToolMark = (row: KinToolRow, mode: KinConnectionToolMode): Modes =>
   mode === "off" ? [{ tool: row.name, mode }] : [{ tool: row.name, mode, digest: row.digest }];
 
-export const kinToolModeLabel = (mode: KinConnectionToolMode) =>
-  mode === "off"
-    ? KIN_CONNECTIONS_COPY.modeOff
-    : mode === "read"
-      ? KIN_CONNECTIONS_COPY.modeRead
-      : KIN_CONNECTIONS_COPY.modeAsk;
-
 /** The off tools with a suggested mark, unchanged since shown: one tap sets them. */
 export const kinSuggestedModes = (rows: ReadonlyArray<KinToolRow>): Modes =>
   rows.flatMap((row) =>
@@ -657,34 +650,6 @@ export interface KinCallRow {
   readonly detail: string;
   readonly ok: boolean;
   readonly time: string;
-}
-
-/** One line of what an agent asked: who, which tool, how it went, when. */
-export function kinCallRow(
-  call: KinConnectionCall,
-  now: Date,
-  tools: ReadonlyArray<Pick<KinToolRow, "name" | "title">> = [],
-): KinCallRow {
-  const who = call.agentName ?? "An agent";
-  const tool = tools.find((row) => row.name === call.toolName)?.title ?? call.toolName;
-  const outcome =
-    call.status === "ok"
-      ? "Done"
-      : call.status === "offered"
-        ? "Asked you to connect it"
-        : call.status === "awaiting_approval"
-          ? "Waiting for your Confirm"
-          : call.status === "refused"
-            ? `Not allowed${call.refusedReason === null ? "" : `: ${call.refusedReason}`}`
-            : `Failed${call.refusedReason === null ? "" : `: ${kinConnectionErrorText(call.refusedReason)}`}`;
-  return {
-    key: call.callId,
-    title: call.status === "offered" ? `${who} · ${tool}` : `${who} used ${tool}`,
-    detail: outcome,
-    ok: call.status === "ok" || call.status === "offered",
-    // @effect-diagnostics-next-line globalDate:off - the shared clock-and-day label takes a Date.
-    time: formatKinTime(new Date(call.createdAt), now),
-  };
 }
 
 type Sent<A> = Promise<AtomCommandResult<A, unknown>>;

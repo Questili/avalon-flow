@@ -1,6 +1,5 @@
 import {
   kinOwnerLevel,
-  KIN_DEAL_QUIET_DAYS_MAX,
   KIN_DEAL_STEP_FIELD,
   type KinDealMove,
   type KinDealNumbers,
@@ -285,14 +284,6 @@ export const KIN_DEAL_QUIET = {
   readOnly: "The owner and co-owners set this.",
   save: "Save",
 } as const;
-
-/** Why a number of quiet days can't be saved, or null when it can. */
-export function kinDealQuietProblem(text: string): string | null {
-  const days = Number(text.trim());
-  return text.trim() === "" || !Number.isInteger(days) || days < 1 || days > KIN_DEAL_QUIET_DAYS_MAX
-    ? `Say a whole number of days, 1 to ${KIN_DEAL_QUIET_DAYS_MAX}.`
-    : null;
-}
 
 /** Why a stage list can't be saved, or null when it can. */
 export function kinDealStagesProblem(names: ReadonlyArray<string>): string | null {

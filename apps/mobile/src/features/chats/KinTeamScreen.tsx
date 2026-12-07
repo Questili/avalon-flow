@@ -1,7 +1,6 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   KIN_TEAM_COPY,
-  KIN_TEAM_ADD,
   KIN_TEAM_GROUPS as GROUPS,
   KIN_TEAM_LIST,
   KIN_TEAM_LOAD_FAILED,
@@ -24,7 +23,6 @@ import { View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
-import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../components/ui/ListActionRow";
@@ -100,7 +98,6 @@ function KinTeamBody(target: KinTeamTarget) {
   const team = useKinTeam(target);
   useKinOpenCounts(target);
   const { list } = team;
-  const add = () => navigation.navigate("KinInvite", target);
   const [query, setQuery] = useState("");
   const { environmentId, orgId } = target;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the team again when this screen comes back to the front, so "Joined" is current after a link was sent
@@ -133,13 +130,6 @@ function KinTeamBody(target: KinTeamTarget) {
         {...(list === null
           ? {}
           : { refresh: { accessibilityLabel: "Refresh", onPress: team.refresh } })}
-        {...(team.allowed
-          ? {
-              actions: [
-                { accessibilityLabel: KIN_TEAM_ADD, icon: "person.badge.plus", onPress: add },
-              ],
-            }
-          : {})}
         {...(searchable
           ? {
               search: {
@@ -174,23 +164,10 @@ function KinTeamBody(target: KinTeamTarget) {
               </View>
             )
           ) : rows.every((row) => row.state === "you") ? (
-            <EmptyState
-              variant="plain"
-              title={GROUPS.aloneTitle}
-              detail={GROUPS.aloneDetail}
-              action={
-                <Button
-                  tone="primary"
-                  icon="person.badge.plus"
-                  label={KIN_TEAM_ADD}
-                  onPress={add}
-                />
-              }
-            />
+            <EmptyState variant="plain" title={GROUPS.aloneTitle} detail={GROUPS.aloneDetail} />
           ) : (
             <>
               {team.edits.problem === null ? null : <ErrorBanner message={team.edits.problem} />}
-              {/* Add teammate is the bar's add button, so it never sits under a long list. */}
               <ListSection
                 title={KIN_TEAM_LIST.heading(grouped.people.length)}
                 footer={

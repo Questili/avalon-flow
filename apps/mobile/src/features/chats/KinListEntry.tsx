@@ -20,15 +20,8 @@ import {
   KIN_LISTS,
   kinEntryPrivateLine,
   kinEntryWhoSees,
-  KIN_LIST_LABEL_MAX,
-  kinListEditDraftOf,
-  kinListEditInput,
   KIN_FIELD_FILES_MAX,
-  kinCategoryLabel,
-  kinListCanOpenToTeam,
-  kinListCanTogglePayments,
   kinListEntryView,
-  kinListStateLabel,
   kinPaymentCheck,
   kinSuggestion,
   type KinListEntryView,
@@ -60,12 +53,10 @@ import {
 import {
   ChatAttachmentId,
   EnvironmentId,
-  KinListId,
   KinOrgId,
   KinRecordKey,
   type KinFieldValue,
   type KinFileRef,
-  type KinListDefinition,
   type KinRecordDetail,
   KIN_DEFAULT_HOME_CURRENCY,
 } from "@t3tools/contracts";
@@ -114,7 +105,6 @@ import {
   KinWorkLoading,
   KinWorkPrivateMark,
   KinWorkTextField,
-  KinWorkToggleRow,
   useKinAskBeforeDiscard,
 } from "./components/KinWorkPieces";
 import { KinWorkStateSymbol } from "./components/KinWorkStateSymbol";
@@ -124,7 +114,6 @@ import {
   kinListsOf,
   useKinAskAgent,
   useKinEntryChanges,
-  useKinListChanges,
   useKinListContext,
   useKinLists,
   useKinMoneyActions,
@@ -1131,7 +1120,6 @@ export function KinListEntryBody(
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeOrgId = Schema.decodeUnknownOption(KinOrgId);
 const decodeKey = Schema.decodeUnknownOption(KinRecordKey);
-const decodeList = Schema.decodeUnknownOption(KinListId);
 
 export type KinPaymentParams = {
   readonly environmentId: string;
@@ -1341,199 +1329,6 @@ function KinPaymentForm(props: KinWorkTarget & { readonly itemKey: KinRecordKey 
           disabled={changes.busy}
           placeholder={KIN_LISTS.entry.payNotePlaceholder}
           onChangeText={(note) => setDraft({ ...draft, note })}
-        />
-      </ListSection>
-    </KinWorkFrame>
-  );
-}
-
-export type KinListSettingsParams = {
-  readonly environmentId: string;
-  readonly orgId: string;
-  readonly list: string;
-};
-
-/** A list's own names, the details it keeps, and putting it away. */
-export function KinListSettingsScreen({ route }: StaticScreenProps<KinListSettingsParams>) {
-  const navigation = useNavigation();
-  const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
-  const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
-  const list = Option.getOrNull(decodeList(route.params.list));
-  const close = () => navigation.goBack();
-  if (environmentId === null || orgId === null || list === null) {
-    return (
-      <KinWorkFrame title={KIN_LISTS.edit.title} onClose={close}>
-        <EmptyState
-          variant="plain"
-          title="This link doesn't open a list"
-          detail="Open Lists from Work."
-        />
-      </KinWorkFrame>
-    );
-  }
-  return <KinListSettingsGate environmentId={environmentId} orgId={orgId} list={list} />;
-}
-
-function KinListSettingsGate(props: KinWorkTarget & { readonly list: KinListId }) {
-  const navigation = useNavigation();
-  const gate = useKinGate(
-    kinClient.workListUpdate.permissionStateAtom(props.environmentId),
-    props.environmentId,
-  );
-  const allowed = gate === null;
-  const lists = useKinLists(props, { enabled: allowed, archived: true });
-  const def = kinListsOf(lists).find((one) => one.list === props.list);
-  const close = () => navigation.goBack();
-  if (!allowed || lists.state._tag === "refused") {
-    return (
-      <KinWorkFrame title={KIN_LISTS.edit.title} onClose={close}>
-        <KinGateView
-          gate={gate ?? "refused"}
-          refused={KIN_LISTS.onlyOwner}
-          label={KIN_LISTS.edit.title}
-        />
-      </KinWorkFrame>
-    );
-  }
-  if (def === undefined) {
-    return (
-      <KinWorkFrame title={KIN_LISTS.edit.title} onClose={close}>
-        {lists.state._tag === "loading" ? (
-          <KinWorkLoading label="Loading list" />
-        ) : (
-          <EmptyState variant="plain" title={KIN_LISTS.listGone} detail={KIN_LISTS.goneDetail} />
-        )}
-      </KinWorkFrame>
-    );
-  }
-  // The form restarts from the list as it is after each change to its fields.
-  return <KinListSettingsForm key={def.rev} {...props} def={def} />;
-}
-
-function KinListSettingsForm(props: KinWorkTarget & { readonly def: KinListDefinition }) {
-  const navigation = useNavigation();
-  const { def, orgId } = props;
-  const changes = useKinListChanges(props);
-  const [draft, setDraft] = useState(() => kinListEditDraftOf(def));
-  const close = () => navigation.goBack();
-  const save = async () => {
-    const checked = kinListEditInput(orgId, def, draft);
-    if (!checked.ok) return changes.setProblem(checked.problem);
-    if (checked.input === null || (await changes.send(checked.input))) close();
-  };
-  const change = (patch: {
-    readonly archived?: boolean;
-    readonly retireFields?: ReadonlyArray<string>;
-    readonly restoreFields?: ReadonlyArray<string>;
-  }) => changes.send({ orgId, list: def.list, rev: def.rev, ...patch });
-  return (
-    <KinWorkFrame
-      title={KIN_LISTS.edit.title}
-      form
-      onClose={close}
-      confirm={{
-        label: KIN_LISTS.edit.save,
-        onPress: () => void save(),
-        loading: changes.busy,
-        disabled: changes.busy,
-      }}
-    >
-      {changes.problem === null ? null : (
-        <Notice message={changes.problem} tone="danger" onDismiss={changes.dismiss} />
-      )}
-      <ListSection>
-        <KinWorkTextField
-          label={KIN_LISTS.edit.name}
-          value={draft.name}
-          maxLength={KIN_LIST_LABEL_MAX}
-          disabled={changes.busy}
-          onChangeText={(name) => setDraft({ ...draft, name })}
-        />
-      </ListSection>
-      <ListSection title={KIN_LISTS.edit.states}>
-        {def.states.map((state) => (
-          <KinWorkTextField
-            key={state}
-            label={kinListStateLabel(null, state)}
-            value={draft.stateLabels[state] ?? ""}
-            maxLength={KIN_LIST_LABEL_MAX}
-            disabled={changes.busy}
-            onChangeText={(text) =>
-              setDraft({ ...draft, stateLabels: { ...draft.stateLabels, [state]: text } })
-            }
-          />
-        ))}
-      </ListSection>
-      {def.categories.length === 0 ? null : (
-        <ListSection title={KIN_LISTS.edit.categories}>
-          {def.categories.map((category) => (
-            <KinWorkTextField
-              key={category}
-              label={kinCategoryLabel(category, null)}
-              value={draft.categoryLabels[category] ?? ""}
-              placeholder={kinCategoryLabel(category, null)}
-              maxLength={KIN_LIST_LABEL_MAX}
-              disabled={changes.busy}
-              onChangeText={(text) =>
-                setDraft({
-                  ...draft,
-                  categoryLabels: { ...draft.categoryLabels, [category]: text },
-                })
-              }
-            />
-          ))}
-        </ListSection>
-      )}
-      {!kinListCanTogglePayments(def) ? null : (
-        <ListSection footer={KIN_LISTS.edit.paymentsDetail}>
-          <KinWorkToggleRow
-            label={KIN_LISTS.edit.payments}
-            value={draft.payments}
-            disabled={changes.busy}
-            onValueChange={(payments) => setDraft({ ...draft, payments })}
-          />
-        </ListSection>
-      )}
-      {!kinListCanOpenToTeam(def) ? null : (
-        <ListSection footer={KIN_LISTS.edit.teamDetail}>
-          <KinWorkToggleRow
-            label={KIN_LISTS.edit.team}
-            value={draft.team}
-            disabled={changes.busy}
-            onValueChange={(team) => setDraft({ ...draft, team })}
-          />
-        </ListSection>
-      )}
-      {def.fields.length === 0 ? null : (
-        <ListSection title={KIN_LISTS.edit.fields}>
-          {def.fields.map((field) => (
-            <View key={field.key}>
-              <ListRowLayout
-                label={field.label}
-                {...(field.retired ? { description: KIN_LISTS.edit.retired } : {})}
-              />
-              <ListActionRow
-                label={`${field.retired ? KIN_LISTS.edit.restore : KIN_LISTS.edit.retire}: ${field.label}`}
-                disabled={changes.busy}
-                onPress={() =>
-                  void change(
-                    field.retired ? { restoreFields: [field.key] } : { retireFields: [field.key] },
-                  )
-                }
-              />
-            </View>
-          ))}
-        </ListSection>
-      )}
-      <ListSection {...(def.archivedAt === null ? { footer: KIN_LISTS.edit.archiveDetail } : {})}>
-        <ListActionRow
-          label={def.archivedAt === null ? KIN_LISTS.edit.archive : KIN_LISTS.edit.restoreList}
-          disabled={changes.busy}
-          onPress={() =>
-            void change({ archived: def.archivedAt === null }).then((ok) => {
-              if (ok) close();
-            })
-          }
         />
       </ListSection>
     </KinWorkFrame>
