@@ -217,11 +217,11 @@ import { turnSensitive } from "../work/sensitiveReads.ts";
 
 const isSteerRun = (wakeupId: KinWakeupId, run: { readonly userMessageId: string }) =>
   KinIdentity.isSteerMessage(wakeupId, run.userMessageId);
-const MAX_ACTIVE_WAKEUPS_PER_AGENT = 1;
 type ActiveWakeups = Map<KinWakeupId, KinAgentId>;
 
 const belowWakeupLimit = (active: ActiveWakeups, agentId: KinAgentId) =>
-  [...active.values()].filter((agent) => agent === agentId).length < MAX_ACTIVE_WAKEUPS_PER_AGENT;
+  [...active.values()].filter((agent) => agent === agentId).length <
+  KinEventQueue.MAX_ACTIVE_WAKEUPS_PER_AGENT;
 
 /** A busy lead never shortens the org loop's wait; a wake-up finish wakes the loop instead. */
 const orgLoopWaitMs = (

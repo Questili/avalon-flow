@@ -160,6 +160,7 @@ const threadBusy = (sql: SqlClient.SqlClient) => {
       AND f.state = 'queued' AND json_extract(f.json, '$.threadId') = ${thread})`;
 };
 
+export const MAX_ACTIVE_WAKEUPS_PER_AGENT = 1;
 const OWNER_BURST_MS = 300;
 const CONVERSATION_QUIET_MS = 10 * MINUTE_MS;
 const OWNER_WINDOW_MS = 2_000;
@@ -544,7 +545,7 @@ const make = Effect.gen(function* () {
     const key = `${orgId}\u0000${agentId}`;
     const existing = gates.get(key);
     if (existing !== undefined) return existing;
-    const gate = Semaphore.makeUnsafe(1);
+    const gate = Semaphore.makeUnsafe(MAX_ACTIVE_WAKEUPS_PER_AGENT);
     gates.set(key, gate);
     return gate;
   };
@@ -961,11 +962,20 @@ const make = Effect.gen(function* () {
                           orgId: input.orgId,
                           wakeupId: input.wakeupId,
                         });
-                      // Cross-process exclusion rests on idx_kin_wakeups_running_lead.
+                      const [scope] = yield* sql<{ chatId: string; active: number }>`
+                        SELECT (${replyChat(input, now)}) AS "chatId", (
+                          SELECT COUNT(*) FROM kin_wakeups w WHERE w.org_id = ${input.orgId}
+                            AND w.agent_id = ${input.agentId} AND w.status = 'running'
+                        ) AS active`;
+                      if (scope === undefined || scope.active >= MAX_ACTIVE_WAKEUPS_PER_AGENT)
+                        return yield* new KinEventQueueBusy({
+                          orgId: input.orgId,
+                          agentId: input.agentId,
+                        });
                       const started = yield* sql`
-                INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids)
-                VALUES (${input.orgId}, ${input.wakeupId}, ${input.agentId}, ${input.model}, ${now}, 'running', '[]')
-                ON CONFLICT (org_id, agent_id) WHERE status = 'running' DO NOTHING RETURNING wakeup_id`;
+                INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, reply_chat_id, model, started_at, status, event_ids)
+                VALUES (${input.orgId}, ${input.wakeupId}, ${input.agentId}, ${scope.chatId}, ${input.model}, ${now}, 'running', '[]')
+                ON CONFLICT DO NOTHING RETURNING wakeup_id`;
                       if (started.length === 0)
                         return yield* new KinEventQueueBusy({
                           orgId: input.orgId,
