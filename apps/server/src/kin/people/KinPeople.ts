@@ -311,6 +311,14 @@ export const make = Effect.gen(function* () {
     personId: KinPersonId,
   ) {
     const caller = yield* callerIn(session, orgId);
+    if (
+      isOwnerHimself(identity.owner, caller.personId) &&
+      !session.scopes.includes(AuthAccessWriteScope)
+    )
+      return yield* new KinChatError({
+        reason: "not_allowed",
+        message: "This session cannot manage devices as the owner.",
+      });
     if (caller.personId === personId) return caller;
     if (isOwnerHimself(identity.owner, personId)) return yield* denied;
     return yield* owner(session, orgId);
@@ -1036,11 +1044,6 @@ export const make = Effect.gen(function* () {
     session: AuthenticatedSession,
     orgId: KinOrgId,
   ) {
-    if (!session.scopes.includes(AuthAccessWriteScope))
-      return yield* new KinChatError({
-        reason: "not_allowed",
-        message: "This session cannot manage the owner's devices.",
-      });
     const active = yield* sessions
       .listActive()
       .pipe(Effect.mapError(sqlError("KinPeople.ownerDevices")));

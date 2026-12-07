@@ -550,6 +550,19 @@ it.effect("the owner lists and removes their own paired devices", () =>
       access: "co_owner",
     });
 
+    const teammateDevices = { orgId, personId: joined.person.personId };
+    const narrowTeamResults = [
+      yield* service.listDevices(narrow, teammateDevices).pipe(Effect.result),
+      yield* service
+        .revokeDevice(narrow, { ...teammateDevices, sessionId: joined.sessionId })
+        .pipe(Effect.result),
+    ];
+    for (const result of narrowTeamResults) {
+      assert.strictEqual(result._tag, "Failure");
+      if (result._tag === "Failure") assert.propertyVal(result.failure, "reason", "not_allowed");
+    }
+    assert.strictEqual((yield* sessions.verify(joined.accessToken)).sessionId, joined.sessionId);
+
     const list = service.listDevices(asking, { orgId, personId });
     assert.deepStrictEqual(
       Object.fromEntries(
