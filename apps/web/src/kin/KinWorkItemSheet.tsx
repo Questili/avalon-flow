@@ -1,5 +1,5 @@
 import { weekStartsOn } from "../timestampFormat";
-import { openKinDoc } from "./KinFilePreview";
+import { openKinDoc, useKinOpenHere } from "./KinFilePreview";
 import { useKinOpensClients, useKinOwnerLevel } from "./useKinOwnerLevel";
 import { KIN_DOCS } from "@t3tools/client-runtime/kin/kinDocs";
 import { useAtomValue } from "@effect/atom-react";
@@ -74,7 +74,7 @@ import {
 import {
   KIN_RECORD_CHANGES_CAP,
   type KinRecordDetail,
-  type KinRecordKey,
+  KinRecordKey,
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
 import { KIN_PINS_COPY } from "@t3tools/client-runtime/kin/kinPins";
@@ -261,6 +261,8 @@ export function KinWorkItemSheet(
   props: KinWorkTarget & {
     readonly itemKey: KinRecordKey;
     readonly frame: "sheet" | "pane" | "page";
+    /** A list entry stays in the pane too, as beside a chat, rather than opening over the place. */
+    readonly entryInPane?: boolean;
     readonly directory: KinWorkDirectory;
     readonly changes: KinWorkChangesHandle;
     /** The clients and projects it can go under; null on a host without them. */
@@ -313,7 +315,7 @@ export function KinWorkItemSheet(
   const goneCopy = kinSectionNamedWords(shell, kinWorkGone(itemKey));
   const failedCopy = kinSectionNamedWords(shell, kinWorkItemFailed(itemKey));
   const entry = state._tag === "ready" && state.item.list !== undefined;
-  const sheet = props.frame === "sheet" || entry;
+  const sheet = props.frame === "sheet" || (entry && props.entryInPane !== true);
   const Frame = sheet ? SHEET_FRAME : PAGE_FRAME;
   // An entry of a section that is off, opened by its link, says so, as its page on the phone does.
   // The entry it shows reads the same lists (`KinListEntry`).
@@ -1532,6 +1534,7 @@ export function KinWorkLinks(
   },
 ) {
   const navigate = useNavigate();
+  const here = useKinOpenHere();
   const named = useKinSectionNamed(props.environmentId);
   const rest = kinLinkedRest(props.links);
   return (
@@ -1547,7 +1550,14 @@ export function KinWorkLinks(
         to._tag === "record" && (to.kind === "task" || to.kind === "entry")
           ? props.onOpenKey(to.key)
           : to._tag === "record" && to.kind === "doc"
-            ? void openKinDoc(props, to.key, () => void openDestination(navigate, props, to))
+            ? void openKinDoc(
+                props,
+                to.key,
+                here.doc === null
+                  ? () => void openDestination(navigate, props, to)
+                  : () => here.doc?.(KinRecordKey.make(to.key)),
+                here.file,
+              )
             : void openDestination(navigate, props, to)
       }
     >

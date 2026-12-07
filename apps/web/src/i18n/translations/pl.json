@@ -24175,5 +24175,8 @@
   "3467c1409ffeabf9": "Wróć do czatów",
   "2d01cb662c30d02e": "Otwieranie pliku…",
   "c9c57ada4f259aae": "Plik się nie otworzył",
-  "ad83b97b10a0e223": "Otwórz PDF"
+  "ad83b97b10a0e223": "Otwórz PDF",
+  "1537f040aad83737": ["Wróć do: ", ["place"]],
+  "21d3c18fb82f36c0": "Wróć do dokumentu",
+  "d04daddd8fa18b9a": "Czat"
 }

@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -144,6 +145,8 @@ export function KinDocPage(
   },
 ) {
   const { placeTitle, inPane } = props;
+  const gt = useGT();
+  const backToPlace = gt`Back to ${{ place: placeTitle }}`;
   const { where, onGo } = props;
   const { environmentId, orgId } = props;
   const { names } = props.directory;
@@ -268,7 +271,7 @@ export function KinDocPage(
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label={comparing === undefined ? `Back to ${placeTitle}` : "Back to the doc"}
+            aria-label={comparing === undefined ? backToPlace : gt`Back to the doc`}
             className={inPane ? undefined : "md:hidden"}
             onClick={() => onGo(comparing === undefined ? null : { doc: key })}
           >
@@ -440,7 +443,7 @@ export function KinDocPage(
           {...(state._tag === "private" ? KIN_DOCS.privateNow(state.by) : KIN_DOCS.gone)}
           action={
             <Button size="sm" variant="outline" onClick={() => onGo(null)}>
-              Back to {placeTitle}
+              {backToPlace}
             </Button>
           }
         />

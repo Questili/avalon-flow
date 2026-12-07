@@ -10,7 +10,6 @@ import {
   KinChatId,
   KinOrgId,
   KinPersonId,
-  KinRecordKey,
   type EnvironmentId,
   type KinEmbed,
   type KinMessageLink,
@@ -22,9 +21,9 @@ import { useId, useState, type ReactNode } from "react";
 import ChatMarkdown, { type ChatMarkdownContextReference } from "../components/ChatMarkdown";
 import { cn } from "../lib/utils";
 import { KinEmbedView } from "./KinEmbedView";
-import { openKinDoc } from "./KinFilePreview";
 import { openKinProfile } from "./KinProfileSheet";
 import { kinRecordPlace } from "./kinPlaces";
+import { useKinChatOpen } from "./KinSidePanel";
 import { openKinSettings } from "./kinSettingsAddress";
 import { kinProfileRequestAtom } from "./kinTeamForm";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -41,6 +40,7 @@ function KinInAppLink(props: Where & { readonly link: KinMessageLink; readonly l
   const title = kinLinkTitle(link);
   const to = link.to;
   const router = useRouter();
+  const open = useKinChatOpen(props);
   switch (to._tag) {
     case "chat":
       return (
@@ -85,23 +85,13 @@ function KinInAppLink(props: Where & { readonly link: KinMessageLink; readonly l
       );
     case "record": {
       const place = kinRecordPlace(to);
-      const key = KinRecordKey.make(to.key);
       return (
         <Link
           to={place.to}
           params={params}
           search={place.search}
           title={title}
-          onClick={(event) => {
-            // A doc made into a file (an invoice's PDF) opens over the chat; words go to Docs.
-            if (to.kind !== "doc" || event.metaKey || event.ctrlKey || event.shiftKey) return;
-            event.preventDefault();
-            void openKinDoc(
-              props,
-              key,
-              () => void router.navigate({ to: place.to, params, search: place.search }),
-            );
-          }}
+          onClick={(event) => open(to, label, event)}
         >
           {label}
         </Link>
