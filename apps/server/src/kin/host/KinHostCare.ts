@@ -255,7 +255,12 @@ export class KinHostCare extends Context.Service<
     readonly mailboxStopped?: (input: MailboxReport) => Effect.Effect<void>;
     readonly mailboxesRead?: (input: { readonly orgId: KinOrgId }) => Effect.Effect<void>;
     /** A turn of `agentId` ran: the notices it proves cleared close, and their held turns run. */
-    readonly succeeded: (orgId: KinOrgId, agentId: KinAgentId) => Effect.Effect<void>;
+    /** A turn that started before the agent's last failed one ended proves nothing about it. */
+    readonly succeeded: (
+      orgId: KinOrgId,
+      agentId: KinAgentId,
+      startedAt?: number,
+    ) => Effect.Effect<void>;
     /** Whether a notice for `cause` is open in the org. */
     readonly troubleOpen: (orgId: KinOrgId, cause: KinTroubleCause) => Effect.Effect<boolean>;
     /** The open trouble that stops `agentId` now, if one does, and whether the owner was told. */
@@ -1144,7 +1149,13 @@ const make = Effect.gen(function* () {
   );
 
   const succeeded = Effect.fn("KinHostCare.succeeded")(
-    function* (orgId: KinOrgId, agentId: KinAgentId) {
+    function* (orgId: KinOrgId, agentId: KinAgentId, startedAt?: number) {
+      if (startedAt !== undefined) {
+        const [failedSince] = yield* sql`SELECT 1 FROM kin_wakeups WHERE org_id = ${orgId}
+          AND agent_id = ${agentId} AND status IN ('failed', 'timed_out') AND ended_at > ${startedAt}
+          LIMIT 1`;
+        if (failedSince !== undefined) return;
+      }
       for (const { troubleId, cause } of yield* openTroubles(orgId)) {
         if (cause === "backup") continue;
         const updated = yield* troubleLock.withPermits(1)(

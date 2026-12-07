@@ -408,7 +408,8 @@ const make = Effect.gen(function* () {
     if (quiet && (finished.stranded > 0 || finished.replied > 0)) quiet = false;
     let told = false;
     if (Option.isSome(care)) {
-      if (result === "completed") yield* care.value.succeeded(row.orgId, row.agentId);
+      if (result === "completed")
+        yield* care.value.succeeded(row.orgId, row.agentId, row.startedAt);
       const held = finished.heldEventIds ?? [];
       // Kin holds the turns of a cause it waits out; others tell once their first retry failed too.
       const tell =
