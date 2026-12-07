@@ -1754,23 +1754,6 @@ export const KIN_PLACES = [
     "form": false
   },
   {
-    "id": "docs-map",
-    "name": "See what is being worked on as a map, grouped by project, and read a card in place",
-    "web": [
-      "docs",
-      "?view"
-    ],
-    "phone": [],
-    "roles": {
-      "owner": "web",
-      "co_owner": "web",
-      "lead": "web",
-      "member": "web"
-    },
-    "note": "Read only, from the viewer's own Work and Docs reads: tasks in progress (or all open) and docs, up to 300 tasks and 400 docs, saying where it stops. Not on the phone, whose Docs is the list.",
-    "form": false
-  },
-  {
     "id": "doc",
     "name": "Read and write a doc",
     "web": [

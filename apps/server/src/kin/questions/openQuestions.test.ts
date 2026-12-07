@@ -5166,7 +5166,7 @@ it.effect(
         assert.isFalse(outside.ok, JSON.stringify(outside.value));
         assert.strictEqual(
           outside.value.message,
-          "This turn read outside text, so it can't take an answer from words: leave the card for them to tap.",
+          "Ask them to tap their answer on the card. Their reply in chat did not settle it.",
         );
         assert.strictEqual((yield* questionRow(sql, shoot.questionId)).state, "open");
 

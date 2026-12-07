@@ -2888,6 +2888,7 @@
   "7fe4471856cfe9aa": "Coding helpers",
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
+  "8824f67a27e92e6e": ["Rien de nouveau à signaler à ", ["at"], "."],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
   "f53cbcdc3cbec501": "After 12 hours",
@@ -8943,6 +8944,11 @@
   "f61766fb193b1c87": "Échec de l’annulation du désépinglage",
   "94a54b6af4ff09a7": "Échec de l’annulation de la clôture",
   "d87195520fdeccd9": "Supprimer le fil « ce fil » ?",
+  "460b1dfdbad016eb": "Vous avez quitté cette équipe",
+  "5291116150ebdb1c": ["Votre accès à ", ["company"], " a pris fin"],
+  "4a9b1e892207d76d": "Ce navigateur est déconnecté de l’espace Avalon Flow de votre équipe. Pour revenir, demandez un nouveau lien d’invitation à la personne qui le gère. En l’ouvrant, vous retrouverez vos conversations et vos tâches.",
+  "a99a18b3c434a921": "La personne qui gère l’espace Avalon Flow de votre équipe a retiré votre accès ou déconnecté ce navigateur. Demandez-lui un nouveau lien d’invitation. En l’ouvrant, vous retrouverez vos conversations et vos tâches.",
+  "de0b308528c96ecf": "Associer avec un jeton à la place",
   "e56184b482c4f5d6": "Collez le lien d’invitation de votre équipe dans le champ Hôte et laissez le code d’appairage vide.",
   "b3b87fb870e58948": "Désépingler",
   "107ff5d9c23c6c12": "Épingler",
@@ -22668,5 +22674,12 @@
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
   "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
-  "3467c1409ffeabf9": "Retour aux chats"
+  "3467c1409ffeabf9": "Retour aux chats",
+  "2d01cb662c30d02e": "Ouverture du fichier…",
+  "c9c57ada4f259aae": "Le fichier ne s'est pas ouvert",
+  "ad83b97b10a0e223": "Ouvrir le PDF",
+  "1537f040aad83737": ["Retour à ", ["place"]],
+  "21d3c18fb82f36c0": "Retour au document",
+  "d04daddd8fa18b9a": "Discussion",
+  "98445e1881643eb7": "Charger l’activité précédente"
 }

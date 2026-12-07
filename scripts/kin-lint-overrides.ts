@@ -3,6 +3,18 @@ import type { OxlintConfig } from "vite-plus/lint";
 // Kin's own lint rules, spread into the root vite.config.ts overrides in place.
 export const kinLintOverrides = [
   {
+    files: [
+      "apps/web/src/kin/**/*.{ts,tsx}",
+      "apps/mobile/src/features/chats/**/*.{ts,tsx}",
+      "packages/client-runtime/src/kin/**/*.{ts,tsx}",
+    ],
+    excludeFiles: [
+      "**/*.{test,spec,bench,testkit,fixture,stories}.{ts,tsx}",
+      "**/{test,testkit,testing,fixtures}/**",
+    ],
+    rules: { "t3code/kin-untranslated-copy": "error" },
+  },
+  {
     // Lifted out of McpHttpServer, which this rule exempts: gates and visibility, no tool registered.
     files: ["apps/server/src/kin/mcp/toolPolicy.ts"],
     rules: { "t3code/no-raw-mcp-registration": "off" },

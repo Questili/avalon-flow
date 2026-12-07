@@ -29,7 +29,7 @@ import {
   writeState,
 } from "./kin-verify/instance.ts";
 import * as Web from "./kin-verify/web.ts";
-import { capturePrompts } from "./kin-bench/prompts.ts";
+import { capturePrompts, findBenchGroup } from "./kin-bench/prompts.ts";
 import { compareLines, type Finding, renderHtml, renderMarkdown } from "./kin-bench/report.ts";
 import {
   type BenchResult,
@@ -388,10 +388,7 @@ async function main() {
 
     const seed = readSeed(instance)!;
     const owner = await rpcAs(instance, "owner");
-    const [chatList] = (await owner.call("kin.chats.subscribe", { orgId: ORG })) as Array<{
-      chats: ReadonlyArray<{ chatId: string; title?: string | null }>;
-    }>;
-    const group = chatList!.chats.find((chat) => chat.title === BENCH.group)!;
+    const groupChatId = await findBenchGroup(owner);
     const chiefChat = await directChat(owner, agentOf(instance, "chief").agentId);
     const clientKey = (
       database(instance)
@@ -406,8 +403,8 @@ async function main() {
     const readRuns = runs * 4;
     const reads: Array<[string, string, unknown, ((values: ReadonlyArray<unknown>) => boolean)?]> =
       [
-        ["chatList", "kin.chats.subscribe", { orgId: ORG }],
-        ["chatPage", "kin.chat.history", { chatId: group.chatId, beforeSeq: 1500, limit: 100 }],
+        ["chatList", "kin.chats.subscribe", { orgId: ORG, resumeFrom: null }],
+        ["chatPage", "kin.chat.history", { chatId: groupChatId, beforeSeq: 1500, limit: 100 }],
         // What today's clients ask; the `legacy` rows are what an older phone app still gets.
         ["workList", "kin.work.list", { orgId: ORG, open: true, acceptCompactRows: true }],
         ["workListLegacy", "kin.work.list", { orgId: ORG, open: true }],
@@ -716,7 +713,7 @@ async function main() {
     };
     await watch("Dev posts in the group", () =>
       as("dev", "kin.messages.send", {
-        chatId: group.chatId,
+        chatId: groupChatId,
         clientMessageId: `kin-bench-chatter-${Date.now()}`,
         body: "bench chatter: one message",
       }),

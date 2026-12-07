@@ -7,6 +7,7 @@ import {
   kinConfirmTotal,
   kinDocFileLine,
   kinInvoiceActions,
+  kinInvoiceOffersMake,
   kinInvoiceMissingClient,
   kinInvoicePaymentsFold,
   kinTemplatesFor,
@@ -46,11 +47,13 @@ import {
   ChevronLeftIcon,
   DownloadIcon,
   EllipsisIcon,
+  EyeIcon,
   FileTextIcon,
   ReceiptIcon,
   RotateCcwIcon,
   StampIcon,
 } from "lucide-react";
+import { useGT } from "gt-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { useAtomCommand } from "../state/use-atom-command";
@@ -81,6 +84,8 @@ import {
 import { Spinner } from "../components/ui/spinner";
 import { cn, randomUUID } from "../lib/utils";
 import { KinConfirm } from "./KinConfirm";
+import { kinDocPreviewFile, useKinOpenHere } from "./KinFilePreview";
+import { useKinInvoicePdf } from "./useKinInvoicePdf";
 import { KinWorkSection as Section } from "./KinWorkParts";
 import { kinClient } from "./kinClient";
 import { KinLinesEditor } from "./KinMoneyAnswers";
@@ -145,6 +150,9 @@ export function KinInvoiceActions(
     creditNote: useAtomValue(kinClient.draftCreditNote.permissionAtom(environmentId)),
   };
   const can = kinInvoiceActions(invoice, props.def, allowed);
+  const found = useKinInvoicePdf(environmentId, orgId, invoice);
+  const pdf = found._tag === "file" ? found.file : null;
+  const offersMake = kinInvoiceOffersMake(can.make, found);
   const [asking, setAsking] = useState<"issue" | "void" | null>(null);
   const readNext = useAtomCommand(kinClient.workNextNumber, { reportFailure: false });
   const [next, setNext] = useState<{ readonly number: string | null } | "reading" | null>(null);
@@ -161,8 +169,8 @@ export function KinInvoiceActions(
   const offersCreditNote = can.creditNote && props.onCreditNote !== undefined;
   const status = props.status ?? null;
   // Issue is this page's one filled button on a draft; Record payment, beside it, is the entry's.
-  const inMenu = can.make || offersCreditNote || can.void || status !== null;
-  if (!can.issue && !can.unvoid && !inMenu) return null;
+  const inMenu = offersMake || offersCreditNote || can.void || status !== null;
+  if (!can.issue && !can.unvoid && !inMenu && pdf === null) return null;
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -172,6 +180,7 @@ export function KinInvoiceActions(
             {KIN_INVOICE_PAGE.issue}
           </Button>
         ) : null}
+        {pdf === null ? null : <KinPdfButtons environmentId={environmentId} file={pdf} />}
         {can.unvoid ? (
           <Button
             size="sm"
@@ -190,7 +199,7 @@ export function KinInvoiceActions(
               {KIN_INVOICE_PAGE.more}
             </MenuTrigger>
             <MenuPopup align="start">
-              {can.make ? (
+              {offersMake ? (
                 <MenuItem
                   onClick={() => {
                     actions.dismiss();
@@ -1006,6 +1015,47 @@ export function KinInvoiceDocuments(props: {
         </ul>
       )}
     </Section>
+  );
+}
+
+/** A made file's two ways in: open it over the page, or keep a copy. */
+function KinPdfButtons(props: {
+  readonly environmentId: EnvironmentId;
+  readonly file: KinDocFile;
+}) {
+  const { file } = props;
+  const gt = useGT();
+  const here = useKinOpenHere();
+  const [url] = useAssetUrls(props.environmentId, [
+    {
+      _tag: "attachment",
+      attachmentId: file.attachmentId,
+      fileName: file.name,
+      mimeType: file.mimeType,
+    },
+  ]);
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => here.file(kinDocPreviewFile(props.environmentId, file))}
+      >
+        <EyeIcon />
+        {file.mimeType === "application/pdf"
+          ? gt({ context: "verb, opens an invoice's PDF" })`Open PDF`
+          : gt({ context: "verb, opens a file" })`Open`}
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={url == null}
+        render={url == null ? undefined : <a href={url} download={file.name} />}
+      >
+        <DownloadIcon />
+        {gt({ context: "verb, saves a file" })`Download`}
+      </Button>
+    </>
   );
 }
 

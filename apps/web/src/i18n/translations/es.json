@@ -2875,6 +2875,7 @@
   "7fe4471856cfe9aa": "Coding helpers",
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
+  "8824f67a27e92e6e": ["No hubo novedades a las ", ["at"], "."],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
   "f53cbcdc3cbec501": "After 12 hours",
@@ -8887,6 +8888,11 @@
   "f61766fb193b1c87": "No se pudo deshacer el desfijado",
   "94a54b6af4ff09a7": "No se pudo deshacer la resolución",
   "d87195520fdeccd9": "¿Eliminar el hilo \"este hilo\"?",
+  "460b1dfdbad016eb": "Has salido de este equipo",
+  "5291116150ebdb1c": ["Tu acceso a ", ["company"], " ha terminado"],
+  "4a9b1e892207d76d": "Este navegador ya no tiene una sesión abierta en el Avalon Flow de tu equipo. Para volver, pide un enlace de invitación a quien lo administra. Al abrirlo, recuperarás tus chats y tareas.",
+  "a99a18b3c434a921": "La persona que administra el Avalon Flow de tu equipo te quitó el acceso o cerró la sesión de este navegador. Pídele un enlace de invitación nuevo. Al abrirlo, recuperarás tus chats y tareas.",
+  "de0b308528c96ecf": "Vincular con un token",
   "e56184b482c4f5d6": "Pega el enlace de invitación de tu equipo en Host y deja en blanco el código de emparejamiento.",
   "b3b87fb870e58948": "Desfijar",
   "107ff5d9c23c6c12": "Fijar",
@@ -22559,5 +22565,12 @@
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
   "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
-  "3467c1409ffeabf9": "Volver a los chats"
+  "3467c1409ffeabf9": "Volver a los chats",
+  "2d01cb662c30d02e": "Abriendo el archivo…",
+  "c9c57ada4f259aae": "El archivo no se abrió",
+  "ad83b97b10a0e223": "Abrir PDF",
+  "1537f040aad83737": ["Volver a ", ["place"]],
+  "21d3c18fb82f36c0": "Volver al documento",
+  "d04daddd8fa18b9a": "Chat",
+  "98445e1881643eb7": "Cargar actividad anterior"
 }

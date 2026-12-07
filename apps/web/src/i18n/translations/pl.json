@@ -3503,6 +3503,7 @@
   "7fe4471856cfe9aa": "Coding helpers",
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
+  "8824f67a27e92e6e": ["Nic nowego do zgłoszenia (", ["at"], ")."],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
   "f53cbcdc3cbec501": "After 12 hours",
@@ -9811,6 +9812,11 @@
   "f61766fb193b1c87": "Nie udało się cofnąć odpięcia",
   "94a54b6af4ff09a7": "Nie udało się cofnąć dokończenia",
   "d87195520fdeccd9": "Usunąć wątek \\\"ten wątek\\\"?",
+  "460b1dfdbad016eb": "Nie należysz już do tego zespołu",
+  "5291116150ebdb1c": ["Twój dostęp do ", ["company"], " wygasł"],
+  "4a9b1e892207d76d": "Ta przeglądarka została wylogowana z Avalon Flow Twojego zespołu. Aby wrócić, poproś osobę zarządzającą o nowy link z zaproszeniem. Po otwarciu linku odzyskasz dostęp do czatów i zadań.",
+  "a99a18b3c434a921": "Osoba zarządzająca Avalon Flow Twojego zespołu odebrała Ci dostęp lub wylogowała tę przeglądarkę. Poproś ją o nowy link z zaproszeniem. Po otwarciu linku odzyskasz dostęp do czatów i zadań.",
+  "de0b308528c96ecf": "Zamiast tego sparuj za pomocą tokena",
   "e56184b482c4f5d6": "Wklej link z zaproszeniem do zespołu w polu Host i zostaw pole kodu parowania puste.",
   "b3b87fb870e58948": "Odepnij",
   "107ff5d9c23c6c12": "Przypnij",
@@ -24167,5 +24173,12 @@
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
   "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
-  "3467c1409ffeabf9": "Wróć do czatów"
+  "3467c1409ffeabf9": "Wróć do czatów",
+  "2d01cb662c30d02e": "Otwieranie pliku…",
+  "c9c57ada4f259aae": "Plik się nie otworzył",
+  "ad83b97b10a0e223": "Otwórz PDF",
+  "1537f040aad83737": ["Wróć do: ", ["place"]],
+  "21d3c18fb82f36c0": "Wróć do dokumentu",
+  "d04daddd8fa18b9a": "Czat",
+  "98445e1881643eb7": "Wczytaj wcześniejszą aktywność"
 }
