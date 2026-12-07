@@ -4,7 +4,6 @@ import * as KinScheduled from "./scheduled/KinScheduled.ts";
 import * as ServerHttp from "../http.ts";
 import * as KinPeopleHttp from "./people/http.ts";
 import * as KinExportHttp from "./work/exportHttp.ts";
-import * as KinFilesHttp from "./files/http.ts";
 import * as KinVisualFonts from "./visualFonts.ts";
 import * as KinGitHubAppSetupHttp from "./github/appSetupHttp.ts";
 import * as KinGitHubHookHttp from "./github/hookHttp.ts";
@@ -95,7 +94,6 @@ import * as DevFakeImages from "./pictures/DevFakeImages.ts";
 
 import * as KinNumbers from "./numbers/KinNumbers.ts";
 import * as KinShell from "./shell/KinShell.ts";
-import * as KinFiles from "./files/KinFiles.ts";
 import * as FollowUps from "./watches/followUps.ts";
 import * as KinWhy from "./why/KinWhy.ts";
 
@@ -148,11 +146,6 @@ const enabled = Layer.effect(
     }
     const hub = yield* KinChatHub;
     const scope = yield* Effect.scope;
-    // Files' backfill, Docs mirror catch-up, Trash expiry and disk check: in the background, so
-    // a slow or full disk never holds up the host's start.
-    const kinFiles = yield* KinFiles.KinFiles;
-    if (!sealed && kinFiles.on)
-      yield* kinFiles.keepSwept(owner.orgId).pipe(Effect.provide(services), Effect.forkIn(scope));
     // What pushes told of a task is withdrawn once it is done, dropped or handed on.
     if (!sealed)
       yield* KinPushDispatch.settleTasks(
@@ -257,7 +250,6 @@ const enabled = Layer.effect(
       ),
     ).pipe(
       Layer.merge(KinShell.layer),
-      Layer.merge(KinFiles.layer),
       Layer.merge(KinScheduled.layer),
       Layer.merge(FollowUps.itemsLayer),
       Layer.merge(KinNumbers.layer),
@@ -376,7 +368,6 @@ export const layerRoutes = Layer.mergeAll(
   KinVisualFonts.layer,
   KinPeopleHttp.layer,
   KinExportHttp.layer,
-  KinFilesHttp.layer,
   KinGitHubAppSetupHttp.layer,
   KinGitHubHookHttp.layer,
 );

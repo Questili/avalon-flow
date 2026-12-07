@@ -2098,15 +2098,3 @@ unlisted:
   "rpc:kin.lead.access.revoke": Served; no client revokes an agent's access yet.
   "rpc:kin.people.setOwnerName": Called by the kin-verify seed (scripts/kin-verify/seed.ts); no client calls it.
   "rpc:kin.refreshes.announce": The host CLI uses the owner's session; a co-owner client may announce too.
-  "tool:files_list": Registered only when the host turns Files on (KIN_FILES_ENABLED), alongside files_read.
-  "tool:files_read": Registered only when the host turns Files on (KIN_FILES_ENABLED), alongside files_list.
-  "web:files": Behind the host switch KIN_FILES_ENABLED, and the place tool can't see host switches, so agents would send people to Files where it is off; list it as a feature once Files is on by default.
-  "phone:KinFiles": The phone's Files, behind the same host switch as "web:files", for the same reason.
-  "phone:KinFileName": Files' New folder and Rename sheet on the phone, behind the same host switch as "web:files".
-  "phone:KinFileMove": Files' Move and Make a copy sheet on the phone, behind the same host switch as "web:files".
-  "rpc:kin.files.setAudience": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
-  "rpc:kin.files.label": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
-  "rpc:kin.files.activity": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
-  "rpc:kin.files.chips": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
-  "rpc:kin.files.reach": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
-  "rpc:kin.files.check": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.

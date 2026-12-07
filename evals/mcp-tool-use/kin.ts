@@ -150,7 +150,6 @@ import { addAnswer } from "../../apps/server/src/kin/work/leadBills.ts";
 import { PRESETS } from "../../apps/server/src/kin/work/registers.ts";
 import { KinWorkToolkit } from "../../apps/server/src/kin/work/mcp/tools.ts";
 import { findPlaces, KinPlaceToolkit } from "../../apps/server/src/kin/featureMap/placeTool.ts";
-import { KinFilesReadToolkit } from "../../apps/server/src/kin/files/mcp/readTools.ts";
 import { KinDocsToolkit } from "../../apps/server/src/kin/work/mcp/docTools.ts";
 import { KinDocumentToolkit } from "../../apps/server/src/kin/gendocs/mcp.ts";
 import { KinPictureToolkit } from "../../apps/server/src/kin/pictures/mcp.ts";
@@ -325,7 +324,6 @@ export const KIN_TOOLKITS = [
   KinStatementToolkit,
   KinBillToolkit,
   KinDocsToolkit,
-  KinFilesReadToolkit,
   KinDocumentToolkit,
   KinPictureToolkit,
   KinConnectionsToolkit,
@@ -344,7 +342,6 @@ export type KinSeatOptions = {
   readonly kinEngineering?: boolean;
   readonly kinGitHub?: boolean;
   readonly kinShared?: boolean;
-  readonly kinFiles?: boolean;
   /** The lead's remit is social media, so Social's tools join (AgentSession). */
   readonly kinSocial?: boolean;
   /** Bills read in the background: a confined thread that lists `bill_read` alone (`billsOnly`). */
@@ -363,7 +360,6 @@ const LEAD = names(
   KinStatementToolkit,
   KinBillToolkit,
   KinDocsToolkit,
-  KinFilesReadToolkit,
   KinDocumentToolkit,
   KinPictureToolkit,
   KinPulseToolkit,
@@ -371,14 +367,12 @@ const LEAD = names(
   KinSalesToolkit,
 );
 const SOCIAL = names(KinSocialToolkit);
-const FILES = names(KinFilesReadToolkit);
 const ANY_KIN = names(
   KinChatToolkit,
   KinLeadToolkit,
   KinWorkToolkit,
   KinPlaceToolkit,
   KinDocsToolkit,
-  KinFilesReadToolkit,
   KinDocumentToolkit,
   KinPictureToolkit,
   KinPulseToolkit,
@@ -390,7 +384,6 @@ const ANY_KIN = names(
 /** Whether a T3 tool, by bare name, is listed to this turn as far as Kin decides (AgentSession). */
 export const kinToolVisible = (name: string, options: KinSeatOptions, claude = false) => {
   if (options.kinBills === true) return BILLS_TOOLS.has(name);
-  if (FILES.has(name) && options.kinFiles !== true) return false;
   // A turn others read runs on a shared thread, which lists only what it may run.
   if (options.kinShared === true && !listedOnSharedThread(name)) return false;
   if (options.kinAgent !== true && options.kinLead !== true) return !ANY_KIN.has(name);
@@ -2847,7 +2840,6 @@ export const kinOptions = (testCase: McpToolUseCase) => {
     kinAgent: setup.world?.kinAgent === true,
     kinLead: setup.world?.kinLead === true,
     kinSession: kinSessionOf(testCase),
-    kinFiles: setup.world?.kinFiles === true,
     kinShared: prompt.includes("{{SHARED_TURN}}"),
     kinSocial: setup.world?.kinSocial === true,
     kinBills: kinBillsOf(testCase),

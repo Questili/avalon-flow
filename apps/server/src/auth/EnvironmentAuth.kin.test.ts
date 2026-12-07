@@ -8,7 +8,6 @@ import * as TestClock from "effect/testing/TestClock";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 import * as ServerConfig from "../config.ts";
-import { filesRequestSession } from "../kin/files/http.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -121,13 +120,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         );
         const host = "192.168.1.50:3773";
         const download = (ticket: string) =>
-          filesRequestSession(
-            serverAuth,
+          serverAuth.authenticateWebSocketUpgrade(
             HttpServerRequest.fromWeb(
               new Request(`http://${host}/api/kin/files/org-1/F-2?wsTicket=${ticket}`, {
                 headers: { host },
               }),
             ),
+            "media",
           );
         expect((yield* download(Redacted.value(media.ticket))).sessionId).toBe(bearer.sessionId);
         expect((yield* Effect.flip(download(Redacted.value(rpc.ticket))))._tag).toBe(

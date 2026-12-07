@@ -13,7 +13,6 @@ import {
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
-import * as Struct from "effect/Struct";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -51,15 +50,8 @@ const {
   attachments: _attachments,
   body: _body,
   refs: _refs,
-  fileRefs: _fileRefs,
   ...agentSendFields
 } = KinMessagesSendInput.fields;
-/**
- * A message as an agent's chat tools give it: the released shape, whatever the host's Files
- * switch says. File mentions reach agents later, with their own tools and context budget.
- */
-const AgentMessage = KinMessage.mapFields(Struct.omit(["fileRefs", "files"]));
-const forAgent = ({ fileRefs: _refs, files: _files, ...message }: KinMessage) => message;
 const post = Tool.make("kin_chat_post", {
   ...shared,
   description:
@@ -78,7 +70,7 @@ const post = Tool.make("kin_chat_post", {
     mentions: Schema.optional(Schema.Array(KinMemberId).check(Schema.isMaxLength(100))),
     intent: KinAgentIntent,
   }),
-  success: AgentMessage,
+  success: KinMessage,
 }).annotate(McpSchema.EnabledWhen, enabled);
 const read = Tool.make("kin_chat_read", {
   ...shared,
@@ -104,7 +96,7 @@ const read = Tool.make("kin_chat_read", {
       Schema.Int.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(100)),
     ),
   }),
-  success: Schema.Array(AgentMessage),
+  success: Schema.Array(KinMessage),
 }).annotate(McpSchema.EnabledWhen, enabled);
 const widget = Tool.make("kin_widget_upsert", {
   ...shared,
@@ -160,16 +152,13 @@ export const handlers = McpToolAccess.toLayer(KinChatToolkit, {
       return yield* post(agent, {
         ...input,
         clientMessageId: input.clientMessageId ?? SecureRandom.uuidV4Unsafe(),
-      }).pipe(Effect.map(forAgent), Effect.mapError(failure));
+      }).pipe(Effect.mapError(failure));
     }),
   ),
   kin_chat_read: McpToolAccess.reads(
     Effect.fn("KinChatToolkit.read")(function* (input) {
       const { agent, read } = yield* agentServices;
-      return yield* read(agent, input).pipe(
-        Effect.map((messages) => messages.map(forAgent)),
-        Effect.mapError(failure),
-      );
+      return yield* read(agent, input).pipe(Effect.mapError(failure));
     }),
   ),
   kin_widget_upsert: McpToolAccess.actsAsCaller(

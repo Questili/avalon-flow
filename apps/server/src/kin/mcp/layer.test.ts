@@ -485,7 +485,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             ConfigProvider.layer(
               ConfigProvider.fromUnknown({
                 KIN_ENABLED: enabled,
-                KIN_FILES_ENABLED: enabled,
                 KIN_DEV_FAKE_GITHUB: github,
                 KIN_MEMORY_REPOSITORIES: JSON.stringify([
                   { orgId: KinOrgId.make("fixture"), repoUrl: "fixture" },
@@ -930,13 +929,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const ownerRoster = yield* bodyOf(toolList);
         const toolNames = decodeToolList(ownerRoster).result.tools.map((tool) => tool.name);
         // The owner's own thread: Kin's tools and T3's, GitHub connected or not.
-        assert.includeMembers(toolNames, [
-          "kin_chat_read",
-          "delegate_task",
-          "kin_place",
-          "files_list",
-          "files_read",
-        ]);
+        assert.includeMembers(toolNames, ["kin_chat_read", "delegate_task", "kin_place"]);
         // Asked to watch a number, an agent searching its tools finds the one that proposes it.
         assert.includeMembers(toolNames, ["numbers_read", "number_record", "numbers_watch"]);
         for (const name of ["schedule_task", "t3_thread_launch", "create_threads"])

@@ -7,7 +7,6 @@ import { RpcSerialization, type RpcServer } from "effect/rpc";
 import { withOutputWindow } from "../terminal/OutputProtocol.ts";
 
 it.effect.each([
-  { tag: "kin.files.subscribe", synthetic: true },
   { tag: "kin.open.subscribe", synthetic: true },
   { tag: "kin.push.watch", synthetic: false },
 ])("$tag uses synthetic acks: $synthetic", ({ tag, synthetic }) =>
@@ -52,7 +51,6 @@ it("windows exactly the streams nothing paces by acks", () => {
     "kin.chat.subscribe",
     "kin.chats.subscribe",
     "kin.docs.subscribe",
-    "kin.files.subscribe",
     "kin.money.subscribe",
     "kin.open.subscribe",
     "kin.pulse.subscribe",

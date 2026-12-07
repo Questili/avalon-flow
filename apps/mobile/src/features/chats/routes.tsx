@@ -11,8 +11,6 @@ import { KinDealNewScreen } from "./KinDealNewScreen";
 import { KinDealScreen } from "./KinDealScreen";
 import { KinDealsConcernScreen } from "./KinDealsConcernScreen";
 import { KinDocFileScreen } from "./KinDocFileScreen";
-import { KinFileMoveScreen, KinFileNameScreen } from "./KinFileSheets";
-import { KinFilesScreen } from "./KinFilesScreen";
 import { KinDocScreen } from "./KinDocScreen";
 import { KinDocChangesScreen, KinDocHistoryScreen, KinSearchScreen } from "./KinDocVersionScreens";
 import { KinGroupFormScreen } from "./KinGroupFormScreen";
@@ -198,20 +196,6 @@ export const KIN_SCREENS = {
   }),
   KinDocFile: createNativeStackScreen({
     screen: KinDocFileScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  // One folder per page, so Back walks up the tree.
-  KinFiles: createNativeStackScreen({
-    screen: KinFilesScreen,
-    linking: "kin/:environmentId/:orgId/files",
-    options: pageRoute({ title: "Files" }),
-  }),
-  KinFileName: createNativeStackScreen({
-    screen: KinFileNameScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinFileMove: createNativeStackScreen({
-    screen: KinFileMoveScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   KinDocHistory: createNativeStackScreen({

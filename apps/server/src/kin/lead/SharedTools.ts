@@ -231,8 +231,6 @@ export const SHARED_TOOLS = {
   // Docs every person behind the turn may see; writes as each of them may (a project's lead in
   // their project). Restoring stays the owner's.
   doc_create: "view",
-  files_list: "view",
-  files_read: "view",
   doc_read: "view",
   doc_edit: "view",
   doc_rewrite: "view",

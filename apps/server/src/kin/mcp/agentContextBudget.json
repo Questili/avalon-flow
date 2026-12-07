@@ -94,14 +94,6 @@
       "desc": 350,
       "schema": 820
     },
-    "files_list": {
-      "desc": 222,
-      "schema": 115
-    },
-    "files_read": {
-      "desc": 198,
-      "schema": 108
-    },
     "doc_read": {
       "desc": 347,
       "schema": 348
