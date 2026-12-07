@@ -1383,7 +1383,7 @@ const make = Effect.gen(function* () {
             })).messages;
       const steering = {
         // A new message waits for the agent’s own model rather than joining this background turn.
-        open: wakeState?.background !== 1,
+        open: wakeState?.background !== 1 && landed < MAX_RUN_STEERS,
         steers: landed,
         // The session holds a steer's framing once it read one; a taken run's first steer is the
         // whole prompt, which has none.
@@ -1391,7 +1391,6 @@ const make = Effect.gen(function* () {
         lock: yield* Semaphore.make(1),
       };
       const deadline = row.startedAt + MAX_RUN_MS;
-      const steerLimit = yield* Deferred.make<void>();
       const waitingSince = yield* Clock.currentTimeMillis;
       lastWork.set(threadId, waitingSince);
       const lastActivity = () => lastWork.get(threadId) ?? waitingSince;
@@ -1432,9 +1431,7 @@ const make = Effect.gen(function* () {
         // An owner-only turn takes no message that would let someone else read its reply, and a
         // turn a join or clear aborted after the claim takes none: those wait for the next
         // wake-up, and this one stops taking more.
-        const overflow = steering.steers >= MAX_RUN_STEERS;
         if (
-          overflow ||
           (yield* Clock.currentTimeMillis) >= deadline ||
           (yield* isAborted(row)) ||
           (yield* audienceChanged({ orgId, agentId, wakeupId }).pipe(provideSql)) ||
@@ -1457,7 +1454,6 @@ const make = Effect.gen(function* () {
             notBefore: yield* Clock.currentTimeMillis,
             countAttempt: false,
           });
-          if (overflow) yield* Deferred.succeed(steerLimit, undefined);
           return;
         }
         steering.steers++;
@@ -1538,6 +1534,7 @@ const make = Effect.gen(function* () {
             }),
           ),
         );
+        if (steering.steers >= MAX_RUN_STEERS) steering.open = false;
       });
       const steerer = yield* Effect.gen(function* () {
         while (true) {
@@ -1597,22 +1594,14 @@ const make = Effect.gen(function* () {
       });
       const result = yield* Effect.gen(function* () {
         while (true) {
-          const input = { projectId, threadId, runId: current };
-          const result = yield* Effect.raceFirst(
-            waitAsking(
-              threads,
-              input,
-              lastActivity,
-              eachQuietWindow,
-              (ask, since) => onQuiet(ask, since, input.runId),
-              deadline,
-              asked,
-            ),
-            Deferred.await(steerLimit).pipe(
-              Effect.andThen(
-                Effect.suspend(() => threads.waitForThread({ ...input, timeoutMs: 0 })),
-              ),
-            ),
+          const result = yield* waitAsking(
+            threads,
+            { projectId, threadId, runId: current },
+            lastActivity,
+            eachQuietWindow,
+            (ask, since) => onQuiet(ask, since, current),
+            deadline,
+            asked,
           );
           if (result.timedOut) {
             // Under the steer lock: a steer already being delivered finishes before the run is stopped.
@@ -1708,9 +1697,7 @@ const make = Effect.gen(function* () {
       // Someone besides the owner joined while it worked: it says nothing more, and a fresh
       // wake-up answers its events (`KinEventQueue.finish`).
       let abandoned = yield* isAborted(row);
-      let forced =
-        result.timedOut &&
-        ((yield* Clock.currentTimeMillis) >= deadline || (yield* Deferred.isDone(steerLimit)));
+      let forced = result.timedOut && (yield* Clock.currentTimeMillis) >= deadline;
       yield* Effect.gen(function* () {
         if (result.timedOut) {
           yield* threads.interruptThread({

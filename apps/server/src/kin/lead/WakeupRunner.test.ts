@@ -9235,68 +9235,126 @@ describe("WakeupRunner", () => {
     }).pipe(provideDeterministicTestRuntime),
   );
 
-  it.effect.each([[false], [true]] as const)(
-    "keeps the first ten steers and stops on overflow (%s)",
-    ([overflow]) =>
+  it.effect(
+    "returns an undelivered steer to the queue when the run times out during its send",
+    () =>
       Effect.gen(function* () {
-        const holdRunning = yield* Deferred.make<void>();
-        const providerSteers = yield* Queue.unbounded<{ runId: string; messageId: string }>();
+        const sending = yield* Deferred.make<void>();
+        const failSend = yield* Deferred.make<void>();
+        const heldSender = Layer.effect(
+          ThreadManagement.ThreadManagementService,
+          Effect.map(ThreadManagement.ThreadManagementService, (threads) => ({
+            ...threads,
+            sendToThread: (input: Parameters<typeof threads.sendToThread>[0]) =>
+              input.mode === "steer"
+                ? Deferred.succeed(sending, undefined).pipe(
+                    Effect.andThen(Deferred.await(failSend)),
+                    Effect.andThen(
+                      Effect.fail(
+                        new ThreadManagement.ThreadManagementThreadArchivedError({
+                          threadId: input.threadId,
+                        }),
+                      ),
+                    ),
+                  )
+                : threads.sendToThread(input),
+          })),
+        );
         yield* Effect.gen(function* () {
           yield* seed;
           const queue = yield* KinEventQueue.KinEventQueue;
-          const threads = yield* ThreadManagement.ThreadManagementService;
           const sql = yield* SqlClient.SqlClient;
           yield* queue.enqueue(yield* ownerSays("ask"));
-          const running = yield* threads.streamDomainEvents.pipe(
-            Stream.filter(
-              (event) =>
-                event.type === "provider-turn.updated" && event.payload.status === "running",
-            ),
-            Stream.take(1),
-            Stream.runDrain,
-            Effect.forkScoped,
-          );
           const fiber = yield* run();
-          yield* Fiber.join(running);
-          const [wakeup] = yield* sql<{ wakeupId: string; runId: string }>`
-          SELECT wakeup_id AS "wakeupId", run_id AS "runId" FROM kin_wakeups`;
-          const wakeupId = KinWakeupId.make(wakeup!.wakeupId);
-          for (let n = 1; n <= 10; n++) {
-            yield* queue.enqueue(yield* ownerSays(`again-${String(n).padStart(2, "0")}`));
-            assert.deepStrictEqual(yield* Queue.take(providerSteers), {
-              runId: wakeup!.runId,
-              messageId: KinIdentity.steerMessageId(wakeupId, n),
-            });
-          }
-          if (overflow) {
-            yield* queue.enqueue(yield* ownerSays("again-11"));
-            yield* TestClock.adjust("1 second");
-            assert.strictEqual(yield* Queue.size(providerSteers), 0);
-            assert.deepStrictEqual(
-              yield* sql`SELECT state, attempts, wakeup_id FROM kin_events
-            WHERE event_id = 'again-11'`,
-              [{ state: "queued", attempts: 0, wakeup_id: null }],
-            );
-            assert.deepStrictEqual(yield* sql`SELECT status FROM kin_wakeups`, [
-              { status: "timed_out" },
-            ]);
-            yield* Fiber.join(fiber);
-            return;
-          }
-          yield* Deferred.succeed(holdRunning, undefined);
+          yield* queue.enqueue(yield* ownerSays("pending-steer"));
+          yield* Deferred.await(sending);
+          const [wake] = yield* sql<{ startedAt: number }>`
+          SELECT started_at AS "startedAt" FROM kin_wakeups`;
+          const steer = sql`SELECT state, attempts, wakeup_id FROM kin_events WHERE event_id = 'pending-steer'`;
+          yield* TestClock.setTime(wake!.startedAt + 20 * 60_000);
+          yield* Deferred.succeed(failSend, undefined);
           yield* Fiber.join(fiber);
           assert.deepStrictEqual(yield* sql`SELECT status FROM kin_wakeups`, [
-            { status: "completed" },
+            { status: "timed_out" },
           ]);
+          assert.deepStrictEqual(yield* steer, [{ state: "queued", attempts: 0, wakeup_id: null }]);
+          yield* Fiber.join(yield* run());
           assert.deepStrictEqual(
-            yield* sql`SELECT state, wakeup_id FROM kin_events ORDER BY event_id`,
-            Array.from({ length: 11 }, () => ({ state: "done", wakeup_id: wakeup!.wakeupId })),
+            yield* sql`SELECT state FROM kin_events WHERE event_id = 'pending-steer'`,
+            [{ state: "done" }],
           );
         }).pipe(
-          Effect.scoped,
-          Effect.provide(harness({ holdRunning, providerSteers, untilInterrupted: overflow })),
+          Effect.provide(harnessWith({ untilInterrupted: (ordinal) => ordinal === 1 }, heldSender)),
         );
       }).pipe(provideDeterministicTestRuntime),
+  );
+
+  it.effect("keeps working after ten steers and answers later messages in the next turn", () =>
+    Effect.gen(function* () {
+      const holdRunning = yield* Deferred.make<void>();
+      const providerSteers = yield* Queue.unbounded<{ runId: string; messageId: string }>();
+      const prompts: KinLeadPromptInput[] = [];
+      yield* Effect.gen(function* () {
+        yield* seed;
+        const queue = yield* KinEventQueue.KinEventQueue;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const sql = yield* SqlClient.SqlClient;
+        yield* queue.enqueue(yield* ownerSays("ask"));
+        const running = yield* threads.streamDomainEvents.pipe(
+          Stream.filter(
+            (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped,
+        );
+        const fiber = yield* run();
+        yield* Fiber.join(running);
+        const [wake] = yield* sql<{ wakeupId: KinWakeupId; runId: string }>`
+          SELECT wakeup_id AS "wakeupId", run_id AS "runId" FROM kin_wakeups`;
+        for (let n = 1; n <= 10; n++) {
+          yield* queue.enqueue(yield* ownerSays(`again-${n}`));
+          assert.deepStrictEqual(yield* Queue.take(providerSteers), {
+            runId: wake!.runId,
+            messageId: KinIdentity.steerMessageId(wake!.wakeupId, n),
+          });
+        }
+        const later = ["z-first-queued", "a-second-queued"];
+        for (const id of later) {
+          yield* queue.enqueue({ ...(yield* ownerSays(id)), receivedAt: yield* DateTime.now });
+          yield* TestClock.adjust("1 second");
+        }
+        assert.strictEqual(yield* Queue.size(providerSteers), 0);
+        assert.deepStrictEqual(
+          yield* sql`SELECT state, attempts, wakeup_id FROM kin_events
+            WHERE event_id IN ${sql.in(later)}`,
+          later.map(() => ({ state: "queued", attempts: 0, wakeup_id: null })),
+        );
+        yield* Deferred.succeed(holdRunning, undefined);
+        yield* Fiber.join(fiber);
+        assert.deepStrictEqual(yield* sql`SELECT status FROM kin_wakeups`, [
+          { status: "completed" },
+        ]);
+        yield* Fiber.join(yield* run());
+        assert.deepStrictEqual(
+          yield* sql`SELECT status FROM kin_wakeups ORDER BY started_at, wakeup_id`,
+          [{ status: "completed" }, { status: "completed" }],
+        );
+        assert.deepStrictEqual(
+          prompts.map((prompt) => prompt.events.map((event) => event.eventId)),
+          [["ask"], later],
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          harness({
+            holdRunning: (ordinal) => (ordinal === 1 ? holdRunning : undefined),
+            providerSteers,
+            prompts,
+          }),
+        ),
+      );
+    }).pipe(provideDeterministicTestRuntime),
   );
 
   it.effect.each([
