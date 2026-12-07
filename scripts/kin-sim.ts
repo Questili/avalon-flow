@@ -23,13 +23,9 @@ const HELP = `kin-sim [--instance name] <command>
   prove-time <scenario> <out> [390|1440] [--with-negative]
   panel [--file new.html]        print the control panel URL or write a local panel
   capture [--only ids] [--surface web|phone] [--out dir] [--reuse-instance name]
-  capture --surface desktop --plan
-  capture --surface desktop --execute-on-isolated-desktop --scratch dir --brand-copy dir --out dir
   multi --out <new directory> [--only ids] [--width 390|1440]
   motion-review --only ids --out dir [--width 390|1440]
-  coverage [run dir]             catalogued, authored, executable, proven, and shown by surface and role
   brand-sweep <new out dir> [id,id]  audit the instance at both web widths
-  gallery <run dir> [--against <run dir>] [--sheets]
   preflight-web                  check authored web steps and witnesses at both widths
   state | methods               show simulator state or RPC contracts`;
 
@@ -134,20 +130,12 @@ export async function main(argv: ReadonlyArray<string>) {
     return proveTime(name, args.slice(1));
   }
   if (command === "capture") {
-    if (args[args.indexOf("--surface") + 1] === "desktop" && args.includes("--surface")) {
-      const { runDesktopCli } = await import("./kin-sim/capture/desktop.ts");
-      return runDesktopCli(args.slice(1), name);
-    }
     const { runCaptureCli } = await import("./kin-sim/capture/run.ts");
     return runCaptureCli(args.slice(1));
   }
   if (command === "motion-review") {
     const { runMotionReview } = await import("./kin-sim/review/prove-web.ts");
     return runMotionReview(name, args.slice(1));
-  }
-  if (command === "gallery") {
-    const { runGalleryCli } = await import("./kin-sim/gallery/build.ts");
-    return runGalleryCli(args.slice(1));
   }
   if (command === "preflight-web") {
     const { listScenarios } = await import("./kin-sim/core/scenarios.ts");
@@ -166,31 +154,6 @@ export async function main(argv: ReadonlyArray<string>) {
     });
     console.log(JSON.stringify({ scenarios: scenarios.length, unsupported }, null, 2));
     if (unsupported.length) process.exitCode = 1;
-    return;
-  }
-  if (command === "coverage") {
-    const { readCatalogue } = await import("./kin-sim/catalogue/index.ts");
-    const { readManifest } = await import("./kin-sim/capture/manifest.ts");
-    const { coverage } = await import("./kin-sim/core/coverage.ts");
-    const result = await coverage(
-      readCatalogue(),
-      action === undefined ? undefined : { dir: action, manifest: await readManifest(action) },
-    );
-    console.log(`Run: ${result.run ?? "none (no pose proof counted)"}`);
-    console.log("Product\tSurface\tRole\tCatalogued\tAuthored\tExecutable\tSHOWN\tPROVEN");
-    for (const row of result.totals)
-      console.log(
-        [
-          row.product,
-          row.surface,
-          row.role,
-          row.catalogued,
-          row.authored,
-          row.executable,
-          row.shown,
-          row.proven,
-        ].join("\t"),
-      );
     return;
   }
   const { control } = addresses(instance);

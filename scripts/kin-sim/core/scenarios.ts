@@ -4,7 +4,6 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as Schema from "effect/Schema";
 import { ROOT } from "../../kin-verify/instance.ts";
-import { withRoleVariants } from "../roles/variants.ts";
 import { scenarioTime } from "../time/settings.ts";
 import type { SimHandle, SimScenario } from "../types.ts";
 import { markForMotion, reviewScenarios } from "../review/scenarios.ts";
@@ -121,8 +120,7 @@ export async function listScenarios(dir = defaultDir): Promise<ReadonlyArray<Sce
   }
   if (dir !== defaultDir)
     return modules.sort(({ scenario: a }, { scenario: b }) => a.id.localeCompare(b.id));
-  // Role variants are derived before motion marks so a marked interaction is recorded once, not per role.
-  const all = [...withRoleVariants(modules)];
+  const all = [...modules];
   for (const scenario of reviewScenarios) {
     if (all.some((module) => module.scenario.id === scenario.id))
       throw new Error(`Duplicate scenario id ${scenario.id}`);

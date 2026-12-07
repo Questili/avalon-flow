@@ -5,7 +5,6 @@ import { PNG } from "pngjs";
 import { diffPixels } from "../../kin-lookbook/compare.ts";
 import { SIZES } from "../../kin-lookbook/manifest.ts";
 import { isInside, LIVE_T3, ROOT } from "../../kin-verify/instance.ts";
-import { desktopSizes } from "./desktop-display.ts";
 import { requireBrandedIPhone } from "../phone/build.ts";
 import { requirePhoneAppearance } from "../phone/rendered-witness.ts";
 import type { CaptureEntry, CaptureIdentity, CaptureManifest, Variant } from "../types.ts";
@@ -168,9 +167,8 @@ export async function validatedResumeEntries(out: string, manifest: CaptureManif
 }
 
 export async function hasMeasuredArtifacts(dir: string, item: CaptureEntry) {
-  if (item.surface === "phone") return false;
-  const sizes = item.surface === "desktop" ? desktopSizes : SIZES;
-  const pose = sizes.find(({ width }) => item.size === width);
+  if (item.surface !== "web") return false;
+  const pose = SIZES.find(({ width }) => item.size === width);
   if (!pose) return false;
   try {
     const [shot, bytes] = await Promise.all([
@@ -181,15 +179,10 @@ export async function hasMeasuredArtifacts(dir: string, item: CaptureEntry) {
       version?: number;
       surface?: string;
       viewport?: { width?: number; height?: number };
-      window?: { width?: number; height?: number };
-      nativeFrame?: { width: number; height: number };
       pending?: boolean;
       targets?: unknown;
       findings?: unknown;
-      designChecks?: { version?: number; findings?: unknown };
     };
-    const bounds = item.surface === "desktop" ? kit.window : kit.viewport;
-    const frame = item.surface === "desktop" ? kit.nativeFrame : pose;
     return (
       shot.length >= 33 &&
       shot.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) &&
@@ -197,21 +190,12 @@ export async function hasMeasuredArtifacts(dir: string, item: CaptureEntry) {
       kit.version === 1 &&
       kit.surface === item.surface &&
       !kit.pending &&
-      bounds?.width === pose.width &&
-      bounds.height === pose.height &&
       kit.viewport?.width === pose.width &&
       kit.viewport.height === pose.height &&
-      frame !== undefined &&
-      frame.width >= pose.width &&
-      frame.height >= pose.height &&
-      frame.width <= desktopSizes[0].width + 80 &&
-      frame.height <= desktopSizes[0].height + 80 &&
-      frame.width === shot.readUInt32BE(16) &&
-      frame.height === shot.readUInt32BE(20) &&
+      pose.width === shot.readUInt32BE(16) &&
+      pose.height === shot.readUInt32BE(20) &&
       Array.isArray(kit.targets) &&
-      Array.isArray(kit.findings) &&
-      kit.designChecks?.version === 1 &&
-      Array.isArray(kit.designChecks.findings)
+      Array.isArray(kit.findings)
     );
   } catch {
     return false;

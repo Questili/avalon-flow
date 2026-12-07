@@ -6,7 +6,6 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { backlogScene } from "../scenarios/chat-messages/fixtures.ts";
 import { task } from "../scenarios/chat-messages/group-expanded.ts";
 import { ROOT, readSeed } from "../../kin-verify/instance.ts";
-import { build } from "../gallery/build.ts";
 import { readHost } from "../capture/host.ts";
 import { hostAudit, requireFreeDisk } from "../capture/host-audit.ts";
 import { ensureOutsideProtected, writeManifest } from "../capture/manifest.ts";
@@ -386,7 +385,6 @@ export async function runBrandSweep(name: string, output: string, only?: string)
       failed,
     };
     await writeManifest(out, manifest);
-    if (captures.length) await build({ runDir: out, sheets: false });
     return failed.length;
   } finally {
     await signedIn.browser.close();

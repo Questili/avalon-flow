@@ -2,7 +2,6 @@
 import * as NodeHttp from "node:http";
 import * as Schema from "effect/Schema";
 import type { Instance } from "../../kin-verify/instance.ts";
-import { readCatalogue } from "../catalogue/index.ts";
 import { panelAsset } from "../panel/serve.ts";
 import { simHandle } from "./handle.ts";
 import { applyScenario, listScenarios, publicScenario } from "./scenarios.ts";
@@ -96,7 +95,6 @@ export async function startControl(
 ) {
   const applied = new Set<string>();
   let applying = false;
-  let catalogue: ReturnType<typeof readCatalogue> | undefined;
   let playScale = 1;
   const server = NodeHttp.createServer((req, res) => {
     const address = server.address();
@@ -145,7 +143,7 @@ export async function startControl(
           return res.end(asset.body);
         }
         case "GET /sim/catalogue":
-          return json(res, 200, (catalogue ??= readCatalogue()));
+          return json(res, 200, []);
         case "GET /sim/scenarios": {
           const scenarios = (await listScenarios()).map(({ scenario }) => publicScenario(scenario));
           return json(res, 200, { scenarios, applied: [...applied] });

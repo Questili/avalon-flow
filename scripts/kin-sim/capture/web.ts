@@ -10,7 +10,6 @@ import { openWeb } from "../../kin-verify/web.ts";
 import { browserClock, browserTime, fixBrowserDate } from "./browser-clock.ts";
 import { applyControls, type Host, personFor } from "./host.ts";
 import type { SimBrand } from "../brand/state.ts";
-import { screenDesign } from "../kit/web/design.ts";
 import { measureBrandedWeb } from "../brand/kit.ts";
 import { scorecard } from "../kit/web/review.ts";
 import { startMotion } from "./motion.ts";
@@ -963,24 +962,25 @@ export async function runWeb(
       const disconnected = (await host.sim.state()).clientNetwork?.offline === true;
       const navigation = measureNavigation(kit.focus, disconnected);
       if (navigation) throw new Error(navigation);
-      const designChecks = { version: 1, ...screenDesign(kit.design) };
       const file = NodePath.join(dir, "kit.json");
-      const raw = JSON.parse(await NodeFSP.readFile(file, "utf8")) as Record<string, unknown>;
-      await NodeFSP.writeFile(
-        file,
-        JSON.stringify({
-          ...raw,
-          designChecks,
-          ...(note ? { note, findings: [], scorecard: scorecard([]) } : {}),
-        }) + "\n",
-      );
+      if (note) {
+        const raw = JSON.parse(await NodeFSP.readFile(file, "utf8")) as Record<string, unknown>;
+        await NodeFSP.writeFile(
+          file,
+          JSON.stringify({
+            ...raw,
+            note,
+            findings: [],
+            scorecard: scorecard([]),
+          }) + "\n",
+        );
+      }
       return {
         brandLeakCount,
         ...(brandFindings.length ? { brandFindings } : {}),
         kitSummary: {
           findings: note ? 0 : kit.findings.length,
           targets: kit.targets.targets.length,
-          designFindings: designChecks.findings.length,
         },
         ...(witnessControls && status ? { witnessControls, status } : {}),
         witness: anchors.filter((anchor) => !anchor.hidden).map((anchor) => anchor.target),
