@@ -446,12 +446,10 @@ text:
     exact: true
   # One Avalon Flow hosted app for both release lines.
   - files: [packages/shared/src/connectAuth.ts]
-    fullBrandOnly: true
     from: "https://app.t3.codes"
     to: "https://app.avalonflow.app"
     exact: true
   - files: [apps/server/src/cloud/publicConfig.ts]
-    fullBrandOnly: true
     from: "https://nightly.app.t3.codes"
     to: "https://app.avalonflow.app"
     exact: true
@@ -1296,16 +1294,19 @@ scopes:
       - apps/web/src/components/settings/SecretsSettings.tsx
       - apps/web/src/components/settings/LinkedEnvironmentsSettings.tsx
       - apps/web/src/kin/kinWebOnly.ts
+      - packages/shared/src/connectAuth.ts
       # The server build copies these over the client's icons (applyDevelopmentIconOverrides).
       - assets/dev/blueprint-web-*
 
   host:
     reason: >-
-      Source-built host startup grace, recovery guidance and opt-in usage statistics. Keep the upstream hosted sign-in and approval URLs and runtime identities.
+      Source-built host startup grace, recovery guidance, opt-in usage statistics and Avalon Flow link destinations. Keep upstream runtime identities.
     files:
+      - apps/server/src/auth/McpOAuth.ts
       - apps/server/src/cloud/CliTokenManager.ts
       - apps/server/src/cloud/CloudLink.ts
       - apps/server/src/cloud/ConnectReachability.ts
+      - apps/server/src/cloud/publicConfig.ts
       - apps/server/src/cloud/relayResponse.ts
       - apps/server/src/cloud/selfUpdate.ts
       - apps/server/src/cloud/servicePreflight.ts

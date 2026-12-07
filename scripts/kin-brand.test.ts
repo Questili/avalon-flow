@@ -478,9 +478,11 @@ describe("kin-brand", () => {
       assert.sameMembers(
         [...(rules.scopes?.host?.files ?? [])],
         [
+          "apps/server/src/auth/McpOAuth.ts",
           "apps/server/src/cloud/CliTokenManager.ts",
           "apps/server/src/cloud/CloudLink.ts",
           "apps/server/src/cloud/ConnectReachability.ts",
+          "apps/server/src/cloud/publicConfig.ts",
           "apps/server/src/cloud/relayResponse.ts",
           "apps/server/src/cloud/selfUpdate.ts",
           "apps/server/src/cloud/servicePreflight.ts",
@@ -507,14 +509,16 @@ describe("kin-brand", () => {
         scope.some((name) => matchesAny(file, rules.scopes?.[name]?.files ?? []));
       // The scope's own files, as upstream has them, the onboarding its name check reads, and one
       // the full brand rewrites.
+      const hostedLinkSources = [
+        "apps/server/src/auth/McpOAuth.ts",
+        "apps/server/src/cloud/publicConfig.ts",
+        "packages/shared/src/connectAuth.ts",
+      ];
       const outside = [
         "apps/mobile/app.config.ts",
-        "apps/server/src/auth/McpOAuth.ts",
         "apps/server/src/cloud/bootService.ts",
-        "apps/server/src/cloud/publicConfig.ts",
         "apps/server/src/httpCors.ts",
         "apps/server/src/terminal/Manager.ts",
-        "packages/shared/src/connectAuth.ts",
         "packages/shared/src/providerAuthReturnUrl.ts",
         "packages/shared/src/remote.ts",
       ];
@@ -564,6 +568,11 @@ describe("kin-brand", () => {
       );
       const assertBranded = Effect.fn("assertBranded")(function* () {
         const read = (file: string) => fs.readFileString(path.join(repo, file));
+        for (const file of hostedLinkSources) {
+          const source = yield* read(file);
+          assert.include(source, "app.avalonflow.app", file);
+          assert.notMatch(source, /["']https:\/\/(nightly\.)?app\.t3\.codes/, file);
+        }
         const analytics = yield* read("apps/server/src/telemetry/AnalyticsService.ts");
         assert.include(
           analytics,
@@ -616,12 +625,12 @@ describe("kin-brand", () => {
             yield* fs.readFileString(path.join(checkout, file)),
           );
         }
-        // A host rule that forgets fullBrandOnly would move the live server's home or address.
+        // A host rule that forgets fullBrandOnly must not move the live server's home or service.
         for (const file of files.filter((file) =>
           matchesAny(file, rules.scopes?.host?.files ?? []),
         )) {
           const text = yield* read(file);
-          for (const moved of ["~/.kin", "$HOME/.kin", "kin.service", "app.avalonflow.app"])
+          for (const moved of ["~/.kin", "$HOME/.kin", "kin.service"])
             assert.notInclude(text, moved, file);
         }
       });
