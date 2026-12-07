@@ -115,7 +115,7 @@ export function KinChatList() {
   const paused = useKinPausedAgents(keptTarget);
   const nowMs = useNowMinuteMs();
   const { isMobile, setOpenMobile } = useSidebar();
-  useKinNextCode("chats", state._tag === "ready");
+  useKinNextCode("chats", state._tag === "ready" && state.connected && state.inbox.live);
   if (state._tag === "loading") {
     return (
       <div className="flex flex-col gap-1" role="status" aria-label="Loading chats">

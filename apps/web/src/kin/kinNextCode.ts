@@ -66,7 +66,8 @@ const screenAt = (pathname: string): "chats" | "tasks" | null =>
       : null;
 
 /**
- * Once a first screen's own list has drawn and the page is idle, loads the code its likely taps
+ * Once a first screen's own list has drawn from live data (not only the cache, while the page's own
+ * code may still be arriving) and the page is idle, loads the code its likely taps
  * open, one at a time so none competes with the next, and not at all when the browser asks to save
  * data. A list drawn elsewhere (Chats kept beside Tasks, say) doesn't count.
  */
@@ -77,11 +78,13 @@ export function useKinNextCode(list: "chats" | "tasks", drawn: boolean) {
     if (!drawn || started || saveData()) return;
     if (screenAt(router.state.location.pathname) !== list) return;
     started = true;
-    whenIdle(() => {
-      void NEXT[list].reduce<Promise<unknown>>(
-        (previous, code) => previous.then(() => loadKinNextCode(code)),
-        Promise.resolve(),
-      );
-    });
+    // Each waits for the page to be idle again, so a tap never queues behind the whole list.
+    void NEXT[list].reduce<Promise<unknown>>(
+      (previous, code) =>
+        previous
+          .then(() => new Promise<void>((resolve) => whenIdle(resolve)))
+          .then(() => loadKinNextCode(code)),
+      Promise.resolve(),
+    );
   }, [drawn, list, router]);
 }
