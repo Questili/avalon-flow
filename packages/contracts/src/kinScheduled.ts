@@ -40,6 +40,7 @@ export const KinScheduledRow = Schema.Struct({
     }),
   ),
   lastRun: Schema.NullOr(KinScheduledRun),
+  runState: Schema.optional(Schema.Literals(["starting", "running"])),
   can: Schema.Struct({
     pause: Schema.Boolean,
     resume: Schema.Boolean,

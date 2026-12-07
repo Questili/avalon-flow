@@ -1,3 +1,4 @@
+import { KinAsksDismissAllRpc } from "./kinAsk.ts";
 import {
   KinCompanySettingsRpcs,
   KIN_COMPANY_SETTINGS_RPC_ACCESS,
@@ -229,6 +230,7 @@ export type KinSubscriptionRpcTag =
   | (typeof KIN_PUSH_WS_METHODS)["watch" | "desktopNotices"];
 export const KinRpcs = [
   ...KinChatAndBudgetRpcs,
+  KinAsksDismissAllRpc,
   ...KinCompanySettingsRpcs,
   ...KinApprovalRpcs,
   ...KinLevelRpcs,
@@ -274,6 +276,7 @@ export const KIN_STREAM_METHODS = KinRpcs.filter(
 export const KIN_RPC_SCOPES = {
   ...KIN_COMPANY_SETTINGS_RPC_SCOPES,
   ...KIN_CHAT_RPC_SCOPES,
+  [KinAsksDismissAllRpc._tag]: AuthKinChatScope,
   ...KIN_APPROVAL_RPC_SCOPES,
   ...KIN_LEVEL_RPC_SCOPES,
   ...KIN_MEMORY_RPC_SCOPES,
@@ -374,6 +377,7 @@ const KIN_RPC_ACCESS = {
   "kin.messages.send": "person",
   "kin.messages.markRead": "person",
   "kin.asks.get": "person",
+  [KinAsksDismissAllRpc._tag]: "person",
   "kin.widgets.act": "person",
   "kin.messages.react": "person",
   "kin.groups.create": "owner_level",
@@ -876,6 +880,7 @@ export const KIN_RPC_AGGREGATES = {
   "kin.messages.send": "kin-chat",
   "kin.messages.markRead": "kin-chat",
   "kin.asks.get": "kin-chat",
+  [KinAsksDismissAllRpc._tag]: "kin-chat",
   "kin.widgets.act": "kin-chat",
   "kin.messages.react": "kin-chat",
   "kin.approvals.list": "kin-approvals",

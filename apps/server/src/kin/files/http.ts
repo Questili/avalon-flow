@@ -6,6 +6,7 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -17,7 +18,6 @@ import { requestUrl } from "../../requestUrl.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer } from "../KinServer.ts";
-import { ownTapOf } from "./rpcHandlers.ts";
 import { KinFiles } from "./KinFiles.ts";
 import { filesSwitch } from "./switch.ts";
 
@@ -44,6 +44,21 @@ export const fileHeaders = (name: string) => ({
   "referrer-policy": "no-referrer",
 });
 
+export const downloadFile = Effect.fn("KinFiles.http.download")(function* (file: {
+  readonly path: string;
+  readonly name: string;
+  readonly bytes: number;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const stat = yield* fs.stat(file.path).pipe(Effect.option);
+  if (Option.isNone(stat) || stat.value.type !== "File" || stat.value.size !== BigInt(file.bytes))
+    return missing();
+  return yield* HttpServerResponse.file(file.path, {
+    headers: fileHeaders(file.name),
+    bytesToRead: file.bytes,
+  });
+});
+
 /**
  * The file for the person making this request, checked as they stand now. The request carries
  * its own session (a cookie, the device's token, or a minutes-long ticket minted for it). A
@@ -60,10 +75,9 @@ export const fileForRequester = Effect.fn("KinFiles.http.fileFor")(function* (
     return undefined;
   const person = people.find((candidate) => candidate.orgId === orgId);
   if (person === undefined) return undefined;
-  const ownTap = yield* ownTapOf(session, orgId, person.personId);
   return yield* files.bytesFor(
     orgId,
-    { _tag: "person", personId: person.personId, ownTap },
+    { _tag: "person", personId: person.personId, ownTap: false },
     fileId,
   );
 });
@@ -108,9 +122,7 @@ const route = HttpRouter.add(
     }).pipe(Effect.provideContext(services), Effect.option);
     if (Option.isNone(file) || file.value === undefined) return missing();
     if (file.value._tag === "tooLarge") return tooLarge();
-    return yield* HttpServerResponse.file(file.value.path, {
-      headers: fileHeaders(file.value.name),
-    });
+    return yield* downloadFile(file.value);
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("Kin Files download refused.", cause).pipe(Effect.as(missing())),
