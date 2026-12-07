@@ -2750,6 +2750,22 @@ it.effect("settles only the failure notices whose request ran again", () =>
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("does not post a provider diagnostic received without a failure item", () =>
+  Effect.gen(function* () {
+    const { fake, runId, complete, posted } = yield* setup({
+      ask: "Can you check the loading slot?",
+    });
+    fake.items = [
+      text("diagnostic", 1, 'API Error: 502 {"error":"fixture_gateway_unavailable"}', runId),
+    ];
+    yield* complete;
+    assert.deepStrictEqual(
+      (yield* posted).map((row) => row.body),
+      ["Ada didn't reply."],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each([
   { code: "api_error_529", diagnostic: "API Error: 529 Overloaded" },
   { code: "api_error_503", diagnostic: "503 Service Unavailable: the provider is offline." },
