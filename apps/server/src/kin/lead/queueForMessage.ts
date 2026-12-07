@@ -42,7 +42,8 @@ const LIMIT_NOTICE =
 
 export type UnansweredReason =
   | { readonly kind: "recovery" | "limit" | "no_memory" }
-  | { readonly kind: "restricted" | "retired"; readonly agentName: string };
+  | { readonly kind: "restricted" | "retired"; readonly agentName: string }
+  | { readonly kind: "stopped"; readonly stoppedBy?: string | undefined };
 
 /**
  * The event a person's message or tap wakes a lead with. Every field comes from the stored
@@ -102,6 +103,14 @@ const unansweredBody = (
         return direct
           ? "Your message wasn't answered because this server has no memory repository set up for its agents."
           : "This server has no memory repository set up for its agents.";
+      case "stopped":
+        return direct
+          ? reason.stoppedBy
+            ? `Your message wasn't answered because ${noticeExcerpt(reason.stoppedBy)} stopped replies.`
+            : "Your message wasn't answered because replies were stopped."
+          : reason.stoppedBy
+            ? `${noticeExcerpt(reason.stoppedBy)} stopped replies.`
+            : "Replies were stopped.";
     }
   })();
   if (direct) return explanation;

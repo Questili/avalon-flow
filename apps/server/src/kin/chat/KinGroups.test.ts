@@ -2391,3 +2391,45 @@ it.effect(
       assert.deepStrictEqual(wokenNoDefault, [agentPriya]);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "owner Stop all notifies a teammate privately when their queued question is dropped, and posts nothing in the group",
+  () =>
+    Effect.gen(function* () {
+      const { sql, groups, owner, orgId, tech, growth, priya, say } = yield* seed;
+      const stop = yield* KinStop.KinStop;
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Order ops",
+        agentIds: [tech, growth],
+        personIds: [priya.personId],
+      });
+      // Priya asks two agents; both stay queued. Owner also asks one that stays queued.
+      yield* say(priya, chatId, "@Tech lead @Growth lead can you check the order?");
+      yield* say(owner, chatId, "@Tech lead check my own note too");
+      const systemBefore = yield* sql<{ n: number }>`SELECT count(*) AS n FROM kin_messages
+        WHERE org_id = ${orgId} AND author_kind = 'system'`;
+      const result = yield* stop.stopAll([owner], { chatId });
+      assert.deepStrictEqual(result, { interrupted: 0, cancelled: 3 });
+
+      // Nothing is posted into the group chat.
+      assert.deepStrictEqual(
+        yield* sql`SELECT body FROM kin_messages
+          WHERE org_id = ${orgId} AND chat_id = ${chatId} AND author_kind = 'system'`,
+        [],
+      );
+      // Priya gets exactly one private "went unanswered" line in her direct chat, and owner gets none for their own stop.
+      const privateLines = yield* sql<{ body: string; personId: string }>`
+        SELECT m.body, cm.person_id AS "personId"
+        FROM kin_messages m
+        JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+        JOIN kin_chat_members cm ON cm.org_id = c.org_id AND cm.chat_id = c.chat_id
+          AND cm.principal_kind = 'person' AND cm.left_at IS NULL
+        WHERE m.org_id = ${orgId} AND m.author_kind = 'system' AND c.kind = 'direct'`;
+      assert.strictEqual(privateLines.length, systemBefore[0]!.n + 1);
+      assert.strictEqual(privateLines[0]!.personId, priya.personId);
+      assert.include(privateLines[0]!.body, "went unanswered");
+      assert.include(privateLines[0]!.body, "Order ops");
+      assert.include(privateLines[0]!.body, "can you check the order?");
+    }).pipe(Effect.provide(layer)),
+);

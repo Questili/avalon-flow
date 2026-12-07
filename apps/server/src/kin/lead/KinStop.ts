@@ -4,7 +4,7 @@ import {
   KinChatError,
   KinChatId,
   KinMessageId,
-  type KinPersonId,
+  KinPersonId,
   KinOrgState,
   ThreadId,
   type KinMessage,
@@ -50,6 +50,7 @@ import { checkLeadNoticeNow } from "../hostBackup.ts";
 import { laneFor, stopStarter } from "../reply/replyLane.ts";
 import * as Queue from "./KinEventQueue.ts";
 import { isOrgOwner, isOrgPaused, STOP_REASON } from "./orgState.ts";
+import { unansweredNotice } from "./queueForMessage.ts";
 import { iso } from "../dayText.ts";
 
 /** A claim that races a pause returns its events for this long, so a paused org does not spin. */
@@ -632,13 +633,49 @@ const make = Effect.gen(function* () {
       const messageFilter = input.messageId ?? null;
       const { cancelled, agents, running } = yield* sql.withTransaction(
         Effect.gen(function* () {
-          const expired = yield* sql<{ agentId: KinAgentId }>`UPDATE kin_events
+          const expired = yield* sql<{
+            agentId: KinAgentId;
+            messageId: string | null;
+            personId: string | null;
+          }>`UPDATE kin_events
             SET state = 'expired'
             WHERE org_id = ${found.orgId} AND state = 'queued'
               AND json_extract(json, '$.chatId') = ${input.chatId}
               AND (${messageFilter} IS NULL OR json_extract(json, '$.messageId') = ${messageFilter})
               AND (${ownsOrg ? 1 : 0} = 1 OR json_extract(json, '$.provenance.personId') = ${person.personId})
-            RETURNING agent_id AS "agentId"`;
+            RETURNING agent_id AS "agentId",
+              json_extract(json, '$.messageId') AS "messageId",
+              CASE WHEN json_extract(json, '$.provenance._tag') = 'human'
+                THEN json_extract(json, '$.provenance.personId') ELSE NULL END AS "personId"`;
+          const droppedForOthers = new Map<string, KinPersonId>();
+          for (const row of expired) {
+            if (
+              row.messageId !== null &&
+              row.personId !== null &&
+              row.personId !== person.personId &&
+              !droppedForOthers.has(row.messageId)
+            ) {
+              droppedForOthers.set(row.messageId, KinPersonId.make(row.personId));
+            }
+          }
+          if (droppedForOthers.size > 0) {
+            const [stopperRow] = yield* sql<{ name: string }>`SELECT display_name AS name
+              FROM kin_people WHERE org_id = ${found.orgId} AND person_id = ${person.personId}`;
+            const noticeServices = Effect.provideContext(
+              Context.make(SqlClient.SqlClient, sql).pipe(
+                Context.add(Chat.KinChatRepository, chat),
+                Context.add(Hub.KinChatHub, hub),
+              ),
+            );
+            for (const [droppedMessageId, authorPersonId] of droppedForOthers) {
+              const messageId = KinMessageId.make(droppedMessageId);
+              yield* unansweredNotice(
+                { orgId: found.orgId, chatId: input.chatId, messageId, personId: authorPersonId },
+                KinMessageId.make(`kin-stop-unanswered:${messageId}`),
+                { kind: "stopped", stoppedBy: stopperRow?.name },
+              ).pipe(noticeServices);
+            }
+          }
           const wakeups = yield* sql<{
             wakeupId: KinWakeupId;
           }>`SELECT DISTINCT w.wakeup_id AS "wakeupId"
