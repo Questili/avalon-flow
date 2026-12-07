@@ -36,6 +36,7 @@ import { kinIntroVisible } from "./kinIntro.ts";
 import { kinChatReadOnly, kinNoticesOnlyChat } from "./kinLeadPresentation.ts";
 import { kinHeldAskCards } from "./kinLive.ts";
 import { splitKinOutbox, type KinOutboxEntry } from "./kinOutbox.ts";
+import type { KinLinkedInWords } from "./kinReplyButtons.ts";
 import { kinPeopleChatWith } from "./kinPeopleChat.ts";
 import {
   kinAvatarView,
@@ -233,6 +234,8 @@ type KinChatFeedInput = {
   readonly newLine?: KinNewLineHold | null;
   /** The client offers a reply's buttons in its message menu, not under the reply. */
   readonly buttonsInMenu?: boolean;
+  /** What a reply's words link as this client draws them; see `buildKinFeedRows`. */
+  readonly linkedInWords?: KinLinkedInWords;
   /** The viewer's open waiting items from the inbox; absent or null until it is read. */
   readonly waiting?: ReadonlyArray<Pick<KinWaitingItem, "messageId">> | null;
 };
@@ -315,6 +318,7 @@ export function kinChatFeedRows(input: KinChatFeedInput) {
     input.chatId === input.teamRoomId,
     live.clearUpdates,
     input.buttonsInMenu === true,
+    input.linkedInWords,
   );
   const display = kinFeedDisplay({
     rows: feedRows,
