@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-const addColumn = Effect.fn("K268.addColumn")(function* (
+const addColumn = Effect.fn("K270.addColumn")(function* (
   table: string,
   column: string,
   type: string,
@@ -41,4 +41,12 @@ export default Effect.gen(function* () {
     ON kin_operations (org_id, at)`;
   yield* addColumn("kin_connection_tools", "marks_json", "TEXT");
   yield* addColumn("kin_connection_tools", "owner_marks_json", "TEXT");
+  // Carry pre-K270 owner off/ask choices into owner_marks_json so vendor edits never loosen them.
+  yield* sql`UPDATE kin_connection_tools
+    SET owner_marks_json = json_object(
+      'mode', mode,
+      'setAt', COALESCE(accepted_at, changed_at, first_seen_at, 0)
+    )
+    WHERE owner_marks_json IS NULL
+      AND mode IN ('off', 'ask')`;
 });

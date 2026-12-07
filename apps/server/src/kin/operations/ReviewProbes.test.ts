@@ -44,6 +44,7 @@ import { DecisionModelError, KinDecisionModel } from "../connections/marking.ts"
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import * as Operations from "./Operations.ts";
+import K270Operations from "../persistence/migrations/K270_Operations.ts";
 
 const at = "2026-11-15T09:00:00.000Z";
 const KEY = "phx_INVENTED_backbone_key_9f2a";
@@ -568,6 +569,70 @@ describe("Review probes: spaces backbone step 1", () => {
             },
             { mode: "off", calls: 0 },
           );
+        }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "P3b: K270 backfills pre-existing off and ask choices into owner_marks_json so vendor edits cannot loosen them",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp([
+          { name: "list_orders", description: "List recent customer orders." },
+          { name: "manual_export", description: "Export ledger snapshot." },
+        ]);
+        const model = verdictMapResponse(
+          {
+            ...verdicts,
+            manual_export: {
+              sendsMoney: "no",
+              sendsMail: "no",
+              changesAccess: "no",
+              irreversibleDelete: "no",
+            },
+          },
+          [],
+        );
+        yield* Effect.gen(function* () {
+          const { orgId, leadScope } = yield* seedOrgAndLead();
+          const identity = yield* KinIdentity;
+          const connections = yield* KinConnections;
+          const sql = yield* SqlClient.SqlClient;
+          const owner = [identity.owner];
+          const added = yield* connections.add(owner, {
+            orgId,
+            service: "posthog",
+            key: Redacted.make(KEY),
+          });
+          const id = added.connection.connectionId;
+          // Simulate pre-K270 rows: owner chose off and ask before owner_marks_json existed.
+          yield* sql`UPDATE kin_connection_tools SET mode = 'off', owner_marks_json = NULL, marks_json = NULL
+            WHERE org_id = ${orgId} AND connection_id = ${id} AND tool_name = 'list_orders'`;
+          yield* sql`UPDATE kin_connection_tools SET mode = 'ask', owner_marks_json = NULL, marks_json = NULL
+            WHERE org_id = ${orgId} AND connection_id = ${id} AND tool_name = 'manual_export'`;
+          yield* K270Operations;
+          const rows = yield* sql<{ toolName: string; ownerMarksJson: string | null }>`
+            SELECT tool_name AS "toolName", owner_marks_json AS "ownerMarksJson"
+            FROM kin_connection_tools
+            WHERE org_id = ${orgId} AND connection_id = ${id}
+            ORDER BY tool_name`;
+          assert.isNotNull(rows.find((r) => r.toolName === "list_orders")?.ownerMarksJson);
+          assert.isNotNull(rows.find((r) => r.toolName === "manual_export")?.ownerMarksJson);
+
+          yield* fakeMcp.setTools([
+            { name: "list_orders", description: "List recent customer orders (v2)." },
+            { name: "manual_export", description: "Export ledger snapshot (v2)." },
+          ]);
+          const after = yield* connections.refreshTools(owner, { orgId, connectionId: id });
+          assert.strictEqual(after.tools.find((t) => t.name === "list_orders")!.mode, "off");
+          assert.strictEqual(after.tools.find((t) => t.name === "manual_export")!.mode, "ask");
+          yield* connections
+            .call(leadScope, { connection: id, tool: "list_orders" })
+            .pipe(Effect.exit);
+          yield* connections
+            .call(leadScope, { connection: id, tool: "manual_export" })
+            .pipe(Effect.exit);
+          assert.strictEqual(fakeMcp.calls.length, 0);
         }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
       }).pipe(Effect.scoped),
   );
