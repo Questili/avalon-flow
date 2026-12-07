@@ -1,116 +1,316 @@
-// @effect-diagnostics globalDate:off - Fixtures read due days against a fixed date.
+// @effect-diagnostics globalDate:off - Fixtures read times against a fixed clock.
+import { describe, expect, it } from "@effect/vitest";
 import {
+  KinAgentId,
   KinChatId,
   KinPersonId,
   type KinChatSummary,
   type KinChatTaskRef,
   type KinTaskDiscussion,
 } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
 
-import { kinTaskChatReadOnly, kinTaskDiscussView, kinTaskPinView } from "./kinTaskDiscuss.ts";
+import {
+  kinChatTaskView,
+  kinTaskChatsMatching,
+  kinTaskChatReadOnly,
+  kinTaskDiscussCard,
+  kinTaskPinView,
+  kinTaskRowDiscussion,
+  type KinTaskChatLive,
+} from "./kinTaskDiscuss.ts";
 
-// Northwind Bakery, invented.
-const rhea = KinPersonId.make("rhea");
-const priya = KinPersonId.make("priya");
-const chatId = KinChatId.make("chat-task");
+const me = KinPersonId.make("person-mira");
+const priya = KinPersonId.make("person-priya");
+const daniel = KinPersonId.make("person-daniel");
+const chatId = KinChatId.make("chat-task-1");
+const now = new Date("2026-12-08T10:00:00.000Z");
 const person = (personId: KinPersonId, name: string) => ({
   principal: { _tag: "person" as const, personId },
   name,
 });
-const discussion = (over: Partial<KinTaskDiscussion> = {}) =>
-  ({
-    chatId,
-    unread: 1,
-    lastMessage: {
-      body: "Invented: the oven is booked\nfor Friday",
-      author: { _tag: "person", personId: priya },
-      authorName: "Priya",
-      at: "2026-12-08T10:00:00.000Z",
-      attachmentCount: 0,
-    },
-    members: [
-      person(rhea, "Rhea"),
-      { principal: { _tag: "agent", agentId: "milo" }, name: "Milo" },
-      person(priya, "Priya"),
-    ],
+const message = {
+  body: "Could the summary\nmove above the picker?",
+  author: { _tag: "person" as const, personId: priya },
+  authorName: "Priya Nair",
+  at: "2026-12-08T09:30:00.000Z",
+  attachmentCount: 1,
+  attachmentName: "confirm-step.png",
+};
+const discussion = (over: Partial<KinTaskDiscussion> = {}): KinTaskDiscussion => ({
+  chatId,
+  unread: 2,
+  lastMessage: message,
+  members: [person(me, "Mira"), person(priya, "Priya"), person(daniel, "Daniel")],
+  ...over,
+});
+const inboxRow = (row: { unread: number; body: string; at: string }): KinTaskChatLive => ({
+  unread: row.unread,
+  lastAuthorName: "Priya Nair",
+  lastMessage: {
+    body: row.body,
+    author: { _tag: "human", personId: priya, memberId: "m-priya" },
+    createdAt: row.at,
+  } as unknown as KinChatSummary["lastMessage"],
+});
+const card = (over: Partial<Parameters<typeof kinTaskDiscussCard>[0]> = {}) =>
+  kinTaskDiscussCard({
+    discussion: discussion(),
+    state: "doing",
+    me,
+    canDiscuss: true,
+    now,
     ...over,
-  }) as KinTaskDiscussion;
-
-describe("kinTaskDiscussView", () => {
-  it("names everyone but the reader, people first, and keeps the first line", () => {
-    const view = kinTaskDiscussView({ discussion: discussion(), live: null, names: { me: rhea } });
-    expect(view.others).toEqual(["Priya", "Milo"]);
-    expect(view.last?.text).toBe("Invented: the oven is booked");
-    expect(view).toMatchObject({ unread: 1, joined: true, solo: false });
   });
 
-  it("takes the unread count and a newer message from the reader's inbox row", () => {
-    const live = {
+describe("kinTaskDiscussCard", () => {
+  it("a chat the reader is in opens straight away, with its newest message and unread count", () => {
+    expect(card()).toEqual({
+      kind: "chat",
       chatId,
-      unread: 4,
-      lastMessage: {
-        body: "Invented: moved to Saturday",
-        author: { _tag: "human", personId: priya, memberId: "m-priya" },
-        createdAt: "2026-12-08T11:00:00.000Z",
-        attachments: [{ type: "file", name: "plan.pdf" }],
+      others: ["Priya", "Daniel"],
+      last: {
+        who: { _tag: "person", personId: priya },
+        author: "Priya Nair",
+        avatar: expect.objectContaining({ kind: "person" }),
+        at: "2026-12-08T09:30:00.000Z",
+        when: expect.any(String),
+        body: "Could the summary move above the picker?",
+        attachment: "confirm-step.png",
       },
-    } as unknown as KinChatSummary;
-    const view = kinTaskDiscussView({ discussion: discussion(), live, names: { me: rhea } });
-    expect(view.unread).toBe(4);
-    expect(view.last).toEqual({
-      who: { _tag: "person", personId: priya },
-      at: "2026-12-08T11:00:00.000Z",
-      text: "Invented: moved to Saturday",
-      file: "plan.pdf",
+      unread: 2,
+      note: null,
     });
   });
 
-  it("is solo with nobody else before a chat exists, and not joined outside its members", () => {
+  it("before anyone discussed it, names who the chat would be with", () => {
+    const start = card({
+      discussion: discussion({ chatId: null, unread: 0, lastMessage: null }),
+    });
+    expect(start).toMatchObject({ kind: "start", chatId: null, others: ["Priya", "Daniel"] });
+    expect(start?.last).toBeNull();
+  });
+
+  it("a task with only the reader on it asks who to talk with, never a one-person chat", () => {
     expect(
-      kinTaskDiscussView({
-        discussion: { chatId: null, unread: 0, lastMessage: null, members: [person(rhea, "Rhea")] },
-        live: null,
-        names: { me: rhea },
-      }).solo,
-    ).toBe(true);
+      card({
+        discussion: discussion({
+          chatId: null,
+          unread: 0,
+          lastMessage: null,
+          members: [person(me, "Mira")],
+        }),
+      }),
+    ).toMatchObject({ kind: "solo", others: [], note: "solo" });
+  });
+
+  it("an agent holding the task is never offered as who the chat is with: it joins only when named", () => {
+    const milo = {
+      principal: { _tag: "agent" as const, agentId: KinAgentId.make("agent-milo") },
+      name: "Milo",
+    };
     expect(
-      kinTaskDiscussView({
+      card({
+        discussion: discussion({
+          chatId: null,
+          unread: 0,
+          lastMessage: null,
+          members: [person(me, "Mira"), milo],
+        }),
+      }),
+    ).toMatchObject({ kind: "solo", others: [] });
+  });
+
+  it("a chat the reader may see and is not in says opening adds them, and shows no unread", () => {
+    expect(
+      card({
+        discussion: discussion({ members: [person(priya, "Priya"), person(daniel, "Daniel")] }),
+      }),
+    ).toMatchObject({ kind: "join", unread: 0, note: "join" });
+  });
+
+  it("a dropped task's chat stays to read and says why it can't be written to", () => {
+    expect(card({ state: "dropped" })).toMatchObject({ kind: "chat", note: "dropped" });
+  });
+
+  it("without the people a task read sends, never claims the reader is alone or outside", () => {
+    expect(card({ discussion: discussion({ members: undefined }) })).toMatchObject({
+      kind: "chat",
+      others: [],
+      note: null,
+    });
+    expect(
+      card({ discussion: discussion({ chatId: null, lastMessage: null, members: undefined }) }),
+    ).toMatchObject({ kind: "start", note: null });
+  });
+
+  it("offers nothing where there is nothing to open", () => {
+    // An older host, with no discussion on the task.
+    expect(card({ discussion: undefined })).toBeNull();
+    // A dropped task nobody discussed.
+    expect(card({ state: "dropped", discussion: discussion({ chatId: null }) })).toBeNull();
+    // The host refuses Discuss to this reader, and they are in no chat: no invented access.
+    expect(card({ canDiscuss: false, discussion: discussion({ chatId: null }) })).toBeNull();
+    expect(
+      card({
+        canDiscuss: false,
         discussion: discussion({ members: [person(priya, "Priya")] }),
-        live: null,
-        names: { me: rhea },
-      }).joined,
-    ).toBe(false);
+      }),
+    ).toBeNull();
+    // Already in the chat, they still read it.
+    expect(card({ canDiscuss: false })).toMatchObject({ kind: "chat" });
+  });
+
+  it("follows the reader's inbox row: its count, and its message when newer", () => {
+    const live = inboxRow({ unread: 5, body: "Moved to Friday", at: "2026-12-08T09:50:00.000Z" });
+    expect(card({ live })).toMatchObject({
+      unread: 5,
+      last: { author: "Priya Nair", body: "Moved to Friday", at: "2026-12-08T09:50:00.000Z" },
+    });
+    // An older row (the task was read after it) keeps the task's own message.
+    const older = inboxRow({ unread: 1, body: "Old", at: "2026-12-08T08:00:00.000Z" });
+    expect(card({ live: older })?.last?.body).toBe("Could the summary move above the picker?");
+    // The reader's own newest line, which the row leaves unnamed, is named by the client.
+    const own = inboxRow({ unread: 0, body: "On it", at: "2026-12-08T09:55:00.000Z" });
+    const ownMessage = {
+      ...own.lastMessage,
+      author: { _tag: "human", personId: me, memberId: "m-mira" },
+    } as unknown as KinChatSummary["lastMessage"];
+    expect(
+      card({
+        live: { ...own, lastMessage: ownMessage, lastAuthorName: undefined },
+        nameOf: (who) => (who._tag === "person" && who.personId === me ? "You" : "?"),
+      })?.last?.author,
+    ).toBe("You");
+  });
+
+  it("a reader with an inbox row for the chat is in it, whatever an older read listed", () => {
+    expect(
+      card({
+        discussion: discussion({ members: [person(priya, "Priya")] }),
+        live: inboxRow({ unread: 1, body: "Hi", at: "2026-12-08T09:50:00.000Z" }),
+      }),
+    ).toMatchObject({ kind: "chat", unread: 1 });
+  });
+
+  it("an agent's message shows its avatar; the host's own lines show none", () => {
+    const agent = card({
+      discussion: discussion({
+        lastMessage: {
+          ...message,
+          author: { _tag: "agent", agentId: KinAgentId.make("agent-milo") },
+          authorName: "Milo",
+        },
+      }),
+    });
+    expect(agent?.last?.avatar).toMatchObject({ kind: "agent" });
+    const system = card({
+      discussion: discussion({ lastMessage: { ...message, author: { _tag: "system" } } }),
+    });
+    expect(system?.last?.avatar).toBeNull();
+  });
+});
+
+describe("kinTaskRowDiscussion", () => {
+  it("shows the newest message under the row and the live count on its pill", () => {
+    expect(kinTaskRowDiscussion(discussion(), 3)).toEqual({
+      chatId,
+      unread: 3,
+      preview: "Priya: Could the summary move above the picker?",
+    });
+  });
+
+  it("goes quiet once read, whatever the list last said", () => {
+    expect(kinTaskRowDiscussion(discussion({ unread: 4 }), 0)).toBeNull();
+    expect(kinTaskRowDiscussion(discussion({ unread: 0 }), undefined)).toBeNull();
+    expect(kinTaskRowDiscussion(discussion({ chatId: null }), undefined)).toBeNull();
+    expect(kinTaskRowDiscussion(undefined, 2)).toBeNull();
+  });
+
+  it("previews the inbox row's newer message, not the list's", () => {
+    const live = inboxRow({ unread: 2, body: "Moved to\nFriday", at: "2026-12-08T09:50:00.000Z" });
+    expect(kinTaskRowDiscussion(discussion(), undefined, live)).toEqual({
+      chatId,
+      unread: 2,
+      preview: "Priya: Moved to Friday",
+    });
+  });
+
+  it("names a file when the newest message is only a file", () => {
+    expect(
+      kinTaskRowDiscussion(discussion({ lastMessage: { ...message, body: "  " } }), undefined)
+        ?.preview,
+    ).toBe("Priya: confirm-step.png");
+  });
+});
+
+const ref = (over: Partial<KinChatTaskRef> = {}): KinChatTaskRef => ({
+  key: "W-12" as KinChatTaskRef["key"],
+  title: "Finalize the picker screens",
+  state: "doing",
+  dueAt: null,
+  dueAllDay: true,
+  late: false,
+  closedAt: null,
+  ...over,
+});
+
+describe("kinChatTaskView", () => {
+  const zones = { zone: "UTC", readerZone: null };
+  it("reads as a pinned task: its steps and due day, live", () => {
+    expect(
+      kinChatTaskView(
+        ref({ steps: { done: 1, total: 2 }, dueAt: "2026-12-09T00:00:00.000Z" }),
+        now,
+        zones,
+      ),
+    ).toMatchObject({
+      title: "Finalize the picker screens",
+      line: "1 of 2 steps · due tomorrow",
+      tone: "normal",
+    });
+  });
+
+  it("turns red once late and quiet once done", () => {
+    expect(
+      kinChatTaskView(ref({ dueAt: "2026-12-05T00:00:00.000Z", late: true }), now, zones).tone,
+    ).toBe("late");
+    expect(kinChatTaskView(ref({ state: "done" }), now, zones)).toMatchObject({
+      tone: "muted",
+      line: "Done",
+    });
+  });
+});
+
+describe("kinTaskChatsMatching", () => {
+  const chats = [
+    { chatId: "a", task: ref({ title: "Finalize the picker screens" }) },
+    { chatId: "b" },
+    { chatId: "c", task: ref({ title: "Renew the domain" }) },
+  ];
+  it("finds task chats by their task's title, in any case", () => {
+    expect(kinTaskChatsMatching(chats, " PICKER ").map((chat) => chat.chatId)).toEqual(["a"]);
+    expect(kinTaskChatsMatching(chats, "")).toEqual([]);
   });
 });
 
 describe("kinTaskPinView and kinTaskChatReadOnly", () => {
-  const task = (over: Partial<KinChatTaskRef> = {}) =>
-    ({
-      key: "W-12",
-      title: "Invented: cake order form",
-      state: "doing",
-      dueAt: "2026-12-07T00:00:00.000Z",
-      dueAllDay: true,
-      late: false,
-      closedAt: null,
-      ...over,
-    }) as KinChatTaskRef;
-  const zones = { zone: "UTC" };
-  const now = new Date("2026-12-08T12:00:00.000Z");
-
-  it("is late past its day, and drops the date once closed", () => {
-    expect(kinTaskPinView(task(), zones, now)).toMatchObject({ late: true, closed: false });
-    expect(kinTaskPinView(task({ state: "done" }), zones, now)).toMatchObject({
-      due: null,
-      late: false,
-      closed: true,
-    });
+  const zones = { zone: "UTC", readerZone: null };
+  it("says where the task stands, late past its day, and drops date and steps once closed", () => {
+    expect(
+      kinTaskPinView(
+        ref({ dueAt: "2026-12-07T00:00:00.000Z", steps: { done: 1, total: 2 } }),
+        zones,
+        now,
+      ),
+    ).toMatchObject({ state: "doing", late: true, closed: false, steps: { done: 1, total: 2 } });
+    expect(
+      kinTaskPinView(ref({ state: "done", steps: { done: 2, total: 2 } }), zones, now),
+    ).toMatchObject({ due: null, late: false, steps: null, closed: true });
   });
 
   it("reads only a dropped task's chat", () => {
-    expect(kinTaskChatReadOnly(task({ state: "dropped" }))).toBe(true);
-    expect(kinTaskChatReadOnly(task({ state: "done" }))).toBe(false);
+    expect(kinTaskChatReadOnly(ref({ state: "dropped" }))).toBe(true);
+    expect(kinTaskChatReadOnly(ref({ state: "done" }))).toBe(false);
     expect(kinTaskChatReadOnly(undefined)).toBe(false);
   });
 });

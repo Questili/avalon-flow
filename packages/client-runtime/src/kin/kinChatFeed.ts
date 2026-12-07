@@ -4,6 +4,7 @@ import { kinMessageText } from "./kinMessagePage.ts";
 import {
   EnvironmentAuthorizationError,
   KIN_TEXT_LOCALE,
+  KinChatError,
   KIN_REPLY_FAILURE_PREFIX,
   type KinMessagesRetryInput,
   KinTaskCardState,
@@ -70,6 +71,7 @@ export type KinChatScreenState =
     };
 
 const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
+const isKinChatError = Schema.is(KinChatError);
 
 /** The same host rules as the inbox (`kinInboxScreenState`), over one chat's stream. */
 export function kinChatScreenState(
@@ -96,6 +98,9 @@ export function kinChatScreenState(
   if (chat._tag === "Failure") {
     const error = Cause.squash(chat.cause);
     if (isAuthorizationError(error)) return { _tag: "unauthorized" };
+    // A chat the reader lost (a task they no longer see, say) ends as removal does: no retry.
+    if (isKinChatError(error) && error.reason === "not_found")
+      return { _tag: "gone", reason: "not_found" };
     const text = error instanceof Error && error.message.length > 0 ? error.message : null;
     message = text ?? "Avalon Flow didn't answer.";
   }
