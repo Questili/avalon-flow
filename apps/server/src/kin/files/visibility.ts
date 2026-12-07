@@ -26,6 +26,8 @@ import { MAX_CHAIN, MAX_DEPTH } from "./names.ts";
 // Who may open each folder and file, from stored rows alone: Files, a mention in chat and the
 // asset route all ask here, and none of it touches the disk.
 
+import { docFileOf, privateDocFileRole } from "./docFile.ts";
+
 export const TRASH_MS = KIN_FILES_TRASH_DAYS * DAY_MS;
 
 /**
@@ -251,14 +253,27 @@ const docsSeen = Effect.fn("KinFiles.docsSeen")(function* (
   if (recordIds.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
   const reader: KinViewer = viewerOfPeople([personId]);
-  const rows = yield* sql<{ recordId: string; version: number }>`SELECT r.record_id AS "recordId",
-      pv.version FROM kin_records r
+  const rows = yield* sql<{
+    recordId: string;
+    version: number;
+    category: string | null;
+    fileJson: string | null;
+  }>`SELECT r.record_id AS "recordId",
+      pv.version, r.category, pv.file_json AS "fileJson" FROM kin_records r
     JOIN kin_doc_versions pv ON pv.org_id = r.org_id AND pv.record_id = r.record_id
       AND pv.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
         WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
     WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND r.record_id IN ${sql.in(recordIds)}
       AND ${seenBy(sql, reader)} AND ${docVersionSeen(sql, personId)}`;
-  return rows.map((row) => `${row.recordId}@${row.version}`);
+  return rows.flatMap((row) => {
+    const file = docFileOf(row.fileJson);
+    if (
+      (row.fileJson !== null && file === undefined) ||
+      privateDocFileRole(row.category, file) !== undefined
+    )
+      return [];
+    return [`${row.recordId}@${row.version}`];
+  });
 });
 export const sees = (
   viewer: Viewer,

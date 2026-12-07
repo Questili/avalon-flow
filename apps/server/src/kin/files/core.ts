@@ -101,7 +101,7 @@ export const OUTSIDE_FILES =
   "This turn read text from outside the company, so it can only read files now: it can't move, rename, delete, restore or share one. Say what you'd do; a person can.";
 const OWNERS_ONLY = "Only the owner or a co-owner can do that, from their own Avalon Flow app.";
 /** Money and From mail, and every folder under their roles: the owners' by rule, wherever they go. */
-export const ownersRole = (role: string) =>
+const ownersRole = (role: string) =>
   role === "found" || role === "money" || role.startsWith("money.") || role === "mail";
 export const OWNERS_ALWAYS = "Money and From mail stay the owners' only, wherever they are.";
 const DOC_IN_DOCS = "Rename, delete or bring back an Avalon Flow document in Docs for now.";
@@ -3503,6 +3503,12 @@ export function build(
     );
   });
 
+  type MirrorPlacement = {
+    readonly docVersion?: number;
+    readonly mimeType?: string;
+    readonly ownersOnly?: boolean;
+    readonly untrusted?: boolean;
+  };
   /** New bytes for a file in place, its old ones kept as a restore copy first. */
   const planWrite = Effect.fn("KinFiles.planWrite")(function* (
     draft: Draft,
@@ -3510,7 +3516,7 @@ export function build(
     batchId: string,
     chain: ReadonlyArray<Row>,
     source: string,
-    extra: { readonly docVersion?: number } = {},
+    extra: MirrorPlacement = {},
   ) {
     const { orgId } = draft;
     const row = chain.at(-1)!;
@@ -3525,8 +3531,11 @@ export function build(
     const content = yield* sha256Of(source).pipe(Effect.mapError(asChatError));
     if (row.sha256 === content.sha256 && extra.docVersion === undefined) return;
     yield* keepCopy(orgId, { path: source, name: row.name, linkable: false }, content);
-    const untrusted = row.untrusted === 1 || (yield* readOutside(orgId, actor));
+    const untrusted =
+      row.untrusted === 1 || extra.untrusted === true || (yield* readOutside(orgId, actor));
     const docVersion = extra.docVersion ?? row.docVersion;
+    const mimeType = extra.mimeType ?? row.mimeType;
+    const ownersOnly = extra.ownersOnly === true ? 1 : row.ownersOnly;
     const previous = yield* copyOf(orgId, row.sha256);
     const item = touch(orgId, row.fileId, target);
     draft.rows.set(row.fileId, {
@@ -3534,6 +3543,8 @@ export function build(
       sha256: content.sha256,
       bytes: content.bytes,
       docVersion,
+      mimeType,
+      ownersOnly,
       untrusted: untrusted ? 1 : 0,
     });
     let identity: Inode | undefined;
@@ -3572,7 +3583,8 @@ export function build(
       index: Effect.gen(function* () {
         const at = yield* Clock.currentTimeMillis;
         yield* sql`UPDATE kin_files SET sha256 = ${content.sha256}, bytes = ${content.bytes},
-            device = ${identity === undefined ? null : String(identity.dev)}, inode = ${identity === undefined ? null : String(identity.ino)}, doc_version = ${docVersion}, untrusted = ${untrusted ? 1 : 0}
+            device = ${identity === undefined ? null : String(identity.dev)}, inode = ${identity === undefined ? null : String(identity.ino)}, doc_version = ${docVersion},
+            mime_type = ${mimeType}, owners_only = ${ownersOnly}, untrusted = ${untrusted ? 1 : 0}
           WHERE org_id = ${orgId} AND file_id = ${row.fileId}`;
         yield* touched(orgId, row.fileId, actor, at);
         yield* record(
@@ -3598,7 +3610,7 @@ export function build(
     batchId: string,
     chain: ReadonlyArray<Row>,
     source: string,
-    extra: { readonly docVersion?: number } = {},
+    extra: MirrorPlacement = {},
   ) {
     const draft = draftOf(orgId);
     yield* planWrite(draft, actor, batchId, chain, source, extra);

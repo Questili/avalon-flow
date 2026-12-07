@@ -661,7 +661,7 @@ describe("KinFiles", () => {
       const pdf = "kin-chat-11111111-1111-4111-8111-111111111111-pdf";
       NodeFS.writeFileSync(NodePath.join(attachments, `${pdf}.pdf`), "%PDF-1.4 invented");
       yield* record("d5", "D-5", "Statement", {});
-      yield* version("d5", 1, "", {
+      const mailFile = {
         source: { kind: "mail", from: "bank@example.com", date: null, untrusted: true },
         attachmentId: pdf,
         name: "Statement Nov.pdf",
@@ -674,7 +674,8 @@ describe("KinFiles", () => {
         workerId: "w",
         number: null,
         draft: false,
-      });
+      };
+      yield* version("d5", 1, "", mailFile);
       // A bill Kin read becomes a file under Money, by the month it came in.
       const photo = "kin-chat-22222222-2222-4222-8222-222222222222-jpg";
       NodeFS.writeFileSync(NodePath.join(attachments, `${photo}.jpg`), "invented jpeg");
@@ -774,5 +775,30 @@ describe("KinFiles", () => {
         NodeFS.readFileSync(onDisk("Company", "Go-live plan.md"), "utf8"),
         "# Go live",
       );
+      // A newer version is a mail attachment. Its bytes, type and owners-only rule arrive together.
+      const live = yield* files.get(orgId, member, { path: "Company/Go-live plan.md" });
+      yield* version("d1", 3, "", mailFile);
+      yield* files.syncDoc(orgId, "d1");
+      const ref = { id: live.item.id };
+      assert.strictEqual((yield* Effect.result(files.get(orgId, member, ref)))._tag, "Failure");
+      const pdfFile = yield* files.get(orgId, owner, ref);
+      assert.strictEqual(pdfFile.open?.mimeType, "application/pdf");
+      assert.strictEqual(pdfFile.item.audience, "owners");
+      assert.isTrue(pdfFile.item.untrusted);
+      assert.strictEqual(
+        NodeFS.readFileSync(onDisk("Company", "Statement Nov.pdf"), "utf8"),
+        "%PDF-1.4 invented",
+      );
+
+      // An older server could have put the latest bytes in place without updating the flags.
+      yield* sql`UPDATE kin_files SET owners_only = 0, mime_type = 'text/markdown', untrusted = 0
+        WHERE org_id = ${orgId} AND file_id = ${live.item.id}`;
+      assert.strictEqual((yield* Effect.result(files.get(orgId, member, ref)))._tag, "Failure");
+      yield* files.syncDoc(orgId, "d1");
+      assert.strictEqual((yield* files.get(orgId, owner, ref)).open?.mimeType, "application/pdf");
+      yield* version("d1", 4, "# Back to text");
+      yield* files.syncDoc(orgId, "d1");
+      assert.strictEqual((yield* Effect.result(files.get(orgId, member, ref)))._tag, "Failure");
+      assert.strictEqual((yield* files.get(orgId, owner, ref)).open?.mimeType, "text/markdown");
     }));
 });

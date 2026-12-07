@@ -49,8 +49,6 @@ export const layer = Layer.effectContext(
     const sql = yield* SqlClient.SqlClient;
     // Stopped steps still finish on disk: wait for them before the folders can go.
     yield* Effect.addFinalizer(() => diskSettled);
-    const scope = yield* Effect.scope;
-    // After the doc's write commits, in the background but inside this layer's life.
     const mirror = {
       written: Effect.fn("KinDocMirror.written")((orgId: KinOrgId, recordId: string) =>
         sql.afterCommit(
@@ -58,8 +56,12 @@ export const layer = Layer.effectContext(
             Effect.catchCause((cause) =>
               Effect.logWarning("Kin couldn't mirror a doc into Files.", cause),
             ),
+            Effect.tap((filed) =>
+              filed === false
+                ? Effect.logWarning("Kin couldn't mirror a doc; its stored file is missing.")
+                : Effect.void,
+            ),
             Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.forkIn(scope),
             Effect.asVoid,
           ),
         ),

@@ -3,10 +3,9 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
 /**
- * Told by Docs when a doc's version or home commits, so its file in Files follows. The write
- * itself never waits on the disk: the server's Files layer mirrors after the commit, in the
- * background, and the sweep catches anything a failed mirror left behind. A no-op wherever
- * Files isn't running (tests, the `kin` CLI).
+ * Docs tells this while writing a version or a new home. When Files is on, the transaction
+ * completes its mirror after commit and before the writer returns. If the disk step fails,
+ * Docs remains intact and the sweep retries. A no-op where Files isn't running.
  */
 export class KinDocMirror extends Context.Reference<{
   readonly written: (orgId: KinOrgId, recordId: string) => Effect.Effect<void>;

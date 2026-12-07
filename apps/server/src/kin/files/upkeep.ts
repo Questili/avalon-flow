@@ -3,19 +3,23 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import { type KinChatError, KinDocFile, type KinOrgId, type KinPersonId } from "@t3tools/contracts";
+import {
+  type KinChatError,
+  type KinDocFile,
+  type KinOrgId,
+  type KinPersonId,
+} from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
-import * as Schema from "effect/Schema";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { CHARACTER_ORIGIN } from "../work/docs.ts";
 import { iso } from "../work/recordRows.ts";
-import { asChatError, disk, type FilesCore, ownersRole } from "./core.ts";
+import { asChatError, disk, type FilesCore } from "./core.ts";
 import { type FilesActor, reachOf, roleRecord } from "./visibility.ts";
+import { docFileOf, privateDocFileRole } from "./docFile.ts";
 import { checkName, fileNameOf } from "./names.ts";
 
 /**
@@ -26,7 +30,6 @@ import { checkName, fileNameOf } from "./names.ts";
 
 /** The design's stat sweep. */
 const SWEEP_EVERY = Duration.minutes(10);
-const decodeDocFile = Schema.decodeUnknownOption(Schema.fromJsonString(KinDocFile));
 
 export const withUpkeep = (core: FilesCore) => {
   const {
@@ -127,11 +130,9 @@ export const withUpkeep = (core: FilesCore) => {
           : { _tag: "system" },
   });
   /** Where Kin files a doc by role: mail, money by month, its project, client, company, Unfiled. */
-  const homeOf = (doc: DocRow, file: KinDocFile | undefined) => {
-    const month = iso(doc.versionAt).slice(0, 7);
-    if (file?.source?.kind === "mail") return "mail";
-    if (file !== undefined && doc.category === "quote") return `money.quotes:${month}`;
-    if (file !== undefined && file.number !== null) return `money.invoices:${month}`;
+  const homeOf = (doc: DocRow, privateRole: ReturnType<typeof privateDocFileRole>) => {
+    if (privateRole === "mail") return privateRole;
+    if (privateRole !== undefined) return `${privateRole}:${iso(doc.versionAt).slice(0, 7)}`;
     if (doc.projectId !== null) return `project:${doc.projectId}`;
     if (doc.partyId !== null) return `client:${doc.partyId}`;
     return doc.home === "company" ? "company" : "unfiled";
@@ -172,26 +173,28 @@ export const withUpkeep = (core: FilesCore) => {
    * Agents' characters stay on their page, outside Files.
    */
   const syncDoc = Effect.fn("KinFiles.syncDoc")(function* (orgId: KinOrgId, recordId: string) {
-    const [doc] = yield* docOf(orgId, recordId);
-    if (doc === undefined || doc.originKey.startsWith(CHARACTER_ORIGIN)) return true;
+    const [present] = yield* docOf(orgId, recordId);
+    if (present === undefined || present.originKey.startsWith(CHARACTER_ORIGIN)) return true;
     yield* rootOf(orgId);
-    const file =
-      doc.fileJson === null ? undefined : Option.getOrUndefined(decodeDocFile(doc.fileJson));
-    const sourceKey = `doc:${recordId}`;
-    const dropped = doc.state === "dropped";
-    const actor = versionActor(doc);
-    // Who may read it is Docs' to say, read live at every open; Kin sets no label of its own,
-    // and never clears one a person set. Money and mail are the owners' by rule.
-    const home = homeOf(doc, file);
     return yield* lockedChange(
       Effect.gen(function* () {
+        const [doc] = yield* docOf(orgId, recordId);
+        if (doc === undefined || doc.originKey.startsWith(CHARACTER_ORIGIN)) return true;
+        const file = docFileOf(doc.fileJson);
+        const sourceKey = `doc:${recordId}`;
+        const dropped = doc.state === "dropped";
+        const actor = versionActor(doc);
+        const privateRole = privateDocFileRole(doc.category, file);
+        const ownersOnly = privateRole !== undefined;
+        const mimeType = file?.mimeType ?? "text/markdown";
+        const untrusted = file?.source?.untrusted === true;
         const [held] = yield* rowsBy(sql`f.org_id = ${orgId} AND f.source_key = ${sourceKey}`);
         if (held === undefined) {
           // A doc deleted for good from Trash is never filed again while it stays deleted.
           const [filed] = yield* sql`SELECT 1 FROM kin_file_changes
             WHERE org_id = ${orgId} AND source_key = ${sourceKey} LIMIT 1`;
           if (dropped && filed !== undefined) return true;
-          const parent = yield* chainOf(orgId, yield* folderFor(orgId, home));
+          const parent = yield* chainOf(orgId, yield* folderFor(orgId, homeOf(doc, privateRole)));
           const made = yield* withSource(orgId, doc, file, (source) =>
             addFile(
               orgId,
@@ -200,14 +203,12 @@ export const withUpkeep = (core: FilesCore) => {
               parent,
               { ...source, name: docName(doc, file) },
               {
-                mimeType: file?.mimeType ?? "text/markdown",
+                mimeType,
                 recordId,
                 sourceKey,
                 docVersion: doc.version,
-                ...(ownersRole(home.split(":")[0]!)
-                  ? { audience: "owners", ownersOnly: true }
-                  : {}),
-                untrusted: file?.source?.untrusted === true,
+                ...(ownersOnly ? { audience: "owners", ownersOnly: true } : {}),
+                untrusted,
               },
             ),
           );
@@ -224,10 +225,21 @@ export const withUpkeep = (core: FilesCore) => {
         if (!dropped && held.trashedAt !== null)
           yield* restoreOne(orgId, { _tag: "system" }, newBatch(), chain);
         chain = yield* chainOf(orgId, held.fileId);
-        if ((held.docVersion ?? 0) < doc.version && !trashedIn(chain)) {
+        const heldVersion = held.docVersion ?? 0;
+        if (
+          !trashedIn(chain) &&
+          (heldVersion < doc.version ||
+            (heldVersion === doc.version &&
+              (mimeType !== held.mimeType ||
+                (ownersOnly && held.ownersOnly === 0) ||
+                (untrusted && held.untrusted === 0))))
+        ) {
           const wrote = yield* withSource(orgId, doc, file, (source) =>
             replaceBytes(orgId, actor, newBatch(), chain, source.path, {
               docVersion: doc.version,
+              mimeType,
+              ownersOnly,
+              untrusted,
             }).pipe(Effect.as(true)),
           );
           if (wrote === undefined) return false;
