@@ -1,3 +1,6 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Reuse the HTTP status phrase table; this does not make HTTP calls.
+import * as NodeHttp from "node:http";
+
 import {
   ORCHESTRATION_V2_PROVIDER_PROCESS_START_FAILURE_CODE,
   type OrchestrationV2ProviderFailure,
@@ -25,6 +28,24 @@ export function setupFailure(failure: OrchestrationV2ProviderFailure): SetupFail
     return "model";
   return null;
 }
+/** A harness can write its HTTP diagnostic as assistant text without projecting a failure item. */
+const isProviderHttpDiagnostic = (text: string) => {
+  if (text.length > 600 || /[\r\n\u2028\u2029]/u.test(text)) return false;
+  const match = /^API Error:[ \t]+([45]\d{2})(?:[ \t]+(.+))?$/u.exec(text);
+  if (match === null) return false;
+  const [, code, detail] = match;
+  if (detail === undefined) return true;
+  const phrase = Number(code) === 529 ? "Overloaded" : NodeHttp.STATUS_CODES[Number(code)];
+  if (detail.toLowerCase() === phrase?.toLowerCase()) return true;
+  if (!detail.startsWith("{") && !detail.startsWith("[")) return false;
+  try {
+    JSON.parse(detail);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /** Some harnesses also put their terminal diagnostic in the assistant transcript. */
 export function isProviderErrorText(text: string, failure: OrchestrationV2ProviderFailure) {
   const line = normalized(text);
@@ -158,7 +179,7 @@ export const withoutAsked = (text: string, questions: ReadonlyArray<string>) => 
 
 /** What follows a segment in its run. */
 export type SegmentNext = "ask" | "tool" | "text" | "end";
-export type SegmentClass = "post" | "note" | "empty";
+export type SegmentClass = "post" | "note" | "empty" | "dropped";
 
 const isStructured = (text: string) =>
   text.length > NOTE_MAX_CHARS ||
@@ -177,6 +198,7 @@ export function classifySegment(
 ): SegmentClass | null {
   const trimmed = text.trim();
   if (trimmed === "") return "empty";
+  if (isProviderHttpDiagnostic(trimmed)) return "dropped";
   if (isStructured(trimmed)) return "post";
   // Unknown yet: a short segment waits for the next item or the run's end.
   if (next === null) return null;
