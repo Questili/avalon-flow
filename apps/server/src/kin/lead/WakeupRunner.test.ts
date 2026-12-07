@@ -10747,9 +10747,9 @@ describe("WakeupRunner", () => {
       }).pipe(provideDeterministicTestRuntime),
   );
 
-  it.effect(
-    "recovers other organizations while keeping a recovered active run claimed until completion",
-    () =>
+  it.effect.each(["another organization", "the same lead"] as const)(
+    "recovers a wake-up for %s while keeping a recovered active run claimed until completion",
+    (other) =>
       Effect.gen(function* () {
         const entered = yield* Deferred.make<void>();
         const hold = yield* Deferred.make<void>();
@@ -10784,17 +10784,23 @@ describe("WakeupRunner", () => {
           yield* sql`UPDATE kin_leads SET thread_id = ${sent.threadId} WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
           yield* sql`UPDATE kin_wakeups SET thread_id = ${sent.threadId} WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
           yield* Deferred.await(entered);
-          yield* sql`INSERT INTO kin_orgs VALUES ('other-org', 'Other', '2026-11-08T00:00:00.000Z')`;
-          yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
-            VALUES ('other-owner', 'other-org', 'owner', 'Owner', '2026-11-08T00:00:00.000Z')`;
-          yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
-            VALUES ('other-lead', 'other-org', 'Lead', 'lead', 'other-owner', '2026-11-08T00:00:00.000Z')`;
-          yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
-            VALUES ('other-chat', 'other-org', 'team_group', 0, '2026-11-08T00:00:00.000Z')`;
-          yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
-            SELECT 'other-lead', 'other-org', 'Lead', 0, models_json, '[]', 'other-chat' FROM kin_leads WHERE agent_id = ${agentId}`;
+          const sameLead = other === "the same lead";
+          const otherOrgId = sameLead ? orgId : "other-org";
+          const otherAgentId = sameLead ? agentId : "other-lead";
+          if (sameLead) yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+          else {
+            yield* sql`INSERT INTO kin_orgs VALUES ('other-org', 'Other', '2026-11-08T00:00:00.000Z')`;
+            yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+              VALUES ('other-owner', 'other-org', 'owner', 'Owner', '2026-11-08T00:00:00.000Z')`;
+            yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+              VALUES ('other-lead', 'other-org', 'Lead', 'lead', 'other-owner', '2026-11-08T00:00:00.000Z')`;
+            yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+              VALUES ('other-chat', 'other-org', 'team_group', 0, '2026-11-08T00:00:00.000Z')`;
+            yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+              SELECT 'other-lead', 'other-org', 'Lead', 0, models_json, '[]', 'other-chat' FROM kin_leads WHERE agent_id = ${agentId}`;
+          }
           yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids)
-            VALUES ('other-abandoned', 'other-org', 'other-lead', 'test', 0, 'running', '[]')`;
+            VALUES ('other-abandoned', ${otherOrgId}, ${otherAgentId}, 'test', 0, 'running', '[]')`;
           const reconciled = yield* Deferred.make<void>();
           const runner = yield* WakeupRunner.WakeupRunner.pipe(
             Effect.provide(Layer.fresh(WakeupRunner.layer)),
@@ -10814,6 +10820,13 @@ describe("WakeupRunner", () => {
             [{ status: "interrupted" }],
           );
           yield* sql`DELETE FROM kin_wakeups WHERE wakeup_id = 'other-abandoned'`;
+          if (sameLead) {
+            yield* runner.recover;
+            assert.deepStrictEqual(
+              yield* sql`SELECT status FROM kin_wakeups WHERE wakeup_id = ${wakeupId}`,
+              [{ status: "running" }],
+            );
+          }
           assert.deepStrictEqual(yield* sql`SELECT state FROM kin_events`, [{ state: "claimed" }]);
           assert.isUndefined(recovered.pollUnsafe());
           yield* Deferred.succeed(hold, undefined);

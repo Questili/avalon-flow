@@ -217,13 +217,19 @@ import { turnSensitive } from "../work/sensitiveReads.ts";
 
 const isSteerRun = (wakeupId: KinWakeupId, run: { readonly userMessageId: string }) =>
   KinIdentity.isSteerMessage(wakeupId, run.userMessageId);
-/** A running lead never shortens the org loop's wait; its finish wakes the loop instead. */
+const MAX_ACTIVE_WAKEUPS_PER_AGENT = 1;
+type ActiveWakeups = Map<KinWakeupId, KinAgentId>;
+
+const belowWakeupLimit = (active: ActiveWakeups, agentId: KinAgentId) =>
+  [...active.values()].filter((agent) => agent === agentId).length < MAX_ACTIVE_WAKEUPS_PER_AGENT;
+
+/** A busy lead never shortens the org loop's wait; a wake-up finish wakes the loop instead. */
 const orgLoopWaitMs = (
   ready: ReadonlyArray<{ readonly agentId: KinAgentId; readonly readyAt: number }>,
-  active: ReadonlySet<KinAgentId>,
+  active: ActiveWakeups,
   now: number,
 ) => {
-  const next = ready.find((candidate) => !active.has(candidate.agentId));
+  const next = ready.find((candidate) => belowWakeupLimit(active, candidate.agentId));
   return next === undefined ? 60_000 : Math.min(60_000, Math.max(1, next.readyAt - now));
 };
 
@@ -2124,8 +2130,17 @@ const make = Effect.gen(function* () {
       overflow: changes.overflow,
       beside,
     });
-  const runOnce = Effect.fn("WakeupRunner.runOnce")(
-    function* (orgId: KinOrgId, agentId: KinAgentId) {
+  const activeByOrg = new Map<KinOrgId, ActiveWakeups>();
+  const activeOf = (orgId: KinOrgId) => {
+    const existing = activeByOrg.get(orgId);
+    if (existing !== undefined) return existing;
+    const created: ActiveWakeups = new Map();
+    activeByOrg.set(orgId, created);
+    return created;
+  };
+
+  const runWakeup = Effect.fn("WakeupRunner.runWakeup")(
+    function* (orgId: KinOrgId, agentId: KinAgentId, wakeupId: KinWakeupId) {
       if (Option.isSome(care)) yield* care.value.storageRecovered(orgId);
       const record = yield* lead(orgId, agentId);
       if (record.retiredAt !== null) return yield* retire(record);
@@ -2136,7 +2151,6 @@ const make = Effect.gen(function* () {
         );
         return;
       }
-      const wakeupId = KinWakeupId.make(yield* ulid);
       const startedAt = yield* Clock.currentTimeMillis;
       yield* warnIfLowOnSpace(orgId);
       let row: typeof RunningRow.Type = {
@@ -3422,6 +3436,22 @@ const make = Effect.gen(function* () {
         ),
       ),
   );
+  const runOnce = Effect.fn("WakeupRunner.runOnce")(function* (
+    orgId: KinOrgId,
+    agentId: KinAgentId,
+  ) {
+    const wakeupId = KinWakeupId.make(yield* ulid);
+    const active = activeOf(orgId);
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => active.set(wakeupId, agentId)),
+      () => runWakeup(orgId, agentId, wakeupId),
+      () =>
+        Effect.sync(() => {
+          active.delete(wakeupId);
+        }),
+    );
+  });
+
   const abort = Effect.fn("WakeupRunner.abort")(
     function* (orgId: KinOrgId, wakeupId: KinWakeupId) {
       const [row] = yield* sql<{ agentId: KinAgentId; threadId: ThreadId | null }>`
@@ -3450,7 +3480,7 @@ const make = Effect.gen(function* () {
   const recoverOrg = Effect.fn("WakeupRunner.recoverOrg")(
     function* (
       orgId: KinOrgId,
-      active: Set<KinAgentId> = new Set(),
+      active: ActiveWakeups,
       wake: Effect.Effect<void> = Effect.void,
       forkRecoveries = false,
     ) {
@@ -3458,9 +3488,7 @@ const make = Effect.gen(function* () {
         wakeupId: string;
         agentId: string;
       }>`SELECT org_id AS "orgId", agent_id AS "agentId", wakeup_id AS "wakeupId", thread_id AS "threadId", run_id AS "runId", started_at AS "startedAt" FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running' ORDER BY started_at, wakeup_id`;
-      // Rows of leads this process is already driving are not abandoned; the rest recover together.
-      const pending = rows.filter((row) => !active.has(KinAgentId.make(row.agentId)));
-      const recoverRow = (raw: (typeof pending)[number]) =>
+      const recoverRow = (raw: (typeof rows)[number]) =>
         Effect.scoped(
           Effect.gen(function* () {
             yield* Effect.acquireRelease(Effect.void, () =>
@@ -3566,21 +3594,26 @@ const make = Effect.gen(function* () {
         );
       // In the org loop each recovery runs beside the loop, marked active like a fresh run,
       // so one slow recovery never stalls the leads behind it.
-      if (forkRecoveries) {
-        for (const raw of pending) {
-          const agentId = KinAgentId.make(raw.agentId);
-          active.add(agentId);
-          yield* recoverRow(raw).pipe(
-            Effect.ensuring(
-              Effect.sync(() => {
-                active.delete(agentId);
-              }).pipe(Effect.andThen(wake)),
-            ),
-            Effect.forkScoped,
-          );
-        }
-      } else
-        yield* Effect.forEach(pending, recoverRow, { concurrency: "unbounded", discard: true });
+      yield* Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          const pending = rows.filter((row) => !active.has(KinWakeupId.make(row.wakeupId)));
+          for (const raw of pending)
+            active.set(KinWakeupId.make(raw.wakeupId), KinAgentId.make(raw.agentId));
+          const drive = (raw: (typeof pending)[number]) =>
+            restore(recoverRow(raw)).pipe(
+              Effect.ensuring(
+                Effect.sync(() => {
+                  active.delete(KinWakeupId.make(raw.wakeupId));
+                }).pipe(Effect.andThen(wake)),
+              ),
+            );
+          if (forkRecoveries) {
+            for (const raw of pending) yield* drive(raw).pipe(Effect.forkScoped);
+          } else {
+            yield* Effect.forEach(pending, drive, { concurrency: "unbounded", discard: true });
+          }
+        }),
+      );
     },
     Effect.mapError((cause) =>
       isWakeupError(cause)
@@ -3604,7 +3637,7 @@ const make = Effect.gen(function* () {
       yield* Effect.forEach(
         yield* orgIds(),
         (orgId) =>
-          recoverOrg(orgId).pipe(
+          recoverOrg(orgId, activeOf(orgId)).pipe(
             Effect.catchCause((cause) =>
               Effect.logError("Kin org recovery failed", { orgId, cause }),
             ),
@@ -3627,15 +3660,6 @@ const make = Effect.gen(function* () {
   );
   const start = Effect.gen(function* () {
     const organizations = new Set<KinOrgId>();
-    // Leads with a wake-up in flight, per organization, so each is driven once.
-    const activeByOrg = new Map<KinOrgId, Set<KinAgentId>>();
-    const activeOf = (orgId: KinOrgId) => {
-      const existing = activeByOrg.get(orgId);
-      if (existing !== undefined) return existing;
-      const created = new Set<KinAgentId>();
-      activeByOrg.set(orgId, created);
-      return created;
-    };
     const discover = Effect.gen(function* () {
       for (const orgId of yield* orgIds()) {
         if (organizations.has(orgId)) continue;
@@ -3672,9 +3696,10 @@ const make = Effect.gen(function* () {
           const ready = (yield* paused(orgId)) ? [] : yield* queue.readyLeads(orgId);
           const now = yield* Clock.currentTimeMillis;
           for (const candidate of ready) {
-            if (candidate.readyAt > now || active.has(candidate.agentId)) continue;
-            active.add(candidate.agentId);
-            yield* runOnce(orgId, candidate.agentId).pipe(
+            if (candidate.readyAt > now || !belowWakeupLimit(active, candidate.agentId)) continue;
+            const wakeupId = KinWakeupId.make(yield* ulid);
+            active.set(wakeupId, candidate.agentId);
+            yield* runWakeup(orgId, candidate.agentId, wakeupId).pipe(
               Effect.catchCause((cause) =>
                 Effect.logError("Kin runner iteration failed", {
                   orgId,
@@ -3684,7 +3709,7 @@ const make = Effect.gen(function* () {
               ),
               Effect.ensuring(
                 Effect.sync(() => {
-                  active.delete(candidate.agentId);
+                  active.delete(wakeupId);
                 }).pipe(Effect.andThen(wake)),
               ),
               Effect.forkScoped,
