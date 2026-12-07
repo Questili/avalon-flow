@@ -130,6 +130,7 @@ describe("kin inbox", () => {
   it("folds chats into Needs you, Working and the rest, each newest first", () => {
     const state = applyKinInboxEvent(emptyKinInbox, {
       _tag: "snapshot",
+      cursor: null,
       chats: [
         chat("old", { lastMessageAt: at(1), unread: 2 }),
         chat("new", { lastMessageAt: at(9), unread: 1 }),
@@ -168,6 +169,7 @@ describe("kin inbox", () => {
     const rhea = { personId: "rhea", name: "Rhea Rao" } as never;
     const state = applyKinInboxEvent(emptyKinInbox, {
       _tag: "snapshot",
+      cursor: null,
       chats: [chat("mine")],
       waiting: [
         waiting("question", "mine"),
@@ -208,17 +210,18 @@ describe("kin inbox", () => {
     };
     let state = applyKinInboxEvent(emptyKinInbox, {
       _tag: "snapshot",
+      cursor: null,
       chats: [chat("a", { lastSeq: 5, unread: 2 })],
       waiting: [waiting("w1", "a")],
     });
-    state = step(state, { _tag: "chat", chat: chat("a", { lastSeq: 4, unread: 9 }) });
+    state = step(state, { _tag: "chat", cursor: null, chat: chat("a", { lastSeq: 4, unread: 9 }) });
     expect(state.chats[0]!.unread).toBe(2);
-    state = step(state, { _tag: "chat", chat: chat("a", { lastSeq: 5, unread: 0 }) });
+    state = step(state, { _tag: "chat", cursor: null, chat: chat("a", { lastSeq: 5, unread: 0 }) });
     expect(state.chats[0]!.unread).toBe(0);
-    state = step(state, { _tag: "chat", chat: chat("b", { unread: 2 }) });
+    state = step(state, { _tag: "chat", cursor: null, chat: chat("b", { unread: 2 }) });
     expect(state.chats.map((c) => c.chatId)).toEqual(["a", "b"]);
 
-    state = step(state, { _tag: "waiting", item: waiting("w2", "b") });
+    state = step(state, { _tag: "waiting", cursor: null, item: waiting("w2", "b") });
     // The badge is the list's unread: what waits on the viewer is shown, not counted.
     expect(kinBadgeCount(state)).toBe(2);
     // Read (its card still waiting), unread, and a chat no longer listed.
@@ -227,15 +230,24 @@ describe("kin inbox", () => {
     ).toEqual([true, false, true]);
     state = step(state, {
       _tag: "waiting",
+      cursor: null,
       item: waiting("w1", "a", { resolvedAt: at(3), resolution: "answered" }),
     });
     expect(state.waiting.map((w) => w.waitingId)).toEqual(["w2"]);
     state = step(state, { _tag: "left", chatId: "b" as KinChatId });
     // Older row ignored, read 2 → 0, new unread chat, new waiting row, answered, left unread chat.
     expect(settles).toEqual([false, true, false, false, true, true]);
-    state = applyKinInboxEvent(state, { _tag: "chat", chat: chat("b", { unread: 2 }) });
+    state = applyKinInboxEvent(state, {
+      _tag: "chat",
+      cursor: null,
+      chat: chat("b", { unread: 2 }),
+    });
     // An archived chat leaves the list, so its unread leaves the badge.
-    state = applyKinInboxEvent(state, { _tag: "chat", chat: chat("c", { unread: 5 }) });
+    state = applyKinInboxEvent(state, {
+      _tag: "chat",
+      cursor: null,
+      chat: chat("c", { unread: 5 }),
+    });
     expect(kinBadgeCount(state)).toBe(7);
     state = {
       ...state,
@@ -248,6 +260,7 @@ describe("kin inbox", () => {
   it("drops a chat the viewer left, with its waiting rows", () => {
     let state = applyKinInboxEvent(emptyKinInbox, {
       _tag: "snapshot",
+      cursor: null,
       chats: [chat("a"), chat("b")],
       waiting: [waiting("w1", "a"), waiting("w2", "b")],
     });
@@ -257,9 +270,9 @@ describe("kin inbox", () => {
     // The host's row for a group the viewer was taken out of does the same; a mute does not.
     const group = (leftAt: string | null) =>
       chat("b", { kind: "team_group", members: [member(leftAt)] });
-    state = applyKinInboxEvent(state, { _tag: "chat", chat: group(null) });
+    state = applyKinInboxEvent(state, { _tag: "chat", cursor: null, chat: group(null) });
     expect(state.chats).toHaveLength(1);
-    state = applyKinInboxEvent(state, { _tag: "chat", chat: group(at(4)) });
+    state = applyKinInboxEvent(state, { _tag: "chat", cursor: null, chat: group(at(4)) });
     expect(state).toEqual(emptyKinInbox);
   });
 
@@ -274,11 +287,13 @@ describe("kin inbox", () => {
       chat("a", { lastSeq, lastMessage, lastMessageAt: at(minute) });
     let state = applyKinInboxEvent(emptyKinInbox, {
       _tag: "snapshot",
+      cursor: null,
       chats: [listed(4, asked, 4)],
       waiting: [],
     });
     state = applyKinInboxEvent(state, {
       _tag: "chat",
+      cursor: null,
       chat: { ...listed(5, update, 6), working: true },
     });
     expect(state.chats[0]).toMatchObject({
@@ -289,21 +304,28 @@ describe("kin inbox", () => {
     });
     state = applyKinInboxEvent(state, {
       _tag: "snapshot",
+      cursor: null,
       chats: [listed(5, update, 6)],
       waiting: [],
     });
     expect(state.chats[0]!.lastMessage).toEqual(asked);
-    state = applyKinInboxEvent(state, { _tag: "chat", chat: listed(6, reply, 9) });
+    state = applyKinInboxEvent(state, { _tag: "chat", cursor: null, chat: listed(6, reply, 9) });
     expect(state.chats[0]).toMatchObject({ lastMessage: reply, lastMessageAt: at(9) });
   });
 
   it("replaces everything with a reconnect's fresh snapshot", () => {
     let state = applyKinInboxEvent(emptyKinInbox, {
       _tag: "snapshot",
+      cursor: null,
       chats: [chat("a"), chat("b")],
       waiting: [waiting("w1", "a")],
     });
-    state = applyKinInboxEvent(state, { _tag: "snapshot", chats: [chat("b")], waiting: [] });
+    state = applyKinInboxEvent(state, {
+      _tag: "snapshot",
+      cursor: null,
+      chats: [chat("b")],
+      waiting: [],
+    });
     expect(state).toEqual({ chats: [chat("b")], waiting: [] });
   });
 });

@@ -239,13 +239,13 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
         Effect.mapError(mapError),
         Effect.catchDefect(defect),
       ),
-    "kin.chats.subscribe": (input) =>
+    "kin.chats.subscribe": ({ resumeFrom, ...input }) =>
       Stream.unwrap(
         services.pipe(
           Effect.flatMap(({ identity, chat }) =>
             identity
               .resolve(session)
-              .pipe(Effect.map((people) => chat.subscribeChats(people, input))),
+              .pipe(Effect.map((people) => chat.subscribeChats(people, input, { resumeFrom }))),
           ),
         ),
       ).pipe(

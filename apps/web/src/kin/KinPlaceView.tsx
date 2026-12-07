@@ -71,8 +71,6 @@ import { useMediaQuery } from "../hooks/useMediaQuery";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { toastManager } from "../components/ui/toast";
 import { useKinExportList } from "./KinMarketing";
-import { KIN_CANVAS } from "@t3tools/client-runtime/kin/kinCanvasView";
-import { KinDocsMap } from "./canvas/KinDocsMap";
 import { KinDocPage } from "./KinDocPage";
 import { KinDocsList } from "./KinDocsList";
 import { KinSubscriptionsPage } from "./KinSubscriptions";
@@ -114,7 +112,6 @@ import { kinClient, retryKinAccess } from "./kinClient";
 import {
   KIN_PLACE_PATH,
   kinRecordOf,
-  kinRecordPlace,
   kinSearchDialogPlace,
   kinSearchOf,
   kinTaskAddress,
@@ -309,15 +306,6 @@ export function KinPlacesRoute() {
       }
       dialog={search.open ?? null}
       person={search.person ?? null}
-      view={place === "docs" && search.view === "map" ? "map" : "list"}
-      onView={(next) =>
-        void navigate({
-          to: KIN_PLACE_PATH.docs,
-          params,
-          search: next === "map" ? { view: "map" } : {},
-          state: { kinDepth: 0 },
-        })
-      }
       invalidLink={search.invalidLink ?? location.state.kinInvalidLink ?? null}
       onDialog={(next) => {
         const pushed = location.state.kinDialogPushed === true;
@@ -329,7 +317,6 @@ export function KinPlacesRoute() {
         const under = {
           ...kinSearchOf(record),
           ...kept,
-          ...(search.view === undefined ? {} : { view: search.view }),
           ...(search.task === undefined ? {} : { task: search.task }),
         };
         const replace = next === null || search.open !== undefined;
@@ -419,15 +406,10 @@ export function KinPlaceView({
   tab: askedTab,
   onTab,
   person = null,
-  view = "list",
-  onView,
   invalidLink = null,
   ...props
 }: KinWorkTarget & {
   readonly place: KinPlace;
-  /** Docs as its list or as the map. */
-  readonly view?: "list" | "map";
-  readonly onView?: (view: "list" | "map") => void;
   /** A person's page opened Tasks for what they hold. */
   readonly person?: KinPersonId | null;
   /** A link param whose value wasn't a valid key (`validateKinPlaceSearch`). */
@@ -598,8 +580,6 @@ export function KinPlaceView({
   const moneyWhere = moneyPage && record !== null && "money" in record ? record : null;
   const moneyPageTitle = useKinMoneyPageTitle(props, moneyWhere);
   const moneyHomeScroll = useRef<number | null>(null);
-  // The map stands in for the list only with nothing open over it; a record opens from the list.
-  const mapShown = place === "docs" && view === "map" && !opening;
 
   const exporter = useKinExportList(props);
   // The list as it is filtered now, as the clients list keeps it for this viewer.
@@ -676,22 +656,6 @@ export function KinPlaceView({
               {named(held.label)}
             </Toggle>
           ))}
-        </ToggleGroup>
-      )}
-      {place !== "docs" ||
-      onView === undefined ||
-      !ready ||
-      placeRefused ||
-      (opening && !wide) ? null : (
-        <ToggleGroup
-          aria-label={KIN_CANVAS.views}
-          value={[mapShown ? "map" : "list"]}
-          onValueChange={(value) => {
-            if (value[0] === "map" || value[0] === "list") onView(value[0]);
-          }}
-        >
-          <Toggle value="list">{KIN_CANVAS.list}</Toggle>
-          <Toggle value="map">{KIN_CANVAS.title}</Toggle>
         </ToggleGroup>
       )}
       {!ready ? null : (
@@ -805,51 +769,6 @@ export function KinPlaceView({
               return top;
             },
           }}
-        />
-      );
-    if (mapShown)
-      return (
-        <KinDocsMap
-          key={`${props.environmentId}:${props.orgId}`}
-          {...props}
-          wide={wide}
-          renderPeek={(peek, onPeek) =>
-            peek.kind === "doc" ? (
-              <KinDocPage
-                key={peek.where.doc}
-                {...props}
-                where={peek.where}
-                directory={directory}
-                placeTitle={title}
-                inPane
-                onGo={(where) => onPeek(where === null ? null : { kind: "doc", where })}
-                linkTo={(section) => docLink(peek.where.doc, section)}
-                onOpenKey={(key) => onPeek({ kind: "task", key })}
-                onOpenClient={openClient}
-                onOpenProject={openProject}
-              />
-            ) : (
-              task(
-                peek.key,
-                "pane",
-                {
-                  ...fromList,
-                  task: (key) => onPeek(key === null ? null : { kind: "task", key }),
-                  doc: (doc, section) =>
-                    onPeek({
-                      kind: "doc",
-                      where: section === undefined ? { doc } : { doc, section },
-                    }),
-                },
-                () => onPeek(null),
-              )
-            )
-          }
-          onOpen={(peek) =>
-            peek.kind === "doc"
-              ? onGo("docs", peek.where, false)
-              : onLeave(kinRecordPlace({ kind: "task", key: peek.key }))
-          }
         />
       );
     if (place === "docs")

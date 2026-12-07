@@ -179,6 +179,10 @@
       "types": "./src/htmlRender.ts",
       "import": "./src/htmlRender.ts"
     },
+    "./kinBoundedTimer": {
+      "types": "./src/kinBoundedTimer.ts",
+      "import": "./src/kinBoundedTimer.ts"
+    },
     "./kinBillPhotoSize": {
       "types": "./src/kinBillPhotoSize.ts",
       "import": "./src/kinBillPhotoSize.ts"

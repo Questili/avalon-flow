@@ -552,11 +552,13 @@ const chatList = () => {
   ] as const) {
     measured[`chatList.${name}.snapshotBytes`] = wireBytes(KinChatListEvent, {
       _tag: "snapshot",
+      cursor: null,
       chats: chats.map(row),
       waiting: [],
     });
     measured[`chatList.${name}.chatBytes`] = wireBytes(KinChatListEvent, {
       _tag: "chat",
+      cursor: null,
       chat: row(chats[0]!),
     });
   }

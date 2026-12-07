@@ -1,3 +1,4 @@
+import { KinAttachmentImage } from "./KinAttachmentImage";
 import {
   kinPageShape,
   KIN_REACTION_EMOJI,
@@ -133,6 +134,7 @@ export function KinAttachments(props: {
     <View className="w-[280px] max-w-full">
       <FilePreviewGallery value={attachmentImageGallery(props.attachments, props.environmentId)}>
         <MessageAttachmentList
+          ImageComponent={KinAttachmentImage}
           attachments={props.attachments}
           environmentId={props.environmentId}
           onPressPreview={props.onPressPreview}
