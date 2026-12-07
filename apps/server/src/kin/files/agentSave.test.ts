@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import { assert } from "@effect/vitest";
+import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
@@ -19,6 +19,7 @@ import { seedFilesTurn } from "./agentTurn.testkit.ts";
 import {
   agent,
   filesTest,
+  makeFilesTestLayer,
   itemOf,
   member,
   finance,
@@ -32,7 +33,8 @@ import {
 } from "./files.testkit.ts";
 import type { FilesActor } from "./visibility.ts";
 
-const test = filesTest();
+const freshFiles = makeFilesTestLayer();
+const test = filesTest(freshFiles);
 const isKinChatError = Schema.is(KinChatError);
 const decodeSave = Schema.decodeUnknownSync(SaveResult);
 const clientFolder = Effect.fn("test.clientFolder")(function* (
@@ -215,6 +217,74 @@ test("one real lead-tool turn reads and revises its client file, but cannot writ
     assert.strictEqual(isKinChatError(replaceRefused) && replaceRefused.reason, "not_allowed");
     assert.strictEqual((yield* readFile(first.id)).text, "Starts Tuesday");
   }));
+
+it.effect.each([
+  { existing: "upload", requestName: "Brief.txt", draftName: "Brief (agent draft).txt" },
+  { existing: "agent file", requestName: "Brief.txt", draftName: "Brief (agent draft).txt" },
+  { existing: "agent draft", requestName: "Brief.txt", draftName: "Brief (agent draft) (2).txt" },
+  {
+    existing: "agent draft",
+    requestName: "Brief (agent draft).txt",
+    draftName: "Brief (agent draft) (2).txt",
+  },
+] as const)(
+  "saving $requestName by name keeps the existing $existing",
+  ({ existing, draftName, requestName }) =>
+    Effect.gen(function* () {
+      const { files, sql, upload } = yield* setup;
+      const parentId = yield* clientFolder(files, sql);
+      const actor = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
+      const auth = Effect.succeed(actor);
+      const target = { parentId, name: "Brief.txt" };
+      const bytes = (text: string) => () => Effect.succeed(new TextEncoder().encode(text));
+      const original =
+        existing === "agent file"
+          ? yield* files.saveForAgent(orgId, auth, target, "original", bytes("Original"))
+          : yield* upload(owner, parentId, target.name, "Original");
+      const before = yield* files.readForAgent(orgId, actor, { id: original.id }, 0);
+      const earlierDraft =
+        existing === "agent draft"
+          ? yield* files.saveForAgent(
+              orgId,
+              auth,
+              { id: original.id, revision: before.revision },
+              "earlier draft",
+              bytes("Earlier draft"),
+            )
+          : null;
+      const byName = { parentId, name: requestName };
+      const saved = yield* files.saveForAgent(
+        orgId,
+        auth,
+        byName,
+        "new version",
+        bytes("New draft"),
+      );
+      assert.notStrictEqual(saved.id, original.id);
+      assert.strictEqual(saved.name, draftName);
+      assert.include(saved.message ?? "", `${requestName}” already existed`);
+      assert.include(saved.message ?? "", draftName);
+      assert.strictEqual(
+        (yield* files.readForAgent(orgId, actor, { id: saved.id }, 0)).text,
+        "New draft",
+      );
+      const after = yield* files.readForAgent(orgId, actor, { id: original.id }, 0);
+      assert.strictEqual(after.revision, before.revision);
+      assert.strictEqual(after.text, "Original");
+      if (earlierDraft !== null) {
+        assert.notStrictEqual(earlierDraft.id, saved.id);
+        const intact = yield* files.readForAgent(orgId, actor, { id: earlierDraft.id }, 0);
+        assert.strictEqual(intact.revision, earlierDraft.revision);
+        assert.strictEqual(intact.text, "Earlier draft");
+      }
+      assert.deepStrictEqual(
+        yield* files.saveForAgent(orgId, auth, byName, "new version", () =>
+          Effect.die("A retry should return the same draft, not render it again"),
+        ),
+        saved,
+      );
+    }).pipe(Effect.provide(freshFiles)),
+);
 
 test("an agent saves beside a person's uploads without replacing their bytes or broadening their audience", () =>
   Effect.gen(function* () {

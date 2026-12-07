@@ -1406,12 +1406,15 @@ export function build(
     return false;
   });
   const nameTaken = invalid(diskMessage({ _tag: "DiskFailure", code: "EEXIST" }));
+  const agentDraftName = (name: string) =>
+    suffixed(name.lastIndexOf(".") === 0 ? `Untitled${name}` : name, "agent draft");
+
   const freeNames = Effect.fn("KinFiles.freeNames")(function* (
     draft: Draft,
     parent: ReadonlyArray<Row>,
     name: string,
     fileId: string,
-    mode: "change" | "role" | "found" | "numbered" = "change",
+    mode: "change" | "role" | "found" | "numbered" | "agent-save" = "change",
   ) {
     const parentId = parent.at(-1)!.fileId;
     const stored = yield* rowsBy(sql`f.org_id = ${draft.orgId} AND f.parent_id = ${parentId}
@@ -1455,9 +1458,15 @@ export function build(
     });
 
     let shownName = name;
-    if (mode === "numbered") {
+    const savesBeside = mode === "agent-save" && (yield* visibleClash(nameKey(name)));
+    if (savesBeside) {
+      const stem = name.slice(0, name.lastIndexOf("."));
+      if (!nameKey(stem).endsWith(" (agent draft)")) shownName = agentDraftName(name);
+    }
+    if (mode === "numbered" || savesBeside) {
+      const preferred = shownName;
       for (let n = 2; yield* visibleClash(nameKey(shownName)); n += 1)
-        shownName = numbered(name, n);
+        shownName = numbered(preferred, n);
     } else if (
       mode === "change"
         ? yield* visibleClash(nameKey(name))
@@ -1537,7 +1546,7 @@ export function build(
     fields: Omit<NewRow, "parentId" | "diskName" | "fileId" | "sha256" | "bytes" | "identity">,
     op: "make" | "copy" | "upload",
     source?: Source,
-    numberedName = false,
+    nameMode: "change" | "numbered" | "agent-save" = "change",
   ) {
     const { orgId } = draft;
     const parentId = parent.at(-1)!.fileId;
@@ -1571,8 +1580,8 @@ export function build(
         ? "found"
         : fields.role != null
           ? "role"
-          : op === "make" && !numberedName
-            ? "change"
+          : op === "make"
+            ? nameMode
             : "numbered",
     );
     const name = fields.role == null ? shownName : diskName;
@@ -3689,12 +3698,7 @@ export function build(
     if (replace && row.mimeType !== mimeType)
       return yield* invalid("Choose a .txt, .md or .pdf file.");
     const separate = namesFile && !replace;
-    const name = separate
-      ? suffixed(
-          originalName.lastIndexOf(".") === 0 ? `Untitled${originalName}` : originalName,
-          "agent draft",
-        )
-      : originalName;
+    const name = separate ? agentDraftName(originalName) : originalName;
     return { chain, row, viewer, name, mimeType, replace, separate };
   });
 
@@ -3714,24 +3718,30 @@ export function build(
       reason: "conflict",
       message: "That file changed. Read the latest version before saving it again.",
     });
-    const saved = (id: string, name: string, revision: string) => ({
+    const requestedName = "name" in target ? yield* nameOrFail(target.name) : null;
+    const saved = (id: string, name: string, revision: string, createdName = name) => ({
       id,
       name,
       revision,
-      ...("id" in target && id !== target.id
-        ? { message: "Saved a separate agent draft. The original file was not changed." }
-        : {}),
+      ...(requestedName !== null && createdName !== requestedName
+        ? {
+            message: `A file named “${requestedName}” already existed. Saved a separate agent draft as “${name}” in the same folder. The original file was not changed.`,
+          }
+        : "id" in target && id !== target.id
+          ? { message: "Saved a separate agent draft. The original file was not changed." }
+          : {}),
     });
     const replay = Effect.fn("KinFiles.replayedSave")(function* (current: Agent) {
       const [entry] = yield* sql<{
         id: string;
         revision: string;
-      }>`SELECT file_id AS id, after_sha AS revision
+        createdName: string | null;
+      }>`SELECT file_id AS id, after_sha AS revision, to_name AS "createdName"
         FROM kin_file_changes WHERE org_id = ${orgId} AND batch_id = ${batchId} AND after_sha IS NOT NULL
         LIMIT 1`;
       if (entry === undefined) return undefined;
       const visible = yield* seen(orgId, yield* viewerOf(orgId, current), entry.id);
-      return saved(entry.id, visible.at(-1)!.name, entry.revision);
+      return saved(entry.id, visible.at(-1)!.name, entry.revision, entry.createdName ?? undefined);
     });
     const already = yield* replay(actor);
     if (already !== undefined) return already;
@@ -3807,7 +3817,7 @@ export function build(
               },
               "make",
               { path: staged, name: place.name, linkable: false },
-              place.separate,
+              requestedName !== null ? "agent-save" : "numbered",
             );
             yield* runGuarded(draft.steps, recheck);
             return saved(made.fileId, made.name, contents);
