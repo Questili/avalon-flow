@@ -6,8 +6,6 @@ import { kinOwnerLevelAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_MORE_FAILED, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SEARCH } from "@t3tools/client-runtime/kin/kinDocs";
-import { kinTaskRowDiscussion } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
-import { useGT } from "gt-react-native";
 import {
   KIN_TASK_FILTER,
   KIN_TASK_GROUP_BY,
@@ -91,8 +89,8 @@ import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListSection } from "../../components/ui/ListSection";
 import { NavigationRow } from "../../components/ui/NavigationRow";
-import { useKinChatUnread } from "./components/KinTaskDiscuss";
-import { kinTaskDiscussWords } from "./components/kinTaskDiscussWords";
+import { useKinTaskChatsLive } from "./state/kinTaskChatLive";
+import { useKinTaskRowChat } from "./components/KinTaskDiscuss";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { connectionAtomRuntime } from "../../connection/runtime";
@@ -177,8 +175,8 @@ export function KinTasksList(
   const hostEdits = kinWorkHostEdits(live.summary);
   const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId)) && hostEdits;
   const now = new Date(useNowMinuteMs());
-  const chatUnread = useKinChatUnread(environmentId);
-  const discussWords = kinTaskDiscussWords(useGT());
+  const chatsLive = useKinTaskChatsLive(environmentId);
+  const rowChat = useKinTaskRowChat(environmentId, orgId);
   const viewer =
     useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId))?.personId ?? null;
   const [kept] = useState(() =>
@@ -448,7 +446,7 @@ export function KinTasksList(
           }}
           data={items}
           keyExtractor={(item) => item.key}
-          extraData={[listState, changed, found, steps.status, needsYou, answers.busy, chatUnread]}
+          extraData={[listState, changed, found, steps.status, needsYou, answers.busy, chatsLive]}
           estimatedItemSize={76}
           recycleItems
           onEndReached={() => void list.loadMore()}
@@ -666,12 +664,6 @@ export function KinTasksList(
                   step?.kind === "nudge" && steps.nudged.has(record.key)
                     ? { ...step, nudged: true }
                     : step;
-                const talk = kinTaskRowDiscussion(
-                  record.discussion,
-                  record.discussion?.chatId == null
-                    ? undefined
-                    : chatUnread.get(String(record.discussion.chatId)),
-                );
                 return (
                   <KinTaskRow
                     row={kinWorkRow(
@@ -714,20 +706,7 @@ export function KinTasksList(
                     onGive={() =>
                       navigation.navigate("KinWorkAssign", { ...base, task: record.key })
                     }
-                    discussion={
-                      talk === null
-                        ? null
-                        : {
-                            unread: talk.unread,
-                            preview: talk.preview,
-                            label: discussWords.unread(talk.unread),
-                            onOpen: () =>
-                              navigation.navigate("KinChat", {
-                                ...base,
-                                chatId: String(talk.chatId),
-                              }),
-                          }
-                    }
+                    discussion={rowChat(record.key, record.discussion)}
                   />
                 );
               }

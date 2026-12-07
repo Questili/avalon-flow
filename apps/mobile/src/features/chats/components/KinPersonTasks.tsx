@@ -13,6 +13,8 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { kinClient } from "../state/kinClient";
 import { useKinWorkDirectory, type KinWorkTarget } from "../state/useKinWork";
+import { useKinTaskRowChat } from "./KinTaskDiscuss";
+import { KinUnreadButton } from "./KinUnreadPill";
 
 /**
  * A person's page lists what they hold or are on: the five most urgent open tasks the reader sees, in
@@ -27,6 +29,7 @@ export function KinPersonTasks(
 ) {
   const navigation = useNavigation();
   const { environmentId, orgId } = props;
+  const rowChat = useKinTaskRowChat(environmentId, orgId);
   const result = useAtomValue(
     kinClient.personTasks({ environmentId, input: { orgId, person: props.personId } }),
   );
@@ -54,13 +57,27 @@ export function KinPersonTasks(
             const said = [line.lead?.text ?? null, line.rest === "" ? null : line.rest]
               .filter((part) => part !== null)
               .join(" · ");
-            return (
+            const chat = rowChat(record.key, record.discussion);
+            const row = (
               <ListRow
                 key={record.key}
                 label={record.title}
-                {...(said === "" ? {} : { description: said })}
+                {...(chat?.preview != null
+                  ? { description: chat.preview }
+                  : said === ""
+                    ? {}
+                    : { description: said })}
                 onPress={() => navigation.navigate("KinWorkItem", { ...base, task: record.key })}
               />
+            );
+            if (chat === null) return row;
+            return (
+              <View key={record.key} className="flex-row items-center bg-grouped-card">
+                <View className="min-w-0 flex-1">{row}</View>
+                <View className="pr-4">
+                  <KinUnreadButton count={chat.unread} label={chat.label} onPress={chat.onOpen} />
+                </View>
+              </View>
             );
           })}
           <ListRow

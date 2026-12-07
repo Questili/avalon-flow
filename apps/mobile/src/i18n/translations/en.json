@@ -7173,6 +7173,7 @@
   "a665dea0f757d0db": "Task chat",
   "3e11a40337072e0c": "Opens the task",
   "d60d765c10a63646": "Opens the chat",
+  "507850bbe333d541": "You can no longer see that chat. What you were writing is copied.",
   "c25b4efee973f968": "Start a chat",
   "5af7ede0e9fe1e05": ["Start a chat with ", ["first"]],
   "b5bb7c0d95b093b4": ["Start a chat with ", ["first"], " and ", ["second"]],
@@ -7183,6 +7184,29 @@
       {
         "one": ["Start a chat with ", ["first"], " and ", ["count"], " other"],
         "other": ["Start a chat with ", ["first"], " and ", ["count"], " others"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Just you",
+  "a272e78bfe34d287": ["You and ", ["first"]],
+  "509f8bc5c1e6f25b": ["You, ", ["first"], " and ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You, ", ["first"], " and ", ["count"], " other"],
+        "other": ["You, ", ["first"], " and ", ["count"], " others"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " and ", ["count"], " other"],
+        "other": [["first"], " and ", ["count"], " others"]
       }
     ]
   ],
@@ -12550,6 +12574,22 @@
   "bcaa1a71523aa5bb": "Shows two lines of the question",
   "fc07601d9c0cd3a3": "Shows the whole question",
   "d398a7d55db224a7": "Finding who can take these…",
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "In progress",
+        "done": "Done",
+        "open": "Not started",
+        "other": "Dropped",
+        "waiting": "Waiting"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Late, due ", ["day"]],
+  "2d5f4160b3fae609": ["Due ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " of ", ["total"], " steps"],
   "f10aa55a563e2dc2": "Message actions",
   "0eb979abe083ba72": ["Message: ", ["excerpt"]],
   "9544fb98cb014a11": "Message text",

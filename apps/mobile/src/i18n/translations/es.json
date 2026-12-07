@@ -7306,6 +7306,7 @@
   "a665dea0f757d0db": "Chat de tarea",
   "3e11a40337072e0c": "Abre la tarea",
   "d60d765c10a63646": "Abre el chat",
+  "507850bbe333d541": "Ya no puedes ver ese chat. Lo que estabas escribiendo está copiado.",
   "c25b4efee973f968": "Iniciar un chat",
   "5af7ede0e9fe1e05": ["Iniciar un chat con ", ["first"]],
   "b5bb7c0d95b093b4": ["Iniciar un chat con ", ["first"], " y ", ["second"]],
@@ -7316,6 +7317,29 @@
       {
         "one": ["Iniciar un chat con ", ["first"], " y ", ["count"], " persona más"],
         "other": ["Iniciar un chat con ", ["first"], " y ", ["count"], " personas más"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Solo tú",
+  "a272e78bfe34d287": ["Tú y ", ["first"]],
+  "509f8bc5c1e6f25b": ["Tú, ", ["first"], " y ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tú, ", ["first"], " y ", ["count"], " persona más"],
+        "other": ["Tú, ", ["first"], " y ", ["count"], " personas más"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " y ", ["count"], " persona más"],
+        "other": [["first"], " y ", ["count"], " personas más"]
       }
     ]
   ],
@@ -12754,6 +12778,22 @@
   "bcaa1a71523aa5bb": "Shows two lines of the question",
   "fc07601d9c0cd3a3": "Shows the whole question",
   "d398a7d55db224a7": "Finding who can take these…",
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "En curso",
+        "done": "Hecha",
+        "open": "Sin empezar",
+        "other": "Descartada",
+        "waiting": "En espera"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Atrasada, vence ", ["day"]],
+  "2d5f4160b3fae609": ["Vence ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " de ", ["total"], " pasos"],
   "f10aa55a563e2dc2": "Message actions",
   "0eb979abe083ba72": ["Message: ", ["excerpt"]],
   "9544fb98cb014a11": "Message text",

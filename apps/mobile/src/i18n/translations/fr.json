@@ -7342,6 +7342,7 @@
   "a665dea0f757d0db": "Chat de tâche",
   "3e11a40337072e0c": "Ouvre la tâche",
   "d60d765c10a63646": "Ouvre le chat",
+  "507850bbe333d541": "Vous ne pouvez plus voir cette discussion. Ce que vous écriviez est copié.",
   "c25b4efee973f968": "Démarrer un chat",
   "5af7ede0e9fe1e05": ["Démarrer un chat avec ", ["first"]],
   "b5bb7c0d95b093b4": ["Démarrer un chat avec ", ["first"], " et ", ["second"]],
@@ -7352,6 +7353,29 @@
       {
         "one": ["Démarrer un chat avec ", ["first"], " et ", ["count"], " autre personne"],
         "other": ["Démarrer un chat avec ", ["first"], " et ", ["count"], " autres personnes"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Vous seul",
+  "a272e78bfe34d287": ["Vous et ", ["first"]],
+  "509f8bc5c1e6f25b": ["Vous, ", ["first"], " et ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Vous, ", ["first"], " et ", ["count"], " autre personne"],
+        "other": ["Vous, ", ["first"], " et ", ["count"], " autres personnes"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " et ", ["count"], " autre personne"],
+        "other": [["first"], " et ", ["count"], " autres personnes"]
       }
     ]
   ],
@@ -12795,6 +12819,22 @@
   "bcaa1a71523aa5bb": "Shows two lines of the question",
   "fc07601d9c0cd3a3": "Shows the whole question",
   "d398a7d55db224a7": "Finding who can take these…",
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "En cours",
+        "done": "Terminée",
+        "open": "Pas commencée",
+        "other": "Abandonnée",
+        "waiting": "En attente"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["En retard, échéance ", ["day"]],
+  "2d5f4160b3fae609": ["Échéance ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " sur ", ["total"], " étapes"],
   "f10aa55a563e2dc2": "Message actions",
   "0eb979abe083ba72": ["Message: ", ["excerpt"]],
   "9544fb98cb014a11": "Message text",

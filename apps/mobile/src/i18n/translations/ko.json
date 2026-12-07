@@ -6765,6 +6765,7 @@
   "a665dea0f757d0db": "작업 채팅",
   "3e11a40337072e0c": "작업을 엽니다",
   "d60d765c10a63646": "채팅을 엽니다",
+  "507850bbe333d541": "더 이상 이 채팅을 볼 수 없습니다. 작성하던 내용은 복사되었습니다.",
   "c25b4efee973f968": "채팅 시작",
   "5af7ede0e9fe1e05": [["first"], "님과 채팅 시작"],
   "b5bb7c0d95b093b4": [["first"], "님, ", ["second"], "님과 채팅 시작"],
@@ -6774,6 +6775,27 @@
       "plural",
       {
         "other": [["first"], "님 외 ", ["count"], "명과 채팅 시작"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "나만",
+  "a272e78bfe34d287": ["나와 ", ["first"]],
+  "509f8bc5c1e6f25b": ["나, ", ["first"], ", ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["나, ", ["first"], " 외 ", ["count"], "명"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["first"], " 외 ", ["count"], "명"]
       }
     ]
   ],
@@ -11957,6 +11979,22 @@
   "bcaa1a71523aa5bb": "Shows two lines of the question",
   "fc07601d9c0cd3a3": "Shows the whole question",
   "d398a7d55db224a7": "Finding who can take these…",
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "진행 중",
+        "done": "완료",
+        "open": "시작 전",
+        "other": "중단됨",
+        "waiting": "대기 중"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["기한 지남, 기한 ", ["day"]],
+  "2d5f4160b3fae609": ["기한 ", ["day"]],
+  "0c4f08fb95aaedb8": [["total"], "단계 중 ", ["done"], "단계 완료"],
   "f10aa55a563e2dc2": "Message actions",
   "0eb979abe083ba72": ["Message: ", ["excerpt"]],
   "9544fb98cb014a11": "Message text",

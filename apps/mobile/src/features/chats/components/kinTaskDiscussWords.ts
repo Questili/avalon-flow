@@ -18,6 +18,7 @@ export const kinTaskDiscussWords = (gt: GT) => ({
   taskChat: gt`Task chat`,
   openTask: gt`Opens the task`,
   openChat: gt`Opens the chat`,
+  lostDraft: gt`You can no longer see that chat. What you were writing is copied.`,
   /** "Start a chat with Priya and Daniel": who a task's chat would hold besides the reader. */
   start: (names: ReadonlyArray<string>) => {
     const [first, second] = names;
@@ -31,6 +32,32 @@ export const kinTaskDiscussWords = (gt: GT) => ({
       {
         one: part`Start a chat with ${{ first }} and ${{ count }} other`,
         other: part`Start a chat with ${{ first }} and ${{ count }} others`,
+      },
+    )}`;
+  },
+  /** Who a task's chat holds: "You and Priya", "You, Priya and Daniel"; without "You" when not in it. */
+  members: (names: ReadonlyArray<string>, withYou: boolean) => {
+    const [first, second] = names;
+    if (first === undefined) return withYou ? gt`Just you` : null;
+    const count = names.length - 1;
+    if (withYou) {
+      if (second === undefined) return gt`You and ${{ first }}`;
+      if (names.length === 2) return gt`You, ${{ first }} and ${{ second }}`;
+      return gt`${plural(
+        { count },
+        {
+          one: part`You, ${{ first }} and ${{ count }} other`,
+          other: part`You, ${{ first }} and ${{ count }} others`,
+        },
+      )}`;
+    }
+    if (second === undefined) return first;
+    if (names.length === 2) return gt`${{ first }} and ${{ second }}`;
+    return gt`${plural(
+      { count },
+      {
+        one: part`${{ first }} and ${{ count }} other`,
+        other: part`${{ first }} and ${{ count }} others`,
       },
     )}`;
   },

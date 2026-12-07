@@ -390,7 +390,7 @@ function KinSearch(props: KinWorkTarget) {
   const placeholder = kinSearchPlaceholder(shell, seesMoney);
   const input = useRef<TextInputInstance>(null);
   const open = useKinOpenHit(props);
-  const taskChats = useKinTaskChatHits(props.environmentId, props.orgId, state.text);
+  const taskChats = useKinTaskChatHits(props.environmentId, props.orgId, state.text, state.closed);
   return (
     <KinWorkFrame form title={KIN_SEARCH.title} onClose={() => navigation.goBack()}>
       <View className="flex-row">

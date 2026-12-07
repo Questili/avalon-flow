@@ -48,6 +48,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("@react-navigation/native", () => ({
   StackActions: { push: (name: string, params: unknown) => ({ type: "push", name, params }) },
+  CommonActions: { reset: (state: unknown) => ({ type: "reset", state }) },
   useNavigation: () => ({
     getState: () => ({ routes: nav.routes }),
     goBack: () => {
@@ -114,12 +115,32 @@ vi.mock("../../../components/ui/Sheet", () => ({
   ),
 }));
 vi.mock("./KinAvatar", () => ({ KinAvatar: () => <i data-avatar="true" /> }));
+vi.mock("../state/useKinPins", () => ({ useKinPinZones: () => ({ zone: "UTC" }) }));
+vi.mock("../state/useKinOpenChat", () => ({
+  useKinOpenChat: () => (_env: unknown, _org: unknown, chatId: string, draft?: string) =>
+    nav.dispatched.push({ type: "navigate", name: "KinChat", params: { chatId, draft } }),
+  useKinOpenAgentChat:
+    () => async (_env: unknown, _org: unknown, agentId: string, draft?: string) => {
+      nav.dispatched.push({
+        type: "navigate",
+        name: "KinChat",
+        params: { chatId: `made-${agentId}`, draft },
+      });
+      return null;
+    },
+}));
 vi.mock("../../../lib/clock", () => ({
   useNowMinuteMs: () => Date.parse("2026-12-08T10:00:00.000Z"),
 }));
 
 import { KinChatTaskPin } from "./KinChatTaskPin";
-import { KinTaskDiscussPicker, KinTaskDiscussRow, useKinTaskDiscuss } from "./KinTaskDiscuss";
+import {
+  KinTaskChatHits,
+  KinTaskDiscussPicker,
+  KinTaskDiscussRow,
+  kinTaskChatOpen,
+  useKinTaskDiscuss,
+} from "./KinTaskDiscuss";
 import { KinUnreadButton } from "./KinUnreadPill";
 
 const environmentId = EnvironmentId.make("env-1");
@@ -212,7 +233,8 @@ describe("the Discuss card", () => {
     expect(html).toContain("Priya Nair");
     expect(html).toContain("Could the summary move above the picker?");
     expect(html).toContain("confirm-step.png");
-    expect(html).toContain("Priya, Daniel");
+    // The reader is in it, so the footer says so; the author isn't named twice in a two-person chat.
+    expect(html).toContain("You, Priya and Daniel");
     expect(html).toContain(">2<");
     expect(host.querySelector("button")?.getAttribute("aria-label")).toContain("2 unread messages");
   });
@@ -281,7 +303,7 @@ function Harness(props: {
           people={people}
           names={names}
           busy={discuss.busy}
-          onAgent={discuss.withAgent}
+          onAgent={() => void discuss.withAgent("Finalize the picker screens")}
           onTeammate={discuss.withTeammate}
           onClose={discuss.closePicker}
         />
@@ -381,6 +403,33 @@ describe("opening a task's chat", () => {
     await press("Milo");
     expect(rpc.calls).toHaveLength(1);
     expect(pushed()).toEqual([`KinChat:${agentChat}`]);
+    // It opens ready to talk about the task: the task is named in the box.
+    const { params } = nav.dispatched[0] as { params: { draft?: string } };
+    expect(params.draft).toContain("W-12");
+  });
+
+  it("on a one-person task with no agent chat yet, still offers the agent and makes its chat", async () => {
+    rpc.answer = AsyncResult.success({
+      _tag: "solo",
+      agentChatId: null,
+      agentId: KinAgentId.make("agent-milo"),
+      task: {},
+    });
+    const card = cardOf({
+      discussion: discussion({
+        chatId: null,
+        unread: 0,
+        lastMessage: null,
+        members: [member(me, "Mira")],
+      }),
+    });
+    await render(<Harness card={card} />);
+    await press("Start a chat");
+    expect(host.querySelector("dialog")?.innerHTML).toContain("Milo (Your agent)");
+    await press("Milo");
+    expect(pushed()).toEqual(["KinChat:made-agent-milo"]);
+    const { params } = nav.dispatched[0] as { params: { draft?: string } };
+    expect(params.draft).toContain("W-12");
   });
 
   it("says so plainly when the host refuses", async () => {
@@ -405,39 +454,89 @@ describe("the task pinned on top of its chat", () => {
     steps: { done: 1, total: 2 },
   };
 
-  it("shows the task's title and where it stands, and a tap opens the task", async () => {
+  it("says where the task stands, when it is due and its steps; a tap opens the task", async () => {
     const open = vi.fn();
-    const html = (
-      await render(<KinChatTaskPin task={task} zones={{ zone: "UTC" }} onOpen={open} />)
-    ).innerHTML;
-    expect(html).toContain("Finalize the picker screens");
-    expect(html).toContain("1 of 2 steps · due tomorrow");
+    await render(<KinChatTaskPin task={task} zones={{ zone: "UTC" }} onOpen={open} />);
+    const shown = host.textContent ?? "";
+    expect(shown).toContain("In progress");
+    expect(shown).toContain("1 of 2 steps");
+    expect(shown).toMatch(/Due /);
+    // Its icon is the task's own state, as on the task's row.
+    expect(host.innerHTML).toContain('data-symbol="ellipsis.circle"');
     await press("Finalize the picker screens");
     expect(open).toHaveBeenCalledOnce();
   });
 
-  it("keeps to one line at the largest text sizes, so the messages keep their room", async () => {
-    dims.fontScale = 2;
-    const html = (
-      await render(<KinChatTaskPin task={task} zones={{ zone: "UTC" }} onOpen={() => {}} />)
-    ).innerHTML;
-    const shown = [...host.querySelectorAll("span")].map((span) => span.textContent);
-    expect(shown).toEqual(["Finalize the picker screens"]);
-    expect(html).toContain("Finalize the picker screens");
+  it("never repeats the title the chat's bar already shows", async () => {
+    await render(<KinChatTaskPin task={task} zones={{ zone: "UTC" }} onOpen={() => {}} />);
+    expect(host.textContent).not.toContain("Finalize the picker screens");
   });
 
-  it("turns red once the task is late", async () => {
-    const html = (
-      await render(
-        <KinChatTaskPin
-          task={{ ...task, dueAt: "2026-12-05T00:00:00.000Z", late: true }}
-          zones={{ zone: "UTC" }}
-          onOpen={() => {}}
-        />,
-      )
-    ).innerHTML;
-    expect(html).toContain('data-symbol="checkmark.circle"');
-    expect(html).toContain("late");
+  it("says Not started rather than Open, and goes quiet once dropped", async () => {
+    await render(
+      <KinChatTaskPin
+        task={{ ...task, state: "open" }}
+        zones={{ zone: "UTC" }}
+        onOpen={() => {}}
+      />,
+    );
+    expect(host.textContent).toContain("Not started");
+    await render(
+      <KinChatTaskPin
+        task={{ ...task, state: "dropped" }}
+        zones={{ zone: "UTC" }}
+        onOpen={() => {}}
+      />,
+    );
+    expect(host.textContent).toBe("Dropped");
+    expect(host.innerHTML).toContain('data-symbol="circle.dashed"');
+  });
+
+  it("says it is late once the task is", async () => {
+    await render(
+      <KinChatTaskPin
+        task={{ ...task, dueAt: "2026-12-05T00:00:00.000Z", late: true }}
+        zones={{ zone: "UTC" }}
+        onOpen={() => {}}
+      />,
+    );
+    expect(host.textContent).toMatch(/Late, due /);
+  });
+});
+
+describe("task chats in search", () => {
+  const ref = {
+    key: itemKey,
+    title: "Print the old brochure run",
+    state: "dropped" as const,
+    dueAt: null,
+    dueAllDay: true,
+    late: false,
+    closedAt: null,
+  };
+
+  it("leaves out a done or dropped task's chat unless closed ones are asked for", () => {
+    expect(kinTaskChatOpen(ref)).toBe(false);
+    expect(kinTaskChatOpen({ ...ref, state: "done" })).toBe(false);
+    expect(kinTaskChatOpen({ ...ref, state: "doing" })).toBe(true);
+  });
+
+  it("opens the chat in the search sheet's place, never inside it", async () => {
+    nav.routes = [{ name: "KinChats" }, { name: "KinSearch" }];
+    await render(
+      <KinTaskChatHits
+        environmentId={environmentId}
+        orgId={orgId}
+        hits={[{ chatId, unread: 0, task: { ...ref, state: "doing" } }] as never}
+      />,
+    );
+    await press("Print the old brochure run");
+    const [action] = nav.dispatched as Array<{
+      type: string;
+      state: { index: number; routes: Array<{ name: string }> };
+    }>;
+    expect(action?.type).toBe("reset");
+    expect(action?.state.routes.map((route) => route.name)).toEqual(["KinChats", "KinChat"]);
   });
 });
 

@@ -67,6 +67,7 @@ import {
   kinWorkItemView,
   kinWorkTitleCount,
   kinWorkTitleTooLong,
+  kinWorkActorName,
   type KinWorkItemView,
   type KinWorkLinkView,
   type KinWorkStepsView,
@@ -128,10 +129,11 @@ import { KinAvatar } from "./components/KinAvatar";
 import {
   KinTaskDiscussPicker,
   KinTaskDiscussRow,
-  useKinChatUnread,
   useKinTaskDiscuss,
+  useKinTaskRowChat,
 } from "./components/KinTaskDiscuss";
 import { KinNextStep } from "./components/KinNextStep";
+import { useKinTaskChatsLive } from "./state/kinTaskChatLive";
 import { KinPageFold } from "./components/KinPageFold";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { KinDayField } from "./components/KinDayField";
@@ -320,7 +322,8 @@ function KinWorkItemBody(props: ItemTarget) {
   const canGive = useAtomValue(kinClient.workAssign.permissionAtom(environmentId));
   const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
   const canDiscuss = useAtomValue(kinClient.workDiscuss.permissionAtom(environmentId));
-  const chatUnread = useKinChatUnread(environmentId);
+  const chatsLive = useKinTaskChatsLive(environmentId);
+  const rowChat = useKinTaskRowChat(environmentId, orgId);
   const discuss = useKinTaskDiscuss({
     environmentId,
     orgId,
@@ -768,20 +771,16 @@ function KinWorkItemBody(props: ItemTarget) {
     if (notesFold.earlier?.loads === true) void loadOlder();
     setNotesOpen(true);
   };
-  const discussion =
-    item.discussion === undefined || item.discussion.chatId === null
-      ? item.discussion
-      : {
-          ...item.discussion,
-          // The inbox is live; the page's count is as of its last read.
-          unread: chatUnread.get(String(item.discussion.chatId)) ?? item.discussion.unread,
-        };
+  const discussChat = item.discussion?.chatId;
   const discussCard = kinTaskDiscussCard({
-    discussion,
+    discussion: item.discussion,
     state: view.state,
     me: names.me,
     canDiscuss,
     now,
+    // The inbox is live; the page is as of its last read.
+    live: discussChat == null ? null : (chatsLive.get(String(discussChat)) ?? null),
+    nameOf: (who) => kinWorkActorName(who, names),
   });
   const connected = host._tag === "host" && host.connected;
   // A change with a way back, such as Mark done or a new due date, offers it in a toast.
@@ -1161,6 +1160,7 @@ function KinWorkItemBody(props: ItemTarget) {
                 row={row}
                 saving={false}
                 inset
+                discussion={rowChat(row.key)}
                 onAct={null}
                 onPress={() => openRecord("KinWorkItem", { environmentId, orgId, task: row.key })}
               />
@@ -1250,7 +1250,7 @@ function KinWorkItemBody(props: ItemTarget) {
           people={people}
           names={names}
           busy={discuss.busy}
-          onAgent={discuss.withAgent}
+          onAgent={() => void discuss.withAgent(view.title)}
           onTeammate={discuss.withTeammate}
           onClose={discuss.closePicker}
         />
@@ -1465,7 +1465,7 @@ function KinRecordChip(props: { readonly tone: KinRecordChipTone; readonly label
 function KinActivity(props: {
   readonly lines: ReadonlyArray<KinActivityLine>;
   readonly note: string | null;
-  /** "Earlier notes · 27": opens the rest in place, reading a page once all held show. */
+  /** The fold over earlier Activity: opens the rest in place, reading a page once all held show. */
   readonly earlier: {
     readonly label: string;
     readonly disabled: boolean;

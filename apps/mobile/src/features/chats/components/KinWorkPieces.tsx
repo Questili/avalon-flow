@@ -64,6 +64,7 @@ import { useKinShell } from "../state/useKinShell";
 import { KinLoadFailed } from "./KinLoadFailed";
 import { KinAvatar } from "./KinAvatar";
 import { KinUnreadButton } from "./KinUnreadPill";
+import type { KinTaskRowChat } from "./KinTaskDiscuss";
 import { KinWorkStateSymbol } from "./KinWorkStateSymbol";
 import { kinLines, useKinTextGrows } from "./kinTextGrows";
 
@@ -301,8 +302,11 @@ export function KinWorkTaskRow(props: {
     /** Opens the chat message it was made in, where the reader may; null is words only. */
     readonly onOpen: (() => void) | null;
   } | null;
+  /** Its chat while it has unread messages: the newest line under it, a pill that opens the chat. */
+  readonly discussion?: KinTaskRowChat | null;
 }) {
   const { row, onAct, promise } = props;
+  const discussion = props.discussion ?? null;
   const tick = onAct === null ? null : row.tick;
   const grows = useKinTextGrows();
   return (
@@ -325,7 +329,11 @@ export function KinWorkTaskRow(props: {
         )}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={row.accessibilityLabel}
+          accessibilityLabel={
+            discussion?.preview == null
+              ? row.accessibilityLabel
+              : `${row.accessibilityLabel}, ${discussion.preview}`
+          }
           onPress={props.onPress}
           className={cn(
             "min-h-16 min-w-0 flex-1 flex-row items-start gap-3 py-3 active:opacity-60",
@@ -364,6 +372,11 @@ export function KinWorkTaskRow(props: {
                 </Text>
               )}
             </View>
+            {discussion?.preview == null ? null : (
+              <Text textRole="footnote" numberOfLines={1} className="text-foreground">
+                {discussion.preview}
+              </Text>
+            )}
           </View>
           {promise == null ? null : (
             <Text textRole="footnote" className="font-t3-medium text-primary-text">
@@ -386,6 +399,15 @@ export function KinWorkTaskRow(props: {
             </Text>
           )}
         </Pressable>
+        {discussion === null || discussion.unread === 0 ? null : (
+          <View className={cn("pt-3", props.inset ? "pr-4" : "pr-5")}>
+            <KinUnreadButton
+              count={discussion.unread}
+              label={discussion.label}
+              onPress={discussion.onOpen}
+            />
+          </View>
+        )}
       </View>
       {promise == null || promise.from === null ? null : promise.onOpen === null ? (
         <Text

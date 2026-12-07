@@ -8161,6 +8161,7 @@
   "a665dea0f757d0db": "Czat zadania",
   "3e11a40337072e0c": "Otwiera zadanie",
   "d60d765c10a63646": "Otwiera czat",
+  "507850bbe333d541": "Nie widzisz już tego czatu. To, co pisałeś, zostało skopiowane.",
   "c25b4efee973f968": "Rozpocznij czat",
   "5af7ede0e9fe1e05": ["Rozpocznij czat z: ", ["first"]],
   "b5bb7c0d95b093b4": ["Rozpocznij czat z: ", ["first"], " i ", ["second"]],
@@ -8173,6 +8174,33 @@
         "few": ["Rozpocznij czat z: ", ["first"], " i ", ["count"], " innymi osobami"],
         "many": ["Rozpocznij czat z: ", ["first"], " i ", ["count"], " innymi osobami"],
         "other": ["Rozpocznij czat z: ", ["first"], " i ", ["count"], " innymi osobami"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Tylko ty",
+  "a272e78bfe34d287": ["Ty i ", ["first"]],
+  "509f8bc5c1e6f25b": ["Ty, ", ["first"], " i ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ty, ", ["first"], " i ", ["count"], " inna osoba"],
+        "few": ["Ty, ", ["first"], " i ", ["count"], " inne osoby"],
+        "many": ["Ty, ", ["first"], " i ", ["count"], " innych osób"],
+        "other": ["Ty, ", ["first"], " i ", ["count"], " innych osób"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " i ", ["count"], " inna osoba"],
+        "few": [["first"], " i ", ["count"], " inne osoby"],
+        "many": [["first"], " i ", ["count"], " innych osób"],
+        "other": [["first"], " i ", ["count"], " innych osób"]
       }
     ]
   ],
@@ -13784,6 +13812,22 @@
   "bcaa1a71523aa5bb": "Shows two lines of the question",
   "fc07601d9c0cd3a3": "Shows the whole question",
   "d398a7d55db224a7": "Finding who can take these…",
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "W toku",
+        "done": "Zrobione",
+        "open": "Nierozpoczęte",
+        "other": "Porzucone",
+        "waiting": "Czeka"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Po terminie, termin ", ["day"]],
+  "2d5f4160b3fae609": ["Termin ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " z ", ["total"], " kroków"],
   "f10aa55a563e2dc2": "Message actions",
   "0eb979abe083ba72": ["Message: ", ["excerpt"]],
   "9544fb98cb014a11": "Message text",

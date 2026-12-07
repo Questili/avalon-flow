@@ -1,4 +1,4 @@
-import { kinChatTaskView } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
+import { kinTaskPinView } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import type { KinPinZones } from "@t3tools/client-runtime/kin/kinPins";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -10,8 +10,8 @@ import {
 } from "@t3tools/contracts";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { AsyncResult } from "effect/reactivity";
-import { useGT } from "gt-react-native";
-import { Pressable, useWindowDimensions, View } from "react-native";
+import { select, useGT } from "gt-react-native";
+import { Pressable } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -21,64 +21,75 @@ import { kinClient } from "../state/kinClient";
 import { kinChatStreamTask } from "../state/kinChatTaskApart";
 import { useKinPinZones } from "../state/useKinPins";
 import { kinTaskDiscussWords } from "./kinTaskDiscussWords";
-
-// As the pinned strip: from here the strip keeps to one line, so it never crowds the messages.
-const LARGE_TEXT_SCALE = 1.5;
+import { KinWorkStateSymbol } from "./KinWorkStateSymbol";
 
 /**
- * The task a task chat is about, under the chat's bar: its title and where it stands, live. A tap
- * opens the task over the chat, so Back comes back to the same place in it.
+ * The task a task chat is about, under the chat's bar, which already names it: where it stands,
+ * when it is due and its steps, live. A tap opens the task over the chat, so Back comes back to
+ * the same place in it.
  */
 export function KinChatTaskPin(props: {
   readonly task: KinChatTaskRef;
   readonly zones: KinPinZones;
   readonly onOpen: () => void;
 }) {
-  const words = kinTaskDiscussWords(useGT());
+  const gt = useGT();
+  const words = kinTaskDiscussWords(gt);
   const now = new Date(useNowMinuteMs());
-  const large = useWindowDimensions().fontScale >= LARGE_TEXT_SCALE;
-  const view = kinChatTaskView(props.task, now, props.zones);
-  const late = view.tone === "late";
+  const view = kinTaskPinView(props.task, props.zones, now);
+  const state = gt`${select(
+    { state: view.state },
+    {
+      open: "Not started",
+      doing: "In progress",
+      waiting: "Waiting",
+      done: "Done",
+      other: "Dropped",
+    },
+  )}`;
+  const due =
+    view.due === null
+      ? null
+      : view.late
+        ? gt`Late, due ${{ day: view.due }}`
+        : gt`Due ${{ day: view.due }}`;
+  const steps =
+    view.steps === null
+      ? null
+      : gt`${{ done: view.steps.done }} of ${{ total: view.steps.total }} steps`;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[view.title, view.line].filter((part) => part !== null).join(", ")}
+      accessibilityLabel={[view.title, state, due, steps]
+        .filter((part) => part !== null)
+        .join(", ")}
       accessibilityHint={words.openTask}
       onPress={props.onOpen}
       className="min-h-11 flex-row items-center gap-3 border-b border-border-subtle px-4 py-1.5 active:opacity-70"
     >
-      <SymbolView
-        name={props.task.state === "done" ? "checkmark.circle.fill" : "checkmark.circle"}
-        size={16}
-        tintColorClassName={late ? "accent-danger-foreground" : "accent-icon-muted"}
-        type="monochrome"
-      />
-      <View className="min-w-0 flex-1">
-        <Text
-          textRole="footnote"
-          numberOfLines={1}
-          ellipsizeMode="tail"
-          className={cn(
-            "font-t3-medium",
-            view.tone === "muted" ? "text-foreground-muted" : "text-foreground",
-          )}
-        >
-          {view.title}
+      <KinWorkStateSymbol state={view.state} late={view.late} size={16} />
+      <Text
+        textRole="footnote"
+        numberOfLines={1}
+        ellipsizeMode="tail"
+        className="min-w-0 flex-1 tabular-nums text-foreground-muted"
+      >
+        <Text textRole="footnote" className="font-t3-medium text-foreground">
+          {state}
         </Text>
-        {large || view.line === null ? null : (
-          <Text
-            textRole="caption"
-            numberOfLines={1}
-            ellipsizeMode="tail"
-            className={cn(
-              "tabular-nums",
-              late ? "text-danger-foreground" : "text-foreground-muted",
-            )}
-          >
-            {view.line}
-          </Text>
+        {due === null ? null : (
+          <>
+            {" · "}
+            <Text
+              textRole="footnote"
+              className={cn(view.late ? "text-danger-foreground" : "text-foreground-muted")}
+            >
+              {due}
+            </Text>
+          </>
         )}
-      </View>
+        {steps === null ? null : ` · ${steps}`}
+      </Text>
       <SymbolView
         name="chevron.right"
         size={12}

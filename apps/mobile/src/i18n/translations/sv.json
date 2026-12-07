@@ -7260,6 +7260,7 @@
   "a665dea0f757d0db": "Uppgiftschatt",
   "3e11a40337072e0c": "Öppnar uppgiften",
   "d60d765c10a63646": "Öppnar chatten",
+  "507850bbe333d541": "Du kan inte längre se den chatten. Det du skrev är kopierat.",
   "c25b4efee973f968": "Starta en chatt",
   "5af7ede0e9fe1e05": ["Starta en chatt med ", ["first"]],
   "b5bb7c0d95b093b4": ["Starta en chatt med ", ["first"], " och ", ["second"]],
@@ -7270,6 +7271,29 @@
       {
         "one": ["Starta en chatt med ", ["first"], " och ", ["count"], " till"],
         "other": ["Starta en chatt med ", ["first"], " och ", ["count"], " till"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Bara du",
+  "a272e78bfe34d287": ["Du och ", ["first"]],
+  "509f8bc5c1e6f25b": ["Du, ", ["first"], " och ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Du, ", ["first"], " och ", ["count"], " till"],
+        "other": ["Du, ", ["first"], " och ", ["count"], " till"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " och ", ["count"], " till"],
+        "other": [["first"], " och ", ["count"], " till"]
       }
     ]
   ],
@@ -12623,6 +12647,22 @@
   "bcaa1a71523aa5bb": "Shows two lines of the question",
   "fc07601d9c0cd3a3": "Shows the whole question",
   "d398a7d55db224a7": "Finding who can take these…",
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "Pågår",
+        "done": "Klar",
+        "open": "Inte påbörjad",
+        "other": "Struken",
+        "waiting": "Väntar"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Försenad, förfaller ", ["day"]],
+  "2d5f4160b3fae609": ["Förfaller ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " av ", ["total"], " steg"],
   "f10aa55a563e2dc2": "Message actions",
   "0eb979abe083ba72": ["Message: ", ["excerpt"]],
   "9544fb98cb014a11": "Message text",

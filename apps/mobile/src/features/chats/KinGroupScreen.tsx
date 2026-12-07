@@ -186,6 +186,7 @@ function KinGroupDetails(props: {
   const navigation = useNavigation();
   const { environmentId, orgId, group, personId } = props;
   const { chatId } = group.chat;
+  const taskChat = group.chat.task !== undefined;
   const members = kinGroupMemberViews(group, personId, props.retiredAgents);
   const leads = members.filter((member) => member.kind === "lead");
   // Only an agent still at work can be chosen to answer.
@@ -469,17 +470,22 @@ function KinGroupDetails(props: {
           onCancel={() => setConfirming(null)}
         />
       ) : null}
-      {canChange && current === null ? (
-        <ListSection footer={gt`Deleting closes the group for everyone in it.`}>
-          <ListActionRow
-            label={gt`Rename group`}
-            icon="pencil"
-            loading={busy === "rename"}
-            disabled={busy !== null}
-            onPress={askRename}
-          />
+      {canChange && current === null && (!taskChat || canClear) ? (
+        <ListSection
+          {...(taskChat ? {} : { footer: gt`Deleting closes the group for everyone in it.` })}
+        >
+          {/* A task's chat keeps its task's name and goes with its task. */}
+          {taskChat ? null : (
+            <ListActionRow
+              label={gt`Rename group`}
+              icon="pencil"
+              loading={busy === "rename"}
+              disabled={busy !== null}
+              onPress={askRename}
+            />
+          )}
           {canClear ? (
-            <View className="border-t border-border-subtle">
+            <View className={taskChat ? undefined : "border-t border-border-subtle"}>
               <ListActionRow
                 label={clearWords.action}
                 icon="bubble.left"
@@ -490,16 +496,18 @@ function KinGroupDetails(props: {
               />
             </View>
           ) : null}
-          <View className="border-t border-border-subtle">
-            <ListActionRow
-              label={gt`Delete group`}
-              icon="trash"
-              tone="danger"
-              loading={busy === "delete"}
-              disabled={busy !== null}
-              onPress={askDelete}
-            />
-          </View>
+          {taskChat ? null : (
+            <View className="border-t border-border-subtle">
+              <ListActionRow
+                label={gt`Delete group`}
+                icon="trash"
+                tone="danger"
+                loading={busy === "delete"}
+                disabled={busy !== null}
+                onPress={askDelete}
+              />
+            </View>
+          )}
         </ListSection>
       ) : null}
     </>

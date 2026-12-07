@@ -258,6 +258,7 @@ import { useKinWaiting } from "@t3tools/client-runtime/kin/react/kinWaitingHooks
 import { KinChatPinsStrip, useKinChatPins } from "./components/KinChatPins";
 import { KinChatTaskPinLive } from "./components/KinChatTaskPin";
 import { kinChatStreamTask, useKinChatTaskApart } from "./state/kinChatTaskApart";
+import { kinRescueDraft } from "./state/kinRescueDraft";
 import { kinTaskDiscussWords } from "./components/kinTaskDiscussWords";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
@@ -937,6 +938,7 @@ function KinChatPage(props: {
         ) : (
           <KinChatStateView
             state={state}
+            orgId={props.orgId}
             chatId={props.chatId}
             environmentId={props.environmentId ?? null}
             onRetry={props.onRetry}
@@ -958,6 +960,7 @@ const NO_PRESENCE: ReadonlyArray<KinPresence> = [];
 
 function KinChatStateView(props: {
   readonly state: Exclude<KinChatScreenState, { readonly _tag: "ready" }>;
+  readonly orgId: string;
   readonly chatId: string;
   readonly environmentId: EnvironmentId | null;
   readonly onRetry: () => void;
@@ -967,13 +970,16 @@ function KinChatStateView(props: {
   // A teammate doesn't run the host, so a lost session is access that ended, not a pairing to redo.
   const teammate = useKinAppShell() === "chatOnly";
   const lost = state._tag === "gone" && state.reason === "not_found";
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host says this chat is gone for the reader (a task they no longer see): leave for the chat list, as a push into it must land there
+  const environmentId = props.environmentId;
+  const lostDraft = kinTaskDiscussWords(useGT()).lostDraft;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host says this chat is gone for the reader (a task they no longer see): leave for the chat list, as a push into it must land there, and copy out what they were writing
   useEffect(() => {
-    if (lost)
-      resetRootStack(navigation, (stack) =>
-        kinStackWithoutChat(stack, props.chatId, kinListRoute()),
-      );
-  }, [lost, navigation, props.chatId]);
+    if (!lost) return;
+    const rescued =
+      environmentId !== null && kinRescueDraft(environmentId, props.orgId, props.chatId);
+    resetRootStack(navigation, (stack) => kinStackWithoutChat(stack, props.chatId, kinListRoute()));
+    if (rescued) Dialog.alert(lostDraft);
+  }, [lost, navigation, environmentId, props.orgId, props.chatId, lostDraft]);
   const body = (() => {
     switch (state._tag) {
       case "loading":

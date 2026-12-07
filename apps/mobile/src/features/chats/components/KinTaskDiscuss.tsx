@@ -1,20 +1,24 @@
 import { useAtomValue } from "@effect/atom-react";
-import { StackActions, useNavigation } from "@react-navigation/native";
+import { CommonActions, StackActions, useNavigation } from "@react-navigation/native";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   kinTaskChatsMatching,
+  kinTaskRowDiscussion,
   type KinTaskDiscussCard,
 } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
+import { kinAskRecordDraft } from "@t3tools/client-runtime/kin/kinAskRecord";
 import { kinWorkAvatar, type KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
   EnvironmentId,
   KinAgentId,
   KinChatId,
+  KinChatTaskRef,
   KinOrgId,
   KinPerson,
   KinPersonId,
   KinRecordKey,
+  KinTaskDiscussion,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
@@ -32,6 +36,9 @@ import { RowPressable } from "../../../components/ui/RowPressable";
 import { Sheet } from "../../../components/ui/Sheet";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
+import { kinLinkPlace } from "../state/kinLinkStack";
+import { useKinTaskChatsLive } from "../state/kinTaskChatLive";
+import { useKinOpenAgentChat, useKinOpenChat } from "../state/useKinOpenChat";
 import { KinAvatar } from "./KinAvatar";
 import { KinUnreadPill } from "./KinUnreadPill";
 import { kinTaskDiscussWords } from "./kinTaskDiscussWords";
@@ -52,7 +59,7 @@ export function KinTaskDiscussRow(props: {
   const { last } = card;
   const lead =
     card.kind === "solo" || card.chatId === null ? words.start(card.others) : words.noMessages;
-  const members = card.others.length === 0 ? null : card.others.join(", ");
+  const members = words.members(card.others, card.kind === "chat");
   const note = card.note === null ? null : words[card.note];
   const said = last === null ? lead : `${last.author}, ${last.when}: ${last.body}`;
   const label = [
@@ -197,6 +204,8 @@ export function useKinTaskDiscuss(props: {
   const navigation = useNavigation();
   const words = kinTaskDiscussWords(useGT());
   const discuss = useAtomCommand(kinClient.workDiscuss, { reportFailure: false });
+  const openAgentChatAt = useKinOpenChat();
+  const openAgentChat = useKinOpenAgentChat();
   const [busy, setBusy] = useState(false);
   const [solo, setSolo] = useState<KinTaskDiscussSolo | null>(null);
   const openChat = (chatId: KinChatId) => {
@@ -234,9 +243,16 @@ export function useKinTaskDiscuss(props: {
     open: (card: KinTaskDiscussCard) =>
       card.kind === "chat" && card.chatId !== null ? openChat(card.chatId) : void ask(),
     withTeammate: (personId: KinPersonId) => void ask(personId),
-    withAgent: (chatId: KinChatId) => {
+    // The agent's chat opens with the task named in its box, made the first time.
+    withAgent: async (title: string) => {
+      if (solo === null) return;
+      const draft = kinAskRecordDraft({ key: itemKey, title });
       setSolo(null);
-      openChat(chatId);
+      if (solo.agentChatId !== null)
+        return openAgentChatAt(environmentId, orgId, solo.agentChatId, draft);
+      if (solo.agentId === null) return;
+      const problem = await openAgentChat(environmentId, orgId, solo.agentId, draft);
+      if (problem !== null) Dialog.alert(problem);
     },
     closePicker: () => setSolo(null),
   };
@@ -248,14 +264,13 @@ export function KinTaskDiscussPicker(props: {
   readonly people: ReadonlyArray<KinPerson> | null;
   readonly names: KinWorkNames;
   readonly busy: boolean;
-  readonly onAgent: (chatId: KinChatId) => void;
+  readonly onAgent: () => void;
   readonly onTeammate: (personId: KinPersonId) => void;
   readonly onClose: () => void;
 }) {
   const words = kinTaskDiscussWords(useGT());
   const { solo, names } = props;
   const teammates = (props.people ?? []).filter((person) => person.personId !== names.me);
-  const agentChatId = solo.agentChatId;
   const agentName =
     solo.agentId === null ? null : (names.agents.get(solo.agentId) ?? words.yourAgent);
   return (
@@ -264,7 +279,7 @@ export function KinTaskDiscussPicker(props: {
         contentInsetAdjustmentBehavior="automatic"
         contentContainerClassName="gap-5 px-4 pt-2 pb-10"
       >
-        {agentChatId === null || agentName === null || solo.agentId === null ? null : (
+        {agentName === null || solo.agentId === null ? null : (
           <ListSection>
             <ListRow
               leading={
@@ -276,7 +291,7 @@ export function KinTaskDiscussPicker(props: {
               label={agentName}
               description={words.yourAgent}
               disabled={props.busy}
-              onPress={() => props.onAgent(agentChatId)}
+              onPress={props.onAgent}
             />
           </ListSection>
         )}
@@ -305,23 +320,29 @@ export function KinTaskDiscussPicker(props: {
   );
 }
 
-/** Live unread counts by chat, from the inbox this phone already holds. */
-export function useKinChatUnread(environmentId: EnvironmentId): ReadonlyMap<string, number> {
-  const inbox = useAtomValue(kinClient.inbox({ environmentId, input: {} }));
-  const chats = AsyncResult.isSuccess(inbox) ? inbox.value.value.chats : [];
-  return new Map(chats.map((chat) => [String(chat.chatId), chat.unread]));
-}
-
 const TASK_CHAT_HITS = 5;
 
-/** Task chats whose task's title holds the words typed into search. */
-export function useKinTaskChatHits(environmentId: EnvironmentId, orgId: KinOrgId, text: string) {
+/**
+ * Task chats whose task's title holds the words typed into search. A done or dropped task's chat
+ * shows only with "Include closed and archived", as its task does.
+ */
+export function useKinTaskChatHits(
+  environmentId: EnvironmentId,
+  orgId: KinOrgId,
+  text: string,
+  includeClosed: boolean,
+) {
   const inbox = useAtomValue(kinClient.inbox({ environmentId, input: {} }));
   const chats = AsyncResult.isSuccess(inbox)
     ? inbox.value.value.chats.filter((chat) => chat.orgId === orgId)
     : [];
-  return kinTaskChatsMatching(chats, text).slice(0, TASK_CHAT_HITS);
+  return kinTaskChatsMatching(chats, text)
+    .filter((chat) => includeClosed || kinTaskChatOpen(chat.task))
+    .slice(0, TASK_CHAT_HITS);
 }
+
+export const kinTaskChatOpen = (task: KinChatTaskRef) =>
+  task.state !== "done" && task.state !== "dropped" && task.closedAt === null;
 
 /** The task chats search found, each opening its chat. */
 export function KinTaskChatHits(props: {
@@ -341,15 +362,71 @@ export function KinTaskChatHits(props: {
           icon="bubble.left.and.bubble.right"
           label={chat.task.title}
           {...(chat.unread === 0 ? {} : { detail: words.unread(chat.unread) })}
-          onPress={() =>
-            navigation.navigate("KinChat", {
+          onPress={() => {
+            // The chat takes the search sheet's place, as a record found there does.
+            const params = {
               environmentId: String(props.environmentId),
               orgId: String(props.orgId),
               chatId: String(chat.chatId),
-            })
-          }
+            };
+            const state = navigation.getState();
+            if (state === undefined) return navigation.navigate("KinChat", params);
+            const { keep } = kinLinkPlace(state.routes, { name: "KinChat", params });
+            navigation.dispatch(
+              CommonActions.reset({
+                ...state,
+                index: keep,
+                routes: [...state.routes.slice(0, keep), { name: "KinChat", params }],
+              }),
+            );
+          }}
         />
       ))}
     </ListSection>
   );
+}
+
+/** What a task row shows of its chat: the unread pill, which opens the chat, and the newest line. */
+export interface KinTaskRowChat {
+  readonly unread: number;
+  readonly preview: string | null;
+  readonly label: string;
+  readonly onOpen: () => void;
+}
+
+/**
+ * A task row's chat, for every list of tasks (Tasks, a project's, a client's, a deal's, a
+ * person's): live from the inbox, null once read. A row that knows only its task's key finds its
+ * chat in the inbox, which has every chat the reader is in.
+ */
+export function useKinTaskRowChat(
+  environmentId: EnvironmentId,
+  orgId: KinOrgId | string,
+): (taskKey: string, discussion?: KinTaskDiscussion) => KinTaskRowChat | null {
+  const live = useKinTaskChatsLive(environmentId);
+  const byKey = new Map([...live.values()].map((chat) => [chat.taskKey, chat]));
+  const navigation = useNavigation();
+  const words = kinTaskDiscussWords(useGT());
+  return (taskKey, discussion) => {
+    const chat =
+      discussion?.chatId == null ? byKey.get(taskKey) : live.get(String(discussion.chatId));
+    const known =
+      discussion ??
+      (chat === undefined
+        ? undefined
+        : { chatId: chat.chatId, unread: chat.unread, lastMessage: null });
+    const talk = kinTaskRowDiscussion(known, chat?.unread, chat);
+    if (talk === null) return null;
+    return {
+      unread: talk.unread,
+      preview: talk.preview,
+      label: words.unread(talk.unread),
+      onOpen: () =>
+        navigation.navigate("KinChat", {
+          environmentId: String(environmentId),
+          orgId: String(orgId),
+          chatId: String(talk.chatId),
+        }),
+    };
+  };
 }
