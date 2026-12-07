@@ -196,7 +196,7 @@ export const chatRecipes = area("chats", {
     setup: (sim) => waiting(sim, false),
     witness: {
       text: "Waiting on you",
-      alongside: [{ text: "Chief of staff, inViewport: true }, { text: agent", inViewport: true }],
+      alongside: [{ text: "Chief of staff", inViewport: true }],
       aboveDock: true,
     },
   }),

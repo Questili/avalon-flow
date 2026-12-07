@@ -93,7 +93,11 @@ export const overrides: Readonly<Record<string, PhoneOverride>> = {
   "phone.chats.unauthorized": home("This phone can't read your chats"),
   "phone.chats.empty": home("No chats yet"),
   "phone.chats.empty-first-agent": home("Create your first agent"),
-  "phone.chats.one": home("Chief of staff"),
+  "phone.chats.one": {
+    route: chats,
+    witness: { text: "Chief of staff", aboveDock: true, scroll: "down" },
+    ruleHits: ["kin.chats.subscribe:replace"],
+  },
   "phone.chats.many": home("Print desk 001"),
   "phone.chats.huge": home("Print desk 001"),
   "phone.chats.row.unread": home("8 unread"),
