@@ -1,4 +1,9 @@
-import { kinCompactWorkList, KinWorkListResult, WsRpcGroup } from "@t3tools/contracts";
+import {
+  kinCompactWorkList,
+  KinWorkListResult,
+  ServerSettings,
+  WsRpcGroup,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as AST from "effect/SchemaAST";
 import * as Rpc from "effect/rpc/Rpc";
@@ -70,7 +75,13 @@ export function synth(
   const field = fields(method, payload, getProfile(profile), String(options.seed ?? ""));
   const exit = Rpc.exitSchema(rpc);
   if (field.profile !== "each-error") {
-    const reply = answer(method, exit.value, field);
+    // A settings update may answer sparse settings, a transform no schema walk can build; full
+    // settings are one valid answer.
+    const reply = answer(
+      method,
+      method === "server.updateSettings" ? Schema.toCodecJson(ServerSettings) : exit.value,
+      field,
+    );
     if (
       method === "kin.work.list" &&
       field.profile !== "empty" &&
