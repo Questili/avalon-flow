@@ -444,6 +444,59 @@ describe("Kin streams", () => {
     }),
   );
 
+  it.effect.each(["snapshot", "resumed"] as const)(
+    "keeps the previous inbox preview on a progress %s and clears its cursor",
+    (_tag) =>
+      Effect.gen(function* () {
+        const inbox = yield* Queue.unbounded<KinChatListEvent>();
+        const views = yield* Queue.unbounded<KinSynced<KinInboxState>>();
+        const subscribed = yield* Deferred.make<KinChatsSubscribeInput>();
+        const activeSession = yield* SubscriptionRef.make<Option.Option<RpcSession>>(
+          Option.some(fakeSession({ chat: () => Stream.never, inbox: Stream.fromQueue(inbox) })),
+        );
+        const provide = yield* provider(activeSession, new Map());
+        const fiber = yield* kinInboxStream({}).pipe(
+          Stream.runForEach((view) => Queue.offer(views, view)),
+          provide,
+          Effect.forkChild,
+        );
+        const held = { ...summary("c1"), lastMessage: message(1, "Previous reply") };
+        yield* Queue.offer(inbox, { _tag: "snapshot", chats: [held], waiting: [], cursor: "held" });
+        expect((yield* Queue.take(views)).value.chats[0]?.lastMessage?.body).toBe("Previous reply");
+        yield* Queue.offer(inbox, {
+          ...(_tag === "resumed" ? { _tag, removedWaiting: [] } : { _tag }),
+          chats: [
+            {
+              ...held,
+              lastSeq: 2,
+              unread: 3,
+              lastMessage: { ...message(2, "Still working"), progress: true },
+            },
+          ],
+          waiting: [],
+          cursor: "progress",
+        });
+        const row = (yield* Queue.take(views)).value.chats[0];
+        expect(row?.lastMessage?.body).toBe("Previous reply");
+        expect(row?.unread).toBe(3);
+        yield* SubscriptionRef.set(
+          activeSession,
+          Option.some(
+            fakeSession({
+              chat: () => Stream.never,
+              inbox: (input) =>
+                Stream.fromEffect(Deferred.succeed(subscribed, input)).pipe(
+                  Stream.drain,
+                  Stream.concat(Stream.never),
+                ),
+            }),
+          ),
+        );
+        expect((yield* Deferred.await(subscribed)).resumeFrom).toBeNull();
+        yield* Fiber.interrupt(fiber);
+      }),
+  );
+
   it.effect("drops buffered inbox events from before the cursor was requested", () =>
     Effect.gen(function* () {
       const output = yield* Queue.unbounded<KinSynced<KinInboxState>>();

@@ -120,14 +120,14 @@ export function applyKinInboxEvent(state: KinInboxState, event: KinInboxEvent): 
     case "snapshot":
       return {
         chats: [
-          ...(event.cursor !== undefined
-            ? event.chats
-            : event.chats.map((chat) =>
-                withoutUpdateLine(
-                  chat,
-                  state.chats.find((held) => held.chatId === chat.chatId),
-                ),
-              )),
+          ...event.chats.map((chat) =>
+            withoutUpdateLine(
+              chat,
+              chat.lastMessage?.progress === true
+                ? state.chats.find((held) => held.chatId === chat.chatId)
+                : undefined,
+            ),
+          ),
           ...(event.groups?.flatMap(inboxGroupRows) ?? []),
         ],
         waiting: event.waiting.filter((item) => item.resolvedAt === null),
@@ -143,7 +143,7 @@ export function applyKinInboxEvent(state: KinInboxState, event: KinInboxEvent): 
       const chats = new Map(state.chats.map((chat) => [chat.chatId, chat]));
       for (const chat of [...event.chats, ...(event.groups?.flatMap(inboxGroupRows) ?? [])]) {
         if (kinChatGone(chat)) chats.delete(chat.chatId);
-        else chats.set(chat.chatId, chat);
+        else chats.set(chat.chatId, withoutUpdateLine(chat, chats.get(chat.chatId)));
       }
       const waiting = new Map(state.waiting.map((item) => [item.waitingId, item]));
       for (const id of event.removedWaiting) waiting.delete(id);

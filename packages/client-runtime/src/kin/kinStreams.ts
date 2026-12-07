@@ -385,7 +385,12 @@ export function kinInboxStream(input: KinChatsSubscribeInput) {
                 next = applyKinInboxEvent(next, { _tag: "left", chatId });
               cursor = null;
             } else {
-              cursor = event.cursor ?? null;
+              const heldPreview = event.chats.some(
+                (chat) =>
+                  chat.lastMessage?.progress === true &&
+                  state.chats.some((held) => held.chatId === chat.chatId),
+              );
+              cursor = heldPreview ? null : (event.cursor ?? null);
             }
             leftDuringOpen = undefined;
           } else if (event._tag === "left") {
