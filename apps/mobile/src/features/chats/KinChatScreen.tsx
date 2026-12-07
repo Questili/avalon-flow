@@ -109,6 +109,7 @@ import {
   KinComposer,
   type KinComposerHandle,
 } from "./components/KinComposer";
+import { KinEmptyChat } from "./components/KinEmptyChat";
 import { KinFoldLine } from "./components/KinFoldLine";
 import { KinFeedReveal } from "./components/kinFeedReveal";
 import { KinScrollToEnd } from "./components/KinScrollToEnd";
@@ -1963,8 +1964,7 @@ function KinChatFeed(props: {
   const empty = feed.empty ? (
     <View className="p-4">
       {intro ?? (
-        <EmptyState
-          variant="plain"
+        <KinEmptyChat
           title={
             retiredEmpty !== null
               ? retiredEmpty.title

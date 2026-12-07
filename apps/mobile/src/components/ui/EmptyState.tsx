@@ -15,12 +15,7 @@ export function EmptyState(props: {
   if (props.variant === "plain") {
     return (
       <View className="items-center px-8 py-8">
-        {/* Past one and a half times its size, a short title's longest word breaks across lines on a phone. */}
-        <Text
-          textRole="title"
-          maxFontSizeMultiplier={1.5}
-          className="text-center font-t3-bold text-foreground"
-        >
+        <Text textRole="title" className="text-center font-t3-bold text-foreground">
           {props.title}
         </Text>
         <Text
