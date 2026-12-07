@@ -26,6 +26,7 @@ import * as ChatSharing from "../lead/ChatSharing.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinLevels from "../lead/KinLevels.ts";
+import * as KinStop from "../lead/KinStop.ts";
 import * as Reach from "../lead/Reach.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { sessionAudience } from "../lead/sessionAudience.ts";
@@ -44,7 +45,7 @@ import { deferralOrigin } from "../triggers/deferralOrigin.ts";
 import { deferralWidgetId, makeDeferralCards } from "../triggers/deferrals.ts";
 
 const at = "1970-01-01T00:00:00.000Z";
-const layer = Layer.mergeAll(Groups.layer, Service.layer).pipe(
+const layer = Layer.mergeAll(Groups.layer, Service.layer, KinStop.layer).pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(
     Identity.KinIdentity.layer.pipe(
@@ -379,19 +380,23 @@ it.effect(
       assert.deepStrictEqual(yield* woken(reply), []);
       yield* say(growthTurn, chatId, "Ready too. @Tech lead, anything else?");
       assert.lengthOf(yield* events, before);
-      // Tech has had its turn on this message: it can't answer Growth's answer, as a reply or
-      // as anything else, so the two never trade messages.
-      assert.strictEqual(yield* reason(say(techTurn, chatId, "Nothing else.")), "invalid_state");
+      // Tech can finish its running answer even after Growth spoke, and once Tech's wake-up ends
+      // without a new person message, a new wake-up has no grant (so agents never trade messages).
+      assert.include(yield* say(techTurn, chatId, "One more detail on my side."), {
+        status: "posted",
+      });
+      yield* queue.finish({ orgId, wakeupId: techTurn.wakeupId, status: "completed" });
+      const { wakeupId: _done, ...idleTech } = techTurn;
       assert.strictEqual(
         yield* reason(
-          chats.send(techTurn, {
+          chats.send(idleTech, {
             chatId,
-            body: "One more thing.",
+            body: "Unprompted reply.",
             intent: "evidence",
             clientMessageId: "again",
           }),
         ),
-        "floor_not_granted",
+        "not_allowed",
       );
       // Asked by name, then the chat moves on before it answers: Growth keeps its one reply.
       yield* queue.finish({ orgId, wakeupId: growthTurn.wakeupId, status: "completed" });
@@ -420,47 +425,78 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("one agent's reply cuts off the other agent's running answer", () =>
-  Effect.gen(function* () {
-    const { groups, chats, owner, orgId, tech, growth, priya, say, wake, events } = yield* seed;
-    const { chatId } = yield* groups.create([owner], {
-      orgId,
-      title: "Sample group",
-      agentIds: [tech, growth],
-      personIds: [priya.personId],
-    });
-    const { members } = yield* groups.members([owner], { chatId });
-    const asked = yield* say(priya, chatId, "@Tech lead @Growth lead Can you check this?");
-    assert.lengthOf(
-      members.filter((member) => member.principal._tag === "agent"),
-      2,
-    );
-    const [slow, fast] = yield* Effect.all([wake(tech), wake(growth)], { concurrency: 2 });
-    assert.sameDeepMembers(
-      (yield* events).map((event) => [event.messageId, event.wakeupId]),
-      [
-        [asked.messageId, slow.wakeupId],
-        [asked.messageId, fast.wakeupId],
-      ],
-    );
-    const started = yield* say(slow, chatId, "First part of the slow answer");
-    yield* say(fast, chatId, "The fast answer");
-    assert.strictEqual(
-      yield* reason(say(slow, chatId, "Second part of the slow answer")),
-      "invalid_state",
-    );
-    const page = yield* chats.history([priya], { chatId, beforeSeq: 100, limit: 50 });
-    assert.deepStrictEqual(
-      page.messages.map((message) => [message.seq, message.body]),
-      [
-        [1, asked.body],
-        [2, started.body],
-        [3, "The fast answer"],
-      ],
-    );
-    assert.isNull(started.replyTo);
-    assert.isNull(page.messages.at(-1)?.replyTo);
-  }).pipe(Effect.provide(layer)),
+it.effect(
+  "two named agents post interleaved multi-message answers even when a later person writes, and Stop all ends running and queued agents",
+  () =>
+    Effect.gen(function* () {
+      const { groups, chats, owner, orgId, tech, growth, priya, say, wake, events, sql } =
+        yield* seed;
+      const stop = yield* KinStop.KinStop;
+      const presence = yield* Presence.KinPresence;
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Sample group",
+        agentIds: [tech, growth],
+        personIds: [priya.personId],
+      });
+      const asked = yield* say(priya, chatId, "@Tech lead @Growth lead Can you check this?");
+      const [slow, fast] = yield* Effect.all([wake(tech), wake(growth)], { concurrency: 2 });
+      assert.sameDeepMembers(
+        (yield* events).map((event) => [event.messageId, event.wakeupId]),
+        [
+          [asked.messageId, slow.wakeupId],
+          [asked.messageId, fast.wakeupId],
+        ],
+      );
+      // Both agents interleave 3 messages each, with a later person message mid-answer: all 6 land.
+      yield* say(slow, chatId, "Tech 1");
+      yield* say(fast, chatId, "Growth 1");
+      const mid = yield* say(owner, chatId, "@Tech lead Quick follow-up while you work");
+      yield* say(slow, chatId, "Tech 2");
+      yield* say(fast, chatId, "Growth 2");
+      yield* say(slow, chatId, "Tech 3");
+      yield* say(fast, chatId, "Growth 3");
+      const page = yield* chats.history([priya], { chatId, beforeSeq: 100, limit: 50 });
+      assert.deepStrictEqual(
+        page.messages.map((message) => [message.seq, message.body]),
+        [
+          [1, asked.body],
+          [2, "Tech 1"],
+          [3, "Growth 1"],
+          [4, mid.body],
+          [5, "Tech 2"],
+          [6, "Growth 2"],
+          [7, "Tech 3"],
+          [8, "Growth 3"],
+        ],
+      );
+
+      // Stop all stops a running agent AND cancels a second agent still queued behind other work.
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgId}`;
+      yield* sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${orgId} AND state = 'queued'`;
+      const interruptedWakeups: Array<KinWakeupId> = [];
+      yield* stop.attach({
+        pause: () => Effect.void,
+        resume: () => Effect.void,
+        interrupt: (_orgId, wakeupId) =>
+          Effect.sync(() => {
+            interruptedWakeups.push(wakeupId);
+            return "requested" as const;
+          }),
+      });
+      const asked2 = yield* say(priya, chatId, "@Tech lead @Growth lead Check the rollout");
+      // Only Tech lead claims & runs; Growth lead stays queued.
+      const runningTech = yield* wake(tech);
+      yield* presence.queued(orgId, chatId, growth, "Finishing something else", 10);
+      const result = yield* stop.stopAll([priya], { chatId, messageId: asked2.messageId });
+      assert.deepStrictEqual(result, { interrupted: 1, cancelled: 1 });
+      assert.deepStrictEqual(interruptedWakeups, [runningTech.wakeupId]);
+      const growthEvents = yield* sql<{ state: string }>`SELECT state FROM kin_events
+        WHERE org_id = ${orgId} AND agent_id = ${growth}
+          AND json_extract(json, '$.messageId') = ${asked2.messageId}`;
+      assert.deepStrictEqual(growthEvents, [{ state: "expired" }]);
+      assert.isFalse(presence.lines(orgId, chatId).some((line) => line.agentId === growth));
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("all seven named agents are queued and all seven can post their answers", () =>

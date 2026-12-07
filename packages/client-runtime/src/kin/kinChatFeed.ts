@@ -451,9 +451,12 @@ const noticeText = (body: string, hasRetry: boolean) =>
     "'s reply didn't arrive.",
   );
 
-// A deleted message stays in its run, so deleting one doesn't split the fold in two.
+// Only Team-room discussions fold multi-agent turns; parallel named replies in a group stay visible.
 const foldRunId = (message: KinMessage) =>
-  message.author._tag === "agent" ? message.floorRunId : null;
+  message.author._tag === "agent" &&
+  (message.discussionId !== undefined || message.floorRunId?.startsWith("team:") === true)
+    ? message.floorRunId
+    : null;
 
 type MessageRow = Extract<KinFeedRow, { readonly type: "message" }>;
 

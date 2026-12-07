@@ -1340,6 +1340,18 @@ export const KinLeadInterruptResult = Schema.Struct({
 });
 export type KinLeadInterruptResult = typeof KinLeadInterruptResult.Type;
 
+/** Stops every running turn and cancels queued agent events in a chat (or for one message). */
+export const KinChatStopAllInput = Schema.Struct({
+  chatId: KinChatId,
+  messageId: Schema.optional(KinMessageId),
+});
+export type KinChatStopAllInput = typeof KinChatStopAllInput.Type;
+export const KinChatStopAllResult = Schema.Struct({
+  interrupted: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  cancelled: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+export type KinChatStopAllResult = typeof KinChatStopAllResult.Type;
+
 export class KinChatError extends Schema.TaggedError<KinChatError>()("KinChatError", {
   reason: Schema.Literals([
     "not_found",
@@ -1445,6 +1457,7 @@ export const KIN_CHAT_WS_METHODS = {
   chatsClear: "kin.chats.clear",
   chatMembers: "kin.chat.members",
   chatWorking: "kin.chat.working",
+  chatStopAll: "kin.chat.stopAll",
   chatSubscribe: "kin.chat.subscribe",
   chatHistory: "kin.chat.history",
   chatPins: "kin.chat.pins",
@@ -1510,6 +1523,11 @@ export const KinChatRpcs = [
   Rpc.make(KIN_CHAT_WS_METHODS.chatWorking, {
     payload: KinChatMembersInput,
     success: KinChatWorkingResult,
+    error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
+  }),
+  Rpc.make(KIN_CHAT_WS_METHODS.chatStopAll, {
+    payload: KinChatStopAllInput,
+    success: KinChatStopAllResult,
     error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
   }),
   Rpc.make(KIN_CHAT_WS_METHODS.chatSubscribe, {
@@ -1582,6 +1600,8 @@ export const KIN_CHAT_RPC_SCOPES = {
   [KIN_CHAT_WS_METHODS.chatMembers]: AuthKinChatScope,
   // What a chat the caller is in handed to other agents; membership is checked per chat.
   [KIN_CHAT_WS_METHODS.chatWorking]: AuthKinChatScope,
+  // Stops running turns and queued events in a chat the caller is in.
+  [KIN_CHAT_WS_METHODS.chatStopAll]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.chatSubscribe]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.chatHistory]: AuthKinChatScope,
   // Membership and visibility are checked per chat.

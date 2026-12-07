@@ -11,6 +11,8 @@ import {
   type KinOrgId,
   type KinOrgPauseInput,
   type KinOrgResumeInput,
+  type KinChatStopAllInput,
+  type KinChatStopAllResult,
   type KinLeadInterruptInput,
   type KinLeadInterruptResult,
   type KinWakeupId,
@@ -150,6 +152,11 @@ export class KinStop extends Context.Service<
       people: ReadonlyArray<PersonIdentity>,
       input: KinLeadInterruptInput,
     ) => Effect.Effect<KinLeadInterruptResult, StopError>;
+    /** Stop every running wake-up and cancel queued events for a chat (or one message). */
+    readonly stopAll: (
+      people: ReadonlyArray<PersonIdentity>,
+      input: KinChatStopAllInput,
+    ) => Effect.Effect<KinChatStopAllResult, StopError>;
   }
 >()("t3/kin/lead/KinStop") {}
 
@@ -608,6 +615,88 @@ const make = Effect.gen(function* () {
           )
           .pipe(Effect.catchCause((cause) => Effect.logWarning("Kin stop line failed", { cause })));
       return { interrupted: outcome !== false };
+    }, Effect.mapError(mapError)),
+    stopAll: Effect.fn("KinStop.stopAll")(function* (people, input) {
+      const [found] = yield* sql<{ orgId: KinOrgId }>`SELECT org_id AS "orgId" FROM kin_chats
+        WHERE chat_id = ${input.chatId} AND archived_at IS NULL ORDER BY chat_id LIMIT 1`;
+      if (found === undefined) return yield* notFound;
+      const person = yield* member(people, found.orgId);
+      const [inChat] = yield* sql`SELECT 1 FROM kin_chat_members
+        WHERE org_id = ${found.orgId} AND chat_id = ${input.chatId}
+          AND principal_kind = 'person' AND person_id = ${person.personId} AND left_at IS NULL
+        ORDER BY member_id LIMIT 1`;
+      if (inChat === undefined) return yield* notFound;
+      const ownsOrg = yield* isOrgOwner(found.orgId, person.personId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+      const messageFilter = input.messageId ?? null;
+      const { cancelled, agents, running } = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const expired = yield* sql<{ agentId: KinAgentId }>`UPDATE kin_events
+            SET state = 'expired'
+            WHERE org_id = ${found.orgId} AND state = 'queued'
+              AND json_extract(json, '$.chatId') = ${input.chatId}
+              AND (${messageFilter} IS NULL OR json_extract(json, '$.messageId') = ${messageFilter})
+              AND (${ownsOrg ? 1 : 0} = 1 OR json_extract(json, '$.provenance.personId') = ${person.personId})
+            RETURNING agent_id AS "agentId"`;
+          const wakeups = yield* sql<{
+            wakeupId: KinWakeupId;
+          }>`SELECT DISTINCT w.wakeup_id AS "wakeupId"
+            FROM kin_wakeups w
+            JOIN kin_events e ON e.org_id = w.org_id AND e.wakeup_id = w.wakeup_id
+            WHERE w.org_id = ${found.orgId} AND w.status = 'running' AND e.state = 'claimed'
+              AND json_extract(e.json, '$.chatId') = ${input.chatId}
+              AND (${messageFilter} IS NULL OR json_extract(e.json, '$.messageId') = ${messageFilter})
+            ORDER BY w.started_at, w.wakeup_id`;
+          return {
+            cancelled: expired.length,
+            agents: [...new Set(expired.map((row) => row.agentId))],
+            running: wakeups.map((row) => row.wakeupId),
+          };
+        }),
+      );
+      if (Option.isSome(presence)) {
+        for (const agentId of agents) {
+          yield* syncQueued(presence.value, found.orgId, agentId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          );
+        }
+      }
+      let interrupted = 0;
+      for (const wakeupId of running) {
+        if (!ownsOrg) {
+          const starter = yield* stopStarter(found.orgId, wakeupId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          );
+          if (starter?.personId !== person.personId) continue;
+        }
+        if (attached?.interrupt === undefined) return yield* unavailable;
+        const lane = yield* heldLane(found.orgId, wakeupId);
+        const outcome = yield* attached
+          .interrupt(found.orgId, wakeupId, person.personId)
+          .pipe(Effect.mapError(() => unavailable));
+        if (outcome === "held" && lane !== undefined) {
+          yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                const body = yield* stoppedBody(sql, found.orgId, person.personId, lane.leadName);
+                if (body !== undefined)
+                  yield* tellStopped(
+                    found.orgId,
+                    wakeupId,
+                    lane.chatId,
+                    body,
+                    iso(yield* Clock.currentTimeMillis),
+                  );
+              }),
+            )
+            .pipe(
+              Effect.catchCause((cause) => Effect.logWarning("Kin stop line failed", { cause })),
+            );
+        }
+        if (outcome !== false) interrupted += 1;
+      }
+      return { interrupted, cancelled };
     }, Effect.mapError(mapError)),
     settleStopped,
     attach: Effect.fn("KinStop.attach")(function* (next) {

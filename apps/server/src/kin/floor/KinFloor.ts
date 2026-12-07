@@ -20,7 +20,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import * as SqlClient from "effect/sql/SqlClient";
 import { toPersistenceSqlError, type PersistenceSqlError } from "../../persistence/Errors.ts";
 import type { AgentIdentity } from "../chat/KinIdentity.ts";
-import { FLOOR_GRANT_TTL_MS, noticeIntentAllowed, replyIntentAllowed } from "./FloorManager.ts";
+import { FLOOR_GRANT_TTL_MS, noticeIntentAllowed } from "./FloorManager.ts";
 
 const encodeAgents = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(KinAgentId)));
 const decodeMembers = Schema.decodeUnknownEffect(
@@ -375,16 +375,8 @@ const make = Effect.gen(function* () {
         return { runId: null, owed: notice.owed };
       }
       const now = yield* Clock.currentTimeMillis;
-      const runs = yield* sql`
-      SELECT run_id, agent_turns, last_speaker, state, opened_by, mention_queue, spoken FROM kin_floor_runs
-      WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId}
-      ORDER BY opened_at DESC, rowid DESC LIMIT 1`;
-      const run = runs[0] === undefined ? undefined : yield* decodeRun(runs[0]);
-      if (run === undefined) return yield* notGranted;
-      const closed = run.state === "closed";
-      if (closed && !continuation)
-        return yield* new KinChatError({ reason: "floor_closed", message: "The floor is closed." });
-      // A grant lasts the wake-up run: its later posts in this floor run are the same agent turn.
+      // A grant lasts the wake-up run: once this wake-up consumed a grant in this chat, its later
+      // posts stay authorized even if another agent spoke or a newer person message closed the run.
       const wakeupId =
         identity.wakeupId ??
         (yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId" FROM kin_wakeups
@@ -392,29 +384,21 @@ const make = Effect.gen(function* () {
             AND thread_id = ${identity.threadId} AND status = 'running'
           ORDER BY started_at, wakeup_id LIMIT 1`)[0]?.wakeupId ??
         null;
-      // Only while nobody else has spoken since: another agent's turn ends this one.
-      if (wakeupId !== null && run.last_speaker === identity.agentId) {
-        const held = yield* sql`SELECT 1 FROM kin_floor_grants
+      if (wakeupId !== null && token === undefined) {
+        const [held] = yield* sql<{ runId: string }>`SELECT run_id AS "runId" FROM kin_floor_grants
           WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId} AND agent_id = ${identity.agentId}
-            AND run_id = ${run.run_id} AND consumed_wakeup_id = ${wakeupId}
-          ORDER BY token LIMIT 1`;
-        if (held.length > 0) return { runId: run.run_id };
+            AND consumed_wakeup_id = ${wakeupId}
+          ORDER BY consumed_at DESC, token LIMIT 1`;
+        if (held !== undefined) return { runId: held.runId };
       }
-      if (closed)
+      const runs = yield* sql`
+      SELECT run_id, agent_turns, last_speaker, state, opened_by, mention_queue, spoken FROM kin_floor_runs
+      WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId}
+      ORDER BY opened_at DESC, rowid DESC LIMIT 1`;
+      const run = runs[0] === undefined ? undefined : yield* decodeRun(runs[0]);
+      if (run === undefined) return yield* notGranted;
+      if (run.state === "closed")
         return yield* new KinChatError({ reason: "floor_closed", message: "The floor is closed." });
-      // Each agent the message asked answers it, whoever of them speaks first.
-      if (
-        !replyIntentAllowed(run.agent_turns, intent) &&
-        !run.mention_queue.includes(identity.agentId)
-      ) {
-        const refusal = new KinChatError({
-          reason: invalidIntent.reason,
-          message: invalidIntent.message,
-        });
-        refusedReplyRuns.set(refusal, run.run_id);
-        return yield* refusal;
-      }
-      if (run.last_speaker === identity.agentId) return yield* notGranted;
       const grants = yield* sql<{ token: string }>`SELECT token FROM kin_floor_grants
       WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId} AND agent_id = ${identity.agentId}
         AND run_id = ${run.run_id} AND consumed_at IS NULL AND expires_at > ${now}

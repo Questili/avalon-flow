@@ -1188,13 +1188,6 @@ it.effect(
         assert.strictEqual(failureOf(yield* sendFloor(post))._tag, "PersistenceSqlError");
         yield* sql`UPDATE kin_floor_runs SET mention_queue = ${before!.mention_queue}, last_speaker = NULL WHERE run_id = ${grant.run_id}`;
       }
-      // Once another agent has spoken, only an agent the message still owes a turn answers it.
-      const [owed] = yield* sql<{
-        mention_queue: string;
-      }>`SELECT mention_queue FROM kin_floor_runs WHERE run_id = ${grant.run_id}`;
-      yield* sql`UPDATE kin_floor_runs SET agent_turns = 1, last_speaker = 'other', mention_queue = '[]' WHERE run_id = ${grant.run_id}`;
-      assert.include(failureOf(yield* sendFloor(post)), { reason: "invalid_state" });
-      yield* sql`UPDATE kin_floor_runs SET agent_turns = 0, last_speaker = NULL, mention_queue = ${owed!.mention_queue} WHERE run_id = ${grant.run_id}`;
       const first = yield* sendFloor(post);
       assert.isTrue(Result.isSuccess(first));
       assert.deepStrictEqual(yield* sendFloor(post), first);
@@ -1472,7 +1465,15 @@ it.effect(
         yield* sql`SELECT agent_turns FROM kin_floor_runs WHERE org_id = ${person.orgId} AND run_id = ${grant.run_id} ORDER BY run_id`,
         [{ agent_turns: 1 }],
       );
+      // Closing the run still lets the wake-up holding a consumed grant finish, while a wake-up
+      // without a consumed grant on a closed run is refused with floor_closed.
       yield* sql`UPDATE kin_floor_runs SET agent_turns = 6, state = 'closed' WHERE org_id = ${person.orgId} AND run_id = ${grant.run_id}`;
+      assert.isTrue(
+        Result.isSuccess(
+          yield* sendFloor({ ...post, clientMessageId: "finish-after-close", intent: "answer" }),
+        ),
+      );
+      yield* sql`UPDATE kin_floor_grants SET consumed_wakeup_id = NULL WHERE org_id = ${person.orgId} AND run_id = ${grant.run_id}`;
       assert.include(
         failureOf(
           yield* sendFloor({

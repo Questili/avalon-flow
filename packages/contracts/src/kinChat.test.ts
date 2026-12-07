@@ -486,7 +486,10 @@ const samples = {
     { chatId: "chat-1", principal: { _tag: "person", personId: "person-2" } },
   ],
   KinGroupRemoveMemberInput: [{ chatId: "chat-1", memberId: "member-2" }],
-  KinGroupSetLeadInput: [{ chatId: "chat-1", agentId: "agent-2" }],
+  KinGroupSetLeadInput: [
+    { chatId: "chat-1", agentId: "agent-2" },
+    { chatId: "chat-1", agentId: null },
+  ],
   KinGroupRenameInput: [{ chatId: "chat-1", title: "Launch week" }],
   KinGroupDeleteInput: [{ chatId: "chat-1" }],
   KinGroupDone: [{}],
@@ -516,7 +519,7 @@ const samples = {
     { messages: [message], widgets: [widget], hasMore: false },
     { messages: [message], widgets: [widget], hasMore: false, reactions: [reaction] },
   ],
-  KinMessagesSendInput: [send, { ...send, mentions: ["member-2"], replyTo: "message-1" }],
+  KinMessagesSendInput: [send, { ...send, replyTo: "message-1" }],
   KinMessagesMarkReadInput: [{ chatId: "chat-1", seq: 1 }],
   KinMessagesMarkReadResult: [{}],
   KinWidgetsActInput: [
@@ -591,6 +594,8 @@ const samples = {
   ],
   KinLeadInterruptInput: [{ orgId: "org-1", wakeupId: "wakeup-1" }],
   KinLeadInterruptResult: [{ interrupted: true }, { interrupted: false }],
+  KinChatStopAllInput: [{ chatId: "chat-1" }, { chatId: "chat-1", messageId: "msg-1" }],
+  KinChatStopAllResult: [{ interrupted: 2, cancelled: 1 }],
   KinChatWorkingResult: [
     { handoffs: [] },
     {
