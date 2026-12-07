@@ -818,6 +818,8 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
   const connectionAtom = environmentConnectionAtoms(runtime);
   // `Atom.family` holds members weakly and the mounted layer has no TTL, so each member lives
   // as long as its cache: keyed weakly, this lets both go once the cache's TTL ends.
+  // A trigger-driven refresh marks the cached read as owed (see `keepAcrossSessions`).
+  const owers = new WeakMap<object, (registry: AtomRegistry.AtomRegistry) => void>();
   const cacheFamily = Atom.family((key: string) => {
     const target = parseEnvironmentRpcKey<Input>(key);
     const idleTtlMs = options.idleTtlMs ?? 5 * 60_000;
@@ -995,18 +997,8 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
         });
       })
       .pipe(Atom.setIdleTTL(idleTtlMs));
-    const isFinal = (result: AsyncResult.AsyncResult<A, unknown>) =>
-      options.isFinal !== undefined && Option.exists(AsyncResult.value(result), options.isFinal);
-    const intervalQuery =
-      options.refreshIntervalMs === undefined
-        ? queryAtom
-        : queryAtom.pipe(refreshEveryUntilFinal(options.refreshIntervalMs, isFinal));
-    const refreshTrigger = options.refreshTrigger?.(target, intervalQuery);
-    return (
-      refreshTrigger === undefined
-        ? intervalQuery
-        : intervalQuery.pipe(refreshOnSignalWhileRead(refreshTrigger, isFinal, owe))
-    ).pipe(Atom.setIdleTTL(idleTtlMs));
+    owers.set(queryAtom, owe);
+    return queryAtom;
   });
   type QueryAtom = ReturnType<typeof cacheFamily>;
   const entriesByCache = new WeakMap<
@@ -1030,7 +1022,7 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
       const active =
         refreshTrigger === undefined
           ? intervalQuery
-          : intervalQuery.pipe(refreshOnSignalWhileRead(refreshTrigger, isFinal));
+          : intervalQuery.pipe(refreshOnSignalWhileRead(refreshTrigger, isFinal, owers.get(cache)));
       entry = { active, members: new Map() };
       entriesByCache.set(cache, entry);
     }
@@ -1075,7 +1067,10 @@ export function createEnvironmentSubscriptionAtomFamily<R, ER, Input, A, E>(
           get.refreshSelf();
         });
         return Stream.suspend(() =>
-          followStreamInEnvironment(target.environmentId, options.subscribe(target.input, target.environmentId)),
+          followStreamInEnvironment(
+            target.environmentId,
+            options.subscribe(target.input, target.environmentId),
+          ),
         ).pipe(options.completeWhen ? Stream.takeUntil(options.completeWhen) : (stream) => stream);
       })
       .pipe(Atom.setIdleTTL(idleTtlMs), Atom.withLabel(label(key)));
