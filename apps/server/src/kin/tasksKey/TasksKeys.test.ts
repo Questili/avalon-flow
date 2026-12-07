@@ -1659,6 +1659,8 @@ it.effect("a key is no credential anywhere but its endpoint: every route and cre
       "metadata GET /.well-known/t3/environment",
       // Authenticates only through authenticateMcpClient, which refuses a key (above).
       "peerLink POST /api/peer-link/client-pairing",
+      // OpenRouter's sign-in return: it carries the one-time state and code it was issued.
+      "voice GET /api/voice/cloud/openrouter/callback",
       "webhooks GET /api/hooks/:hookId/:token",
       "webhooks PATCH /api/hooks/:hookId/:token",
       "webhooks POST /api/hooks/:hookId/:token",
