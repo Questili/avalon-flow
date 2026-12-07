@@ -3,6 +3,7 @@ import {
   KinListId,
   KinOrgId,
   KinRecordId,
+  KinRecordKey,
   type KinListDefinition,
   type KinReceipt,
   type KinRecordDetail,
@@ -20,6 +21,7 @@ import {
   kinCreditNoteDraftCheck,
   kinCreditNoteView,
   kinInvoiceActions,
+  kinInvoiceOffersMake,
   kinInvoiceDraftNote,
   kinInvoiceDue,
   kinInvoiceHead,
@@ -794,5 +796,22 @@ describe("an invoice's own page", () => {
     // Nothing readable, or more than is owed: the button says what it does, with no amount.
     expect(kinPaymentSaveLabel({ ...start, amount: "" }, left)).toBe("Record payment");
     expect(kinPaymentSaveLabel({ ...start, amount: "90000" }, left)).toBe("Record payment");
+  });
+});
+
+describe("kinInvoiceOffersMake", () => {
+  const made = { documents: [{ key: KinRecordKey.make("D-12"), title: "Invoice PDF" }] };
+  const none = { documents: [] };
+  const pdf = { attachmentId: "invented-pdf" };
+
+  it("offers Make its PDF only while the invoice has no made file", () => {
+    expect(kinInvoiceOffersMake(true, none, undefined)).toBe(true);
+    // Its PDF exists: it opens and downloads; nothing asks to build its lines again.
+    expect(kinInvoiceOffersMake(true, made, pdf)).toBe(false);
+    // Not known yet: nothing offered until the read says.
+    expect(kinInvoiceOffersMake(true, made, undefined)).toBe(false);
+    // Its newest document is words, not a file: there is still no PDF to open.
+    expect(kinInvoiceOffersMake(true, made, null)).toBe(true);
+    expect(kinInvoiceOffersMake(false, none, undefined)).toBe(false);
   });
 });

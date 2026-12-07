@@ -94,6 +94,8 @@ export const KIN_INVOICES = {
   creditNoteButton: "Credit note",
   documents: "Documents",
   noDocuments: "No PDF made yet.",
+  openFile: "Open",
+  downloadPdf: "Download",
   makeInvoice: "Make invoice",
   template: "Template",
   preview: "Preview",
@@ -741,6 +743,16 @@ export function kinInvoiceDraftNote(
     return null;
   return item.state === "open" ? KIN_INVOICES.payAfterIssue : null;
 }
+
+/**
+ * Whether Make its PDF is offered: only for an invoice with no made file yet. `newest` is its newest
+ * document's file as read: undefined while it loads, null when that doc is words.
+ */
+export const kinInvoiceOffersMake = (
+  make: boolean,
+  invoice: Pick<KinInvoiceView, "documents">,
+  newest: { readonly attachmentId: string } | null | undefined,
+) => make && (invoice.documents.length === 0 || newest === null);
 
 /** An invoice's empty file slot shows the latest PDF Kin made for it, which lives in Docs. */
 export function kinInvoiceFileDoc(

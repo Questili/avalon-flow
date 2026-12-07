@@ -7,6 +7,7 @@ import {
   kinConfirmTotal,
   kinDocFileLine,
   kinInvoiceActions,
+  kinInvoiceOffersMake,
   kinInvoiceMissingClient,
   kinInvoicePaymentsFold,
   kinTemplatesFor,
@@ -46,11 +47,13 @@ import {
   ChevronLeftIcon,
   DownloadIcon,
   EllipsisIcon,
+  EyeIcon,
   FileTextIcon,
   ReceiptIcon,
   RotateCcwIcon,
   StampIcon,
 } from "lucide-react";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { useAtomCommand } from "../state/use-atom-command";
@@ -81,6 +84,7 @@ import {
 import { Spinner } from "../components/ui/spinner";
 import { cn, randomUUID } from "../lib/utils";
 import { KinConfirm } from "./KinConfirm";
+import { kinDocFileOf, kinDocPreviewFile, openKinFilePreview } from "./KinFilePreview";
 import { KinWorkSection as Section } from "./KinWorkParts";
 import { kinClient } from "./kinClient";
 import { KinLinesEditor } from "./KinMoneyAnswers";
@@ -145,6 +149,17 @@ export function KinInvoiceActions(
     creditNote: useAtomValue(kinClient.draftCreditNote.permissionAtom(environmentId)),
   };
   const can = kinInvoiceActions(invoice, props.def, allowed);
+  const pdfDoc = invoice.documents[0] ?? null;
+  const pdfRead = useAtomValue(
+    pdfDoc === null ? NO_DOC : kinClient.doc({ environmentId, input: { orgId, key: pdfDoc.key } }),
+  );
+  const pdf = kinDocFileOf(pdfRead);
+  // Make its PDF is for an invoice with none yet; one it has opens and downloads up front.
+  const offersMake = kinInvoiceOffersMake(
+    can.make,
+    invoice,
+    pdfDoc === null || AsyncResult.isInitial(pdfRead) || pdfRead.waiting ? undefined : pdf,
+  );
   const [asking, setAsking] = useState<"issue" | "void" | null>(null);
   const readNext = useAtomCommand(kinClient.workNextNumber, { reportFailure: false });
   const [next, setNext] = useState<{ readonly number: string | null } | "reading" | null>(null);
@@ -161,8 +176,8 @@ export function KinInvoiceActions(
   const offersCreditNote = can.creditNote && props.onCreditNote !== undefined;
   const status = props.status ?? null;
   // Issue is this page's one filled button on a draft; Record payment, beside it, is the entry's.
-  const inMenu = can.make || offersCreditNote || can.void || status !== null;
-  if (!can.issue && !can.unvoid && !inMenu) return null;
+  const inMenu = offersMake || offersCreditNote || can.void || status !== null;
+  if (!can.issue && !can.unvoid && !inMenu && pdf === null) return null;
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -172,6 +187,7 @@ export function KinInvoiceActions(
             {KIN_INVOICE_PAGE.issue}
           </Button>
         ) : null}
+        {pdf === null ? null : <KinPdfButtons environmentId={environmentId} file={pdf} />}
         {can.unvoid ? (
           <Button
             size="sm"
@@ -190,7 +206,7 @@ export function KinInvoiceActions(
               {KIN_INVOICE_PAGE.more}
             </MenuTrigger>
             <MenuPopup align="start">
-              {can.make ? (
+              {offersMake ? (
                 <MenuItem
                   onClick={() => {
                     actions.dismiss();
@@ -1009,7 +1025,46 @@ export function KinInvoiceDocuments(props: {
   );
 }
 
-/** A doc's made file, such as an invoice's PDF. The host serves these to keep, so the one button is Download. */
+const NO_DOC: ReturnType<typeof kinClient.doc> = Atom.make(AsyncResult.initial());
+
+/** A made file's two ways in: open it over the page, or keep a copy. */
+function KinPdfButtons(props: {
+  readonly environmentId: EnvironmentId;
+  readonly file: KinDocFile;
+}) {
+  const { file } = props;
+  const [url] = useAssetUrls(props.environmentId, [
+    {
+      _tag: "attachment",
+      attachmentId: file.attachmentId,
+      fileName: file.name,
+      mimeType: file.mimeType,
+    },
+  ]);
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => openKinFilePreview(kinDocPreviewFile(props.environmentId, file))}
+      >
+        <EyeIcon />
+        {file.mimeType === "application/pdf" ? KIN_INVOICES.openPdf : KIN_INVOICES.openFile}
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={url == null}
+        render={url == null ? undefined : <a href={url} download={file.name} />}
+      >
+        <DownloadIcon />
+        {KIN_INVOICES.downloadPdf}
+      </Button>
+    </>
+  );
+}
+
+/** A doc's made file, such as an invoice's PDF: open it over the page, or download it. */
 export function KinDocFileCard(props: {
   readonly environmentId: EnvironmentId;
   readonly file: KinDocFile;
@@ -1032,15 +1087,7 @@ export function KinDocFileCard(props: {
         <span className="text-xs text-muted-foreground tabular-nums">{kinDocFileLine(file)}</span>
       </span>
       <span className="flex gap-2">
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={href === null}
-          render={href === null ? undefined : <a href={href} download={file.name} />}
-        >
-          <DownloadIcon />
-          Download
-        </Button>
+        <KinPdfButtons environmentId={props.environmentId} file={file} />
       </span>
     </div>
   );

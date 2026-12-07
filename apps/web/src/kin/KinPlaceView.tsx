@@ -111,6 +111,7 @@ import { KinWorkNotice, KinWorkRowSkeletons, KinLoadFailed } from "./KinWorkPart
 import { KinWorkProjectPage } from "./KinWorkProjects";
 import { KinWorkTaskList } from "./KinWorkTasks";
 import { kinClient, retryKinAccess } from "./kinClient";
+import { openKinDoc } from "./KinFilePreview";
 import {
   KIN_PLACE_PATH,
   kinRecordOf,
@@ -520,8 +521,11 @@ export function KinPlaceView({
     },
     party: (key: KinRecordKey) => onGo(place, { party: key }, stack),
     project: (key: KinRecordKey) => onGo(place, { project: key }, stack),
+    // A doc made into a file (an invoice's PDF) opens over the page; a doc of words opens as one.
     doc: (doc: KinRecordKey, section?: string) =>
-      onGo(place, section === undefined ? { doc } : { doc, section }, stack),
+      section === undefined
+        ? void openKinDoc(props, doc, () => onGo(place, { doc }, stack))
+        : onGo(place, { doc, section }, stack),
     task: (key: KinRecordKey | null) => onOpenKey(key, stack),
   });
   const fromList = opens(false);

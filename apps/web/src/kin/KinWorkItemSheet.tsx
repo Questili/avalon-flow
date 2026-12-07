@@ -1,4 +1,5 @@
 import { weekStartsOn } from "../timestampFormat";
+import { openKinDoc } from "./KinFilePreview";
 import { useKinOpensClients, useKinOwnerLevel } from "./useKinOwnerLevel";
 import { KIN_DOCS } from "@t3tools/client-runtime/kin/kinDocs";
 import { useAtomValue } from "@effect/atom-react";
@@ -1541,10 +1542,13 @@ export function KinWorkLinks(
       parentsShown
       named={named}
       // A task or list entry opens on this panel; a doc, client or project has its own page.
+      // A doc made into a file (an invoice's PDF) opens over the panel.
       onOpen={(to) =>
         to._tag === "record" && (to.kind === "task" || to.kind === "entry")
           ? props.onOpenKey(to.key)
-          : void openDestination(navigate, props, to)
+          : to._tag === "record" && to.kind === "doc"
+            ? void openKinDoc(props, to.key, () => void openDestination(navigate, props, to))
+            : void openDestination(navigate, props, to)
       }
     >
       {rest.length === 0 && props.addLink !== true ? null : (

@@ -126,8 +126,9 @@ import {
   type KinSendTry,
   type KinWidget,
 } from "@t3tools/contracts";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import ChatMarkdown from "../components/ChatMarkdown";
+import { openKinDoc } from "./KinFilePreview";
 import type { KinPlaceSearch } from "./kinPlaces";
 import { AsyncResult } from "effect/reactivity";
 import { FileTextIcon } from "lucide-react";
@@ -438,6 +439,7 @@ function KinDocCard(props: {
 }) {
   const { doc } = props;
   const draft = kinDocCardDraft(doc, props.ownerLevel, props.readOnly);
+  const navigate = useNavigate();
   const sendUp = useAtomCommand(kinClient.docSendUp, { reportFailure: false });
   const readVersion = useAtomCommand(kinClient.docVersion, { reportFailure: false });
   const [sending, setSending] = useState(false);
@@ -552,6 +554,21 @@ function KinDocCard(props: {
                   ? { doc: doc.key }
                   : { doc: doc.key, v: draft.long.version, card: doc.widgetId }
               }
+              onClick={(event) => {
+                // A made file (an invoice's PDF) opens over the chat; a draft's words go to Docs.
+                if (draft !== null || event.metaKey || event.ctrlKey || event.shiftKey) return;
+                event.preventDefault();
+                void openKinDoc(
+                  props,
+                  KinRecordKey.make(doc.key),
+                  () =>
+                    void navigate({
+                      to: "/kin/$environmentId/$orgId/docs",
+                      params,
+                      search: { doc: doc.key },
+                    }),
+                );
+              }}
             />
           }
         >
