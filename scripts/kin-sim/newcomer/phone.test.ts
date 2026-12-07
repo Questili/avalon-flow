@@ -63,6 +63,26 @@ it("scales Android points to input pixels, gives scroll a gesture inset, and use
   ]);
 });
 
+it("starts a long Android scroll above the gesture bar when no navigation node is reported", () => {
+  const edgeToEdge = {
+    ...android,
+    nodes: android.nodes.filter(
+      (node: { systemBar?: string; kind?: string }) =>
+        node.systemBar !== "navigation" && node.kind !== "keyboard",
+    ),
+  };
+  const input = { command: "scroll" as const, args: [200, 600, 1500] as Args };
+  const [swipe] = phoneAction(
+    input,
+    commandPoint(input),
+    phoneGeometry("android", edgeToEdge, edgeToEdge.viewport),
+    { platform: "android", app: testApp, launchUrl, metroPort: 18673, eraseScript: "/tmp/e.yaml" },
+    edgeToEdge,
+  );
+  const density = android.androidSnapshot.pixelDensity;
+  expect(Number(swipe?.[2])).toBeLessThanOrEqual(android.viewport.height - 48 * density);
+});
+
 it("journals a recorded iPhone control and Android's actionable parent in logical points", () => {
   expect(phoneTarget(ios, "ios", ios.viewport, { x: 68, y: 815 })).toMatchObject({
     role: "button",
