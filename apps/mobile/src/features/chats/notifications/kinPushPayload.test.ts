@@ -220,7 +220,7 @@ describe("kinNotificationRoute", () => {
       [chatLink, "/kin/env-1/kin-default/deals/DL-2"],
     ],
     [
-      "a set, to Tasks",
+      "a set, to those tasks on Tasks",
       {
         kin: 1,
         orgId: "kin-default",
@@ -229,12 +229,12 @@ describe("kinNotificationRoute", () => {
           _tag: "set",
           title: "Zoya commented on 2 tasks",
           records: [
-            { recordKind: "task", key: "W-1" },
-            { recordKind: "task", key: "W-2" },
+            { recordKind: "task", key: "W-9", commentIds: ["cmt_a"] },
+            { recordKind: "task", key: "W-2", commentIds: ["cmt_b", "cmt_c"] },
           ],
         },
       },
-      "/kin/env-1/kin-default/work",
+      "/kin/env-1/kin-default/work?keys=W-9%2CW-2&comments=cmt_a%2Ccmt_b%2Ccmt_c&title=Zoya%20commented%20on%202%20tasks",
     ],
     [
       "a new device, to Your devices",

@@ -4,7 +4,7 @@ import {
   KinMessageId,
   KinPersonId,
   KinPushLanding,
-  type KinRecordKey,
+  KinRecordKey,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -134,3 +134,67 @@ export function kinPushPlace(input: {
   }
   return kinNotificationDestination(input);
 }
+
+/** A set as it rides in a link: its keys and named comments, comma-joined, and its title. */
+export type KinTaskSetParams = {
+  readonly keys?: string | undefined;
+  readonly comments?: string | undefined;
+  readonly title?: string | undefined;
+};
+
+export interface KinTaskSet {
+  readonly title: string;
+  readonly keys: ReadonlyArray<KinRecordKey>;
+  /** The comments the notice was about, on any of the set's records. */
+  readonly commentIds: ReadonlySet<string>;
+}
+
+const decodeKey = Schema.decodeUnknownOption(KinRecordKey);
+
+/** The link parameters that open "these N" on the Tasks place; the keys in the notice's order. */
+export const kinTaskSetParams = (set: Extract<KinPushPlace, { _tag: "set" }>) => ({
+  keys: set.records.map((one) => one.key).join(","),
+  comments: set.records.flatMap((one) => one.commentIds).join(","),
+  title: set.title,
+});
+
+/** "These N" from a link, or null when it names none this build can read. At most 50 keys. */
+export function kinTaskSetFromParams(params: KinTaskSetParams): KinTaskSet | null {
+  const keys = [
+    ...new Set(
+      (params.keys ?? "")
+        .split(",")
+        .flatMap((one) => Option.toArray(decodeKey(one.trim())))
+        .slice(0, 50),
+    ),
+  ];
+  if (keys.length === 0) return null;
+  const title = params.title?.trim() ?? "";
+  return {
+    title: title === "" ? KIN_TASK_SET.fallbackTitle(keys.length) : title,
+    keys,
+    commentIds: new Set(
+      (params.comments ?? "")
+        .split(",")
+        .map((one) => one.trim())
+        .filter((one) => one !== ""),
+    ),
+  };
+}
+
+/** The comments to show under one of the set's records: those the notice named, oldest first. */
+export const kinTaskSetComments = <C extends { readonly commentId: string }>(
+  set: KinTaskSet,
+  comments: ReadonlyArray<C> | undefined,
+): ReadonlyArray<C> => (comments ?? []).filter((one) => set.commentIds.has(one.commentId));
+
+export const KIN_TASK_SET = {
+  fallbackTitle: (count: number) => (count === 1 ? "1 task" : `${count} tasks`),
+  showAll: "Show all tasks",
+  showAllHint: "Clears this list and shows every task",
+  gone: (key: string) => `${key} isn't shared with you any more`,
+  failed: (key: string) => `Couldn't load ${key}`,
+  loading: (key: string) => `Loading ${key}`,
+  /** A comment of files only: the task shows them. */
+  moreComments: "Open it to see the files",
+};

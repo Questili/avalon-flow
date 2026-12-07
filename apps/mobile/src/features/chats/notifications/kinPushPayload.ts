@@ -18,7 +18,7 @@ import {
   kinChoiceFailureNotice,
 } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 import { kinActionFailureNotice } from "@t3tools/client-runtime/kin/kinDeferralPresentation";
-import { kinPushPlace } from "@t3tools/client-runtime/kin/kinPushLanding";
+import { kinPushPlace, kinTaskSetParams } from "@t3tools/client-runtime/kin/kinPushLanding";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -80,6 +80,10 @@ const decodeSegment = (segment: string): string | null => {
 
 const kinPath = (environmentId: string, orgId: string, ...rest: ReadonlyArray<string>) =>
   `/kin/${[environmentId, orgId, ...rest].map(encodeURIComponent).join("/")}`;
+const kinQuery = (params: Readonly<Record<string, string>>) =>
+  Object.entries(params)
+    .map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
+    .join("&");
 const kinChatPath = (environmentId: string, orgId: string, chatId: string) =>
   kinPath(environmentId, orgId, "chats", chatId);
 const RECORD_SCREEN = {
@@ -128,8 +132,9 @@ function landing(
       ];
     }
     case "tasks":
-    case "set":
       return [...under, at("work")];
+    case "set":
+      return [...under, `${at("work")}?${kinQuery(kinTaskSetParams(place))}`];
     case "device":
       return [at("people", place.personId, "devices")];
     case "record": {

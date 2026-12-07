@@ -1,7 +1,12 @@
 import { KinChatId, KinMessageId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinPushPlace } from "./kinPushLanding.ts";
+import {
+  kinPushPlace,
+  kinTaskSetComments,
+  kinTaskSetFromParams,
+  kinTaskSetParams,
+} from "./kinPushLanding.ts";
 
 const chatId = KinChatId.make("chat_team");
 const noticeChat = KinChatId.make("chat_notice");
@@ -167,5 +172,45 @@ describe("kinPushPlace", () => {
       _tag: "tasks",
       chatId,
     });
+  });
+});
+
+describe("kinTaskSetFromParams", () => {
+  it("round-trips a set through its link, in order", () => {
+    const place = kinPushPlace({
+      chatId: undefined,
+      subject: undefined,
+      landing: {
+        _tag: "set",
+        title: "Zoya commented on 2 tasks",
+        records: [record("W-9", ["cmt_a"]), record("W-2", ["cmt_b"])],
+      },
+    });
+    if (place?._tag !== "set") throw new Error("expected a set");
+    const set = kinTaskSetFromParams(kinTaskSetParams(place));
+    expect(set?.title).toBe("Zoya commented on 2 tasks");
+    expect(set?.keys).toEqual(["W-9", "W-2"]);
+    expect([...(set?.commentIds ?? [])]).toEqual(["cmt_a", "cmt_b"]);
+  });
+
+  it("drops keys it can't read and repeats, and names an untitled set by its count", () => {
+    expect(kinTaskSetFromParams({ keys: "W-1,../x,W-1,W-3" })).toEqual({
+      title: "2 tasks",
+      keys: ["W-1", "W-3"],
+      commentIds: new Set(),
+    });
+  });
+
+  it("is nothing without a readable key, so Tasks opens whole", () => {
+    expect(kinTaskSetFromParams({})).toBeNull();
+    expect(kinTaskSetFromParams({ keys: "nope", title: "x" })).toBeNull();
+  });
+
+  it("shows under a record only the comments the notice named", () => {
+    const set = kinTaskSetFromParams({ keys: "W-1", comments: "c2" });
+    if (set === null) throw new Error("expected a set");
+    expect(
+      kinTaskSetComments(set, [{ commentId: "c1" }, { commentId: "c2" }]).map((c) => c.commentId),
+    ).toEqual(["c2"]);
   });
 });

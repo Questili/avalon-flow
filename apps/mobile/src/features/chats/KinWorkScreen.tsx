@@ -1,4 +1,9 @@
 import { kinTasksNarrowedTo } from "@t3tools/client-runtime/kin/kinTasksList";
+import {
+  kinTaskSetFromParams,
+  type KinTaskSet,
+  type KinTaskSetParams,
+} from "@t3tools/client-runtime/kin/kinPushLanding";
 import { kinDocsUnderOf } from "@t3tools/client-runtime/kin/kinDocs";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -37,6 +42,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { KinDocsList } from "./KinDocsList";
 import { KinFilesEntry } from "./KinFilesScreen";
 import { KinTasksList } from "./KinTasksList";
+import { KinWorkScreenSet } from "./KinWorkScreenSet";
 import { KinClientsList } from "./KinWorkLists";
 import { KinMoneyArea } from "./KinWorkMoney";
 import { KinListBanner } from "./components/KinListBanner";
@@ -213,7 +219,8 @@ export function KinWorkEntryRow(props: { readonly summary: string; readonly onPr
 }
 
 /** A place of Work as a page, from a link or over coding threads. */
-export function KinWorkScreen({ route }: StaticScreenProps<KinWorkParams>) {
+export function KinWorkScreen({ route }: StaticScreenProps<KinWorkParams & KinTaskSetParams>) {
+  const navigation = useNavigation();
   const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
   const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
   if (environmentId === null || orgId === null) {
@@ -248,6 +255,11 @@ export function KinWorkScreen({ route }: StaticScreenProps<KinWorkParams>) {
       project={kinWorkRefParam(route.params.project, route.params.projectName)}
       person={Option.getOrNull(decodePerson(route.params.person))}
       view={kinWorkViewParam(route.params.view)}
+      set={kinTaskSetFromParams(route.params)}
+      // In place, so Back still leaves Tasks for where the notification found the person.
+      onShowAll={() =>
+        navigation.setParams({ keys: undefined, comments: undefined, title: undefined } as never)
+      }
     />
   );
 }
@@ -286,6 +298,9 @@ export function KinPlace(
     readonly person?: KinPersonId | null;
     /** Tasks' view to start on. */
     readonly view?: KinWorkViewId | undefined;
+    /** "These N" a notification named, shown alone until Show all tasks. */
+    readonly set?: KinTaskSet | null;
+    readonly onShowAll?: () => void;
   },
 ) {
   const target = { environmentId: props.environmentId, orgId: props.orgId };
@@ -337,6 +352,16 @@ export function KinPlace(
     if (place.place === "clients")
       return <KinClientsList {...shared} projects={place.projects} party={props.party} />;
     if (place.place === "money") return <KinMoneyArea {...shared} />;
+    if (props.set != null && props.onShowAll !== undefined)
+      return (
+        <KinWorkScreenSet
+          {...target}
+          set={props.set}
+          title={title}
+          directory={directory}
+          onShowAll={props.onShowAll}
+        />
+      );
     return (
       <KinTasksList
         {...shared}
