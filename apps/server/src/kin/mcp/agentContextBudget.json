@@ -113,7 +113,7 @@
       "schema": 422
     },
     "kin_ask": {
-      "desc": 721,
+      "desc": 793,
       "schema": 757
     },
     "kin_cancel": {

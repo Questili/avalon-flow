@@ -267,6 +267,28 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "private-values",
+    "name": "An agent asks the owner for a password on T3's private card",
+    "web": [
+      "home",
+      "chat",
+      "card:Secret request"
+    ],
+    "phone": [
+      "tab:chats",
+      "KinChat",
+      "card:Secret request"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "none",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "T3's own request_secret and its card, drawn in the owner's own chat with the agent and waiting on them (so it rings). Refused in a group, a task's chat or a teammate's chat, and not given to delegated tasks. The value goes to T3's secret store; the chat, the card's state, the push and every record hold only what was asked and whether it was answered.",
+    "form": false
+  },
+  {
     "id": "open-questions",
     "name": "An agent's question with its default and day, asked once",
     "web": [

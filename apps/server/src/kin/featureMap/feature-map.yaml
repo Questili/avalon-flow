@@ -190,6 +190,26 @@ features:
       - packages/client-runtime/src/kin/kinInboxModel.test.ts
       - apps/server/src/kin/questions/openQuestions.test.ts
 
+  - id: private-values
+    name: An agent asks the owner for a password on T3's private card
+    tab: chats
+    web: [home, chat, card:Secret request]
+    phone: [tab:chats, KinChat, card:Secret request]
+    roles: { owner: both, co_owner: none, lead: none, member: none }
+    tools: [request_secret]
+    note: >-
+      T3's own request_secret and its card, drawn in the owner's own chat with the agent and
+      waiting on them (so it rings). Refused in a group, a task's chat or a teammate's chat, and
+      not given to delegated tasks. The value goes to T3's secret store; the chat, the card's state,
+      the push and every record hold only what was asked and whether it was answered.
+    proof:
+      - apps/server/src/kin/lead/secretRequestGate.test.ts
+      - apps/server/src/kin/reply/KinReplyBridge.test.ts
+      - apps/server/src/kin/push/KinPushSender.test.ts
+      - packages/client-runtime/src/kin/kinCardPresentation.test.ts
+      - apps/web/src/kin/KinCards.browser.test.tsx
+      - apps/mobile/src/features/chats/widgets/KinChoiceCard.test.tsx
+
   - id: open-questions
     name: An agent's question with its default and day, asked once
     tab: chats
