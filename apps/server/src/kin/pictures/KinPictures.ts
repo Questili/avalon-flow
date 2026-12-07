@@ -1,6 +1,8 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- a pure, synchronous digest; Digest would add a service.
 import * as NodeCrypto from "node:crypto";
 
+import { agentWorkLimits } from "../agentWorkLimits.ts";
+
 import {
   KIN_PICTURES_PROPOSED_LIMIT,
   formatKinPicturesDay,
@@ -340,6 +342,7 @@ const make = Effect.fn("KinPictures.make")(function* (vendor: KinImageVendor) {
       usedThisMonth: yield* used(orgId, month),
       unclearThisMonth: yield* unclear(orgId, month),
       resetsOn,
+      limitsOn: yield* agentWorkLimits,
     } satisfies KinPicturesView;
   });
 
@@ -412,7 +415,7 @@ const make = Effect.fn("KinPictures.make")(function* (vendor: KinImageVendor) {
         if (people.length === 0) return yield* notFound("No such person here.");
       }
       const settings = yield* settingsOf(request.orgId);
-      const limit = settings?.monthlyLimit ?? null;
+      const limit = (yield* agentWorkLimits) ? (settings?.monthlyLimit ?? null) : null;
       const countId =
         request.retryKey === undefined
           ? `pic_${NodeCrypto.randomBytes(10).toString("hex")}`
@@ -434,8 +437,10 @@ const make = Effect.fn("KinPictures.make")(function* (vendor: KinImageVendor) {
         if (made === undefined || Option.isNone(made)) return yield* stillMaking;
         return { _tag: "done" as const, made: made.value };
       }
-      const before = yield* used(request.orgId, month);
-      const take = limit === null ? request.count : Math.min(request.count, limit - before);
+      const take =
+        limit === null
+          ? request.count
+          : Math.min(request.count, limit - (yield* used(request.orgId, month)));
       if (take <= 0)
         return {
           _tag: "full" as const,
@@ -490,6 +495,7 @@ const make = Effect.fn("KinPictures.make")(function* (vendor: KinImageVendor) {
     held: { readonly month: string; readonly resetsOn: string },
   ) {
     yield* Effect.gen(function* () {
+      if (!(yield* agentWorkLimits)) return;
       const limit = (yield* settingsOf(orgId))?.monthlyLimit ?? null;
       if (limit === null) return;
       const [row] = yield* sql<{ settled: number | null }>`SELECT SUM(count) AS settled

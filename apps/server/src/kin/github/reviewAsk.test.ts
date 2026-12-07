@@ -232,6 +232,7 @@ const harness = (config: Record<string, unknown> = {}, options: { readonly app?:
           KIN_MEMORY_REPOSITORIES: JSON.stringify([
             { orgId: "kin-memory-org", repoUrl: `https://github.com/${MEMORY}.git` },
           ]),
+          KIN_AGENT_WORK_LIMITS: true,
           ...config,
         }),
       ),
@@ -1020,34 +1021,40 @@ it("a missing GitHub username points to the owner level, never the asker's own s
 
 // Each review queued is a turn of the asker's: the daily limit holds per pull request, as
 // ChatWake holds it per message, and never for the owner or a co-owner.
-it.effect("the daily limit holds per pull request, and never for a co-owner", () => {
-  const { github, layer } = harness({ KIN_TEAMMATE_DAILY_TURNS: 3 });
-  return Effect.gen(function* () {
-    for (const author of ["dev-gh", "arjun-gh"])
-      for (let index = 0; index < 3; index++)
-        github.openItem({
-          repo: APP,
-          pull: true,
-          author,
-          association: "MEMBER",
-          title: `${author} change ${index}`,
-        });
-    const { review, ask, directOf, groupOf, sql, orgId } = yield* ambermill(github);
-    yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json)
+it.effect.each([true, false])(
+  "asked reviews use the teammate cap only when enabled = %s",
+  (limited) => {
+    const { github, layer } = harness({
+      KIN_TEAMMATE_DAILY_TURNS: 3,
+      KIN_AGENT_WORK_LIMITS: limited,
+    });
+    return Effect.gen(function* () {
+      for (const author of ["dev-gh", "arjun-gh"])
+        for (let index = 0; index < 3; index++)
+          github.openItem({
+            repo: APP,
+            pull: true,
+            author,
+            association: "MEMBER",
+            title: `${author} change ${index}`,
+          });
+      const { review, ask, directOf, groupOf, sql, orgId } = yield* ambermill(github);
+      yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json)
       VALUES (${orgId}, ${JSON.stringify({ leadUnits: 1000, workerUnits: 1000 })})`;
-    // His message is one turn; two reviews make three, and the third PR is past the limit.
-    yield* ask("dev", yield* groupOf("dev", "meera"), "Review my PRs");
-    assert.deepStrictEqual(
-      outcomes((yield* review({})).value).map(([, outcome]) => outcome),
-      ["queued", "queued", ASK_REFUSAL.limit("Dev Malhotra")],
-    );
-    yield* ask("arjun", yield* directOf("arjun"), "Review my PRs");
-    assert.deepStrictEqual(
-      outcomes((yield* review({})).value).map(([, outcome]) => outcome),
-      ["queued", "queued", "queued"],
-    );
-  }).pipe(Effect.provide(layer));
-});
+      // His message is one turn; two reviews make three, and the third PR is past the limit.
+      yield* ask("dev", yield* groupOf("dev", "meera"), "Review my PRs");
+      assert.deepStrictEqual(
+        outcomes((yield* review({})).value).map(([, outcome]) => outcome),
+        ["queued", "queued", limited ? ASK_REFUSAL.limit("Dev Malhotra") : "queued"],
+      );
+      yield* ask("arjun", yield* directOf("arjun"), "Review my PRs");
+      assert.deepStrictEqual(
+        outcomes((yield* review({})).value).map(([, outcome]) => outcome),
+        ["queued", "queued", "queued"],
+      );
+    }).pipe(Effect.provide(layer));
+  },
+);
 
 it.effect(
   "the watch and an ask hold one review per head, whichever comes first; a cap's hour ends",

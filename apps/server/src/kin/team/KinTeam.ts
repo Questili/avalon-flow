@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import {
   KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
@@ -737,6 +738,7 @@ const make = Effect.gen(function* () {
 
   /** Spent by Team-room turns today, against the daily lead limit when the owner set one. */
   const overShare = Effect.fn("KinTeam.overShare")(function* (orgId: KinOrgId, since: number) {
+    if (!(yield* agentWorkLimits)) return false;
     const [limit] = yield* sql<{ lead: number | null }>`SELECT
         json_extract(limits_json, '$.leadUnits') AS lead FROM kin_budget_limits
       WHERE org_id = ${orgId}`.pipe(Effect.orElseSucceed(() => []));
@@ -774,12 +776,15 @@ const make = Effect.gen(function* () {
         COALESCE(SUM(CASE WHEN origin = 'agent' AND created_at >= ${since} THEN 1 ELSE 0 END), 0) AS today,
         COALESCE(SUM(CASE WHEN origin = 'agent' AND final = 0 THEN 1 ELSE 0 END), 0) AS "openNow"
       FROM kin_discussions WHERE org_id = ${orgId}`;
-    const refusal = Turns.openRefusal({
-      byOwner: input.byOwner,
-      agentStartedToday: counts?.today ?? 0,
-      openNow: counts?.openNow ?? 0,
-      overShare: yield* overShare(orgId, since),
-    });
+    const refusal = Turns.openRefusal(
+      {
+        byOwner: input.byOwner,
+        agentStartedToday: counts?.today ?? 0,
+        openNow: counts?.openNow ?? 0,
+        overShare: yield* overShare(orgId, since),
+      },
+      yield* agentWorkLimits,
+    );
     if (refusal !== null) return yield* refuse(`${refusal} Work it out in your own lane.`);
     const [again] = yield* sql<{ discussionId: string }>`SELECT discussion_id AS "discussionId"
       FROM kin_discussions WHERE org_id = ${orgId} AND open_key = ${input.key}`.pipe(
@@ -880,7 +885,7 @@ const make = Effect.gen(function* () {
             yield* owedClients(ctx.orgId),
           ),
         };
-        const next = Turns.afterSay(d, said);
+        const next = Turns.afterSay(d, said, yield* agentWorkLimits);
         yield* settle(ctx.orgId, row, next, {
           said: true,
           lastAt: now,
@@ -973,12 +978,15 @@ const make = Effect.gen(function* () {
         if (plain !== undefined || busy !== undefined) return false;
         const chair = (yield* chairOf(orgId, all)) ?? first;
         const decider = named.find((agent) => agent.agentId === chair.agentId) ?? first;
-        const d = Turns.askedByPerson({
-          first: first.agentId,
-          asked: named.map((agent) => agent.agentId),
-          decider: decider.agentId,
-          chair: chair.agentId,
-        });
+        const d = Turns.askedByPerson(
+          {
+            first: first.agentId,
+            asked: named.map((agent) => agent.agentId),
+            decider: decider.agentId,
+            chair: chair.agentId,
+          },
+          yield* agentWorkLimits,
+        );
         const question = oneLine(stored.body);
         const { row } = yield* create({
           orgId,
@@ -1070,7 +1078,7 @@ const make = Effect.gen(function* () {
           recordWakeup: true,
         });
         const now = yield* Clock.currentTimeMillis;
-        const next = Turns.afterSay(row.d, said);
+        const next = Turns.afterSay(row.d, said, yield* agentWorkLimits);
         const outside = yield* outsideStamp(ctx).pipe(access);
         yield* settle(ctx.orgId, row, next, {
           said: true,
@@ -1144,7 +1152,7 @@ const make = Effect.gen(function* () {
             Effect.gen(function* () {
               const row = yield* read(input.orgId, discussionId);
               if (row === undefined || row.d.final) return;
-              const next = Turns.afterUnits(row.d, share);
+              const next = Turns.afterUnits(row.d, share, yield* agentWorkLimits);
               yield* settle(input.orgId, row, next);
             }),
           );
@@ -1223,7 +1231,7 @@ const make = Effect.gen(function* () {
           Effect.gen(function* () {
             const row = yield* read(found.orgId, found.discussionId);
             if (row === undefined || row.d.final) return;
-            if (now - row.lastAt >= Turns.TEAM_IDLE_MS)
+            if ((yield* agentWorkLimits) && now - row.lastAt >= Turns.TEAM_IDLE_MS)
               return yield* settle(found.orgId, row, Turns.afterIdle(row.d), { lastAt: now });
             if (
               row.turn !== null &&

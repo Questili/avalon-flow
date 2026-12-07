@@ -1,4 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { makeKinLimitsOffHooks } from "@t3tools/client-runtime/kin/react/kinLimitsOffHooks";
+import { useMessages } from "gt-react";
 import {
   createKinPicturesActions,
   KIN_PICTURES_COPY as COPY,
@@ -22,12 +24,16 @@ import {
   KinSettingsFormDialog,
 } from "./settings/KinSettingsControls";
 import {
+  KinSettingsLines,
   KinSettingsLoadFailed,
   KinSettingsLoading,
   KinSettingsRow,
   KinSettingsSection,
 } from "./settings/KinSettingsLayout";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
+import { kinHookApp } from "./kinHookApp";
+
+const { useKinLimitsOffLines } = makeKinLimitsOffHooks(kinHookApp);
 
 const NONE = "none";
 const toValue = (limit: number | null) => (limit === null ? NONE : String(limit));
@@ -99,6 +105,7 @@ function PicturesSection(props: {
   const [disconnecting, setDisconnecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const offLines = useKinLimitsOffLines(environmentId, useMessages());
   const rows = view === null ? null : kinPicturesRows(view);
 
   const run = async (sent: Promise<KinPicturesOutcome>) => {
@@ -114,7 +121,7 @@ function PicturesSection(props: {
     <>
       <KinSettingsSection
         title={COPY.title}
-        description={COPY.intro}
+        description={rows?.intro ?? COPY.intro}
         problem={open === null ? problem : null}
       >
         {rows === null ? (
@@ -134,17 +141,25 @@ function PicturesSection(props: {
                 setOpen("key");
               }}
             />
-            <KinSettingsRow
-              title={COPY.limitLabel}
-              detail={rows.usage}
-              control={
-                <LimitChoice
-                  value={rows.limit}
-                  disabled={busy}
-                  onChange={(limit) => void run(actions.setLimit(limit))}
-                />
-              }
-            />
+            {rows.limitsOn ? (
+              <KinSettingsRow
+                title={COPY.limitLabel}
+                detail={rows.usage}
+                control={
+                  <LimitChoice
+                    value={rows.limit}
+                    disabled={busy}
+                    onChange={(limit) => void run(actions.setLimit(limit))}
+                  />
+                }
+              />
+            ) : (
+              <KinSettingsRow
+                title={COPY.limitLabel}
+                wrap
+                detail={<KinSettingsLines lines={[...offLines, rows.usage]} />}
+              />
+            )}
           </>
         ) : (
           <KinSettingsRow
@@ -272,7 +287,7 @@ function KeyDialog(props: {
           />
         )}
       </KinSettingsField>
-      {props.replacing ? null : (
+      {props.replacing || !rows.limitsOn ? null : (
         <KinSettingsField label={COPY.limitLabel}>
           {() => <LimitChoice value={limit} disabled={props.busy} onChange={setLimit} />}
         </KinSettingsField>

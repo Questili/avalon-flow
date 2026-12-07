@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFS from "node:fs";
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
@@ -2287,7 +2288,61 @@ describe("KinChatService", () => {
             .pipe(Effect.flip),
           { reason: "not_found" },
         );
-      }).pipe(Effect.provide(layer)),
+      }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
+  );
+
+  it.effect.each([false, true])("wake-up post count and character caps enabled = %s", (limited) =>
+    Effect.gen(function* () {
+      const { service, person, agent, chat } = yield* seed(false);
+      yield* startAgentWakeup({
+        orgId: person.orgId,
+        agentId: agent.agentId,
+        threadId: agent.threadId,
+      });
+      for (let i = 0; i < 8; i++)
+        yield* service.send(agent, {
+          chatId: chat.chatId,
+          clientMessageId: `wake-post-${i}`,
+          body: `Post ${i}`,
+          intent: "evidence",
+        });
+      const ninth = yield* Effect.result(
+        service.send(agent, {
+          chatId: chat.chatId,
+          clientMessageId: "wake-post-8",
+          body: "Post 8",
+          intent: "evidence",
+        }),
+      );
+      assert.strictEqual(ninth._tag, limited ? "Failure" : "Success");
+      if (limited && ninth._tag === "Failure") assert.include(ninth.failure, { reason: "limit" });
+
+      // Fresh wake-up for character cap (32,000 chars across posts).
+      yield* startAgentWakeup({
+        orgId: person.orgId,
+        agentId: agent.agentId,
+        threadId: agent.threadId,
+      });
+      const big = "a".repeat(12_000);
+      for (let i = 0; i < 2; i++)
+        yield* service.send(agent, {
+          chatId: chat.chatId,
+          clientMessageId: `wake-big-${i}`,
+          body: big,
+          intent: "evidence",
+        });
+      const thirdBig = yield* Effect.result(
+        service.send(agent, {
+          chatId: chat.chatId,
+          clientMessageId: "wake-big-2",
+          body: big,
+          intent: "evidence",
+        }),
+      );
+      assert.strictEqual(thirdBig._tag, limited ? "Failure" : "Success");
+      if (limited && thirdBig._tag === "Failure")
+        assert.include(thirdBig.failure, { reason: "limit" });
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
   );
 
   it.effect("feedback on questions and replies starts no reaction turn", () =>

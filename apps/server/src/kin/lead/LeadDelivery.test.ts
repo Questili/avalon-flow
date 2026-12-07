@@ -1,3 +1,5 @@
+import * as TestClock from "effect/testing/TestClock";
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as Chat from "../chat/KinChatService.ts";
 
 import { assert, it } from "@effect/vitest";
@@ -47,6 +49,8 @@ const deliveryCases = [
   "card_tap_retry",
   "card_tap_retry_twice",
   "card_tap_refused_retry",
+  "deadline_enabled",
+  "deadline_disabled",
 ] as const;
 
 it.effect.each(deliveryCases)(
@@ -77,6 +81,35 @@ it.effect.each(deliveryCases)(
         VALUES ('wake', ${orgId}, ${agentId}, 'thread', 'test', 0, 0, 'completed', '["event"]')`;
       yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
         VALUES (${eventId}, ${orgId}, ${agentId}, 'deferral.due', 'P1', '{}', 0, 0, 'done', 'wake')`;
+      if (kind === "deadline_enabled" || kind === "deadline_disabled") {
+        const limited = kind === "deadline_enabled";
+        yield* sql`UPDATE kin_events SET state = 'queued', wakeup_id = NULL WHERE event_id = ${eventId}`;
+        yield* delivery.track({
+          orgId,
+          eventId,
+          kind: "reminder",
+          agentId,
+          chatId,
+          widget: {
+            widgetId,
+            type: "kin_reminder",
+            state: { itemId: "report", title: "Daily report", dueAt: at, status: "due" },
+          },
+          fallbackBody: "The report is due.",
+          deadlineAt: 60_000,
+        });
+        yield* TestClock.setTime(60_001);
+        yield* delivery.settle(orgId).pipe(withWorkLimitsForTest(limited));
+        assert.deepStrictEqual(
+          yield* sql`SELECT state FROM kin_events WHERE event_id = ${eventId}`,
+          [{ state: "expired" }],
+        );
+        assert.deepStrictEqual(
+          yield* sql`SELECT body FROM kin_messages WHERE chat_id = ${chatId} AND widget_id = ${widgetId}`,
+          [{ body: "The report is due." }],
+        );
+        return;
+      }
       if (kind !== "reminder" && kind !== "scheduled_task") {
         yield* sql`INSERT INTO kin_chat_members
           (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)

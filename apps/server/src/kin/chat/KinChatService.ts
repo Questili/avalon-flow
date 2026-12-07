@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
 import { capText } from "../text.ts";
@@ -3019,8 +3020,9 @@ const make = Effect.gen(function* () {
         threadId: identity.threadId,
       });
       if (
-        used.messages >= KIN_WAKEUP_MESSAGE_LIMIT ||
-        used.chars + request.body.length > KIN_WAKEUP_CHAR_LIMIT
+        (yield* agentWorkLimits) &&
+        (used.messages >= KIN_WAKEUP_MESSAGE_LIMIT ||
+          used.chars + request.body.length > KIN_WAKEUP_CHAR_LIMIT)
       )
         return yield* new KinChatError({
           reason: "limit",
@@ -3116,6 +3118,23 @@ const make = Effect.gen(function* () {
       return widget.value;
     }
     const chat = yield* requireRecord(repo.getChat(member));
+    if (chat.kind === "direct") {
+      const used = yield* repo.wakeupPosts({
+        orgId: identity.orgId,
+        chatId: input.chatId,
+        agentId: identity.agentId,
+        threadId: identity.threadId,
+      });
+      if (
+        (yield* agentWorkLimits) &&
+        input.askPersonId === undefined &&
+        used.messages >= KIN_WAKEUP_MESSAGE_LIMIT
+      )
+        return yield* new KinChatError({
+          reason: "limit",
+          message: "This wake-up has posted all it may in this chat.",
+        });
+    }
     // Kin's own post is a notice the owner waits on: it never spends the running turn's grant.
     const authorization =
       identity.hostPosted === true
@@ -3330,6 +3349,19 @@ const make = Effect.gen(function* () {
     });
     if (Option.isSome(existing)) return existing.value.attachments?.[0]?.id ?? input.attachment.id;
     const chat = yield* requireRecord(repo.getChat(member));
+    if (chat.kind === "direct") {
+      const used = yield* repo.wakeupPosts({
+        orgId: identity.orgId,
+        chatId: input.chatId,
+        agentId: identity.agentId,
+        threadId: identity.threadId,
+      });
+      if ((yield* agentWorkLimits) && used.messages >= KIN_WAKEUP_MESSAGE_LIMIT)
+        return yield* new KinChatError({
+          reason: "limit",
+          message: "This wake-up has posted all it may in this chat.",
+        });
+    }
     const authorization =
       identity.hostPosted === true
         ? { runId: null, owed: true }
@@ -5441,7 +5473,33 @@ const make = Effect.gen(function* () {
           message: `This reply already holds ${KIN_REPLY_PICTURES_MAX} pictures, so nothing was made or counted. Make the next in your next reply.`,
         });
       }
-      return input.clientMessageIds.length;
+      const chat = yield* requireRecord(repo.getChat(member));
+      if (chat.kind !== "direct") return input.clientMessageIds.length;
+      const placedAlready = new Set<string>();
+      for (const id of input.clientMessageIds) {
+        const existing = yield* repo.findClientMessage({
+          orgId: identity.orgId,
+          chatId: input.chatId,
+          memberId: member.memberId,
+          kind: "send",
+          clientId: id,
+        });
+        if (Option.isSome(existing)) placedAlready.add(id);
+      }
+      const used = yield* repo.wakeupPosts({
+        orgId: identity.orgId,
+        chatId: input.chatId,
+        agentId: identity.agentId,
+        threadId: identity.threadId,
+      });
+      const fit = (yield* agentWorkLimits)
+        ? fitting(placedAlready, KIN_WAKEUP_MESSAGE_LIMIT - used.messages)
+        : input.clientMessageIds.length;
+      if (fit > 0 || input.clientMessageIds.length === 0) return fit;
+      return yield* new KinChatError({
+        reason: "limit",
+        message: "This wake-up has posted all it may in this chat, so nothing was made or counted.",
+      });
     }),
     replyCard: Effect.fn("KinChatService.replyCard")(function* (agent, chatId) {
       return agent.wakeupId === undefined

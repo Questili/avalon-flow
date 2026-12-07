@@ -1,4 +1,5 @@
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
 import { assert, it, vi } from "@effect/vitest";
 import {
@@ -596,7 +597,7 @@ it.effect.each(["messages", "characters"] as const)(
         (yield* posted).map((row) => row.body),
         [...earlier, ...reply],
       );
-    }).pipe(Effect.provide(layer)),
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
 it.effect("drops only exact repeated paragraphs across held segments", () =>
@@ -3442,7 +3443,7 @@ it.effect(
         });
       for (const n of [1, 2, 3, 4, 5, 6, 7]) yield* send(n);
       assert.include(yield* send(8).pipe(Effect.flip), { reason: "limit" });
-    }).pipe(Effect.provide(layer)),
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
 it.effect.each([
@@ -4274,7 +4275,7 @@ it.effect.each(["hand-over", "record.changed", "task.finished", "github"] as con
         wake.owed ? [`agent:${reply}`] : [],
       );
       assert.strictEqual(fake.rescues, 0);
-    }).pipe(Effect.provide(layer)),
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
 it.effect("a reply Kin refused is not an answer: the owner sees that none came", () =>
@@ -4446,7 +4447,7 @@ it.effect.each([
       yield* complete;
       assert.strictEqual((yield* posted).at(-1)?.body, reply);
     }
-  }).pipe(Effect.provide(layer)),
+  }).pipe(withWorkLimitsForTest(scenario === "limit"), Effect.provide(layer)),
 );
 
 it.effect("an update refused for a reason Kin didn't give reads the agent's own fallback", () =>

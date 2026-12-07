@@ -1,4 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useGT } from "gt-react";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_BANK_SENDERS as BANK } from "@t3tools/client-runtime/kin/kinBankSenders";
 import { KIN_BILL_SENDERS as BILLS } from "@t3tools/client-runtime/kin/kinBillSenders";
@@ -82,7 +83,12 @@ import { kinClient } from "./kinClient";
 import { kinSettingsAtIn, kinSettingsFindIn } from "./kinSettingsAddress";
 import { KinBankSendersSection } from "./settings/KinBankSendersSection";
 import { KinBillSendersSection } from "./settings/KinBillSendersSection";
+import {
+  KinStatementPasswordsSection,
+  useKinStatementPasswords,
+} from "./settings/KinStatementPasswordsSection";
 import { KinMailRulePage, KinMailRulesBlock } from "./settings/KinMailRules";
+import { KinMailRuleNew } from "./settings/KinMailRuleNew";
 import {
   KinSettingsEmpty,
   KinSettingsLoadFailed,
@@ -110,6 +116,7 @@ type Open =
   | { readonly kind: "mailRules" }
   | { readonly kind: "bank" }
   | { readonly kind: "bills" }
+  | { readonly kind: "statements" }
   | {
       readonly kind: "rule";
       readonly id: string;
@@ -177,6 +184,7 @@ function ConnectionsBody(
     readonly staleSince: number | null;
   },
 ) {
+  const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const { environmentId, orgId, view } = props;
   const stale = props.staleSince !== null;
@@ -288,13 +296,29 @@ function ConnectionsBody(
         <KinGitHubPage environmentId={environmentId} orgId={orgId} />
       </KinSettingsSubpage>
     );
+  const ruleMailboxes = accounts.flatMap((one) =>
+    one.state === "active" && !one.paused
+      ? [{ connectionId: one.connectionId, name: one.accountLabel ?? one.label }]
+      : [],
+  );
   if (open?.kind === "mailRules")
     return (
       <KinSettingsSubpage title={RULES.allTitle} backTo={COPY.title} onBack={back}>
-        <KinSettingsPage purpose={RULES.allDescription}>
+        <KinSettingsPage
+          purpose={RULES.allDescription}
+          action={
+            <KinMailRuleNew
+              environmentId={environmentId}
+              orgId={orgId}
+              size="sm"
+              mailboxes={ruleMailboxes}
+            />
+          }
+        >
           <KinMailRulesBlock
             environmentId={environmentId}
             orgId={orgId}
+            mailboxes={ruleMailboxes}
             mailboxName={(connectionId) => {
               const found = connections.find((one) => one.connectionId === connectionId);
               return found === undefined ? RULES.goneMailbox : (found.accountLabel ?? found.label);
@@ -311,6 +335,14 @@ function ConnectionsBody(
       <KinSettingsSubpage title={BANK.title} backTo={COPY.title} onBack={back}>
         <KinSettingsPage>
           <KinBankSendersSection environmentId={environmentId} orgId={orgId} />
+        </KinSettingsPage>
+      </KinSettingsSubpage>
+    );
+  if (open?.kind === "statements")
+    return (
+      <KinSettingsSubpage title={gt`Statement passwords`} backTo={COPY.title} onBack={back}>
+        <KinSettingsPage>
+          <KinStatementPasswordsSection environmentId={environmentId} orgId={orgId} />
         </KinSettingsPage>
       </KinSettingsSubpage>
     );
@@ -512,9 +544,13 @@ function ConnectionsBody(
  * many wait for an answer. Each shows to whoever its own list shows to, and opens that list.
  */
 function MailWorkSection(
-  props: Target & { readonly onOpen: (kind: "mailRules" | "bank" | "bills") => void },
+  props: Target & {
+    readonly onOpen: (kind: "mailRules" | "bank" | "bills" | "statements") => void;
+  },
 ) {
+  const gt = useGT();
   const { environmentId, orgId } = props;
+  const statements = useKinStatementPasswords(props);
   const rulesPermission = useAtomValue(kinClient.mailRulesList.permissionStateAtom(environmentId));
   const bankPermission = useAtomValue(kinClient.bankSendersList.permissionStateAtom(environmentId));
   const billPermission = useAtomValue(kinClient.billSendersList.permissionStateAtom(environmentId));
@@ -558,6 +594,13 @@ function MailWorkSection(
         bills._tag === "ready" ? bills.value.rows : null,
         (row) => row.state === "waiting",
       ),
+    },
+    {
+      kind: "statements" as const,
+      shown: !statements.hidden,
+      title: gt`Statement passwords`,
+      detail: gt`Saved for locked bank statements`,
+      waiting: null,
     },
   ].filter((row) => row.shown);
   if (rows.length === 0) return null;

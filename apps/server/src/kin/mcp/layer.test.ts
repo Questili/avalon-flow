@@ -524,6 +524,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             ConfigProvider.layer(
               ConfigProvider.fromUnknown({
                 KIN_ENABLED: enabled,
+                KIN_AGENT_WORK_LIMITS: true,
                 KIN_FILES_ENABLED: enabled,
                 KIN_DEV_FAKE_GITHUB: github,
                 KIN_MEMORY_REPOSITORIES: JSON.stringify([
@@ -3361,6 +3362,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             contentSha256: expectedSeal,
             decision: { status: "proposed" },
           });
+          // With limits on, the card keeps the state it had before limits could be switched off.
+          expect.soft(state).not.toHaveProperty("limitsOn");
           expect
             .soft(yield* propose({ ...proposal, sourceEventId: undefined }))
             .toContain(card.widgetId);

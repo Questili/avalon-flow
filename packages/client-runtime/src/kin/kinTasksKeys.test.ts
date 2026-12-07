@@ -210,3 +210,32 @@ describe("kinTasksKeyGuide", () => {
     expect(kinTasksKeyGuide({ httpBaseUrl: null, device: "phone" })).toBeNull();
   });
 });
+
+describe("a key's days left", () => {
+  // The server stamps expiresAt a moment after createdAt; that moment once read as "31 days".
+  const fresh = key({
+    createdAt: "2026-11-15T09:00:00.000Z",
+    expiresAt: "2026-12-15T09:00:00.040Z",
+  });
+
+  it("says the same number on the made panel and in the list", () => {
+    const panel = kinTasksKeyMade({
+      key: fresh,
+      secret: "sekret-123",
+      origin: undefined,
+      httpBaseUrl: "https://kin.ambermill.example/",
+      device: "browser",
+    });
+    const listed = kinTasksKeyRows([fresh], new Date("2026-11-15T09:01:00.000Z"))[0];
+    expect(panel.lines.find((line) => line.startsWith("Expires"))).toMatch(/, in 30 days\./);
+    expect(listed?.line).toMatch(/, in 30 days ·/);
+  });
+
+  it("reads 30 days and an hour as 30 days", () => {
+    const rows = kinTasksKeyRows(
+      [key({ expiresAt: "2026-12-15T11:00:00.000Z" })],
+      new Date("2026-11-15T10:00:00.000Z"),
+    );
+    expect(rows[0]?.line).toMatch(/, in 30 days ·/);
+  });
+});

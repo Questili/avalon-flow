@@ -48,7 +48,7 @@ describe("a brief", () => {
     const page = { ...morning, at: "08:00", days: [1, 2, 3, 4, 5], around: false, page: true };
     expect(kinBriefLine({ ...page, on: false }, "en-GB")).toBe("Off · 08:00 · Weekdays");
     expect([kinBriefTitle(morning), kinBriefTitle(page)]).toEqual([
-      "Morning brief",
+      "Morning check-in",
       "Morning page",
     ]);
     // The owner's morning brief always comes; a teammate's own page can be off.

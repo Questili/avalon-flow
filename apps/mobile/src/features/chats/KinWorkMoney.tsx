@@ -47,10 +47,10 @@ import {
   useKinOpenMoneyPage,
 } from "./KinMoneyHome";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
-import { useKinTab, kinTabFoot } from "./components/KinTab";
+import { kinTabActions, useKinTab, kinTabFoot } from "./components/KinTab";
 import { KinFoldSection, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
 import { useKinBillReader } from "./state/useKinBills";
@@ -239,7 +239,7 @@ function AreaFrame(props: {
         title={KIN_WORK_HOME.places.money}
         refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
         {...(tab === null ? { onBack: () => navigation.goBack() } : {})}
-        actions={[
+        actions={kinTabActions(tab, [
           // Money has no list to filter, so its search finds anything, like the web's.
           {
             accessibilityLabel: KIN_WORK_HOME.search,
@@ -255,13 +255,15 @@ function AreaFrame(props: {
                   onPress: () => agent.ask(kinWorkAskDraft("money")),
                 },
               ]),
-        ]}
+        ])}
         {...(addItems.length === 0
           ? {}
-          : { menus: [{ title: KIN_WORK_HOME.add, icon: "plus", items: addItems }] })}
+          : {
+              menus: [{ title: KIN_WORK_HOME.add, icon: "plus", primary: true, items: addItems }],
+            })}
       />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{
@@ -280,7 +282,7 @@ function AreaFrame(props: {
             </View>
           ) : null}
           <View className="gap-6 px-4">{props.children}</View>
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

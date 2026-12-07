@@ -1,3 +1,4 @@
+import { KIN_SEARCH } from "@t3tools/client-runtime/kin/kinDocs";
 import { KIN_JOINED } from "@t3tools/client-runtime/kin/kinJoin";
 import { KIN_MONEY } from "@t3tools/client-runtime/kin/kinMoney";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
@@ -30,7 +31,7 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";
 import { useAppActive } from "../../lib/appState";
 import { KIN_ONLY } from "../../lib/kinOnly";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -356,15 +357,24 @@ function KinChatsBar(props: {
   const canAddLead = useAtomValue(kinClient.leadCreate.permissionAtom(props.environmentId));
   const canAddGroup = useAtomValue(kinClient.groupCreate.permissionAtom(props.environmentId));
   const canAddTeammate = useAtomValue(kinClient.inviteCreate.permissionAtom(props.environmentId));
+  const canSearch = useAtomValue(kinClient.search.permissionAtom(props.environmentId));
   const target = { environmentId: props.environmentId, orgId: props.orgId };
+  // The same search as Money's, so a teammate without Money finds tasks, clients and docs too.
+  const search = {
+    accessibilityLabel: KIN_SEARCH.title,
+    icon: "magnifyingglass" as const,
+    onPress: () => navigation.navigate("KinSearch", target),
+  };
   return (
     <AppBar
       title="Avalon Flow"
       {...props.bar}
+      actions={[...(canSearch ? [search] : []), ...(props.bar.actions ?? [])]}
       menus={[
         {
           title: "New",
           icon: "plus",
+          primary: true,
           items: [
             {
               id: "person",
@@ -447,7 +457,7 @@ export function KinChatsView(props: {
     );
   if (state._tag !== "ready" || view === null || view.rows.length === 0) {
     return (
-      <ScreenScrollView
+      <KinScrollView
         className="flex-1"
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{
@@ -487,7 +497,7 @@ export function KinChatsView(props: {
             </>
           )}
         </KinScreenState>
-      </ScreenScrollView>
+      </KinScrollView>
     );
   }
   return (
@@ -531,6 +541,7 @@ function KinChatsFoldedList(props: {
   readonly onOpenWaiting: () => void;
   readonly onOpenChat: (chatId: KinChatRowView["chatId"]) => void;
 }) {
+  const bottomInset = useKinBottomInset();
   const { state, onOpenChat, banner } = props;
   const focused = useIsFocused();
   const active = useAppActive();
@@ -597,7 +608,7 @@ function KinChatsFoldedList(props: {
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={{
         paddingTop: 4,
-        paddingBottom: kinTabFoot(props.bottomClearance),
+        paddingBottom: kinTabFoot(props.bottomClearance) + bottomInset,
       }}
       data={items}
       keyExtractor={(item) => (item.type === "chat" ? item.row.chat.chatId : "settled")}

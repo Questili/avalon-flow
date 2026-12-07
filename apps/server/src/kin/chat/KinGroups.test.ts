@@ -1072,7 +1072,7 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("reactions on a direct question stay feedback and start no agent wake-up", () =>
+it.effect("changing a reaction on an agent's question replaces the emoji and wakes nobody", () =>
   Effect.gen(function* () {
     const { sql, chats, queue, owner, orgId, tech, say, said, wake } = yield* seed;
     const [direct] = yield* sql<{ chatId: KinChatId }>`SELECT owner_chat_id AS "chatId"
@@ -1096,7 +1096,15 @@ it.effect("reactions on a direct question stay feedback and start no agent wake-
     yield* react("👍");
     yield* react("👎");
     assert.deepStrictEqual(
-      yield* sql`SELECT event_id FROM kin_events WHERE tag = 'chat.reaction' ORDER BY event_id`,
+      yield* sql`SELECT emoji, removed_at IS NULL AS active FROM kin_reactions
+        WHERE org_id = ${orgId} AND message_id = ${offer.messageId} ORDER BY emoji`,
+      [
+        { emoji: "👍", active: 0 },
+        { emoji: "👎", active: 1 },
+      ],
+    );
+    assert.deepStrictEqual(
+      yield* sql`SELECT event_id FROM kin_events WHERE tag = 'chat.reaction'`,
       [],
     );
   }).pipe(Effect.provide(layer)),

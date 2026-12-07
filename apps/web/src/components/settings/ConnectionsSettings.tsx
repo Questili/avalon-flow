@@ -1472,6 +1472,12 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                     }
                     isRevokingOtherClients={isRevokingOtherDesktopClients}
                     onRevokeOtherClients={requestRevokeOtherClients}
+                    localOnly={
+                      !isLocalBackendNetworkAccessible &&
+                      (desktopBridge
+                        ? desktopServerExposureState != null
+                        : currentAuthPolicy === "loopback-browser")
+                    }
                   />
                 ) : undefined
               }

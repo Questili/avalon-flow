@@ -1052,7 +1052,7 @@ describe("streaming replies", () => {
     ]).toEqual([1, 1, 1, 4, 4]);
   });
 
-  it("draws a reply's buttons and receipt after its last separate card", () => {
+  it("draws a reply's receipt after its last separate card", () => {
     const sourceWakeupId = KinWakeupId.make("tidewater-footer");
     const question = agentMessage(2, {
       sourceWakeupId,
@@ -1109,137 +1109,57 @@ describe("streaming replies", () => {
       text.messageId,
     ]);
     expect(draw([text]).map((row) => row.key)).toEqual([text.messageId]);
-    // The phone opens what a reply names from its menu: the receipt still follows the card.
-    expect(
-      messageRows([question, doc, text], viewer, new Set(), undefined, [], false, false, true).at(
-        -1,
-      ),
-    ).toMatchObject({ type: "footer", key: footer });
   });
 
-  it("collects a reply group's buttons once after the last bubble or card", () => {
+  it("draws no buttons under a reply group; only a turn's receipt follows its last bubble or card", () => {
     const sourceWakeupId = KinWakeupId.make("invented-reply");
-    const realBase = "send:reply:turn-item:provider:claudeAgent:native-item:item-1";
-    const sendBase = "send:kin-send:wake-1";
-    const linked = (
-      seq: number,
-      links: NonNullable<KinMessage["links"]>,
-      body: string,
-      clientMessageId?: string,
-    ) =>
+    const base = "send:reply:turn-item:provider:claudeAgent:native-item:item-1";
+    const named = (seq: number, body: string, clientMessageId: string, extra = {}) =>
       agentMessage(seq, {
         sourceWakeupId,
-        ...(clientMessageId === undefined ? {} : { clientMessageId }),
+        clientMessageId,
         body,
-        links,
-      });
-    const recordLink = (key: string, text: string, kind: "doc" | "task" | "client" = "doc") => ({
-      text,
-      to: { _tag: "record" as const, key, kind },
-      note: null,
-    });
-    const w2 = recordLink("W-2", "Patient onboarding copy and walkthrough", "task");
-    const clinic = recordLink("C-1", "Lumen Grove Clinics", "client");
-    const d11 = recordLink("D-11", "Checklist: chasing INV/26-27/004", "doc");
-    const inv = recordLink("INV-4", "INV/26-27/004", "doc");
-    const draw = (messages: ReadonlyArray<KinMessage>) => messageRows(messages, viewer, new Set());
-
-    // Three bubbles naming the same record twice (bubbles 1 & 3) and one client once (bubble 2),
-    // tested with real `send:reply:…` ids and with viewer-stripped ids (`clientMessageId: undefined`).
-    for (const ids of [
-      [realBase, `${realBase}~b2`, `${realBase}~b3`, `${realBase}~b4`],
-      [sendBase, `${sendBase}~b2`, `${sendBase}~b3`, `${sendBase}~b4`],
-      [undefined, undefined, undefined, undefined],
-    ] as const) {
-      const first = linked(2, [w2], "First paragraph about W-2.", ids[0]);
-      const second = linked(3, [clinic], "Second paragraph about Lumen Grove Clinics.", ids[1]);
-      const third = linked(4, [w2], "Third paragraph mentioning W-2 again.", ids[2]);
-      const later = {
-        ...linked(5, [d11], "Separate later turn.", ids[3]),
-        sourceWakeupId: KinWakeupId.make("other-turn"),
-      };
-      const footer = {
-        type: "footer",
-        key: `footer:${third.messageId}`,
-        message: third,
-        buttons: [
-          { id: "record:W-2", label: "Open Patient onboarding copy and walkthrough" },
-          { id: "record:C-1", label: "Open Lumen Grove Clinics" },
+        links: [
+          {
+            text: "Lumen Grove Clinics",
+            to: { _tag: "record", key: "C-1", kind: "client" },
+            note: null,
+          },
         ],
-      };
-      const group = [first, second, third].map((message) => ({
-        type: "message",
-        footerInFeed: true,
-        message,
-      }));
-      expect(draw([first, second, third, later])).toMatchObject([
-        ...group,
-        footer,
-        { type: "message", message: later },
-      ]);
-      expect(draw([first]).map((row) => row.type)).toEqual(["message"]);
-      // Where the buttons live in each message's menu, nothing stands under the group.
-      expect(
-        messageRows(
-          [first, second, third],
-          viewer,
-          new Set(),
-          undefined,
-          [],
-          false,
-          false,
-          true,
-        ).map((row) => row.type),
-      ).toEqual(["message", "message", "message"]);
-    }
-
-    // Two bubbles plus a doc card: one combined footer row after the doc card.
+        ...extra,
+      });
+    const first = named(2, "`Lumen Grove Clinics` first.", base);
+    const second = named(3, "## Lumen Grove Clinics\n\nSecond.", `${base}~b2`);
+    const rows = messageRows([first, second], viewer, new Set());
+    expect(rows.map((row) => row.type)).toEqual(["message", "message"]);
+    for (const row of rows) expect(row).not.toHaveProperty("buttons");
+    const changed = named(4, "Done.", `${base}~b3`, {
+      turnChanges: {
+        count: 1,
+        more: 0,
+        items: [
+          {
+            key: "C-1",
+            title: "Lumen Grove Clinics",
+            what: "updated",
+            change: { agentId: KIN_FIXTURE_AGENT, seq: 1 },
+            undoable: true,
+            undone: false,
+          },
+        ],
+      },
+    });
     const docCard = agentMessage(1, {
       sourceWakeupId,
       body: "",
       widgetId: KinWidgetId.make("doc"),
     });
-    const b1 = linked(2, [clinic], "Orbit Dental checklist overview.", realBase);
-    const b2 = linked(3, [inv], "INV/26-27/004 is 12 days overdue.", `${realBase}~b2`);
-    expect(draw([docCard, b1, b2])).toMatchObject([
-      { type: "message", footerInFeed: true, message: b1 },
-      { type: "message", footerInFeed: true, message: b2 },
-      { type: "message", message: docCard },
-      {
-        type: "footer",
-        key: `footer:${b2.messageId}`,
-        message: b2,
-        buttons: [
-          { id: "record:C-1", label: "Open Lumen Grove Clinics" },
-          { id: "record:INV-4", label: "Open INV/26-27/004" },
-        ],
-      },
-    ]);
-    // With the screen's word of what it draws as links, a target linked in any bubble drops out;
-    // without it, every button stays.
-    const drawsInvoice = (message: Pick<KinMessage, "links">) =>
-      new Set((message.links ?? []).filter((link) => link === inv));
-    const footerOf = (rows: ReadonlyArray<KinFeedRow>) => rows.find((row) => row.type === "footer");
-    expect(
-      footerOf(
-        messageRows(
-          [docCard, b1, b2],
-          viewer,
-          new Set(),
-          undefined,
-          [],
-          false,
-          false,
-          false,
-          drawsInvoice,
-        ),
-      ),
-    ).toMatchObject({ buttons: [{ id: "record:C-1", label: "Open Lumen Grove Clinics" }] });
-    expect(
-      messageRows([b2], viewer, new Set(), undefined, [], false, false, false, drawsInvoice).map(
-        (row) => row.type,
-      ),
-    ).toEqual(["message"]);
+    const withReceipt = messageRows([docCard, first, second, changed], viewer, new Set());
+    expect(withReceipt.at(-1)).toEqual({
+      type: "footer",
+      key: `footer:${changed.messageId}`,
+      message: changed,
+    });
   });
 
   it("keeps a draft's key and author line when its message lands, so the bubble stays put", () => {
@@ -1329,7 +1249,7 @@ describe("progress updates", () => {
     },
   );
 
-  it("never joins a reply's group, so the reply's buttons are its own", () => {
+  it("never joins a reply's group, so the reply's links are its own", () => {
     const linked = update(2, "Checking INV-0433 against the bank feed.", {
       links: [{ text: "INV-0433", to: { _tag: "record", key: "INV-12", kind: "doc" }, note: null }],
     });

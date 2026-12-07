@@ -6,10 +6,12 @@ import type {
   KinMailRule,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
+import type { M } from "gt-i18n";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 
 import { kinListSend } from "../kinLists.ts";
+import { kinMailRuleCreateSend, type KinMailRuleDraftInput } from "../kinMailRuleDraft.ts";
 import {
   kinMailRulePermissions,
   kinMailRuleResumeSend,
@@ -30,6 +32,7 @@ export function makeKinMailRulesHooks<R, ER>(app: KinHookApp<R, ER>) {
     const list = useAtomValue(kinClient.mailRulesList.permissionStateAtom(environmentId));
     const can = kinMailRulePermissions({
       list,
+      create: useAtomValue(kinClient.mailRuleCreate.permissionAtom(environmentId)),
       pause: useAtomValue(kinClient.mailRulePause.permissionAtom(environmentId)),
       resume: useAtomValue(kinClient.mailRuleResume.permissionAtom(environmentId)),
       remove: useAtomValue(kinClient.mailRuleRemove.permissionAtom(environmentId)),
@@ -54,6 +57,7 @@ export function makeKinMailRulesHooks<R, ER>(app: KinHookApp<R, ER>) {
     const pause = useAtomCommand(kinClient.mailRulePause, { reportFailure: false });
     const remove = useAtomCommand(kinClient.mailRuleRemove, { reportFailure: false });
     const resume = useAtomCommand(kinClient.mailRuleResume, { reportFailure: false });
+    const create = useAtomCommand(kinClient.mailRuleCreate, { reportFailure: false });
     const openChat = useAtomCommand(kinClient.chatWithAgent, { reportFailure: false });
     const online = () => kinHostConnected(environmentId);
     return {
@@ -70,6 +74,16 @@ export function makeKinMailRulesHooks<R, ER>(app: KinHookApp<R, ER>) {
           openChat: (input) => openChat({ environmentId, input }),
           resume: (input) => resume({ environmentId, input }),
         }),
+      create: (rule: KinMailRuleDraftInput, tapId: string, resolve?: M) =>
+        kinMailRuleCreateSend({
+          rule,
+          tapId,
+          online,
+          openChat: (input) => openChat({ environmentId, input }),
+          create: (input) => create({ environmentId, input }),
+          ...(resolve === undefined ? {} : { resolve }),
+        }),
+      newId,
     };
   }
 

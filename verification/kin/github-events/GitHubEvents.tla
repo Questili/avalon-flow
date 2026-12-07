@@ -25,6 +25,7 @@ OutsideHour == 1    \* AUTO_WAKES_PER_HOUR (10) for outside wakes per org, scale
 Looks == {"poll", "hook"}   \* the minute's poll and the App's webhook look (lookAt), unlocked
 
 VARIABLES
+  limited,   \* KIN_AGENT_WORK_LIMITS; fixed for one server run
   item,       \* which thread this run watches
   thread,     \* what is on the thread, oldest first: pr, call, stranger, own; on an issue the
               \* issue (in: by a teammate, out: by a stranger), then person, bot, own
@@ -54,7 +55,7 @@ VARIABLES
   offWoke,    \* a look that read the switch off woke triage
   lateTriage  \* triage claimed a wake or a post while the switch was off
 
-vars == <<item, thread, cursor, handled, capped, wakes, pending, reactions, phase, upTo, at, woken,
+vars == <<limited, item, thread, cursor, handled, capped, wakes, pending, reactions, phase, upTo, at, woken,
           later, react, hourWakes, notes, stops, triageOn, looks, seenTo, kinSaid, sent, hourTriage,
           hourOut, hours, offWoke, lateTriage>>
 pullVars == <<cursor, capped, reactions, phase, upTo, at, woken, later, react, hourWakes, notes>>
@@ -72,6 +73,7 @@ Trigger(k) ==
   \/ Broken = "stranger-calls" /\ k = "stranger"
 
 Init ==
+  /\ limited \in BOOLEAN
   /\ item \in Items
   /\ thread = <<>> /\ cursor = 0 /\ handled = {} /\ capped = {} /\ wakes = [i \in Things |-> 0]
   /\ pending = {} /\ reactions = [i \in Things |-> 0]
@@ -112,13 +114,13 @@ Weigh ==
      \* The broken variant reacts again to what an earlier look already handled.
      THEN /\ at' = at + 1 /\ react' = at
           /\ UNCHANGED <<handled, wakes, pending, woken, later, hourWakes, notes, capped>>
-     ELSE IF woken >= PerLook
+     ELSE IF limited /\ woken >= PerLook
      THEN IF Broken = "skip-over-cap"
           THEN /\ handled' = handled \cup {at} /\ at' = at + 1
                /\ UNCHANGED <<wakes, pending, woken, later, react, hourWakes, notes, capped>>
           ELSE /\ later' = TRUE /\ at' = at + 1
                /\ UNCHANGED <<handled, wakes, pending, woken, react, hourWakes, notes, capped>>
-     ELSE IF hourWakes >= PerThread
+     ELSE IF limited /\ hourWakes >= PerThread
      THEN /\ handled' = handled \cup {at} /\ capped' = capped \cup {at} /\ at' = at + 1
           /\ notes' = IF notes = 0 \/ Broken = "note-each" THEN notes + 1 ELSE notes
           /\ UNCHANGED <<wakes, pending, woken, later, react, hourWakes>>
@@ -204,7 +206,7 @@ Read(l) ==
          after == {i \in 2..Len(thread) : i > seenTo /\ i > kinSaid /\ thread[i] \in Repliers}
          first == on /\ kinSaid = 0 /\ ~\E i \in 2..Len(thread) : thread[i] = "own"
          reply == on /\ kinSaid # 0 /\ after # {}
-                  /\ (RepliesWoken < TriageReplies \/ Broken = "no-reply-cap")
+                  /\ (~limited \/ RepliesWoken < TriageReplies \/ Broken = "no-reply-cap")
          cand == IF first THEN 1
                  ELSE IF reply THEN CHOOSE i \in after : \A j \in after : j <= i
                  ELSE 0
@@ -227,10 +229,10 @@ Claim(l) ==
   /\ item = "issue" /\ looks[l].cand # 0
   /\ LET k == looks[l].cand
          outside == OutsideIssue
-         full == \/ outside /\ hourOut >= OutsideHour /\ Broken # "no-outside-hour"
-                 \/ hourTriage >= RepoHour /\ Broken # "no-repo-hour"
+         full == limited /\ ( (outside /\ hourOut >= OutsideHour /\ Broken # "no-outside-hour")
+                           \/ (hourTriage >= RepoHour /\ Broken # "no-repo-hour") )
          ok == k = 1 \/ (kinSaid # 0 /\ kinSaid < k /\
-                         (RepliesWoken < TriageReplies \/ Broken \in {"no-reply-cap", "reply-cap-at-look"}))
+                         (~limited \/ RepliesWoken < TriageReplies \/ Broken \in {"no-reply-cap", "reply-cap-at-look"}))
          seen == IF looks[l].read > seenTo THEN looks[l].read ELSE seenTo
      IN IF k \in handled \/ (~triageOn /\ Broken \notin {"off-at-claim", "ignore-off"})
         THEN /\ seenTo' = seen
@@ -299,7 +301,7 @@ Next ==
   \/ \E i \in Things : Quiet(i) \/ Post(i)
   \/ \E told \in BOOLEAN : Answer(told)
 
-Spec == Init /\ [][Next]_vars
+Spec == Init /\ [][Next /\ UNCHANGED limited]_vars
 
 ------------------------------------------------------------------------------------------------
 OnceEach == \A i \in Things : wakes[i] <= 1
@@ -312,12 +314,13 @@ OneReaction == \A i \in Things : reactions[i] <= 1
 OneNotePerHour == notes <= 1
 
 RepliesCapped ==
-  item = "issue" =>
+  limited /\ item = "issue" =>
     /\ RepliesWoken <= TriageReplies
     /\ Cardinality({i \in 1..Len(thread) : thread[i] = "own"}) <= 1 + TriageReplies
 NoReplyToSelf == item = "issue" => \A i \in 2..Len(thread) : wakes[i] > 0 => thread[i] = "person"
 OffNextLook == ~offWoke
 OffAtOnce == ~lateTriage
-RepoHourCapped == hourTriage <= RepoHour
-OutsideHourCapped == hourOut <= OutsideHour
+RepoHourCapped == limited => hourTriage <= RepoHour
+OutsideHourCapped == limited => hourOut <= OutsideHour
+NoCapWhileOff == ~limited => capped = {} /\ notes = 0
 =============================================================================

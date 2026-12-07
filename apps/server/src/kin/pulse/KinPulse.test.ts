@@ -1,3 +1,4 @@
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   KinAgentId,
@@ -918,7 +919,7 @@ describe("KinPulse", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("an agent gets at most twenty head starts a day, longest standing first", () =>
+  it.effect.each([true, false])("daily head-start cap enabled = %s", (limited) =>
     Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
@@ -942,17 +943,17 @@ describe("KinPulse", () => {
       const first = yield* headStarts;
       // With the seed's QT-1, 26 stand: the 20 oldest start today; the six quoted last wait,
       // unwoken, through the rest of the day.
-      assert.lengthOf(first, 20);
+      assert.lengthOf(first, limited ? 20 : 26);
       assert.include(first, "QT-1");
-      assert.notInclude(first, "QT-119");
+      assert.strictEqual(first.includes("QT-119"), !limited);
       yield* KinPulse.tick(orgId, day + HOUR);
       assert.deepStrictEqual(yield* headStarts, first);
       const unwoken = yield* sql`SELECT fact_key FROM kin_pulse_facts WHERE org_id = ${orgId}
         AND sense = 'quote_unanswered' AND woke_at IS NULL`;
-      assert.lengthOf(unwoken, 6);
+      assert.lengthOf(unwoken, limited ? 6 : 0);
       yield* KinPulse.tick(orgId, day + DAY);
       assert.lengthOf(yield* headStarts, 26);
-    }).pipe(Effect.provide(layer)),
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
   );
 
   it.effect(
@@ -1223,6 +1224,37 @@ describe("KinPulse", () => {
         fact_key AS key, sig AS day FROM kin_pulse_told
       WHERE person_id LIKE 'draft:%' ORDER BY told_at, fact_key`;
   });
+
+  it.effect.each([false, true])("daily follow-up draft limit enabled = %s", (limited) =>
+    Effect.gen(function* () {
+      yield* salesDay;
+      yield* TestClock.setTime(NOON_LA);
+      const sql = yield* SqlClient.SqlClient;
+      const fill = () => sql`WITH RECURSIVE count(i) AS (
+        SELECT 1 UNION ALL SELECT i + 1 FROM count WHERE i < 20
+      ) INSERT OR IGNORE INTO kin_pulse_told (org_id, person_id, fact_key, event_id, sig, told_at)
+        SELECT ${orgId}, ${`draft:${mate}`}, 'task:past-' || i, 'past-' || i, '2026-11-04', ${NOON_LA}
+        FROM count`;
+      yield* fill();
+      const capped = yield* KinPulse.tick(orgId, NOON_LA);
+      assert.lengthOf(capped.drafted, limited ? 0 : 1);
+      if (limited) {
+        yield* sql`DELETE FROM kin_pulse_told WHERE person_id = ${`draft:${mate}`}`;
+        assert.lengthOf((yield* KinPulse.tick(orgId, NOON_LA)).drafted, 1);
+        yield* sql`DELETE FROM kin_pulse_told WHERE person_id = ${`draft:${mate}`}`;
+        yield* fill();
+      }
+      const [draft] = yield* draftEvents;
+      const prepared = yield* draftWakeText(orgId, draft!);
+      assert.strictEqual(prepared !== undefined, !limited);
+      if (!limited) {
+        assert.lengthOf(yield* slots, 21);
+        assert.isUndefined(
+          yield* draftWakeText(orgId, { ...draft!, eventId: KinEventId.make("second-draft") }),
+        );
+      }
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(chatLayer)),
+  );
 
   it.effect(
     "a teammate's follow-up wakes the sales agent in her chat, once per task and day in her zone",
@@ -2309,31 +2341,32 @@ describe("KinPulse", () => {
     }).pipe(Effect.provide(chatLayer)),
   );
 
-  it.effect(
-    "a doc head start that makes nothing is tried three days, then waits for the task to change",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        yield* letMate;
-        yield* matesDocs;
-        const sql = yield* SqlClient.SqlClient;
-        const at = B + 3 * DAY + 12 * HOUR;
-        const late = { personId: mate, key: `task_late:W-8:due=${B + 2 * DAY}` };
-        const day = (n: number) =>
-          Effect.gen(function* () {
-            yield* TestClock.setTime(at + n * DAY);
-            return (yield* KinPulse.tick(orgId, at + n * DAY)).drafted;
-          });
-        for (const n of [0, 1, 2]) assert.deepInclude(yield* day(n), late);
-        assert.notDeepInclude(yield* day(3), late);
-        assert.notDeepInclude(yield* day(4), late);
-        // Its notes change: it is worth trying again.
-        yield* sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind, actor_id,
+  it.effect.each([true, false])("doc head-start retry cap enabled = %s", (limited) =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* letMate;
+      yield* matesDocs;
+      const sql = yield* SqlClient.SqlClient;
+      const at = B + 3 * DAY + 12 * HOUR;
+      const late = { personId: mate, key: `task_late:W-8:due=${B + 2 * DAY}` };
+      const day = (n: number) =>
+        Effect.gen(function* () {
+          yield* TestClock.setTime(at + n * DAY);
+          return (yield* KinPulse.tick(orgId, at + n * DAY)).drafted;
+        });
+      for (const n of [0, 1, 2]) assert.deepInclude(yield* day(n), late);
+      for (const n of [3, 4]) {
+        const drafted = yield* day(n);
+        if (limited) assert.notDeepInclude(drafted, late);
+        else assert.deepInclude(drafted, late);
+      }
+      // Its notes change: it is worth trying again.
+      yield* sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind, actor_id,
           via, kind, fields_json)
         VALUES (${orgId}, 'r-W-8', 2, ${at + 4 * DAY + HOUR}, 'person', ${mate}, 'owner', 'updated',
           '[{"field":"notes","from":"","to":"Zoya and Arjun start Monday"}]')`;
-        assert.deepInclude(yield* day(5), late);
-      }).pipe(Effect.provide(chatLayer)),
+      assert.deepInclude(yield* day(5), late);
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(chatLayer)),
   );
 
   it.effect("with Clients off for the company, no follow-up wakes anyone", () =>
@@ -3045,6 +3078,21 @@ describe("KinPulse", () => {
       const oldClient = keyed(offFacts, "invoice_overdue", "INV-5")[0]!;
       assert.strictEqual(oldClient.scope.clientTitle, "Lumen");
       assert.notProperty(oldClient.scope, "clientKey");
+
+      // Money owed goes to the client's billing contact ahead of the first by name.
+      yield* contact(orgId, "K-3", "Zara", "zara@lumen.example");
+      yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.billing', 'true')
+        WHERE org_id = ${orgId} AND record_id = 'r-K-3'`;
+      assert.deepInclude(rows(yield* section()).get(keys[0]!), {
+        writeTo: { name: "Zara", email: "zara@lumen.example", billing: true },
+      });
+      // Marked with no email: the draft names her and goes to nobody else, as mail_send does.
+      yield* sql`UPDATE kin_records SET fields_json = '{"billing":"true"}'
+        WHERE org_id = ${orgId} AND record_id = 'r-K-3'`;
+      assert.deepInclude(rows(yield* section()).get(keys[0]!), {
+        writeTo: "Zara is Lumen's billing contact and has no email",
+      });
+      yield* sql`DELETE FROM kin_records WHERE org_id = ${orgId} AND record_id = 'r-K-3'`;
 
       // No address on file and no mail connected: each fact says so, once, in plain words.
       yield* sql`UPDATE kin_records SET fields_json = '{}' WHERE org_id = ${orgId} AND record_id = 'r-K-2'`;

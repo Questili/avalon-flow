@@ -1,3 +1,4 @@
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinSecretsTest } from "./layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
@@ -2496,29 +2497,35 @@ it.effect(
     ),
 );
 
-it.effect("a teammate at today's limit has nothing passed on, unless the owner set no limit", () =>
-  runTeammate(({ ctx, mate }) =>
-    Effect.gen(function* () {
-      const { sql, orgId } = ctx;
-      yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json)
+it.effect.each([true, false])(
+  "handoff checks the teammate turn limit only when enabled = %s",
+  (limited) =>
+    runTeammate(({ ctx, mate }) =>
+      Effect.gen(function* () {
+        const { sql, orgId } = ctx;
+        yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json)
         VALUES (${orgId}, '{"leadUnits":1000,"workerUnits":1000}')`;
-      // 49 earlier turns today, and this one is the 50th: the same count ChatWake admits by.
-      for (let n = 0; n < 49; n++)
-        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state)
+        // 49 earlier turns today, and this one is the 50th: the same count ChatWake admits by.
+        for (let n = 0; n < 49; n++)
+          yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state)
             VALUES (${`earlier-${n}`}, ${orgId}, ${chief}, 'chat.message', 'P1',
               ${JSON.stringify({ provenance: { _tag: "human", personId: "meera" } })}, 0, 0, 'done')`;
-      yield* mate.ask("meera-event", "Why did the staging deploy fail last night?");
-      const capped = yield* mate.pass("Tech lead");
-      assert.deepStrictEqual(capped, {
-        passed: false,
-        note: "Meera has reached today's limit, so nothing was passed on. Tell them they can ask again later.",
-      });
-      assert.deepStrictEqual(yield* mate.reached, { copies: [], events: [] });
-      yield* sql`UPDATE kin_budget_limits SET limits_json = '{"leadUnits":null,"workerUnits":null}'
+        yield* mate.ask("meera-event", "Why did the staging deploy fail last night?");
+        const capped = yield* mate.pass("Tech lead");
+        if (!limited) {
+          assert.include(capped, { to: "Tech lead", passed: true });
+          return;
+        }
+        assert.deepStrictEqual(capped, {
+          passed: false,
+          note: "Meera has reached today's limit, so nothing was passed on. Tell them they can ask again later.",
+        });
+        assert.deepStrictEqual(yield* mate.reached, { copies: [], events: [] });
+        yield* sql`UPDATE kin_budget_limits SET limits_json = '{"leadUnits":null,"workerUnits":null}'
         WHERE org_id = ${orgId}`;
-      assert.include(yield* mate.pass("Tech lead"), { to: "Tech lead", passed: true });
-    }),
-  ),
+        assert.include(yield* mate.pass("Tech lead"), { to: "Tech lead", passed: true });
+      }).pipe(withWorkLimitsForTest(limited)),
+    ),
 );
 
 it.effect(

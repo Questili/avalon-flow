@@ -18,6 +18,7 @@ import * as Layer from "effect/Layer";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { SqlError } from "effect/sql/SqlError";
 import * as SqlClient from "effect/sql/SqlClient";
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { toPersistenceSqlError, type PersistenceSqlError } from "../../persistence/Errors.ts";
 import type { AgentIdentity } from "../chat/KinIdentity.ts";
 import { FLOOR_GRANT_TTL_MS, noticeIntentAllowed } from "./FloorManager.ts";
@@ -309,6 +310,7 @@ const make = Effect.gen(function* () {
     chatId: KinChatId,
     earlier: number,
   ) {
+    if (!(yield* agentWorkLimits)) return;
     const now = yield* Clock.currentTimeMillis;
     const recent = yield* sql<{ message_id: string }>`SELECT message_id FROM kin_floor_notices
       WHERE org_id = ${identity.orgId} AND chat_id = ${chatId} AND agent_id = ${identity.agentId}

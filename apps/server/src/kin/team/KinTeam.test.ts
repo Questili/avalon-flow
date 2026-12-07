@@ -1,3 +1,4 @@
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { markPrivate, startedBy } from "../connections/privateTurn.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
@@ -906,7 +907,7 @@ it.effect("an agent-started discussion is capped, held, and told at the owner's 
         clientMessageId: "lanyards",
       });
       assert.isTrue(yield* team.personAsked(ask));
-    }).pipe(Effect.provide(layer)),
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
   ),
 );
 
@@ -1314,4 +1315,27 @@ it.effect("an agent's Team-room escalations still count toward its five open ask
       assert.isAtMost(open!.n, 5, "Finance's open asks to Rhea");
     }).pipe(Effect.provide(layer)),
   ),
+);
+
+it.effect.each([false, true])("team-room open cap enabled = %s", (limited) =>
+  Effect.gen(function* () {
+    const { wake } = yield* ambermill;
+    yield* wake("growth");
+    for (const topic of ["Stand size", "Kochi hotel"]) {
+      const opened = yield* callAs("growth", "team_open", {
+        topic,
+        question: `${topic}: which option?`,
+        decider: "Chief of staff",
+        text: "Two options.",
+      });
+      assert.isTrue(opened.ok, JSON.stringify(opened.value));
+    }
+    const third = yield* callAs("growth", "team_open", {
+      topic: "Lanyards",
+      question: "Do we print lanyards?",
+      decider: "Social",
+      text: "Thoughts?",
+    });
+    assert.strictEqual(third.ok, !limited);
+  }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
 );

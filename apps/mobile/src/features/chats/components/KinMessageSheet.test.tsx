@@ -12,6 +12,7 @@ const { box, laidOut } = vi.hoisted(() => ({
   laidOut: { top: 0, content: 0 },
 }));
 
+vi.mock("../../../components/ui/useBarInset", () => ({ useUnadjustedBottomInset: () => 0 }));
 vi.mock("react-native", async () => {
   const { useEffect } = await import("react");
   return {

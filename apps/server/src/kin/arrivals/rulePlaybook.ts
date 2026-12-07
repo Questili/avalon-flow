@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { KinOrgId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -70,11 +71,12 @@ export const takeHeldRulePlaybook = Effect.fn("KinMailRules.takeHeldPlaybook")(f
   );
 });
 
-export const wakePlaybookMail = (
+export const wakePlaybookMail = Effect.fn("KinMailRules.wakePlaybook")(function* (
   orgId: KinOrgId,
   at: number,
   candidates: Iterable<PlaybookMail>,
-) => {
+) {
+  if (!(yield* agentWorkLimits)) return yield* wakeMatches(orgId, at, Array.from(candidates));
   let newSenders = 0;
   let notices = 0;
   const matches = Array.from(candidates).filter(({ mailClass }) => {
@@ -82,8 +84,8 @@ export const wakePlaybookMail = (
     if (mailClass === "automated_notice") return notices++ < NEW_SENDERS_PER_POLL;
     return true;
   });
-  return wakeMatches(orgId, at, matches);
-};
+  return yield* wakeMatches(orgId, at, matches);
+});
 
 export const routeLateRuleHolds = Effect.fn("KinMailRules.routeLateHolds")(function* (at: number) {
   const sql = yield* SqlClient.SqlClient;

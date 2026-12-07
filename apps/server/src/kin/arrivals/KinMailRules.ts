@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import {
   KIN_MAIL_RULE_CARD_TYPE,
   KinChatError,
@@ -14,6 +15,7 @@ import {
   type KinMailRuleRunNow,
   type KinMailRuleSetLimitInput,
   type KinMailRulesListInput,
+  type KinMailRulesList,
   type KinOrgId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -104,7 +106,7 @@ export class KinMailRules extends Context.Service<
     readonly setLimit: Method<KinMailRuleSetLimitInput, KinMailRule>;
     readonly resume: Method<KinMailRuleResumeInput, KinMailRule>;
     readonly remove: Method<KinMailRuleRef, KinMailRule>;
-    readonly list: Method<KinMailRulesListInput, { readonly rules: ReadonlyArray<KinMailRule> }>;
+    readonly list: Method<KinMailRulesListInput, KinMailRulesList>;
     readonly history: Method<KinMailRuleRef, KinMailRuleHistory>;
     readonly preview: Method<KinMailRulePreviewInput, KinMailRulePreview>;
     readonly runNow: Method<KinMailRuleRef, KinMailRuleRunNow>;
@@ -184,7 +186,8 @@ const make = Effect.gen(function* () {
     mailRuleContentHash(row.matchJson, row.what) === row.contentHash
       ? Option.getOrUndefined(decodeMatch(row.matchJson))
       : undefined;
-  const toView = (row: RuleRow, at: number, zone: string) => {
+  const toView = (row: RuleRow, at: number, zone: string, limited: boolean) => {
+    const period = monthlyMailRuleLimit(row, at, zone);
     const match = checkedMatch(row) ?? null;
     const {
       matchJson: _matchJson,
@@ -202,11 +205,17 @@ const make = Effect.gen(function* () {
       ...(lastStartedAt === null ? {} : { lastRanAt: iso(lastStartedAt) }),
       match,
       wordingChanged: match === null,
-      ...monthlyMailRuleLimit(row, at, zone),
+      ...period,
+      atLimit: limited && period.atLimit,
     } satisfies KinMailRule;
   };
   const view = Effect.fn("KinMailRules.read")(function* (input: KinMailRuleRef) {
-    return toView(yield* one(input), yield* Clock.currentTimeMillis, yield* zoneFor(input.orgId));
+    return toView(
+      yield* one(input),
+      yield* Clock.currentTimeMillis,
+      yield* zoneFor(input.orgId),
+      yield* agentWorkLimits,
+    );
   });
   const transaction = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
     settle(sql.withTransaction(effect));
@@ -361,7 +370,8 @@ const make = Effect.gen(function* () {
       ORDER BY r.created_at, r.rule_id`;
     const now = yield* Clock.currentTimeMillis;
     const zone = yield* zoneFor(orgId);
-    return { rules: rows.map((row) => toView(row, now, zone)) };
+    const limited = yield* agentWorkLimits;
+    return { rules: rows.map((row) => toView(row, now, zone, limited)), limitsOn: limited };
   }, transaction);
   const history = Effect.fn("KinMailRules.history")(function* (
     people: People,
@@ -479,7 +489,12 @@ const make = Effect.gen(function* () {
         const rule =
           snapshot === undefined
             ? input
-            : toView(snapshot, yield* Clock.currentTimeMillis, yield* zoneFor(orgId));
+            : toView(
+                snapshot,
+                yield* Clock.currentTimeMillis,
+                yield* zoneFor(orgId),
+                yield* agentWorkLimits,
+              );
         if (!("match" in rule)) return yield* notFound;
         if (snapshot?.state === "removed") return yield* notFound;
         if (rule.match === null) return yield* changed;
@@ -537,7 +552,8 @@ const make = Effect.gen(function* () {
         row.receivedAt ?? row.noticedAt,
         zone,
       );
-      const state = match === "match" && limit.atLimit ? "held_cap" : match;
+      const state =
+        match === "match" && limit.atLimit && (yield* agentWorkLimits) ? "held_cap" : match;
       counter = { month: limit.month, fired: limit.fired + (state === "match" ? 1 : 0) };
       matches.push({ ...toPreviewMail(row), subject: subject ?? null, state });
     }

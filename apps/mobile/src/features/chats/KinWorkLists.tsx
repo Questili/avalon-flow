@@ -57,7 +57,8 @@ import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { kinTabBar, useKinTab, kinTabFoot } from "./components/KinTab";
+import { kinTabActions, kinTabBar, useKinTab, kinTabFoot } from "./components/KinTab";
+import { useKinBottomInset } from "./components/KinScrollView";
 import { KinWorkLoading, KinWorkPrivateMark, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
 import { useKinAskAgent } from "./state/useKinMoney";
@@ -249,6 +250,7 @@ function NamedList(props: {
   const named = <Words extends object>(words: Words) => kinSectionNamedWords(shell, words);
   const navigation = useNavigation();
   const tab = useKinTab();
+  const bottomInset = useKinBottomInset();
   const { state, list, add, items } = props;
   const shown = kinListShown(state, kinHostLink(useKinHostAt(props.environmentId)));
   return (
@@ -256,13 +258,20 @@ function NamedList(props: {
       <AppBar
         title={props.title}
         refresh={{ accessibilityLabel: "Refresh", onPress: list.refresh }}
-        actions={[
+        actions={kinTabActions(tab, [
           ...(props.ask === null ? [] : [props.ask]),
           ...(props.bring === undefined || props.bring === null ? [] : [props.bring]),
           ...(add === null
             ? []
-            : [{ accessibilityLabel: add.label, icon: "plus" as const, onPress: add.onPress }]),
-        ]}
+            : [
+                {
+                  accessibilityLabel: add.label,
+                  icon: "plus" as const,
+                  primary: true,
+                  onPress: add.onPress,
+                },
+              ]),
+        ])}
         menus={[props.menu]}
         {...kinTabBar(tab, {
           onBack: () => navigation.goBack(),
@@ -285,7 +294,7 @@ function NamedList(props: {
           keyboardShouldPersistTaps="handled"
           // The search field, or the dock, floats over the foot of the list.
           contentContainerStyle={{
-            paddingBottom: tab === null ? 96 : kinTabFoot(tab.bottomClearance),
+            paddingBottom: tab === null ? 96 + bottomInset : kinTabFoot(tab.bottomClearance),
           }}
           data={items}
           keyExtractor={(item) => item.id}
