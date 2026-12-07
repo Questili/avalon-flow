@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { filterAvailableSettingsSearchItems, settingsNavGroups } from "../components/settings/settingsSearch";
+import {
+  filterAvailableSettingsSearchItems,
+  settingsNavGroups,
+} from "../components/settings/settingsSearch";
 import {
   KIN_CODING_SETTINGS,
   KIN_CODING_SETTING_ROWS,
@@ -78,6 +81,7 @@ describe("the Kin web app's settings", () => {
         "/settings/diffs",
         "/settings/voice",
         "/settings/snap-shot",
+        "/settings/tools",
         "/settings/threads",
         "/settings/browser",
         "/settings/devices",
