@@ -129,7 +129,7 @@ export const KIN_SERVICE_SLOW = "Try again in a minute.";
 
 /** Placeholders alone this long, so a quick read never flashes words. */
 export const KIN_READ_WORDS_MS = 1_500;
-/** Then it says it is slow and offers Try again, as the phone's loads do (`KIN_SLOW_LOAD_MS`). */
+/** Then it says it is slow and offers Try again. */
 export const KIN_READ_SLOW_MS = 10_000;
 
 export const KIN_READ_COPY = {

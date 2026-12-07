@@ -11,10 +11,9 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
-import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../../components/ui/AppBar";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText } from "../../../components/ui/AppText";
@@ -32,19 +31,16 @@ import { Atom } from "effect/reactivity";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 
 const noAccessAtom = Atom.make<KinPersonAccess | null>(null);
-import { kinNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import {
   formatKinTime,
   KIN_DEAD_END,
-  KIN_SLOW_LOAD_COPY,
-  KIN_SLOW_LOAD_MS,
   kinInboxNotice,
-  kinLoadPhase,
   type KinInboxScreenState,
   type KinReconnectStatus,
   type KinStaleNotice,
 } from "@t3tools/client-runtime/kin/kinScreenState";
 import { useKinAppShell } from "../state/kinChatOnly";
+import { KinReadLoading } from "./KinReadProblem";
 import { useKinHost, useKinHostChooser } from "../state/useKinHost";
 import { kinCachedOrgsAtom } from "../state/kinClient";
 import { AsyncResult } from "effect/reactivity";
@@ -173,52 +169,15 @@ export function KinScreenState(props: {
 }
 
 /**
- * Kin's spinner. A load still going after about ten seconds stops spinning, says it's taking long,
- * and offers to try again, which starts the wait over.
+ * Kin's loading state: a spinner, then what is loading once it takes a moment, then that it is
+ * slow with Try again, which starts the wait over (`KinReadLoading`, the words web uses).
  */
 export function KinLoading(props: { readonly label: string; readonly onRetry: () => void }) {
-  const [startedAt, setStartedAt] = useState(kinNowMs);
-  const [phase, setPhase] = useState<"loading" | "slow">("loading");
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one timer from mount (or Retry) to the slow line, cleared on unmount
-  useEffect(() => {
-    const timer = setTimeout(
-      () => setPhase(kinLoadPhase(startedAt, kinNowMs())),
-      Math.max(0, startedAt + KIN_SLOW_LOAD_MS - kinNowMs()),
-    );
-    return () => clearTimeout(timer);
-  }, [startedAt]);
-  if (phase === "loading") {
-    return (
-      <View
-        className="items-center py-12"
-        accessible
-        accessibilityRole="progressbar"
-        accessibilityLabel={props.label}
-      >
-        <AppActivityIndicator />
-      </View>
-    );
-  }
   return (
-    <View className="items-center gap-3 py-12">
-      <AppText
-        textRole="body"
-        accessibilityLiveRegion="polite"
-        className="text-center text-foreground-muted"
-      >
-        {KIN_SLOW_LOAD_COPY.line}
-      </AppText>
-      <Button
-        tone="secondary"
-        size="compact"
-        label={KIN_SLOW_LOAD_COPY.retry}
-        onPress={() => {
-          setPhase("loading");
-          setStartedAt(kinNowMs());
-          props.onRetry();
-        }}
-      />
-    </View>
+    <KinReadLoading
+      words={{ what: props.label, loading: `${props.label}…` }}
+      onRetry={props.onRetry}
+    />
   );
 }
 
