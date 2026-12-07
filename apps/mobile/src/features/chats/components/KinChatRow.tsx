@@ -10,8 +10,8 @@ import { cn } from "../../../lib/cn";
 import { KIN_RETIRED_LABEL } from "@t3tools/client-runtime/kin/kinAgentRetire";
 import { KIN_CHATS_PIN, type KinChatListRow } from "@t3tools/client-runtime/kin/kinChatListRows";
 import { useGT } from "gt-react-native";
-import { KIN_AVATAR_SIZE, KinAvatar } from "./KinAvatar";
-import { KinTaskChatMark } from "./KinWorkStateSymbol";
+import { KinAvatar } from "./KinAvatar";
+import { KIN_TASK_MARK_SIZE, KinTaskChatMark } from "./KinWorkStateSymbol";
 import { kinTaskDiscussWords } from "./kinTaskDiscussWords";
 import { kinLines, useKinTextGrows } from "./kinTextGrows";
 
@@ -51,7 +51,7 @@ export function KinChatRow(props: {
       {task === null ? (
         <KinAvatar avatar={view.avatar} />
       ) : (
-        <KinTaskChatMark state={task.state} late={task.late} size={KIN_AVATAR_SIZE.regular} />
+        <KinTaskChatMark state={task.state} late={task.late} size={KIN_TASK_MARK_SIZE.regular} />
       )}
       <View className="min-w-0 flex-1 gap-0.5">
         <View className="flex-row items-baseline gap-2">

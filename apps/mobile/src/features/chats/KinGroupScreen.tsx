@@ -55,8 +55,8 @@ import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
-import { KIN_AVATAR_SIZE, KinAvatar } from "./components/KinAvatar";
-import { KinTaskChatMark } from "./components/KinWorkStateSymbol";
+import { KinAvatar } from "./components/KinAvatar";
+import { KIN_TASK_MARK_SIZE, KinTaskChatMark } from "./components/KinWorkStateSymbol";
 import { KinInlineConfirm } from "./components/KinInlineConfirm";
 import { kinClearChatWords, kinDeleteGroupDetail } from "./components/kinClearChatWords";
 import { KinLoading } from "./components/KinScreenState";
@@ -359,7 +359,7 @@ function KinGroupDetails(props: {
           <KinTaskChatMark
             state={group.chat.task.state}
             late={group.chat.task.late}
-            size={KIN_AVATAR_SIZE.large}
+            size={KIN_TASK_MARK_SIZE.large}
           />
         )}
         <View className="items-center gap-1">

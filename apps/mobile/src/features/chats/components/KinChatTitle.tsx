@@ -4,8 +4,8 @@ import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { kinSentences, type KinAvatarView } from "@t3tools/client-runtime/kin/kinScreenState";
 import type { KinFace } from "./KinAgentFace";
-import { KIN_AVATAR_SIZE, KinAvatar } from "./KinAvatar";
-import { KinTaskChatMark } from "./KinWorkStateSymbol";
+import { KinAvatar } from "./KinAvatar";
+import { KIN_TASK_MARK_SIZE, KinTaskChatMark } from "./KinWorkStateSymbol";
 
 /**
  * The chat's title in the bar: who the chat is with, and open tasks on a second line. With
@@ -39,7 +39,7 @@ export function KinChatTitle(props: {
         <KinTaskChatMark
           state={props.task.state}
           late={props.task.late}
-          size={KIN_AVATAR_SIZE.bar}
+          size={KIN_TASK_MARK_SIZE.bar}
         />
       )}
       <View className="shrink">

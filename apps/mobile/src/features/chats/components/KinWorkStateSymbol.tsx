@@ -28,6 +28,9 @@ export function KinWorkStateSymbol(props: {
   );
 }
 
+/** The avatar box a task chat's mark fills, at KinAvatar's sizes for the same places. */
+export const KIN_TASK_MARK_SIZE = { regular: 40, bar: 44, large: 48 } as const;
+
 /** A task chat's face where other chats show who they are with: its task's state, in the avatar's box. */
 export function KinTaskChatMark(props: {
   readonly state: KinRecordState;

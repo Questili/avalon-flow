@@ -15,15 +15,7 @@ import { useKinHostProfiles } from "../state/useKinProfiles";
 import { KinAgentFace, KinFittedBlobatar, type KinFace } from "./KinAgentFace";
 
 // `bar` matches the navigation bar's round back button, so a chat's face reads beside it.
-export const KIN_AVATAR_SIZE = {
-  mini: 18,
-  small: 28,
-  bar: 44,
-  regular: 40,
-  large: 48,
-  profile: 88,
-} as const;
-const SIZE = KIN_AVATAR_SIZE;
+const SIZE = { mini: 18, small: 28, bar: 44, regular: 40, large: 48, profile: 88 } as const;
 
 /**
  * Who a chat is with. A person is the picture they chose, else their initials; an agent or a
