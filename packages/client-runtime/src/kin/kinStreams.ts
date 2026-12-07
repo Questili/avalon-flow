@@ -6,6 +6,7 @@ import { queryPersistenceKey } from "../state/runtime.ts";
 import {
   KIN_CHAT_WS_METHODS,
   KinChatError,
+  type KinAccessEnded,
   type EnvironmentId,
   type KinOrgId,
   type KinChatHistoryInput,
@@ -20,6 +21,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -36,6 +38,7 @@ import {
   type KinChatClosedReason,
   type KinInboxEvent,
 } from "./kinInboxModel.ts";
+import { kinAccessEnded } from "./kinAccessEnded.ts";
 import { kinHeldAskCards } from "./kinLive.ts";
 
 /**
@@ -48,6 +51,7 @@ export class KinCacheEviction extends Context.Reference<
 
 /** A stream's folded state, seeded from the device cache until the host answers. */
 export interface KinSynced<A> {
+  readonly access?: "ended";
   readonly value: A;
   /** False while only the cache has been read. */
   readonly live: boolean;
@@ -269,12 +273,15 @@ const throttledSave = Effect.fnUntraced(function* <A, R>(
   save: (value: A) => Effect.Effect<void, never, R>,
 ) {
   let pending = Option.none<A>();
-  const flush = Effect.suspend(() => {
-    if (Option.isNone(pending)) return Effect.void;
-    const value = pending.value;
-    pending = Option.none();
-    return save(value);
-  });
+  const lock = yield* Semaphore.make(1);
+  const flush = lock.withPermit(
+    Effect.suspend(() => {
+      if (Option.isNone(pending)) return Effect.void;
+      const value = pending.value;
+      pending = Option.none();
+      return save(value);
+    }),
+  );
   yield* Effect.addFinalizer(() => flush);
   yield* flush.pipe(Effect.delay(KIN_CACHE_SAVE_INTERVAL), Effect.forever, Effect.forkScoped);
   return {
@@ -284,6 +291,13 @@ const throttledSave = Effect.fnUntraced(function* <A, R>(
     discard: () => {
       pending = Option.none();
     },
+    discardAnd: <E, R>(effect: Effect.Effect<void, E, R>) =>
+      lock.withPermit(
+        Effect.suspend(() => {
+          pending = Option.none();
+          return effect;
+        }),
+      ),
   };
 });
 
@@ -324,7 +338,10 @@ export const onKinDirectChatsChange =
       }),
     );
 
-export function kinInboxStream(input: KinChatsSubscribeInput) {
+export function kinInboxStream(
+  input: KinChatsSubscribeInput,
+  accessEnds?: Stream.Stream<KinAccessEnded>,
+) {
   return Stream.unwrap(
     Effect.gen(function* () {
       const environmentId = yield* currentEnvironmentId;
@@ -355,8 +372,24 @@ export function kinInboxStream(input: KinChatsSubscribeInput) {
           Stream.map((chatId) => ({ _tag: "left", chatId }) as const),
         ),
       );
-      const updates = events.pipe(
+      const frames =
+        accessEnds === undefined
+          ? events
+          : Stream.merge(
+              events,
+              accessEnds.pipe(
+                Stream.filter((frame) => input.orgId === undefined || frame.orgId === input.orgId),
+              ),
+            );
+      const updates = frames.pipe(
+        Stream.takeUntil((event) => event._tag === "access_ended"),
+        Stream.tap((event) =>
+          event._tag === "access_ended"
+            ? saver.discardAnd(KinCacheEviction.use((evict) => evict(environmentId, key)))
+            : Effect.void,
+        ),
         Stream.map((event): ReadonlyArray<KinSynced<KinInboxState>> => {
+          if (event._tag === "access_ended") return [kinAccessEnded(emptyKinInbox)];
           const next = applyKinInboxEvent(state, event);
           if (next === state && live) return [];
           const savedAt = nowIso();

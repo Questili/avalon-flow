@@ -32,6 +32,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import * as Hub from "../chat/KinChatHub.ts";
+import * as Refresh from "../chat/KinRefreshHub.ts";
+import { finishRefreshesOnAccessEnded } from "../readRpcs.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as Service from "../chat/KinChatService.ts";
 import * as Groups from "../chat/KinGroups.ts";
@@ -3377,4 +3379,33 @@ it.effect(
       );
       assert.deepStrictEqual((yield* joined(ida.secret)).places, usual);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a member refresh stream gets an access-ended frame after removal", () =>
+  Effect.gen(function* () {
+    const refresh = yield* Refresh.KinRefreshHub;
+    const people = yield* People.KinPeople;
+    const { orgId } = (yield* KinIdentity).owner;
+    yield* pairSession(ownerSession.sessionId);
+    const invite = yield* people.createInvite(ownerSession, { orgId, displayName: "Robin" });
+    const { person } = yield* people.accept({ secret: invite.secret });
+    const started = yield* Deferred.make<void>();
+    const drawing = yield* finishRefreshesOnAccessEnded(
+      { _tag: "person", ...person },
+      refresh.changes(orgId),
+    ).pipe(
+      Stream.onFirst(() => Deferred.succeed(started, undefined)),
+      Stream.runCollect,
+      Effect.forkChild,
+    );
+    yield* Deferred.await(started);
+
+    yield* people.removeAccess(ownerSession, { orgId, personId: person.personId });
+    yield* TestClock.adjust(Refresh.KIN_REFRESH_SETTLE);
+    const [initial, ended] = yield* Fiber.join(drawing);
+    assert.property(initial, "people");
+    assert.deepStrictEqual(ended, { _tag: "access_ended", orgId });
+  }).pipe(
+    Effect.provide(layer.pipe(Layer.provideMerge(Refresh.layer.pipe(Layer.provide(database))))),
+  ),
 );

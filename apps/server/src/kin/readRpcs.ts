@@ -1,8 +1,12 @@
-import type { KinRpcs } from "@t3tools/contracts";
+import type { KinAccessEnded, KinChatError, KinRefreshes, KinRpcs } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import type { PersonIdentity } from "./chat/KinIdentity.ts";
+import { workFailure } from "./work/recordRows.ts";
 
 /**
  * Kin's hot screen reads, served on SQLite's reader pool so a slow screen never holds the one
@@ -55,3 +59,31 @@ const readerMark = NodeSqliteClient.readOnly(Effect.context<never>()).pipe(
 /** `NodeSqliteClient.readOnly` for a whole stream: its first read and every one a change starts. */
 export const readOnlyStream = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
   Stream.unwrap(Effect.map(readerMark, (mark) => Stream.provideContext(stream, mark)));
+
+/**
+ * The viewer was authenticated when the stream opened. Recheck their membership before
+ * delivering its first refresh or a refresh that moves People, including removal.
+ */
+export const finishRefreshesOnAccessEnded = <E, R>(
+  viewer: PersonIdentity,
+  refreshes: Stream.Stream<KinRefreshes, E, R>,
+) =>
+  Stream.suspend(() => {
+    let people: number | undefined | null = null;
+    return refreshes.pipe(
+      Stream.mapEffect(
+        Effect.fn("KinReadRpcs.checkMembership")(function* (
+          refresh: KinRefreshes,
+        ): Effect.fn.Return<KinRefreshes | KinAccessEnded, KinChatError, SqlClient.SqlClient> {
+          if (refresh.people === people) return refresh;
+          const sql = yield* SqlClient.SqlClient;
+          const active = yield* sql`SELECT 1 FROM kin_people
+            WHERE org_id = ${viewer.orgId} AND person_id = ${viewer.personId}
+            AND removed_at IS NULL`.pipe(workFailure);
+          people = refresh.people;
+          return active.length === 0 ? { _tag: "access_ended", orgId: viewer.orgId } : refresh;
+        }),
+      ),
+      Stream.takeUntil((frame) => "_tag" in frame && frame._tag === "access_ended"),
+    );
+  });
