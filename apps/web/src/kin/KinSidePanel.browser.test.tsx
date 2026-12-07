@@ -23,7 +23,8 @@ vi.mock(import("../components/files/AttachmentFilePreview"), () => ({
 import "~/index.css";
 import type { AnyRouter } from "@tanstack/react-router";
 import { act, render } from "../../test/render";
-import { KinChatWithPanel, KinSidePanel, openKinSide, useKinChatOpen } from "./KinSidePanel";
+import { KinChatWithPanel, KinSidePanel, useKinChatOpen } from "./KinSidePanel";
+import { openKinSide } from "./kinSideStore";
 
 // Invented Ambermill files only.
 const hostA = EnvironmentId.make("env-a");

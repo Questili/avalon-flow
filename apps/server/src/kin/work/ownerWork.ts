@@ -58,7 +58,7 @@ import { fieldList, LISTS, type ListName, parseFields, TEAM_LIST_RESERVED } from
 import * as Looks from "./looks.ts";
 import { milestoneLinks, principalText } from "./projectSpine.ts";
 import { keyNamedFor, personSeesRecord, sheetExtras } from "./recordComments.ts";
-import { syncTaskChatAfterRecordChange, taskDiscussionSummaries } from "./taskDiscuss.ts";
+import { taskDiscussionSummaries } from "./taskDiscuss.ts";
 import { movePage, nudge as nudgeHolder } from "./workMoves.ts";
 import { bankMatches } from "./bankMatches.ts";
 import { dayIn, monthOf, shiftMonth } from "./money.ts";
@@ -1518,12 +1518,10 @@ export const handBack = Effect.fn("KinWork.handBack")(function* (
   const viewer = yield* viewerOf(people, input.orgId);
   const records = yield* KinRecords;
   const holder: KinWorkPrincipal = { _tag: "person", personId: viewer.person.personId };
-  const before = yield* records.get(input.orgId, input.key);
   const row = yield* asViewer(
     viewer,
     records.handBack(input.orgId, writerOf(viewer), input.key, holder, input.note ?? null),
   );
-  yield* syncTaskChatAfterRecordChange(input.orgId, before, row);
   const to = toRecord(row, yield* Clock.currentTimeMillis).owner;
   // An agent it goes back to is woken by the write; a person sees it on Tasks.
   if (to._tag === "person" && !isSuggestion(row))
@@ -1948,7 +1946,7 @@ const change = Effect.fn("KinWork.change")(function* (
   connection?: CodingAgentConnection,
 ) {
   const records = yield* KinRecords;
-  const { beforeRow, afterRow, shown } = yield* keyedWrite(viewer, connection, (viewer) =>
+  return yield* keyedWrite(viewer, connection, (viewer) =>
     Effect.gen(function* () {
       if (connection !== undefined) {
         const held = yield* records.get(orgId, key);
@@ -1977,7 +1975,7 @@ const change = Effect.fn("KinWork.change")(function* (
       const detail = yield* records.detail(row, KIN_RECORD_CHANGES_CAP);
       // A lead may make something of their project private (`teamGuard`), even out of their view,
       // and anyone on a task may take themselves off it.
-      const shown = yield* shownTo(
+      return yield* shownTo(
         viewer,
         detail,
         row,
@@ -1985,11 +1983,8 @@ const change = Effect.fn("KinWork.change")(function* (
         undefined,
         patch.sensitive === true || patch.fields?.alsoOn !== undefined,
       );
-      return { beforeRow: before, afterRow: row, shown };
     }),
   );
-  yield* syncTaskChatAfterRecordChange(orgId, beforeRow, afterRow);
-  return shown;
 });
 
 /** Clients, contacts and projects are seen by place and by lead; a milestone by its project. */
@@ -2032,9 +2027,6 @@ export const share = Effect.fn("KinWork.share")(function* (
       ),
     )
     .pipe(workFailure);
-  for (const row of rows) {
-    yield* syncTaskChatAfterRecordChange(input.orgId, undefined, row);
-  }
   const now = yield* Clock.currentTimeMillis;
   return { records: rows.map((row) => toRecord(row, now)) };
 });

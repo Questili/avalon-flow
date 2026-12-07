@@ -22,6 +22,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -59,6 +60,7 @@ import * as OwnerClients from "./ownerClients.ts";
 import * as OwnerWork from "./ownerWork.ts";
 import { KinRecords } from "./KinRecords.ts";
 import { discuss, resolveTaskChatForAgent } from "./taskDiscuss.ts";
+import { makeWorkStream } from "./workStream.ts";
 
 const NOW = Date.parse("2026-11-18T12:00:00.000Z");
 const ISO = "2026-11-18T12:00:00.000Z";
@@ -580,18 +582,20 @@ it.effect(
         // Company agent posts to task chat via resolveTaskChatForAgent + KinChatService.send.
         const wakeupId = KinWakeupId.make("agent-task-wake-1");
         yield* ctx.sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
-          VALUES (${wakeupId}, ${ctx.orgId}, ${chief}, ${ctx.chiefAgent.threadId}, 'test', ${NOW}, 'running', '[]', 'owner_only')`;
-        const agentChatId = yield* resolveTaskChatForAgent(ctx.chiefAgent, task.key, "post");
+          VALUES (${wakeupId}, ${ctx.orgId}, ${chief}, ${ctx.chiefAgent.threadId}, 'test', ${NOW}, 'running', '["ev-task-wake-1"]', 'shared')`;
+        yield* ctx.sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+          VALUES ('ev-task-wake-1', ${ctx.orgId}, ${chief}, 'chat.message', 'P1',
+            ${JSON.stringify({ chatId: sent.chat, messageId: sent.message })},
+            ${NOW}, ${NOW}, 'claimed', ${wakeupId})`;
+        const agentOnTurn = { ...ctx.chiefAgent, wakeupId };
+        const agentChatId = yield* resolveTaskChatForAgent(agentOnTurn, task.key, "post");
         assert.strictEqual(agentChatId, sent.chat);
-        const agentMsg = yield* ctx.chats.send(
-          { ...ctx.chiefAgent, wakeupId },
-          {
-            chatId: agentChatId!,
-            body: "CI checks passed on the patch.",
-            intent: "evidence",
-            clientMessageId: "agent-task-post-1",
-          },
-        );
+        const agentMsg = yield* ctx.chats.send(agentOnTurn, {
+          chatId: agentChatId!,
+          body: "CI checks passed on the patch.",
+          intent: "evidence",
+          clientMessageId: "agent-task-post-1",
+        });
         assert.strictEqual(agentMsg.status, "posted");
         const afterAgent = yield* ctx.chats.history(ctx.rhea, {
           chatId: sent.chat,
@@ -1511,6 +1515,613 @@ it.effect(
         const tick = yield* Queue.take(changes);
         assert.strictEqual(tick.key, task.key);
         assert.strictEqual(tick.registerId, "work");
+      }),
+    ),
+);
+
+it.effect(
+  "R2-1: an agent that joined while its person could see keeps reading after they lose sight",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const zoyaAgentId = KinAgentId.make("zoya-r2-agent");
+        const threadId = ThreadId.make("zoya-r2-thread");
+        yield* ctx.sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES (${zoyaAgentId}, ${ctx.orgId}, 'Zoya helper', 'lead', ${zoyaId}, ${ISO})`;
+        const task = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: vendor shortlist",
+          owner: { _tag: "person", personId: arjunId },
+          clientRequestId: "r2-1",
+        });
+        const on = yield* OwnerWork.update([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: task.key,
+          rev: task.rev,
+          alsoOn: [{ _tag: "person", personId: zoyaId }],
+        });
+        const zoyaAgent: AgentIdentity = {
+          _tag: "agent",
+          orgId: ctx.orgId,
+          agentId: zoyaAgentId,
+          ownerPersonId: zoyaId,
+          threadId,
+          hostPosted: true,
+        };
+        yield* (yield* KinIdentity).registerAgentThread({
+          orgId: ctx.orgId,
+          agentId: zoyaAgentId,
+          threadId,
+        });
+        const chatId = yield* resolveTaskChatForAgent(zoyaAgent, task.key, "post");
+        const control = yield* Effect.exit(ctx.chats.read(zoyaAgent, { chatId: chatId! }));
+        assert.strictEqual(control._tag, "Success");
+        yield* OwnerWork.update([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: task.key,
+          rev: on.rev,
+          alsoOn: [],
+        });
+        const lost = yield* Effect.flip(
+          OwnerWork.get([ctx.zoya], { orgId: ctx.orgId, key: task.key }),
+        );
+        assert.strictEqual(lost.reason, "not_found");
+        const byTask = yield* Effect.exit(resolveTaskChatForAgent(zoyaAgent, task.key, "read"));
+        assert.strictEqual(byTask._tag, "Failure");
+        yield* ctx.chats.send(ctx.rhea, {
+          chatId: chatId!,
+          body: "Invented: shortlist figure posted after Zoya was taken off",
+          clientMessageId: "r2-1-after",
+        });
+        const read = yield* Effect.exit(ctx.chats.read(zoyaAgent, { chatId: chatId! }));
+        assert.isTrue(read._tag === "Failure", "Zoya's agent still reads the task chat by chatId");
+      }),
+    ),
+);
+
+it.effect(
+  "R2-2: the company agent, once in a private task chat, reads it on a turn for someone who can't see it",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const priv = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: private salary review",
+          owner: { _tag: "person", personId: arjunId },
+          clientRequestId: "r2-2",
+        });
+        yield* OwnerWork.update([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: priv.key,
+          rev: priv.rev,
+          sensitive: true,
+        });
+        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: priv.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        yield* resolveTaskChatForAgent({ ...ctx.chiefAgent, hostPosted: true }, priv.key, "post");
+        yield* ctx.chats.send(ctx.rhea, {
+          chatId: opened.chat.chatId,
+          body: "Invented: Arjun's raise is 14%",
+          clientMessageId: "r2-2-msg",
+        });
+        const denied = yield* Effect.flip(
+          OwnerWork.get([ctx.zoya], { orgId: ctx.orgId, key: priv.key }),
+        );
+        assert.strictEqual(denied.reason, "not_found");
+        const wakeChatId = "zoya-r2-room";
+        yield* ctx.sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+        VALUES (${wakeChatId}, ${ctx.orgId}, 'team_group', 'Zoya room', 0, ${ISO})`;
+        yield* ctx.sql`INSERT INTO kin_chat_members (org_id, chat_id, member_id, role, joined_at, principal_kind, person_id)
+        VALUES (${ctx.orgId}, ${wakeChatId}, 'zoya-r2-m1', 'owner', ${ISO}, 'person', ${zoyaId})`;
+        const wake = KinWakeupId.make("wake-r2-zoya");
+        yield* ctx.sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
+        VALUES (${wake}, ${ctx.orgId}, ${chief}, 'chief-thread', 'test', ${NOW}, 'running', '["ev-r2-zoya"]', 'shared')`;
+        yield* ctx.sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+        VALUES ('ev-r2-zoya', ${ctx.orgId}, ${chief}, 'chat.message', 'P0',
+          ${JSON.stringify({ chatId: wakeChatId, provenance: { _tag: "human", personId: zoyaId } })},
+          ${NOW}, ${NOW}, 'claimed', ${wake})`;
+        const sharedChief: AgentIdentity = { ...ctx.chiefAgent, wakeupId: wake };
+        const byTask = yield* Effect.exit(resolveTaskChatForAgent(sharedChief, priv.key, "read"));
+        assert.strictEqual(byTask._tag, "Failure");
+        const read = yield* Effect.exit(
+          ctx.chats.read(sharedChief, { chatId: opened.chat.chatId }),
+        );
+        assert.isTrue(
+          read._tag === "Failure",
+          "the chief repeats a private task chat on Zoya's turn",
+        );
+      }),
+    ),
+);
+
+it.effect(
+  "R2-3: a holder change through KinRecords.update (as the undo of an agent's change does) leaves the old holder in the chat with its files",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const task = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: rollout plan",
+          owner: { _tag: "person", personId: arjunId },
+          clientRequestId: "r2-3-task",
+        });
+        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: task.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        const chatId = opened.chat.chatId;
+        const rheaKey = yield* ctx.issueKey(ctx.rhea.personId);
+        const sent = yield* TasksKeyChat.sendMessage(rheaKey.holder, {
+          task: task.key,
+          text: "Invented: rollout costs attached",
+          files: [
+            {
+              name: "costs.txt",
+              mimeType: "text/plain",
+              dataBase64: Buffer.from("invented costs").toString("base64"),
+            },
+          ],
+          requestId: "r2-3-file",
+        });
+        const fileId = sent.files![0]!.id;
+        assert.isTrue(yield* ctx.chats.attachmentReadable([ctx.arjun], fileId));
+        yield* ctx.records.update(
+          ctx.orgId,
+          { actor: { _tag: "person", personId: ctx.rhea.personId }, via: "owner" },
+          task.key,
+          { owner: { _tag: "person", personId: zoyaId } },
+        );
+        const lost = yield* Effect.flip(
+          OwnerWork.get([ctx.arjun], { orgId: ctx.orgId, key: task.key }),
+        );
+        assert.strictEqual(lost.reason, "not_found");
+        const history = yield* Effect.exit(
+          ctx.chats.history(ctx.arjun, { chatId, beforeSeq: Number.MAX_SAFE_INTEGER, limit: 20 }),
+        );
+        assert.strictEqual(history._tag, "Failure");
+        const file = yield* ctx.chats.attachmentReadable([ctx.arjun], fileId);
+        assert.isFalse(
+          file,
+          "Arjun still fetches the task chat's file after losing sight of the task",
+        );
+      }),
+    ),
+);
+
+it.effect(
+  "R2-4: the task chat's owner adds someone who cannot see the private task as a group member",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const priv = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: private contract dispute",
+          owner: { _tag: "person", personId: arjunId },
+          clientRequestId: "r2-4",
+        });
+        yield* OwnerWork.update([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: priv.key,
+          rev: priv.rev,
+          sensitive: true,
+        });
+        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: priv.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        const added = yield* Effect.exit(
+          ctx.groups.addMember([ctx.rhea], {
+            chatId: opened.chat.chatId,
+            principal: { _tag: "person", personId: zoyaId },
+          } as never),
+        );
+        const rheaKey = yield* ctx.issueKey(ctx.rhea.personId);
+        const sent = yield* TasksKeyChat.sendMessage(rheaKey.holder, {
+          task: priv.key,
+          text: "Invented: settlement draft",
+          files: [
+            {
+              name: "draft.txt",
+              mimeType: "text/plain",
+              dataBase64: Buffer.from("x").toString("base64"),
+            },
+          ],
+          requestId: "r2-4-file",
+        });
+        const history = yield* Effect.exit(
+          ctx.chats.history(ctx.zoya, {
+            chatId: opened.chat.chatId,
+            beforeSeq: Number.MAX_SAFE_INTEGER,
+            limit: 20,
+          }),
+        );
+        const file = yield* ctx.chats.attachmentReadable([ctx.zoya], sent.files![0]!.id);
+        assert.strictEqual(history._tag, "Failure");
+        assert.isFalse(file);
+        assert.isTrue(
+          added._tag === "Failure",
+          "a person who can't see the private task was added to its chat",
+        );
+      }),
+    ),
+);
+
+it.effect(
+  "R2-5 (Fix 3): direct KinRecords.update syncs task chat members, title, and live chat.updated",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const task = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: undo holder swap",
+          owner: { _tag: "person", personId: arjunId },
+          clientRequestId: "r2-5",
+        });
+        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: task.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        const chatId = opened.chat.chatId;
+
+        yield* ctx.chats.send(ctx.rhea, {
+          chatId,
+          body: "Invented: earlier note before undo",
+          clientMessageId: "r2-5-msg",
+        });
+
+        const liveFiber = yield* ctx.chats.subscribe(ctx.rhea, { chatId }).pipe(
+          Stream.filter(
+            (ev): ev is Extract<typeof ev, { readonly _tag: "task" }> => ev._tag === "task",
+          ),
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        yield* Effect.yieldNow;
+
+        // Direct KinRecords.update (same path as questions/defaultTaken.ts undo of an agent change).
+        yield* ctx.records.update(
+          ctx.orgId,
+          { actor: { _tag: "person", personId: ctx.rhea.personId }, via: "owner" },
+          task.key,
+          {
+            title: "Invented: undo holder swap (renamed)",
+            owner: { _tag: "person", personId: zoyaId },
+          },
+        );
+
+        const members = yield* ctx.repo.listMembers({ orgId: ctx.orgId, chatId });
+        const arjunRow = members.find(
+          (m) => m.principal._tag === "person" && m.principal.personId === arjunId,
+        );
+        const zoyaRow = members.find(
+          (m) => m.principal._tag === "person" && m.principal.personId === zoyaId,
+        );
+        assert.isDefined(arjunRow);
+        assert.isNotNull(arjunRow!.leftAt, "Arjun should be removed when direct update hides task");
+        assert.isDefined(zoyaRow);
+        assert.isNull(zoyaRow!.leftAt, "Zoya should be auto-joined by direct KinRecords.update");
+
+        const zoyaHistory = yield* ctx.chats.history(ctx.zoya, {
+          chatId,
+          beforeSeq: Number.MAX_SAFE_INTEGER,
+          limit: 20,
+        });
+        assert.isTrue(
+          zoyaHistory.messages.some((m) => m.body.includes("earlier note before undo")),
+          "Zoya sees earlier messages after direct KinRecords.update joined her",
+        );
+
+        const updatedChat = yield* ctx.repo.getChat({ orgId: ctx.orgId, chatId });
+        assert.strictEqual(
+          Option.getOrThrow(updatedChat).title,
+          "Invented: undo holder swap (renamed)",
+        );
+
+        const events = yield* Fiber.join(liveFiber);
+        assert.strictEqual(events.length, 1);
+        assert.strictEqual(events[0]!.task?.title, "Invented: undo holder swap (renamed)");
+      }),
+    ),
+);
+
+it.effect("R2-6 (Fix 4b): chat list snapshot batches task-chat visibility for 100 task chats", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const firstTask = yield* OwnerWork.create([ctx.rhea], {
+        orgId: ctx.orgId,
+        title: "Invented: perf task 1",
+        owner: { _tag: "person", personId: zoyaId },
+        clientRequestId: "perf-task-1",
+      });
+      const firstOpened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: firstTask.key });
+      if (firstOpened._tag !== "chat") return assert.fail("expected chat");
+      yield* ctx.sql.withTransaction(
+        Effect.gen(function* () {
+          for (let i = 2; i <= 100; i += 1) {
+            const recordId = `rec_perf_${i}`;
+            const chatId = `tc_perf_${i}`;
+            yield* ctx.sql`INSERT INTO kin_records (
+                  org_id, record_id, register_id, key, origin_key, title, state, owner_kind, owner_id,
+                  fields_json, created_at, updated_at, rev, created_by_kind, created_by_id, confirmed
+                ) VALUES (
+                  ${ctx.orgId}, ${recordId}, 'work', ${`W-${900 + i}`}, ${`perf-${i}`},
+                  ${`Invented: perf task ${i}`}, 'open', 'person', ${zoyaId}, '{}',
+                  ${NOW}, ${NOW}, 1, 'person', ${ctx.rhea.personId}, 1
+                )`;
+            yield* ctx.sql`INSERT INTO kin_chats (
+                  chat_id, org_id, kind, title, last_seq, created_at, task_record_id, shared_at, shared_from_seq
+                ) VALUES (
+                  ${chatId}, ${ctx.orgId}, 'team_group', ${`Invented: perf task ${i}`}, 0, ${ISO},
+                  ${recordId}, ${NOW}, 1
+                )`;
+            yield* ctx.sql`INSERT INTO kin_chat_members (
+                  member_id, org_id, chat_id, principal_kind, person_id, role, joined_at
+                ) VALUES
+                  (${`m_perf_r_${i}`}, ${ctx.orgId}, ${chatId}, 'person', ${ctx.rhea.personId}, 'owner', ${ISO}),
+                  (${`m_perf_z_${i}`}, ${ctx.orgId}, ${chatId}, 'person', ${zoyaId}, 'member', ${ISO})`;
+          }
+        }),
+      );
+
+      // Also seed 2 hidden/sensitive task chats with stale Zoya member rows to prove batching still gates them.
+      yield* ctx.sql.withTransaction(
+        Effect.gen(function* () {
+          for (let i = 1; i <= 2; i += 1) {
+            const recordId = `rec_perf_hidden_${i}`;
+            const chatId = `tc_perf_hidden_${i}`;
+            yield* ctx.sql`INSERT INTO kin_records (
+                  org_id, record_id, register_id, key, origin_key, title, state, owner_kind, owner_id,
+                  fields_json, sensitive, created_at, updated_at, rev, created_by_kind, created_by_id, confirmed
+                ) VALUES (
+                  ${ctx.orgId}, ${recordId}, 'work', ${`W-${1100 + i}`}, ${`perf-hidden-${i}`},
+                  ${`Invented: hidden perf task ${i}`}, 'open', 'person', ${ctx.rhea.personId}, '{}', 1,
+                  ${NOW}, ${NOW}, 1, 'person', ${ctx.rhea.personId}, 1
+                )`;
+            yield* ctx.sql`INSERT INTO kin_chats (
+                  chat_id, org_id, kind, title, last_seq, created_at, task_record_id, shared_at, shared_from_seq
+                ) VALUES (
+                  ${chatId}, ${ctx.orgId}, 'team_group', ${`Invented: hidden perf task ${i}`}, 0, ${ISO},
+                  ${recordId}, ${NOW}, 1
+                )`;
+            yield* ctx.sql`INSERT INTO kin_chat_members (
+                  member_id, org_id, chat_id, principal_kind, person_id, role, joined_at
+                ) VALUES
+                  (${`m_perf_hr_${i}`}, ${ctx.orgId}, ${chatId}, 'person', ${ctx.rhea.personId}, 'owner', ${ISO}),
+                  (${`m_perf_hz_${i}`}, ${ctx.orgId}, ${chatId}, 'person', ${zoyaId}, 'member', ${ISO})`;
+          }
+        }),
+      );
+
+      let statements = 0;
+      const transformer: Statement.Transformer = (statement) =>
+        Effect.sync(() => {
+          statements += 1;
+          return statement;
+        });
+      const first = yield* ctx.chats
+        .subscribeChats([ctx.zoya], { orgId: ctx.orgId })
+        .pipe(
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.provideService(Statement.CurrentTransformer, transformer),
+        );
+      const snap = first[0];
+      assert.isDefined(snap);
+      assert.strictEqual(snap!._tag, "snapshot");
+      if (snap!._tag !== "snapshot") return;
+      const taskChats = snap.chats.filter((c) => c.task !== undefined);
+      assert.strictEqual(taskChats.length, 100);
+      assert.isFalse(
+        snap.chats.some((c) => c.chatId.startsWith("tc_perf_hidden_")),
+        "batched visibility check must still hide inaccessible task chats",
+      );
+      assert.isBelow(
+        statements,
+        25,
+        `expected batched snapshot queries < 25 for 100 task chats, got ${statements}`,
+      );
+    }),
+  ),
+);
+
+it.effect(
+  "R2-7 (Fix 4a): task-chat send/markRead ticks target only affected people and leave bystanders untouched",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const task = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: narrow work ticks",
+          owner: { _tag: "person", personId: zoyaId },
+          clientRequestId: "r2-7",
+        });
+        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: task.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        const chatId = opened.chat.chatId;
+
+        const rheaStream = yield* makeWorkStream([ctx.rhea], { orgId: ctx.orgId });
+        const meeraStream = yield* makeWorkStream([ctx.meera], { orgId: ctx.orgId });
+        const zoyaStream = yield* makeWorkStream([ctx.zoya], { orgId: ctx.orgId });
+        yield* rheaStream.start();
+        yield* meeraStream.start();
+        yield* zoyaStream.start();
+
+        const tickQueue =
+          yield* Queue.unbounded<Stream.Stream.Success<ReturnType<typeof ctx.records.changes>>>();
+        yield* ctx.records.changes(ctx.orgId).pipe(
+          Stream.drop(1),
+          Stream.runForEach((tick) => Queue.offer(tickQueue, tick)),
+          Effect.forkScoped,
+        );
+        yield* Effect.yieldNow;
+
+        // 1. Zoya sends a message -> only Rhea (other chat member) gets a tick; bystander Meera & sender Zoya do not.
+        const msg1 = yield* ctx.chats.send(ctx.zoya, {
+          chatId,
+          body: "Invented: ping Rhea",
+          clientMessageId: "r2-7-m1",
+        });
+        const sendTick = yield* Queue.take(tickQueue);
+        assert.strictEqual(sendTick.key, task.key);
+        assert.lengthOf(rheaStream.pendingOf(sendTick), 1);
+        assert.lengthOf(meeraStream.pendingOf(sendTick), 0);
+        assert.lengthOf(zoyaStream.pendingOf(sendTick), 0);
+
+        // 2. Rhea calls markRead -> only Rhea gets a tick; Zoya and Meera do not.
+        yield* ctx.chats.markRead(ctx.rhea, { chatId, seq: msg1.seq });
+        const readTick = yield* Queue.take(tickQueue);
+        assert.strictEqual(readTick.key, task.key);
+        assert.lengthOf(rheaStream.pendingOf(readTick), 1);
+        assert.lengthOf(meeraStream.pendingOf(readTick), 0);
+        assert.lengthOf(zoyaStream.pendingOf(readTick), 0);
+
+        // 3. Rhea replies -> only Zoya gets a tick (no sqlite_sequence bump); Rhea and Meera do not.
+        const msg2 = yield* ctx.chats.send(ctx.rhea, {
+          chatId,
+          body: "Invented: reply to Zoya",
+          clientMessageId: "r2-7-m2",
+        });
+        const replyTick = yield* Queue.take(tickQueue);
+        assert.strictEqual(replyTick.key, task.key);
+        assert.lengthOf(zoyaStream.pendingOf(replyTick), 1);
+        assert.lengthOf(rheaStream.pendingOf(replyTick), 0);
+        assert.lengthOf(meeraStream.pendingOf(replyTick), 0);
+
+        // 4. Zoya calls markRead -> only Zoya gets a tick; repeating markRead at same seq emits nothing.
+        yield* ctx.chats.markRead(ctx.zoya, { chatId, seq: msg2.seq });
+        const zoyaReadTick = yield* Queue.take(tickQueue);
+        assert.lengthOf(zoyaStream.pendingOf(zoyaReadTick), 1);
+        assert.lengthOf(rheaStream.pendingOf(zoyaReadTick), 0);
+        assert.lengthOf(meeraStream.pendingOf(zoyaReadTick), 0);
+
+        yield* ctx.chats.markRead(ctx.zoya, { chatId, seq: msg2.seq });
+        yield* Effect.yieldNow;
+        assert.strictEqual(yield* Queue.size(tickQueue), 0, "no-op markRead must not emit a tick");
+
+        // 5. Next real task update reaches bystander Meera cleanly with no gap/restart.
+        yield* OwnerWork.update([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: task.key,
+          rev: task.rev,
+          title: "Invented: narrow work ticks (updated)",
+        });
+        const editTick = yield* Queue.take(tickQueue);
+        const meeraOut = yield* meeraStream.batch(meeraStream.pendingOf(editTick));
+        assert.isFalse(
+          meeraOut.some((ev) => ev._tag === "snapshot-required"),
+          "skipping targeted ticks must not open a sequence gap for bystander owners",
+        );
+        assert.isTrue(meeraOut.some((ev) => ev._tag === "upsert" && ev.record.key === task.key));
+      }),
+    ),
+);
+
+it.effect(
+  "R2-8 (Fix 5): waiting items obey task sight, archived task chat reopens via discuss, and K267 re-run preserves missing read marks",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        // 1. Suspected #6: waiting item on a private task chat is hidden from snapshot for a stale member.
+        const priv = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: waiting item sight",
+          owner: { _tag: "person", personId: arjunId },
+          clientRequestId: "r2-8-wait",
+        });
+        const privOpen = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: priv.key });
+        if (privOpen._tag !== "chat") return assert.fail("expected chat");
+        const privChatId = privOpen.chat.chatId;
+        const privMsg = yield* ctx.chats.send(ctx.rhea, {
+          chatId: privChatId,
+          body: "Invented: secret question for Arjun",
+          clientMessageId: "r2-8-wait-msg",
+        });
+        // Insert an open waiting item for Arjun on that task chat, verify Arjun sees it while he has sight,
+        // then hide the task directly in SQL (leaving member & waiting rows intact to test the read-time gate).
+        yield* ctx.sql`INSERT INTO kin_waiting (
+            waiting_id, org_id, person_id, chat_id, message_id, widget_id, reason, created_at
+          ) VALUES (
+            'wait_r2_8', ${ctx.orgId}, ${arjunId}, ${privChatId}, ${privMsg.messageId},
+            NULL, 'question', ${ISO}
+          )`;
+        const arjunBeforeSnap = (yield* ctx.chats
+          .subscribeChats([ctx.arjun], { orgId: ctx.orgId })
+          .pipe(Stream.take(1), Stream.runCollect))[0];
+        assert.isDefined(arjunBeforeSnap);
+        assert.strictEqual(arjunBeforeSnap!._tag, "snapshot");
+        if (arjunBeforeSnap!._tag === "snapshot") {
+          assert.isTrue(
+            arjunBeforeSnap.waiting.some((w) => w.waitingId === "wait_r2_8"),
+            "waiting item should appear while Arjun still sees the task",
+          );
+        }
+        yield* ctx.sql`UPDATE kin_records SET owner_id = ${zoyaId}, sensitive = 1 WHERE org_id = ${ctx.orgId} AND record_id = ${priv.recordId}`;
+        const arjunSnap = (yield* ctx.chats
+          .subscribeChats([ctx.arjun], { orgId: ctx.orgId })
+          .pipe(Stream.take(1), Stream.runCollect))[0];
+        assert.isDefined(arjunSnap);
+        assert.strictEqual(arjunSnap!._tag, "snapshot");
+        if (arjunSnap!._tag === "snapshot") {
+          assert.isFalse(
+            arjunSnap.waiting.some((w) => w.waitingId === "wait_r2_8"),
+            "waiting item on inaccessible task chat must be filtered out of snapshot",
+          );
+        }
+
+        // 2. Suspected #7: deleting/archiving a task chat hides it, and discuss reopens it cleanly.
+        const reopen = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: reopen archived task chat",
+          owner: { _tag: "person", personId: zoyaId },
+          clientRequestId: "r2-8-reopen",
+        });
+        const firstOpen = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: reopen.key });
+        if (firstOpen._tag !== "chat") return assert.fail("expected chat");
+        yield* ctx.groups.remove([ctx.rhea], { chatId: firstOpen.chat.chatId });
+        const whileArchived = yield* OwnerWork.get([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: reopen.key,
+        });
+        assert.isNull(
+          whileArchived.discussion?.chatId ?? null,
+          "archived chat should not show as active",
+        );
+        const reopened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: reopen.key });
+        if (reopened._tag !== "chat") return assert.fail("expected chat");
+        assert.strictEqual(reopened.chat.chatId, firstOpen.chat.chatId);
+        assert.isNull(reopened.chat.archivedAt, "discuss should unarchive an archived task chat");
+        const afterReopen = yield* ctx.chats.send(ctx.zoya, {
+          chatId: reopened.chat.chatId,
+          body: "Invented: back in action",
+          clientMessageId: "r2-8-reopen-msg",
+        });
+        assert.strictEqual(afterReopen.status, "posted");
+
+        // 3. Low #8: second K267 migration run with insertedCount = 0 does not fabricate read marks.
+        const migTask = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: k267 rerun read state",
+          owner: { _tag: "person", personId: zoyaId },
+          clientRequestId: "r2-8-k267",
+        });
+        yield* ctx.sql`INSERT INTO kin_record_comments (
+            org_id, comment_id, record_id, seq, author_kind, author_id, body,
+            files_json, request_hash, created_at, removed_at
+          ) VALUES (
+            ${ctx.orgId}, 'cmt_r2_8', ${migTask.recordId}, 1, 'person', ${zoyaId},
+            'Invented: migrated line', '[]', 'hr28', ${NOW - 10_000}, NULL
+          )`;
+        yield* migrateTaskCommentsToChats();
+        const [migChat] = yield* ctx.sql<{ chatId: string }>`SELECT chat_id AS "chatId"
+          FROM kin_chats WHERE org_id = ${ctx.orgId} AND task_record_id = ${migTask.recordId}`;
+        assert.isDefined(migChat);
+        // Post a fresh live message and delete Zoya's read state to simulate a newly joined member with no read row.
+        yield* ctx.chats.send(ctx.rhea, {
+          chatId: migChat!.chatId as never,
+          body: "Invented: fresh post-cutover message",
+          clientMessageId: "r2-8-live",
+        });
+        yield* ctx.sql`DELETE FROM kin_read_state WHERE org_id = ${ctx.orgId} AND chat_id = ${migChat!.chatId}`;
+        // Re-running migration with zero new comments must NOT write read rows.
+        yield* migrateTaskCommentsToChats();
+        const readRows = yield* ctx.sql`SELECT 1 FROM kin_read_state
+          WHERE org_id = ${ctx.orgId} AND chat_id = ${migChat!.chatId}`;
+        assert.lengthOf(readRows, 0, "no-op K267 re-run must not fabricate kin_read_state rows");
       }),
     ),
 );

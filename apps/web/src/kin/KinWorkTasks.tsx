@@ -120,6 +120,7 @@ import {
 import { KinAttentionItem } from "./KinAttention";
 import { KinAvatar } from "./KinAvatar";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
+import { KinTaskRowChat } from "./KinTaskDiscuss";
 import { kinClient } from "./kinClient";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinAttention, useKinAttentionHandle } from "./useKinAttention";
@@ -585,6 +586,12 @@ export function KinWorkTaskList(
                     onOpenCard={() => (shown === null ? undefined : openCard(shown))}
                     onNudge={canNudge ? () => void steps.nudge(record.key) : null}
                     onGive={() => props.onOpen(record.key)}
+                    chat={{
+                      environmentId,
+                      orgId,
+                      discussion: record.discussion,
+                      names,
+                    }}
                   />
                 </div>
               );
@@ -678,6 +685,8 @@ function KinTaskRow(props: {
   /** Null where this browser can't nudge. */
   readonly onNudge: (() => void) | null;
   readonly onGive: () => void;
+  /** Its chat's unread pill and newest line, which open the chat itself. */
+  readonly chat?: Omit<Parameters<typeof KinTaskRowChat>[0], "title" | "taskKey">;
 }) {
   const { row, line, step, status, onAct } = props;
   const tick = onAct === null ? null : row.tick;
@@ -802,6 +811,9 @@ function KinTaskRow(props: {
           </div>
         )}
       </div>
+      {props.chat === undefined ? null : (
+        <KinTaskRowChat {...props.chat} taskKey={row.key} title={row.title} />
+      )}
       {row.suggested && onAct !== null ? (
         <span className="flex shrink-0 items-center gap-1 pt-1.5">
           <Button

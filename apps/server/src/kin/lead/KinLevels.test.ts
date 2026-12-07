@@ -8,14 +8,14 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinLevels from "./KinLevels.ts";
 
 const at = "2026-11-09T00:00:00.000Z";
 const orgId = KinOrgId.make("org");
 const threadId = ThreadId.make("lead-thread");
-const layer = Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory);
+const layer = Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer());
 
 const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

@@ -34,7 +34,11 @@ export class KinRefreshObserver extends Context.Reference<{
 
 /** The Work stream's existing announcement (whole view or specific records), supplied by KinRecords. */
 export const KinWorkRefresh = Context.Reference<
-  (orgId: KinOrgId, recordIds?: ReadonlyArray<string>) => Effect.Effect<void, KinChatError>
+  (
+    orgId: KinOrgId,
+    recordIds?: ReadonlyArray<string>,
+    onlyPeople?: ReadonlyArray<string>,
+  ) => Effect.Effect<void, KinChatError>
 >("t3/kin/work/KinWorkRefresh", { defaultValue: () => () => Effect.void });
 
 /**

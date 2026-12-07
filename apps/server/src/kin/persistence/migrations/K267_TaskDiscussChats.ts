@@ -350,7 +350,7 @@ const migrateCommentsIntoChat = Effect.fn("K267_TaskDiscussChats.migrateTask")(f
       WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
 
     // Write read marks at the last migrated message so cutover never floods Waiting on you or Chats.
-    if (insertedCount > 0 || options.markAllMembersRead) {
+    if (insertedCount > 0) {
       for (const member of activeMemberIds) {
         if (
           !options.markAllMembersRead &&

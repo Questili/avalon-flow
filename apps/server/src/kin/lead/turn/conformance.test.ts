@@ -26,7 +26,7 @@ import * as ServerConfig from "../../../config.ts";
 import * as ClaudeAdapterV2 from "../../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { kinSecretVariables } from "../../claudeConfinement.testkit.ts";
 import { KinServer, type Services as KinServices } from "../../KinServer.ts";
-import * as Sqlite from "../../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { fullSessionRefusal, recordRefusal } from "../AgentSession.ts";
 import { SESSION_REFUSAL } from "../Audience.ts";
@@ -597,7 +597,7 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
         Effect.provide(
           Layer.mergeAll(
             layer(`kin-conformance-approved-${driver}-`),
-            KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory)),
+            KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
           ),
         ),
       ),

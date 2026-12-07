@@ -74,7 +74,6 @@ import { personMiss, personNamed } from "../people/personNamed.ts";
 import { keyEventSql } from "../chat/keySent.ts";
 import { fold, matchName, titleKey } from "./nameMatch.ts";
 import { lastContacts } from "./touches.ts";
-import { syncTaskChatAfterRecordChange } from "./taskDiscuss.ts";
 import {
   agentMayFund,
   clientFamily,
@@ -4523,7 +4522,6 @@ const updateCore = Effect.fnUntraced(function* (lead: Lead, key: string, asked: 
     held.length === 0 ? written : withoutHeld(written, held),
     input.expectedRev,
   );
-  yield* syncTaskChatAfterRecordChange(lead.orgId, before, after);
   const unconfirmed =
     held.length === 0 ? undefined : yield* propose(lead, after, held, input.heardFrom);
   const seenAfter = new Set(
@@ -4674,7 +4672,6 @@ const runHandBack = Effect.fnUntraced(function* (lead: Lead, input: typeof HandB
   const owned = yield* writerFor(lead);
   const writer = team === undefined ? owned : viewWriter(owned, team);
   const after = yield* records.handBack(lead.orgId, writer, input.key, holder, input.note);
-  yield* syncTaskChatAfterRecordChange(lead.orgId, before, after);
   const to = toRecord(after, 0).owner;
   const notices: Array<AssignNotice> =
     to._tag === "person" && !isSuggestion(after)

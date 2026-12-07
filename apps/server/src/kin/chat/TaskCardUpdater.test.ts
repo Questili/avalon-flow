@@ -56,7 +56,7 @@ import {
   OrchestratorDomainEventStreamError,
 } from "../../orchestration-v2/Orchestrator.ts";
 import { EventSinkV2 } from "../../orchestration-v2/EventSink.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Chat from "./layer.ts";
 import { KinIdentity } from "./KinIdentity.ts";
 import { KinChatService } from "./KinChatService.ts";
@@ -524,7 +524,7 @@ it.effect("streams a real delegated child state change through kin.chat.subscrib
         getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
       }),
     );
-    const database = Sqlite.layerMemory;
+    const database = makeMigratedSqliteLayer();
     const runtime = ProviderReplayHarness.layerWithRegistry(
       { name: "kin-task-card" },
       ProviderAdapterRegistry.layerSingle(

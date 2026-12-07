@@ -15,7 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import {
   NEVER_SHARED_FIELDS,
@@ -38,7 +38,7 @@ import {
 
 const withTeamMemory = (env: Record<string, string>) =>
   Layer.merge(
-    Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory),
+    Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer()),
     ConfigProvider.layer(ConfigProvider.fromUnknown(env)),
   );
 const layer = withTeamMemory({ KIN_TEAM_MEMORY: "on" });
