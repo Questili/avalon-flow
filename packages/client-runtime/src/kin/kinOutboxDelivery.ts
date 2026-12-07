@@ -46,7 +46,6 @@ export function createKinOutboxDelivery<R, ER>(platform: {
           clientMessageId: record.clientMessageId,
           body: record.body,
           ...(record.attachments === undefined ? {} : { attachments: record.attachments }),
-          ...(record.mentions === undefined ? {} : { mentions: record.mentions }),
           ...(record.refs === undefined ? {} : { refs: record.refs.map(kinDocRefInput) }),
         },
       });

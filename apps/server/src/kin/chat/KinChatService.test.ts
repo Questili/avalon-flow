@@ -1438,11 +1438,7 @@ describe("KinChatService", () => {
         assert.strictEqual(first.authorRole, "owner");
         assert.strictEqual(first.intent, null);
         assert.deepStrictEqual(yield* service.send(person, forged), first);
-        for (const changed of [
-          { body: "Changed retry" },
-          { mentions: members.map((row) => row.memberId) },
-          { replyTo: first.messageId },
-        ])
+        for (const changed of [{ body: "Changed retry" }, { replyTo: first.messageId }])
           assert.include(yield* Effect.flip(service.send(person, { ...forged, ...changed })), {
             reason: "not_allowed",
           });

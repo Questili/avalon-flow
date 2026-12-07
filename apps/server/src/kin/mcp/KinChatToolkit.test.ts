@@ -365,7 +365,6 @@ it.effect(
         { body: "bad\u0000body" },
         { clientMessageId: "bad\u0000key" },
         { body: "a".repeat(16001) },
-        { mentions: Array.from({ length: 101 }, () => "member") },
       ]) {
         const result = yield* call("kin_chat_post", { ...input, ...changed }).pipe(Effect.result);
         assert.isTrue(result._tag === "Failure" || result.success.isError);
@@ -1434,8 +1433,7 @@ it.effect(
         VALUES ('queued-qa-member', ${person.orgId}, ${chat.chatId}, 'agent', 'queued-qa', 'member', '1970-01-01T00:00:00.000Z')`;
       yield* chatService.send(person, {
         chatId: chat.chatId,
-        body: "Please answer",
-        mentions: [KinMemberId.make(member.member_id), KinMemberId.make("queued-qa-member")],
+        body: "@Lead @QA Please answer",
         clientMessageId: "group-human",
       });
       const [grant] = yield* sql<{
@@ -1485,8 +1483,7 @@ it.effect(
       );
       yield* chatService.send(person, {
         chatId: chat.chatId,
-        body: "New question",
-        mentions: [KinMemberId.make(member.member_id)],
+        body: "@Lead New question",
         clientMessageId: "new-group-human",
       });
       const [fresh] = yield* sql<{

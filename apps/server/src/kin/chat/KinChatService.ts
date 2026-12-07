@@ -180,6 +180,7 @@ import { arrivalNoteId } from "./arrivalNotes.ts";
 import { isDismissedSystemLine } from "./messageView.ts";
 import { keySentSql } from "./keySent.ts";
 import { canManageGroup, memberReads } from "./sharing.ts";
+import { mentionsInChat } from "./mentions.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
 
 export { KinChatService } from "./KinChatServiceKey.ts";
@@ -2920,7 +2921,6 @@ const make = Effect.gen(function* () {
           message: "Avalon Flow couldn't find one of those files.",
         });
     }
-    if (request.mentions !== undefined && request.mentions.length > 100) return yield* invalidState;
     if (
       (identity._tag === "agent" && input.intent === undefined) ||
       (identity._tag === "person" && input.intent !== undefined)
@@ -2974,6 +2974,14 @@ const make = Effect.gen(function* () {
       identity._tag === "agent" && Option.isNone(existing) && !toPerson
         ? yield* floor.authorize(identity, chat, intent ?? "answer", input.floorGrant, continuation)
         : { runId: null, owed: false };
+    const mentions =
+      Option.isSome(existing) && existing.value.body === request.body
+        ? existing.value.mentions
+        : identity._tag === "person" && chat.kind !== "direct"
+          ? yield* mentionsInChat(sql, identity.orgId, request.chatId, request.body).pipe(
+              Effect.mapError(toPersistenceSqlError("KinChatService.mentions")),
+            )
+          : [];
     const message = yield* post(identity, member, {
       ...request,
       // Never the request's own: those name uploads, these the files kept for the chat.
@@ -2981,7 +2989,7 @@ const make = Effect.gen(function* () {
       kind: "text",
       intent,
       floorRunId: authorization.runId,
-      mentions: request.mentions ?? [],
+      mentions,
       replyTo: request.replyTo ?? null,
       widgetId: null,
       clientId: { kind: "send", id: request.clientMessageId },

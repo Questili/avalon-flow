@@ -1922,7 +1922,6 @@ it.effect(
         const message = yield* chats.send(who, {
           chatId,
           body,
-          mentions: [],
           clientMessageId: `send-${++sends}`,
         });
         const marker = KinMessageId.make(`marker-${sends}`);
@@ -2535,7 +2534,6 @@ it.effect(
       const message = yield* chats.send(asha.person, {
         chatId: ashaChief.chatId,
         body: "Invented: what's on my plate?",
-        mentions: [],
         clientMessageId: "asha-1",
       });
       const marker = KinMessageId.make("team-marker");
@@ -2676,7 +2674,6 @@ it.effect(
         chats.send(who, {
           chatId,
           body: `Invented-${++sends}`,
-          mentions: [],
           clientMessageId: `send-${sends}`,
         });
       const say = Effect.fn("test.say")(function* (who: typeof owner, chatId: KinChatId) {

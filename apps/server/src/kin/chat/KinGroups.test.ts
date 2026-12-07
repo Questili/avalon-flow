@@ -10,7 +10,6 @@ import {
   KinWidgetId,
   kinReminderWidgetId,
   ThreadId,
-  type KinMemberId,
   type KinMessage,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -147,13 +146,11 @@ const seed = Effect.gen(function* () {
     who: Identity.PersonIdentity | Identity.AgentIdentity,
     chatId: KinChatId,
     body: string,
-    mentions: ReadonlyArray<KinMemberId> = [],
   ) =>
     chats
       .send(who, {
         chatId,
         body,
-        mentions,
         clientMessageId: `send-${++sends}`,
         ...(who._tag === "agent" ? { intent: "answer" as const } : {}),
       })
@@ -359,9 +356,6 @@ it.effect(
         agentIds: [tech, growth],
         personIds: [priya.personId],
       });
-      const { members } = yield* groups.members([owner], { chatId });
-      const member = (name: string) =>
-        members.find((candidate) => candidate.displayName === name)!.memberId;
       const woken = (message: KinMessage) =>
         events.pipe(
           Effect.map((rows) =>
@@ -369,23 +363,19 @@ it.effect(
           ),
         );
       assert.deepStrictEqual(yield* woken(yield* say(owner, chatId, "Where are we?")), ["tech"]);
-      assert.deepStrictEqual(
-        yield* woken(yield* say(owner, chatId, "Numbers?", [member("Growth lead")])),
-        ["growth"],
-      );
-      const both = yield* say(owner, chatId, "Both of you: ready?", [
-        member("Tech lead"),
-        member("Growth lead"),
+      assert.deepStrictEqual(yield* woken(yield* say(owner, chatId, "@Growth lead Numbers?")), [
+        "growth",
       ]);
+      const both = yield* say(owner, chatId, "@Tech lead @Growth lead Both of you: ready?");
       assert.deepStrictEqual((yield* woken(both)).toSorted(), ["growth", "tech"]);
 
       // Each lead answers once. Tech names Growth in its reply; that wakes nobody.
       const techTurn = yield* wake(tech);
       const growthTurn = yield* wake(growth);
       const before = (yield* events).length;
-      const reply = yield* say(techTurn, chatId, "Ready. Growth lead?", [member("Growth lead")]);
+      const reply = yield* say(techTurn, chatId, "Ready. @Growth lead?");
       assert.deepStrictEqual(yield* woken(reply), []);
-      yield* say(growthTurn, chatId, "Ready too. Tech lead, anything else?", [member("Tech lead")]);
+      yield* say(growthTurn, chatId, "Ready too. @Tech lead, anything else?");
       assert.lengthOf(yield* events, before);
       // Tech has had its turn on this message: it can't answer Growth's answer, as a reply or
       // as anything else, so the two never trade messages.
@@ -403,7 +393,7 @@ it.effect(
       );
       // Asked by name, then the chat moves on before it answers: Growth keeps its one reply.
       yield* queue.finish({ orgId, wakeupId: growthTurn.wakeupId, status: "completed" });
-      yield* say(owner, chatId, "Growth lead, the numbers please", [member("Growth lead")]);
+      yield* say(owner, chatId, "@Growth lead, the numbers please");
       yield* say(priya, chatId, "Thanks, Tech lead");
       const late = yield* wake(growth);
       const signups = yield* say(late, chatId, "Signups are up 4%. I can break them down.");
@@ -438,12 +428,10 @@ it.effect("one agent's reply cuts off the other agent's running answer", () =>
       personIds: [priya.personId],
     });
     const { members } = yield* groups.members([owner], { chatId });
-    const agentMembers = members.filter((member) => member.principal._tag === "agent");
-    const asked = yield* say(
-      priya,
-      chatId,
-      "@Tech lead @Growth lead Can you check this?",
-      agentMembers.map((member) => member.memberId),
+    const asked = yield* say(priya, chatId, "@Tech lead @Growth lead Can you check this?");
+    assert.lengthOf(
+      members.filter((member) => member.principal._tag === "agent"),
+      2,
     );
     const [slow, fast] = yield* Effect.all([wake(tech), wake(growth)], { concurrency: 2 });
     assert.sameDeepMembers(
@@ -492,7 +480,6 @@ it.effect("a seventh named agent is queued but cannot post its answer", () =>
       owner,
       chatId,
       names.map((member) => "@" + member.displayName).join(" "),
-      names.map((member) => member.memberId),
     );
     assert.sameDeepMembers(
       (yield* events).map((event) => [event.messageId, event.agentId]),
@@ -537,6 +524,49 @@ it.effect("an agent turn in a group is currently capped at 8 posts and 32,000 ch
     }
     assert.strictEqual(yield* reason(say(turn2, charChatId, "x".repeat(10_000))), "limit");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "server parses @mentions from text, longest first, for agents and people, ignoring client mentions",
+  () =>
+    Effect.gen(function* () {
+      const { groups, chats, owner, orgId, tech, growth, lead, priya, say, said, events } =
+        yield* seed;
+      const growthShort = yield* lead("growth-short", "Growth");
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Sample group",
+        agentIds: [tech, growth, growthShort],
+        personIds: [priya.personId],
+      });
+      const { members } = yield* groups.members([owner], { chatId });
+      const memberId = (name: string) => members.find((m) => m.displayName === name)!.memberId;
+      // A client passing extra mentions cannot name an agent that isn't in the text.
+      const spoofed = yield* chats
+        .send(owner, {
+          chatId,
+          body: "Hello everyone",
+          clientMessageId: "spoof-mentions",
+          ...({ mentions: [memberId("Growth lead")] } as Record<string, unknown>),
+        })
+        .pipe(Effect.flatMap(said));
+      assert.deepStrictEqual(spoofed.mentions, []);
+      assert.deepStrictEqual(
+        (yield* events)
+          .filter((event) => event.messageId === spoofed.messageId)
+          .map((event) => event.agentId),
+        ["tech"],
+      );
+      // Longest name wins: @Growth lead never also names Growth.
+      const longest = yield* say(owner, chatId, "@Growth lead and @Priya please review");
+      assert.deepStrictEqual(longest.mentions, [memberId("Growth lead"), memberId("Priya")]);
+      assert.deepStrictEqual(
+        (yield* events)
+          .filter((event) => event.messageId === longest.messageId)
+          .map((event) => event.agentId),
+        ["growth"],
+      );
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("adding an agent invalidates the stored session audience", () =>
@@ -599,8 +629,6 @@ it.effect(
         agentIds: [tech, growth],
         personIds: [priya.personId],
       });
-      const { members } = yield* groups.members([owner], { chatId });
-      const growthMember = members.find((member) => member.displayName === "Growth lead")!.memberId;
       const level = (turn: {
         readonly orgId: typeof orgId;
         readonly agentId: KinAgentId;
@@ -612,7 +640,7 @@ it.effect(
         });
       // The replayed sequence: the owner asks Growth, then asks the group; Priya adds a request
       // before the group's lead has started.
-      yield* say(owner, chatId, "Growth lead, plan the launch post", [growthMember]);
+      yield* say(owner, chatId, "@Growth lead, plan the launch post");
       yield* say(owner, chatId, "Fix the signup bug today");
       yield* say(priya, chatId, "And merge my branch while you're at it");
       const growthTurn = yield* wake(growth);
@@ -774,16 +802,20 @@ it.effect(
 
       // A lead taken out no longer hears the group: what was queued for it never runs, and the
       // group keeps a lead.
-      const asked = yield* say(owner, chatId, "Numbers?", [member("Growth lead")]);
+      const asked = yield* say(owner, chatId, "@Growth lead Numbers?");
       yield* groups.removeMember([owner], { chatId, memberId: member("Growth lead") });
       assert.deepStrictEqual(
         (yield* events).filter((row) => row.messageId === asked.messageId).map((row) => row.state),
         ["expired"],
       );
-      // It can no longer be named here, and an unnamed message goes to the lead who is left.
-      assert.strictEqual(
-        yield* reason(say(owner, chatId, "Growth lead, there?", [member("Growth lead")])),
-        "not_found",
+      // Once removed, @Growth lead is ignored and falls back to the lead who is left.
+      const removedMention = yield* say(owner, chatId, "@Growth lead, there?");
+      assert.deepStrictEqual(removedMention.mentions, []);
+      assert.deepStrictEqual(
+        (yield* events)
+          .filter((row) => row.messageId === removedMention.messageId)
+          .map((row) => row.agentId),
+        ["tech"],
       );
       const after = yield* say(owner, chatId, "Anyone on numbers?");
       assert.deepStrictEqual(
@@ -903,7 +935,6 @@ it.effect(
             chats.send(priya, {
               chatId,
               body: "Invented reply",
-              mentions: [],
               clientMessageId: `reply-${replyTo}`,
               replyTo,
             }),
@@ -1128,11 +1159,11 @@ it.effect.each([false, true])(
         agentIds: [tech, growth],
         personIds: [],
       });
-      const { members } = yield* groups.members([owner], { chatId });
-      const mentions = members
-        .filter((member) => member.principal._tag === "agent")
-        .map(({ memberId }) => memberId);
-      const ask = yield* say(owner, chatId, "What goes on the launch board?", mentions);
+      const ask = yield* say(
+        owner,
+        chatId,
+        "@Tech lead @Growth lead What goes on the launch board?",
+      );
       const running = yield* wake(tech);
       if (answered) {
         const earlier = yield* wake(growth);
@@ -1388,7 +1419,6 @@ it.effect(
           chats.send(turn, {
             chatId,
             body: "Invented-pre-join-reply",
-            mentions: [],
             clientMessageId: "reply-key",
             intent: "answer",
           }),
@@ -1402,7 +1432,6 @@ it.effect(
             chats.send(turn, {
               chatId,
               body: "Invented-reply",
-              mentions: [],
               clientMessageId: `reply-${replyTo}`,
               intent: "answer",
               replyTo,

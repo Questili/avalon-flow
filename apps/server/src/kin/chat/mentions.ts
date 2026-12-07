@@ -1,0 +1,98 @@
+import { KinMemberId, type KinChatId, type KinOrgId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { linkableText } from "./messageLinks.ts";
+
+export interface MentionCandidate {
+  readonly memberId: KinMemberId;
+  readonly name: string;
+}
+
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
+
+/**
+ * Parses `@Name` mentions from `body` against `candidates`, matching longest names first at any
+ * overlapping span (so `@Growth lead` never also matches `Growth`), case-insensitively, outside
+ * code blocks, markdown links, and URLs. Returns unique member IDs ordered by first appearance.
+ */
+export function parseMentions(
+  body: string,
+  candidates: ReadonlyArray<MentionCandidate>,
+): ReadonlyArray<KinMemberId> {
+  if (!body.includes("@") || candidates.length === 0) return [];
+  const text = linkableText(body);
+  const lower = text.toLowerCase();
+  const sorted = candidates
+    .map((candidate) => ({ memberId: candidate.memberId, name: candidate.name.trim() }))
+    .filter((candidate) => candidate.name.length > 0)
+    .toSorted((a, b) => b.name.length - a.name.length || a.memberId.localeCompare(b.memberId));
+  const taken: Array<readonly [number, number]> = [];
+  const matches: Array<{ readonly at: number; readonly memberId: KinMemberId }> = [];
+  for (const candidate of sorted) {
+    const needle = `@${candidate.name.toLowerCase()}`;
+    for (let at = lower.indexOf(needle); at !== -1; at = lower.indexOf(needle, at + 1)) {
+      const end = at + needle.length;
+      const beforeOk = at === 0 || !WORD_CHAR.test(text[at - 1]!);
+      const afterOk = end === text.length || !WORD_CHAR.test(text[end]!);
+      if (!beforeOk || !afterOk) continue;
+      if (!taken.every(([from, to]) => end <= from || at >= to)) continue;
+      taken.push([at, end]);
+      matches.push({ at, memberId: candidate.memberId });
+    }
+  }
+  matches.sort((a, b) => a.at - b.at);
+  const ordered: Array<KinMemberId> = [];
+  for (const match of matches) {
+    if (!ordered.includes(match.memberId)) ordered.push(match.memberId);
+  }
+  return ordered;
+}
+
+/**
+ * Reads active members (agents and people) of `chatId` and returns the member IDs named with `@`
+ * in `body`, in order of appearance.
+ */
+export const mentionsInChat = Effect.fn("KinMentions.inChat")(function* (
+  sql: SqlClient.SqlClient,
+  orgId: KinOrgId,
+  chatId: KinChatId,
+  body: string,
+) {
+  if (!body.includes("@")) return [] as ReadonlyArray<KinMemberId>;
+  const rows = yield* sql<{
+    memberId: string;
+    name: string;
+    handle: string | null;
+  }>`SELECT m.member_id AS "memberId",
+      CASE m.principal_kind
+        WHEN 'agent' THEN a.display_name
+        ELSE p.display_name
+      END AS name,
+      CASE m.principal_kind
+        WHEN 'person' THEN p.handle
+        ELSE NULL
+      END AS handle
+    FROM kin_chat_members m
+    LEFT JOIN kin_agents a ON m.principal_kind = 'agent'
+      AND a.org_id = m.org_id AND a.agent_id = m.agent_id
+    LEFT JOIN kin_people p ON m.principal_kind = 'person'
+      AND p.org_id = m.org_id AND p.person_id = m.person_id
+    WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId} AND m.left_at IS NULL
+      AND ((m.principal_kind = 'agent' AND a.agent_id IS NOT NULL AND a.retired_at IS NULL)
+        OR (m.principal_kind = 'person' AND p.person_id IS NOT NULL AND p.removed_at IS NULL))
+    ORDER BY m.member_id`;
+  const candidates: Array<MentionCandidate> = [];
+  for (const row of rows) {
+    const memberId = KinMemberId.make(row.memberId);
+    candidates.push({ memberId, name: row.name });
+    if (
+      row.handle !== null &&
+      row.handle.trim().length > 0 &&
+      row.handle.trim().toLowerCase() !== row.name.trim().toLowerCase()
+    ) {
+      candidates.push({ memberId, name: row.handle });
+    }
+  }
+  return parseMentions(body, candidates);
+});

@@ -1245,7 +1245,6 @@ export const KinMessagesSendInput = Schema.Struct({
   attachments: Schema.optional(
     Schema.Array(KinAttachment).check(Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS)),
   ),
-  mentions: Schema.optional(Schema.Array(KinMemberId)),
   replyTo: Schema.optional(KinMessageId),
   /**
    * Doc sections the message is about; the host quotes their text to the agent. A teammate points
