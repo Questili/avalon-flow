@@ -269,6 +269,9 @@ describe("Needs you when its read fails", () => {
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
     await expect.element(page.getByText("Send the Ambermill brief")).toBeVisible();
     expect(fixture.dueReads).toBe(2);
+    // Focus stays on the frame that now holds the rows.
+    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement?.textContent).toContain("Send the Ambermill brief");
     await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
@@ -305,6 +308,8 @@ describe("The opening screen before Work answers", () => {
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
     expect(fixture.accessRetries).toBe(1);
     await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    // The same frame stays while Work reads again, so focus isn't back at the page.
+    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
   });
 
   it("keeps the fallback for someone who can't read Work", async () => {

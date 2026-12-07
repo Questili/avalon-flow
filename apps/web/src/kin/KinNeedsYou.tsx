@@ -6,7 +6,7 @@ import {
   type KinAttentionOpen,
   type KinAttentionRow,
 } from "@t3tools/client-runtime/kin/kinAttention";
-import { kinReadFirst } from "@t3tools/client-runtime/kin/kinAnswers";
+import { kinReadFirst, type KinReadState } from "@t3tools/client-runtime/kin/kinAnswers";
 import { selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import type { KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
 import { kinOpenNeeds } from "@t3tools/client-runtime/kin/kinOpenList";
@@ -53,6 +53,12 @@ import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
 
 /** Your open tasks due today as `useKinMyDueTasks` reads them. */
 type KinDueRead = ReturnType<typeof useKinMyDueTasks>;
+/** Work's own read, which the rest waits on. */
+interface KinNeedsWork {
+  readonly state: KinReadState;
+  readonly retry: () => void;
+}
+const WORK_READY: KinNeedsWork = { state: { _tag: "ready" }, retry: () => {} };
 
 const ICON: Record<KinNeedsYouRow["kind"], LucideIcon> = {
   task: CircleCheckIcon,
@@ -73,7 +79,11 @@ export interface KinNeedsYouGo {
  * today. `rows` is null until your tasks, the open list and attention are read; `problem` says
  * where those reads stand, with a Try again for the ones that didn't come back.
  */
-function useKinNeedsRows(props: KinWorkTarget & { readonly names: KinWorkNames }, due: KinDueRead) {
+function useKinNeedsRows(
+  props: KinWorkTarget & { readonly names: KinWorkNames },
+  due: KinDueRead,
+  work: KinNeedsWork,
+) {
   const { environmentId, orgId, names } = props;
   const mine = due.records;
   const asked = mine !== null;
@@ -91,7 +101,7 @@ function useKinNeedsRows(props: KinWorkTarget & { readonly names: KinWorkNames }
   const fullRead = useKinAttention(props, asked && expanded);
   const attentionRead = expanded && fullRead !== null ? fullRead : paged.value;
   const handler = useKinAttentionHandle(props);
-  const reads = [due, openRead, paged];
+  const reads = [work, due, openRead, paged];
   const problem = {
     state: kinReadFirst(reads.map((read) => read.state)),
     retry: () => {
@@ -179,44 +189,55 @@ export function KinNeedsYou(
       readonly directory: KinWorkDirectory;
       /** Your open tasks due by the end of today. */
       readonly mine: KinDueRead;
+      /** Work's read where the screen waits on it too; ready when not given. */
+      readonly work?: KinNeedsWork;
     },
 ) {
   const { problem, rows: read } = useKinNeedsRows(
     { ...props, names: props.directory.names },
     props.mine,
+    props.work ?? WORK_READY,
   );
   const pane = kinNeedsPane(useKinOwnerLevel(props.environmentId), useMessages());
-  if (read === null)
-    return (
-      <KinWorkSection title={pane.title}>
-        <KinReadProblem
-          environmentId={props.environmentId}
-          state={problem.state}
-          words={{ what: pane.what, loading: pane.loading }}
-          onRetry={problem.retry}
-        />
-      </KinWorkSection>
+  const cut =
+    read === null
+      ? null
+      : kinTasksBlock({
+          ownerLevel: true,
+          onMe: new Set(),
+          attention: read.attention,
+          needs: read.needs,
+          hidden: read.hidden,
+          handled: read.handled.length + read.asides.length,
+          expanded: read.expanded,
+        });
+  const seeAll =
+    read === null || !(cut?.more ?? false) ? undefined : (
+      <Button size="xs" variant="ghost" onClick={() => read.setExpanded(!read.expanded)}>
+        {read.expanded ? KIN_WORK_HOME.seeFewer : KIN_WORK_HOME.seeAll(cut?.total ?? 0)}
+      </Button>
     );
-  const cut = kinTasksBlock({
-    ownerLevel: true,
-    onMe: new Set(),
-    attention: read.attention,
-    needs: read.needs,
-    hidden: read.hidden,
-    handled: read.handled.length + read.asides.length,
-    expanded: read.expanded,
-  });
+  // One frame from failure to rows, so focus Try again leaves there lands on the rows.
   return (
-    <KinNeedsBlock
-      {...props}
-      {...read}
-      attention={cut?.attention ?? []}
-      needs={cut?.needs ?? []}
-      title={pane.title}
-      total={cut?.total ?? 0}
-      more={cut?.more ?? false}
-      empty={pane.empty}
-    />
+    <KinWorkSection title={pane.title} action={seeAll}>
+      <KinReadProblem
+        environmentId={props.environmentId}
+        state={read === null ? problem.state : { _tag: "ready" }}
+        words={{ what: pane.what, loading: pane.loading }}
+        onRetry={problem.retry}
+      >
+        {read === null ? null : (
+          <KinNeedsBlock
+            {...props}
+            {...read}
+            attention={cut?.attention ?? []}
+            needs={cut?.needs ?? []}
+            total={cut?.total ?? 0}
+            empty={pane.empty}
+          />
+        )}
+      </KinReadProblem>
+    </KinWorkSection>
   );
 }
 
@@ -224,14 +245,12 @@ function KinNeedsBlock(
   props: KinWorkTarget &
     KinNeedsYouGo &
     NonNullable<ReturnType<typeof useKinNeedsRows>["rows"]> & {
-      readonly title: string;
       readonly total: number;
-      readonly more: boolean;
       /** What an empty block says; null where it never shows empty. */
       readonly empty: string | null;
     },
 ) {
-  const { environmentId, orgId, handler, expanded, setExpanded, total } = props;
+  const { environmentId, orgId, handler, total } = props;
   const navigate = useNavigate();
   const [ask, setAsk] = useState<KinAskId | null>(null);
   const rows: ReadonlyArray<KinNeedsYouRow> = props.needs;
@@ -290,13 +309,8 @@ function KinNeedsBlock(
       </li>
     );
   };
-  const seeAll = !props.more ? undefined : (
-    <Button size="xs" variant="ghost" onClick={() => setExpanded(!expanded)}>
-      {expanded ? KIN_WORK_HOME.seeFewer : KIN_WORK_HOME.seeAll(total)}
-    </Button>
-  );
   return (
-    <KinWorkSection title={props.title} action={seeAll}>
+    <>
       {shown.length === 0 && shownAttention.length === 0 && total === 0 ? (
         props.empty === null ? null : (
           <p className="px-2 text-sm text-muted-foreground">{props.empty}</p>
@@ -346,6 +360,6 @@ function KinNeedsBlock(
           {handler.problem}
         </p>
       )}
-    </KinWorkSection>
+    </>
   );
 }
