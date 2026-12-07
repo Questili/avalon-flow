@@ -644,7 +644,8 @@ export function kinWorkEntrySummary(summary: KinWorkSummary | null): string {
 // What a screen reading Work shows
 
 export type KinWorkScreenState =
-  | { readonly _tag: "refused" }
+  /** `device`: this device's sign-in may not read Work; otherwise the person may not. */
+  | { readonly _tag: "refused"; readonly device?: true }
   | { readonly _tag: "loading" }
   | { readonly _tag: "offline" }
   | { readonly _tag: "failed" }
@@ -674,12 +675,15 @@ export function kinWorkScreenState(input: {
   readonly link: KinLink;
   readonly live: AsyncResult.AsyncResult<KinWorkLive, unknown>;
 }): KinWorkScreenState {
-  if (input.allowed === "refused") return { _tag: "refused" };
+  // Work is open to every person, so only the session's scopes refuse it before a read.
+  if (input.allowed === "refused") return { _tag: "refused", device: true };
   if (input.allowed === "failed")
     return input.link === "offline" ? { _tag: "offline" } : { _tag: "failed" };
   const { live } = input;
   if (AsyncResult.isFailure(live) && kinWorkFailuresOf(live.cause).some(kinWorkRefused))
-    return { _tag: "refused" };
+    return kinWorkFailuresOf(live.cause).some(isAuthorizationError)
+      ? { _tag: "refused", device: true }
+      : { _tag: "refused" };
   const held = Option.getOrNull(AsyncResult.value(live));
   if (held === null || held.summary === null) {
     if (AsyncResult.isFailure(live) || held?.failed === true) return { _tag: "failed" };
