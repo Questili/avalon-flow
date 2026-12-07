@@ -7,7 +7,14 @@ import { expect, it, vi } from "vite-plus/test";
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
 const harness = vi.hoisted(() => ({
+  /** Files picked for cards, by draft key, and where each upload stands, by upload key. */
+  drafts: {} as Record<string, { readonly attachments: ReadonlyArray<unknown> }>,
+  uploads: {} as Record<string, unknown>,
+  /** Text set larger than the default on this phone. */
+  grows: false,
   atoms: {
+    drafts: { atom: "drafts" },
+    uploads: { atom: "uploads" },
     catalog: { atom: "catalog" },
     access: { atom: "access" },
     providers: { atom: "providers" },
@@ -22,16 +29,26 @@ const harness = vi.hoisted(() => ({
   posted: [] as Array<KinWidgetsActInput>,
   /** How each tap is answered, in order: a refusal in the host's words, or none for done. */
   refusals: [] as Array<string>,
+  /** While set, every tap waits for it: a send held on its way. */
+  hold: null as Promise<void> | null,
 }));
 
 vi.mock("react-native", () => {
   const box =
     (tag: "div" | "span") =>
-    ({ children, accessibilityRole, accessibilityLabel, accessibilityHint, ref }: Props) => {
+    ({
+      children,
+      accessibilityRole,
+      accessibilityLabel,
+      accessibilityHint,
+      ref,
+      className,
+    }: Props) => {
       const Tag = tag;
       return (
         <Tag
           ref={ref as Ref<HTMLDivElement>}
+          data-class={className as string | undefined}
           role={accessibilityRole as string | undefined}
           aria-label={accessibilityLabel as string | undefined}
           aria-description={accessibilityHint as string | undefined}
@@ -74,6 +91,8 @@ vi.mock("@effect/atom-react", async () => {
       if (atom === atoms.access) return "owner";
       if (atom === atoms.providers) return [];
       if (atom === atoms.allowed) return true;
+      if (atom === atoms.drafts) return harness.drafts;
+      if (atom === atoms.uploads) return harness.uploads;
       if (atom === atoms.people)
         return AsyncResult.success({
           people: [
@@ -90,6 +109,15 @@ vi.mock("@effect/atom-react", async () => {
             : { kind: "card", ask: { askId, chatId: widget.chatId, widget } },
         );
       }
+      // A derived atom of the card's own (an ask's files) reads the atoms above.
+      if ("read" in atom && typeof atom.read === "function")
+        return (atom.read as (get: (inner: object) => unknown) => unknown)((inner) =>
+          inner === atoms.drafts
+            ? harness.drafts
+            : inner === atoms.uploads
+              ? harness.uploads
+              : undefined,
+        );
       throw new Error("An atom this test doesn't know");
     },
   };
@@ -116,6 +144,7 @@ vi.mock("../../../state/use-atom-command", async () => {
   return {
     useAtomCommand: () => async (args: { readonly input: KinWidgetsActInput }) => {
       harness.posted.push(args.input);
+      if (harness.hold !== null) await harness.hold;
       const refused = harness.refusals.shift();
       if (refused === undefined) return AsyncResult.success({});
       const { Cause } = await import("effect");
@@ -137,7 +166,12 @@ vi.mock("../../../connection/runtime", () => ({ connectionAtomRuntime: {} }));
 vi.mock("../../../state/server", () => ({
   serverEnvironment: { providersValueAtom: () => harness.atoms.providers },
 }));
-vi.mock("../../../state/atom-registry", () => ({ appAtomRegistry: { refresh: () => {} } }));
+vi.mock("../../../state/atom-registry", () => ({
+  appAtomRegistry: {
+    refresh: () => {},
+    get: (atom: unknown) => (atom === harness.atoms.uploads ? harness.uploads : undefined),
+  },
+}));
 vi.mock("../../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
 }));
@@ -148,12 +182,16 @@ vi.mock("../../../components/ui/Button", () => ({
       aria-label={(props.accessibilityLabel ?? props.label) as string}
       aria-description={props.accessibilityHint as string | undefined}
       data-tone={props.tone as string}
+      data-loading={props.loading === true ? "yes" : "no"}
       disabled={props.disabled === true}
       onClick={props.onPress as () => void}
     >
       {props.label as string}
     </button>
   ),
+}));
+vi.mock("../../../components/ui/ScreenScrollView", () => ({
+  ScreenScrollView: ({ children }: Props) => <div>{children}</div>,
 }));
 vi.mock("../../../components/ui/Sheet", () => ({
   Sheet: ({ title, children }: Props) => (
@@ -172,6 +210,7 @@ vi.mock("../../../components/ComposerAttachmentStrip", () => ({
 vi.mock("../../threads/ComposerAttachmentButton", () => ({ ComposerAttachmentButton: () => null }));
 vi.mock("../../../lib/attachmentUpload", () => ({ prepareTurnAttachments: () => null }));
 vi.mock("../../../state/composer-attachment-uploads", () => ({
+  composerAttachmentUploadsAtom: harness.atoms.uploads,
   uploadComposerAttachmentShared: () => null,
 }));
 vi.mock("../../../state/entities", () => ({ useServerConfigs: () => new Map() }));
@@ -179,13 +218,15 @@ vi.mock("../../../state/use-composer-attachment-actions", () => ({
   useComposerAttachmentActions: () => ({}),
 }));
 vi.mock("../../../state/use-composer-drafts", () => ({
+  composerDraftsAtom: harness.atoms.drafts,
   useComposerDraft: () => ({ attachments: [] }),
-  getComposerDraftSnapshot: () => ({ attachments: [] }),
+  getComposerDraftSnapshot: (key: string) => harness.drafts[key] ?? { attachments: [] },
   clearComposerDraftContent: () => {},
   removeComposerDraftAttachment: () => {},
   scheduleUnusedComposerAttachmentCleanup: () => {},
 }));
 vi.mock("../components/KinLoadFailed", () => ({ KinLoadFailed: () => null }));
+vi.mock("../components/KinAttachmentImage", () => ({ KinAttachmentImage: () => null }));
 vi.mock("../state/kinAttachmentFailure", () => ({ kinAttachmentFailure: () => ({ message: "" }) }));
 vi.mock("expo-image", () => ({ Image: () => null }));
 vi.mock("@react-navigation/native", () => ({
@@ -245,7 +286,10 @@ vi.mock("uniwind", () => ({ useResolveClassNames: () => ({}) }));
 vi.mock("@legendapp/list/react-native", () => ({ useViewabilityAmount: () => {} }));
 vi.mock("../state/kinOutboxDelivery", () => ({ kinOutbox: { deliver: () => {} } }));
 vi.mock("../components/KinAvatar", () => ({ KinAvatar: () => null }));
-vi.mock("../components/kinTextGrows", () => ({ kinLines: () => 1, useKinTextGrows: () => false }));
+vi.mock("../components/kinTextGrows", () => ({
+  kinLines: (lines: number) => (harness.grows ? undefined : lines),
+  useKinTextGrows: () => harness.grows,
+}));
 vi.mock("../components/KinDocRefs", () => ({ KinDocRefs: () => null }));
 vi.mock("../components/KinMessagePage", () => ({
   KinLinkedText: ({ markdown }: Props) => <span>{markdown as string}</span>,
@@ -256,8 +300,11 @@ vi.mock("../components/KinMessagePage", () => ({
 import { KIN_CARD_REREAD_COPY } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 
 import { KinFeedReveal } from "../components/kinFeedReveal";
-import { KinMessageBubble } from "../components/KinMessageBubble";
+import { KinAttachments, KinMessageBubble } from "../components/KinMessageBubble";
 import { KinWidgetView } from "./KinWidgetView";
+import { kinAskFiles, uploadKinAskFiles } from "./KinAskBlocks";
+import { kinDraftKey } from "../state/kinDraftKey";
+import { composerAttachmentUploadKey } from "../../../lib/composerAttachmentUploadQueue";
 
 const ENV = "env-1" as EnvironmentId;
 const PAYMENT_LINE =
@@ -386,6 +433,29 @@ it("a protected ask draws its facts line above one primary button", async () => 
   ]);
 });
 
+it("a fact that changed gives its label a line of its own, not a sliver beside two values", () => {
+  using screen = setup();
+  screen.render(card(oneAsk(paymentBlocks)));
+  const row = (label: string) =>
+    screen.container.querySelector(`[aria-label^="${label}:"]`)?.getAttribute("data-class") ?? "";
+  expect(row("Received")).not.toContain("flex-row");
+  expect(row("Invoice")).toContain("flex-row");
+});
+
+it("in a chat, set larger, an ask says its question once: the ask sheet pins it instead", () => {
+  using screen = setup();
+  const question = "Correct the Juniper Cold Chain payment?";
+  harness.grows = true;
+  try {
+    screen.render(card(oneAsk(paymentBlocks)));
+    expect(
+      [...screen.container.querySelectorAll("span")].filter((one) => one.textContent === question),
+    ).toHaveLength(1);
+  } finally {
+    harness.grows = false;
+  }
+});
+
 it("a fill ask's amount field opens the number pad and submits the typed value", async () => {
   using screen = setup();
   const fill = {
@@ -428,6 +498,110 @@ it("a fill ask's amount field opens the number pad and submits the typed value",
       value: { button: "save", values: { amount: "1,16,820", terms: "30 days" } },
     },
   ]);
+});
+
+const proof = {
+  v: 1,
+  show: [],
+  ask: [{ type: "attach", id: "proof", label: "Approved cover proof", fallback: "A file" }],
+  buttons: [{ id: "use", label: "Use this proof", does: "submit", main: true }],
+};
+const proofKey = kinDraftKey(ENV, "org-1", "ask-choice:a1-proof");
+const picked = (id: string) => ({ id, type: "image", name: `${id}.png` });
+
+it("an ask's file holds its answers only while it is really uploading", () => {
+  using screen = setup();
+  const asked = oneAsk(proof, { addressedTo: { kind: "person", personId: "rhea" } });
+  const show = (revision: number) => screen.render(card({ ...asked, revision } as never, "rhea"));
+  const said = (text: string) => screen.container.textContent?.includes(text) ?? false;
+  harness.drafts = { [proofKey]: { attachments: [picked("cover")] } };
+  try {
+    // At 0%: the answer waits, and says why.
+    harness.uploads = {
+      [composerAttachmentUploadKey(ENV, "cover")]: { status: "uploading", progress: 0 },
+    };
+    show(2);
+    expect(screen.button("Use this proof").disabled).toBe(true);
+    expect(said("Uploading the file. You can answer once it's done.")).toBe(true);
+    // Uploaded: nothing to wait for.
+    harness.uploads = { [composerAttachmentUploadKey(ENV, "cover")]: { status: "ready" } };
+    show(3);
+    expect(screen.button("Use this proof").disabled).toBe(false);
+    expect(said("Uploading the file")).toBe(false);
+    // Failed: says why; answering uploads it again.
+    harness.uploads = {
+      [composerAttachmentUploadKey(ENV, "cover")]: {
+        status: "failed",
+        reason: "The file is too big.",
+      },
+    };
+    show(4);
+    expect(screen.button("Use this proof").disabled).toBe(false);
+    expect(said("The file didn't upload: The file is too big. Answering tries it again.")).toBe(
+      true,
+    );
+    // Never queued ahead (a chat-only session can't upload early): not "uploading" for ever.
+    harness.uploads = {};
+    show(5);
+    expect(screen.button("Use this proof").disabled).toBe(false);
+    expect(said("Uploading the file")).toBe(false);
+  } finally {
+    harness.drafts = {};
+    harness.uploads = {};
+  }
+});
+
+it("with two files, one still uploading holds the answer even when the other is done", () => {
+  expect(
+    kinAskFiles({
+      environmentId: ENV,
+      attachments: [picked("a"), picked("b")] as never,
+      states: {
+        [composerAttachmentUploadKey(ENV, "a")]: { status: "ready" },
+        [composerAttachmentUploadKey(ENV, "b")]: { status: "uploading", progress: 40 },
+      },
+    }),
+  ).toBe("uploading");
+});
+
+it("where the answer goes, a file still uploading holds it whatever the card drew", async () => {
+  harness.drafts = { [proofKey]: { attachments: [picked("cover")] } };
+  harness.uploads = {
+    [composerAttachmentUploadKey(ENV, "cover")]: { status: "uploading", progress: 10 },
+  };
+  try {
+    const sent = await uploadKinAskFiles({
+      ask: [{ kind: "attach", id: "proof", label: "Approved cover proof" }] as never,
+      environmentId: ENV,
+      orgId: "org-1" as never,
+      widgetId: "choice:a1" as never,
+    });
+    expect(sent).toEqual({ ok: false, text: "Uploading the file. You can answer once it's done." });
+  } finally {
+    harness.drafts = {};
+    harness.uploads = {};
+  }
+});
+
+it("a photo not sent yet shows its name, not a blank box with a spinner", () => {
+  using screen = setup();
+  screen.render(
+    <KinAttachments
+      attachments={[
+        {
+          type: "image",
+          id: "draft-swatch",
+          name: "Paper swatch.png",
+          mimeType: "image/png",
+          sizeBytes: 2048,
+        } as never,
+      ]}
+      environmentId={ENV}
+      onPressPreview={() => {}}
+      unposted
+    />,
+  );
+  expect(screen.text("Paper swatch.png")).not.toBeNull();
 });
 
 const somethingElse = {
@@ -480,6 +654,89 @@ it("a Something else ask shows only its buttons; the box opens under them and sh
   expect(harness.posted).toMatchObject([
     { actionId: "submit", value: { button: "else", words: "Hold until Friday" } },
   ]);
+});
+
+it("a typed answer on its way spins only the box's Send, not Something else too", async () => {
+  using screen = setup();
+  const typed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  const box = () => screen.container.querySelector<HTMLInputElement>("input");
+  screen.render(
+    card(oneAsk(somethingElse, { addressedTo: { kind: "person", personId: "rhea" } }), "rhea"),
+  );
+  act(() => screen.button("Something else").click());
+  act(() => {
+    typed.call(box()!, "Hold until Friday");
+    box()!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  let release: () => void = () => {};
+  harness.hold = new Promise((resolve) => (release = resolve));
+  try {
+    await act(async () => screen.button("Send").click());
+    const spinning = screen
+      .buttons()
+      .filter((button) => button.dataset.loading === "yes")
+      .map((button) => button.textContent);
+    expect(spinning).toEqual(["Send"]);
+  } finally {
+    harness.hold = null;
+    await act(async () => release());
+  }
+  expect(harness.posted).toMatchObject([
+    { actionId: "submit", value: { button: "else", words: "Hold until Friday" } },
+  ]);
+});
+
+it("an edited mail shows who it goes from, to and its subject beside Send, while it sends", async () => {
+  using screen = setup();
+  const typed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  const mail = oneAsk(undefined, {
+    question: "Send the invoice to Orbit Dental?",
+    options: [
+      { optionId: "send", label: "Send", kind: "yes" },
+      { optionId: "hold", label: "Not now" },
+    ],
+    send: {
+      service: "Gmail",
+      action: "email",
+      account: "rhea@ambermill.example",
+      from: "rhea@ambermill.example",
+      to: ["anita@orbitdental.example"],
+      cc: [],
+      subject: "Invoice",
+      body: "Attached.",
+      attachments: [],
+      outcome: null,
+    },
+  });
+  screen.render(card(mail, "rhea", true));
+  act(() => screen.button("Edit").click());
+  const field = (name: string) =>
+    screen.container.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
+  act(() => {
+    typed.call(field("To"), "billing@orbitdental.example");
+    field("To").dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  let release: () => void = () => {};
+  harness.hold = new Promise((resolve) => (release = resolve));
+  try {
+    await act(async () => screen.button("Send edited mail").click());
+    const line = (said: string) =>
+      [...screen.container.querySelectorAll("span")].find(
+        (one) => one.textContent?.replaceAll("\u200b", "") === said,
+      );
+    const to = line("To billing@orbitdental.example");
+    expect(to).toBeDefined();
+    expect(line("Subject Invoice")).toBeDefined();
+    expect(line("From rhea@ambermill.example")).toBeDefined();
+    // The mail on its way goes to the address typed, and who and what sit right above the
+    // buttons, so they stay beside Send while it sends.
+    expect(JSON.stringify(harness.posted)).toContain("billing@orbitdental.example");
+    expect(before(to!, screen.button("Send edited mail"))).toBe(true);
+    expect(before(screen.button("Send edited mail"), screen.button("Discard edits"))).toBe(true);
+  } finally {
+    harness.hold = null;
+    await act(async () => release());
+  }
 });
 
 it("Dismiss closes the card's own stack of buttons, after its last one", () => {
