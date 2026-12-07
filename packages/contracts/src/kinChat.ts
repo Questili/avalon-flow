@@ -254,6 +254,10 @@ export const KinAttachment = Schema.Union([
 ]);
 export type KinAttachment = typeof KinAttachment.Type;
 
+/** The signed attachment URL can ask for a small image without changing what it authorizes. */
+export const KIN_ATTACHMENT_TILE_QUERY = "kinTile";
+export const KIN_ATTACHMENT_TILE_EDGE = 256;
+
 export const KinAgentIntent = Schema.Literals([
   "answer",
   "evidence",
