@@ -2464,8 +2464,15 @@ const make = Effect.gen(function* () {
                 lane,
                 startedAt: row.startedAt,
               });
+            // A shared turn has no file tools, so only another turn's checkout refresh is for it.
+            const fileTools = (yield* turnAudience(row).pipe(provideSql)) !== "shared";
             const pinned = yield* memory
-              .prepareWakeup(orgId, wakeupId, { lead: agentId }, yield* Effect.scope)
+              .prepareWakeup(
+                orgId,
+                wakeupId,
+                { lead: agentId },
+                { scope: yield* Effect.scope, files: fileTools },
+              )
               .pipe(
                 Effect.tapError((error) =>
                   Effect.logError("Kin memory preparation failed", {

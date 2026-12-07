@@ -1458,7 +1458,12 @@ it.live("pins two running wake-ups without replacing their shared working direct
       const memory = yield* Memory.Memory;
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const first = yield* memory.prepareWakeup(orgA, "first", { lead }, yield* Effect.scope);
+          const first = yield* memory.prepareWakeup(
+            orgA,
+            "first",
+            { lead },
+            { scope: yield* Effect.scope, files: true },
+          );
           const cwd = (yield* fs.stat(first.read)).ino;
           const note = "deferrals/def-001.md";
           const old = yield* fs.readFileString(`${first.read}/${note}`);
@@ -1474,11 +1479,12 @@ it.live("pins two running wake-ups without replacing their shared working direct
             WHERE wakeup_id = 'second'`;
           yield* Effect.scoped(
             Effect.gen(function* () {
+              // A shared second turn has no file tools: the first turn's files stay as they were.
               const second = yield* memory.prepareWakeup(
                 orgA,
                 "second",
                 { lead },
-                yield* Effect.scope,
+                { scope: yield* Effect.scope, files: false },
               );
               expect(second.head).toBe(head);
               expect(second.read).toBe(first.read);
@@ -1515,6 +1521,69 @@ it.live("pins two running wake-ups without replacing their shared working direct
     Effect.scoped,
     Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
   ),
+);
+
+it.live.each(["cold", "warm"] as const)(
+  "gives a second turn with file tools its own commit in place (%s checkout)",
+  (start) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const sql = yield* SqlClient.SqlClient;
+      const { root, source, commit } = yield* fixtureRepository();
+      const lead = KinAgentId.make("lead-a");
+      yield* ownerOnlyWakeup({ orgId: orgA, agentId: lead, wakeupId: "shared" });
+      yield* ownerOnlyWakeup({ orgId: orgA, agentId: lead, wakeupId: "owner" });
+      yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+      // Both are claimed before either prepares, as two turns started together are.
+      yield* sql`UPDATE kin_wakeups SET status = 'running',
+        reply_chat_id = CASE wakeup_id WHEN 'shared' THEN 'one' ELSE 'two' END`;
+      yield* Effect.gen(function* () {
+        const memory = yield* Memory.Memory;
+        if (start === "warm") yield* memory.prepareWakeup(orgA, undefined, { lead });
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const shared = yield* memory.prepareWakeup(
+              orgA,
+              "shared",
+              { lead },
+              { scope: yield* Effect.scope, files: false },
+            );
+            const cwd = (yield* fs.stat(shared.read)).ino;
+            const note = "deferrals/def-001.md";
+            const old = yield* fs.readFileString(`${shared.read}/${note}`);
+            yield* fs.writeFileString(`${source}/${note}`, `${old}\nSecond version.\n`);
+            yield* fs.writeFileString(`${source}/rules.md`, "Second rules.\n");
+            const head = yield* commit(source);
+            yield* memory.syncCheckout(orgA);
+            const owner = yield* memory.prepareWakeup(
+              orgA,
+              "owner",
+              { lead },
+              { scope: yield* Effect.scope, files: true },
+            );
+            expect(owner.head).toBe(head);
+            expect(owner.read).toBe(shared.read);
+            expect((yield* fs.stat(owner.read)).ino).toEqual(cwd);
+            expect(yield* fs.readFileString(`${owner.read}/${note}`)).toContain("Second version.");
+            expect(yield* fs.readFileString(`${owner.read}/rules.md`)).toBe("Second rules.\n");
+            expect(
+              (yield* memory.readItemQuietly(orgA, itemId, { lead, wakeup: "shared" })).body,
+            ).not.toContain("Second version.");
+          }),
+        );
+      }).pipe(
+        Effect.provide(
+          memoryTestLayer.pipe(
+            Layer.provide(configLayer(`${root}/state`, source)),
+            Layer.provide(gitLayer),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+    ),
 );
 
 it.live("gives each lead its own read checkout, swapped in whole on prepare", () =>

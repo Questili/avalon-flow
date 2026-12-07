@@ -296,7 +296,7 @@ export class Memory extends Context.Service<
       orgId: KinOrgId,
       wakeupId?: string,
       view?: LeadView,
-      wakeupScope?: Scope.Scope,
+      turn?: { readonly scope: Scope.Scope; readonly files: boolean },
     ) => Effect.Effect<
       { head: string; rulesHead?: string; indexAsOf: DateTime.Utc; read: string },
       MemoryFailure
@@ -1053,7 +1053,8 @@ const make = Effect.gen(function* () {
     );
   /**
    * The branch `agentId` reads: its shadow branch at L0 once it has one, else the default branch.
-   * During a wake-up the level is the one in the chat it answers, as the writer's is.
+   * During a wake-up the level is the one in the chat it answers, as the writer's is; a read
+   * naming no wake-up takes the lead's level when more than one runs.
    */
   const leadBranch = Effect.fn("Memory.leadBranch")(function* (
     orgId: KinOrgId,
@@ -1063,10 +1064,10 @@ const make = Effect.gen(function* () {
     const [row] = yield* sqlRead(
       orgId,
       sql<{ level: string; head: string | null; wakeupId: string | null }>`SELECT l.level, h.head,
-          (SELECT w.wakeup_id FROM kin_wakeups w WHERE w.org_id = l.org_id
+          (SELECT CASE WHEN ${wakeup ?? null} IS NOT NULL OR COUNT(*) = 1 THEN MIN(w.wakeup_id) END
+            FROM kin_wakeups w WHERE w.org_id = l.org_id
             AND w.agent_id = l.agent_id AND w.status = 'running'
-            AND (${wakeup ?? null} IS NULL OR w.wakeup_id = ${wakeup ?? null})
-            ORDER BY w.wakeup_id LIMIT 1) AS "wakeupId"
+            AND (${wakeup ?? null} IS NULL OR w.wakeup_id = ${wakeup ?? null})) AS "wakeupId"
         FROM kin_leads l
         LEFT JOIN kin_memory_heads h ON h.org_id = l.org_id AND h.branch = ${shadow}
         WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId} ORDER BY l.agent_id`,
@@ -2144,10 +2145,15 @@ const make = Effect.gen(function* () {
     };
   });
 
+  /**
+   * `beside` is another of the lead's turns still reading. Its checkout is then refreshed only for
+   * a turn with file tools, in place so the other's working directory stays; a shared turn reads
+   * through its pin. A missing checkout is always made.
+   */
   const prepare = Effect.fn("Memory.prepare")(function* (
     orgId: KinOrgId,
     view?: LeadView,
-    refreshCheckout = true,
+    beside?: { readonly files: boolean },
   ) {
     const paths = yield* ensureCheckouts(orgId, false, true);
     yield* refuseUnfinishedOperation(orgId, paths.writer);
@@ -2168,6 +2174,14 @@ const make = Effect.gen(function* () {
     const checkoutBranch = view === undefined ? branch : yield* leadBranch(orgId, view);
     const checkoutHead = checkoutBranch === branch ? head : yield* anchor(orgId, checkoutBranch);
     const readTarget = readDirFor(paths, view);
+    const present =
+      beside === undefined ||
+      (yield* fs.lstat(readTarget).pipe(
+        Effect.map((info) => info.type === "Directory"),
+        Effect.orElseSucceed(() => false),
+      ));
+    const refresh = beside === undefined || !present ? "swap" : beside.files ? "inPlace" : "keep";
+    const refreshCheckout = refresh !== "keep";
     if (refreshCheckout) {
       // The lead runs full-access here, so the checkout holds only memory files, never provider config.
       const entries = yield* readTree(orgId, paths.writer, checkoutHead).pipe(
@@ -2253,46 +2267,66 @@ const make = Effect.gen(function* () {
         const text = unquoted.get(relative);
         if (text !== undefined) blobs[index] = Buffer.from(text);
       }
-      yield* io(
-        orgId,
-        "readSnapshot",
-        Effect.scoped(
+      const keptPaths = new Set(kept.map(({ relative }) => relative));
+      if (refresh === "inPlace")
+        yield* io(
+          orgId,
+          "readSnapshot",
           Effect.gen(function* () {
-            // Staged beside the target: the system temp dir can be another filesystem (EXDEV).
-            const staging = yield* fs.makeTempDirectoryScoped({
-              directory: path.dirname(readTarget),
-              prefix: "memory-read.next-",
-            });
-            const read = path.join(staging, "read");
-            yield* fs.makeDirectory(read);
             for (const [index, { relative }] of kept.entries()) {
-              const target = path.join(read, relative);
+              const target = path.join(readTarget, relative);
               yield* fs.makeDirectory(path.dirname(target), { recursive: true });
               yield* fs.writeFile(target, blobs[index]!);
             }
-            // An empty repo keeps stray `git` and turn checkpoints out of any enclosing repo.
-            yield* vcs.run({
-              operation: "Memory.readCheckoutRepo",
-              command: "git",
-              cwd: read,
-              args: ["init", "--quiet", "--", read],
-              env: {
-                GIT_CONFIG_NOSYSTEM: "1",
-                GIT_CONFIG_GLOBAL: "/dev/null",
-                GIT_TEMPLATE_DIR: "",
-              },
-            });
-            // Two renames, so a reader sees the old checkout, the new one or none, never a mix.
-            // The old one leaves with the staging directory; a process still in it must restart.
-            const existing = yield* fs.lstat(readTarget).pipe(
-              Effect.as(true),
-              Effect.orElseSucceed(() => false),
-            );
-            if (existing) yield* fs.rename(readTarget, path.join(staging, "old"));
-            yield* fs.rename(read, readTarget);
+            for (const relative of yield* fs.readDirectory(readTarget, { recursive: true })) {
+              if (relative === ".git" || relative.startsWith(`.git${path.sep}`)) continue;
+              if (keptPaths.has(relative.split(path.sep).join("/"))) continue;
+              const target = path.join(readTarget, relative);
+              if ((yield* fs.stat(target)).type === "File") yield* fs.remove(target);
+            }
           }),
-        ),
-      );
+        );
+      else
+        yield* io(
+          orgId,
+          "readSnapshot",
+          Effect.scoped(
+            Effect.gen(function* () {
+              // Staged beside the target: the system temp dir can be another filesystem (EXDEV).
+              const staging = yield* fs.makeTempDirectoryScoped({
+                directory: path.dirname(readTarget),
+                prefix: "memory-read.next-",
+              });
+              const read = path.join(staging, "read");
+              yield* fs.makeDirectory(read);
+              for (const [index, { relative }] of kept.entries()) {
+                const target = path.join(read, relative);
+                yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+                yield* fs.writeFile(target, blobs[index]!);
+              }
+              // An empty repo keeps stray `git` and turn checkpoints out of any enclosing repo.
+              yield* vcs.run({
+                operation: "Memory.readCheckoutRepo",
+                command: "git",
+                cwd: read,
+                args: ["init", "--quiet", "--", read],
+                env: {
+                  GIT_CONFIG_NOSYSTEM: "1",
+                  GIT_CONFIG_GLOBAL: "/dev/null",
+                  GIT_TEMPLATE_DIR: "",
+                },
+              });
+              // Two renames, so a reader sees the old checkout, the new one or none, never a mix.
+              // The old one leaves with the staging directory; a process still in it must restart.
+              const existing = yield* fs.lstat(readTarget).pipe(
+                Effect.as(true),
+                Effect.orElseSucceed(() => false),
+              );
+              if (existing) yield* fs.rename(readTarget, path.join(staging, "old"));
+              yield* fs.rename(read, readTarget);
+            }),
+          ),
+        );
       checkoutBranches.set(checkoutKey(orgId, view), checkoutBranch);
     } else {
       const directory = yield* io(orgId, "memoryWorkspace", fs.lstat(readTarget));
@@ -2454,7 +2488,7 @@ const make = Effect.gen(function* () {
     ensureCheckouts: Effect.fn("Memory.ensureCheckoutsLocked")((orgId) =>
       locked(orgId, ensureCheckouts(orgId, true)),
     ),
-    prepareWakeup: Effect.fn("Memory.prepareWakeup")(function* (orgId, wakeupId, view, scope) {
+    prepareWakeup: Effect.fn("Memory.prepareWakeup")(function* (orgId, wakeupId, view, turn) {
       const now = yield* Clock.currentTimeMillis;
       const last = Math.max(
         lastSynced.get(orgId) ?? -Infinity,
@@ -2491,8 +2525,12 @@ const make = Effect.gen(function* () {
             const liveReader = [...wakeupReads.keys()].some(
               (reader) => reader.startsWith(prefix) && reader !== key,
             );
-            const turn = { ...view, wakeup: wakeupId, latest: true as const };
-            const prepared = yield* prepare(orgId, turn, other === undefined && !liveReader);
+            const prepared = yield* prepare(
+              orgId,
+              { ...view, wakeup: wakeupId, latest: true as const },
+              other === undefined && !liveReader ? undefined : { files: turn?.files ?? false },
+            );
+            const scope = turn?.scope;
             if (scope !== undefined && key !== undefined) {
               const pinned = {
                 ...(yield* loadSnapshot(orgId, false, prepared.branch, prepared.head)),
