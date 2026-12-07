@@ -57,6 +57,7 @@ import {
   TEMP_PREFIX,
 } from "./names.ts";
 import { probeNames } from "./diskNames.ts";
+import { readContents } from "./readContents.ts";
 import * as V from "./visibility.ts";
 import {
   audienceOf,
@@ -1983,6 +1984,35 @@ export function build(
     return (copy?.bytes ?? row.bytes ?? 0) > COPY_MAX_BYTES
       ? { _tag: "tooLarge" as const }
       : undefined;
+  });
+  const readForAgent = Effect.fn("KinFiles.readForAgent")(function* (
+    orgId: KinOrgId,
+    actor: Extract<FilesActor, { readonly _tag: "agent" }>,
+    ref: { readonly id: string } | { readonly path: string },
+    offset: number,
+  ) {
+    const viewer = yield* viewerOf(orgId, actor);
+    const chain =
+      "id" in ref
+        ? yield* seen(orgId, viewer, ref.id)
+        : yield* resolvePath(orgId, viewer, ref.path);
+    const row = chain.at(-1)!;
+    if (row.kind !== "file") return yield* notFound;
+    const copy = yield* copyOf(orgId, row.sha256);
+    if (copy === undefined || row.sha256 === null)
+      return yield* invalid("Avalon Flow doesn't have readable bytes for that file.");
+    const body = yield* readContents({ ...copy, mimeType: row.mimeType }, offset);
+    const reach = reachOf(chain);
+    return {
+      id: row.fileId,
+      name: row.name,
+      revision: row.sha256,
+      ...body,
+      ...(reach.owners || reach.gates.some((gate) => gate.includes("@"))
+        ? { sensitive: true as const }
+        : {}),
+      ...(row.untrusted === 1 ? { untrusted: true as const } : {}),
+    };
   });
   const search = Effect.fn("KinFiles.search")(function* (
     orgId: KinOrgId,
@@ -3982,6 +4012,7 @@ export function build(
     chips,
     reach,
     bytesFor,
+    readForAgent,
     check,
     /** Kin's own filing, for the Docs mirror and the backfill (`upkeep.ts`): no viewer, no refusals. */
     own: {
