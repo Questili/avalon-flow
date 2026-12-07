@@ -299,19 +299,19 @@ export const SHARED_TOOLS = {
  * Whether a shared thread lists `name`. Its turns are never owner-only (`effectiveAudience`), so a
  * tool refused there, or one without a line, can't succeed in any of them.
  */
+export type LeadToolName = keyof typeof SHARED_TOOLS;
+
+export const isLeadTool = (name: string): name is LeadToolName => Object.hasOwn(SHARED_TOOLS, name);
+
 export const listedOnSharedThread = (name: string) => {
-  const policy: SharedToolPolicy | undefined = Object.hasOwn(SHARED_TOOLS, name)
-    ? SHARED_TOOLS[name as keyof typeof SHARED_TOOLS]
-    : undefined;
+  const policy = isLeadTool(name) ? SHARED_TOOLS[name] : undefined;
   return policy !== undefined && policy !== "refused";
 };
 
 /** Whether `name` may run with these arguments in a turn someone besides the owner reads. */
 export const sharedToolAllowed = Effect.fn("KinSharedTools.allowed")(
   function* (turn: Turn, name: string, args: unknown) {
-    const policy: SharedToolPolicy | undefined = Object.hasOwn(SHARED_TOOLS, name)
-      ? SHARED_TOOLS[name as keyof typeof SHARED_TOOLS]
-      : undefined;
+    const policy = isLeadTool(name) ? SHARED_TOOLS[name] : undefined;
     if (policy === undefined || policy === "refused") return false;
     if (policy === "allowed" || policy === "team_memory" || policy === "view") return true;
     return yield* policy(turn, args);

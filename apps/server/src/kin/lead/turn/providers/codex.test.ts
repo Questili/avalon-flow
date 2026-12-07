@@ -179,11 +179,8 @@ it.effect(
     Effect.gen(function* () {
       const { stateDir } = yield* ServerConfig.ServerConfig;
       const memory = `${stateDir}/kin/demo-a/memory-read`;
-      // A model Codex's catalog lacks has no tool search, so it gets every Kin tool up front.
-      for (const [model, searches] of [
-        ["gpt-6.1-sol", true],
-        ["gpt-unlisted-1", false],
-      ] as const) {
+      // Both known and uncatalogued models get the same fixed proxy toolbox.
+      for (const model of ["gpt-6.1-sol", "gpt-unlisted-1"]) {
         const sent = yield* session("kin-shared:finance", memory, true, t3TurnStart.input, model);
         const [read, start, resume, turn] = sent;
         assert.deepStrictEqual(read, { method: "config/read", params: { cwd: memory } });
@@ -205,24 +202,14 @@ it.effect(
           assert.strictEqual(config["mcp_servers.chrome.enabled"], false);
           assert.strictEqual(config["mcp_servers.sentry.enabled"], false);
           assert.notProperty(config, "mcp_servers.t3-code.enabled");
-          // Only search-capable models use the Codex core and a second, deferred mount.
           const endpoint = t3ThreadStart.config["mcp_servers.t3-code"];
           assert.deepStrictEqual(config["mcp_servers.t3-code"], {
             ...endpoint,
-            ...(searches ? { enabled_tools: [...Codex.CODEX_ALWAYS_LOADED] } : {}),
-            omit_tools_from: ["deferred"],
+            omit_tools_from: ["code_mode", "deferred"],
             default_tools_approval_mode: "approve",
           });
-          assert.deepStrictEqual(
-            config[`mcp_servers.${Codex.KIN_RARE_SERVER}`],
-            searches
-              ? {
-                  ...endpoint,
-                  disabled_tools: ["t3_thread_wait", ...Codex.CODEX_ALWAYS_LOADED],
-                  default_tools_approval_mode: "approve",
-                }
-              : undefined,
-          );
+          assert.notProperty(config, "mcp_servers.t3-code-rare");
+          assert.notProperty(config, "mcp_servers.t3-code-direct");
           // No skills: Claude's Kin sessions load no setting sources.
           assert.strictEqual(config["skills.include_instructions"], false);
           const servers = Object.entries(config).filter(

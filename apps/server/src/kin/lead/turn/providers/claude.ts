@@ -87,30 +87,18 @@ const NO_PROVIDER_FOOTER = {
 
 type Options = ClaudeAdapterV2.ClaudeAgentSdkQueryOptions;
 
-/**
- * With ToolSearch on, Claude Code defers MCP tools without `anthropic/alwaysLoad`;
- * Kin's registration controls those markers independently of mounting the server.
- */
-const kinTools = (options: Options, plan: KinSessionPlan) =>
-  options.mcpServers === undefined || !plan.toolSearch
-    ? { search: "false" as const, mcpServers: undefined }
-    : { search: "true" as const, mcpServers: options.mcpServers };
-
-const nativeTools = (plan: KinSessionPlan, search: boolean) => {
+const nativeTools = (plan: KinSessionPlan) => {
   if (plan.seat === "delegated") return undefined;
-  const lookup = search ? ["ToolSearch"] : [];
   switch (plan.abilities) {
     case "shellAndFiles":
-      return [...OWNER_SEAT_NATIVE_TOOLS, ...lookup];
+      return [...OWNER_SEAT_NATIVE_TOOLS];
     case "lookup":
-      return [...lookup, CONFINED_SEARCH];
+      return [CONFINED_SEARCH];
     case "none":
-      return lookup;
+      return [];
   }
 };
 
-// Claude Code 2.1.330 spills long per-hook output to disk before joining SessionStart
-// contexts with a newline. Use existing line breaks, so the joined text is byte-identical.
 const instructionHookEntries = (text: string) => {
   const entries: string[] = [];
   let start = 0;
@@ -208,8 +196,13 @@ const apply = (
   if (plan.seat === "dream") return { ...options, settingSources: [] };
   const { settings, env } = options;
   const environment = sessionEnvironment(env ?? session.environment);
-  const loading = kinTools(options, plan);
-  const tools = nativeTools(plan, loading.search === "true");
+  const tools = nativeTools(plan);
+  // Claude's native search can change the advertised toolbox after lookup; Kin's HTTP
+  // endpoint uses the fixed T3 proxy instead. A delegated thread still uses T3's own mode.
+  const kinSearch = {
+    ENABLE_TOOL_SEARCH:
+      plan.seat === "delegated" && options.mcpServers !== undefined ? "true" : "false",
+  };
   const confined = plan.seat === "confined";
   const owner = plan.seat === "owner";
   const conversational = owner || (confined && plan.abilities === "lookup");
@@ -248,7 +241,13 @@ const apply = (
             ],
           }
         : {}),
-    ...(loading.mcpServers === undefined ? {} : { mcpServers: loading.mcpServers }),
+    ...(plan.seat !== "delegated" && options.mcpServers !== undefined
+      ? {
+          mcpServers: Object.fromEntries(
+            Object.entries(options.mcpServers).filter(([name]) => name === "t3-code"),
+          ),
+        }
+      : {}),
     // The user's own MCP servers and plugins could hand a lead a shell again.
     strictMcpConfig: true,
     ...(hooks === undefined
@@ -280,7 +279,7 @@ const apply = (
             autoMemoryEnabled: false,
             autoDreamEnabled: false,
             ...(plan.seat === "owner" ? { idleCompaction: false } : {}),
-            env: { ...session.auth.env, ...settings?.env, ENABLE_TOOL_SEARCH: loading.search },
+            env: { ...session.auth.env, ...settings?.env, ...kinSearch },
           },
         }),
     env: {
@@ -291,7 +290,7 @@ const apply = (
             PATH: plan.shell.path,
             ...(plan.shell.agentName === undefined ? {} : { KIN_AGENT_NAME: plan.shell.agentName }),
           }),
-      ENABLE_TOOL_SEARCH: loading.search,
+      ...kinSearch,
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
       ...(session.forkShortCache && plan.thread.startsWith(OWNER_FORK_THREAD_PREFIX)
         ? { CLAUDE_CODE_PROMPT_CACHE_TTL: "5m" }
@@ -399,9 +398,6 @@ const install = <E, R>(base: Layer.Layer<ClaudeAdapterV2.ClaudeAgentSdkQueryRunn
               cwd: input.options.cwd,
               driver: DRIVER,
               path: (input.options.env ?? environment).PATH,
-              // Claude Code turns its ToolSearch off for a model without tool_reference blocks and
-              // then lists every tool up front, so a deferred tool stays reachable on any model.
-              toolLookup: true,
             })
             .pipe(
               Effect.mapError(
@@ -536,7 +532,7 @@ const install = <E, R>(base: Layer.Layer<ClaudeAdapterV2.ClaudeAgentSdkQueryRunn
 
 export const claude = {
   driver: DRIVER,
-  lookup: "provider",
+  lookup: "kin",
   turnContextBeside: true,
   instructionPlacement: "leadingBlock",
   backgroundRun: claudeQueryRunner,

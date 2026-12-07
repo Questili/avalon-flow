@@ -18,6 +18,7 @@ import {
 } from "@t3tools/contracts";
 
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
+import { isDiscoveryTool } from "../lead/toolCatalog.ts";
 import * as McpToolPolicy from "./toolPolicy.ts";
 import { McpInvocationContext, type McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
 import { KinServer, type Services } from "../KinServer.ts";
@@ -334,16 +335,39 @@ const inRunningTurn = <A, B>(
     ),
   );
 
+// The proxy re-enters the same MCP server as the same caller. Only the nested operation
+// has arguments to authorize; search is read-only and uses the thread's discovery filter.
+const leadCallRefusal = <R, CallR>(
+  make: Effect.Effect<
+    (
+      name: string,
+      args: unknown,
+    ) => Effect.Effect<McpToolPolicy.ToolRefusal | undefined, never, CallR>,
+    never,
+    R
+  >,
+  record?: (name: string, refusal: McpToolPolicy.ToolRefusal) => Effect.Effect<void>,
+) =>
+  McpToolPolicy.toolCallRefusal(
+    Effect.map(
+      make,
+      (refusal) => (name, args) => (isDiscoveryTool(name) ? Effect.undefined : refusal(name, args)),
+    ),
+    record,
+  );
+
 const gate = (
   rule: KinBlockRuleId,
   check: Check,
   refusal: Parameters<typeof McpToolPolicy.toolCallGate>[1],
-) =>
-  McpToolPolicy.toolCallGate(
-    inRunningTurn(`KinToolGate.${rule}`, check, false),
+) => {
+  const admit = inRunningTurn(`KinToolGate.${rule}`, check, false);
+  return McpToolPolicy.toolCallGate(
+    (name, args) => (isDiscoveryTool(name) ? Effect.succeed(true) : admit(name, args)),
     refusal,
     recordTool(rule),
   );
+};
 
 /**
  * The event a call acts on, from the lead's running turn: a left-out one is the turn's latest
@@ -722,7 +746,7 @@ export const callCounts = Layer.unwrap(
     yield* Effect.addFinalizer(() => flush);
     yield* Effect.forkScoped(Effect.forever(Effect.delay(flush, "1 hour")));
     return McpToolPolicy.toolCallAround((effect, { target }) => {
-      counts.set(target, (counts.get(target) ?? 0) + 1);
+      if (!isDiscoveryTool(target)) counts.set(target, (counts.get(target) ?? 0) + 1);
       return effect;
     });
   }),
@@ -741,17 +765,20 @@ export const layer = ReadTools.layer.pipe(
       callCounts,
       turnEvents,
       McpToolPolicy.toolCallGate(
-        (_tool, args) => Effect.map(namesOtherMachine(args), (other) => !other),
+        (name, args) =>
+          isDiscoveryTool(name)
+            ? Effect.succeed(true)
+            : Effect.map(namesOtherMachine(args), (other) => !other),
         REMOTE_REFUSAL,
         recordTool("tool.other_machine"),
       ),
       gate("tool.review", reviewOnly, REVIEW_REFUSAL),
       gate("tool.bills", billsOnlyCheck, BILLS_REFUSAL),
-      McpToolPolicy.toolCallRefusal(
+      leadCallRefusal(
         Effect.succeed(inRunningTurn("KinToolGate.approved", approvedRefusal, APPROVED_REFUSAL)),
         recordTool("tool.approved"),
       ),
-      McpToolPolicy.toolCallRefusal(
+      leadCallRefusal(
         Effect.succeed(
           inRunningTurn(
             "KinToolGate.shared",
@@ -765,7 +792,7 @@ export const layer = ReadTools.layer.pipe(
         recordTool("tool.shared"),
       ),
       // Before the outside gate, whose refusal would offer the owner what was read.
-      McpToolPolicy.toolCallRefusal(
+      leadCallRefusal(
         Effect.succeed(
           inRunningTurn(
             "KinToolGate.repoRead",
@@ -782,11 +809,11 @@ export const layer = ReadTools.layer.pipe(
             ? OUTSIDE_SCHEDULE_REFUSAL
             : OUTSIDE_REFUSAL,
       ),
-      McpToolPolicy.toolCallRefusal(Effect.succeed(privateGate), recordTool("tool.private")),
+      leadCallRefusal(Effect.succeed(privateGate), recordTool("tool.private")),
       gate("cap.daily_task", taskAdmitted, TASK_LIMIT_REFUSAL),
       helperModels,
       sectionAdmitted,
-      McpToolPolicy.toolCallRefusal(
+      leadCallRefusal(
         Effect.succeed(inRunningTurn("KinToolGate.triage", triageRefusal, TRIAGE_REFUSAL)),
         recordTool("tool.triage"),
       ),

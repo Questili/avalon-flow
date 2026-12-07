@@ -814,6 +814,28 @@ function KinChatFeed(props: {
   useEffect(() => {
     if (echoedKey !== "") kinOutbox.forgetEchoed(new Set(echoedKey.split("\n")));
   }, [echoedKey]);
+  const hasWaitingRefusal = outbox.some(
+    (entry) => entry.state === "waiting" && entry.refusal !== undefined,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settles a refused send once a later live stream read doesn't carry it
+  useEffect(() => {
+    if (!props.chat.live || !hasWaitingRefusal || props.chat.savedAt === null) return;
+    const readAt = new Date(props.chat.savedAt);
+    if (Number.isNaN(readAt.getTime())) return;
+    const ids = new Set<string>();
+    for (const message of streamed.messages) {
+      if (message.clientMessageId !== undefined && message.clientMessageId !== null)
+        ids.add(message.clientMessageId);
+    }
+    void kinOutbox.settleUnseen(props.environmentId, props.chatId, ids, readAt);
+  }, [
+    props.environmentId,
+    props.chatId,
+    props.chat.live,
+    props.chat.savedAt,
+    hasWaitingRefusal,
+    streamed.messages,
+  ]);
   const replyRetry = useKinReplyRetry(
     kinClient.retryReply,
     appAtomRegistry,

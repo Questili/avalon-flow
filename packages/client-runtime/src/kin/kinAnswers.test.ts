@@ -1,8 +1,17 @@
 import { EnvironmentAuthorizationError, KinChatError } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinFailure } from "./kinAnswers.ts";
+import {
+  kinFailure,
+  kinReadFirst,
+  kinReadPhase,
+  kinReadView,
+  type KinReadPhase,
+  type KinReadState,
+} from "./kinAnswers.ts";
+import { kinWorkReadState } from "./kinWorkForms.ts";
 
 const refusal = (reason: KinChatError["reason"], message: string) =>
   new KinChatError({ reason, message });
@@ -74,5 +83,104 @@ describe("kinFailure", () => {
     const text = (said: string) => kinFailure(refusal("not_allowed", said), "Couldn't save.").text;
     for (const said of shown) expect(text(said), said).toBe(said);
     for (const said of hidden) expect(text(said), said).toBe("You can't do that here.");
+  });
+});
+
+describe("kinReadFirst", () => {
+  it("answers for the worst read of a screen, ready only when all are", () => {
+    const failed = { _tag: "failed", cause: "x" } as const;
+    expect(kinReadFirst([{ _tag: "ready" }, { _tag: "loading" }, failed])).toBe(failed);
+    expect(kinReadFirst([failed, { _tag: "refused" }])).toEqual({ _tag: "refused" });
+    expect(kinReadFirst([{ _tag: "ready" }, { _tag: "loading" }])).toEqual({ _tag: "loading" });
+    expect(kinReadFirst([{ _tag: "ready" }, { _tag: "ready" }])).toEqual({ _tag: "ready" });
+    expect(kinReadFirst([])).toEqual({ _tag: "ready" });
+  });
+});
+
+describe("kinReadView", () => {
+  const words = { what: "Couldn't load what needs attention." };
+  const view = (state: KinReadState, phase: KinReadPhase = "words", offline = false) =>
+    kinReadView(state, { words, phase, offline });
+  const failed = (error: unknown) => view({ _tag: "failed", cause: Cause.fail(error) });
+
+  it("says a device's sign-in can't see it, without advice about a person's access", () => {
+    const denied = new EnvironmentAuthorizationError({
+      message: "no scope",
+      requiredScope: "orchestration:read",
+    });
+    const device = { kind: "refused", text: "This device isn't allowed to see this.", help: null };
+    expect(failed(denied)).toMatchObject(device);
+    expect(view(kinWorkReadState(AsyncResult.failure(Cause.fail(denied))))).toMatchObject(device);
+    expect(view({ _tag: "refused" })).toMatchObject({
+      text: "You don't have access to this.",
+      help: "The owner or a co-owner can change what you see.",
+    });
+  });
+
+  it("never answers a read with the sentence a write conflict gets", () => {
+    const changed = failed(refusal("conflict", "Changed since you read it."));
+    expect(changed).toEqual({
+      kind: "failed",
+      text: "Couldn't load what needs attention. Try again.",
+      retry: true,
+    });
+  });
+
+  it("offers Try again for every failure that isn't a refusal or nothing there", () => {
+    const cases = [
+      [new Error("socket closed"), "failed", true],
+      [refusal("unavailable", "Down."), "failed", true],
+      [refusal("invalid_state", "The pulse is being rebuilt."), "failed", true],
+      [refusal("not_allowed", "Only the owner sees money."), "refused", false],
+      [refusal("not_found", "No such org."), "gone", false],
+    ] as const;
+    for (const [error, kind, retry] of cases) {
+      const shown = failed(error);
+      expect([shown?.kind, shown?.retry], String(error)).toEqual([kind, retry]);
+    }
+    expect(failed(new Error("socket closed"))?.text).toBe(
+      "Couldn't load what needs attention. Check your connection to the server and try again.",
+    );
+    expect(failed(refusal("unavailable", "Down."))?.text).toBe(
+      "Couldn't load what needs attention. Avalon Flow isn't answering right now. Try again in a moment.",
+    );
+    expect(failed(refusal("invalid_state", "The pulse is being rebuilt."))?.text).toBe(
+      "Couldn't load what needs attention. The pulse is being rebuilt.",
+    );
+  });
+
+  it("says a refusal with who can change it, keeping the host's own words for a person", () => {
+    expect(view({ _tag: "refused" })).toEqual({
+      kind: "refused",
+      text: "You don't have access to this.",
+      help: "The owner or a co-owner can change what you see.",
+      retry: false,
+    });
+    expect(failed(refusal("not_allowed", "Only the owner sees money."))?.text).toBe(
+      "Only the owner sees money.",
+    );
+    expect(failed(refusal("not_allowed", "workRead refused"))?.text).toBe(
+      "You don't have access to this.",
+    );
+  });
+
+  it("is quiet at first, then says it is loading, then slow with Try again", () => {
+    expect(kinReadPhase(1_499)).toBe("quiet");
+    expect(kinReadPhase(1_500)).toBe("words");
+    expect(kinReadPhase(10_000)).toBe("slow");
+    expect(view({ _tag: "loading" }, "quiet")).toMatchObject({ text: null, retry: false });
+    expect(view({ _tag: "loading" }, "words")).toMatchObject({ text: "Loading…", retry: false });
+    expect(view({ _tag: "loading" }, "slow")).toEqual({
+      kind: "loading",
+      text: "This is taking longer than usual.",
+      slow: true,
+      retry: true,
+    });
+  });
+
+  it("says offline, not failed, while this device has no connection, and nothing once read", () => {
+    expect(view({ _tag: "failed" }, "words", true)?.kind).toBe("offline");
+    expect(view({ _tag: "loading" }, "slow", true)?.kind).toBe("offline");
+    expect(view({ _tag: "ready" })).toBeNull();
   });
 });

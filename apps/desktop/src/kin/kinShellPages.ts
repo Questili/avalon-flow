@@ -101,7 +101,9 @@ export const KIN_SHELL_PAGE_HTML = `<!doctype html>
 @media (prefers-color-scheme: dark) { :root { --bg: #14100d; --fg: #f3efe9; --muted: #a89f95; --line: #3a302a; --field: #1c1613; --primary: #f3e3cc; --on-primary: #2a1810; --danger: #ff8a7a; --focus: #ff8a2a; } }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
-body { background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; display: flex; align-items: center; justify-content: center; padding: 32px 24px; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+/* Scrolls below the title bar, so the scrollbar stays clear of the window controls; safe centring keeps a tall page's top in view. */
+.page { position: fixed; inset: 52px 0 0 0; overflow-y: auto; display: flex; align-items: safe center; justify-content: center; padding: 8px 24px 32px; }
 main { width: 100%; max-width: 400px; }
 main[hidden] { display: none; }
 .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 40px; }
@@ -128,6 +130,7 @@ button:disabled { opacity: 0.55; cursor: default; }
 </head>
 <body>
 <div class="titlebar" aria-hidden="true"></div>
+<div class="page">
 <main id="join" hidden>
   <div class="brand">${KIN_MARK_SVG}<span class="name">Avalon Flow</span></div>
   <h1>Paste your join link</h1>
@@ -156,6 +159,7 @@ button:disabled { opacity: 0.55; cursor: default; }
     <button id="different-button" class="secondary" type="button">Use a different link</button>
   </div>
 </main>
+</div>
 <script src="/shell.js"></script>
 </body>
 </html>

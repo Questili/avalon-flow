@@ -32,6 +32,12 @@ const localStorageOutbox: KinOutboxStorage = {
   save: async (payload) => {
     window.localStorage.setItem(OUTBOX_KEY, payload);
   },
+  // Every tab of this browser reads and writes the same file. Web Locks needs a secure page; on
+  // one without it the outbox can't know another tab's tries and never offers Delete after a try.
+  shared: true,
+  ...(typeof navigator !== "undefined" && navigator.locks !== undefined
+    ? { exclusive: (run) => navigator.locks.request(OUTBOX_KEY, run) }
+    : {}),
 };
 
 /** Blob copies of the images this tab sent, until their posted message's own copies load. */
