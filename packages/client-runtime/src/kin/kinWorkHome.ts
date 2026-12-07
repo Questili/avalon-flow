@@ -9,6 +9,7 @@ import type {
   KinRecordKey,
   KinWaitingItem,
 } from "@t3tools/contracts";
+import { mFallback, msg, type M } from "gt-i18n";
 
 import { kinTotalsText } from "./kinLists.ts";
 import { kinInMoney, kinMoneyAgent, kinMoneyView, type KinListOpen } from "./kinMoney.ts";
@@ -62,10 +63,31 @@ export const KIN_WORK_HOME = {
  * The pane with no chat open, in the words Tasks uses for this viewer: what needs attention for
  * the owner and a co-owner, what is on them for anyone else.
  */
-export const kinNeedsPane = (ownerLevel: boolean) =>
-  ownerLevel
-    ? { title: "Needs attention", empty: "Nothing needs attention right now." }
-    : { title: "On me", empty: "Nothing on you needs action today." };
+const NEEDS_PANE = {
+  owner: {
+    title: msg("Needs attention"),
+    empty: msg("Nothing needs attention right now."),
+    what: msg("Couldn't load what needs attention."),
+    loading: msg("Loading what needs attention…"),
+  },
+  teammate: {
+    title: msg("On me"),
+    empty: msg("Nothing on you needs action today."),
+    what: msg("Couldn't load what's on you."),
+    loading: msg("Loading what's on you…"),
+  },
+};
+
+/** The Needs-you block's words, by who is looking; `what` and `loading` for its read. */
+export const kinNeedsPane = (ownerLevel: boolean, resolve: M = mFallback) => {
+  const pane = NEEDS_PANE[ownerLevel ? "owner" : "teammate"];
+  return {
+    title: resolve(pane.title),
+    empty: resolve(pane.empty),
+    what: resolve(pane.what),
+    loading: resolve(pane.loading),
+  };
+};
 
 /** Rows the pane shows before "See all", so the first tasks stay on the first screen. */
 export const KIN_NEEDS_YOU_SHOWN = 4;

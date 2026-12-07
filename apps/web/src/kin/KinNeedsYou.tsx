@@ -20,6 +20,7 @@ import {
 import type { KinAskId, KinRecord, KinRecordKey } from "@t3tools/contracts";
 import type { KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import { useNavigate } from "@tanstack/react-router";
+import { useMessages } from "gt-react";
 import { BanknoteIcon, CircleAlertIcon, CircleCheckIcon, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -31,6 +32,7 @@ import {
   kinAttentionNames,
   KinAttentionNotListed,
 } from "./KinAttention";
+import { KinReadProblem } from "./KinReadProblem";
 import { KinAskDialog } from "./KinWaitingAsk";
 import { KinWaitsForFolds } from "./KinWaitsFor";
 import { KinWorkSection } from "./KinWorkParts";
@@ -38,6 +40,7 @@ import {
   useKinAttention,
   useKinAttentionHandle,
   useKinInboxShown,
+  useKinNeedsRead,
   useKinOpen,
 } from "./useKinAttention";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
@@ -165,8 +168,20 @@ export function KinNeedsYou(
     },
 ) {
   const read = useKinNeedsRows({ ...props, names: props.directory.names }, props.mine);
-  const pane = kinNeedsPane(useKinOwnerLevel(props.environmentId));
-  if (read === null) return null;
+  const rowsRead = useKinNeedsRead(props, props.mine !== null);
+  const pane = kinNeedsPane(useKinOwnerLevel(props.environmentId), useMessages());
+  // A read that failed says so with Try again, never an empty "nothing needs you".
+  if (read === null || rowsRead.state._tag !== "ready")
+    return (
+      <KinWorkSection title={pane.title}>
+        <KinReadProblem
+          environmentId={props.environmentId}
+          state={rowsRead.state._tag === "ready" ? { _tag: "loading" } : rowsRead.state}
+          words={{ what: pane.what, loading: pane.loading }}
+          onRetry={rowsRead.retry}
+        />
+      </KinWorkSection>
+    );
   const cut = kinTasksBlock({
     ownerLevel: true,
     onMe: new Set(),
