@@ -4,7 +4,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { kinChoiceCardView } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 import { useGT } from "gt-react-native";
-import { useState } from "react";
+import { useRef, useState, type ComponentRef } from "react";
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
@@ -47,44 +47,66 @@ export function KinAskSheet(props: {
   const grows = useKinTextGrows();
   const question =
     grows && card?.kind === "card" ? (kinChoiceCardView(card.ask.widget)?.question ?? null) : null;
+  // A sticky row pins to the scroll view's top edge, which under the translucent sheet header is
+  // behind it. Measured once at rest, the header's overlap moves the scroll view below it instead.
+  const frame = useRef<ComponentRef<typeof View>>(null);
+  const [barOverlap, setBarOverlap] = useState<number | null>(null);
+  const measureOverlap = (pin: ComponentRef<typeof View>, offset: number) => {
+    if (barOverlap !== null) return;
+    frame.current?.measureInWindow((_x, frameTop) =>
+      pin.measureInWindow((_px, pinTop) => {
+        const overlap = Math.round(pinTop - frameTop - offset);
+        if (overlap > 0) setBarOverlap(overlap);
+      }),
+    );
+  };
   return (
     <Sheet title={KIN_ASK_PHONE_COPY.sheetTitle} onClose={props.onClose}>
-      <ScreenScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        contentContainerClassName="px-4 pt-2 pb-10"
-        {...(question === null ? {} : { stickyHeaderIndices: [0] })}
+      <View
+        ref={frame}
+        collapsable={false}
+        className="flex-1"
+        style={barOverlap === null ? undefined : { paddingTop: barOverlap }}
       >
-        {question === null ? null : <KinPinnedQuestion question={question} />}
-        {card?.kind === "card" ? (
-          <KinWidgetView
-            widget={card.ask.widget}
-            environmentId={props.environmentId}
-            viewerPersonId={props.viewerPersonId}
-            onOpenLink={props.onOpenLink}
-            onTapped={() => {
-              reread();
-              props.onTapped?.();
-            }}
-          />
-        ) : card?.kind === "line" ? (
-          <Text textRole="footnote" className="px-1 py-4 text-foreground-muted">
-            {KIN_ASK_PHONE_COPY.notYours}
-          </Text>
-        ) : AsyncResult.isFailure(result) ? (
-          // A card, not a centred page: in a half-height sheet Try again stays in the first view.
-          <KinLoadFailed
-            title={KIN_ASK_PHONE_COPY.loadFailed}
-            cause={result}
-            onRetry={reread}
-            variant="sheet"
-          />
-        ) : (
-          <View className="items-center py-8">
-            <AppActivityIndicator />
-          </View>
-        )}
-      </ScreenScrollView>
+        <ScreenScrollView
+          contentInsetAdjustmentBehavior={barOverlap === null ? "automatic" : "never"}
+          keyboardShouldPersistTaps="handled"
+          contentContainerClassName="px-4 pt-2 pb-10"
+          {...(question === null ? {} : { stickyHeaderIndices: [0] })}
+        >
+          {question === null ? null : (
+            <KinPinnedQuestion question={question} onPlaced={measureOverlap} />
+          )}
+          {card?.kind === "card" ? (
+            <KinWidgetView
+              widget={card.ask.widget}
+              environmentId={props.environmentId}
+              viewerPersonId={props.viewerPersonId}
+              onOpenLink={props.onOpenLink}
+              onTapped={() => {
+                reread();
+                props.onTapped?.();
+              }}
+            />
+          ) : card?.kind === "line" ? (
+            <Text textRole="footnote" className="px-1 py-4 text-foreground-muted">
+              {KIN_ASK_PHONE_COPY.notYours}
+            </Text>
+          ) : AsyncResult.isFailure(result) ? (
+            // A card, not a centred page: in a half-height sheet Try again stays in the first view.
+            <KinLoadFailed
+              title={KIN_ASK_PHONE_COPY.loadFailed}
+              cause={result}
+              onRetry={reread}
+              variant="sheet"
+            />
+          ) : (
+            <View className="items-center py-8">
+              <AppActivityIndicator />
+            </View>
+          )}
+        </ScreenScrollView>
+      </View>
     </Sheet>
   );
 }
@@ -94,12 +116,20 @@ export function KinAskSheet(props: {
  * (up to a third of the screen, scrolling inside), so a clause that tells two asks apart is never
  * out of reach while an answer is.
  */
-function KinPinnedQuestion(props: { readonly question: string }) {
+function KinPinnedQuestion(props: {
+  readonly question: string;
+  readonly onPlaced: (pin: ComponentRef<typeof View>, offset: number) => void;
+}) {
   const gt = useGT();
   const [whole, setWhole] = useState(false);
   const { height } = useWindowDimensions();
+  const pin = useRef<ComponentRef<typeof View>>(null);
   return (
     <Pressable
+      ref={pin}
+      onLayout={(event) => {
+        if (pin.current !== null) props.onPlaced(pin.current, event.nativeEvent.layout.y);
+      }}
       accessibilityRole="button"
       accessibilityLabel={props.question}
       accessibilityHint={whole ? gt`Shows two lines of the question` : gt`Shows the whole question`}
