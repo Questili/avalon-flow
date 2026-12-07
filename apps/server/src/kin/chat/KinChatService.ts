@@ -583,6 +583,8 @@ export type KinChatServiceShape = {
       readonly personId: KinPersonId;
       readonly state: KinChoiceCardState;
       readonly clientMessageId: string;
+      /** Group-hosted work approval: visible to every member in the group. */
+      readonly forChat?: true;
       /** Kin's own unprompted card: it waits in Needs you but never rings. */
       readonly silent?: true;
     },
@@ -5326,6 +5328,7 @@ const make = Effect.gen(function* () {
         chatId: input.chatId,
         clientMessageId: input.clientMessageId,
         askPersonId: input.personId,
+        ...(input.forChat === true ? { forChat: true as const } : {}),
         silent: input.silent,
         type: "choice",
         intent: "question",

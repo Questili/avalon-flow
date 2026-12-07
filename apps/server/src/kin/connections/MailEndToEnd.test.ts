@@ -9703,7 +9703,10 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
             WHERE org_id = ${orgId} AND chat_id = 'team' ORDER BY seq`;
           const posted = lines.filter((one) => one.messageId !== "m-team");
           assert.lengthOf(posted, 1);
-          assert.strictEqual(posted[0]!.body, "Chief of staff asked the owners a question.");
+          assert.strictEqual(
+            posted[0]!.body,
+            "Chief of staff asked the owners to approve an email.",
+          );
           assert.deepInclude(JSON.parse(posted[0]!.askRef ?? "{}"), {
             askId: shown.askId,
             ownerLevel: true,
