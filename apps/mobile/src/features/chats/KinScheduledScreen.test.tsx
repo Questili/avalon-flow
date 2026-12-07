@@ -173,8 +173,8 @@ const listScreen = () =>
   render(
     <KinScheduledScreen route={{ params: { environmentId: "env-1", orgId: "org-1" } } as never} />,
   );
-const itemScreen = (item: KinScheduledRow) => {
-  state.detail = { item, words: "Read the list.", runs: [] } satisfies KinScheduledDetail;
+const itemScreen = (item: KinScheduledRow, runs: KinScheduledDetail["runs"] = []) => {
+  state.detail = { item, words: "Read the list.", runs } satisfies KinScheduledDetail;
   return render(
     <KinScheduledItemScreen
       route={{ params: { environmentId: "env-1", orgId: "org-1", id: item.id } } as never}
@@ -255,6 +255,16 @@ describe("Scheduled on the phone", () => {
       await unmount?.();
       unmount = null;
     }
+  });
+
+  it("shows the failed run's reason once, in its history", async () => {
+    const failure = {
+      at: "2026-12-06T09:30:00.000Z",
+      outcome: "could_not_run",
+      reason: "The source did not answer.",
+    } as const;
+    const screen = await itemScreen(row("inventory", { lastRun: failure }), [failure]);
+    expect(screen.textContent?.split(failure.reason)).toHaveLength(2);
   });
 
   it("shows the host's own sentence when it refuses a tap", async () => {

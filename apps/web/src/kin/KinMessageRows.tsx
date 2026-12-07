@@ -15,7 +15,7 @@ import { kinMessageSummary } from "@t3tools/client-runtime/kin/kinAttachments";
 import { kinTurnReceiptLine } from "@t3tools/client-runtime/kin/kinTurnReceipt";
 import {
   KIN_REPLY_BUTTONS,
-  kinReplyButtons,
+  kinReplyFooterButtons,
   type KinReplyButton,
 } from "@t3tools/client-runtime/kin/kinReplyButtons";
 import { kinCardDraws, KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
@@ -48,6 +48,8 @@ import type { kinDeveloperHint } from "@t3tools/client-runtime/kin/kinDeveloper"
 import { KinDeveloperRowHint } from "./KinDeveloper";
 import { kinOutbox } from "./kinOutbox";
 import { openKinProfile } from "./KinProfileSheet";
+import { kinLinkedInWords } from "./kinLinkedInWords";
+import { useKinChatOpen } from "./KinSidePanel";
 import { kinRecordPlace } from "./kinPlaces";
 import {
   kinPageShape,
@@ -472,7 +474,7 @@ export function KinReplyFooter(props: {
 }) {
   const { message } = props;
   const receipt = message.status === "deleted" ? null : kinTurnReceiptLine(message.turnChanges);
-  const buttons = props.buttons ?? kinReplyButtons(message);
+  const buttons = props.buttons ?? kinReplyFooterButtons(message, [message], kinLinkedInWords);
   if (buttons.length === 0 && receipt === null) return null;
   const content = (
     <>
@@ -508,6 +510,7 @@ function KinReplyButtons(props: {
   readonly orgId: string;
 }) {
   const params = { environmentId: props.environmentId, orgId: props.orgId };
+  const open = useKinChatOpen(props);
   return (
     <div role="group" aria-label={KIN_REPLY_BUTTONS.label} className="flex flex-wrap gap-1 px-1">
       {props.buttons.map((button) => {
@@ -539,7 +542,14 @@ function KinReplyButtons(props: {
               <Button
                 key={button.id}
                 {...common}
-                render={<Link to={place.to} params={params} search={place.search} />}
+                render={
+                  <Link
+                    to={place.to}
+                    params={params}
+                    search={place.search}
+                    onClick={(event) => open(to, button.label, event)}
+                  />
+                }
               >
                 {button.label}
               </Button>

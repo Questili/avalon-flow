@@ -675,6 +675,7 @@ function MessageImage(props: {
   );
 }
 
+export { MessageImage };
 function MessageAttachmentImage(props: {
   readonly environmentId: EnvironmentId;
   readonly attachmentId: string;
@@ -1214,10 +1215,12 @@ export function MessageAttachmentList(props: {
   readonly onPlaybackStart: () => void;
   /** A message the host hasn't posted: its uploads aren't served until it claims them. */
   readonly unposted?: boolean;
+  readonly ImageComponent?: typeof MessageAttachmentImage;
 }) {
+  const ImageComponent = props.ImageComponent ?? MessageAttachmentImage;
   return props.attachments.map((attachment) =>
     isImageAttachment(attachment) ? (
-      <MessageAttachmentImage
+      <ImageComponent
         key={attachment.id}
         {...(props.unposted === true ? { unposted: true } : {})}
         environmentId={props.environmentId}

@@ -279,6 +279,50 @@ describe("KinTriggerScheduler", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect.each([
+    { wake: "2026-11-01T05:30:00Z", late: "2026-11-01T03:30:00Z", missed: [] },
+    {
+      wake: "2026-11-03T10:30:00Z",
+      late: null,
+      missed: ["2026-11-01T03:30:00Z", "2026-11-02T03:30:00Z", "2026-11-03T03:30:00Z"],
+    },
+    {
+      wake: "2026-11-03T07:30:00Z",
+      late: "2026-11-03T03:30:00Z",
+      missed: ["2026-11-01T03:30:00Z", "2026-11-02T03:30:00Z"],
+    },
+  ])("records missed maintenance slots when the host wakes at $wake", ({ wake, late, missed }) =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* KinTriggerStore.KinTriggerStore;
+      const scheduler = yield* KinTriggerScheduler.KinTriggerScheduler;
+      const inbox = yield* KinTriggerInbox.KinTriggerInbox;
+      const sql = yield* SqlClient.SqlClient;
+      yield* store.put(
+        trigger({
+          id: "maintenance",
+          subject: { type: "routine", routine: "dream" },
+          nextRunAt: "2026-11-01T03:30:00.000Z",
+        }),
+      );
+
+      yield* TestClock.setTime(millis(wake));
+      yield* scheduler.runDue();
+      yield* scheduler.runDue();
+      assert.deepStrictEqual(
+        (yield* inbox.listPending(orgA)).map(({ dueAt, lateByMs }) => ({
+          dueAt: millis(dueAt),
+          lateByMs,
+        })),
+        late === null ? [] : [{ dueAt: millis(late), lateByMs: millis(wake) - millis(late) }],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT at, reason FROM kin_offline_skips ORDER BY at`,
+        missed.map((slot) => ({ at: millis(slot), reason: "time_passed" })),
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect(
     "recomputes org settings without moving absolute once times or affecting another org",
     () =>
@@ -344,7 +388,7 @@ describe("KinTriggerScheduler", () => {
         yield* TestClock.adjust("630 minutes");
         yield* scheduler.runDue();
         assert.lengthOf(yield* inbox.listPending(orgA), 2);
-        assert.lengthOf(yield* inbox.listPending(orgB), 2);
+        assert.lengthOf(yield* inbox.listPending(orgB), 1);
         yield* scheduler.recompute({ ...settings(), morningBrief: "10:00" });
         assert.strictEqual(
           (yield* store.get(orgA, trigger({ id: "morning_brief" }).id))?.nextRunAt,

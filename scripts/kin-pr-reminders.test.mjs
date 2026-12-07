@@ -6,7 +6,12 @@ import * as NodeURL from "node:url";
 
 import { expect, it } from "vite-plus/test";
 
-import { neutralFindings, remindersFor, upstreamBaseProblem } from "./kin-pr-reminders.mjs";
+import {
+  lessonFindings,
+  neutralFindings,
+  remindersFor,
+  upstreamBaseProblem,
+} from "./kin-pr-reminders.mjs";
 
 const clean = "apps/server/src/clean.ts";
 const known = "apps/server/src/known.ts";
@@ -65,9 +70,10 @@ it.each([
     [],
   ],
   [
-    "existing but absent from known",
+    "an older footprint omission is informational",
     { changes: [change(clean)], before: new Map([[clean, 2]]) },
     [],
+    "already missing from knownT3Files at the base",
   ],
   ["T3 deletion without text lines", { changes: [change(clean, "D")], after: new Map() }, [t3]],
   ["known T3 deletion", { changes: [change(known, "D")] }, []],
@@ -194,7 +200,7 @@ it.each([
   }
 });
 
-it("acknowledges all five without hiding the findings", () => {
+it("cannot acknowledge an unregistered footprint edit", () => {
   const result = run({
     changes: [change(screen), change(known), change("pnpm-lock.yaml")],
     after: new Map([
@@ -203,12 +209,12 @@ it("acknowledges all five without hiding the findings", () => {
     ]),
     pr: { body: "other/repo#12", labels: ["reminders-acknowledged"], repository },
   });
-  expect(result.ok).toBe(true);
-  expect(result.reminders).toEqual(
-    [t3, grew, screenshots, dependency, external].map((label) => ({ label, bypassed: true })),
-  );
-  for (const { label } of result.reminders)
-    expect(result.output).toContain(`acknowledged: ${label}`);
+  expect(result.ok).toBe(false);
+  expect(result.reminders).toEqual([
+    { label: t3, bypassed: false },
+    ...[grew, screenshots, dependency, external].map((label) => ({ label, bypassed: true })),
+  ]);
+  expect(result.output).toContain("List the T3 file in knownT3Files");
 });
 
 it("accepts a growth explanation without clearing the growth label or acknowledging new territory", () => {
@@ -535,7 +541,7 @@ it("checks actual revisions, writes JSON and rebases a marked upstream sync", ()
       "pr.json",
       JSON.stringify({ headRefOid: head, body: "", labels: ["reminders-acknowledged"] }),
     );
-    expect(cli(base, "pr.json", "result.json").status).toBe(0);
+    expect(cli(base, "pr.json", "result.json").status).toBe(1);
 
     const ownedManifest = "apps/server/src/kin/package.json";
     const manyNames = Array.from(
@@ -654,4 +660,117 @@ it("checks actual revisions, writes JSON and rebases a marked upstream sync", ()
   } finally {
     NodeFS.rmSync(cwd, { recursive: true, force: true });
   }
+});
+
+it.each([
+  [
+    "behavior-proof-missing",
+    "Regression proof",
+    "apps/web/src/kin/Task.test.tsx",
+    "",
+    "expect(mockSend).toHaveBeenCalled()",
+    "const fixture = {};",
+    "real entry point",
+  ],
+  [
+    "missed-entry-points",
+    "Entry points",
+    "packages/contracts/src/kinChat.ts",
+    "",
+    "export const KinPushData = Schema.Struct({});",
+    "export const KinReadState = Schema.Struct({});",
+    "web and phone callers",
+  ],
+  [
+    "identity-paths-unchecked",
+    "Identity paths",
+    "apps/server/src/kin/settle.ts",
+    'const key = "kin-refusal-old";',
+    'const key = "kin-refusal-new";',
+    'const key = "kin-refusal-old";',
+    "settle, dismiss, retry, clear and undo",
+  ],
+  [
+    "lock-exits-unchecked",
+    "Lock paths",
+    "apps/server/src/kin/queue.ts",
+    "withPermits(1)(next);",
+    "withPermits(1)(next); if (timedOut) return;",
+    "withPermits(1)(next);",
+    "same lock",
+  ],
+  [
+    "authority-paths-unchecked",
+    "Permission paths",
+    "apps/server/src/kin/people/devices.ts",
+    "",
+    "yield* revokeSession(device);",
+    "yield* readStatus();",
+    "refused session",
+  ],
+  [
+    "recovery-path-unchecked",
+    "Recovery path",
+    "apps/web/src/kin/Task.tsx",
+    "",
+    "return <KinLoadFailed />;",
+    "return <KinLoading />;",
+    "safe next action",
+  ],
+  [
+    "shared-primitive-unchecked",
+    "Component reuse",
+    "apps/web/src/kin/Task.tsx",
+    "",
+    "function KinDialog() { return null; }",
+    "function TaskDialog() { return <Dialog />; }",
+    "existing web or phone primitive",
+  ],
+])(
+  "requires evidence for %s without blocking unrelated changes",
+  (label, evidence, file, before, after, safeAfter, message) => {
+    const input = (source, body = "") =>
+      run({
+        changes: [change(file)],
+        pr: { body: `![Screen evidence](example.png)\n${body}` },
+        neutral: new Map([
+          [
+            file,
+            {
+              lessons: lessonFindings(file, { before, after: source, added: [1], removed: [1] }),
+            },
+          ],
+        ]),
+      });
+    expect(input(after)).toMatchObject({ reminders: [{ label, bypassed: false }], ok: false });
+    expect(input(after).output).toContain(message);
+    expect(input(after, `${evidence}:   \nnot on the same line`).ok).toBe(false);
+    expect(input(after, `${evidence}: exercised the affected flow`)).toMatchObject({
+      reminders: [{ label, bypassed: true }],
+      ok: true,
+    });
+    expect(input(safeAfter).ok).toBe(true);
+  },
+);
+
+it("rejects a People-change none trailer for a screen diff unless it explains why", () => {
+  const options = {
+    changes: [change(screen)],
+    config: { ...config, knownT3Files: [...config.knownT3Files, screen] },
+    pr: { body: "![Proof](example.png)" },
+  };
+  const none = [["abcdef", "fix: visible screen\n\nPeople-change: none"]];
+  const rejected = run({ ...options, commits: none });
+  expect(rejected.reminders).toEqual([{ label: "people-change-none", bypassed: false }]);
+  expect(rejected.output).toContain("what people can see or do differently");
+  expect(
+    run({ ...options, commits: [["abcdef", "People-change: the active tab stays visible"]] }).ok,
+  ).toBe(true);
+  expect(
+    run({
+      ...options,
+      commits: none,
+      pr: { body: "No visual change: moved existing CSS verbatim" },
+    }).ok,
+  ).toBe(true);
 });

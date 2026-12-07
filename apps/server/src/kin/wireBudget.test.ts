@@ -7,10 +7,13 @@ import {
   KIN_REFRESH_TOPICS,
   KinAgentId,
   KinDocsRpcs,
+  KinDesktopNotice,
   KinWorkLookedInput,
   KinWorkRpcs,
   KinChatPinsResult,
   KinChatHistoryResult,
+  KinChatId,
+  KinMessageId,
   KinChatListEvent,
   KinChatSummary,
   KinChatStreamEvent,
@@ -549,11 +552,13 @@ const chatList = () => {
   ] as const) {
     measured[`chatList.${name}.snapshotBytes`] = wireBytes(KinChatListEvent, {
       _tag: "snapshot",
+      cursor: null,
       chats: chats.map(row),
       waiting: [],
     });
     measured[`chatList.${name}.chatBytes`] = wireBytes(KinChatListEvent, {
       _tag: "chat",
+      cursor: null,
       chat: row(chats[0]!),
     });
   }
@@ -776,6 +781,109 @@ withLayer(Layer.merge(layer, connections))("Kin wire budget", (it) => {
       Object.assign(measured, yield* numbersBytes());
       Object.assign(measured, yield* accessBytes().pipe(Effect.provide(KinShell.layer)));
       Object.assign(measured, yield* looksBytes());
+      measured["notification.sixComments.bytes"] = wireBytes(
+        KinDesktopNotice,
+        KinDesktopNotice.make({
+          title: "Tasks",
+          body: "A teammate commented on 6 tasks",
+          ring: true,
+          data: {
+            kin: 1,
+            orgId,
+            subject: { _tag: "tasks" },
+            deepLink: `/kin/env_example/${orgId}/work`,
+            landing: {
+              _tag: "set",
+              title: "A teammate commented on 6 tasks",
+              records: Array.from({ length: 6 }, (_, index) => ({
+                recordKind: "task",
+                key: `W-${index + 1}`,
+                commentIds: [`comment-${String(index).padStart(36, "0")}`],
+              })),
+            },
+          },
+        }),
+      );
+
+      measured["notification.takeover.bytes"] = wireBytes(
+        KinDesktopNotice,
+        KinDesktopNotice.make({
+          title: "Tasks",
+          body: "A teammate took over W-9 Notes",
+          ring: true,
+          data: {
+            kin: 1,
+            orgId,
+            subject: { _tag: "tasks" },
+            deepLink: `/kin/env_example/${orgId}/work`,
+            landing: {
+              _tag: "notice",
+              chatId: KinChatId.make("chat_example"),
+              messageId: KinMessageId.make(`kin-task-move-${"0".repeat(32)}`),
+            },
+          },
+        }),
+      );
+
+      const chatId = KinChatId.make("chat_example");
+      measured["notification.chatAnchor.bytes"] = wireBytes(
+        KinDesktopNotice,
+        KinDesktopNotice.make({
+          title: "A teammate",
+          body: "The sample is ready",
+          ring: true,
+          data: {
+            kin: 1,
+            orgId,
+            chatId,
+            deepLink: `/kin/env_example/${orgId}/chats/${chatId}`,
+            landing: { _tag: "chat", chatId, messageId: KinMessageId.make("message_example") },
+          },
+        }),
+      );
+      measured["notification.comment.bytes"] = wireBytes(
+        KinDesktopNotice,
+        KinDesktopNotice.make({
+          title: "Tasks",
+          body: "A teammate commented on W-1 Sample task",
+          ring: true,
+          data: {
+            kin: 1,
+            orgId,
+            subject: { _tag: "record", kind: "task", key: "W-1" },
+            deepLink: `/kin/env_example/${orgId}/work/W-1`,
+            landing: {
+              _tag: "record",
+              recordKind: "task",
+              key: "W-1",
+              commentIds: [`comment-${"0".repeat(36)}`],
+              fallback: {
+                chatId,
+                messageId: KinMessageId.make(`kin-task-move-${"0".repeat(32)}`),
+              },
+            },
+          },
+        }),
+      );
+
+      measured["notification.device.bytes"] = wireBytes(
+        KinDesktopNotice,
+        KinDesktopNotice.make({
+          title: "New device linked",
+          body: "A device was linked to your account.",
+          ring: true,
+          data: {
+            kin: 1,
+            orgId,
+            deepLink: `/kin/env_example/${orgId}/people/${memberId}/devices`,
+            landing: {
+              _tag: "device",
+              personId: memberId,
+              deviceId: AuthSessionId.make("session_example"),
+            },
+          },
+        }),
+      );
 
       expect(over, `Unpaged Avalon Flow reads over ${UNPAGED_CEILING} bytes: page them.`).toEqual(
         [],

@@ -7,10 +7,13 @@ import {
   KinEvent,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import { TestClock } from "effect/testing";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Chat from "../chat/KinChatRepository.ts";
 import { directKey } from "./LeadAccess.ts";
+import { setHold } from "../pulse/holds.ts";
+import { encodeDefinition, PRESETS } from "../work/registers.ts";
 import contextBudget from "../mcp/agentContextBudget.json" with { type: "json" };
 import { KinLeadPrompt, type KinLeadPromptInput } from "./LeadPrompt.ts";
 import { voiceFor } from "../reply/turnVoice.ts";
@@ -196,5 +199,55 @@ it.effect.each(Object.keys(TURN_KINDS) as Array<keyof typeof TURN_KINDS>)(
         Buffer.byteLength(built, "utf8"),
         "Over its kinLeadPromptBytes pin in agentContextBudget.json: raise the pin to the measured value and say why in the PR. Before you add text, run the evals that cover it (evals/README.md).",
       ).toBeLessThanOrEqual(contextBudget.kinLeadPromptBytes[kind]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "brings a live invoice hold into a normal private reply, but not after it ends or in a room",
+  () =>
+    Effect.gen(function* () {
+      const event = yield* ownerAsks;
+      yield* stored(input.wakeupId, [event]);
+      const sql = yield* SqlClient.SqlClient;
+      const now = Date.parse(timestamp);
+      const day = 86_400_000;
+      yield* TestClock.setTime(now);
+      yield* sql`INSERT OR IGNORE INTO kin_registers
+      (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
+      VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 1, 0, ${yield* encodeDefinition({ ...PRESETS.invoices, currency: "USD" })})`;
+      yield* sql`INSERT INTO kin_records
+      (org_id, record_id, register_id, key, title, state, owner_kind, owner_id, due_at,
+        amount_minor, currency, fields_json, created_by_kind, origin_key, created_at, updated_at)
+      VALUES (${orgId}, 'parked-invoice', 'invoices', 'INV-44', 'Pump hire', 'waiting',
+        'person', ${personId}, ${now - day}, 1000, 'USD',
+        '{"number":"PUMP-202"}', 'person', 'fixture-invoice', ${now - day}, ${now - day})`;
+      yield* setHold({
+        orgId,
+        at: now,
+        recordKey: "INV-44",
+        forPersonId: null,
+        until: now + day,
+        by: { _tag: "person", personId },
+        onWordOf: null,
+        note: null,
+        covered: () => [],
+      });
+      const prompt = yield* KinLeadPrompt;
+      const given: KinLeadPromptInput = {
+        ...input,
+        lane: { chatId, mode: "reply", voice: "text" },
+        events: [event],
+      };
+      const full = yield* prompt.build(given);
+      expect(full).toContain("# Set aside now");
+      expect(full).toContain("PUMP-202");
+      expect(full).toContain("2026-11-09");
+      expect((yield* prompt.buildSession(given)).full).toBe(full);
+      yield* TestClock.adjust("1 day");
+      expect(yield* prompt.build(given)).not.toContain("# Set aside now");
+      yield* sql`UPDATE kin_holds SET until_at = ${now + 2 * day} WHERE org_id = ${orgId}`;
+      expect(yield* prompt.build(given)).toContain("# Set aside now");
+      yield* sql`UPDATE kin_chats SET kind = 'team_group', direct_key = NULL WHERE chat_id = ${chatId}`;
+      expect(yield* prompt.build(given)).not.toContain("# Set aside now");
     }).pipe(Effect.provide(layer)),
 );

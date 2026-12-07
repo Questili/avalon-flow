@@ -102,6 +102,22 @@ describe("Scheduled rows", () => {
     ).toEqual({ tone: "paused", text: "Paused after 3 failed runs" });
   });
 
+  it("names the Pacific offset at each dated occurrence", () => {
+    const timeZone = "America/Los_Angeles";
+    for (const [nextAt, suffix] of [
+      ["2026-03-07T17:00:00Z", "PST"],
+      ["2026-03-08T16:00:00Z", "PDT"],
+    ] as const) {
+      const { full } = kinScheduledWhen(
+        row("pacific", { timeZone, nextAt }),
+        now,
+        undefined,
+        "en-US",
+      );
+      expect(full).toMatch(new RegExp(`9:00 AM, ${suffix}$`));
+    }
+  });
+
   it("says when and how often on the item's own clock", () => {
     const when = kinScheduledWhen(row("a", { timeZone: "Asia/Kolkata" }), now, undefined, "en-GB");
     expect(when.text).toBe("in 2 h 30 min");

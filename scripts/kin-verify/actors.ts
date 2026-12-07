@@ -120,7 +120,10 @@ interface ChatSummary {
 
 /** The person's direct chat with an agent, made the way the app makes it if missing. */
 export async function directChat(rpc: RpcConnection, agentId: string): Promise<string> {
-  const [first] = (await rpc.call("kin.chats.subscribe", { orgId: ORG })) as Array<{
+  const [first] = (await rpc.call("kin.chats.subscribe", {
+    orgId: ORG,
+    resumeFrom: null,
+  })) as Array<{
     chats: ReadonlyArray<ChatSummary>;
   }>;
   const found = first?.chats.find(

@@ -3,7 +3,8 @@ import { kinNow, kinNowMs } from "./kinNow.ts";
 import {
   EnvironmentAuthorizationError,
   kinIsPeopleChat,
-  kinThreadLinksAsWords,
+  kinIsMarkdownTableRule,
+  kinPreviewText,
   type EnvironmentId,
   type KinChatId,
   type KinAgentId,
@@ -353,27 +354,6 @@ export function kinAvatarView(
   return { kind: "agent", seed: `chat:${chat.chatId}` };
 }
 
-const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
-
-/** A markdown table's lines as plain words: the rule line gone, a row's cells joined by commas. */
-export function kinPlainTables(markdown: string): string {
-  return markdown
-    .split("\n")
-    .filter((line) => !TABLE_RULE.test(line))
-    .map((line) =>
-      /^\s*\|.*\|\s*$/.test(line)
-        ? line
-            .trim()
-            .slice(1, -1)
-            .split("|")
-            .map((cell) => cell.trim())
-            .filter((cell) => cell !== "")
-            .join(", ")
-        : line,
-    )
-    .join("\n");
-}
-
 /**
  * Whether a markdown table is wider than `chars` characters, as its widest cell per column plus
  * each cell's padding: a phone bubble scrolls such a table sideways and says so beneath it.
@@ -381,7 +361,7 @@ export function kinPlainTables(markdown: string): string {
 export function kinTableWiderThan(markdown: string, chars: number): boolean {
   let widths: number[] = [];
   for (const line of [...markdown.split("\n"), ""]) {
-    if (TABLE_RULE.test(line)) continue;
+    if (kinIsMarkdownTableRule(line)) continue;
     if (/^\s*\|.*\|\s*$/.test(line)) {
       line
         .trim()
@@ -396,19 +376,6 @@ export function kinTableWiderThan(markdown: string, chars: number): boolean {
     widths = [];
   }
   return false;
-}
-
-/** Message markdown as one plain line. */
-export function kinPreviewText(body: string): string {
-  return kinPlainTables(kinThreadLinksAsWords(body))
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
-    .replace(/```[^\s`]*/g, "")
-    .replace(/(\*\*|__|~~|`)/g, "")
-    .replace(/(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])/g, "$1$2")
-    .replace(/(^|[^\w])_(?=\S)([^_\n]*?\S)_(?!\w)/g, "$1$2")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 /** A chat's last message as one plain line for a list. */
@@ -474,17 +441,23 @@ export function kinChatRowView(
       ? null
       : kinChatTitle(chat, directory.agentNames);
   const last = chat.lastMessage;
+  const line = chat.lastLine;
   const author =
-    last === null
-      ? null
-      : last.author._tag === "agent"
-        ? (directory.agentNames.get(last.author.agentId) ?? null)
-        : last.author._tag !== "human"
-          ? null
-          : directory.me.has(last.author.personId)
-            ? "You"
-            : (chat.lastAuthorName ?? null);
-  const preview = kinMessagePreview(last, chat.lastPreview);
+    line !== undefined
+      ? directory.me.has(line.personId)
+        ? "You"
+        : (chat.lastAuthorName ?? null)
+      : last === null
+        ? null
+        : last.author._tag === "agent"
+          ? (directory.agentNames.get(last.author.agentId) ?? null)
+          : last.author._tag !== "human"
+            ? null
+            : directory.me.has(last.author.personId)
+              ? "You"
+              : (chat.lastAuthorName ?? null);
+  const preview =
+    line === undefined ? kinMessagePreview(last, chat.lastPreview) : line.text || "Message";
   return {
     chatId: chat.chatId,
     title,

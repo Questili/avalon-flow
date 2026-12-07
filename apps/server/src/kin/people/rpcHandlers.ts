@@ -3,7 +3,7 @@ import { KinChatError, KinPeopleRpcs, type KinAgentId, type KinOrgId } from "@t3
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as RpcGroup from "effect/rpc/RpcGroup";
-import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
+import { EnvironmentAuth, type AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { KinServer } from "../KinServer.ts";
 import * as People from "./KinPeople.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
@@ -23,6 +23,7 @@ export const makeKinPeopleHandlers = Effect.fn("makeKinPeopleHandlers")(function
 ) {
   const kin = yield* Effect.serviceOption(KinServer);
   const sessions = yield* Effect.serviceOption(SessionStore);
+  const auth = yield* Effect.serviceOption(EnvironmentAuth);
   const cloud = yield* Effect.serviceOption(CloudLink);
   const people = Effect.gen(function* () {
     const services = Option.flatMap(kin, (k) => k.services);
@@ -31,6 +32,8 @@ export const makeKinPeopleHandlers = Effect.fn("makeKinPeopleHandlers")(function
     return yield* People.make.pipe(
       Effect.provideContext(services.value),
       Effect.provideService(SessionStore, sessions.value),
+      (make) =>
+        Option.isSome(auth) ? Effect.provideService(make, EnvironmentAuth, auth.value) : make,
       Effect.mapError(() => unavailable),
     );
   });
