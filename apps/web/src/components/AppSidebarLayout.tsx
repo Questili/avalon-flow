@@ -46,7 +46,7 @@ import { KinDeveloperHost } from "../kin/KinDeveloper";
 import { kinListShownAt } from "../kin/kinListSwitch";
 import { KinSidebar } from "../kin/KinSidebar";
 import { KIN_WEB_ONLY } from "../kin/kinWebOnly";
-import ThreadSidebar from "./Sidebar";
+import { KinThreadSidebar } from "../kin/KinThreadSidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -507,11 +507,8 @@ export function AppSidebarLayout({
               }}
               style={windowControlsInsetStyle}
             >
-              {/* Threads stay mounted under Kin's list, so switching back keeps their scroll and search. */}
               {kinOnly ? null : (
-                <div className={kinListOpen ? "hidden" : "contents"}>
-                  <ThreadSidebar routeReveal={sidebarRouteReveal} />
-                </div>
+                <KinThreadSidebar hidden={kinListOpen} routeReveal={sidebarRouteReveal} />
               )}
               {kinListOpen || kinOnly ? <KinSidebar /> : null}
               <SidebarRail onDoubleClick={resetSidebarWidth} />
