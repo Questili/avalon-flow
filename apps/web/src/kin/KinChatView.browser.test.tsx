@@ -106,6 +106,41 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     ]),
   );
   const chat = Atom.make(synced(emptyKinChat));
+  // Chats with the reader's own messages and the lead's answers, for the message rail.
+  const said = (chatId: string, seq: number, own: boolean, body: string) => ({
+    ...posted,
+    messageId: `${chatId}-${seq}`,
+    chatId,
+    seq,
+    body,
+    replyTo: null,
+    createdAt: `2026-11-30T09:${String(seq).padStart(2, "0")}:00.000Z`,
+    author: own
+      ? { _tag: "human", personId: "p-1", memberId: "m-me" }
+      : {
+          _tag: "agent",
+          agentId: "agent-ada",
+          memberId: "m-ada",
+          ownerPersonId: "p-1",
+          threadId: "thread-ada",
+        },
+  });
+  for (const [chatId, asks] of [
+    ["chat-rail", 3],
+    ["chat-rail-one", 1],
+  ] as const)
+    chats.set(
+      chatId,
+      Atom.make(
+        synced({
+          ...emptyKinChat,
+          messages: Array.from({ length: asks }, (_, ask) => [
+            said(chatId, ask * 2 + 1, true, `Invented ask ${ask + 1}: is the van booked?`),
+            said(chatId, ask * 2 + 2, false, `Invented answer ${ask + 1}: booked for Saturday.`),
+          ]).flat(),
+        }),
+      ),
+    );
   const group = (chatId: string) => ({
     orgId: "org-1",
     chatId,
@@ -231,6 +266,44 @@ describe("the header's way back", () => {
     }
     await using _german = await screen("chat-a", "de");
     await expect.element(page.getByRole("link", { name: "Zurück zu den Chats" })).toBeVisible();
+  });
+});
+
+describe("the message rail", () => {
+  const jump = () => page.getByRole("button", { name: /^Jump to message/ });
+
+  it("shows on a wide chat pane, and a keyboard moves through the reader's messages", async () => {
+    setup(null);
+    await page.viewport(1440, 900);
+    await using _screen = await screen("chat-rail");
+    await expect.element(page.getByText("Invented answer 3: booked for Saturday.")).toBeVisible();
+    await expect.element(jump()).toBeInTheDocument();
+    jump().element().focus();
+    await expect.element(jump()).toHaveFocus();
+    await userEvent.keyboard("{Home}");
+    await expect
+      .element(jump())
+      .toHaveAccessibleName("Jump to message: Invented ask 1: is the van booked?");
+    await userEvent.keyboard("{ArrowDown}");
+    await expect
+      .element(jump())
+      .toHaveAccessibleName("Jump to message: Invented ask 2: is the van booked?");
+  });
+
+  it("is left out where the pane has no gutter to point at, rather than a control no one reaches", async () => {
+    setup(null);
+    await page.viewport(760, 900);
+    await using _screen = await screen("chat-rail");
+    await expect.element(page.getByText("Invented answer 3: booked for Saturday.")).toBeVisible();
+    await expect.element(jump()).not.toBeInTheDocument();
+  });
+
+  it("needs two of the reader's messages, as T3's rail does", async () => {
+    setup(null);
+    await page.viewport(1440, 900);
+    await using _screen = await screen("chat-rail-one");
+    await expect.element(page.getByText("Invented answer 1: booked for Saturday.")).toBeVisible();
+    await expect.element(jump()).not.toBeInTheDocument();
   });
 });
 
