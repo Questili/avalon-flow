@@ -215,9 +215,13 @@ export function kinScheduledWhen(
   };
 }
 
-/** "Tue 8 Dec, 09:30, Greenwich Mean Time": an instant on the item's own clock, saying which. */
-const kinScheduledAt = (at: string, zone: string, locale?: string) =>
-  `${formatKinWhen(Date.parse(at), "dayTime", { zone, locale })}, ${kinZoneLabel(zone, locale, Date.parse(at))}`;
+const kinScheduledAt = (at: string, zone: string, locale?: string) => {
+  const instant = Date.parse(at);
+  const abbreviation = new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: "short" })
+    .formatToParts(instant)
+    .find((part) => part.type === "timeZoneName")?.value;
+  return `${formatKinWhen(instant, "dayTime", { zone, locale })}, ${abbreviation ?? kinZoneLabel(zone, locale, instant)}`;
+};
 
 /**
  * "Agent runs · Finance → Release group": the row's quiet second line. A chat named as its agent

@@ -192,7 +192,7 @@ it.effect("a scheduled task wakes the lead at its time and its card records the 
     assert.deepEqual((yield* card()).state.lastRun, {
       at: "2026-11-11T02:30:00.000Z",
       status: "skipped",
-      note: "nothing to report.",
+      note: "Nothing new to report",
     });
     const sql = yield* SqlClient.SqlClient;
     const said = yield* sql<{ body: string }>`SELECT body FROM kin_messages
@@ -1498,7 +1498,7 @@ it.effect("quiet check-ins settle without counting as failed scheduled runs", ()
           AND json_extract(outcome_json, '$.outcome') = 'skipped' ORDER BY received_at, fire_id`,
       ["nothing_new", "nothing_new", "nothing_new", "folded", "past_its_day"].map((code) => ({
         code,
-        reason: "nothing to report.",
+        reason: "Nothing new to report",
       })),
     );
   }).pipe(Effect.provide(layer)),
