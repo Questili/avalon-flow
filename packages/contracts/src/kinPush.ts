@@ -109,6 +109,17 @@ export const KinPushLanding = Schema.Union([
 ]);
 export type KinPushLanding = typeof KinPushLanding.Type;
 
+/** The linked session named by Kin's own device warning, in its original chat. */
+export function kinDeviceNoticeSession(messageId: KinMessageId, chatId: KinChatId) {
+  const prefix = "device-linked:";
+  const suffix = `:${chatId}`;
+  if (!messageId.startsWith(prefix) || !messageId.endsWith(suffix)) return undefined;
+  const sessionId = messageId.slice(prefix.length, -suffix.length);
+  return isSessionId(sessionId) ? sessionId : undefined;
+}
+
+const isSessionId = Schema.is(AuthSessionId);
+
 /**
  * What a message is about for the reader its `links` were worked out for: its card, else the one
  * entry it names. Null when it names none or several. The push and the web's notice both use it.

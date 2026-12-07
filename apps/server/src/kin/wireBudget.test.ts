@@ -823,6 +823,41 @@ withLayer(Layer.merge(layer, connections))("Kin wire budget", (it) => {
         }),
       );
 
+      const chatId = KinChatId.make("chat_example");
+      measured["notification.chatAnchor.bytes"] = wireBytes(
+        KinDesktopNotice,
+        KinDesktopNotice.make({
+          title: "A teammate",
+          body: "The sample is ready",
+          ring: true,
+          data: {
+            kin: 1,
+            orgId,
+            chatId,
+            deepLink: `/kin/env_example/${orgId}/chats/${chatId}`,
+            landing: { _tag: "chat", chatId, messageId: KinMessageId.make("message_example") },
+          },
+        }),
+      );
+      measured["notification.device.bytes"] = wireBytes(
+        KinDesktopNotice,
+        KinDesktopNotice.make({
+          title: "New device linked",
+          body: "A device was linked to your account.",
+          ring: true,
+          data: {
+            kin: 1,
+            orgId,
+            deepLink: `/kin/env_example/${orgId}/people/${memberId}/devices`,
+            landing: {
+              _tag: "device",
+              personId: memberId,
+              deviceId: AuthSessionId.make("session_example"),
+            },
+          },
+        }),
+      );
+
       expect(over, `Unpaged Avalon Flow reads over ${UNPAGED_CEILING} bytes: page them.`).toEqual(
         [],
       );

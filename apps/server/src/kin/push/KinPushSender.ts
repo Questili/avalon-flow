@@ -21,6 +21,7 @@ import type {
   KinWhyPushOutcome,
 } from "@t3tools/contracts";
 import {
+  AuthSessionId,
   KIN_DEVICE_LINKED_NOTICE,
   KIN_PUSH_TOPICS_MAX,
   KinPushError,
@@ -28,6 +29,7 @@ import {
   KinChoiceCardState,
   KinMessageId,
   KinMessageRelay,
+  kinDeviceNoticeSession,
   kinGreeting,
   kinIsBrief,
   kinIsPeopleChat,
@@ -146,7 +148,7 @@ type Recipient = {
   readonly capped?: { readonly since?: number; readonly spent: "quiet" | "badge" };
   /** What a tap opens for them, from what they may open. */
   readonly subject?: KinPushSubject;
-  readonly landing?: KinPushLanding;
+  readonly landing?: KinPushLanding | undefined;
 };
 
 type Push = {
@@ -559,6 +561,19 @@ const make = Effect.gen(function* () {
     return row !== undefined && row.rangAt >= Date.parse(row.createdAt);
   });
 
+  const linkedDevicePerson = Effect.fn("KinPushSender.linkedDevicePerson")(function* (
+    orgId: KinOrgId,
+    sessionId: string,
+  ) {
+    const now = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+    const [row] = yield* sql<{ personId: KinPersonId }>`SELECT b.person_id AS "personId"
+      FROM kin_session_bindings b
+      JOIN auth_sessions a ON a.session_id = b.session_id
+      WHERE b.org_id = ${orgId} AND b.session_id = ${sessionId} AND b.revoked_at IS NULL
+        AND a.revoked_at IS NULL AND a.expires_at > ${now}`;
+    return row?.personId;
+  });
+
   const holderTaskKeys = Effect.fn("KinPushSender.holderTaskKeys")(function* (
     orgId: KinOrgId,
     messageId: KinMessageId,
@@ -596,6 +611,9 @@ const make = Effect.gen(function* () {
       if (Option.isNone(message)) return undefined;
       const reader = { _tag: "person", personId } as const;
       if (message.value.author._tag === "system") {
+        const deviceId = kinDeviceNoticeSession(messageId, message.value.chatId);
+        if (deviceId !== undefined && (yield* linkedDevicePerson(orgId, deviceId)) === personId)
+          return { subject: undefined, landing: { _tag: "device", personId, deviceId } as const };
         const moves = yield* taskMoveNews(orgId, personId, messageId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         );
@@ -864,7 +882,15 @@ const make = Effect.gen(function* () {
       const told = {
         personId: recipient.personId,
         ...(target?.subject === undefined ? {} : { subject: target.subject }),
-        ...(target?.landing === undefined ? {} : { landing: target.landing }),
+        landing:
+          target?.landing ??
+          (target?.subject?._tag === "record" || target?.subject?._tag === "tasks"
+            ? undefined
+            : {
+                _tag: "chat" as const,
+                chatId: row.chat_id,
+                messageId: target?.subject?.messageId ?? messageId,
+              }),
       };
       recipients.push(
         recipient.muted
@@ -1194,6 +1220,7 @@ const make = Effect.gen(function* () {
       readonly landing: KinPushLanding | undefined;
       /** Their unread in the push's chat, for a chat topic's count. */
       readonly unread: number;
+      readonly firstUnread: KinMessageId | undefined;
       /** Their next version of the push's topic, taken once, by the first phone that shows it. */
       readonly version: Effect.Effect<number | undefined> | undefined;
     },
@@ -1242,8 +1269,26 @@ const make = Effect.gen(function* () {
         ? yield* recipient.version
         : undefined;
     const { landing: defaultLanding, ...baseData } = push.data;
-    const landing =
-      recipient.delivery === "badge" ? undefined : (recipient.landing ?? defaultLanding);
+    const ownLanding = recipient.landing ?? defaultLanding;
+    const recap =
+      topical &&
+      recipient.unread > 1 &&
+      recipient.firstUnread !== undefined &&
+      push.countTitle !== undefined &&
+      push.chatId !== undefined &&
+      ownLanding?._tag !== "device" &&
+      ownLanding?._tag !== "notice" &&
+      ownLanding?._tag !== "set"
+        ? {
+            title: `${push.countTitle} · ${recipient.unread} new`,
+            landing: {
+              _tag: "chat" as const,
+              chatId: push.chatId,
+              messageId: recipient.firstUnread,
+            },
+          }
+        : undefined;
+    const landing = recipient.delivery === "badge" ? undefined : (recap?.landing ?? ownLanding);
     const data = {
       ...baseData,
       ...(recipient.subject === undefined ? {} : { subject: recipient.subject }),
@@ -1253,10 +1298,7 @@ const make = Effect.gen(function* () {
     const collapseId = topical
       ? kinTopicCollapseId(environmentId, orgId, push.topic)
       : push.collapseId;
-    const title =
-      topical && push.countTitle !== undefined && recipient.unread > 1
-        ? `${push.countTitle} · ${recipient.unread} new`
-        : push.title;
+    const title = recap?.title ?? push.title;
     if (device.platform === "android") {
       // An Android launcher counts the banners shown, so a badge-only push would show nothing. A
       // build without the quiet channel would draw a quiet one in Expo's loud fallback channel.
@@ -1407,6 +1449,7 @@ const make = Effect.gen(function* () {
         subject: KinPushSubject | undefined;
         landing: KinPushLanding | undefined;
         unread: number;
+        firstUnread: KinMessageId | undefined;
         version: Effect.Effect<number | undefined> | undefined;
       }
     >();
@@ -1444,6 +1487,8 @@ const make = Effect.gen(function* () {
           }
         }
       }
+      const unread =
+        counted === undefined ? 0 : yield* topics.unreadIn(orgId, recipient.personId, counted);
       recipients.set(recipient.personId, {
         delivery,
         reason,
@@ -1451,8 +1496,11 @@ const make = Effect.gen(function* () {
         badge: yield* badgeFor(orgId, recipient.personId),
         subject: recipient.subject,
         landing: recipient.landing,
-        unread:
-          counted === undefined ? 0 : yield* topics.unreadIn(orgId, recipient.personId, counted),
+        unread,
+        firstUnread:
+          counted === undefined || unread < 2
+            ? undefined
+            : yield* topics.firstUnreadIn(orgId, recipient.personId, counted),
         // Taken only when a phone that matches by topic shows it. A unique topic has none.
         version: push.topic.startsWith("u:")
           ? undefined
@@ -2013,12 +2061,8 @@ const make = Effect.gen(function* () {
     sessionId: string,
   ) {
     // Told only while it is still signed in: a device removed meanwhile has nothing to warn of.
-    const [row] = yield* sql<{ person_id: KinPersonId }>`
-      SELECT b.person_id FROM kin_session_bindings b
-      JOIN auth_sessions a ON a.session_id = b.session_id
-      WHERE b.org_id = ${orgId} AND b.session_id = ${sessionId} AND b.revoked_at IS NULL
-        AND a.revoked_at IS NULL AND a.expires_at > ${DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis))}`;
-    if (row === undefined) return undefined;
+    const personId = yield* linkedDevicePerson(orgId, sessionId);
+    if (personId === undefined) return undefined;
     const push: Push = {
       category: "kin.message",
       channel: "kin.account",
@@ -2030,10 +2074,11 @@ const make = Effect.gen(function* () {
       data: {
         kin: 1,
         orgId,
-        deepLink: `/kin/${host}/${segment(orgId)}/people/${segment(row.person_id)}/devices`,
+        landing: { _tag: "device", personId, deviceId: AuthSessionId.make(sessionId) },
+        deepLink: `/kin/${host}/${segment(orgId)}/people/${segment(personId)}/devices`,
       },
       // Someone else signing in as them rings through quiet hours.
-      recipients: [{ personId: row.person_id, delivery: "ring" }],
+      recipients: [{ personId, delivery: "ring" }],
       exceptSession: sessionId,
     };
     return push;

@@ -1565,11 +1565,31 @@ describe("KinPushSender", () => {
         (push!.payload as { body: { deepLink: string } }).body.deepLink,
         "/kin/env_kin/org_01/people/h_member/devices",
       );
+      const landing = {
+        _tag: "device",
+        personId: member,
+        deviceId: AuthSessionId.make("sess-laptop"),
+      } as const;
+      assert.deepStrictEqual(
+        decodePushData((push!.payload as { body: unknown }).body).landing,
+        landing,
+      );
       assert.deepStrictEqual(yield* Queue.clear(laptop), []);
       assert.deepStrictEqual(
-        (yield* Queue.clear(other)).map(({ title, ring }) => [title, ring]),
-        [["New device linked", true]],
+        (yield* Queue.clear(other)).map(({ title, ring, data }) => [title, ring, data.landing]),
+        [["New device linked", true, landing]],
       );
+
+      apns.sent.length = 0;
+      const warning = yield* postMessage(sql, "system", "posted", {
+        body: KIN_DEVICE_LINKED_NOTICE,
+        messageId: "device-linked:sess-laptop:chat_team",
+        mentions: ["m_priya"],
+      });
+      yield* notify({ _tag: "message", orgId, messageId: warning });
+      const companion = apns.sent.find((item) => item.token === memberPhone);
+      const payload = companion?.payload as { body: unknown } | undefined;
+      assert.deepStrictEqual(decodePushData(payload?.body).landing, landing);
       // A device already removed again announces nothing.
       apns.sent.length = 0;
       yield* sql`UPDATE kin_session_bindings SET revoked_at = ${NOW} WHERE session_id = 'sess-laptop'`;
@@ -1653,7 +1673,8 @@ describe("KinPushSender", () => {
       // 22:00 in New York.
       yield* TestClock.setTime(Date.parse("2026-11-08T03:00:00Z"));
       apns.sent.length = 0;
-      yield* notify({ _tag: "message", orgId, messageId: yield* lead("chat_dm") });
+      const quietMessage = yield* lead("chat_dm");
+      yield* notify({ _tag: "message", orgId, messageId: quietMessage });
       assert.deepStrictEqual(sound(), [null, null]);
       // Listed in the notifications with its words, passive: no sound, banner or lit screen.
       assert.deepStrictEqual(apns.sent[0]?.payload, {
@@ -1668,6 +1689,7 @@ describe("KinPushSender", () => {
           kin: 1,
           orgId,
           chatId: "chat_dm",
+          landing: { _tag: "chat", chatId: "chat_dm", messageId: quietMessage },
           deepLink: "/kin/env_kin/org_01/chats/chat_dm",
         },
       });
@@ -2627,15 +2649,16 @@ describe("KinPushSender", () => {
         const desktop = yield* DesktopNotices.KinDesktopNotices;
         const queue = yield* desktop.listen(orgId, owner, AuthSessionId.make("sess-rhea-desktop"));
         const teammate = yield* desktop.listen(orgId, member, AuthSessionId.make("sess-zoya"));
-        const say = Effect.fn("test.say")(function* () {
+        const say = Effect.fn("test.say")(function* (id?: string) {
           const messageId = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
             chatId: "chat_dm",
+            ...(id === undefined ? {} : { messageId: id }),
             body: "The Tidewater Freight draft is ready.",
           });
           yield* notify({ _tag: "message", orgId, messageId });
           return yield* Queue.clear(queue);
         });
-        assert.deepStrictEqual(yield* say(), [
+        assert.deepStrictEqual(yield* say("desktop-message"), [
           {
             title: "Finance · Update",
             body: "The Tidewater Freight draft is ready.",
@@ -2644,6 +2667,11 @@ describe("KinPushSender", () => {
               kin: 1,
               orgId,
               chatId: KinChatId.make("chat_dm"),
+              landing: {
+                _tag: "chat",
+                chatId: KinChatId.make("chat_dm"),
+                messageId: KinMessageId.make("desktop-message"),
+              },
               deepLink: "/kin/env_kin/org_01/chats/chat_dm",
             },
           },
@@ -3413,10 +3441,21 @@ describe("KinPushSender withdrawals", () => {
       const { notify, sql, sender } = yield* seedTopical;
       yield* pairChat(sql);
       const from = { personId: member, memberId: "m_priya_pair" };
-      for (const body of ["The deck is ready", "Printer says Tuesday"]) {
-        const messageId = yield* postMessage(sql, from, "posted", { chatId: "chat_pair", body });
-        yield* notify({ _tag: "message", orgId, messageId });
-      }
+      const chatId = KinChatId.make("chat_pair");
+      yield* postMessage(sql, { personId: owner, memberId: "m_owner_pair" }, "posted", {
+        chatId,
+        body: "Invented reply from the reader",
+      });
+      const firstUnread = yield* postMessage(sql, from, "posted", {
+        chatId,
+        body: "The deck is ready",
+      });
+      yield* notify({ _tag: "message", orgId, messageId: firstUnread });
+      const secondUnread = yield* postMessage(sql, from, "posted", {
+        chatId,
+        body: "Printer says Tuesday",
+      });
+      yield* notify({ _tag: "message", orgId, messageId: secondUnread });
       const collapseId = kinTopicCollapseId("env_kin", orgId, "c:chat_pair" as KinPushTopic);
       assert.isAtMost(new TextEncoder().encode(collapseId).length, 64);
       // Another host's company of the same id never shares it.
@@ -3440,6 +3479,18 @@ describe("KinPushSender withdrawals", () => {
       );
       // A build that doesn't match by topic keeps a banner per message, as before.
       const tablet = apns.sent.filter((push) => push.token === ownerTablet);
+      const landings = (pushes: ReadonlyArray<KinApnsPush>) =>
+        pushes.map((push) => decodePushData((push.payload as { body: unknown }).body).landing);
+      const chatLanding = (messageId: KinMessageId) => ({
+        _tag: "chat" as const,
+        chatId,
+        messageId,
+      });
+      assert.deepStrictEqual(landings(phone), [chatLanding(firstUnread), chatLanding(firstUnread)]);
+      assert.deepStrictEqual(landings(tablet), [
+        chatLanding(firstUnread),
+        chatLanding(secondUnread),
+      ]);
       assert.lengthOf(new Set(tablet.map((push) => push.collapseId)), 2);
       assert.notInclude(tablet.map((push) => push.collapseId).join(), "kin:t:");
       assert.isTrue(tablet.every((push) => payloadOf(push).body.topic === undefined));
