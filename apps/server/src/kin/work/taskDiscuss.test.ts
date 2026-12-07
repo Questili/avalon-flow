@@ -58,7 +58,7 @@ import * as TasksKeyChat from "../tasksKey/chat.ts";
 import * as TasksKeyTasks from "../tasksKey/tasks.ts";
 import * as OwnerClients from "./ownerClients.ts";
 import * as OwnerWork from "./ownerWork.ts";
-import { KinRecords } from "./KinRecords.ts";
+import { KinRecords, type Tick } from "./KinRecords.ts";
 import { discuss, resolveTaskChatForAgent } from "./taskDiscuss.ts";
 import { makeWorkStream } from "./workStream.ts";
 
@@ -1937,12 +1937,12 @@ it.effect(
         const rheaStream = yield* makeWorkStream([ctx.rhea], { orgId: ctx.orgId });
         const meeraStream = yield* makeWorkStream([ctx.meera], { orgId: ctx.orgId });
         const zoyaStream = yield* makeWorkStream([ctx.zoya], { orgId: ctx.orgId });
-        yield* rheaStream.start();
-        yield* meeraStream.start();
-        yield* zoyaStream.start();
+        const seq0 = yield* ctx.records.seq(ctx.orgId);
+        yield* rheaStream.start(seq0);
+        yield* meeraStream.start(seq0);
+        yield* zoyaStream.start(seq0);
 
-        const tickQueue =
-          yield* Queue.unbounded<Stream.Stream.Success<ReturnType<typeof ctx.records.changes>>>();
+        const tickQueue = yield* Queue.unbounded<Tick>();
         yield* ctx.records.changes(ctx.orgId).pipe(
           Stream.drop(1),
           Stream.runForEach((tick) => Queue.offer(tickQueue, tick)),
